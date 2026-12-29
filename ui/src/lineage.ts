@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getLineage, type Fetch } from "./api";
 import type { LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
 import { raiserSource, stopRead, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
+import type { Waiting } from "./waitingCount";
 
 // RootLineage is what the page knows of one workspace root's lineage:
 // nothing yet, its links, or that the last read gave none it can trust.
@@ -861,12 +862,13 @@ function needOwners(trees: Tree[], needs: NeedsByTop): Map<string, number> {
 }
 
 // Rail is what the rail and the home view draw from: the arranged rail,
-// what each listed session's wait says, and what waits on the person,
-// worked out once per draw.
+// what each listed session's wait draws (rowWaits), what waits on the person,
+// and the count of the sessions that do, worked out once per draw.
 export interface Rail {
   arranged: Arranged;
   waits?: SessionWaits | undefined;
   band: NeedsBand;
+  waiting: Waiting;
 }
 
 // railOrder is the rail's order: newest first, a gone session after its

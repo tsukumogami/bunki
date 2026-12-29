@@ -116,7 +116,7 @@ time,
  * scrolls on its own under the bar.
  *
  * A region is positioned so it holds every box drawn in it, the
- * absolutely positioned ones too (the band's hidden mark words). A box laid
+ * absolutely positioned ones too (hidden mark words). A box laid
  * out against the window instead would make the window as tall as the
  * region's content, and a scroll that reached the region's end would run on
  * until the window showed nothing (ui/test/scrollend.test.tsx).
@@ -1176,24 +1176,13 @@ time,
 }
 
 /*
- * A need's stop marks, stopped on this and not stopped on this, are gold: they sit on
- * a need, which waits on the person. In the home view they're on the
- * canvas; in the band, on the need's faint gold tint, they take the rail's
- * gold, the tightest pair (3:1 is held by contrast.json).
+ * A need's stop marks, stopped on this and not stopped on this, are gold:
+ * they sit on a need, which waits on the person (3:1 is held by
+ * contrast.json).
  */
 .mark-holding .mark-shape,
 .mark-not-holding .mark-shape {
   color: var(--waiting-mark);
-}
-
-.tasks .band-need .mark-holding .mark-shape,
-.tasks .band-need .mark-not-holding .mark-shape {
-  color: var(--rail-waiting-mark);
-}
-
-/* The bars knocked out of the first take the band need's tint. */
-.tasks .band-need .mark-knock {
-  fill: var(--rail-waiting-tint);
 }
 
 .mark-not-running .mark-shape,
@@ -1240,9 +1229,9 @@ time,
 }
 
 /*
- * The rail's list (TaskList.tsx): the Tree and Flat control, the band of
- * what waits on the person (Band.tsx), then the sessions as a tree per
- * workspace or one flat run (SessionTree.tsx).
+ * The rail's list (TaskList.tsx): what App puts at its top, the Tree and Flat
+ * control, then the sessions as a tree per workspace or one flat run
+ * (SessionTree.tsx).
  */
 .rail-header {
   margin-bottom: var(--s-3);
@@ -1278,17 +1267,6 @@ time,
   outline-offset: -2px;
 }
 
-/*
- * Gold is for what waits on the person: the band's heading, the count
- * inside it and each entry's edge and fill take it, and the band has those
- * only while it holds an entry. An empty band, or one still reading who
- * dispatched whom, has nothing gold.
- */
-.band {
-  margin-bottom: var(--s-4);
-}
-
-.band-heading,
 .rail-heading {
   margin: 0 0 var(--s-1);
   padding: 0 var(--s-2);
@@ -1299,11 +1277,6 @@ time,
   letter-spacing: 0.06em;
 }
 
-.band-waiting .band-heading {
-  color: var(--rail-waiting);
-}
-
-.band-empty,
 .tree-note {
   margin: 0 0 var(--s-1);
   padding: 0 var(--s-2);
@@ -1313,224 +1286,7 @@ time,
 }
 
 /*
- * An entry is the design's: a gold left edge over the band's faint gold
- * fill, square on the edge's side and rounded on the other. The selected
- * entry takes the rail's selected look and keeps its edge.
- */
-.band-entry {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px 10px 7px;
-  margin-bottom: var(--s-2);
-  border: 0;
-  border-left: 3px solid var(--rail-waiting-mark);
-  border-radius: 0 var(--r-2) var(--r-2) 0;
-  background: var(--rail-waiting-tint);
-  color: var(--rail-ink);
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  cursor: pointer;
-}
-
-.band-entry.selected {
-  background: var(--rail-selected);
-}
-
-/* An entry's first line: the mark's shape, the name and the workspace. */
-.band-title {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: var(--s-2);
-  align-items: center;
-  white-space: nowrap;
-}
-
-.band-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 700;
-}
-
-/* Its second line, under the name: state, who started it and age, which has a
- * taller line of its own, so they're set on one baseline. */
-.band-line {
-  display: flex;
-  align-items: baseline;
-  margin-left: var(--s-5);
-  min-width: 0;
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  white-space: nowrap;
-}
-
-/* The lead gives way to a long name; the age always shows, as the
-   design's entries keep it. */
-.band-lead {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.band-tail {
-  flex: none;
-  white-space: pre;
-}
-
-/*
- * The band's trees (Band.tsx): each a heading naming its top session, with
- * its mark and number of items, any line saying its needs can't be read,
- * then its items. A heading is drawn as a row is, with no gold but its
- * mark's; the items take the gold edge.
- */
-.band-trees,
-.band-items,
-.turn-entries {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.band-tree {
-  margin-bottom: var(--s-2);
-}
-
-.band-tree-heading,
-.turn-entry {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  column-gap: var(--s-2);
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  white-space: nowrap;
-  text-align: left;
-  padding: var(--s-1) var(--s-2);
-  margin-bottom: var(--s-1);
-  border: 1px solid transparent;
-  border-radius: var(--r-1);
-  background: none;
-  color: var(--rail-ink);
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  cursor: pointer;
-}
-
-.band-tree-heading .band-name {
-  font-weight: 700;
-}
-
-/* The line saying what a tree's top session waits for, under its name. */
-.band-tree-heading > :not(.band-wait) {
-  grid-row: 1;
-}
-
-.band-wait {
-  grid-row: 2;
-  grid-column: 2 / -1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.band-tree-heading.selected,
-.turn-entry.selected {
-  background: var(--rail-selected);
-}
-
-.band-figure {
-  color: var(--rail-ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
-}
-
-.band-note {
-  margin: 0 0 var(--s-1);
-  padding: 0 var(--s-2);
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-/* The heading keeps one line, so an ending never moves the rows below it. */
-.band-heading {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.band-ending {
-  letter-spacing: 0;
-}
-
-/* A need in the band: the gold edge over the faint gold fill an entry has. */
-.band-need {
-  margin-bottom: var(--s-2);
-  padding: var(--s-1) var(--s-3) var(--s-2);
-  border-left: 3px solid var(--rail-waiting-mark);
-  border-radius: 0 var(--r-2) var(--r-2) 0;
-  background: var(--rail-waiting-tint);
-  color: var(--rail-ink);
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-}
-
-.band-need .ask-part h4,
-.band-need .ask-unchecked,
-.band-need .ask-where,
-.band-need .ask-copied,
-.band-need .need-kind,
-.band-need .need-meaning,
-.band-need .need-shortened,
-.band-need .need-raiser {
-  color: var(--rail-ink-2);
-}
-
-.band-need .ask-copy button,
-.band-need .need-more button {
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-1);
-  background: none;
-  color: var(--rail-ink);
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-}
-
-/* Turn ended: nothing gold. */
-.turn-heading {
-  margin: var(--s-3) 0 var(--s-1);
-  padding: 0 var(--s-2);
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.turn-entry {
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-}
-
-.turn-entry .band-title {
-  grid-column: 1 / -1;
-}
-
-.turn-entry .band-line {
-  grid-column: 1 / -1;
-}
-
-/*
- * A need (NeedItem.tsx), in the band or the home view: its kind as a word,
+ * A need (NeedItem.tsx), on the Waiting screen or the home view: its kind as a word,
  * the ask, whose first line is a button that opens it in place (OpenAsk.tsx),
  * then the line naming who raised it, the one control that selects a session.
  */
@@ -1664,17 +1420,6 @@ time,
   text-decoration: underline;
 }
 
-/* The count is the design's gold pill. */
-.band-waiting .band-count {
-  display: inline-block;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--waiting-fill);
-  color: var(--on-waiting-fill);
-  letter-spacing: 0;
-}
-
-.band-workspace,
 .task-workspace {
   color: var(--rail-ink-2);
   font-size: var(--t-word);
@@ -1893,6 +1638,68 @@ time,
   margin-bottom: var(--s-3);
 }
 
+/*
+ * The count of the sessions that wait on the person (WaitingCount). It's one
+ * line high whatever it says, so nothing below it moves when a question opens
+ * or closes. Its number is gold only while a session waits: a plus sign alone
+ * says that something couldn't be read.
+ */
+.rail-waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 32px;
+  margin-top: var(--s-2);
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink);
+  font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rail-waiting.selected {
+  background: var(--rail-selected);
+  font-weight: 700;
+}
+
+.rail-waiting-shape {
+  flex: none;
+  color: var(--rail-ink-2);
+}
+
+.rail-waiting-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-count {
+  flex: none;
+  min-width: 20px;
+  padding: 0 var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-3);
+  color: var(--rail-ink-2);
+  font-size: var(--t-bar);
+  line-height: var(--lh-bar);
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-count.someone {
+  background: var(--waiting-fill);
+  color: var(--on-waiting-fill);
+}
+
 .rail-new {
   width: 100%;
   padding: var(--s-2) var(--s-3);
@@ -2091,6 +1898,37 @@ time,
 
 .home-or {
   color: var(--ink-2);
+}
+
+/*
+ * The Waiting screen (WaitingScreen.tsx): one column in the middle of the main
+ * area, with a card for each tree that waits, its gold edge at the top.
+ */
+.waiting-screen {
+  margin: 0 auto;
+}
+
+.waiting-title {
+  margin: 0 0 var(--s-1);
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+}
+
+.waiting-screen .home-tree {
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--waiting-fill);
+  border-radius: var(--r-3);
+  background: var(--surface);
+}
+
+.waiting-screen .home-tree-heading {
+  margin-top: 0;
+}
+
+.waiting-screen .home-items > :last-child > :last-child {
+  border-bottom: 0;
 }
 
 /*

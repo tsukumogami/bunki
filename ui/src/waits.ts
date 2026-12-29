@@ -288,7 +288,7 @@ export const LEAD_ORDER = ["need", "next-instruction", "session", "checks", "tas
 // instruction or an interactive session's own turn, Will resume for
 // anything else armed, and the Stuck fault for a session that isn't
 // interactive and stopped with nothing that will wake it. unknown, Can't tell,
-// is only ever set by rowWaits (waiting.ts), for a wait on a question that
+// is only ever set by rowWaits (waitingCount.ts), for a wait on a question that
 // couldn't be read.
 export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 

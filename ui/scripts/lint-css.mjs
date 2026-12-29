@@ -56,7 +56,7 @@ function typePlants() {
     { name: "a size that isn't in pixels", sheets: add(".label {\n  font-size: 0.9rem;\n}\n"), tokens, expect: /font-size: 0\.9rem, which isn't a size token \(--t- and one word in letters\)$/ },
     { name: "a size without its line height", sheets: add(".label {\n  font-size: var(--t-row);\n}\n"), tokens, expect: /without its line height, --lh-row$/ },
     { name: "a session name that isn't 14", sheets: size(".task-name", "word"), tokens, expect: /makes \.task-name 13px; a session's name in the list is 14px$/ },
-    { name: "a session row that isn't 14", sheets: size(".tasks .turn-entry", "talk"), tokens, expect: /makes \.tasks \.turn-entry 15px; a session's name/ },
+    { name: "a session row that isn't 14", sheets: size(".tasks .task", "talk"), tokens, expect: /makes \.tasks \.task 15px; a session's name/ },
     { name: "session names moved by their token", sheets, tokens: swap(tokens, "--t-row: 14px;", "--t-row: 13px;"), expect: /makes \.task 13px; a session's name/ },
     { name: "conversation text that isn't 15", sheets: size(".message .text", "row"), tokens, expect: /makes \.message \.text 14px; conversation text is 15px$/ },
     { name: "a paragraph of the agent's that isn't 15", sheets: size(".markdown p", "row"), tokens, expect: /makes \.markdown p 14px; conversation text/ },
@@ -105,8 +105,8 @@ function selfTest() {
           '@font-face {\n  font-family: "Some Face";\n  src: url("./fonts/red.woff2") format("woff2");\n}\n' +
           "@media (min-width: 40rem) {\n  .a {\n    padding: 0;\n  }\n}\n" +
           "@keyframes turn {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}\n" +
-          ".mark-asks, .tasks .band-count, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
-          ".tasks .band-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
+          ".mark-asks, .tasks .rail-count, .home-tree, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
+          ".waiting-screen .home-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
           ".problem, .tasks .refused, .field-error {\n  color: var(--danger);\n  border-color: var(--rail-danger);\n}\n",
       ),
       expect: [],
@@ -190,14 +190,14 @@ function selfTest() {
       expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Will resume mark inside the band",
-      sheets: one(".band-tree-heading .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
-      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-tree-heading \.mark-wait \.mark-shape" is not/],
+      name: "a gold token on the Will resume mark inside a card's heading",
+      sheets: one(".home-tree .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.home-tree \.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Will resume mark inside a band need",
-      sheets: one(".band-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
-      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-need \.mark-wait \.mark-shape" is not/],
+      name: "a gold token on the Will resume mark inside a need",
+      sheets: one(".home-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.home-need \.mark-wait \.mark-shape" is not/],
     },
     {
       name: "a danger token on a stop mark",

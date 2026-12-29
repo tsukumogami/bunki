@@ -23,11 +23,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
-import { Home } from "../src/Home";
 import { MessageBox } from "../src/MessageBox";
 import { NewTaskView, PLAIN, StartNoticeView } from "../src/NewTask";
 import { TaskList } from "../src/TaskList";
 import { WAIT_TASK } from "../src/waits";
+import { Home } from "./homeview";
 import { railFor } from "./railfor";
 import { empty, form, list, noFetch, noop, views, workspaces } from "./views";
 

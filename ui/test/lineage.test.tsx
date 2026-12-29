@@ -110,9 +110,9 @@ interface Page {
   // level other than its depth, or when the rows aren't the listed tasks,
   // each once.
   shape(): string[];
-  // band is the band as drawn: its count, null when it shows none, and its
-  // entries' names in order.
-  band(): { count: string | null; names: string[] };
+  // home is what waits as drawn: the count over the list, null when it shows
+  // no number, and the names on the home view in order.
+  home(): { count: string | null; names: string[] };
   refresh(): Promise<void>;
   tick(ms: number): Promise<void>;
 }
@@ -185,13 +185,12 @@ async function withPage(
       assert.deepEqual([...drawn].sort(), core.tasks.map((x) => x.name).sort(), "every listed task is drawn once");
       return shape;
     },
-    band() {
-      const bands = elements(container).filter((e) => e.localName === "section" && e.hasClass("band"));
-      assert.equal(bands.length, 1, "one band");
-      const band = bands[0] as FakeElement;
-      const counts = elements(band).filter((e) => e.hasClass("band-count"));
-      const names = elements(band)
-        .filter((e) => e.hasClass("band-name"))
+    home() {
+      const homes = elements(container).filter((e) => e.localName === "section" && e.hasClass("home"));
+      assert.equal(homes.length, 1, "one home view");
+      const counts = elements(container).filter((e) => e.hasClass("rail-count"));
+      const names = elements(homes[0] as FakeElement)
+        .filter((e) => e.hasClass("home-name"))
         .map((e) => e.textContent);
       return { count: counts.length === 0 ? null : (counts[0] as FakeElement).textContent, names };
     },
@@ -486,8 +485,8 @@ test("a link whose child or parent the page doesn't list isn't drawn", async (t)
 });
 
 // A manager that dispatched two workers, one at its turn and one Waiting on
-// a dialog, and a session at its turn that nothing dispatched. The band
-// counts the Waiting worker, under the manager's tree, and draws the last
+// a dialog, and a session at its turn that nothing dispatched. The home view
+// has the Waiting worker, under the manager's tree, and draws the last
 // under Turn ended, uncounted; the worker at its turn is in neither.
 function managed(): FakeCore {
   const core = new FakeCore();
@@ -498,24 +497,24 @@ function managed(): FakeCore {
   return core;
 }
 
-test("the band's count is right from the first draw: no session with a parent shows before the first lineage read answers", async (t) => {
+test("the home view is right from the first draw: no session with a parent shows before the first lineage read answers", async (t) => {
   const core = managed();
   core.hold(lineagePath(WS));
   await withPage(t, core, async (page) => {
-    const first = page.band();
+    const first = page.home();
     assert.deepEqual(
       first.names.filter((n) => n.startsWith("worker")),
       [],
-      `the band can show sessions that have a parent before the first lineage read has answered: ${JSON.stringify(first)}`,
+      `the home view can show sessions that have a parent before the first lineage read has answered: ${JSON.stringify(first)}`,
     );
-    assert.equal(first.count, null, `no count is drawn while the band is held: ${JSON.stringify(first)}`);
+    assert.equal(first.count, "0+", `the count says there may be one: ${JSON.stringify(first)}`);
 
-    // The lineage read answers: the band counts the Waiting worker under its
+    // The lineage read answers: the count has the Waiting worker under its
     // manager, and holds the one session nothing dispatched, uncounted.
     core.release(lineagePath(WS));
     await settle();
     await page.tick(POLL_MS);
-    const read = page.band();
+    const read = page.home();
     assert.equal(read.count, "1", JSON.stringify(read));
     assert.ok(read.names.includes("worker two") && read.names.includes("solo") && !read.names.includes("worker one"), JSON.stringify(read));
     assert.deepEqual(page.shape(), ["manager[worker one, worker two]", "solo"]);

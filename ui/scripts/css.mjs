@@ -598,14 +598,16 @@ const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-mark|-tint
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
 // Gold means "waiting on you" and nothing else: the Waiting on you mark, a
-// need's two stop marks (whether its session is stopped on it), the band, and the permission request's edge. A selector naming a mark
-// must name one of these marks itself (allowed), so the band's class lets
-// no other mark inside it take gold.
+// need's two stop marks (whether its session is stopped on it), the count over the
+// list, and the top edge of what asks: a permission request and a card of the
+// Waiting screen. A selector naming a mark must name one of these marks itself
+// (allowed), so a card's class lets no other mark inside it take gold.
 const GOLD_CLASSES = [
   /^\.mark-asks$/,
   /^\.mark-holding$/,
   /^\.mark-not-holding$/,
-  /^\.band(-[a-z0-9-]+)?$/,
+  /^\.rail-count$/,
+  /^\.home-tree$/,
   /^\.permission(-[a-z0-9-]+)?$/,
 ];
 // Danger is for errors and refusals, for the button that removes a session,
@@ -652,8 +654,8 @@ const MARK_PARTS = new Set([".mark-shape", ".mark-word", ".mark-knock", ".mark-g
 
 // allowed says a selector may take a gold or danger token: it holds one of
 // the classes allowed it. A selector that names a mark must name an allowed
-// one, so a gold token on another mark inside the band, say the Will
-// resume mark in a band heading, isn't let through by the band's class.
+// one, so a gold token on another mark inside a card, say the Will resume mark
+// in its heading, isn't let through by the card's class.
 function allowed(selector, classes) {
   const found = selector.match(/\.[a-zA-Z_][a-zA-Z0-9_-]*/g) ?? [];
   const ok = (c) => classes.some((re) => re.test(c));
@@ -716,7 +718,7 @@ export function lintCss(file, source, options) {
           problems.push(`${at} ${name} is not a token of tokens.css`);
         }
         for (const [re, classes, what, where] of [
-          [GOLD, GOLD_CLASSES, "gold", "the Waiting on you mark, a need's stop mark, the band or the permission card's edge"],
+          [GOLD, GOLD_CLASSES, "gold", "the Waiting on you mark, a need's stop mark, the count or the edge of a card that asks"],
           [DANGER, DANGER_CLASSES, "danger", "an error, a refusal or the button that removes a session"],
         ]) {
           if (!re.test(name)) {
@@ -775,10 +777,9 @@ export function lintSheets(sheets, options) {
 }
 
 // Text no smaller than this, and text of just this size only on the
-// selectors BAR_WORDS lists: the bar's words and badge numbers. There's no
-// bar yet, so the list is empty.
+// selectors BAR_WORDS lists: the bar's words and badge numbers.
 const SMALLEST = 12;
-const BAR_WORDS = [];
+const BAR_WORDS = [".rail-count"];
 
 // The selectors that draw in a bundled typeface: machine values (times,
 // folders, repositories, counts, tool lines and a command's text) in the
@@ -793,7 +794,6 @@ export const MACHINE = new Set([
   ".task-folded",
   ".tree-stuck",
   ".tasks .age",
-  ".band-figure",
   ".home-age",
   ".home-figure",
   ".permission-card .text",
@@ -808,8 +808,8 @@ const FIXED = [
   {
     what: "a session's name in the list",
     size: 14,
-    must: [".task", ".band-entry", ".band-tree-heading", ".turn-entry"],
-    about: /(^|[\s>])[^\s>]*\.(task|band-entry|band-tree-heading|turn-entry|task-name|band-name|band-title)(\.[\w-]+)*$/,
+    must: [".task"],
+    about: /(^|[\s>])[^\s>]*\.(task|task-name)(\.[\w-]+)*$/,
   },
   {
     what: "conversation text",
