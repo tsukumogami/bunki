@@ -2,12 +2,12 @@
 
 Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 
-- date: 2026-12-28T00:35:28Z
-- bunki: 0.15.0
-- bunki commit: f37552b506d1bc1cd03d33de4b0ab572d4a28df5
-- niwa: 0.73.0
-- koto: 0.63.0
-- shirabe: 0.80.0
+- date: 2026-12-29T01:43:31Z
+- bunki: 0.16.0
+- bunki commit: b9aacb1d73d4cd69992597482c515d781b94a0ef
+- niwa: 0.74.0
+- koto: 0.64.0
+- shirabe: 0.82.0
 - claude code: 2.1.358
 - removal: removed
 

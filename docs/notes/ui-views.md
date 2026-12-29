@@ -138,8 +138,10 @@ answered on the screen, then the rest, and in both the longest wait first across
 all top sessions, a wait that isn't known last. Since when a request waits is only
 in its session's conversation, read after the screen opened, so the cards with
 one move once among themselves: when all of those are read, or `ORDER_WAIT_MS`, a
-second, after the opening, with what's known then. A later answer fills its card
-and moves nothing. Nor does anything move once the person has opened a question,
+second, after the first cards came, with what's known then. A screen opened while
+the first questions are still being read puts all its cards in order at that
+point, and a connection lost before it starts the second again once it's back. A
+later answer fills its card and moves nothing. Nor does anything move once the person has opened a question,
 put the focus in a card or scrolled. The move is one like any other to the guards
 below. `ui/test/cardorder.test.tsx` covers it.
 `ui/test/waitingcount.test.tsx` covers the count and that every place agrees with
@@ -152,8 +154,9 @@ carries `settles("...")`: the rows, a branch's toggle and the entries. Give a ne
 list's buttons that attribute and they're covered. A button that arrived or moved
 on the screen takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
 when the press began. That holds for the first list too, which comes when it's
-read and not when the window opens or a workspace is picked, so the second click
-of a double-click on a workspace opens nothing. It covers any such button, not just the one under the
+read and not when the window opens, so the second click of a double-click on a
+workspace opens nothing. A list that was read while the person chose comes with
+their pick, as their own doing, and only the row under the pointer waits. It covers any such button, not just the one under the
 pointer. The person's own scrolling and what their own press moved, Esc
 included, don't count, but for a button that their click brought under the
 pointer, which a double-click would hit, and for rows the browser scrolls back
@@ -435,10 +438,10 @@ waiting on you", with the count's own text for M and its sentences as hover text
 A short list with no session reads "0 working · 0+ waiting on you" rather than
 "No sessions yet.". This line may wrap in a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
 one read at a time and those with no answer yet
-first, with a second one beside a read that takes longer than a quarter of a
-second, since bunki-core answers 503 to a conversation read past its two
-slots (`useConversations` in `ui/src/conversations.ts`): a session with a permission request bunki holds
-shows its `PermissionCard` in place under its item, answerable there, any
+first, since bunki-core answers 503 to a conversation read past its two
+slots and the session opened next needs the other one (`useConversations` in
+`ui/src/conversations.ts`; bunki#579 has the case of another window). Leaving the
+view ends its read. On the home view a session with a permission request bunki holds shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows
 the last line with words of its last closing
 message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
@@ -602,6 +605,33 @@ opened again while a handed-back message is on its way can ask for that id
 once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
+
+## The page's store, not in use yet
+
+`ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
+page to move over to, part by part. Nothing the page loads imports them, so
+the rest of these notes still describes the page.
+
+`store.ts` holds the entries bunki-core's store sends, by key. `Store.apply`
+takes a line of the feed whole or, when a conversation keeps more items than
+the page has, not at all. What didn't change stays the same object, which is
+what `memo` and the two hooks, `useEntry` and `useDerived`, go by. A derived
+value is a function declared once, outside the parts that read it, since the
+function itself is what the store knows it by. It reads through its `get` alone,
+so never the clock: an age is worked out where it's drawn.
+
+The types there repeat the Go types in `core/internal/store`, and
+`ui/test/store.test.tsx` reads the Go source and fails when a JSON name or an
+`omitempty` differs. A change to a field in `reader.go` or `values.go` changes
+`store.ts` with it.
+
+`kept.ts` holds what isn't the feed's to change: the drafts, the ten
+conversations opened last, and the messages sent that the feed hasn't brought
+yet. `drafts.ts` is still the one the page uses.
+
+`redraws.ts` counts how often each part is drawn, when the window's
+`localStorage` has `bunki.redraws` set to `1` as the page loads.
+`window.bunkiRedraws()` then gives the counts by part and id.
 
 ## The question card
 
