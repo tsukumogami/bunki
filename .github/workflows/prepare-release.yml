@@ -163,8 +163,9 @@ jobs:
       dry-run: ${{ inputs.dry-run }}
       # Each must be green on the release commit. These are every job of
       # ci.yml but the ones release-unlisted-jobs.txt leaves out. ci.yml runs
-      # on each push to main with no path filter, so every commit on main
-      # carries them. One already green is reused, one still
+      # on each push to main or a maintenance branch, release/<major>.<minor>,
+      # with no path filter, so the tip of every push there carries them.
+      # One already green is reused, one still
       # running is waited on, and one that failed has its failed jobs re-run.
       # scripts/check-release-required-checks.sh, run by
       # release-required-checks.yml, holds each line to a job of ci.yml.
