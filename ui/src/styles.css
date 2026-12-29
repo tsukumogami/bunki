@@ -450,10 +450,15 @@ code,
 
 .task-list ul,
 .items {
-  isolation: isolate;
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+/* Copy's z-index (.message-tools) counts only among the messages, so the button
+ * to the newest end stays over it. */
+.items {
+  isolation: isolate;
 }
 
 /*
@@ -637,9 +642,12 @@ code,
  * at the end of this part, all three scroll as one instead. The main area never
  * scrolls while a conversation shows: what stands over that, a notice about a
  * start, scrolls in itself when it's long.
+ *
+ * The main area's padding is on its parts instead, so what scrolls in them runs
+ * to the sheet's edge and is cut off there: .conversation-top,
+ * .conversation-column and .conversation-foot have it, and .remove-place and
+ * the notices have a margin. A new part needs its own.
  */
-/* The parts of a conversation carry the main area's padding, so what scrolls in
- * them runs to the sheet's edge and is cut off there. */
 .main:has(.conversation) {
   display: flex;
   flex-direction: column;
@@ -877,8 +885,11 @@ code,
   box-sizing: border-box;
 }
 
-/* Who wrote a message is only heard: its side and shape show it. */
-.message-by {
+/* Words that only a screen reader needs. Who wrote a message: its side and shape
+ * show it. On a Waiting card, Waiting on you: the card and its shape say so; and
+ * how long the session has waited, in full words. */
+.message-by,
+.only-heard {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2623,17 +2634,6 @@ code,
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-}
-
-/* The shape and the card already say Waiting on you, so only a screen reader
-   needs the word. It also gets how long the session has waited in full words. */
-.only-heard {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .waiting-under,

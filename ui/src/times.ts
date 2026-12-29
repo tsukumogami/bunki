@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 
-// Every time the page shows goes through clock, and every day it names through
-// dayWords, so an hour reads the same wherever it stands. Both are in the
-// computer's own time zone unless a caller names one.
+// Every time the page shows goes through clock, so an hour reads the same
+// wherever it stands. dayWords names the day for a line of its own and for
+// "since when" under the pointer; timeWords and dateWords are for a time inside
+// a sentence, with the month in short. All are in the computer's own time zone
+// unless a caller names one.
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 

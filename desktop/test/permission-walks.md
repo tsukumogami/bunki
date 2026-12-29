@@ -237,7 +237,7 @@ mkdir -p /tmp/bunki-walk && rm -f /tmp/bunki-walk/*
 
 1. In bunki, start task one with the prompt `Say hello and stop.` Wait until it shows Replied.
 2. Start task two with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/one`, then at once select task one, so task two asks while it isn't the open task. Starting a task from the page selects it, and the open task's mark comes sooner than a background one's, which would hide a slow mark.
-3. Expected, within 5 seconds of task two asking (time it from task two's row first reading Working, and record that starting point): the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Replied. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
+3. Expected, within 5 seconds of task two asking (time it from task two's row first reading Working, and record that starting point): the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Replied. Select task two: a card reads `Asks permission to run a command:` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
 4. Click Allow once. Expected: the card goes, the conversation shows `Allowed a command: touch /tmp/bunki-walk/one`, and `ls /tmp/bunki-walk` lists `one`.
 
 ### C2. Deny tells the session no and it carries on; Allow once next makes the action happen

@@ -757,7 +757,7 @@ export function permissionLine(item: Item): string {
   const text = item.text ?? "";
   const question = tool === QUESTION_TOOL;
   const { doing, request } = question ? { doing: "a question", request: "question" } : endedWords(tool);
-  const requestAtStart = `R${request.slice(1)}`;
+  const requestAtStart = `${request.charAt(0).toUpperCase()}${request.slice(1)}`;
   // Some lines have no text: one read back from a session's log, and one of a
   // request that bunki couldn't read.
   const line = (words: string) => (text === "" ? `${words}.` : `${words}: ${text}`);
