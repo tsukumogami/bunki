@@ -42,6 +42,16 @@ class Page {
   hung = new Set<string>();
   failing = new Set<string>();
   asked: string[] = [];
+  // slots is how many conversation reads the core takes at once, reading how
+  // many it's at, and most the most it was ever at.
+  slots = Infinity;
+  reading = 0;
+  most = 0;
+  // notices are the sessions whose conversation says to answer elsewhere, down
+  // says no read gets through, and listed holds the session list back.
+  notices = new Set<string>();
+  down = false;
+  listed: Promise<void> | undefined;
   posts: string[] = [];
   private readonly waiting = new Map<string, () => void>();
 
@@ -65,6 +75,11 @@ class Page {
   // top, the session it's under.
   question(id: string, started: number, minutes: number, top = id): void {
     this.session(id, started);
+    this.asks(id, minutes, top);
+  }
+
+  // asks gives a session that's there a question.
+  asks(id: string, minutes: number, top = id): void {
     this.needs.set(top, [{ identity: `q-${id}`, need_kind: "ask", text: `Question of ${id}?`, shortened: false, notify_text: `Question of ${id}?`, choices: [], age_seconds: minutes * 60, raised_by: { name: `anchor-${id}`, task_id: id } }]);
   }
 
@@ -73,13 +88,24 @@ class Page {
     this.session(id, started, { mark: "waiting", wait: { kind: "dialog", card: false } });
   }
 
-  readonly fetch: Fetch = withNeeds(
+  // late holds a read back, by its path.
+  late = new Map<string, Promise<void>>();
+  readonly fetch: Fetch = async (input, init) => {
+    await this.late.get(input);
+    return this.served(input, init);
+  };
+
+  private readonly served: Fetch = withNeeds(
     async (input, init) => {
+      if (this.down) {
+        throw new Error("the core is away");
+      }
       if (init?.method === "POST") {
         this.posts.push(input);
         return reply(200, { applied: true });
       }
       if (input === "/api/tasks") {
+        await this.listed;
         return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
       }
       if (input === "/api/workspaces") {
@@ -97,11 +123,25 @@ class Page {
       const id = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input)?.[1];
       if (id !== undefined) {
         this.asked.push(id);
+        if (this.reading >= this.slots) {
+          return reply(503, {});
+        }
         if (this.failing.has(id)) {
           return reply(500, {});
         }
-        if (this.hung.has(id)) {
-          await new Promise<void>((resolve) => this.waiting.set(id, resolve));
+        this.most = Math.max(this.most, ++this.reading);
+        try {
+          await (this.hung.has(id)
+            ? new Promise<void>((resolve, reject) => {
+                this.waiting.set(id, resolve);
+                init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+              })
+            : new Promise<void>((resolve) => setImmediate(resolve)));
+        } finally {
+          this.reading--;
+        }
+        if (this.notices.has(id)) {
+          return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [], notice: { kind: "permission", reason: "stood_too_long", attach: `claude attach ${id}` } });
         }
         const minutes = this.raised.get(id);
         const card = minutes === undefined ? {} : { card: { id: `r-${id}`, tool: "Bash", text: "make test", raised_at: new Date(Date.now() - minutes * 60_000).toISOString(), shortened: false, touches_bunki: false } };
@@ -152,7 +192,7 @@ class Page {
   card = (name: string) => this.cards().find((c) => byClass(c, "home-name")[0]?.textContent === name) as FakeElement;
   button = (name: string, says: string) => elements(this.card(name)).find((e) => e.localName === "button" && e.textContent === says);
   filled = () => this.cards().filter((c) => elements(c).some((e) => e.textContent === "Allow once")).length;
-  rows = () => byClass(this.root, "waiting-screen").length;
+  screens = () => byClass(this.root, "waiting-screen").length;
 
   // rect stacks the cards one under the other, and each card's buttons in it.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
@@ -176,7 +216,7 @@ async function settle(): Promise<void> {
   });
 }
 
-async function withPage(t: TestContext, fill: (page: Page) => void, body: (page: Page) => Promise<void>): Promise<void> {
+async function withPage(t: TestContext, fill: (page: Page) => void, body: (page: Page) => Promise<void>, opens = true): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const page = new Page(t, container);
@@ -193,7 +233,9 @@ async function withPage(t: TestContext, fill: (page: Page) => void, body: (page:
       root.render(<App fetchFn={page.fetch} />);
     });
     await settle();
-    await page.open();
+    if (opens) {
+      await page.open();
+    }
     await body(page);
   } finally {
     await act(async () => {
@@ -272,24 +314,25 @@ function three(page: Page): void {
 }
 const AS_LISTED = ["one", "two", "three", "asks"];
 
-test("a read that hangs holds back no other: the order is settled a second after the opening, a request without a time last in its part, and a late answer moves nothing", async (t) => {
+test("a read that hangs doesn't hold up the order: it's settled a second after the opening, a request without a time last in its part, and a late answer moves nothing", async (t) => {
   await withPage(
     t,
     (page) => {
       three(page);
-      page.hung.add("one");
+      page.hung.add("three");
     },
     async (page) => {
       assert.deepEqual(page.names(), AS_LISTED);
       await page.pass(ORDER_WAIT_MS / 2);
-      assert.deepEqual(page.asked, ["one", "two", "three"], "the others are read beside it");
-      assert.equal(page.filled(), 2, "and can be answered");
+      assert.equal(page.filled(), 2, "those read before it can be answered");
+      assert.ok(page.button("three", "Open the session") !== undefined, "and the one that hangs can be opened");
+      assert.equal(page.button("two", "Open the session"), undefined);
       assert.deepEqual(page.names(), AS_LISTED, "nothing moves before the order is settled");
       await page.pass(ORDER_WAIT_MS / 2);
-      const settled = ["three", "two", "one", "asks"];
+      const settled = ["two", "one", "three", "asks"];
       assert.deepEqual(page.names(), settled);
-      page.raised.set("one", 60);
-      await page.answer("one");
+      page.raised.set("three", 60);
+      await page.answer("three");
       assert.equal(page.filled(), 3, "the late one can be answered too");
       assert.deepEqual(page.names(), settled, "where it stood");
       await page.pass(LONG_AFTER);
@@ -372,7 +415,7 @@ test("the scroll back to the top as the screen opens, and one of the session lis
 });
 
 test("after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts", async (t) => {
-  for (const says of ["Allow once", "Deny", "heading"]) {
+  for (const says of ["Allow once", "Deny", "heading", "Open the session"]) {
     // With last's request the younger one, nothing moves, and a press at the
     // same moment counts: it's the move that holds it up.
     for (const [minutes, after, counts] of [
@@ -385,20 +428,150 @@ test("after that move a press on any of a card's buttons does nothing for 700 ms
         t,
         (page) => {
           page.permission("first", 1, 5);
+          page.asks("first", 1);
           page.permission("last", 2, minutes);
           page.hung.add("last");
         },
         async (page) => {
-          // The first card has been there long enough for its own buttons.
+          // The first card also has a question, so it ends in Open the session,
+          // and has been there long enough for its own buttons.
           page.now += LONG_AFTER;
           await page.answer("last");
           assert.deepEqual(page.names(), minutes === 20 ? ["last", "first"] : ["first", "last"]);
           page.now += after;
           await page.press(says === "heading" ? byClass(page.card("first"), "waiting-card-heading")[0] : page.button("first", says));
-          const done = says === "heading" ? page.rows() === 0 : page.posts.length === 1;
+          const done = says === "Allow once" || says === "Deny" ? page.posts.length === 1 : page.screens() === 0;
           assert.equal(done, counts, `${says}, ${after} ms after a request ${minutes} minutes old`);
         },
       );
     }
   }
 });
+
+test("a screen opened before the session list is there puts its cards in the same order", async (t) => {
+  let come = () => {};
+  let tell = () => {};
+  await withPage(
+    t,
+    (page) => {
+      three(page);
+      page.question("elder", 5, 120);
+      page.listed = new Promise((resolve) => (come = resolve));
+      page.late.set("/api/tasks/elder/needs", new Promise((resolve) => (tell = resolve)));
+    },
+    async (page) => {
+      await page.press(byClass(page.root, "rail-waiting")[0]);
+      assert.equal(page.screens(), 1);
+      assert.deepEqual(page.names(), []);
+      come();
+      page.listed = undefined;
+      await page.pass(1);
+      assert.deepEqual(page.names(), [...AS_LISTED], "nothing moves while the first questions are being read");
+      tell();
+      await page.pass(1);
+      assert.deepEqual(page.names(), ["three", "two", "one", "elder", "asks"]);
+      page.permission("new", 6, 200);
+      await page.pass(LONG_AFTER);
+      assert.equal(page.names().at(-1), "new");
+    },
+    false,
+  );
+});
+
+test("a connection lost before the order is settled settles it once it's back", async (t) => {
+  await withPage(
+    t,
+    (page) => {
+      three(page);
+      page.hung.add("one");
+    },
+    async (page) => {
+      page.down = true;
+      await page.press(byClass(page.root, "refresh")[0]);
+      assert.deepEqual(page.names(), [], "nothing is told while it's lost");
+      await page.pass(ORDER_WAIT_MS);
+      page.down = false;
+      await page.answer("one");
+      await page.press(byClass(page.root, "refresh")[0]);
+      assert.equal(page.filled(), 3);
+      assert.deepEqual(page.names(), ["three", "two", "one", "asks"]);
+    },
+  );
+});
+
+test("a question that's all the screen shows while the connection is lost keeps its place when the rest is back", async (t) => {
+  await withPage(
+    t,
+    three,
+    async (page) => {
+      await page.pass(LONG_AFTER);
+      await page.press(elements(page.card("asks")).find((e) => e.getAttribute("aria-expanded") === "false"));
+      page.down = true;
+      await page.press(byClass(page.root, "refresh")[0]);
+      await page.press(byClass(page.root, "wordmark")[0]);
+      await page.press(byClass(page.root, "rail-waiting")[0]);
+      assert.deepEqual(page.names(), ["asks"]);
+      await page.send(byClass(page.card("asks"), "waiting-card-heading")[0], ["focusin"]);
+      page.down = false;
+      await page.pass(LONG_AFTER);
+      await page.pass(LONG_AFTER);
+      assert.equal(page.names().length, 4);
+      assert.equal(page.names()[0], "asks");
+    },
+  );
+});
+
+test("a hand-off notice's Copy takes no press for 700 ms after its card moved", async (t) => {
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+  for (const [after, says] of [
+    [100, []],
+    [SETTLE_MS, ["claude attach first"]],
+  ] as const) {
+    copied.length = 0;
+    await withPage(
+      t,
+      (page) => {
+        page.permission("first", 1, 5);
+        page.notices.add("first");
+        page.permission("last", 2, 20);
+        page.hung.add("last");
+      },
+      async (page) => {
+        page.now += LONG_AFTER;
+        await page.answer("last");
+        assert.deepEqual(page.names(), ["last", "first"]);
+        page.now += after;
+        await page.press(page.button("first", "Copy"));
+        assert.deepEqual(copied, says, `${after} ms after`);
+      },
+    );
+  }
+});
+
+for (const from of ["the Waiting screen", "the home view"]) {
+  test(`${from} reads one conversation at a time, a slow one too, so a session opened meanwhile shows at once, and leaving ends the read`, async (t) => {
+    await withPage(
+      t,
+      (page) => {
+        three(page);
+        page.slots = 2;
+        page.hung = new Set(["one", "two", "three"]);
+      },
+      async (page) => {
+        if (from === "the home view") {
+          await page.press(byClass(page.root, "wordmark")[0]);
+        }
+        await page.pass(ORDER_WAIT_MS);
+        await page.pass(ORDER_WAIT_MS);
+        assert.equal(page.reading, 1);
+        assert.equal(page.most, 1);
+        await page.press(elements(page.root).find((e) => e.hasClass("task") && e.textContent.includes("asks")));
+        assert.equal(page.asked.at(-1), "asks");
+        assert.ok(!page.root.textContent.includes("bunki isn't responding."), page.root.textContent);
+        assert.ok(!page.root.textContent.includes("Loading..."), page.root.textContent);
+        assert.equal(page.reading, 0, "the read of the screen that's gone is over");
+      },
+    );
+  });
+}

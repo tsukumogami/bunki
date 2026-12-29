@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { settles } from "./settle";
 import type { HandOff } from "./types";
 
 // waitSentences say what a Waiting task waits on, by kind.
@@ -47,6 +48,9 @@ interface Props {
   notice: HandOff;
   // clipboard is where Copy puts the command; the browser's by default.
   clipboard?: Clipboard | undefined;
+  // name is Copy's name to the guard for buttons that move (settle.tsx), where
+  // the notice stands among others.
+  name?: string | undefined;
 }
 
 // HandOffNotice tells the person a task waits on something the page can't
@@ -55,7 +59,7 @@ interface Props {
 // to answer in the task's own terminal and offers nothing to copy. After an
 // answer that didn't reach the session it says to look there instead. Every
 // string goes in as a text child, which React escapes.
-export function HandOffNotice({ notice, clipboard }: Props) {
+export function HandOffNotice({ notice, clipboard, name }: Props) {
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const kind = notice.kind in waitSentences ? notice.kind : "dialog";
   const reason =
@@ -90,7 +94,7 @@ export function HandOffNotice({ notice, clipboard }: Props) {
           <p>{look ? LOOK_LEAD : ATTACH_LEAD}</p>
           <div className="attach">
             <code>{attach}</code>
-            <button type="button" onClick={() => void copy()}>
+            <button type="button" onClick={() => void copy()} {...(name === undefined ? {} : settles(name))}>
               Copy
             </button>
           </div>

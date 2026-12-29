@@ -10,12 +10,13 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 This page describes
-[bunki 0.15.0](https://github.com/tsukumogami/bunki/releases/tag/v0.15.0).
+[bunki 0.16.0](https://github.com/tsukumogami/bunki/releases/tag/v0.16.0).
 [The releases page](https://github.com/tsukumogami/bunki/releases/) lists
 every release and its files.
 
-bunki's window lists your agent sessions, says which are working and which
-wait on you, and shows each one's conversation. From it you can start a
+bunki's window lists your agent sessions, one line each with its state in a
+word: Working, Waiting on you, Replied, Will resume, Stuck, Not running, Session
+gone or Can't tell. It shows each one's conversation. From it you can start a
 session, send it a message, and answer its permission requests and its
 questions. A `Bash` request shows the command, says when it asks to run outside
 the sandbox, and has a labelled line for each of the background setting, the
