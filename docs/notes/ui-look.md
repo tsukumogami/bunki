@@ -72,7 +72,9 @@ a new control needs a view there. It works the stylesheet out with
 `ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
 of selector is added there. It skips the rules for a low window, so it throws on
 each that its `LOW_RULES` doesn't list whole: a new or changed one is listed
-there with the reason why it hides nothing.
+there with the reason why it hides nothing. For the dark setting it skips one
+thing, the shadows drawn before and after what floats, whose class names it holds,
+so a new box that floats is added there.
 
 The agent's text in the conversation goes through `AgentText` in
 `ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write

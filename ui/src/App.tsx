@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   answerQuestion,
   getChanges,
@@ -18,7 +19,7 @@ import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
-import { FindField, useFind } from "./FindField";
+import { FIND, FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
 import { inHidden } from "./hidden";
@@ -38,6 +39,7 @@ import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, WORKSPACES, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
+import { StepsTab } from "./StepsTab";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
@@ -203,6 +205,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // The screen last asked for (screen.ts), which `go` alone sets. A
   // window opens on Overview.
   const [asked, setAsked] = useState<Screen>(OVERVIEW);
+  // What's typed in Overview's search field. The list's is another (useFind).
+  const [sought, setSought] = useState("");
   const selected = openedSession(asked);
   // Each session's unsent text, kept while another view shows.
   const [drafts] = useState(() => new Drafts());
@@ -241,8 +245,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
-  // steps is the selected task's workflow step; none until a read answers.
-  const [steps, setSteps] = useState<StepLineState>({ status: "none" });
+  // steps is the selected task's workflow step, undefined until a read answers.
+  const [steps, setSteps] = useState<StepLineState | undefined>(undefined);
   // listFailedNow is listFailed as the step read sees it when its answer
   // arrives, which may be before React has rendered the list's answer.
   const listFailedNow = useRef(false);
@@ -492,7 +496,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       listFailedNow.current = true;
       tell({ failed: true, at });
       setListFailed(true);
-      setSteps(lostLine);
+      setSteps((was) => was && lostLine(was));
     }
   }, [fetchFn, onRefused]);
 
@@ -597,9 +601,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // loadSteps reads the selected task's step. listRead, when given, ends
   // once the same poll's list read has: the list read itself, or the whole
   // refresh in flight when the poll joined one. A step read that fails waits
-  // for it before it's shown, so a failure that comes first can't show the sentence on a
-  // line that was empty when the page is about to show it lost its
-  // connection. Only the step line waits; the list and the conversation
+  // for it before it's shown, so a failure that comes first can't put its sentence
+  // in the Steps tab when the page is about to show it lost its
+  // connection. Only the steps wait; the list and the conversation
   // never wait on the step read.
   const loadSteps = useCallback(
     async (id: string, generation: number, listRead?: Promise<unknown>) => {
@@ -617,7 +621,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         }
         if (r.ok) {
           // An answer is newer than any list failure: the core answered for
-          // this task, so the line follows it even while the list read
+          // this task, so the state follows it even while the list read
           // fails, until a later list failure turns runs into the sentence.
           setSteps(stepLineState(r.value.status, r.value.runs));
         } else if (r.reason === "refused") {
@@ -627,7 +631,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         } else if (listFailedNow.current) {
           // With the connection lost, a failed read says no more than the
           // list's does: runs give way to the sentence, nothing stays nothing.
-          setSteps(lostLine);
+          setSteps((was) => was && lostLine(was));
         } else {
           setSteps({ status: "unreadable" });
         }
@@ -796,10 +800,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Leaving a conversation unmounts it: the text typed and not sent in its
   // message box stays in drafts, and a late read of it is dropped by the
   // generation. Going to the conversation that's open reads nothing again.
+  // Overview's search ends with any of them, one that leads to Overview itself
+  // included.
   const go: Go = useCallback(
     (to) => {
       movedOn.current = to.name !== "new-session";
       setStartedNotice(null);
+      setSought("");
       setAsked((was) => (sameScreen(was, to) ? was : to));
       const id = openedSession(to);
       if (id === selection.current.id) {
@@ -810,7 +817,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       setConversation(null);
       forget(generation);
       setConversationFailed(false);
-      setSteps({ status: "none" });
+      setSteps(undefined);
       if (id !== null) {
         setConversationState("loading");
         void loadConversation(id, generation);
@@ -820,6 +827,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     [loadConversation, loadSteps, forget],
   );
   const goHome = useCallback(() => go(OVERVIEW), [go]);
+  // findSession is the bar's Find: Overview, with the focus in its search field.
+  // Overview is drawn first, so the field is there to take it.
+  const overviewField = useRef<HTMLInputElement>(null);
+  const findSession = () => {
+    flushSync(goHome);
+    overviewField.current?.focus();
+  };
   const openForm = useCallback(() => go(NEW_SESSION_FORM), [go]);
   const show = useCallback((id: string) => go({ name: "conversation", id }), [go]);
   // The ways to the form are handed out only while a session can start.
@@ -997,7 +1011,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Esc goes home from anywhere but a field: in a text box or a select it's
   // the person's way out of typing or of an open list, not of the view. Held
   // down after it closed something else, it does nothing more. It's asked after
-  // the search field, which comes with the workspace, so then it listens anew.
+  // the search fields, so it listens anew once one may have come: the list's
+  // comes with the workspace, and Overview's with its screen. A text that's
+  // still in Overview's field then is hidden beside the open list, and stays:
+  // going home empties it, so it's put back.
+  const onOverview = screen.name === "overview";
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || event.defaultPrevented) {
@@ -1008,10 +1026,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         return;
       }
       goHome();
+      if (onOverview) {
+        setSought(sought);
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [goHome, root]);
+  }, [goHome, root, onOverview, sought]);
 
   // A change of view can take the focused control with it (a home entry, a
   // card's button, the form's Start). Focus then goes to the main area, so
@@ -1053,6 +1074,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     ...(workspace === undefined
       ? []
       : [{ name: "workspaces", label: WORKSPACES_HEADING, short: WORKSPACES_HEADING, tip: WORKSPACES_HEADING, onSelect: openWorkspaces, current: screen.name === "workspaces" } as const]),
+    // The open list has a search field of its own.
+    { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: findSession, disabled: choosing, barOnly: true },
   ];
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
@@ -1109,6 +1132,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       root={root ?? null}
       storage={frameStorage}
       main={region}
+      // The pane beside the open conversation, which other views don't have.
+      pane={
+        choosing || selected === null
+          ? undefined
+          : { session: selected, tabs: [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+      }
       items={items}
       top={
         <>
@@ -1139,7 +1168,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
       place={`${screen.name} ${selected ?? ""}`}
-      find={root === null ? undefined : <FindField text={find.text} onText={find.onText} />}
+      find={root === null ? undefined : <FindField text={find.text} onText={find.onText} byKey />}
       list={(picked) => (
         <TaskList
           list={list}
@@ -1179,7 +1208,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
       )}
       {screen.name === "overview" && (
-        <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} />
+        <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} find={{ text: sought, onText: setSought, input: overviewField }} />
       )}
       {!choosing && selected !== null && (
         <Conversation
@@ -1191,7 +1220,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           conversation={shownConversation}
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
-          steps={steps}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}

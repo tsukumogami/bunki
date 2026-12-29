@@ -18,3 +18,10 @@ export function seeks(typed: string): boolean {
 export function nameHolds(name: string, typed: string): boolean {
   return plain(name).includes(plain(typed));
 }
+
+// foundIn are the sessions whose name holds what was typed, in the order
+// they're given in. The list and Overview both ask it, so the same text finds
+// the same sessions in both.
+export function foundIn<T extends { task: { name: string } }>(sessions: readonly T[], typed: string): T[] {
+  return sessions.filter(({ task }) => nameHolds(task.name, typed));
+}
