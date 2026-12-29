@@ -949,6 +949,37 @@ the pointer, since something else is under it then. Another session keeps the pi
 tab and starts its content anew. A tab calls `onGone` when what holds the focus in it
 is about to go, and the focus then moves to the tab's button.
 
+`Frame.tsx` is the only caller of `paneOf`, as of `frameOf`, and App gives it the tabs
+while a conversation is open. Without them there's no pane and no title bar button.
+Beside the conversation the pane has the layout's third column. While it's in the
+conversation's place the main area stays mounted, `inert` and with `visibility: hidden`,
+so what's typed and where it was scrolled to are kept. Open and enlarged are different
+things: only the first is stored, in the entry of `bunki.frame` that holds the list's
+choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
+so neither choice writes over the other.
+
+Focus that was in a pane that went, or in a conversation the pane now covers, goes to
+the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
+runs before it takes the pane off the page. A list laid over the
+pane takes the focus from it to the fold button. Escape puts away a laid-over list
+first and then the covering pane, but in a search field with a word in it that word
+goes first. A change of what the main area shows ends the covering too.
+
+After a press on the pane's own button a square of the clear layer stays where it was,
+as after a pick in the laid-over list. A pane that gave the place back by itself, once the
+window had room, leaves the whole layer.
+
+The pane keeps the width it's shown at while the person moves the list's edge, which
+stops where the conversation has its 400 pixels. A pane that the window had narrowed is
+shown at less than its chosen width, and would take what a narrower list leaves, so the
+list couldn't have it back. So a move of the list's edge makes the shown width the
+chosen one there. A press that moves nothing and a drag that's called off don't. One
+case is left: in a window 960 to 1023 pixels wide a narrower list can bring the pane
+back, and then only folding the pane lets the list be 304 wide again. The drag that
+brought the pane back can still go to where it began.
+
+Both edges show one line, drawn by one rule, under the pointer and through a drag.
+
 Beside the conversation the pane is part of the panel and has its colours. In the
 conversation's place it's the sheet, with the text at a conversation's size, so a
 rule for the sheet's place or its corners names `.pane.over` beside `.main`.
@@ -961,7 +992,8 @@ makes the pane scroll. A workflow without `history` says "The step history can't
 read." over the one step that's known, its state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
 read and a lost connection each have a sentence, and no list.
-`ui/test/sidepane.test.tsx` covers the pane and the tab.
+`ui/test/sidepane.test.tsx` covers the pane and the tab, and `ui/test/pane.test.tsx` the
+whole page with it.
 
 ## The page's store, not in use yet
 

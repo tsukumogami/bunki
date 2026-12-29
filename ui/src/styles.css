@@ -288,7 +288,7 @@ code,
 .veil {
   z-index: 8;
   grid-row: 2 / -1;
-  grid-column: 2;
+  grid-column: 2 / -1;
 }
 
 .veil.spot {
@@ -447,18 +447,41 @@ code,
   padding: 0 var(--s-2) var(--s-1);
 }
 
-/* The list's edge, for a drag or the arrow keys. It lies clear of the rows and
- * of all but a pixel of the scrollbar. */
-.list-edge {
+/* The list's edge and the pane's, for a drag or the arrow keys. A line in the
+ * middle shows under the pointer and through a drag. */
+.list-edge,
+.pane-edge {
   position: absolute;
   z-index: 1;
   top: 0;
-  right: -8px;
   bottom: 0;
   width: 9px;
   cursor: col-resize;
   user-select: none;
   touch-action: none;
+}
+
+.list-edge::after,
+.pane-edge::after {
+  content: "";
+  position: absolute;
+  top: var(--s-3);
+  bottom: var(--s-3);
+  left: 4px;
+  width: 2px;
+  border-radius: var(--r-1);
+}
+
+.list-edge:hover::after,
+.list-edge:active::after,
+.pane-edge:hover::after,
+.pane-edge:active::after {
+  background: var(--accent);
+}
+
+/* Clear of the rows and of all but a pixel of the scrollbar. */
+.list-edge {
+  right: -8px;
 }
 
 .menu-item {
@@ -607,11 +630,6 @@ code,
 /* A number with no fill of its own covers the icon's lines behind it. */
 .icon-item .rail-count:not(.someone) {
   background: inherit;
-}
-
-/* The third column holds nothing yet and takes no space. */
-.context {
-  display: none;
 }
 
 /* An icon in the middle of a square. The button's word comes after it, past the
@@ -3564,9 +3582,45 @@ code,
   color: var(--ink);
 }
 
+/* The setup band is over the conversation alone, so the pane starts beside it. */
 .pane.beside {
+  grid-row: 2 / -1;
   grid-column: 3;
   padding-left: 2px;
+}
+
+/* The panel shows between the sheet and the pane by the sheet's edge alone. */
+.main.paned {
+  margin-right: 0;
+}
+
+/* The conversation under the pane keeps its size and where it's scrolled to. */
+.main.covered {
+  visibility: hidden;
+}
+
+/* Clear of what the pane shows and of all but a pixel of the conversation's
+ * scrollbar. The list's edge has the rest. */
+.pane-edge {
+  left: -1px;
+}
+
+/* The title bar's button for the pane, blue while the pane is there. */
+.pane-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.pane-button[aria-pressed="true"] {
+  color: var(--rail-working);
 }
 
 .pane.over {
@@ -3626,7 +3680,7 @@ code,
 }
 
 .pane-note {
-  margin: 7px var(--s-2);
+  margin: var(--s-2);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
@@ -3636,7 +3690,7 @@ code,
 }
 
 .step-run-name {
-  margin: 2px var(--s-2) var(--s-1);
+  margin: var(--s-1) var(--s-2);
   font-size: var(--t-row);
   font-weight: 600;
   line-height: var(--lh-row);
@@ -3667,13 +3721,12 @@ code,
   outline-offset: -2px;
 }
 
-.step-row .mark {
-  line-height: 0;
-}
-
-.step-row .mark-shape {
-  margin: 3px 0;
-  vertical-align: top;
+/* As tall as a line of the words, so the compact mark in it is centred on the
+ * first. */
+.step-mark {
+  display: flex;
+  align-items: center;
+  height: var(--lh-row);
 }
 
 .step-done {
@@ -3711,12 +3764,12 @@ code,
   line-height: var(--lh-talk);
 }
 
-.pane.over .step-row .mark-shape {
-  margin: 5px 0;
+.pane.over .step-mark {
+  height: var(--lh-talk);
 }
 
 .pane.over .step-time {
-  margin: 2px 0;
+  line-height: var(--lh-talk);
 }
 
 /*
@@ -3845,7 +3898,8 @@ code,
 :root .rail-fold:enabled:hover,
 :root .icon-item:enabled:hover,
 :root .refresh:enabled:hover,
-:root .new-window:enabled:hover {
+:root .new-window:enabled:hover,
+:root .pane-button[aria-pressed="false"]:enabled:hover {
   color: var(--rail-ink);
 }
 

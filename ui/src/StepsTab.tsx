@@ -105,7 +105,7 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
     >
-      {current ? <Mark task={{ mark: "working" }} wordless /> : <Tick />}
+      <span className="step-mark">{current ? <Mark task={{ mark: "working" }} compact wordless /> : <Tick />}</span>
       <span className="step-words">{words === "" ? state : words}</span>
       {at !== undefined && (
         <time className="step-time" dateTime={at}>
@@ -123,7 +123,7 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
 // Tick is drawn like a mark, for a step that's done.
 function Tick() {
   return (
-    <span className="mark step-done">
+    <span className="mark compact step-done">
       <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
