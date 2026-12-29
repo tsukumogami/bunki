@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { arrange, needsBand, railOrder, type LineageByRoot, type NeedsBand, type RootLineage, type TreeRead } from "../src/lineage";
 import { cutText, notifyBatch, notifyBody, NOTIFY_MAX, windowBridge } from "../src/notify";
-import type { LineageLink, Mark, Need, TaskEntry, WaitDoc } from "../src/types";
+import type { LineageLink, Mark, Need, TaskEntry, WaitDoc, WaitRecord } from "../src/types";
 import { raiserKey, type WaitRead } from "../src/waits";
 
 // The contract, read from the repository's testdata; the bundle runs from
@@ -37,10 +37,10 @@ function need(identity: string, name: string, kind: Need["need_kind"], text: str
   };
 }
 
-// answer is an ok wait answer from session, its wait in effect, that marks
-// each need blocking, arrived at at.
+// answer is an ok wait answer from session, its wait in effect, that names
+// each need and marks it blocking, arrived at at.
 function answer(session: string, blocking: string[], at: number): WaitRead {
-  const wait: WaitDoc["wait"] = { recorded_at: "2026-12-18T09:55:00Z", activity_hook: "seen", items: [], ended_at: null };
+  const wait: WaitDoc["wait"] = { recorded_at: "2026-12-18T09:55:00Z", activity_hook: "seen", items: [{ kind: "need", met: false, needs: blocking }], ended_at: null };
   const doc: WaitDoc = { status: "ok", armed: true, session, wait, needs: blocking.map((identity) => ({ identity, need_kind: "ask", blocking: true })) };
   return { state: "read", doc, at };
 }
@@ -75,14 +75,63 @@ test("notifyBatch gives the contract's batches, which the desktop app's rule tak
   assert.deepEqual(notifyBatch(band("your_turn", 1_005_000, 65)), contract.batches[1]);
 });
 
-test("the band carries the read each stop was told from: its arrival and whether it was the harness read or a read by name", () => {
+test("a question is stopped_on only while a wait in effect names it, while the page's mark goes by the session's own", () => {
+  const NAMES: WaitRecord = {
+    recorded_at: "2026-12-18T09:55:00Z",
+    activity_hook: "seen",
+    items: [{ kind: "time", met: false, at: "2026-12-19T10:00:00Z" }, { kind: "need", met: false, needs: [N2, N1] }],
+    ended_at: null,
+  };
+  const ENDED: WaitRecord = { ...NAMES, ended_at: "2026-12-18T09:58:00Z" };
+  // Later waits in effect that don't name the question, beside which koto
+  // keeps it blocking: one a workflow state's wait: marker recorded, and one a
+  // host program did.
+  const STATE: WaitRecord = { ...NAMES, items: [{ kind: "time", met: false, at: "2026-12-19T10:00:00Z" }] };
+  const HOST: WaitRecord = { ...NAMES, activity_hook: "host", items: [{ kind: "next-instruction", met: "unknown" }] };
+  const { items: _, ...itemless } = NAMES;
+  // drawn is the page's mark on r-turn's question and what the app is told
+  // of it, when koto marks the question blocking and gives this wait.
+  const drawn = (mark: Mark, wait: WaitRecord | null | undefined) => {
+    const read = answer("anchor-r-turn", [N1], 1_000_000) as Extract<WaitRead, { state: "read" }>;
+    const doc: WaitDoc = { ...read.doc };
+    if (wait === undefined) {
+      delete doc.wait;
+    } else {
+      doc.wait = wait;
+    }
+    const told: WaitRead = { ...read, doc };
+    const arranged = arrange([task("r-turn", mark)], lineage([]), undefined, false, railOrder);
+    const needs = new Map<string, TreeRead>([
+      ["r-turn", { state: "ok", needs: [need(N1, "anchor-r-turn", "ask", "Ship the report?", 60, "r-turn")], unread: false, familyUnread: false }],
+    ]);
+    const raisers = new Map([[raiserKey("r-turn", "anchor-r-turn"), told]]);
+    const b = needsBand(arranged, needs, { reads: new Map([["r-turn", told]]), raisers, now: 1_000_000 });
+    const marks = b.trees.flatMap((t) => t.items).flatMap((i) => (i.kind === "need" ? [i.stop] : []));
+    return [...marks, ...notifyBatch(b).needs.map((o) => o.stop)];
+  };
+  assert.deepEqual(drawn("your_turn", NAMES), ["holding", "stopped_on"], "stopped on it for the first time");
+  assert.deepEqual(drawn("working", ENDED), ["not_holding", "moved_past"], "at work again");
+  assert.deepEqual(drawn("your_turn", ENDED), ["holding", "moved_past"], "that turn's end");
+  assert.deepEqual(drawn("waiting", ENDED), ["holding", "moved_past"], "waiting, its wait ended");
+  assert.deepEqual(drawn("your_turn", null), ["holding", "moved_past"], "no wait");
+  assert.deepEqual(drawn("your_turn", undefined), ["holding", "moved_past"], "an answer without the field");
+  assert.deepEqual(drawn("your_turn", STATE), ["holding", "moved_past"], "a workflow state's wait, which doesn't name it");
+  assert.deepEqual(drawn("your_turn", HOST), ["holding", "moved_past"], "a host program's wait, which doesn't name it");
+  assert.deepEqual(drawn("your_turn", { ...NAMES, items: [{ kind: "need", met: false, needs: [N2] }] }), ["holding", "moved_past"], "a wait that names another question");
+  assert.deepEqual(drawn("your_turn", { ...NAMES, items: [{ kind: "need", met: false }, { kind: "later", met: false, needs: [N1] }] }), ["holding", "moved_past"], "items bunki doesn't know");
+  assert.deepEqual(drawn("your_turn", itemless as WaitRecord), ["holding", "moved_past"], "a wait without items");
+  assert.deepEqual(drawn("working", NAMES), ["not_holding", "moved_past"], "at work, a new wait that names it recorded");
+  assert.deepEqual(drawn("your_turn", NAMES), ["holding", "stopped_on"], "stopped on the new wait");
+});
+
+test("the band carries the read each stop was told from: its arrival, whether it was the harness read or a read by name, and whether a wait in effect named it", () => {
   const items = band("your_turn", 1_005_000, 65).trees.flatMap((t) => t.items);
   const read = (identity: string) => {
     const item = items.find((i) => i.kind === "need" && i.need.identity === identity);
     return item?.kind === "need" ? item.read : undefined;
   };
-  assert.deepEqual(read(N1), { at: 1_005_000, source: "harness" });
-  assert.deepEqual(read(N2), { at: 1_005_000, source: "raiser" });
+  assert.deepEqual(read(N1), { at: 1_005_000, source: "harness", named: true });
+  assert.deepEqual(read(N2), { at: 1_005_000, source: "raiser", named: true });
 });
 
 test("a need whose stop mark can't tell is left out: a stale, failed or missing read, a raiser that can't be read, a raiser koto wouldn't name", () => {
