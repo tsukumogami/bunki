@@ -118,8 +118,9 @@ cards are as many as the number says, but for a session that isn't counted. A
 card has the session's name, how long it has waited (its oldest question, or its
 permission request), "under" and its top session's name when it has one, its
 workspace when the list holds several, then its items. A permission request is
-answered in the card itself, with no card of its own inside. A card with anything
-else ends in "Open the session", since a question is answered there. A question
+answered in the card itself, with no card of its own inside, and so is a question
+whose every option has a button (see "Answering an ask"). A card with anything
+else ends in "Open the session". A question
 names its raiser only when that isn't the card's session. The screen draws what
 has been read so far while the rest is coming, says every reason for a plus over
 the cards rather than in one, and keeps the order it had when it opened
@@ -260,12 +261,11 @@ in that place still show the pointer. The keyboard's own clicks pass.
 
 `OpenAsk` (`ui/src/OpenAsk.tsx`) draws one ask, on the Waiting
 screen. It takes the ask's identity, the need, its state and what to do on an
-answer, and reads no list, selection or timer. Nothing calls `onAnswer` yet:
-answering is bunki#186, and until then the open ask has no control that answers
-or looks like it does.
+answer, and reads no list, selection or timer.
 
-Closed, it's koto's question alone, on the button that opens it, so nothing below
-moves when the content arrives. The button's hover text, which is its description too,
+Closed, it's koto's question, on the button that opens it, so nothing below
+moves when the content arrives, and under it the options as buttons once bunki
+can take an answer (see "Answering an ask"). The button's hover text, which is its description too,
 says what the ask needs and the lines its caller gives (`hint`): on the Waiting screen its
 kind and whether the session is stopped on it. The content's own question shows in the
 open ask, as "Question in full", only when it differs.
@@ -277,7 +277,8 @@ details of this ask". It opens in every case. Then come what's needed, or the co
 label when it doesn't say, the background, the problem, the command with a Copy button, the
 possible answers with their reasons, what waits on the answer, and
 `/shirabe:pending` with a Copy button, which is what to type in the session
-that asked. All of it is koto's text as bunki-core escaped and cut it, put in
+that asked. The line before it says that the ask can't be answered in bunki, but
+only once that's known (`NOT_HERE_LEAD`). All of it is koto's text as bunki-core escaped and cut it, put in
 as text, so Markdown, HTML and links show as characters. A command comes whole
 or not at all (`command_withheld`), and Copy copies the string that's drawn.
 
@@ -310,6 +311,69 @@ Its buttons are behind the permission card's guard (`CardPlace` with
 nothing. No room is left above an ask, since that would move the rest of the
 list. `ui/test/openask.test.tsx` covers this, but for an ask that moves to
 another tree or whose top session leaves.
+
+## Answering an ask
+
+`AskAnswer` (`ui/src/AskAnswer.tsx`) is the place under a question where it's
+answered. An option has a button when it has a `key` in the needs answer and
+bunki-core said yes to a look (`GET .../answer`). An option with `own_words`, or
+with no key beside others that have one, gets a sentence instead: that answer is
+given in the session that asked.
+
+The first press picks an option and sends nothing. The place then asks whether
+to send that answer, with the option's own reason, whole, and the rule it sets for
+later, where it has them, and "Send the answer" sends it once. One question at a time
+asks that: choosing on another closes the first. If the question goes or reads
+otherwise meanwhile, nothing is sent and the place says why. Details that were still
+being read then may arrive. Nothing takes an answer back, so that's the one question the
+page asks. Then the place says what came of it, and keeps saying it until the person
+presses Dismiss. Only the plain word that an answer was recorded also goes on
+leaving the screen. "Try again" is there only when bunki-core says a second try may
+help (`try_again`) and the question is still listed. It's a new press: the page never
+sends an answer again by itself, and the sentence over it names the answer it sends.
+
+Of an answer that bunki-core can't tell was recorded, there's nothing to press until the
+question has been read again (`reread` in `ui/src/answering.ts`). Still open, its options
+come back; gone from the list, the place says so and points to the session. The list's own
+reads can't serve for that, since one that finds nothing new changes nothing.
+
+What came of a press is kept in the window's memory alone: after a reload a command to
+run is gone.
+
+`ui/src/answerPress.ts` has both requests and `ui/src/answerWords.ts` a sentence
+for each result and reason. Three rules hold there:
+
+- The page says a question is answered only from what bunki-core said of a
+  press, never because the question left the list.
+- "Nothing was sent" and "wasn't recorded" are said only on bunki-core's own word,
+  or on a status it gives before it runs koto. A wait of `PRESS_TIMEOUT_MS`, a lost
+  connection, a 500 or a reply that can't be read is "bunki can't tell".
+- A machine or a command that isn't in the reply may be one that koto gave and bunki-core
+  left out. No sentence says that koto gave none. In place of a command stands the one
+  koto usually gives, built from the question's identity, and said to be the usual one.
+
+`useAnswering` (`ui/src/answering.ts`), which App calls, looks at each question
+once for as long as the window is open, from the first time the Waiting screen
+draws it, and at two at a time, as bunki-core does; more would only take up the
+browser's connections. A look that got no reply is made again only after the
+connection was lost and came back. App calls it so that an answer sent before the
+person goes to another screen still has its result there when they come back.
+In another workspace a late result is dropped with the asks' states.
+
+A question that a press settled is taken out of the band at once
+(`withoutAnswered` in `ui/src/lineage.ts`), so the count and the rows agree with
+the card though koto's list may hold it for some seconds more. The Waiting screen
+still draws it, marked `gone`, until its result is put away (`withPressed` in
+`ui/src/askStates.ts`), and so does one that leaves the list while its answer is on
+its way. A card that holds nothing else has a plain top edge in place of the gold one.
+
+A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter that's
+still down sends nothing, and Cancel or Escape puts it back on that option. After any other press
+the place takes the focus itself; when it goes too, the question does, or the main area once the
+card has gone. All its buttons are behind the
+ask's guard, so a double-click on an option doesn't send it. While the connection is
+lost they're disabled, but for Cancel and Dismiss. `ui/test/answerask.test.tsx` covers
+all of this but the focus, which the fake DOM doesn't keep.
 
 ## The fold
 

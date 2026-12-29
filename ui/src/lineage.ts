@@ -460,7 +460,10 @@ export type NeedsByTop = ReadonlyMap<string, TreeRead>;
 // was (the raiser's harness read in the tree, or its read by name), so
 // notifyBatch carries the band's own read and never works the source out
 // again.
-export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead };
+export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead; gone?: true };
+
+// gone, on a need, says that it's no longer in the list and is drawn only for what
+// came of the person's answer to it (useShownTrees). The band itself has none.
 
 // BandRead is the answer a need's stop was told from: when it arrived (the
 // page's clock, in milliseconds), its source, and whether a wait in effect
@@ -572,6 +575,21 @@ export function whileChoosing(band: NeedsBand): NeedsBand {
 function bandOf(trees: BandTree[], troubles: NeedsBand["troubles"], state: BandState, listShort: boolean): NeedsBand {
   const count = trees.reduce((n, t) => n + t.items.length, 0);
   return { trees, troubles, count, state, listShort, counted: state !== "reading" && count > 0, empty: state === "read" && !listShort && count === 0 };
+}
+
+// withoutAnswered is band without the needs settled holds, which a press answered
+// or found closed: koto's list may hold one for a few seconds more. A wait that was
+// merged with one stands on its own again.
+export function withoutAnswered(band: NeedsBand, settled: ReadonlySet<string>): NeedsBand {
+  const isSettled = (i: BandItem) => i.kind === "need" && settled.has(i.need.identity);
+  if (!band.trees.some((t) => t.items.some(isSettled))) {
+    return band;
+  }
+  const trees = band.trees.flatMap((tree) => {
+    const items = tree.items.flatMap((i): BandItem[] => (i.kind === "wait" || !isSettled(i) ? [i] : i.wait === undefined ? [] : [{ kind: "wait", entry: i.wait }]));
+    return items.length === 0 ? [] : [{ ...tree, items }];
+  });
+  return { ...band, ...bandOf(trees, band.troubles, band.state, band.listShort) };
 }
 
 // Tree is a top session and every session drawn below it, top first, in

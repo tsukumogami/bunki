@@ -307,7 +307,7 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
 
 // refusalReason reads the reason word of a 403, 409 or 503 answer, or "" when
 // there's none.
-async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
+export async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
     const body = resp.json();
     const doc: unknown = await (timedOut === undefined ? body : Promise.race([body, timedOut]));

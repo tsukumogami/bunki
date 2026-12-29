@@ -313,6 +313,10 @@ export interface NeedChoice {
   meaning: string;
   meaning_shortened: boolean;
   meaning_full_text?: string;
+  // key is what bunki-core knows the option by, when a person's answer can name
+  // it. own_words says it needs what the person would write, so it has none.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedRaiser is the session that raised a need: koto's name for it and,
@@ -346,6 +350,9 @@ export interface ContentOption {
   description?: ShownText;
   rule?: ShownText;
   standing?: boolean;
+  // key and own_words are as in NeedChoice.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedContent is what the session that raised a need wrote beside its

@@ -2185,6 +2185,63 @@ time,
   line-height: var(--lh-word);
 }
 
+/*
+ * Where a question is answered (AskAnswer.tsx), under its sentence: the options as
+ * buttons side by side, none of them filled, as the design draws them. A long
+ * option wraps inside its button. Only the button that sends the answer is filled.
+ */
+.ask-answer:focus-visible {
+  outline-offset: 0;
+}
+
+.ask-answer p {
+  margin: var(--s-1) 0;
+  overflow-wrap: anywhere;
+}
+
+.ask-answer .ask-reason {
+  white-space: pre-wrap;
+}
+
+.ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+}
+
+.ask-options button {
+  max-width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ask-options .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ask-options button:disabled {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-3);
+}
+
+.ask-answer .ask-not-here {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
 /* No height while it has nothing to say, but still there: with display none a
    screen reader would meet it and its words at once, and might not read them. */
 .ask-unchecked:empty {
@@ -2203,6 +2260,13 @@ time,
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A command to run after an answer stands in the permission card's box. */
+.ask-run code {
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--sunken);
 }
 
 /* What came of a Copy has its line before there's anything to say. */
@@ -2750,15 +2814,24 @@ time,
   padding: 0;
 }
 
-/* One card for each session that waits. */
-.waiting-card {
+/* One card for each session that waits. One that's only there for what came of
+   an answer has the gold edge's room without the gold, so nothing moves. */
+.waiting-card,
+.answered-card {
   margin-bottom: var(--s-3);
   padding: var(--s-3) var(--s-4);
   border: 1px solid var(--line);
-  border-top: 4px solid var(--waiting-fill);
   border-radius: var(--r-3);
   background: var(--surface);
   box-shadow: 0 1px 0 var(--line);
+}
+
+.waiting-card {
+  border-top: 4px solid var(--waiting-fill);
+}
+
+.answered-card {
+  border-top: 4px solid var(--line);
 }
 
 .waiting-card-heading {
@@ -2815,6 +2888,7 @@ time,
 }
 
 .waiting-card .home-need,
+.answered-card .home-need,
 .waiting-card .home-card {
   padding: 0;
   border-bottom: 0;
@@ -2837,7 +2911,8 @@ time,
   flex-wrap: wrap;
 }
 
-.waiting-card .need-text {
+.waiting-card .need-text,
+.answered-card .need-text {
   font-size: var(--t-talk);
   line-height: var(--lh-talk);
 }
@@ -2858,7 +2933,8 @@ time,
 }
 
 @media (max-width: 600px) {
-  .waiting-card {
+  .waiting-card,
+  .answered-card {
     padding-right: var(--s-1);
     padding-left: var(--s-1);
   }

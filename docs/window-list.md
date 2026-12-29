@@ -605,14 +605,14 @@ counted and has no card.
 
 Read what a session asks of a person: its question at a glance, and what it needs on resting the
 pointer on it. Press it for what it needs, the background, the whole question, however long, the answers it offers and what each one means, a
-command to copy, what waits on the answer, and where to answer, since the window can't yet. When the
+command to copy, what waits on the answer, and what to type to answer it in the session instead. When the
 details can't be read or shown, an open one couldn't be checked again, or copying fails, the window
 says so. A press meant for something else, landing just as the question appears or moves, neither
 opens nor closes it and copies nothing.
 
 - test: `ui/test/openask.test.tsx` "a closed ask is its question alone, on the button that opens it" 1f625cff0890
 - test: `ui/test/openask.test.tsx` "a closed ask is the same whatever the read of the details came to, and the open one says why it has none" 0050888e4142
-- test: `ui/test/openask.test.tsx` "an open ask shows the whole of it, and where to answer, with no control that answers" efd6c0e9afaa
+- test: `ui/test/openask.test.tsx` "an open ask shows the whole of it, and where to answer, with no control that answers when no option has a key" c72c9a54b51e
 - test: `ui/test/openask.test.tsx` "text shows as its characters, and a shortened one shows whole after Show all" 5c41bdfb1918
 - test: `ui/test/openask.test.tsx` "a double-click on Copy copies the command as it's shown, and does nothing else" b3a26387658f
 - test: `ui/test/openask.test.tsx` "an open ask a read couldn't check stays with its text and says so, until a read has it again" cd77de13df14
@@ -622,6 +622,38 @@ opens nor closes it and copies nothing.
 - test: `ui/test/waitingscreen.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" ad6879084870
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" fbbe15874245
 - test: `ui/test/openask.test.tsx` "a press within 700 ms of an ask's buttons moving does nothing, and one after that works" adcfeafeef5b
+
+### answer-a-need
+
+Answer what a session asks from the Waiting screen: press one of the options under the question, then
+send that answer or cancel, with Escape too. Before it's sent the window shows the option's own
+reason. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
+another question closes the first, and a question that changed or went meanwhile takes no answer. The
+window then says what came of it: that it's answered, that it wasn't recorded and why, or that it
+can't tell. It gives the machine to answer on or the command to run when it knows them, and a second
+try where one may help. When it can't tell, the options come back once the question was read again
+and is still open. A rule that an option sets for later is said before it's sent. An option that
+needs the person's own words, and a question the window can't take an answer to, say to answer in the
+session.
+
+- test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
+- test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
+- test: `ui/test/answerask.test.tsx` "an answer that couldn't be recorded can be tried again, by a new press" 8b36af0a8711
+- test: `ui/test/answerask.test.tsx` "a session on another machine gets the machine's name, no second try, and nothing that looks answered" 813aea147cf7
+- test: `ui/test/answerask.test.tsx` "a command to run is shown whole with a Copy button, and stays while the person is elsewhere" ea47d63bf7f9
+- test: `ui/test/answerask.test.tsx` "no buttons without a yes from the look, or without a key; the open question says where to answer" 4bdfa55b34fc
+- test: `ui/test/answerask.test.tsx` "an option that needs the person's own words says where to give it, beside the ones with a button" 20b5b7889ecc
+- test: `ui/test/answerask.test.tsx` "a rule that goes with an option is said before it's sent" 9f94f17bf349
+- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" 2ff46caea65d
+- test: `ui/test/answerask.test.tsx` "only bunki-core's own word says that nothing was sent: every other end of a press is not known" a2b8bf36872d
+- test: `ui/test/answerask.test.tsx` "once the question is no longer in the list, its card offers no answer: not the options, not Send, not Try again" 7b6b7004ce6b
+- test: `ui/test/answerask.test.tsx` "while bunki-core can't be reached nothing can be sent, and what came of an answer can still be put away" a2d9cc122fbc
+- test: `ui/test/answerask.test.tsx` "the confirmation has the option's own reason, whole, between the question and the buttons, and nothing for an option without one" 1900fda79b1e
+- test: `ui/test/answerask.test.tsx` "Escape takes the confirmation back and sends nothing, and the Waiting screen stays" 4e5beae4283d
+- test: `ui/test/answerask.test.tsx` "one confirmation is open at a time: choosing on another question closes the first and sends nothing" 053b30b1fe60
+- test: `ui/test/answerask.test.tsx` "a question that changed while its answer waited to be confirmed takes none, and the card says why" c9add59652f0
+- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known the options come back only once the question was read again and is still open" b892196c2440
+- test: `ui/test/answerask.test.tsx` "after an upload that's owed the person chooses an answer afresh, with the usual command there when koto's isn't" a3eb6e240e7e
 
 ### see-which-need-blocks
 

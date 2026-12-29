@@ -37,7 +37,7 @@ export function needContent(v: unknown): NeedContent {
 }
 
 // shownText is v when it's a text to show; an empty one is none.
-function shownText(v: unknown): ShownText | undefined {
+export function shownText(v: unknown): ShownText | undefined {
   if (typeof v !== "object" || v === null) {
     return undefined;
   }
@@ -50,6 +50,12 @@ function shownText(v: unknown): ShownText | undefined {
     out.full_text = t.full_text;
   }
   return out;
+}
+
+// sending is what bunki-core says of sending an option: the key it knows it by,
+// or that it needs the person's own words.
+export function sending(o: Record<string, unknown>): { key?: string; own_words?: true } {
+  return { ...(typeof o.key === "string" && o.key !== "" ? { key: o.key } : {}), ...(o.own_words === true ? { own_words: true } : {}) };
 }
 
 function option(v: unknown): ContentOption[] {
@@ -71,5 +77,5 @@ function option(v: unknown): ContentOption[] {
   if (o.standing === true) {
     out.standing = true;
   }
-  return [out];
+  return [{ ...out, ...sending(o) }];
 }

@@ -12,6 +12,7 @@ import {
   type QuestionReply,
   type StartWarnings,
 } from "./api";
+import { useAnswering } from "./answering";
 import { useAskStates, useShownTrees } from "./askStates";
 import { Chooser } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
@@ -22,7 +23,7 @@ import { FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
 import { inHidden } from "./hidden";
-import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, withoutAnswered, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { answerable, QuestionSlot } from "./QuestionCard";
@@ -393,23 +394,26 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // rather than from clock: the memo runs again on every answer, and a
   // 30-second clock would let a raiser answer pass its 10 seconds unseen.
   const placement = useRef<Placement>(new Map());
+  // Which questions the person has open and has answered, kept here so that it
+  // outlives the screen that shows them. One that's answered waits no more, though
+  // koto's list may hold it for a few seconds yet.
+  const asks = useAskStates(root);
+  const { settled } = asks;
   // A list that came with a problem may lack a session that waits, unless the
   // problem is another workspace's.
   const listShort = list !== null && shortFor(list.problems, root);
   const rail = useMemo((): Rail => {
     const now = Date.now();
-    const read = needsBand(arranged, needs, { reads: waits, raisers, prior: placement.current, now, listShort });
+    const read = withoutAnswered(needsBand(arranged, needs, { reads: waits, raisers, prior: placement.current, now, listShort }), settled);
     const band = choosing ? whileChoosing(read) : { ...read, inWorkspace: typeof root === "string" };
     const waiting = waitingOf(band, list !== null);
     const names = new Map([...arranged.placed.values()].map((p) => [p.task.id, p.task.name]));
     return { arranged, waits: rowWaits(saidWaits, waiting, waits, { needs, names, now }), band, waiting };
-  }, [arranged, needs, saidWaits, waits, raisers, listShort, root, choosing, list]);
+  }, [arranged, needs, saidWaits, waits, raisers, listShort, root, choosing, list, settled]);
   // Overview's groups, worked out whatever screen shows: one opened after the
   // connection is lost then still has the groups from before.
   const { groups, untold } = useGroups(rail, root);
-  // Which questions the person has open, and the trees as drawn, kept here so
-  // that both outlive the screen that shows them.
-  const asks = useAskStates(root);
+  // The trees as drawn, kept here so that they outlive the screen that shows them.
   const trees = useShownTrees(rail.band, asks, root);
   // Placement is kept from the band that was drawn, never from one
   // abandoned mid-render, so it's stored after the draw commits.
@@ -671,6 +675,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     },
     [fetchFn, onRefused, started],
   );
+
+  const answering = useAnswering(asks, { fetchFn, lost: rail.arranged.lost, root, onRefused, onAnswered: started });
 
   // When the workspaces document lacks the window's workspace, or any at all,
   // only a session list asked for since says whether niwa just can't read it.
@@ -1098,7 +1104,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
       )}
       {screen.name === "waiting" && (
-        <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
+        <WaitingScreen rail={rail} trees={trees} asks={asks} answering={answering} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
       )}
       {screen.name === "overview" && (
         <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} />

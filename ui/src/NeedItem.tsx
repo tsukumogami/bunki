@@ -1,3 +1,4 @@
+import type { OnAnswer } from "./AskAnswer";
 import type { AskStates } from "./askStates";
 import { ageSeconds } from "./lineage";
 import { markWord, StopMark, stopWord, type StopValue, type WaitMarkValue } from "./Mark";
@@ -34,6 +35,10 @@ interface Props {
   lost: boolean;
   // states holds what the person did to each ask, by its identity.
   states: AskStates;
+  // onAnswer sends the person's answer. gone says the need is no longer in the
+  // list and is drawn for what came of its answer.
+  onAnswer?: OnAnswer | undefined;
+  gone?: boolean | undefined;
   // stop is the need's stop mark (needsBand): its session is stopped on it,
   // isn't, or none when its raiser's read can't tell.
   stop: StopValue | "none";
@@ -59,8 +64,8 @@ interface Props {
 // listed, and the age since it was raised, as koto counted it when the needs
 // were read. That line is the one control that selects a session, the raiser;
 // under the raiser's own name (named) only an age is left of it, as plain text.
-// The ask's own controls only open it, show its text and copy a line. Nothing
-// in an item settles a need.
+// The ask's own controls open it, show its text, copy a line and, when onAnswer is
+// given and bunki can hand an answer over, answer it.
 //
 // Closed, the ask shows its question alone. What's needed, the need's kind and
 // whether its raiser is stopped on it are the button's hover text and
@@ -72,7 +77,7 @@ interface Props {
 // and its question, and Tab stops on it, so a screen reader moving through
 // the Waiting screen hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, named, target, onSelect, className }: Props) {
+export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, stop, raiser, wait, named, target, onSelect, className }: Props) {
   const ago = ageSeconds(need.age_seconds);
   const kind = kindWord(need.need_kind);
   const stopped = stop === "none" ? STOP_UNKNOWN : stopWord(stop);
@@ -87,6 +92,9 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, na
         unchecked={unchecked}
         state={states.of(need.identity)}
         onState={states.change}
+        onAnswer={onAnswer}
+        gone={gone}
+        off={lost}
         hint={hint}
         about={
           <p className="need-kind">

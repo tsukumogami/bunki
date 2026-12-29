@@ -1,0 +1,206 @@
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { noMore, NOT_SENT_CHANGED, NOT_SENT_GONE, saidOf, SENDING } from "./answerWords";
+import type { AskedText, AskState } from "./askStates";
+import { useEscape } from "./escapeKey";
+import type { ShownText } from "./types";
+
+export const SEND_ANSWER = "Send the answer";
+export const CANCEL = "Cancel";
+export const TRY_AGAIN = "Try again";
+export const CHOOSE_ANOTHER = "Choose another answer";
+export const CHOOSE = "Choose an answer";
+export const DISMISS = "Dismiss";
+export const NO_UNDO = "The first answer closes the question, and it can't be taken back here.";
+
+// Option is one answer a person may give. key is what bunki-core knows it by; one
+// without can't be sent from here, for ownWords because it needs the person's own
+// words. reason is why the one who asked gives the option, and rule is what choosing it says about a rule for later.
+export interface Option {
+  label: ShownText;
+  key?: string | undefined;
+  ownWords: boolean;
+  reason?: string | undefined;
+  rule?: string | undefined;
+}
+
+// OnAnswer sends an answer to the ask, once.
+export type OnAnswer = (identity: string, key: string, label: ShownText) => void;
+
+const wholeOf = (t: ShownText) => t.full_text ?? t.text;
+
+// notHere says of an option without a button where to give that answer.
+export function notHere({ label, ownWords }: Option): string {
+  return `"${label.text}" ${ownWords ? "needs your own words" : "can't be sent from here"}. Give that answer in the session that asked.`;
+}
+
+// takesAnswers says whether an ask's options stand as buttons: bunki-core said
+// that it can hand an answer over, one of them can be sent, and the question is
+// still in the list.
+export function takesAnswers(state: AskState, options: readonly { key?: string | undefined }[], gone: boolean): boolean {
+  return !gone && state.look === "yes" && options.some((o) => o.key !== undefined);
+}
+
+// changed says whether a question reads otherwise than when the person picked an
+// answer to it. Details that were still being read then may arrive.
+function changed(was: AskedText | undefined, now: AskedText): boolean {
+  return was !== undefined && (was.question !== now.question || (was.details !== undefined && now.details !== undefined && was.details !== now.details));
+}
+
+interface Props {
+  identity: string;
+  options: readonly Option[];
+  // asked is the question's words as they are now.
+  asked: AskedText;
+  state: AskState;
+  onState: (identity: string, change: Partial<AskState>) => void;
+  onAnswer: OnAnswer;
+  // gone says the question is no longer in the list, and off that nothing can be
+  // sent, the connection to bunki-core being lost.
+  gone: boolean;
+  off: boolean;
+  // commandLine draws a command with its Copy button.
+  commandLine: (command: string) => ReactNode;
+}
+
+// AskAnswer is the place under a question where it's answered: a button for
+// each option, then the one question whether to send that answer, then what
+// came of it. Nothing is sent before the second press, and the page never says
+// that a question is answered but from what bunki-core said of the press.
+//
+// A question that changes or goes while the person is asked whether to send the
+// answer is another question, so the card says that nothing was sent and why.
+//
+// A press takes its own button away. A choice puts the focus on Cancel, so an Enter
+// that's still down sends nothing, and Cancel or Escape puts it back on the choice.
+// Any other press puts it on the place itself, where another Enter presses nothing.
+// Every button here is behind the ask's guard (CardPlace), so the second click of a
+// double-click does nothing.
+export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  // Where the focus goes once a press is drawn: to Cancel, or back to an option.
+  const focusNext = useRef<{ cancel: true } | { option: string } | undefined>(undefined);
+  const { answer } = state;
+  const takes = takesAnswers(state, options, gone);
+  const picked = answer === undefined || !takes ? undefined : options.find((o) => o.key === answer.key);
+  const to = (change: Partial<AskState>) => {
+    box.current?.focus({ preventScroll: true });
+    onState(identity, change);
+  };
+  const choose = (key: string, label: ShownText) => {
+    focusNext.current = { cancel: true };
+    to({ answer: { step: "confirm", key, label, asked } });
+  };
+  const send = () => {
+    if (answer !== undefined) {
+      box.current?.focus({ preventScroll: true });
+      onAnswer(identity, answer.key, answer.label);
+    }
+  };
+
+  const confirming = answer?.step === "confirm" ? answer : undefined;
+  const stopped = confirming === undefined ? undefined : gone ? NOT_SENT_GONE : picked === undefined || changed(confirming.asked, asked) ? NOT_SENT_CHANGED : undefined;
+  const confirms = confirming !== undefined && stopped === undefined;
+  const cancel = () => {
+    if (confirming !== undefined) {
+      focusNext.current = { option: confirming.key };
+      to({ answer: undefined });
+    }
+  };
+  useEscape(confirms, cancel);
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    focusNext.current = undefined;
+    if (next === undefined) {
+      return;
+    }
+    const at = "cancel" in next ? cancelButton.current : [...(box.current?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("data-key") === next.option);
+    at?.focus({ preventScroll: true });
+  });
+
+  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread }) : undefined;
+  const pressed = answer?.step === "done" ? answer.pressed : undefined;
+  // Of an answer that may be recorded, the options come back only once the
+  // question was read again, and until then there's nothing to press.
+  const unknown = pressed?.result === "not_known" && !gone;
+  const reread = answer?.step === "done" && answer.reread === true;
+  const again = pressed?.result === "not_recorded" && pressed.tryAgain === true;
+  const owed = pressed?.result === "not_recorded" && pressed.reason === "upload_owed";
+  const back = !takes ? DISMISS : owed || stopped !== undefined ? CHOOSE : again || pressed?.result === "not_sent" ? CHOOSE_ANOTHER : DISMISS;
+  const dismiss = () => {
+    if (gone) {
+      // The card goes with this, so the focus goes where a change of view puts it.
+      box.current?.closest<HTMLElement>(".main")?.focus({ preventScroll: true });
+      onState(identity, { answer: undefined });
+    } else {
+      const over = pressed !== undefined && noMore(pressed);
+      to({ answer: undefined, ...(over ? { look: "no" as const } : {}) });
+      if (over || !takes) {
+        // This place goes too, so the focus goes to the question.
+        box.current?.closest<HTMLElement>(".ask")?.querySelectorAll("button")[0]?.focus({ preventScroll: true });
+      }
+    }
+  };
+
+  return (
+    <div className="ask-answer" ref={box} tabIndex={-1}>
+      {/* There before its words are, so a screen reader hears them come. */}
+      <div className="ask-said" role="status">
+        {answer?.step === "sending" && <p>{SENDING}</p>}
+        {stopped !== undefined && <p>{stopped}</p>}
+        {said?.lines.map((line, i) => <p key={i}>{line}</p>)}
+      </div>
+      {said?.command !== undefined && (
+        <div className="ask-run">
+          <p>{said.lead}</p>
+          {commandLine(said.command)}
+        </div>
+      )}
+      {(said !== undefined || stopped !== undefined) && !unknown && (
+        <div className="ask-options">
+          {again && picked !== undefined && (
+            <button type="button" key="again" disabled={off} onClick={send}>
+              {TRY_AGAIN}
+            </button>
+          )}
+          <button type="button" key="dismiss" onClick={dismiss}>
+            {back}
+          </button>
+        </div>
+      )}
+      {confirms && picked !== undefined && (
+        <div className="ask-confirm" role="group" aria-label={`Answer with "${wholeOf(picked.label)}"?`}>
+          <p>
+            Answer with <strong>{`"${wholeOf(picked.label)}"`}</strong>? {NO_UNDO}
+          </p>
+          {picked.reason !== undefined && <p className="ask-reason">{picked.reason}</p>}
+          {picked.rule !== undefined && <p>{picked.rule}</p>}
+          <div className="ask-options">
+            <button type="button" key="send" className="primary" disabled={off} onClick={send}>
+              {SEND_ANSWER}
+            </button>
+            <button type="button" key="cancel" ref={cancelButton} onClick={cancel}>
+              {CANCEL}
+            </button>
+          </div>
+        </div>
+      )}
+      {takes && (answer === undefined || (unknown && reread)) && (
+        <>
+          <div className="ask-options">
+            {options.map(
+              (o) =>
+                o.key !== undefined && (
+                  <button type="button" key={`option:${o.key}`} data-key={o.key} disabled={off} onClick={() => choose(o.key as string, o.label)}>
+                    {o.label.text}
+                    {o.label.shortened && " (shortened)"}
+                  </button>
+                ),
+            )}
+          </div>
+          {options.map((o, i) => o.key === undefined && <p key={i} className="ask-not-here">{notHere(o)}</p>)}
+        </>
+      )}
+    </div>
+  );
+}
