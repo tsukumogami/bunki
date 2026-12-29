@@ -158,11 +158,12 @@ asks, and none of those records is looked at or read for a window.
 A conversation, however it's read, the page's own read every 5 seconds included,
 also carries facts about each tool call: what it did in a few words, the file it
 read or changed, whether it's at work or how it ended, when, and the size of its
-result. The page doesn't show them yet. The few words for a command or an agent are
+result. The page doesn't show them yet. All that a call was given and what it
+answered is another answer, below. The few words for a command or an agent are
 the description it was given, exactly as written up to 200 characters; a command
 without one is told by its program's name at most. So a command of one word can be
 there whole, and so can one that its description repeats. Nothing else a call was
-given is there, nor what it answered, and a file is named without its folder unless
+given is among those facts, nor what it answered, and a file is named without its folder unless
 it's clearly in the session's. A line about a permission request still shows the
 command it asked about, as before.
 
@@ -173,6 +174,16 @@ record and in those of the agents that started others. Asked for one agent of th
 list, it reads the agent's record and answers with its conversation as it does for a
 session's: what the agent was asked, what it wrote, and the same few facts about each
 call. bunki's own page asks for neither yet.
+
+Asked for one call of a conversation that a window has open, a session's or one of
+its agents', bunki-core reads the record again and answers with all the call was
+given and what it answered, tokens and passwords included if they were there. A
+text of more than 256 KiB is given as its first and last 128 KiB. A result the
+harness kept in a file of its own is read from the folder it keeps for that
+session, and from nowhere else. When that file is gone, the answer has the part the
+record holds and says that the rest is missing. The text is in this one answer: bunki-core keeps
+none of it, logs none and writes none to a file. When the record is gone or can't
+be read, the answer says so. bunki's own page doesn't ask for it yet.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

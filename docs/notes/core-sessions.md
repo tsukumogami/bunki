@@ -597,6 +597,73 @@ two in every case the tests of the route's items and permission lines read.
   read again when it moved. The message is the last turn's own; a turn that ended
   without one has none.
 
+- An open conversation whose record goes or can't be read keeps the items it had,
+  with what went wrong in `status` and `error` beside them, until there's a record to
+  read again. A session with another harness session's id starts anew: those items
+  were never its own.
+
+## What one call was given and answered
+
+`GET /api/tasks/{id}/calls/{call}` (`bunki.call/v1`, `core/internal/api/calls.go` and
+`core/internal/transcript/calltext.go`) gives the whole of one call's input and
+result, read from the record at that moment. With `?agent=<id>` the call is that
+agent's. `{call}` is the id the conversation has for it.
+
+- No request can say what to read. The open conversation has a table of where the
+  record has each call (`watch.talk.calls`, one for the session and one for each of
+  its agents a page read), and an id that isn't in it reads no record. The loop fills
+  it for what it reads, and the two conversation routes for the parts and agents they
+  answered with. It goes when no window has the conversation open any more, 30 seconds
+  after the last, or at once when a window opens the conversation again in those 30
+  seconds. The loop then fills it only for the window it reads itself. So a call asked
+  for later, or one of an earlier part or of an agent, can be `not_in_record`, or for
+  an agent that's gone a 404. Read that part or that agent's conversation again first.
+- The table has the harness's id for the call and two places, never any text.
+- A place can hold something else by the time it's read. The line there has to have
+  the harness's id, and a result has to name it. If it doesn't, the record is searched
+  once from its start, or for a result from its call's line on. So a call is never
+  answered with another one's words. One the harness gave no id goes by its line's
+  `uuid`, and with neither it's `not_in_record`. No result can name a call without an
+  id, so its status stays `no_result`.
+- The harness's home can be a link, and so can `projects/` in it: where they are is the
+  user's own choice. Below `projects/` no link is followed on the way to the record: the
+  answer is `unreadable`, though the conversation route reads a record when a project
+  folder is a link to another folder under it. A link at `tool-results/` in the
+  session's own folder or at a kept file leaves the result with `rest_gone`. So does one
+  at the session's own folder for a call of the session's own. With that folder or the
+  agents' folder a link, an agent's call is `record_gone`, or a 404, as if the agent
+  weren't there.
+- `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
+  `not_in_record`, or `unreadable`. The last is also a search that stopped at the
+  limit of one read (256 MiB), a result that could be in a line too long to read, and
+  a read that took 10 seconds. A line before the call that couldn't be read isn't
+  counted: when the call isn't found either, it's `not_in_record`. An unlisted agent is a 404 that doesn't repeat its id,
+  but `record_gone` when a page had read the call: its record was there.
+- A result longer than the record takes is in `<session>/tool-results/`, named by
+  `persistedOutputPath` in the line's `toolUseResult`, with its size. Agents' are in
+  the same folder, the session's. Only the last part of that path is used, in the
+  session's own folder, and the file has to be a plain one of that size. If not, the
+  answer has what the record holds and `rest_gone`. What the result's text says of a
+  file is never used: a command can print any path.
+- Beside some results, those of WebFetch and Grep among them, the harness sets no such
+  fields. What the record has then starts with `<persisted-output>`, and the file is
+  named after the call: its harness id and `.txt`. Only that name is looked for, in the
+  same folder, whatever the text says, and no size is compared. If it isn't there, the
+  answer has `rest_gone`, also for a command that only printed that mark. A line with
+  several results goes the same way: its fields don't say whose they are, so they
+  aren't used.
+- The harness's records have `api-request-blob` lines too, which repeat results without
+  the fields. They aren't lines of the conversation, so don't count them.
+- An input is given in parts, `removed` and `added` for each edit in turn. In one over
+  256 KiB a part in the middle can be missing, counted in `left_out` of the part
+  before, so a page pairs two neighbours only when that's 0. An input of over 2000
+  parts is given as its JSON, in one.
+- One such read runs at once, in a place of its own (`callSlot`), so none takes a place
+  from a conversation. It ends at the next line when the page has gone. One that hangs
+  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds.
+- An error's words never leave the read, since a decoder's can quote the record, and
+  neither do a panic's.
+
 ## How often niwa lists sessions
 
 Every listing and lineage read is run by `core/internal/watch`: one `Loop`,

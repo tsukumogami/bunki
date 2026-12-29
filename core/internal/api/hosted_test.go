@@ -494,6 +494,10 @@ func (inOneSecond) ConversationWithCalls(context.Context, tasks.Task, pagedata.C
 	}}, nil
 }
 
+func (inOneSecond) CallText(_ context.Context, _ tasks.Task, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace) {
+	return pagedata.CallText{Status: pagedata.CallTextNotInRecord}, p
+}
+
 func (inOneSecond) CallsWithLater(_ context.Context, _ tasks.Task, _ pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error) {
 	return calls, nil
 }
@@ -526,6 +530,10 @@ func (earlierPart) ConversationWithCalls(context.Context, tasks.Task, pagedata.C
 	return pagedata.Conversation{Schema: pagedata.ConversationSchema, Status: pagedata.StatusOK, EndTime: "2026-01-02T03:04:05.1Z", Items: []pagedata.Item{
 		{ID: "call", Kind: pagedata.KindBurst, Calls: 1, Tools: []string{"Bash"}},
 	}}, []transcript.Call{{Burst: "call", ID: "call", Tool: "Bash"}}
+}
+
+func (earlierPart) CallText(_ context.Context, _ tasks.Task, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace) {
+	return pagedata.CallText{Status: pagedata.CallTextNotInRecord}, p
 }
 
 func (e earlierPart) CallsWithLater(_ context.Context, _ tasks.Task, _ pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error) {
