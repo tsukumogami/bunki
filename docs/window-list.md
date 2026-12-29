@@ -226,15 +226,20 @@ it and it changes again. Nothing moves or resizes meanwhile, and a button that's
 Open the session that was pressed, never one that took its place just then. A line that just
 appeared takes a click or a key at once, in the first list after a window opens too, unless another
 button was in that place a moment before: then it takes one a moment later. So does a line that moved
-on the screen, but for one the person scrolled or moved with their own press, and one that got wider
-over a place where a button just was. A button on a
+on the screen, but for one the person scrolled or moved with their own press, a key or the list's
+edge. Where a line got wider over a place where a button just was, only that place takes a press a
+moment later; the rest of the line, and the keyboard, press it at once. A button on a
 card of the Waiting screen takes one a moment after it arrives or moves.
 
 - test: `ui/test/settle.test.tsx` "a row brought under the pointer by ${what} takes no press for ${SETTLED} ms" 38ad0cba1caf
 - test: `ui/test/settle.test.tsx` "${what} takes ${how} as soon as the first list shows, and as soon as one that couldn't be read is back" 8aa9ef27391e
 - test: `ui/test/settle.test.tsx` "a branch's toggle that comes with its row takes ${how} at once" 7a95ec85cd41
 - test: `ui/test/settle.test.tsx` "a branch's toggle that comes where its row reached folds nothing until it has settled" 745caffc7e1b
-- test: `ui/test/settle.test.tsx` "a row whose toggle went with the last session under it waits ${SETTLED} ms, the toggle ${beside ? "beside" : "over"} it before" cc75594f46d0
+- test: `ui/test/settle.test.tsx` "where a toggle ${beside ? "beside" : "over"} its row went with the last session under it, the row takes no press for ${SETTLED} ms" 7e2007820c05
+- test: `ui/test/settle.test.tsx` "a row whose toggle ${beside ? "beside" : "over"} it went takes a press at once anywhere else, and by a key or a screen reader" f9fda1f6a9f6
+- test: `ui/test/settle.test.tsx` "a list that gets wider by itself over the entries' place waits there alone" 10e1d6f6fcba
+- test: `ui/test/settle.test.tsx` "${what}, holds up neither a row nor an entry" f241b42d9be5
+- test: `ui/test/settle.test.tsx` "the keys that open and fold the list hold up no entry they move, and the same move by itself does" 6596c0d70401
 - test: `ui/test/settle.test.tsx` "a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went" d3174ccd40ed
 - test: `ui/test/settle.test.tsx` "a row that only gets wider or narrower, where no other button stood, takes ${how} at once" 66121496fe65
 - test: `ui/test/settle.test.tsx` "a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}" 3131c0de27d6
@@ -336,7 +341,7 @@ many are below it, how many of those are stuck, and whether the one being read i
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Stuck mark and the number of Stuck sessions it hides; one hiding none shows nothing" eab1bbd54001
 - test: `desktop/test/installed.test.mjs` "a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll, and one beside it opens the session" efc653785cb7
 - test: `ui/test/rail.test.tsx` "a toggle and its large arrow show at all times where a finger can press, after the state's word" ea80fbf754cf
-- test: `ui/test/rail.test.tsx` "a toggle is its row's last 24 pixels, as tall as the row, with its ring inside, and at rest a collapsed row's word keeps 4 pixels off the small arrow" 85f23e82d413
+- test: `ui/test/rail.test.tsx` "a toggle is its row's last 24 pixels, as tall as the row, with its ring inside, and at rest a collapsed row's word keeps 4 pixels off the small arrow" 9821252e58ee
 - test: `ui/test/rail.test.tsx` "a press on a toggle folds and opens no session, and one anywhere else on the row opens it and folds nothing" f813a95c6143
 - test: `ui/test/rail.test.tsx` "an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row" cd59b0654325
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
@@ -412,7 +417,9 @@ the count of hidden ones, before its name gets shorter than six letters; the sha
 number of stuck ones. Resting the pointer on a line, or reaching it with the keyboard, opens a card
 beside it with the whole name, the state in full, what the session waits for or how long ago it
 replied, what to do about a stuck one, and who started it and when. The card goes with the pointer
-or the focus, on any press and on Escape. The line keeps its height when what the session waits for changes.
+or the focus, on any press and on Escape. When it goes, moves or gets smaller under the pointer, or
+is pressed, the place it covered takes a press a moment later; when it goes because the pointer left
+the line, at once. The line keeps its height when what the session waits for changes.
 
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
@@ -426,7 +433,12 @@ or the focus, on any press and on Escape. The line keeps its height when what th
 - test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" a3e01c53f59a
 - test: `ui/test/rowcard.test.tsx` "Escape closes a card the pointer opened too, and only that" 1d4184f3a638
 - test: `ui/test/rowcard.test.tsx` "any press closes the card, and one elsewhere does what it's for" e36a75f0acf4
-- test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went, its place takes no press, and other places do" 86127e91a7e8
+- test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went from under the pointer, its place takes no press, and other places do" 8f3c37dfe607
+- test: `ui/test/rowcard.test.tsx` "a second press where a card was pressed does nothing, by mouse or finger" c82b783262d2
+- test: `ui/test/rowcard.test.tsx` "a card that moves or gets smaller under the pointer leaves a place that takes no press" c8c5ffa155aa
+- test: `ui/test/rowcard.test.tsx` "a card that goes, moves or gets smaller away from the pointer leaves no wait" 7e8c9606f42e
+- test: `ui/test/rowcard.test.tsx` "a pointer that leaves the row straight into the card's place can press there at once" 3f58d7ca8e56
+- test: `ui/test/rowcard.test.tsx` "the message box gets the focus with the first press after a row whose card lay over it was pressed" 602bd4826c07
 - test: `ui/test/rail.test.tsx` "a Waiting on you row has the whole word in its text once, and a deep one shows its beginning" b8fb1aca6cf9
 - test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 091df618f2d1
 - test: `ui/test/rail.test.tsx` "a collapsed row's name keeps room for six letters: the state's word goes first, then the count of hidden sessions, and the shape and the Stuck count stay" a37b9547cbb2

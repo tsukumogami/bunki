@@ -154,18 +154,26 @@ press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`: a workspace to choose has none, and the second click of
 a double-click on it opens no session. A list that was read while the person chose comes with
-their pick, as their own doing, and there too the entry under the pointer waits. A
-button that stays where it is and gets wider or taller over a place another one left
-waits until 700 ms after that one went, as a row does when its branch's arrow goes with the last
-session under it; one that only gets wider where none stood takes a press at once. A toggle
+their pick, as their own doing, and there too the entry under the pointer waits.
+
+A button that stays where it is and gets wider or taller over a place another one
+left, or whose neighbour goes from over it, takes no press by pointer in that place
+until 700 ms after the other one went. A row does that when its branch's arrow goes
+with the last session under it. The rest of the button takes a press at once, and so
+do Enter, Space and a screen reader's click, which press no place. One that only
+gets wider where none stood takes a press at once.
+
+A toggle
 lies over its row's last 24 pixels, so one that comes to a row already there waits, as
 it does once the first list's links are read. One that comes with its row doesn't. The names on the
 Waiting screen's cards wait wherever they arrive.
 
-The person's own scrolling and what their own press moved, Esc
-included, don't count, but for a button that their click brought under the
-pointer, which a double-click would hit, and for rows the browser scrolls back
-because the list got shorter. A scrollbar's thumb sends no pointer move while it's
+The person's own scrolling and what their own press moved don't count, but for a
+button that their click brought under the pointer, which a double-click would hit,
+and for rows the browser scrolls back because the list got shorter. Esc, Command or
+Control with K or B, and the keys that move the list's edge are such presses, and so
+is what goes sideways while the edge is dragged. (Frame's own layer still covers the
+list's rows as it opens.) A scrollbar's thumb sends no pointer move while it's
 dragged, so the scrolls of what the pointer is held down on count as the
 person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
@@ -238,8 +246,10 @@ at 480 with the list laid over the page, where it lies over the rows' ends. It g
 the pointer or the focus, on any press, on Escape, and with its row.
 
 A press on the card does nothing, and one elsewhere closes it and still does what it's
-for. For `SETTLE_MS` after the card goes, moves or gets smaller, the place it had takes no
-press. That's a listener on the document and not a layer as Frame's, so that the rows
+for. For `SETTLE_MS` after the card goes, moves or gets smaller under the pointer, or is
+pressed, the place it covered takes no press. A card that goes because the pointer left its
+row leaves no wait, wherever the pointer lands: a fast mouse is in the card's place before
+the card is gone, and means what lies there. That's a listener on the document and not a layer as Frame's, so that the rows
 in that place still show the pointer. The keyboard's own clicks pass.
 `ui/test/rowcard.test.tsx` covers all of this.
 
