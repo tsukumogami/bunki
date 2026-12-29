@@ -297,8 +297,8 @@ test("three trees, each with one item, show three headings with 1 and the count 
     );
     // The fake core reads no raiser (404), so neither need can tell whether
     // its raiser is stopped on it, and each line says so.
-    assert.equal(raiserLine(first), `deep · Working · 1m${STOP_UNKNOWN}`);
-    assert.equal(raiserLine(second), `ender · Replied · 1m${STOP_UNKNOWN}`);
+    assert.equal(raiserLine(first), `deep · Waiting on you · 1m${STOP_UNKNOWN}`);
+    assert.equal(raiserLine(second), `ender · Waiting on you · 1m${STOP_UNKNOWN}`);
 
     // The permission card is in place.
     const card = one(byClass(b, "permission-card"), "permission card");
