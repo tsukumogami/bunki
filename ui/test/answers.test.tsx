@@ -1,8 +1,8 @@
 // Every button and row answers the pointer and a press: its fill changes
 // under the pointer and again while it's pressed, in light and in dark, and
-// nothing else about it does, so nothing moves or resizes. Only a grey icon or
-// word around the sheet turns to ink too, and New session's edge to the accent
-// colour, neither of which takes room. The views of
+// nothing else about it does, so nothing moves or resizes. Only the
+// controls named below, each with its reason, change a colour or a part of
+// theirs as well, and none of that takes room. The views of
 // views.tsx are rendered, every control on them is found, and the stylesheet
 // is worked out on each at rest, under the pointer and pressed (cascade.ts).
 // The colours a control then shows together have to be pairs of
@@ -126,8 +126,9 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // What an answer may change: the fill, and the parts of a mark that are cut
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
-// The controls drawn in grey that turn to the text's ink as well. No other
-// control may.
+// The controls on the sheet drawn in grey that turn to the text's ink as well.
+// Those around the sheet are in TO_INK; a branch's toggle and Tree and Flat have
+// lists of their own below.
 const TURNS_TO_INK = ["head-button"];
 
 function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
@@ -135,8 +136,9 @@ function inked(e: El, property: string, from: string | undefined, to: string | u
 }
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
-// The two looks that go with the fill, each from and to the one colour.
-const TO_INK = new Set(["rail-fold", "icon-item", "topbar-workspace", "refresh", "new-window"]);
+// The two looks around the sheet that go with the fill, each from and to the one
+// colour. The workspace's name has only the fill.
+const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "new-window"]);
 function goesWithFill(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   const has = (classes: Set<string>) => [...classes].some((c) => e.classes.has(c));
   return (
@@ -144,8 +146,13 @@ function goesWithFill(e: El, property: string, from: string | undefined, to: str
     (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)")
   );
 }
-// A tree node's toggle appears under the pointer, which takes no room either.
-const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity"]);
+// A tree node's toggle appears under the pointer, and its arrow is then larger,
+// in the middle of its button and in full ink, which takes no room either.
+const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity", "--arrow", "justify-items", "color"]);
+// The arrow lies over the end of the state's word, which goes out of sight on a
+// row that has one.
+const COVERED_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity"]);
+const isCovered = (part: El) => part.classes.has("state-word") && part.parent?.classes.has("task") === true && part.parent.parent?.classes.has("branch") === true;
 // The word Stuck gets a lighter red on a selected row's fills, to stay readable.
 const STUCK_MAY_CHANGE = new Set([...MAY_CHANGE, "color"]);
 // Tree or Flat, whichever isn't chosen, answers the pointer with its word's ink.
@@ -179,7 +186,8 @@ function problems(on: Sheet, e: El): string[] {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        const may = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck") ? STUCK_MAY_CHANGE : mayChange;
+        const stuck = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck");
+        const may = stuck && STUCK_MAY_CHANGE.has(property) ? STUCK_MAY_CHANGE : isCovered(part) ? COVERED_MAY_CHANGE : mayChange;
         const [from, to] = [rest.get(property), now.get(property)];
         const allowed = may.has(property) || inked(part, property, from, to) || (part === e && goesWithFill(e, property, from, to));
         if (from !== to && (isOff(e) || !allowed)) {
@@ -299,11 +307,20 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb { background: var(--rail-line); }",
     ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
+    ".tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible { --arrow: 14px; justify-items: center; color: var(--rail-ink); }",
+    ".branch:hover .state-word, .branch:has(:focus-visible) .state-word { opacity: 0; }",
+    // Where a finger can press, the arrow has room of its own and the word stays.
+    ".branch:hover .state-word, .branch:has(:focus-visible) .state-word { opacity: 1; }",
+    // These paint nothing on what they're on: they show what lies under a
+    // message, and a tool's own name.
+    ".prompt:hover > .message-tools, .prompt:focus-within > .message-tools, .message:hover > .message-tools, .message:focus-within > .message-tools, .closing:hover > .message-tools, .closing:focus-within > .message-tools { opacity: 1; }",
+    ".permission-line:hover > time, .permission-line:focus > time { opacity: 1; }",
+    ".tool-name:hover > .tool-raw, .tool-name:focus > .tool-raw { opacity: 1; }",
     ".rail-view-part:hover { color: var(--rail-ink); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
-    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .topbar-workspace:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
+    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",

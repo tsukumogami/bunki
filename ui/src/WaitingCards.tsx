@@ -1,16 +1,21 @@
 import type { Fetch } from "./api";
 import { notChecked, type AskStates } from "./askStates";
-import { itemKey, waitWord } from "./Band";
+import { itemKey, waitSentence } from "./Band";
 import { waitedFor } from "./cardOrder";
-import { ageSeconds } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
-import { WaitedOn, waitOf, type InPlace } from "./inPlace";
-import { WAITING_ON_YOU, type SessionWaits } from "./waits";
+import { showsWaitedOn, WaitedOn, waitOf, type InPlace } from "./inPlace";
+import { dayWords } from "./times";
+import { WaitedAge } from "./WaitedAge";
+import { WAITING_ON_YOU, waitedWords, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
+// STOPPED_ON_QUESTION is true whether that question is the recorded one or not,
+// and STOPPED_ON_SOMETHING when nobody knows what the session is stopped on.
+export const STOPPED_ON_QUESTION = "The session is stopped on a question in its conversation. It may be another one.";
+export const STOPPED_ON_SOMETHING = "The session is stopped on something in its conversation.";
 
 interface Props {
   cards: readonly WaitingCard[];
@@ -45,9 +50,19 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const { id, name } = session.task;
         const wait = waits?.get(id)?.mark;
         const word = markWord(session.task, lost, wait);
-        const ago = ageSeconds(waitedFor(card, inPlace.conversations, now));
+        const seconds = waitedFor(card, inPlace.conversations, now);
+        const waited = waitedWords(seconds);
         const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
+        // A session stopped on a question, or on nobody knows what, that also
+        // recorded one may be stopped on that one or on another: a dialog that names
+        // an open question of its own session isn't here as a wait. So until the
+        // conversation is read, a sentence under what the session recorded says
+        // that it's stopped, and nothing stands over the question.
+        const asked = items.some(({ item }) => item.kind === "need" && item.raiser?.task.id === id);
+        const besides = ({ item }: WaitingCard["items"][number]) => asked && item.kind === "wait" && (item.entry.task.wait?.kind ?? "question") === "question" && !showsWaitedOn(item.entry, inPlace, fetchFn);
+        const first = items.filter((i) => !besides(i));
+        const shown = [...first, ...items.filter(besides)];
         return (
           <li key={id} className="waiting-card">
             <button type="button" className="waiting-card-heading" onClick={() => onSelect(id)} {...settles(`card:${id}`)}>
@@ -56,23 +71,22 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
               <span className="home-name" title={name}>
                 {name}
               </span>
-              {ago !== "" && (
+              {waited !== undefined && (
                 <>
                   {" "}
-                  <span className="home-age">{ago}</span>
+                  <WaitedAge waited={waited} className="home-age" title={dayWords(now - seconds * 1000, now)} />
                 </>
               )}
             </button>
             {where !== "" && <p className="waiting-under">{where}</p>}
             <ul className="home-items">
-              {items.map(({ item, tree }, i) => {
+              {shown.map(({ item, tree }, i) => {
                 const placed = waitOf(item);
                 const below = placed !== undefined && <WaitedOn placed={placed} inPlace={inPlace} fetchFn={fetchFn} onRefused={onRefused} />;
                 if (item.kind === "wait") {
                   return (
                     <li key={itemKey(item)} className={i === 0 ? "waiting-item" : "waiting-item after"}>
-                      {!answerable({ item, tree }) && <p className="home-wait">{waitWord(item.entry.task)}</p>}
-                      {below}
+                      {showsWaitedOn(item.entry, inPlace, fetchFn) ? below : <p className="home-wait">{!besides({ item, tree }) ? waitSentence(item.entry.task) : item.entry.task.wait?.kind === undefined ? STOPPED_ON_SOMETHING : STOPPED_ON_QUESTION}</p>}
                     </li>
                   );
                 }
@@ -87,9 +101,10 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
                       stop={item.stop}
                       raiser={raiser?.task}
                       wait={raiser === undefined ? undefined : waits?.get(raiser.task.id)?.mark}
-                      named={raiser?.task.id === id ? { aged: items.length > 1 } : undefined}
+                      named={raiser?.task.id === id ? { aged: first.length > 1 } : undefined}
                       target={raiser?.task.id ?? id}
                       onSelect={onSelect}
+                      now={now}
                       className="home-need"
                     />
                     {below}

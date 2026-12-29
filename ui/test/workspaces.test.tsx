@@ -13,8 +13,9 @@ import { SETTLE_MS } from "../src/cardPlace";
 import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORKSPACES, TRY_AGAIN, WORKSPACES_HEADING, WORKSPACES_LEAD } from "../src/Chooser";
 import { FIND } from "../src/FindField";
 import { FRAME_KEY } from "../src/frameShape";
+import { DISMISS, FORGET, GO_ON } from "../src/MakeView";
 import { NOT_READ } from "../src/NewTask";
-import type { TaskEntry, Workspace, Workspaces } from "../src/types";
+import type { MakeRecord, TaskEntry, Workspace, Workspaces } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -70,6 +71,8 @@ class Core {
   sendAnswer: unknown = { result: "delivered" };
   runAs: unknown[] = [];
   lastMake: unknown = null;
+  // records are the workspaces that aren't finished.
+  records: MakeRecord[] = [];
   // gone says bunki-core doesn't answer.
   gone = false;
   readonly fetch: Fetch = async (input, init) => {
@@ -94,6 +97,10 @@ class Core {
     if (method === "POST" && path === "/api/makes") {
       return reply(200, { result: "started", id: "m-1" });
     }
+    if (method === "DELETE" && path.startsWith("/api/makes/")) {
+      this.records = this.records.filter((r) => path !== `/api/makes/${r.id}`);
+      return reply(200, { result: "dismissed" });
+    }
     if (method === "POST" && path.endsWith("/messages")) {
       return reply(200, this.sendAnswer);
     }
@@ -109,7 +116,7 @@ class Core {
       case "/api/run-as":
         return reply(200, { schema: "bunki.run-as/v1", options: this.runAs });
       case "/api/makes":
-        return reply(200, { schema: "bunki.makes/v1", current: null, last: this.lastMake, records: [] });
+        return reply(200, { schema: "bunki.makes/v1", current: null, last: this.lastMake, records: this.records });
       case "/api/lineage":
         return reply(200, { schema: "bunki.lineage/v1", workspace_root: HERON, status: "ok", links: [] });
     }
@@ -414,10 +421,12 @@ test("Refresh after a failed read takes Make a workspace away until it ends, and
     refresh.focus();
     await page.click(refresh);
     assert.equal(byClass(page.main, "chooser-make").length, 0);
-    assert.ok(dom.document.activeElement === refresh, "while it's read");
+    // A browser takes the focus from a button that goes or is turned off.
+    const kept = () => dom.document.activeElement === refresh && one(page.root, "refresh") === refresh && !refresh.hasAttribute("disabled");
+    assert.ok(kept(), "while it's read");
     await second.answer();
     assert.equal(byClass(page.main, "chooser-make").length, 1);
-    assert.ok(dom.document.activeElement === refresh, "once the read has failed");
+    assert.ok(kept(), "once the read has failed");
   });
 });
 
@@ -521,7 +530,7 @@ test("Refresh and New window are icons in that order, each with its word as tool
   });
 });
 
-test("the stylesheet: the title bar's icons are 32 by 32 with their word outside, and a long name is cut before its arrow", () => {
+test("the stylesheet: the title bar's icons are 32 by 32 with their word outside, a long name is cut before its arrow, and the menu's current item and the icon bar lie as drawn", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const value = (selector: string, property: string) =>
     rules
@@ -537,7 +546,12 @@ test("the stylesheet: the title bar's icons are 32 by 32 with their word outside
   assert.deepEqual(["overflow", "text-overflow", "white-space"].map((p) => value(".topbar-name", p)), ["hidden", "ellipsis", "nowrap"]);
   assert.equal(value(".topbar-workspace", "min-width"), "0");
   assert.equal(value(".topbar .icon", "flex"), "none");
+  assert.equal(value(".wordmark-heading", "flex"), "none", "the wordmark gives none of its width");
+  assert.equal(value(".wordmark", "white-space"), "nowrap", "the wordmark stays on one line");
   assert.equal(value(".icon-bar", "grid-template-columns"), "minmax(0, 1fr)", "the icon bar's longest word, Workspaces in bold, would widen its item");
+  assert.equal(value(".menu-item.current", "position"), "relative", "the item below would cover the line round the current one under the pointer");
+  assert.deepEqual([value(".menu", "display"), value(".menu :focus-visible", "z-index")], ["grid", "1"], "the current item would cover the focus ring of the one beside it");
+  assert.equal(value(".tasks.bar .fold-row", "padding-bottom"), "var(--s-1)", "the icon bar would start 4 pixels too low");
 });
 
 // ---- What outlives a change of workspace, and what ends with it
@@ -760,6 +774,84 @@ test("a workspace made for one workspace's form isn't chosen in another's, thoug
     await page.change(HERON);
     await page.click(one(page.root, "rail-new"));
     assert.equal(selectedValue(page.field("new-task-workspace")), "/work/robin");
+  });
+});
+
+// ROBIN is a workspace that isn't finished, with bunki's record of it. The record
+// names another folder, NEST, and is matched by it once robin's line no longer has
+// the record's id. So a choice made by the record shows.
+const ROBIN = "/work/robin";
+const NEST = "/work/nest";
+function withRobin(): Core {
+  const core = new Core();
+  const missing = { ...workspace(ROBIN), not_finished: true, missing: ["web"], make_id: "m-1" };
+  core.workspaces = { ...core.workspaces, workspaces: [...core.workspaces.workspaces, missing, workspace(NEST)] };
+  core.records = [
+    { id: "m-1", name: "nest", folder: NEST, listed: true, repos: [{ name: "web", state: "failed", reason: "", detail: "" }], running: "", retry_repo: "", no_retry: "", no_retry_sentence: "", last: null },
+  ];
+  return core;
+}
+
+// chooseRobin picks it in heron's form.
+async function chooseRobin(page: Page): Promise<void> {
+  await page.click(one(page.root, "rail-new"));
+  const select = page.field("new-task-workspace");
+  await page.type(select, ROBIN, "change");
+  Reflect.deleteProperty(select, "value");
+}
+
+const button = (page: Page, word: string) => elements(page.main).find((e) => e.localName === "button" && e.textContent === word);
+
+for (const { what, holds, act: press } of [
+  { what: GO_ON, holds: "GET /api/workspaces", act: (page: Page) => page.click(button(page, GO_ON)) },
+  {
+    what: DISMISS,
+    holds: "DELETE /api/makes/m-1",
+    act: async (page: Page) => {
+      await page.click(button(page, DISMISS));
+      await page.click(button(page, FORGET));
+    },
+  },
+]) {
+  test(`"${what}" answered after the workspace changed chooses the record's workspace in the form it was pressed in, and in no other`, async (t) => {
+    const core = withRobin();
+    await withPage(t, { core }, async (page) => {
+      await chooseRobin(page);
+      await page.click(one(page.main, "make-retry"));
+      assert.equal(byClass(page.main, "record-view").length, 1);
+      core.workspaces = { ...core.workspaces, workspaces: core.workspaces.workspaces.map((w) => (w.root === ROBIN ? workspace(ROBIN) : w)) };
+      const late = heldUp();
+      core.held.set(holds, late.until);
+      await press(page);
+      assert.equal(byClass(page.main, "record-view").length, 1, "it isn't answered yet");
+      await page.change(WREN);
+      await late.answer();
+      await page.click(one(page.root, "rail-new"));
+      assert.equal(selectedValue(page.field("new-task-workspace")), WREN);
+      await page.change(HERON);
+      await page.click(one(page.root, "rail-new"));
+      assert.equal(selectedValue(page.field("new-task-workspace")), NEST);
+    });
+  });
+}
+
+test("a Retry answered after the workspace changed, its record gone, takes nothing from the next form", async (t) => {
+  const core = withRobin();
+  core.startAnswer = { result: "refused", reason: "busy", sentence: "niwa turned this start down.", detail: "" };
+  await withPage(t, { core }, async (page) => {
+    await page.change(WREN);
+    await page.startNew("for wren");
+    await page.change(HERON);
+    await chooseRobin(page);
+    core.records = [];
+    const late = heldUp();
+    core.held.set("GET /api/makes", late.until);
+    await page.click(one(page.main, "make-retry"));
+    await page.change(WREN);
+    await late.answer();
+    await page.click(one(page.root, "rail-new"));
+    assert.deepEqual([page.text("new-task-text"), selectedValue(page.field("new-task-workspace"))], ["for wren", WREN]);
+    assert.ok(page.root.textContent.includes("niwa turned this start down."), "what the start said stays");
   });
 });
 
