@@ -7,9 +7,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -108,5 +110,42 @@ func TestAnInterruptHeldForAWaitGoesAtTheTurnsEnd(t *testing.T) {
 	}
 	if len(reqs.declined) != 0 || len(reqs.applied) != 1 {
 		t.Errorf("declined %q and applied %q, want only the person's answer", reqs.declined, reqs.applied)
+	}
+}
+
+// The same for a session bunki runs itself, stopped on a request or on a question.
+func TestInterruptNeverDeclinesInAnOwnSession(t *testing.T) {
+	for _, open := range []string{"request", "question"} {
+		for _, keeps := range []bool{true, false} {
+			want, name := "held", "a "+open+", held"
+			if !keeps {
+				want, name = "refused", "a "+open+", nowhere to hold it"
+			}
+			t.Run(name, func(t *testing.T) {
+				s := newOwnStage(t)
+				s.m.own.Working = true
+				if open == "request" {
+					s.request(t)
+				} else {
+					s.hosted.Viewed(permreq.View{Workspace: "/ws", Task: "d1", Window: "w", Word: 1, Open: true})
+					s.ask(child.Request{ID: "theirs", Tool: "AskUserQuestion", Question: true, Input: json.RawMessage(
+						`{"questions":[{"question":"Which?","header":"Pick","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}],"multiSelect":false}]}`)})
+					eventually(t, "the question", func() bool { return s.hosted.Question("d1") != nil })
+				}
+				if !keeps {
+					s.srv.held = nil
+				}
+				got := s.post(t, modeInterrupt, "heron")
+				if asked := s.m.asked(); len(asked) != 0 || got.RequestDeclined {
+					t.Errorf("the manager was asked %q, answer %+v; want nothing sent or declined", asked, got)
+				}
+				if got.Result != want || got.Reason != "waiting" {
+					t.Errorf("answer %+v, want %s with the reason waiting", got, want)
+				}
+				if !s.srv.asksPerson("d1") {
+					t.Error("what the session waits on is gone")
+				}
+			})
+		}
 	}
 }

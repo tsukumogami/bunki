@@ -159,7 +159,8 @@ func TestAMessageToASessionBunkiRunsItself(t *testing.T) {
 		{mode: modeInterrupt, working: true, call: "interrupt"},
 		{mode: modeNow, open: true, working: true, call: "decline"},
 		{mode: modeDecline, open: true, working: true, call: "decline"},
-		{mode: modeInterrupt, open: true, working: true, call: "decline"},
+		{mode: modeInterrupt, open: true, working: true},
+		{mode: modeInterrupt, open: true},
 		{mode: modeNow, open: true, call: "decline"},
 		{mode: modeHold, open: true, working: true},
 		{mode: modeNow, holding: true},
@@ -167,6 +168,7 @@ func TestAMessageToASessionBunkiRunsItself(t *testing.T) {
 		{mode: modeInterrupt, holding: true, working: true, call: "interrupt"},
 		{mode: modeNow, open: true, holding: true, working: true, call: "decline"},
 		{mode: modeDecline, open: true, holding: true, working: true, call: "decline"},
+		{mode: modeInterrupt, open: true, holding: true, working: true},
 		{mode: modeHold, open: true, holding: true, working: true},
 	} {
 		t.Run(fmt.Sprintf("%s, open %v, working %v, holding %v", c.mode, c.open, c.working, c.holding), func(t *testing.T) {
