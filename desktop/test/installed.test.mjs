@@ -1779,15 +1779,17 @@ function raiseCall(t, dataDir, dir, session, tool, toolInput) {
 }
 
 // STILL_MS is how long a permission card, a row or an entry has to have stayed
-// in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which
-// they drop clicks after they appear or move, and a margin. Raise it with that.
+// in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which a
+// card drops clicks after it appears or moves, and a row or an entry after it
+// moves or appears where another button just was, and a margin. Raise it with that.
 const STILL_MS = 700 + 200;
 
 /**
  * Presses a button as a person would, once it has been in place long enough to
- * take a click. It's for one that came or moved by itself, as every row of the
- * first list after the app opens does. What the person's own press or key brings
- * takes a click at once, so the tests click there without this. Fails if the
+ * take a click. It's for one that may have come or moved by itself. A row that has
+ * just appeared takes a click at once, unless another button stood there less
+ * than 700 ms before, and a test can't tell whether one did. What the person's
+ * own press or key brings takes a click at once, so the tests click there without this. Fails if the
  * button keeps moving for 10 seconds.
  */
 async function pressWhenStill(button) {
@@ -2762,6 +2764,84 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
     if (DEEP_NAMES.find((n) => n.name === name).mark === "waiting") {
       assert.equal(word, "Waiting on you", `${name}: the word in the row's text`);
       assert.ok(title.some((line) => line.startsWith("Waiting on you")), `${name}: the title doesn't say Waiting on you`);
+    }
+  }
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The arrow of a branch lies between the row's words and the list's scrollbar and
+// edge. What's drawn of it must fold the branch, so both its outer pixels are
+// pressed. macOS can draw a scrollbar over a list that was just scrolled, so
+// they're pressed again right after a turn of the wheel, in a list that's too long.
+test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  // They're under the branch in the list, so it scrolls with the branch closed too.
+  const more = Array.from({ length: 40 }, (_, i) => ({ name: `harbor_page_${i}`, mark: "working", top: true, minutes: 100 + i }));
+  await win.evaluate(answerWithTree, [...DEEP_NAMES, ...more]);
+  await win.locator('.task-list li[aria-level="3"] button.task').first().waitFor({ state: "visible", timeout: 20_000 });
+  const toggle = win.locator('.task-list li[aria-level="2"] .tree-toggle').first();
+  // arrow is the sides of the arrow as drawn, its line's own width included.
+  const arrow = () =>
+    toggle.evaluate((button) => {
+      const path = button.querySelector("path");
+      const { left, right, top, bottom } = path.getBoundingClientRect();
+      const half = (Number.parseFloat(getComputedStyle(path).strokeWidth) * button.querySelector("svg").getBoundingClientRect().width) / button.querySelector("svg").viewBox.baseVal.width / 2;
+      return { left: left - half, right: right + half, y: (top + bottom) / 2 };
+    });
+  const open = () => toggle.getAttribute("aria-expanded");
+  const wordEnd = await toggle.evaluate((button) => button.parentElement.querySelector(".state-word").getBoundingClientRect().right);
+  assert.ok((await toggle.evaluate((button) => button.getBoundingClientRect().left)) >= wordEnd - 0.1, "the arrow's button lies over the state's word");
+  // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
+  const settled = () => win.waitForTimeout(900);
+  const scrollTop = () => toggle.evaluate((button) => button.closest(".rail-scroll").scrollTop);
+  // atRest waits until the list has scrolled away from a height and then stood
+  // still for four frames, so that the press comes while the scroll is fresh.
+  const atRest = (from) =>
+    toggle.evaluate(
+      (button, from) =>
+        new Promise((resolve, reject) => {
+          const list = button.closest(".rail-scroll");
+          const end = performance.now() + 10_000;
+          let at = list.scrollTop;
+          let still = 0;
+          const frame = () => {
+            still = list.scrollTop === at ? still + 1 : 0;
+            at = list.scrollTop;
+            if (at !== from && still >= 4) {
+              resolve();
+            } else if (performance.now() > end) {
+              reject(new Error(`the wheel didn't scroll the list, or it didn't come to rest: from ${from}, now ${at}`));
+            } else {
+              requestAnimationFrame(frame);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+      from,
+    );
+  let down = 1;
+  for (const scrolled of [false, true]) {
+    for (const side of ["left", "right"]) {
+      for (const from of ["true", "false"]) {
+        const when = `the ${side} pixel, ${from === "true" ? "open" : "closed"}${scrolled ? ", just after a scroll" : ""}`;
+        await settled();
+        assert.equal(await open(), from, when);
+        let at = await arrow();
+        await win.mouse.move(at.left - 100, at.y);
+        if (scrolled) {
+          const before = await scrollTop();
+          await win.mouse.wheel(0, 10 * down);
+          down = -down;
+          await atRest(before);
+          at = await arrow();
+        }
+        await win.mouse.click(side === "left" ? at.left + 0.5 : at.right - 0.5, at.y);
+        await win.waitForTimeout(50);
+        assert.equal(await open(), from === "true" ? "false" : "true", when);
+      }
     }
   }
   await closeAndCheckGone(t, app, exited);

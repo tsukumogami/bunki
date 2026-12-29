@@ -84,10 +84,10 @@ test("a list with only problems names them and doesn't say there are no tasks", 
   assert.ok(!html.includes("No sessions yet."), html);
 });
 
-test("the records fallback says so above the list", () => {
+test("a list read from niwa's records is drawn like any other, with no word about it", () => {
   const records: TaskListDoc = { ...list, mode: "records" };
   const html = renderToStaticMarkup(<TaskList list={records} rail={railFor(records)} selected={null} failed={false} onSelect={noop} />);
-  assert.ok(html.includes("Reading niwa&#x27;s session records directly."), html);
+  assert.equal(html, renderToStaticMarkup(<TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} />));
   assert.ok(html.includes("fix-report-export"), html);
 });
 

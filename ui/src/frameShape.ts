@@ -1,7 +1,8 @@
-// The sizes of the window's parts, in pixels. A narrower list cuts Waiting on
-// you in a folded row that counts over a hundred stuck sessions, beside a
-// scrollbar that takes room.
-export const LIST = { min: 288, usual: 304, max: 400 };
+// The sizes of the window's parts, in pixels.
+export const LIST = { min: 240, usual: 304, max: 400 };
+// NARROW is the width under which a collapsed row that counts Stuck sessions has
+// no room for Waiting on you beside its name, so there it reads Waiting.
+export const NARROW = 288;
 export const BAR = 80;
 // The gutter at the window's right edge, and the least the main area has
 // while the list is open beside it.

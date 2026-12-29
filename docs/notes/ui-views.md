@@ -145,15 +145,18 @@ when the press began. It covers any such button, not just the one under the
 pointer.
 
 A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
-another button stood until less than 700 ms before, since a press there may be meant
-for that one. Only buttons count, no link or text field. Anywhere else it takes a
+another button stood until less than 700 ms before, or stood already and stays, since a
+press there may be meant for that one. Only buttons count, no link or text field, and
+none under the list laid over a narrow window (`inert`). A message's Copy
+(`message-copy`) doesn't count either: there's one for each message, and measuring
+them all on every scroll costs more the longer the conversation. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`: a workspace to choose has none, and the second click of
 a double-click on it opens no session. A list that was read while the person chose comes with
-their pick, as their own doing, and there too the entry under the pointer waits. A row
-without a toggle runs to the list's edge, so a toggle that comes to a row already
-there waits, as it does once the first list's links are read. The names on the
+their pick, as their own doing, and there too the entry under the pointer waits. A toggle
+lies over its row's last 8 pixels, so one that comes to a row already there waits, as
+it does once the first list's links are read. One that comes with its row doesn't. The names on the
 Waiting screen's cards wait wherever they arrive.
 
 The person's own scrolling and what their own press moved, Esc
@@ -167,8 +170,22 @@ covers it.
 
 ### The tree
 
+One line stands over the rows and stays while they scroll: the heading
+"Sessions" and the Tree and Flat control (`TaskListHeader`). The rows, and any
+notice about the list, are in `.rail-scroll` under it. A list of one workspace has no
+line that names it, since the top bar does; with several, each has its line.
 Every tree node with children has
-a toggle that collapses and expands its whole subtree; a collapsed row shows
+a toggle that collapses and expands its whole subtree. It's the row's own last
+8 pixels, after the words, and takes no room from them: any wider, it hides the end of
+the state's word under the pointer and takes the presses meant for the row.
+An open node's shows only under the pointer or with the focus, a collapsed one's
+always, and every one where nothing can hover; the keyboard and a screen reader reach
+all of them. Nothing may lie over the arrow, or a part of it that's drawn doesn't fold:
+the list's scrollbar has the 8 pixels beside the rows, there whether it scrolls or not
+(`scrollbar-gutter`), and the list's edge (`.list-edge`) begins a pixel inside the
+list's right side. The list hides what's over sideways, since Chrome lays
+out a sideways bar for a moment as a branch opens, which `useSettle` takes for a
+shorter list. A collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
 selected session is marked (`holds-selected`, a dashed edge, and its count's
 title says so), and the collapsed set is kept while
@@ -180,7 +197,9 @@ nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
 list with their true `aria-level`. A generation steps in by 14px on `.task-children`
 and 8px on its items; from the third nested list on only by the 8px, and from
 the fifth not at all, so a deep name keeps its room. The test fails if another
-rule adds to them. The
+rule adds to them. A child's row steps back out by its indents, so its fill runs the
+list's whole width, and its words in again; the branch lines lie over the fill and
+take no press. The
 Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
@@ -248,7 +267,9 @@ of three shapes, and `frameOf` in `ui/src/frameShape.ts` alone says which, from 
 window's width, what the person chose and whether they asked to see the list:
 
 - The list, beside the main area, 304 pixels wide until its edge is moved, and
-  288 to 400 after that.
+  240 to 400 after that. Under 288 (`NARROW`) it's marked `narrow`: a collapsed row
+  that counts Stuck sessions reads Waiting beside its gold sign, not Waiting on you,
+  which a screen reader still hears.
 - The bar, 80 pixels wide, with an icon and a word for each place. It's there when
   the person folded the list, and when the main area would get less than 400 pixels
   beside the list. Nothing is written in the second case, so a wider window has the
@@ -310,7 +331,9 @@ While something is sought, `TaskList` draws the sessions that have it with `Flat
 and the usual rows, whatever the stored view, and leaves the view and the folded
 branches alone. So there's nothing to put back but the scroll. `useFind` reads that
 before the found rows are drawn, since a browser moves a list that got shorter at once.
-It takes the scrolling element to be the parent of `TaskList`'s own element.
+Its `list` goes on the element that scrolls, `.rail-scroll` in `TaskList`. When Tree or Flat
+turns the list into the other layout during a search, that one stands at its top once the
+field is empty, since the place that was kept is the first one's.
 
 Escape in the field empties it and stops there. Frame hears the key first, so a list laid
 over the page goes away and the text stays.
