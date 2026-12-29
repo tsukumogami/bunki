@@ -304,6 +304,21 @@ test("an interrupt that finds the session waiting on the person is held, and the
   await act(() => root.unmount());
 });
 
+test("a plain send that finds the session waiting on the person is held, and the window says that's why", async () => {
+  const modes: string[] = [];
+  const fetchFn: Fetch = async (_input, init) => {
+    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+    return reply(200, { result: "held", reason: "waiting", declined: [] });
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="your_turn" />);
+  await sendFrom(container, "please continue");
+  assert.deepEqual(modes, ["now"]);
+  const notice = elements(container).find((e) => e.hasClass("held-notice"));
+  assert.equal(notice?.textContent, HELD_WAITS);
+  assert.equal(Reflect.get(textarea(container), "value"), "");
+  await act(() => root.unmount());
+});
+
 test("a send that didn't go keeps the Interrupt choice with the text, for a retry", async () => {
   const modes: string[] = [];
   const fetchFn: Fetch = async (_input, init) => {

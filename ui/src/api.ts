@@ -455,7 +455,7 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // permission request bunki held for the task, as declined. A refused one's
 // mayHaveArrived is set when the message may have arrived all the same, which
 // an unreadable answer always leaves open. A held one's waits is set when it
-// was sent as an interrupt and the session waits on the person.
+// was to go at once and the session waits on the person.
 export type SendResult =
   | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
   | { result: "held"; waits?: boolean }

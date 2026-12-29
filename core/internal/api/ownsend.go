@@ -156,9 +156,9 @@ func (s *Server) ownTask(id hostlib.DispatchID, session hostlib.SessionID, works
 //
 //  1. Whether the session can take a message at all.
 //  2. "Send when the turn ends": the text is held.
-//  3. A request or a question is open: an interrupt is held, and declines nothing.
-//     Any other send declines it, and the text is sent. A message held earlier stays
-//     held, and goes after this one's turn.
+//  3. A request or a question is open: "Decline and send" declines it, and the text
+//     is sent. A message held earlier stays held, and goes after this one's turn.
+//     Any other send is held, and declines nothing.
 //  4. An interrupt: the turn in flight is stopped, and the text sent.
 //  5. The session is working, or this is a plain send and an earlier message is
 //     still held: the text is held, joined to that one. Such a send to one of
@@ -208,7 +208,7 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 
 	var send func(context.Context, hostlib.SessionID, string) (sessions.Sent, error)
 	switch asks := s.asksPerson(id); {
-	case asks && mode == modeInterrupt:
+	case asks && mode != modeDecline:
 		s.holdFor(w, r, task, text, refusal.Waiting)
 		return
 	case asks:

@@ -19,7 +19,13 @@ import (
 // page last read it declines nothing and sends nothing: the message is held for
 // the turn's end, or refused where bunki can't hold it, and the answer says the
 // session waits.
-func TestInterruptNeverDeclines(t *testing.T) {
+func TestInterruptNeverDeclines(t *testing.T) { neverDeclines(t, modeInterrupt) }
+
+// A plain "Send", from a page that hasn't read yet that the session stopped on the
+// person, does the same.
+func TestPlainSendNeverDeclines(t *testing.T) { neverDeclines(t, modeNow) }
+
+func neverDeclines(t *testing.T, mode string) {
 	for _, c := range []struct {
 		name string
 		mark string
@@ -45,7 +51,7 @@ func TestInterruptNeverDeclines(t *testing.T) {
 					reqs.card = &pagedata.Card{ID: "r1", Tool: "Bash", Text: "make release"}
 				}
 				srv.SetRequests(reqs)
-				rec := post(t, srv, "d1", "heron", "interrupt")
+				rec := post(t, srv, "d1", "heron", mode)
 				var got ActResult
 				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 					t.Fatal(err)
@@ -54,7 +60,7 @@ func TestInterruptNeverDeclines(t *testing.T) {
 					t.Errorf("it declines what the session waits on: declined %q, answer %s", reqs.declined, rec.Body.String())
 				}
 				if len(m.calls) != 0 {
-					t.Errorf("it sends the message the plain way: retask calls %q", m.calls)
+					t.Errorf("it sends the message: retask calls %q", m.calls)
 				}
 				if got.Result != want || got.Reason != "waiting" {
 					t.Errorf("answer %s, want %s with the reason waiting", rec.Body.String(), want)
@@ -115,7 +121,11 @@ func TestAnInterruptHeldForAWaitGoesAtTheTurnsEnd(t *testing.T) {
 }
 
 // The same for a session bunki runs itself, stopped on a request or on a question.
-func TestInterruptNeverDeclinesInAnOwnSession(t *testing.T) {
+func TestInterruptNeverDeclinesInAnOwnSession(t *testing.T) { neverDeclinesInOwn(t, modeInterrupt) }
+
+func TestPlainSendNeverDeclinesInAnOwnSession(t *testing.T) { neverDeclinesInOwn(t, modeNow) }
+
+func neverDeclinesInOwn(t *testing.T, mode string) {
 	for _, open := range []string{"request", "question"} {
 		for _, keeps := range []bool{true, false} {
 			want, name := "held", "a "+open+", held"
@@ -136,7 +146,7 @@ func TestInterruptNeverDeclinesInAnOwnSession(t *testing.T) {
 				if !keeps {
 					s.srv.held = nil
 				}
-				got := s.post(t, modeInterrupt, "heron")
+				got := s.post(t, mode, "heron")
 				if asked := s.m.asked(); len(asked) != 0 || got.RequestDeclined {
 					t.Errorf("the manager was asked %q, answer %+v; want nothing sent or declined", asked, got)
 				}

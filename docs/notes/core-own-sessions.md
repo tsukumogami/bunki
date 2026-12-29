@@ -314,8 +314,8 @@ Claude Code would run it. Where any other goes, the first line that fits:
 | has no process | is refused, with `own-stopped`, `own-finished` or `own-removed` |
 | is registered, but its first process isn't started yet | is refused, with `own-session` |
 | "send when the turn ends" was picked | is held |
-| has a request or a question open, and the turn is to be interrupted | is held, with the reason `waiting`, and declines nothing |
-| has a request or a question open | `DeclineAndSend`, in every other mode |
+| has a request or a question open, and "Decline and send" was picked | `DeclineAndSend` |
+| has a request or a question open | is held, with the reason `waiting`, and declines nothing |
 | the turn is to be interrupted | `InterruptAndSend` |
 | works on a turn, or is still starting | is held |
 | has an earlier message held, and this is a plain send | is held, joined to that one |

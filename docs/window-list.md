@@ -793,11 +793,11 @@ send it. The session gets exactly that text, and the window says it was sent.
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then; when bunki fails to take back a message it still holds, the window says
 so. A second message left while the first still waits is added to it, and one sent at once to a
-session that turns out to be busy is held too. So is one sent as an interrupt to a session that has
-meanwhile stopped on a person: it declines nothing, and the window says why it waits. An earlier
-message bunki handed back is kept as well, also across a restart, and shows first. A message held
-for a session no longer listed shows under the session list, where it can be cleared once it was
-sent.
+session that turns out to be busy is held too. So is one sent, as an interrupt or not, to a session
+that has meanwhile stopped on a person: it declines nothing, and the window says why it waits. An
+earlier message bunki handed back is kept as well, also across a restart, and shows first. A message
+held for a session no longer listed shows under the session list, where it can be cleared once it
+was sent.
 
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
 - test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" 20a9c2771b99
@@ -815,9 +815,12 @@ sent.
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 - test: `ui/test/held.test.tsx` "a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held" 8954acac0ce6
-- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclines" 798032dd33c1
+- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclines" ac930aab1f31
 - test: `core/internal/api/interruptwaits_test.go` "TestAnInterruptHeldForAWaitGoesAtTheTurnsEnd" aaedd4358aec
-- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclinesInAnOwnSession" 5c3e7be0c94b
+- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclinesInAnOwnSession" d03a7327562c
+- test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclines" 795133311d3f
+- test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclinesInAnOwnSession" c6d3a75ac76b
+- test: `ui/test/held.test.tsx` "a plain send that finds the session waiting on the person is held, and the window says that's why" da5d66ebe148
 - test: `ui/test/held.test.tsx` "an interrupt that finds the session waiting on the person is held, and the window says that's why" b42fa723838c
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
