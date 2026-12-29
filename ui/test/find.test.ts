@@ -21,6 +21,7 @@ test("an accented letter is found however it's written, and so is a sigma at a w
   assert.ok(nameHolds("caf\u0065\u0301", "CAF\u00c9"));
   assert.ok(nameHolds("\u03bf\u03b4\u03cc\u03c2", "\u039f\u0394\u038c\u03a3"));
   assert.ok(nameHolds("\u03c3\u03b1\u03c2", "\u03a3"));
+  assert.ok(nameHolds("\u03b1\u03c2", "\u03a3"), "the one at the word's end alone");
 });
 
 test("a sign that has a meaning in a pattern is only itself", () => {

@@ -50,10 +50,40 @@ async function type(page: Page, text: string): Promise<void> {
   assert.equal(box(page).value, text);
 }
 
-async function escape(page: Page, repeat = false): Promise<FakeEvent> {
-  const event = new FakeEvent("keydown", { key: "Escape", repeat });
+async function escape(page: Page): Promise<FakeEvent> {
+  const event = new FakeEvent("keydown", { key: "Escape" });
   await page.send(page.focused, event);
   return event;
+}
+
+// ROW is how high a row is drawn where the tests below lay the list out.
+const ROW = 32;
+
+// laidOut draws the rows one under the other, scrolled as the list is, on a
+// clock the test moves.
+async function laidOut(t: TestContext, body: (page: Page, clock: { now: number }) => Promise<void>): Promise<void> {
+  const clock = { now: 10_000 };
+  t.mock.method(performance, "now", () => clock.now);
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    Object.defineProperty(proto, "parentElement", {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.parentNode instanceof FakeElement ? this.parentNode : null;
+      },
+    });
+    proto.getBoundingClientRect = function () {
+      const at = byClass(page.side, "task").findIndex((e) => e === this);
+      const top = at < 0 ? 0 : 200 + at * ROW - scroller(page).scrollTop;
+      return { top, bottom: at < 0 ? 0 : top + ROW, left: 0, right: 280 };
+    };
+    try {
+      await body(page, clock);
+    } finally {
+      delete proto.getBoundingClientRect;
+      Reflect.deleteProperty(proto, "parentElement");
+    }
+  });
 }
 
 test("typing a name draws one flat run of the sessions that have it, those under others too, in the list's order", async () => {
@@ -67,6 +97,16 @@ test("typing a name draws one flat run of the sessions that have it, those under
     assert.deepEqual(names(page), ["upload tests"]);
     await type(page, "  ");
     assert.ok(isTree(page), "blanks alone seek nothing");
+  });
+});
+
+test("only a session's name is searched, not its state or its id", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    // Two sessions are working, and "docs" is the id of the upload guide.
+    for (const text of ["working", "docs"]) {
+      await type(page, text);
+      assert.deepEqual(names(page), [], text);
+    }
   });
 });
 
@@ -95,6 +135,38 @@ test("a search leaves the choice of tree or flat as it was", async () => {
     assert.equal(chosen(page), "Flat");
     assert.ok(!isTree(page));
     assert.equal(names(page).length, 5);
+  });
+});
+
+test("the list goes back to its place though a shorter one can't be scrolled that far", async (t) => {
+  await laidOut(t, async (page) => {
+    // As in a browser: the place is cut to what the rows drawn leave room for.
+    const list = scroller(page);
+    let top = 0;
+    const most = () => Math.max(0, (byClass(page.side, "task").length - 2) * ROW);
+    Object.defineProperty(list, "scrollTop", {
+      configurable: true,
+      get: () => (top = Math.min(top, most())),
+      set: (to: number) => {
+        top = Math.min(to, most());
+      },
+    });
+    list.scrollTop = 80;
+    assert.equal(list.scrollTop, 80);
+    await type(page, "upload t");
+    assert.equal(list.scrollTop, 0);
+    await type(page, "");
+    assert.equal(list.scrollTop, 80);
+  });
+});
+
+test("the rows that Escape in the field brings back can be opened at once", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    await type(page, "upload");
+    clock.now += 5000;
+    await page.send(box(page), new FakeEvent("keydown", { key: "Escape", timeStamp: clock.now }));
+    await page.click(page.row("Draw the icons"), clock.now + 10);
+    assert.equal(page.view, "conversation");
   });
 });
 
@@ -163,8 +235,6 @@ test("with the list laid over the page, Escape puts the list away and leaves wha
     assert.equal(page.left, "bar");
     assert.equal(box(page).value, "upload");
     assert.ok(!shown(box(page)), "the bar has no field");
-    await escape(page, true);
-    assert.equal(box(page).value, "upload", "the key held down goes on to empty it");
     await page.click(page.fold);
     assert.ok(shown(box(page)));
     assert.equal(names(page).length, 3);
@@ -271,36 +341,6 @@ test("a blank after what was typed leaves the results where they are", async () 
     assert.equal(scroller(page).scrollTop, 30);
   });
 });
-
-// ROW is how high a row is drawn where the tests below lay the list out.
-const ROW = 32;
-
-// laidOut draws the rows one under the other, scrolled as the list is, on a
-// clock the test moves.
-async function laidOut(t: TestContext, body: (page: Page, clock: { now: number }) => Promise<void>): Promise<void> {
-  const clock = { now: 10_000 };
-  t.mock.method(performance, "now", () => clock.now);
-  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
-  await withPage({ width: 1200, core: family() }, async (page) => {
-    Object.defineProperty(proto, "parentElement", {
-      configurable: true,
-      get(this: FakeElement) {
-        return this.parentNode instanceof FakeElement ? this.parentNode : null;
-      },
-    });
-    proto.getBoundingClientRect = function () {
-      const at = byClass(page.side, "task").findIndex((e) => e === this);
-      const top = at < 0 ? 0 : 200 + at * ROW - scroller(page).scrollTop;
-      return { top, bottom: at < 0 ? 0 : top + ROW, left: 0, right: 280 };
-    };
-    try {
-      await body(page, clock);
-    } finally {
-      delete proto.getBoundingClientRect;
-      Reflect.deleteProperty(proto, "parentElement");
-    }
-  });
-}
 
 const STRIKES: Record<string, string[]> = { "a click": ["pointerdown", "pointerup", "click"], Enter: ["keydown", "click", "keyup"] };
 

@@ -324,10 +324,12 @@ A result that just came or moved opens nothing for 700 ms.
 
 - test: `ui/test/findfield.test.tsx` "typing a name draws one flat run of the sessions that have it, those under others too, in the list's order" 72affb9ce3b8
 - test: `ui/test/findfield.test.tsx` "a branch folded away is searched too, and is still folded once the field is empty" f2d426cbe91e
+- test: `ui/test/findfield.test.tsx` "only a session's name is searched, not its state or its id" 1196b5ac32ea
+- test: `ui/test/findfield.test.tsx` "the list goes back to its place though a shorter one can't be scrolled that far" 2046efcceb9f
 - test: `ui/test/findfield.test.tsx` "a name no session has is answered in words" e69b601d434d
 - test: `ui/test/findfield.test.tsx` "the list goes back to its place once the field is empty, and what's found is read from its top" db9e6a6846cd
 - test: `ui/test/findfield.test.tsx` "Escape empties the field and does nothing else, and in an empty field it does what it did" 7fe4ec97be3f
-- test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" ecc44b7edb77
+- test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" 891b9cb57522
 - test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does" 0f7fe1b806b7
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 70227d54395c
