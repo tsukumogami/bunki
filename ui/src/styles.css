@@ -2431,8 +2431,8 @@ code,
 }
 
 /* What stands under the buttons, when something does: the details or who asks. */
-.need-item .ask-answer + *,
-.need-item .ask:has(.ask-answer) + * {
+.need-item .ask-answer ~ *,
+.need-item .ask:has(.ask-answer) ~ * {
   margin-top: var(--s-2);
 }
 
