@@ -228,7 +228,7 @@ time,
   margin: 0 var(--s-2) var(--s-2) 0;
 }
 
-/* A window under 420 pixels high gives its height to the text. */
+/* A window at most 420 pixels high gives its height to the text. */
 @media (max-height: 420px) {
   .main,
   .tasks.over {

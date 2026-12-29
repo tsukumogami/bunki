@@ -2161,7 +2161,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   assert.equal((await newest.innerText()).trim(), "Waiting on you");
 
   // The button drops presses until it has been there as long as a card has to.
-  await sleep(CARD_STILL_MS);
+  await sleep(STILL_MS);
   await newest.click();
   const requestShows = () => win.evaluate(() => {
     const { top, bottom } = document.querySelector(".conversation-column").getBoundingClientRect();

@@ -436,7 +436,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const clear = (edges: Edges) => {
       const p = pointer;
       const scroller = view.current?.scroller();
-      const inBox = view.current?.atBox() === true;
+      const atBox = view.current?.atBox() === true;
       if (below !== null && roomBelow > 0) {
         roomBelow = 0;
         below.style.height = "0px";
@@ -454,7 +454,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       const follows = view.current?.following() === true;
       // At the message box the buttons go up, over the upper edge if need be: room
       // above the card would push the field down as the person types.
-      if (!inBox && (fitsBelow || !fitsAbove || !follows || under(now, edges, room).length === 0)) {
+      if (!atBox && (fitsBelow || !fitsAbove || !follows || under(now, edges, room).length === 0)) {
         lower(now, edges);
         now = spots(find.current(place));
         if (!follows || under(now, edges).length === 0) {
