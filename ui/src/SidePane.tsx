@@ -28,8 +28,11 @@ export interface PaneTab {
 }
 
 interface Props {
-  // tabs is never empty; the first one shows at first.
+  // tabs is never empty; the first one shows at first. picked names the one that
+  // shows for whoever holds that, and onPick is a press on one.
   tabs: readonly [PaneTab, ...PaneTab[]];
+  picked?: string | undefined;
+  onPick?: (name: string) => void;
   // session is the one it's about. Another one's content starts anew.
   session: string;
   // over says the pane has the conversation's place, not its side.
@@ -47,7 +50,7 @@ interface Props {
 
 // SidePane is the pane of a conversation: its tabs, and the button that gives
 // it the conversation's place and gives that back.
-export function SidePane({ tabs, session, over, onSize, edge, covered = false, onFocusGone }: Props) {
+export function SidePane({ tabs, picked: held, onPick, session, over, onSize, edge, covered = false, onFocusGone }: Props) {
   // React cleans up here before it takes the pane off the page, while the focus
   // can still be asked for.
   const pane = useRef<HTMLElement>(null);
@@ -65,7 +68,12 @@ export function SidePane({ tabs, session, over, onSize, edge, covered = false, o
   }, []);
 
   const id = useId();
-  const [picked, setPicked] = useState(tabs[0].name);
+  const [own, setOwn] = useState(tabs[0].name);
+  const picked = held ?? own;
+  const pick = (name: string) => {
+    setOwn(name);
+    onPick?.(name);
+  };
   const tab = tabs.find((t) => t.name === picked) ?? tabs[0];
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const focusTab = (name: string) => buttons.current.get(name)?.focus();
@@ -77,7 +85,7 @@ export function SidePane({ tabs, session, over, onSize, edge, covered = false, o
     const next = to === undefined ? undefined : tabs[(to + tabs.length) % tabs.length];
     if (next !== undefined) {
       event.preventDefault();
-      setPicked(next.name);
+      pick(next.name);
       focusTab(next.name);
     }
   };
@@ -116,7 +124,7 @@ export function SidePane({ tabs, session, over, onSize, edge, covered = false, o
                   buttons.current.set(t.name, el);
                 }
               }}
-              onClick={() => setPicked(t.name)}
+              onClick={() => pick(t.name)}
             >
               {t.label}
             </button>

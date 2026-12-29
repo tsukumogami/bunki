@@ -15,6 +15,7 @@ import { PermissionCard } from "../src/PermissionCard";
 import { DAY_CHECK_MS } from "../src/times";
 import { askWords } from "../src/toolWords";
 import type { Conversation as ConversationDoc, Item } from "../src/types";
+import { ran } from "./calls";
 import { all, readMarkup, readSheet } from "./cascade";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -27,12 +28,12 @@ const css = readFileSync(STYLES, "utf8");
 
 const at = (day: number, hour: number, minute: number) => new Date(2026, 5, day, hour, minute).toISOString();
 const docOf = (items: Item[], more: Partial<ConversationDoc> = {}): ConversationDoc => ({ schema: "bunki.conversation/v1", task: { id: "t", name: "s" }, status: "ok", items, ...more });
-const show = (items: Item[], more: Partial<ConversationDoc> = {}) => <Conversation name="s" conversation={docOf(items, more)} state="shown" toolsAtOpen />;
+const show = (items: Item[], more: Partial<ConversationDoc> = {}) => <Conversation name="s" conversation={docOf(items, more)} state="shown" />;
 
 const TALK: Item[] = [
   { id: "p1", kind: "prompt", time: at(9, 9, 12), text: "Find the cause.\n  Keep **this** as typed: https://example.com/a", request: true },
   { id: "m1", kind: "message", time: at(9, 9, 13), text: "Reading **first**." },
-  { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+  ran("b1", "Read", "Read"),
   { id: "c1", kind: "closing", time: at(9, 9, 15), text: "Found it." },
   { id: "l1", kind: "permission", time: at(10, 0, 1), tool: "Bash", text: "make", outcome: "allowed" },
   { id: "p2", kind: "prompt", time: at(10, 8, 5), text: "Go on." },

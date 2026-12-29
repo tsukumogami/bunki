@@ -105,6 +105,12 @@ export function timeWords(at: string, now: number, timeZone?: string): string {
   return `${dateOf(then)} ${clockOf(then)}`;
 }
 
+// dayOf is the first moment of a time's day, the same number for every time of
+// one day.
+export function dayOf(ms: number): number {
+  return new Date(ms).setHours(0, 0, 0, 0);
+}
+
 // DAY_CHECK_MS is how often a view looks whether a new day has begun. It looks
 // again and again rather than once at midnight, since a computer that sleeps
 // stops a timer's clock.

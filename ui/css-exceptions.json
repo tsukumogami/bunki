@@ -80,6 +80,8 @@
     { "file": "src/styles.css", "selector": ".remove-text", "property": "margin", "value": "6px 0 10px" },
     { "file": "src/styles.css", "selector": ".remove-acts button", "property": "padding", "value": "5px 14px" },
     { "file": "src/styles.css", "selector": ".remove-acts button", "property": "border-radius", "value": "9px" },
+    { "file": "src/styles.css", "selector": ".call-row", "property": "margin", "value": "0 -8px" },
+    { "file": "src/styles.css", "selector": ".call-state", "property": "gap", "value": "6px" },
     { "file": "src/styles.css", "selector": ".pane.beside", "property": "padding-left", "value": "2px" },
     { "file": "src/styles.css", "selector": ".pane-head", "property": "gap", "value": "2px" },
     { "file": "src/styles.css", "selector": ".pane-head", "property": "padding", "value": "6px var(--s-2)" },

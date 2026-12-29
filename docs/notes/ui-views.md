@@ -652,11 +652,12 @@ Overview, the last with the whole page.
 ## The conversation
 
 A part of the record that's too long to read is an `omitted` item. In the conversation that item is a plain notice, in the `notice` class
-and with no role, saying something is left out there. A conversation opens with its tool
-calls hidden: one control above the items, and Ctrl+O on Linux and macOS
-alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
-lines of tool calls, never the permission card, the question card or the
-hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
+and with no role, saying something is left out there. A conversation opens with what the
+session ran in view: one control above the items, and Ctrl+O on Linux and macOS
+alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), hides those rows and shows them
+again, never the line that says what the session is doing now, the permission card, the
+question card or the hand-off notice, and a conversation opened again shows them;
+`ui/test/tools.test.tsx` covers it.
 What was sent to a session stands at the right on a shade of its own, as typed,
 and what the session wrote at the left with no shape. No name of a message's kind shows: a
 hidden line (`.message-by`) says "Request", "Sent to the session" or "The session".
@@ -895,6 +896,78 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
+## What a session ran
+
+`Rows` (`ui/src/Rows.tsx`) draws one run of calls and `WorkingLine`
+(`ui/src/WorkingLine.tsx`) the line under the last message that says what the
+session is doing now. The conversation draws the first in each `burst` item, and the
+second after the items, outside what "Hide what it ran" hides. `ui/src/callRows.ts` works
+out their words. It isn't called `rows.ts`, since a Mac's disk takes that and `Rows.tsx`
+for one name and the build then can't tell the two imports apart.
+
+Neighbours that read files share a row, and so do neighbours that change them; a
+command, an agent, any other tool and a call with no file named stand alone. The
+caller ends a run at a message, so nothing joins across one. A row's key is its
+first call's id, which keeps the row in place while calls join it. Six rows show
+whole; of a longer run the last five show, under a button for the others.
+
+`live` says that the session is Working or Waiting on you, that the page still
+hears from it and that its record can be read. Without it a call with no result says "Can't tell how it ended",
+never "Running". Descriptions are shown as somebody wrote them. The working line
+turns only the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
+and it can't tell a description that reads the same ("Ran tests") from those.
+An agent at work says "Working" and one that ended well "Finished", where another call
+says "Running" and nothing. One sent to the background has the dotted ring of
+"can't tell", since no end of it was read and it may still be at work.
+
+Files are counted by the name bunki-core gives. One outside the session's folder
+comes as its bare name, so two such files of one name count as one.
+
+Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
+row that can be opened is a button, and gives its kind and all its calls' ids.
+
+`Conversation` hands `open`, the id of the open call, and `onOpen` down to `Rows`. Only
+the item that lists that call gets `open`, so a press draws the item it opens and the
+one it closes, and no other (`openrow.test.tsx`). `onOpen` has to stay one function for
+that.
+
+In the working line the comma after the words belongs to the dots that cut them
+(`text-overflow` with a text of its own), so it stands right after them. A browser
+that doesn't take a text there shows the dots without it; Chrome 159 takes it.
+
+The working line's clock is its own and draws nothing else again. It wakes when
+its words change: each second for a minute, then each minute. It has
+`aria-live="off"`, so that no screen reader speaks the seconds; a view that puts it
+in a live region has to keep them out of it.
+
+The line stands while the header says "Working", and "No closing message yet." isn't
+drawn while it does: the two say the same. bunki-core gives a call as running only in the
+open turn, so the line takes every running call the page holds, whichever part of the
+conversation it began in.
+
+A read gives every item anew. `keepItems` (`ui/src/conversationParts.ts`) keeps the
+object of each one that didn't change, and an item is drawn again only for another object,
+so a call's end draws its own run and the working line. Whatever is handed to an item has to
+hold still too: `today` is the day's first moment, and `live` is true only for a run with a
+call at work. `ui/test/runs.test.tsx` counts the draws in a conversation of 200 turns.
+
+Earlier messages keeps each part it loads apart, with its two edges. A part with a
+running call is read again after each read of the latest one, and no other part is. A part
+that can't be read again, or comes with other edges, shows "Can't tell how it ended" for
+those calls until a later read says more. A call sent to the background from an earlier part
+says so for good: bunki-core looks for no notice of its end past the part's own.
+
+When the record of an open conversation goes, its messages and rows stay with
+`RECORD_GONE` under them, and nothing reads as running. A record that can't be read
+keeps the sentence it has without messages.
+
+Opening or closing a run's earlier rows leaves the button where it is (`folding` in
+`useReadingPlace`). At the end of the conversation that stops the view from following the
+end, until it's there again.
+
+One thing waits for rows that can be opened: a run that grows moves its oldest shown row
+behind the button, also when that row has the keyboard's focus or is the open one.
+
 ### The conversation's new header
 
 `ConversationHeader.tsx`, `MoreMenu.tsx` and `RemoveQuestion.tsx` are the header,
@@ -956,6 +1029,12 @@ so what's typed and where it was scrolled to are kept. Open and enlarged are dif
 things: only the first is stored, in the entry of `bunki.frame` that holds the list's
 choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
 so neither choice writes over the other.
+
+A part of the conversation opens the pane on a named tab through `OpenPane`
+(`ui/src/paneContext.ts`), which `Frame.tsx` gives as one function that never changes,
+so nothing is drawn again for it. Where the pane then covers the conversation, the focus
+goes back to what was pressed once that ends. `Covered` tells what's in the conversation
+that the pane lies over it.
 
 Focus that was in a pane that went, or in a conversation the pane now covers, goes to
 the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
