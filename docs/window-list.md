@@ -384,8 +384,8 @@ starts a session, says how many sessions wait on the person and shows them, goes
 conversation last open, with the number of replies it has given since, and shows the summary of
 every session. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
-is pressed. After each of these the next press works at once, but not a second one at the same spot
-within 700 ms. When the list folds or comes back by itself, everything it changed waits that long.
+is pressed. After each of these the next press works at once. Only the spot where the person picked
+something in the laid-over list, or pressed beside it, takes no second press within 700 ms. When the list folds or comes back by itself, everything it changed waits that long.
 In a conversation scrolled up, the first item whose top is in view stays where it was, or the line
 at the upper edge when one item fills the view. One at its end stays there. A message half written
 stays as it is.
@@ -401,7 +401,7 @@ stays as it is.
 - test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
 - test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
 - test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 220c44deb375
-- test: `ui/test/overlist.test.tsx` "${what} puts the list away, and only the spot that was pressed takes no press for 700 ms" d9da0e0abe74
+- test: `ui/test/overlist.test.tsx` "${what} puts the list away, and only the spot that was pressed takes no press for 700 ms" ccd1de65d375
 - test: `ui/test/overlist.test.tsx` "a list put away by a key, or by what stays where it was, leaves nothing over the main area" 7f2e4654caa8
 - test: `ui/test/overlist.test.tsx` "a list that goes by itself leaves the layer over the whole main area for 700 ms" cb951b847e0f
 - test: `ui/test/fold.test.tsx` "the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it" a3f3abe227d9

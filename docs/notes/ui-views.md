@@ -345,8 +345,10 @@ main area. Only the spot they pressed waits, so the second click of a double-cli
 hits nothing the first has uncovered. The laid-over list has a clear layer beside it
 (`.veil`), which takes the press that puts the list away. After that press, or one that
 picks something in the list, a square of the layer stays where they pressed (`SPOT`)
-for `SETTLE_MS`. After a key, or a press on the title bar or the fold button, which stay
-where they were, none does. A second press on the fold button undoes the first.
+for `SETTLE_MS`. After a key none does, nor after a press on the title bar or the fold
+button while they stay where they were: a second press on the fold button undoes the first.
+Zoomed in on a low window the page itself scrolls under the list, and folding the list ends
+that, so the button jumps down and the wordmark comes under the pointer. Then the square stays.
 
 A change that comes by itself, as with the window's width or a notification, may come
 under a hand already on its way. Then the whole layer stays for `SETTLE_MS`, and the left

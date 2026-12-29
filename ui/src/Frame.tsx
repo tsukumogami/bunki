@@ -47,12 +47,21 @@ type Left = "list" | "bar" | "over";
 type Gone = "picked" | "away";
 
 // Spot is where the person pressed, and SPOT how wide and high the place around
-// it is that takes no second click.
+// it is that takes no second click. on is the title bar or the fold button when
+// they pressed it, and top where that was: while it's still there, a second click
+// lands on it again. It isn't when the page was scrolled, as when zoomed in on a
+// low window, and the bar leaves nothing to scroll.
 interface Spot {
   x: number;
   y: number;
+  on?: Element | undefined;
+  top?: number | undefined;
 }
 export const SPOT = 48;
+
+function topOf(el: Element | undefined): number | undefined {
+  return typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect().top : undefined;
+}
 
 function windowWidth(): number {
   return typeof window === "undefined" || typeof window.innerWidth !== "number" ? Number.POSITIVE_INFINITY : window.innerWidth;
@@ -136,8 +145,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
 
   // own is set while the page is changed by what the person did, and says where
   // a second click would hit something the first didn't. It's "free" when there's
-  // no such place: after a key, and after a press on the title bar or the fold
-  // button, which stay where they were.
+  // no such place, after a key. A press on the title bar or the fold button
+  // leaves none either, as long as they stay where they were.
   const own = useRef<Spot | "free" | null>(null);
   const clear = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mine = (how: Spot | "free") => {
@@ -150,8 +159,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   useEffect(() => () => clearTimeout(clear.current), []);
   const topbar = useRef<HTMLElement>(null);
   const notePress = (event: MouseEvent) => {
-    const stays = [topbar, fold].some((part) => part.current?.contains(event.target as Node));
-    mine(event.detail === 0 || stays ? "free" : { x: event.clientX, y: event.clientY });
+    const on = [topbar, fold].find((part) => part.current?.contains(event.target as Node))?.current ?? undefined;
+    mine(event.detail === 0 ? "free" : { x: event.clientX, y: event.clientY, on, top: topOf(on) });
   };
 
   // The clear layer lies over the main area as long as the list does. rest is
@@ -214,7 +223,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     const how = own.current;
     drawn.current = frame.left;
     changed.current = how === null ? performance.now() : Number.NEGATIVE_INFINITY;
-    setRest(how === "free" ? null : (how ?? (wasOver ? "all" : null)));
+    const free = how === "free" || (how?.on !== undefined && topOf(how.on) === how.top);
+    setRest(free ? null : (how ?? (wasOver ? "all" : null)));
     if (!focused.current) {
       return;
     }

@@ -8,7 +8,7 @@ import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
 import { SETTLE_MS } from "../src/cardPlace";
 import { SPOT } from "../src/Frame";
-import { elements, type FakeElement, FakeEvent } from "./dom";
+import { elements, FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, memory, one, type Page, same, withPage } from "./framepage";
 import { REMOVE_SESSION } from "../src/Conversation";
 import type { Bridge } from "../src/notify";
@@ -85,6 +85,9 @@ for (const [what, press] of Object.entries(PRESSES)) {
       const spot = [`${200 - HALF}px`, `${300 - HALF}px`, `${SPOT}px`, `${SPOT}px`];
       assert.deepEqual(covers(page), spot, "the main area waits elsewhere too, or the second click of a double-click lands on it");
       const view = page.view;
+      const down = new FakeEvent("mousedown");
+      await page.send(one(page.root, "veil"), down);
+      assert.ok(down.defaultPrevented, "the second press of a double-click takes the focus");
       await page.send(one(page.root, "veil"), at(200, 300));
       assert.equal(page.left, "bar");
       assert.equal(page.view, view);
@@ -116,6 +119,34 @@ test("a list put away by a key, or by what stays where it was, leaves nothing ov
       await page.click(page.icon("Overview"));
     }
   });
+});
+
+test("the fold button leaves nothing where it was pressed while it keeps its place, and the square when folding moved it", async (t) => {
+  const tick = clock(t);
+  // Zoomed in on a low window the page scrolls under the list, and the bar ends that.
+  let scrolled = 0;
+  Reflect.set(FakeElement.prototype, "getBoundingClientRect", () => ({ top: 48 - scrolled }));
+  try {
+    for (const width of [600, 1600]) {
+      await withPage({ width }, async (page) => {
+        for (const from of [0, 34]) {
+          if (page.left === "bar") {
+            await page.click(page.fold);
+          }
+          scrolled = from;
+          const pressed = page.send(page.fold, at(40, 31));
+          scrolled = 0;
+          await pressed;
+          assert.equal(page.left, "bar");
+          assert.deepEqual(covers(page), from === 0 ? "nothing" : [`${40 - HALF}px`, `${31 - HALF}px`, `${SPOT}px`, `${SPOT}px`], `${width} wide, scrolled ${from}`);
+          await tick(SETTLE_MS);
+          assert.equal(covers(page), "nothing");
+        }
+      });
+    }
+  } finally {
+    Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");
+  }
 });
 
 test("the layer stays while the list is there, and a list opened again keeps it", async (t) => {
