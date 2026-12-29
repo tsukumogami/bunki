@@ -805,6 +805,7 @@ const DISPLAY = new Set([".wordmark"]);
 // selectors that must set it, and which selectors speak about it at all. An
 // entry with whole takes no inherited size from them either: the size around an
 // agent's text isn't the text's own.
+// A selector that reaches an agent's text from another start, such as .pane .agent-view .text, falls under the conversation's entry and is held to 15, which is strict on purpose.
 const FIXED = [
   {
     what: "a session's name in the list",
