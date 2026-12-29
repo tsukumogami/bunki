@@ -23,6 +23,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/kotostore"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/tools/offreal"
 )
 
 // The values of the made-up settings files these tests write.
@@ -332,7 +333,13 @@ func TestAnAskerNiwaDoesntListHasNoButtons(t *testing.T) {
 func TestAnAskerWithNoNameHasNoInstance(t *testing.T) {
 	koto := &answerKoto{listing: `{"sessions":[]}`}
 	r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
-	if folder := r.srv.askersInstance(context.Background(), askedNeed{}); folder != "" || len(koto.listed) != 0 {
+	req := withPath(httptest.NewRequest("GET", "http://"+addr+r.path(), nil), "top", "anchor-top")
+	a, ok := r.srv.findNeed(httptest.NewRecorder(), req)
+	if !ok {
+		t.Fatal("the question isn't found")
+	}
+	a.raiser = kotorun.SessionName{}
+	if folder := r.srv.askersInstance(context.Background(), a); folder != "" || len(koto.listed) != 0 {
 		t.Fatalf("an asker with no name is in %q, and koto listed %q; want neither", folder, koto.listed)
 	}
 }
@@ -444,8 +451,16 @@ func TestLooksWaitNoLongerThanTheirPage(t *testing.T) {
 	}
 	ctx, leave := context.WithCancel(context.Background())
 	leave()
-	rec := httptest.NewRecorder()
-	r.srv.lookAnswer(rec, withPath(httptest.NewRequest("GET", "http://"+addr+r.path(), nil).WithContext(ctx), "top", koto.raiser))
+	rec, ended := httptest.NewRecorder(), make(chan struct{})
+	go func() {
+		r.srv.lookAnswer(rec, withPath(httptest.NewRequest("GET", "http://"+addr+r.path(), nil).WithContext(ctx), "top", koto.raiser))
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(ShutdownLimit):
+		t.Fatal("a look with no page still waits for a slot")
+	}
 	if rec.Body.Len() != 0 || len(koto.listed) != 0 {
 		t.Errorf("a look with no page got %q, and koto listed %q; want neither", rec.Body.String(), koto.listed)
 	}
@@ -1091,19 +1106,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 // that goes past os.Stderr: from the built-in println, from a logger made as the
 // program started, or from the Go runtime or the race detector.
 func TestNothingGoesPastTheProgramsOutput(t *testing.T) {
-	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$", "-test.v=false", "-test.timeout=3m")
-	again.Env = []string{"PATH=" + onlyPath}
-	out, err := again.CombinedOutput()
-	var beside []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		// What the testing package says of a run that passed.
-		if line != "PASS" && !strings.HasPrefix(line, "coverage: ") {
-			beside = append(beside, line)
-		}
-	}
-	if err != nil || len(beside) != 0 {
-		t.Errorf("the run ended with %v and wrote this, want nothing:\n%s", err, masking(strings.Join(beside, "\n"), madeUpValues))
-	}
+	offreal.Quiet(t, "^TestSettingsReachNobodyButKoto$")
 }
 
 // TestAFailureShowsNothingOfTheEnvironment fails TestSettingsReachNobodyButKoto in a

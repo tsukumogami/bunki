@@ -249,7 +249,8 @@ values. These things it doesn't hold, and the person who reads a change has to:
   rule says what `Read`, `pick` and `StoreEnv` do with the values.
 - Inside kotorun `Runner.run` holds the values to start koto, and no rule says what
   it does with them, nor what `holdsAny` does, which gets them from it. A log line in
-  either passes the check, and so does one anywhere else on the answer's way. Tests
+  either passes the check, and so does one anywhere else on the answer's way but in
+  `kotostore`, where the digest refuses it. Tests
   look for those:
   - `TestSettingsReachNobodyButKoto` in `core/internal/api` presses through the real
     runner with a koto that succeeds, refuses, fails, says it wrote nothing, is killed,
@@ -265,10 +266,13 @@ values. These things it doesn't hold, and the person who reads a change has to:
     test that takes it. In api and kotorun the pattern names the tests by the start of
     their names; in needs and fsread it's every test.
 
-  A line on a way no test takes isn't found. Two ways can't be taken by a test today:
-  in `askersInstance` a session that `RaiserTask` found and the same list then lacks,
-  and in `fsread`'s `readSmall` a file that was opened and can't be described. Nor is a
-  line sent to the system's log found, by these tests or by `readonlycheck`. The `Result` `run`
+  A line on a way no test takes isn't found. Two ways can't be taken by a test
+  today: in `askersInstance` a session that `RaiserTask` found and the same list then
+  lacks, and in `fsread`'s `readSmall` a file that was opened and can't be described. A
+  third is taken on Linux only: a private file that was opened and can't be read. Nor is
+  a line sent to the system's log found, by these tests or by `readonlycheck`.
+
+  The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
   no, for as long as the `Result` is kept.
 - The rule on names reads one string at a time, from its start. A name in the middle
