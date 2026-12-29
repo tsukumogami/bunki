@@ -994,7 +994,7 @@ was sent.
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" 3ac0db30469d
 - test: `ui/test/held.test.tsx` "why a message is held follows the session: one that worked and now waits says it waits" e5e06ac88cb4
 - test: `ui/test/settle.test.tsx` "${wide} wide, a click meant for Interrupt and send now declines nothing within ${SETTLED} ms of the button saying Decline and send" f723d5ce6852
-- test: `ui/test/boxplace.test.tsx` "nothing stands under the message field, and the styles give the room under it" 6342d17a5799
+- test: `ui/test/boxplace.test.tsx` "nothing stands under the message field, and the styles give 20 pixels under it in every window" 4bb0af24e731
 - test: `ui/test/boxplace.test.tsx` "the field and the arrow stay where they are as the session starts, works, waits and ends its turn, with a text and without" a2eb14b07fd8
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
@@ -1020,7 +1020,7 @@ windows send it, and one that can't go comes back to the box with the reason.
 - test: `ui/test/held.test.tsx` "a message that couldn't be sent at once goes back to the box with the reason, after what's there" 75a50dd77290
 - test: `ui/test/held.test.tsx` "${label} pressed from the keyboard leaves the focus in the message field as the buttons go" 50f324bc3dfd
 - test: `core/internal/api/sendheld_test.go` "TestSendHeldNow" 93dcda7a6056
-- test: `core/internal/api/sendheld_test.go` "TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage" fa907617c75d
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage" 04b05f065631
 - test: `core/internal/api/sendheld_test.go` "TestSendHeldTwiceSendsOnce" 2e666c048f74
 - test: `core/internal/api/sendheld_test.go` "TestSendHeldFromManyWindowsAtOnce" 9fd1cba8bc07
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes

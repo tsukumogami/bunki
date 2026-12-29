@@ -1502,7 +1502,7 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
 });
 
-test("nothing stands under the message field, and the styles give the room under it", async (t) => {
+test("nothing stands under the message field, and the styles give 20 pixels under it in every window", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
     // With a draft the box stays for a session that's gone too.
     await page.type("half a thought");
@@ -1514,7 +1514,13 @@ test("nothing stands under the message field, and the styles give the room under
       assert.deepEqual(under.map((e) => e.getAttribute("class")), ["only-heard"], mark);
     }
   });
-  assert.equal(valueOf(".conversation-foot", "padding", null), "6px 20px 20px");
+  // One rule for every window's size gives it.
+  const given = STYLES.flatMap((node) =>
+    node.type === "rule" && node.selectors.some((selector) => selector.endsWith(".conversation-foot"))
+      ? node.declarations.filter((d) => d.property.startsWith("padding")).map((d) => [d.property, d.value, node.media])
+      : [],
+  );
+  assert.deepEqual(given, [["padding", "6px 20px 20px", null]]);
 });
 
 test("the header takes at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
