@@ -185,8 +185,10 @@ harness kept in a file of its own is read from the folder it keeps for that
 session, and from nowhere else. When that file is gone, the answer has the part the
 record holds and says that the rest is missing. The text is in this one answer: bunki-core keeps
 none of it, logs none and writes none to a file. When the record is gone or can't
-be read, the answer says so. bunki's own page asks when a person opens a row of the
-conversation, and drops the text once the Output tab shows something else or goes.
+be read, the answer says so. bunki's own page asks for the
+calls of a row that a person opened, in the conversation or in an agent's, for as long as
+the Output tab shows them: again while one runs, and once the connection is back. It drops
+the text once the tab shows something else or goes.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
