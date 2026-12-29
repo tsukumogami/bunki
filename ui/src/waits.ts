@@ -287,8 +287,10 @@ export const LEAD_ORDER = ["need", "next-instruction", "session", "checks", "tas
 // Waiting on you for a need or a hold, Replied for a next
 // instruction or an interactive session's own turn, Will resume for
 // anything else armed, and the Stuck fault for a session that isn't
-// interactive and stopped with nothing that will wake it.
-export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed";
+// interactive and stopped with nothing that will wake it. unknown, Can't tell,
+// is only ever set by rowWaits (waiting.ts), for a wait on a question that
+// couldn't be read.
+export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 
 // SessionWait is what the page draws for a stopped session's wait. kind
 // says which rule gave it:
@@ -415,6 +417,22 @@ export function timeWords(at: string, now: number, timeZone?: string): string {
   }
   const then = dayAndTime(ms, timeZone);
   return then.day === dayAndTime(now, timeZone).day ? then.time : `${then.date} ${then.time}`;
+}
+
+// neededBy is koto's identity for each question a wait is still on. An item may
+// name several, some of them answered: when the wait read lists any of them as
+// open, those are the ones it's on, and else all it names.
+export function neededBy(given: WaitRead | undefined): string[] {
+  const read = given?.state === "failed" ? given.last : given;
+  if (read?.state !== "read") {
+    return [];
+  }
+  const { wait, needs } = read.doc;
+  return (wait?.items ?? []).filter((i) => i.kind === "need" && unmet(i)).flatMap((i) => {
+    const named = i.needs ?? [];
+    const open = named.filter((id) => needs?.some((n) => n.identity === id));
+    return open.length > 0 ? open : named;
+  });
 }
 
 // itemWords are one item's words, as its line reads when it leads.

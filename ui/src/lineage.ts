@@ -519,6 +519,25 @@ export function shortFor(problems: readonly Problem[], root: string | null | und
 // done, and some_old, while any tree's answer is held slow; else read.
 export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" | "some_old" | "read";
 
+// ReadTrouble is what the page can't rely on in a top session's needs: the
+// read failed, or needs a newer koto, whether or not an answer before it is
+// still shown; the first answer hasn't come; the answer is old, and the next
+// hasn't come; some of them, or those raised after the session was continued,
+// couldn't be read.
+export type ReadTrouble = "failed" | "update_koto" | "reading" | "slow" | "unread" | "family_unread";
+
+// troubleOf is the trouble with a top session's read, the first that holds in
+// ReadTrouble's order, or undefined for one that was read whole.
+function troubleOf(read: TreeRead | undefined): ReadTrouble | undefined {
+  if (read === undefined) {
+    return "reading";
+  }
+  if (read.state !== "ok") {
+    return read.state;
+  }
+  return read.held ?? (read.unread ? "unread" : read.familyUnread ? "family_unread" : undefined);
+}
+
 // NeedsBand is what waits on the person: the trees with items, newest
 // first; the top sessions at their turn with nothing else, under "Turn ended"; the one count, the number of
 // items; and the read state. listShort says the session list came with a
@@ -529,12 +548,15 @@ export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" 
 // but something isn't read, and a sentence says that rather than a count of 0.
 // inWorkspace says the window shows one workspace, so that nothing waits is
 // said of that workspace only, and choosing that the window has yet to choose
-// one; App sets both.
+// one; App sets both. troubles are the top sessions whose needs weren't read
+// whole, with an item or without, each with why: a tree without an item is in
+// no other list here, and the count can't say nobody waits while there's one.
 export interface NeedsBand {
   inWorkspace?: boolean;
   choosing?: boolean;
   trees: BandTree[];
   turnEnded: Placed[];
+  troubles: { top: Placed; trouble: ReadTrouble }[];
   count: number;
   state: BandState;
   listShort: boolean;
@@ -545,14 +567,14 @@ export interface NeedsBand {
 // whileChoosing is band in a window that has yet to choose a workspace: it
 // holds and counts nothing, whatever the list has.
 export function whileChoosing(band: NeedsBand): NeedsBand {
-  return { ...band, trees: [], turnEnded: [], count: 0, counted: false, empty: false, choosing: true };
+  return { ...band, trees: [], turnEnded: [], troubles: [], count: 0, counted: false, empty: false, choosing: true };
 }
 
 // bandOf finishes a NeedsBand from its trees, Turn ended entries and reads,
 // working out the count and what it shows.
-function bandOf(trees: BandTree[], turnEnded: Placed[], state: BandState, listShort: boolean): NeedsBand {
+function bandOf(trees: BandTree[], turnEnded: Placed[], troubles: NeedsBand["troubles"], state: BandState, listShort: boolean): NeedsBand {
   const count = trees.reduce((n, t) => n + t.items.length, 0);
-  return { trees, turnEnded, count, state, listShort, counted: state !== "reading" && count > 0, empty: state === "read" && !listShort && count === 0 };
+  return { trees, turnEnded, troubles, count, state, listShort, counted: state !== "reading" && count > 0, empty: state === "read" && !listShort && count === 0 };
 }
 
 // Tree is a top session and every session drawn below it, top first, in
@@ -717,7 +739,7 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInputs = {}): NeedsBand {
   const listShort = inputs.listShort === true;
   if (arranged.lost) {
-    return bandOf([], [], "lost", listShort);
+    return bandOf([], [], [], "lost", listShort);
   }
   const place = (task: TaskEntry): Placed => arranged.placed.get(task.id) ?? { task, workspace: "" };
   const tasks = new Map([...arranged.placed.values()].map((p) => [p.task.id, p.task]));
@@ -725,6 +747,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
   const now = inputs.now ?? Date.now();
   const shown: BandTree[] = [];
   const turnEnded: Placed[] = [];
+  const troubles: NeedsBand["troubles"] = [];
   let reading = !arranged.settled;
   let troubled = false;
   let first = false;
@@ -733,6 +756,10 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     const read = tree.read;
     if (read === undefined) {
       reading = true;
+    }
+    const lacking = troubleOf(read);
+    if (lacking !== undefined) {
+      troubles.push({ top: place(tree.top), trouble: lacking });
     }
     const open = tree.needs;
     const mergedWith = new Map<string, TaskEntry>();
@@ -801,7 +828,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     }
   }
   const state: BandState = reading ? "reading" : troubled ? "some_unreadable" : first ? "some_reading" : old ? "some_old" : "read";
-  return bandOf(shown, turnEnded, state, listShort);
+  return bandOf(shown, turnEnded, troubles, state, listShort);
 }
 
 // needOwners picks, for each koto identity in the trees' answers, the one
