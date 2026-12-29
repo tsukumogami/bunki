@@ -247,8 +247,7 @@ time,
  * The sheet: what the window shows lies on the element that has this class, one
  * at a time, and nothing else has its colours and its shadow. Its edge is drawn as a
  * shadow, since a border would take room from what lies on it. The top line and the
- * far shadow show in dark alone, where a
- * shadow says little.
+ * far shadow show in dark alone, where a shadow says little.
  */
 .sheet {
   border-radius: var(--r-3);
