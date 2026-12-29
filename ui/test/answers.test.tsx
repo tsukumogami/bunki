@@ -300,7 +300,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field, a question's choices, the make form's tick boxes and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);

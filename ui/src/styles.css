@@ -3241,8 +3241,7 @@ code,
 
 .new-task > .notice ~ .notice,
 .new-task > .notice ~ .new-task-more,
-.new-task > .new-task-form ~ .notice,
-.new-task > .new-task-more ~ .notice {
+.new-task > .new-task-form ~ .notice {
   margin-top: var(--s-3);
 }
 
@@ -3296,7 +3295,6 @@ code,
 
 .make-trust input {
   margin: 0;
-  padding: 0;
 }
 
 /* It goes with its box, so it takes back the gap the form puts between parts. */
@@ -3347,10 +3345,6 @@ code,
  * repository is one message: its lines 6 apart, and Retry 10 under them, or
  * beside the name when there are none.
  */
-.record-view .make-folder {
-  margin-bottom: 0;
-}
-
 .make-view > .notice,
 .record-view .make-repos,
 .make-dismiss {
@@ -4066,9 +4060,9 @@ code,
 
 /*
  * A question's choices and the tick boxes for making a workspace: the page's
- * colours in the browser's size and place, so nothing around one moves. Its
- * edge answers the pointer with its fill. The mark in it is a box in its own
- * ink. Under forced colours the browser draws them, as it does without this.
+ * colours in the browser's size and place, so nothing around one moves. Under
+ * the pointer and while pressed, the edge and the fill both change. The mark is
+ * a box in the control's own ink. Under forced colours the browser draws its own.
  */
 .question-option input,
 .make-trust input {

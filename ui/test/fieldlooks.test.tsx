@@ -57,8 +57,18 @@ const isChoice = (e: El) => e.tag === "input" && ["radio", "checkbox"].includes(
 // the boxes the first leaves out (::before and ::placeholder).
 interface Page {
   sheet: Sheet;
-  // boxed is what the rules for one such box of e say, later ones over earlier.
+  // boxed is what the rules for one such box of e say, heavier ones over
+  // lighter, then later ones over earlier.
   boxed(e: El, box: "before" | "placeholder"): Map<string, string>;
+}
+
+// weight is a selector's: 100 for each class, attribute and pseudo-class, and 1
+// for each tag. The page's stylesheet has no ids.
+function weight(selector: string): number {
+  const plain = selector.replace(/\[[^\]]*\]/g, ".attribute");
+  const heavy = plain.match(/\.[\w-]+|:(?!not\(|has\()[a-z-]+/g) ?? [];
+  const tags = plain.match(/(?<![\w.:-])[a-z][\w-]*/g) ?? [];
+  return heavy.length * 100 + tags.length;
 }
 
 function page(text: string): Page {
@@ -66,13 +76,13 @@ function page(text: string): Page {
   return {
     sheet: readSheet(text, STYLES),
     boxed: (e, box) => {
-      const out = new Map<string, string>();
-      for (const rule of rules) {
-        if (rule.selectors.some((s) => s.endsWith(`::${box}`) && selects(s.slice(0, -box.length - 2), e))) {
-          rule.declarations.forEach((d) => out.set(d.property, d.value));
-        }
-      }
-      return out;
+      const own = rules.flatMap((rule, order) => {
+        const bases = rule.selectors.filter((s) => s.endsWith(`::${box}`)).map((s) => s.slice(0, -box.length - 2));
+        const weights = bases.filter((s) => selects(s, e)).map(weight);
+        return weights.length === 0 ? [] : [{ rule, order, weight: Math.max(...weights) }];
+      });
+      own.sort((a, b) => a.weight - b.weight || a.order - b.order);
+      return new Map(own.flatMap(({ rule }) => rule.declarations.map((d): [string, string] => [d.property, d.value])));
     },
   };
 }
@@ -230,6 +240,9 @@ test("a round choice and a tick box have the page's colours at rest, under the p
   assert.match(caught("  appearance: none;\n", ""), /not chosen, at rest, the browser paints its edge, ground/);
   assert.match(caught("  background: currentColor;\n  clip-path", "  clip-path"), /chosen, at rest, the browser paints its mark/);
   assert.match(caught('78%);\n  content: "";', "78%);\n  content: none;"), /chosen, at rest, the browser paints its mark/);
+  // An earlier rule with a heavier selector wins over the page's own.
+  const marks = ".question-option input:checked::before,\n.make-trust input:checked::before {\n  position";
+  assert.match(caught(marks, `.question-card .question-option input[type="radio"]:checked::before {\n  content: none;\n}\n\n${marks}`), /a session's question: chosen, at rest, the browser paints its mark/);
   assert.match(caught("  appearance: none;\n", "  appearance: none;\n  opacity: 0.4;\n"), /not chosen, at rest, it isn't at full opacity/);
   const over = ".question-option input:enabled:hover,\n.make-trust input:enabled:hover {\n  border-color: var(--accent);\n  background: var(--hover);\n}";
   assert.match(caught(over, ""), /in light, it looks the same not chosen, at rest and not chosen, under the pointer/);
