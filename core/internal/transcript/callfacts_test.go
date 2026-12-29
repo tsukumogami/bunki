@@ -278,7 +278,7 @@ func TestStateOfACall(t *testing.T) {
 		{"a block by the automatic mode", "denied", func(u string) []string {
 			return []string{resultAt(u, 5, true, `,"toolDenialKind":"automode-blocked","permissionDecision":{"decision":"reject","source":"config"}`)}
 		}, true},
-		{"called off before it ran", "stopped", func(u string) []string {
+		{"called off by Claude Code itself", "stopped", func(u string) []string {
 			return []string{resultAt(u, 5, true, `,"toolDenialKind":"cancelled"`)}
 		}, true},
 		{"an interruption", "stopped", func(u string) []string {

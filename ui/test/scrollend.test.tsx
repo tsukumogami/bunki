@@ -21,6 +21,7 @@ import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { ran } from "./calls";
 import { withNeeds } from "./needsfake";
 import type { RailView, RailViewStore } from "../src/railView";
 import type { Item, TaskEntry } from "../src/types";
@@ -228,7 +229,7 @@ function items(): Item[] {
   const out: Item[] = [];
   for (let i = 1; i <= 40; i++) {
     out.push({ id: `p${i}`, kind: "prompt", text: `Prompt ${i}.`, request: true });
-    out.push({ id: `b${i}`, kind: "burst", calls: 2, tools: ["Read", "Edit"] });
+    out.push(ran(`b${i}`, "Read", "Edit"));
     out.push({ id: `r${i}`, kind: "permission", tool: "Bash", text: "go test ./...", outcome: "allowed", time: "2026-12-01T10:00:00Z" });
     out.push({ id: `c${i}`, kind: "closing", text: `Done with ${i}.` });
   }
@@ -370,8 +371,8 @@ for (const tools of ["hidden", "shown"] as const) {
       await click(rowFor, "session 3's row");
       const m = main(root);
       one(m, (e) => e.hasClass("conversation"), "conversation");
-      if (tools === "shown") {
-        const control = elements(m).find((e) => e.localName === "button" && e.getAttribute("aria-pressed") === "false" && e.textContent.includes("Ctrl+O"));
+      if (tools === "hidden") {
+        const control = elements(m).find((e) => e.localName === "button" && e.getAttribute("aria-pressed") === "true" && e.textContent.includes("Ctrl+O"));
         await click(control, "the tool-call control");
       }
       const bursts = elements(m).filter((e) => e.hasClass("burst"));
