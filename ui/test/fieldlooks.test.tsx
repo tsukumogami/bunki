@@ -1,0 +1,381 @@
+// What a browser would otherwise paint in colours of its own: a field's example
+// text, a round choice and a tick box. Each has the page's colours on every view
+// of views.tsx, in pairs of contrast.json, which npm run contrast holds to
+// their floors. A check of ui/src finds one that no view draws.
+//
+// The two round choices over the message box are left out, by name, until they
+// go. The check fails once nothing in ui/src has that name.
+import { strict as assert } from "node:assert";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { act, useState, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+import { readStylesheet, readTokens, resolveColours, type ContrastConfig } from "../scripts/css.mjs";
+import { MakeForm, type MakeFields } from "../src/MakeForm";
+import { QuestionSlot } from "../src/QuestionCard";
+import { all, readLive, readMarkup, readSheet, selects, type El, type Sheet, type State } from "./cascade";
+import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
+import { fields, noFetch, noop, views, type Place } from "./views";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+const { createRoot } = await import("react-dom/client");
+
+const STYLES = "src/styles.css";
+const TOKENS = "src/tokens.css";
+const css = readFileSync(STYLES, "utf8");
+const tokens = readTokens(readFileSync(TOKENS, "utf8"), TOKENS);
+const colours = { light: resolveColours(tokens, "light", TOKENS), dark: resolveColours(tokens, "dark", TOKENS) };
+const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
+
+// LEFT_OUT is the name of the round choices over the message box.
+const LEFT_OUT = "send-mode";
+
+function drawn(view: ReactElement, place: Place = "main"): El {
+  const inPlace =
+    place === "page" ? (
+      view
+    ) : place === "rail" ? (
+      <div className="layout">
+        <aside className="column tasks">{view}</aside>
+      </div>
+    ) : place === "panel" ? (
+      <div className="layout">{view}</div>
+    ) : (
+      <main className="column main sheet">{view}</main>
+    );
+  return readMarkup(renderToStaticMarkup(<body>{inPlace}</body>));
+}
+
+const pages = views.map(([name, view, place]): [string, El] => [name, drawn(view, place)]);
+
+const isChoice = (e: El) => e.tag === "input" && ["radio", "checkbox"].includes(e.attrs.get("type") ?? "");
+
+// Page is a stylesheet as the checks ask it: worked out, and by its rules, for
+// the boxes the first leaves out (::before and ::placeholder).
+interface Page {
+  sheet: Sheet;
+  // boxed is what the rules for one such box of e say, later ones over earlier.
+  boxed(e: El, box: "before" | "placeholder"): Map<string, string>;
+}
+
+function page(text: string): Page {
+  const rules = readStylesheet(text, STYLES).flatMap((n) => (n.type === "rule" && n.media === null ? [n] : []));
+  return {
+    sheet: readSheet(text, STYLES),
+    boxed: (e, box) => {
+      const out = new Map<string, string>();
+      for (const rule of rules) {
+        if (rule.selectors.some((s) => s.endsWith(`::${box}`) && selects(s.slice(0, -box.length - 2), e))) {
+          rule.declarations.forEach((d) => out.set(d.property, d.value));
+        }
+      }
+      return out;
+    },
+  };
+}
+
+const committed = page(css);
+
+// token is the token a value comes down to on e, or null when it isn't one.
+function token(on: Sheet, e: El, value: string | undefined, state: State | null): string | null {
+  const name = /^var\((--[\w-]+)\)$/.exec(value ?? "")?.[1];
+  if (name === undefined) {
+    return null;
+  }
+  const next = on.inherited(e, name, state);
+  return next !== undefined ? token(on, e, next, state) : colours.light.has(name) ? name : null;
+}
+
+// ground is the token of what shows behind e and in it.
+function ground(on: Sheet, e: El, state: State | null): string | null {
+  for (let p: El | null = e; p !== null; p = p.parent) {
+    const value = on.style(p, state).get("background");
+    if (value !== undefined && value !== "none") {
+      return token(on, p, value, state);
+    }
+  }
+  return null;
+}
+
+function hasPair(fg: string, bg: string, kind: "text" | "mark"): boolean {
+  return config.pairs.some((p) => p.fg === fg && p.bg === bg && (p.kind === kind || kind === "mark"));
+}
+
+// hintProblems is what's wrong with a field's example text.
+function hintProblems(on: Page, e: El): string[] {
+  const said = on.boxed(e, "placeholder");
+  const colour = token(on.sheet, e, said.get("color"), null);
+  if (colour === null) {
+    return ["its example text has no colour token of its own"];
+  }
+  const out = said.get("opacity") === "1" ? [] : ["its example text isn't at full opacity"];
+  const behind = ground(on.sheet, e, null);
+  return behind !== null && hasPair(colour, behind, "text") ? out : [...out, `${colour} on ${behind} (text) isn't a pair of contrast.json`];
+}
+
+interface Look {
+  edge: string | null;
+  fill: string | null;
+  mark: string | null;
+}
+
+// lookOf is a choice's look when it's chosen or not, off or not, and with the
+// pointer somewhere. It leaves e as it was.
+function lookOf(on: Page, e: El, chosen: boolean, off: boolean, pointer: "none" | "over" | "pressed"): Look {
+  const was = { checked: e.checked, off: e.attrs.get("disabled") };
+  e.checked = chosen;
+  if (off) {
+    e.attrs.set("disabled", "");
+  } else {
+    e.attrs.delete("disabled");
+  }
+  try {
+    const state = pointer === "none" ? null : { on: e, pressed: pointer === "pressed" };
+    const style = on.sheet.style(e, state);
+    const before = on.boxed(e, "before");
+    const own = style.get("appearance") === "none";
+    const mark = before.get("background") === "currentColor" && before.has("content") ? token(on.sheet, e, style.get("color"), state) : null;
+    return {
+      edge: own ? token(on.sheet, e, style.get("border-color") ?? /var\(--[\w-]+\)$/.exec(style.get("border") ?? "")?.[0], state) : null,
+      fill: own ? token(on.sheet, e, style.get("background"), state) : null,
+      mark: chosen ? mark : "",
+    };
+  } finally {
+    e.checked = was.checked;
+    if (was.off === undefined) {
+      e.attrs.delete("disabled");
+    } else {
+      e.attrs.set("disabled", was.off);
+    }
+  }
+}
+
+// choiceProblems is what's wrong with a round choice's or a tick box's looks.
+function choiceProblems(on: Page, e: El): string[] {
+  const out: string[] = [];
+  const around = e.parent === null ? null : ground(on.sheet, e.parent, null);
+  assert.ok(around !== null, "nothing lies behind a choice");
+  const at = (name: string, chosen: boolean, off: boolean, pointer: "none" | "over" | "pressed"): [string, Look] => {
+    const look = lookOf(on, e, chosen, off, pointer);
+    const { edge, fill, mark } = look;
+    if (edge === null || fill === null || mark === null) {
+      out.push(`${name}, the browser paints its ${[edge === null && "edge", fill === null && "ground", mark === null && "mark"].filter(Boolean).join(", ")}`);
+      return [name, look];
+    }
+    const outer = chosen ? fill : edge;
+    if (!hasPair(outer, around, "mark")) {
+      out.push(`${name}, ${outer} on ${around} (mark) isn't a pair of contrast.json`);
+    }
+    if (chosen && !hasPair(mark, fill, "mark")) {
+      out.push(`${name}, ${mark} on ${fill} (mark) isn't a pair of contrast.json`);
+    }
+    return [name, look];
+  };
+  const [open, chosen] = [false, true].map((c) => {
+    const as = c ? "chosen" : "not chosen";
+    return [at(`${as}, at rest`, c, false, "none"), at(`${as}, under the pointer`, c, false, "over"), at(`${as}, pressed`, c, false, "pressed"), at(`${as}, off`, c, true, "none")];
+  }) as [[string, Look][], [string, Look][]];
+  if (out.length > 0) {
+    return out;
+  }
+  const alike = [open, chosen, ...open.map((o, i) => [o, chosen[i]!])].flatMap((group) => group.flatMap((a, i) => group.slice(i + 1).map((b): [[string, Look], [string, Look]] => [a, b])));
+  for (const mode of ["light", "dark"] as const) {
+    const seen = ({ edge, fill, mark }: Look) => [edge, fill, mark].map((t) => colours[mode].get(t ?? "") ?? "none").join(" ");
+    out.push(...alike.filter(([a, b]) => seen(a[1]) === seen(b[1])).map(([a, b]) => `in ${mode}, it looks the same ${a[0]} and ${b[0]}`));
+  }
+  return out;
+}
+
+const hinted = pages.flatMap(([name, root]) => all(root).filter((e) => e.attrs.has("placeholder")).map((e): [string, El] => [name, e]));
+const choices = pages.flatMap(([name, root]) => all(root).filter((e) => isChoice(e) && e.attrs.get("name") !== LEFT_OUT).map((e): [string, El] => [name, e]));
+
+const problemsOf = (found: [string, El][], check: (on: Page, e: El) => string[], on: Page) => [...new Set(found.flatMap(([name, e]) => check(on, e).map((p) => `${name}: ${p}`)))];
+
+// planted is the page's stylesheet with one piece of it changed.
+function planted(from: string, to: string): Page {
+  assert.ok(css.includes(from), `nothing to plant over: ${from}`);
+  return page(css.replace(from, to));
+}
+
+test("a field's example text has a colour of its own, from a checked pair, at full opacity", () => {
+  assert.ok(hinted.length >= 2, `only ${hinted.length} fields with example text were found`);
+  assert.deepEqual(problemsOf(hinted, hintProblems, committed), []);
+
+  const rule = ".new-task-field textarea::placeholder {\n  color: var(--ink-3);\n  opacity: 1;\n}";
+  const caught = (to: string) => problemsOf(hinted, hintProblems, planted(rule, to)).join("\n");
+  assert.match(caught(""), /has no colour token of its own/);
+  assert.match(caught(rule.replace("var(--ink-3)", "inherit")), /has no colour token of its own/);
+  assert.match(caught(rule.replace("  opacity: 1;\n", "")), /isn't at full opacity/);
+  assert.match(caught(rule.replace("--ink-3", "--line")), /--sheet-line on --sheet \(text\) isn't a pair/);
+  // A pair for marks is too faint for words.
+  assert.match(caught(rule.replace("--ink-3", "--line-strong")), /--line-strong on --sheet \(text\) isn't a pair/);
+});
+
+test("a round choice and a tick box have the page's colours at rest, under the pointer, pressed, chosen and off, each from checked pairs and each its own look", () => {
+  const types = new Set(choices.map(([, e]) => `${e.attrs.get("type")} in ${e.parent?.parent?.classes.has("question-option") === true ? "a question" : "a form"}`));
+  assert.deepEqual([...types].sort(), ["checkbox in a form", "checkbox in a question", "radio in a question"]);
+  assert.deepEqual(problemsOf(choices, choiceProblems, committed), []);
+
+  const caught = (from: string, to: string) => problemsOf(choices, choiceProblems, planted(from, to)).join("\n");
+  assert.match(caught("  appearance: none;\n", ""), /not chosen, at rest, the browser paints its edge, ground/);
+  assert.match(caught("  background: currentColor;\n  clip-path", "  clip-path"), /chosen, at rest, the browser paints its mark/);
+  const over = ".question-option input:enabled:hover,\n.make-trust input:enabled:hover {\n  border-color: var(--accent);\n  background: var(--hover);\n}";
+  assert.match(caught(over, ""), /in light, it looks the same not chosen, at rest and not chosen, under the pointer/);
+  assert.match(caught(over, over.replace("--accent", "--line")), /not chosen, under the pointer, --sheet-line on --sheet \(mark\) isn't a pair/);
+  const press = "  border-color: var(--accent-press);\n  background: var(--accent-press);\n";
+  assert.match(caught(press, press.replaceAll("--accent-press", "--accent-hover")), /in dark, it looks the same chosen, under the pointer and chosen, pressed/);
+  const off = "  border-color: var(--ink-3);\n  background: var(--ink-3);\n  color: var(--surface);\n";
+  assert.match(caught(off, off.replace("--surface", "--line")), /chosen, off, --sheet-line on --ink-3 \(mark\) isn't a pair/);
+  assert.match(caught(".question-option input:disabled,\n.make-trust input:disabled {\n  background: var(--sunken);\n}", ""), /looks the same not chosen, at rest and not chosen, off/);
+});
+
+// Written is a field of ui/src as it's written: what it says word for word,
+// what it has that's worked out, and the class of what's around it.
+interface Written {
+  where: string;
+  tag: string;
+  said: Map<string, string>;
+  has: string[];
+  around: string | null;
+}
+
+function written(file: string, source: string): Written[] {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: Written[] = [];
+  const attributes = (e: ts.JsxOpeningLikeElement) => {
+    const said = new Map<string, string>();
+    const has: string[] = [];
+    for (const a of e.attributes.properties) {
+      if (ts.isJsxAttribute(a)) {
+        const name = a.name.getText(tree);
+        if (a.initializer !== undefined && ts.isStringLiteral(a.initializer)) {
+          said.set(name, a.initializer.text);
+        } else {
+          has.push(name);
+        }
+      }
+    }
+    return { said, has };
+  };
+  const visit = (node: ts.Node, around: string | null) => {
+    const opening = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
+    let inside = around;
+    if (opening !== null) {
+      const { said, has } = attributes(opening);
+      const tag = opening.tagName.getText(tree);
+      const type = said.get("type");
+      const choice = tag === "input" && (has.includes("type") || type === "radio" || type === "checkbox") && said.get("name") !== LEFT_OUT;
+      if (choice || (/^[a-z]/.test(tag) && (said.has("placeholder") || has.includes("placeholder")))) {
+        const { line } = tree.getLineAndCharacterOfPosition(opening.getStart(tree));
+        out.push({ where: `${file}:${line + 1}`, tag, said, has, around });
+      }
+      inside = said.get("className") ?? around;
+    }
+    ts.forEachChild(node, (child) => visit(child, inside));
+  };
+  visit(tree, null);
+  return out;
+}
+
+// notDrawn are the written fields that no view draws.
+function notDrawn(found: Written[]): string[] {
+  const fieldsDrawn = [...hinted, ...choices].map(([, e]) => e);
+  const under = (e: El, names: string) => {
+    for (let p = e.parent; p !== null; p = p.parent) {
+      if (names.split(/\s+/).every((n) => p?.classes.has(n))) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const is = (w: Written, e: El) =>
+    e.tag === w.tag &&
+    ["id", "type", "name", "placeholder"].every((n) => !w.said.has(n) || e.attrs.get(n) === w.said.get(n)) &&
+    ["type", "name", "placeholder"].every((n) => !w.has.includes(n) || e.attrs.has(n)) &&
+    (w.around === null || under(e, w.around));
+  return found.filter((w) => !fieldsDrawn.some((e) => is(w, e))).map((w) => `${w.where}: no view draws this ${w.tag}`);
+}
+
+test("every field with example text, round choice and tick box in ui/src is on a view, but for the two over the message box while they're there", () => {
+  const sources = readdirSync("src").filter((f) => f.endsWith(".tsx")).map((f): [string, string] => [join("src", f), readFileSync(join("src", f), "utf8")]);
+  const found = sources.flatMap(([file, source]) => written(file, source));
+  assert.ok(found.length >= 6, `only ${found.length} were read`);
+  assert.deepEqual(notDrawn(found), []);
+  assert.ok(sources.some(([, source]) => source.includes(`name="${LEFT_OUT}"`)), `nothing is named ${LEFT_OUT} now, so take it out of this check`);
+
+  const plant = (jsx: string) => notDrawn(written("src/Plant.tsx", `export const P = () => <div className="plant">${jsx}</div>;`)).length;
+  assert.equal(plant('<input type="checkbox" id="planted" />'), 1);
+  assert.equal(plant("<input type={type} name={id} />"), 1);
+  assert.equal(plant('<textarea placeholder="planted" />'), 1);
+  assert.equal(plant("<input placeholder={HINT} />"), 1);
+  assert.equal(plant('<input type="text" />'), 0);
+});
+
+// live draws view, hands over what's on the page, and takes it away.
+async function live(view: ReactElement, use: (container: FakeElement) => Promise<void>): Promise<void> {
+  const container = dom.document.createElement("main");
+  container.setAttribute("class", "column main sheet");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(view);
+  });
+  try {
+    await use(container);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+}
+
+// click chooses a box as a browser does: its checked turns before the page hears.
+async function click(box: FakeElement, checked: boolean): Promise<void> {
+  Reflect.set(box, "checked", checked);
+  await act(async () => {
+    box.dispatchEvent(new FakeEvent("click"));
+  });
+}
+
+// fills is the ground of each round choice and tick box on the page now.
+const fills = (container: FakeElement) =>
+  all(readLive(container))
+    .filter(isChoice)
+    .map((e) => ground(committed.sheet, e, null));
+
+test("a click that chooses changes the look, though the element's attribute stays as it was", async () => {
+  const boxes = (container: FakeElement) => elements(container).filter((e) => e.localName === "input" && ["radio", "checkbox"].includes(String(Reflect.get(e, "type"))));
+  const question = { id: "q", raised_at: "2026-11-30T10:00:00Z", questions: [{ header: "", text: "Which one?", multiple: false, options: [{ label: "One", description: "" }, { label: "Two", description: "" }] }] };
+  await live(<QuestionSlot question={question} onAnswer={() => Promise.reject(new Error("no answer in this test"))} />, async (container) => {
+    assert.deepEqual(fills(container), ["--sheet", "--sheet", "--sheet"]);
+    const attributes = boxes(container).map((b) => b.hasAttribute("checked"));
+    await click(boxes(container)[1]!, true);
+    assert.deepEqual(fills(container), ["--sheet", "--accent", "--sheet"]);
+    assert.deepEqual(boxes(container).map((b) => b.hasAttribute("checked")), attributes);
+  });
+  function Form() {
+    const [now, setNow] = useState<MakeFields>(fields);
+    return <MakeForm fetchFn={noFetch} fields={now} notice={null} onChange={setNow} onNotice={noop} onBack={noop} onStarted={noop} />;
+  }
+  await live(<Form />, async (container) => {
+    assert.deepEqual(fills(container), ["--accent"]);
+    await click(boxes(container)[0]!, false);
+    assert.deepEqual(fills(container), ["--sheet"]);
+  });
+});
+
+test("under forced colours only the round choices and tick boxes go back to the browser, and any other rule there is refused", () => {
+  assert.ok(css.includes("@media (forced-colors: active)"));
+  const under = (rule: string) => () => readSheet(`${css}\n@media (forced-colors: active) {\n  ${rule}\n}\n`, "plant.css");
+  const refused = /under @media \(forced-colors: active\) is outside what this reads/;
+  assert.throws(under(".new-task button {\n    border-color: transparent;\n  }"), refused);
+  assert.throws(under(".new-task-field input {\n    appearance: auto;\n  }"), refused);
+  assert.throws(under("input {\n    appearance: auto;\n  }"), refused);
+  assert.throws(under(".question-option input, .make-trust input, .task {\n    appearance: auto;\n  }"), refused);
+  assert.throws(under(".question-option input, .make-trust input {\n    opacity: 0;\n  }"), refused);
+  assert.doesNotThrow(under(".question-option input, .make-trust input {\n    appearance: auto;\n  }"));
+});

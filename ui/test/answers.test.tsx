@@ -320,6 +320,11 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".permission-line:hover > time, .permission-line:focus > time { opacity: 1; }",
     ".tool-name:hover > .tool-raw, .tool-name:focus > .tool-raw { opacity: 1; }",
     ".rail-view-part:hover { color: var(--rail-ink); }",
+    // A question's choices and the tick boxes, which fieldlooks.test.tsx checks.
+    ".question-option input:enabled:hover, .make-trust input:enabled:hover { border-color: var(--accent); background: var(--hover); }",
+    ".question-option input:enabled:active, .make-trust input:enabled:active { border-color: var(--accent); background: var(--press); }",
+    ".question-option input:checked:enabled:hover, .make-trust input:checked:enabled:hover { border-color: var(--accent-hover); background: var(--accent-hover); }",
+    ".question-option input:checked:enabled:active, .make-trust input:checked:enabled:active { border-color: var(--accent-press); background: var(--accent-press); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
