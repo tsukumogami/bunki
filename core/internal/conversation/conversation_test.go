@@ -279,7 +279,11 @@ func TestPlaceLinesKeepsTheItemsBytes(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := json.Marshal(placeLines(c.items, lines, calls, asked))
+			placed := placeLines(c.items, lines, calls, asked)
+			for i := range placed {
+				placed[i].List = nil // these calls have no facts; TestPartsListTheirOwnCalls has some that do
+			}
+			got, err := json.Marshal(placed)
 			if err != nil {
 				t.Fatal(err)
 			}

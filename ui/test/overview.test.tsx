@@ -6,11 +6,12 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ComponentProps } from "react";
 import type { Fetch } from "../src/api";
-import { groupsOf, useGroups } from "../src/groups";
+import { groupHeadings, groupsOf, useGroups } from "../src/groups";
 import { NOTIFICATIONS_OFF } from "../src/notify";
 import { childrenLine, CLOSING_TICKS, countsLine, LOADING_SESSIONS, NEW_SESSION, NO_SESSIONS, Overview, secondLine } from "../src/Overview";
+import type { LineageByRoot } from "../src/lineage";
 import { TREE_UNREADABLE } from "../src/SessionTree";
-import { HELD_UNREADABLE, LOST, REQUESTS_IN_TERMINAL } from "../src/TaskList";
+import { HELD_UNREADABLE, LOST, REQUESTS_IN_TERMINAL, TaskList as SessionList } from "../src/TaskList";
 import type { Need, TaskEntry, TaskList } from "../src/types";
 import { LIST_MAY_LACK } from "../src/waitingCount";
 import { sessionWaits, STUCK_SENTENCE, type SessionWait } from "../src/waits";
@@ -46,7 +47,7 @@ async function draw(t: TestContext, props: Shown) {
     last = { ...last, ...next };
     const list = last.list ?? null;
     const rail = last.rail ?? answeredRail(list);
-    await act(async () => root.render(<Overview list={list} rail={rail} groups={groupsOf(rail)} onSelect={() => {}} now={NOW} {...last} />));
+    await act(async () => root.render(<Overview list={list} rail={rail} groups={groupsOf(rail)} untold={new Set()} onSelect={() => {}} now={NOW} {...last} />));
   };
   await again();
   t.after(async () => {
@@ -223,6 +224,32 @@ test("a session that comes into Replied has its message read at once, and the ot
   assert.deepEqual([...asked].sort(), ["fails", "late", "one"], "all of them on the pace");
 });
 
+test("a read that fails each time, with a refresh during every read, doesn't hold back the others", async (t) => {
+  const asked: string[] = [];
+  let finish: (() => void) | undefined;
+  let most = 0;
+  let going = 0;
+  const fetchFn: Fetch = async (input) => {
+    const id = /tasks\/([^/]+)\/conversation/.exec(input)?.[1] ?? "";
+    asked.push(id);
+    most = Math.max(most, ++going);
+    await new Promise<void>((resolve) => (finish = resolve));
+    going--;
+    return id === "fails" ? new Response("{}", { status: 503 }) : new Response(JSON.stringify({ schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const page = await draw(t, { list: doc(["fails", "one", "two"].map((id, i) => task(id, i, { mark: "your_turn" }))), fetchFn });
+  for (let read = 1; read <= 9; read++) {
+    await page.draw({ tick: read * CLOSING_TICKS });
+    await act(async () => {
+      finish?.();
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    });
+  }
+  assert.equal(most, 1, "one read at a time");
+  const times = (id: string) => asked.slice(0, 9).filter((a) => a === id).length;
+  assert.deepEqual([times("fails"), times("one"), times("two")], [3, 3, 3], asked.join(" "));
+});
+
 test("an entry that goes to another group is the same element there", async (t) => {
   const page = await draw(t, { list: doc([task("one", 1), task("two", 2)]) });
   const one = page.entries()[1];
@@ -239,7 +266,7 @@ test("useGroups keeps the groups through a lost connection, and drops them with 
   const seen: string[][] = [];
   function Probe({ list, lost, root }: { list: TaskList; lost: boolean; root: string }) {
     const rail = answeredRail(list, { lost });
-    seen.push(useGroups(rail, root).map((g) => `${g.name}: ${g.ids.join(" ")}`));
+    seen.push(useGroups(rail, root).groups.map((g) => `${g.name}: ${g.ids.join(" ")}`));
     return null;
   }
   const at = dom.document.createElement("div");
@@ -259,35 +286,62 @@ test("useGroups keeps the groups through a lost connection, and drops them with 
 });
 
 test("after a lost connection a session stays in its group, unread, until its wait is read again", async (t) => {
-  const list = doc([task("resumes", 1, { mark: "your_turn" }), task("stuck", 2, { mark: "your_turn" }), task("replies", 3, { mark: "your_turn" })]);
+  // "asked" waited on the person before the loss: that group is the count's, so
+  // it isn't kept there. "top" works, over the one that resumes.
+  const list = doc([
+    task("resumes", 1, { mark: "your_turn" }),
+    task("stuck", 2, { mark: "your_turn" }),
+    task("replies", 3, { mark: "your_turn" }),
+    task("asked", 4, { mark: "waiting", wait: { kind: "question", card: false } }),
+    task("top", 5),
+  ]);
+  const back = doc(list.tasks.map((s) => (s.id === "asked" ? task("asked", 4, { mark: "your_turn" }) : s)));
+  const lineage: LineageByRoot = new Map([[WS, { state: "ok", links: [{ id: "resumes", parent: "top" }] }]]);
   const known = new Map<string, SessionWait>([
     ["resumes", { kind: "other", mark: "wait", line: "Waiting until 14:30" }],
     ["stuck", { kind: "unarmed", mark: "unarmed", line: "Stopped" }],
     ["replies", { kind: "owner_turn", mark: "your_turn", line: "Turn ended" }],
   ]);
-  const pending = new Map<string, SessionWait>(list.tasks.map((s) => [s.id, { kind: "pending" }]));
+  const pending = new Map<string, SessionWait>(["resumes", "stuck", "replies", "asked"].map((id) => [id, { kind: "pending" }]));
   function Probe({ waits, lost, tasks }: { waits: Map<string, SessionWait>; lost: boolean; tasks: TaskList }) {
-    const rail = answeredRail(tasks, { lost, waits });
-    return <Overview list={tasks} rail={rail} groups={useGroups(rail, WS)} onSelect={() => {}} now={NOW} />;
+    const rail = railFor(tasks, { lost, waits, lineage });
+    const states = useGroups(rail, WS);
+    return (
+      <>
+        <Overview list={tasks} rail={rail} {...states} onSelect={() => {}} now={NOW} />
+        <SessionList list={tasks} selected={null} failed={false} lost={lost} onSelect={() => {}} rail={rail} waits={rail.waits} untold={states.untold} now={NOW} />
+      </>
+    );
   }
   const at = dom.document.createElement("div");
   dom.document.body.appendChild(at);
   const root = createRoot(at as unknown as Element);
   t.after(async () => act(async () => root.unmount()));
+  // The list has a heading of its own, the workspace's name.
+  const groupTitles = new Set(Object.values(groupHeadings));
   const show = async (waits: Map<string, SessionWait>, lost: boolean, tasks = list) => {
     await act(async () => root.render(<Probe waits={waits} lost={lost} tasks={tasks} />));
     return elements(at)
-      .filter((e) => e.localName === "h3" || e.localName === "button")
+      .filter((e) => (e.localName === "h3" && groupTitles.has(e.textContent)) || e.hasClass("overview-entry"))
       .map((e) => (e.localName === "h3" ? `# ${e.textContent}` : e.textContent.replace(/\s+/g, " ").trim()));
   };
-  const settled = ["# In progress", "resumes Will resume. Waiting until 14:30.", "# Replied", "Replied replies", "# Needs a look", "stuck Stuck"];
-  assert.deepEqual(await show(known, false), settled);
-  const lost = ["# In progress", "resumes Can't tell", "# Replied", "replies Can't tell", "# Needs a look", "stuck Can't tell"];
-  assert.deepEqual(await show(pending, true), lost);
-  assert.deepEqual(await show(pending, false), ["# In progress", "resumes Can't tell", "# Replied", "Replied replies", "# Needs a look", "stuck Can't tell"], "back, with no wait read yet");
-  assert.deepEqual(await show(known, false), settled);
+  // rows are the list's rows that read Can't tell.
+  const rows = () => elements(at).filter((e) => e.hasClass("task") && e.textContent.includes("Can't tell")).map((e) => (e.getAttribute("data-settles") ?? "").replace("row:", ""));
+  const settled = ["# In progress", "top Working. 1 will resume.", "resumes Will resume. Waiting until 14:30.", "# Replied", "Replied replies", "# Needs a look", "stuck Stuck"];
+  assert.deepEqual(await show(known, false), ["# Waiting on you", "asked Waiting on you", ...settled]);
+  assert.deepEqual(rows(), []);
+  assert.deepEqual(await show(pending, true), ["# Waiting on you", "asked Can't tell", "# In progress", "top Can't tell", "resumes Can't tell", "# Replied", "replies Can't tell", "# Needs a look", "stuck Can't tell"]);
+  assert.equal(rows().length, 5);
+  assert.deepEqual(
+    await show(pending, false, back),
+    ["# In progress", "top Working. 1 can't tell.", "resumes Can't tell", "# Replied", "Replied asked", "Replied replies", "# Needs a look", "stuck Can't tell"],
+    "back, with no wait read yet",
+  );
+  assert.deepEqual(rows().sort(), ["resumes", "stuck"], "the list says what Overview says");
+  assert.deepEqual(await show(known, false, back), ["# In progress", settled[1], settled[2], "# Replied", "Replied asked", "Replied replies", "# Needs a look", "stuck Stuck"]);
+  assert.deepEqual(rows(), []);
   // Held only for that: read once, it goes by its word again.
-  assert.deepEqual(await show(new Map([...known, ["stuck", { kind: "pending" }]]), false), ["# In progress", settled[1], "# Replied", "Replied replies", "Replied stuck"].map(String));
+  assert.deepEqual(await show(new Map([...known, ["stuck", { kind: "pending" }]]), false, back), ["# In progress", settled[1], settled[2], "# Replied", "Replied asked", "Replied replies", "Replied stuck"]);
 });
 
 test("the second line is a reply's closing line, the wait's sentence, or the state's word with the wait's line, then the children", () => {

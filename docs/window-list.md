@@ -210,7 +210,7 @@ has been picked once.
 
 Switch the system between light and dark, and bunki follows, with nothing to set in bunki itself.
 
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 9ccb80ef7768
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 3d7d9124f651
 - test: `desktop/test/windows.test.mjs` "the window controls take the top bar's colours from the page's tokens" 7d7071216808
 
 ### see-what-a-click-lands-on
@@ -219,14 +219,14 @@ Point at a button, a row or a link and it changes, so it's clear what a click wo
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 
 - test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer and again while pressed, and nothing else" f43d4ba057f6
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 9ccb80ef7768
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 3d7d9124f651
 
 ### open-only-what-i-pressed
 
 Open the session that was pressed, never one that took its place just then. A line, or an entry of
 what waits, that arrives or moves on the screen takes a click or a key a moment later, and at once
-when the person scrolled there or moved it with their own press. The list that has just come up as a
-workspace opens takes one a moment later too.
+when the person scrolled there or moved it with their own press. A list that comes up by itself once it's
+read, as when a window opens, takes one a moment later too.
 
 - test: `ui/test/settle.test.tsx` "a row brought under the pointer by ${what} takes no press for ${SETTLED} ms" 38ad0cba1caf
 - test: `ui/test/settle.test.tsx` "a press that began before its row moved opens nothing, however long it's held" ffff71ad9052
@@ -245,8 +245,8 @@ is put away first, and while bunki asks whether to remove a session, Escape canc
 keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 913e2b03c2f6
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the control and the rows, then into the main area" e7a1bc676ff2
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 5ddd47fd94c1
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 
@@ -313,6 +313,28 @@ are below it, how many of those are stuck, and whether the one being read is amo
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" e67f0f05fc09
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
+
+### find-a-session-by-name
+
+Type part of a name above the list and see only the sessions that have it, in any letter case, as
+one list in the usual order, those under another session or in a hidden branch too. When none has
+it, the list says so. Emptying the field, or pressing Escape in it, brings the list back as it was,
+with the same branches hidden and at the same place. What's typed stays when a session is picked.
+A result that just came or moved opens nothing for 700 ms.
+
+- test: `ui/test/findfield.test.tsx` "typing a name draws one flat run of the sessions that have it, those under others too, in the list's order" 72affb9ce3b8
+- test: `ui/test/findfield.test.tsx` "a branch folded away is searched too, and is still folded once the field is empty" f2d426cbe91e
+- test: `ui/test/findfield.test.tsx` "only a session's name is searched, not its state or its id" 1196b5ac32ea
+- test: `ui/test/findfield.test.tsx` "the list goes back to its place though a shorter one can't be scrolled that far" 2046efcceb9f
+- test: `ui/test/findfield.test.tsx` "a name no session has is answered in words" e69b601d434d
+- test: `ui/test/findfield.test.tsx` "the list goes back to its place once the field is empty, and what's found is read from its top" db9e6a6846cd
+- test: `ui/test/findfield.test.tsx` "Escape empties the field and does nothing else, and in an empty field it does what it did" 7fe4ec97be3f
+- test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" 891b9cb57522
+- test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
+- test: `ui/test/findfield.test.tsx` "${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does" 0f7fe1b806b7
+- test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 607e687b1966
+- test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
+- test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
 
 ### fold-the-list
 
@@ -428,7 +450,7 @@ shown or answered there. In a workspace with no session it offers to start one.
 - test: `ui/test/overview.test.tsx` "what's wrong with the list stands above the groups, with the line that notifications are off" 707b762efea6
 - test: `ui/test/overview.test.tsx` "a workspace with no sessions says so and offers a new one, and a short list never says it" db1f2f4be82a
 - test: `ui/test/overviewpage.test.tsx` "after a change of workspace while the connection is lost, nothing of the one before is on Overview" a2da82e15a91
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 913e2b03c2f6
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
@@ -486,8 +508,8 @@ questions can't be read, are still being read or may be out of date, or the list
 lack some, the number has a plus after it, and its name and the screens say why. So it does when
 a session that asked something can't be sent a message: that one isn't counted, and still shows. On
 the screen the count opens, the sessions whose request is answered right there come first, then the
-rest, and the longest wait is on top in both. That order is settled within a second of opening the
-screen, and not once the person has begun to use it. Then what's there keeps its place while it's
+rest, and the longest wait is on top in both. That order is settled within a second of the first
+cards, and not once the person has begun to use it. Then what's there keeps its place while it's
 open, and new things come last. An answer given in one place is settled in the others. A session that only finished its turn isn't
 counted and has no card.
 
@@ -500,9 +522,9 @@ counted and has no card.
 - test: `ui/test/waitingcount.test.tsx` "on the open Waiting screen entries keep their order, one that's settled goes, and a new one comes last" c28614e10e2b
 - test: `ui/test/cardorder.test.tsx` "the cards that can be answered on the screen come first, then the rest, in both the longest wait first across every top session" 1221517e4200
 - test: `ui/test/cardorder.test.tsx` "a new card goes to the end of the open screen, whatever it is, and opening the screen again sorts anew" ff9b2b23c719
-- test: `ui/test/cardorder.test.tsx` "a read that hangs holds back no other: the order is settled a second after the opening, a request without a time last in its part, and a late answer moves nothing" 3c798746a528
+- test: `ui/test/cardorder.test.tsx` "a read that hangs doesn't hold up the order: it's settled a second after the opening, a request without a time last in its part, and a late answer moves nothing" 2a29baa2a195
 - test: `ui/test/cardorder.test.tsx` "once the person has ${what}, nothing moves until the screen is opened again" fea7db56a729
-- test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" d5ef881c60dd
+- test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" 8b72b84a7eea
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
 - test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named; needs show kind, text, choices and raiser; the card answers" 8018abcb9e72
 - test: `ui/test/waitingscreen.test.tsx` "a card opens its session, by its name and by its button, and a question no listed session raised is the top's; what only replied has no card" 13947c9302fe
@@ -817,7 +839,7 @@ then, and while a message is on its way its text can't be sent a second time.
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
 - test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 28b43068be82
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 913e2b03c2f6
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
 - test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 58de0c15f3bc
 - test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" f13da9419813
 - test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" e1b7e3b37c7e

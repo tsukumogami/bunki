@@ -336,9 +336,9 @@ const question: Question = {
 };
 const noAnswer = () => Promise.reject(new Error("no answer in this test"));
 
-// Place is where the window draws a view: in the rail, in the main area, or
-// as the whole page. The two regions have colours of their own.
-export type Place = "rail" | "main" | "page";
+// Place is where the window draws a view: in the rail, in the main area, on the
+// panel over both, or as the whole page. Each has colours of its own.
+export type Place = "rail" | "main" | "panel" | "page";
 
 // menuItems has an item in each state the menu and the bar can draw.
 const menuItems: MenuItem[] = [
@@ -550,5 +550,6 @@ export const views: [string, ReactElement, Place?][] = [
   [
     "the setup band",
     <SetupBand items={[{ id: "niwa", state: "failing", sentence: "niwa isn't installed.", fix: ["brew install niwa"] }]} onCheckAgain={() => Promise.resolve(null)} />,
+    "panel",
   ],
 ];

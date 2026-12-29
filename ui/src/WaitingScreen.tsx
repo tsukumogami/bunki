@@ -96,7 +96,7 @@ export function WaitingScreen({ rail, trees, asks, onSelect, fetchFn, tick, onRe
   const inPlace = useInPlace(trees, { fetchFn, tick, lost, onRefused, onAnswered });
   const screen = useRef<HTMLElement | null>(null);
   const at = now ?? Date.now();
-  const cards = useCardOrder(cardsOf(trees), { conversations: inPlace.conversations, asks, lost, now: at, screen });
+  const cards = useCardOrder(cardsOf(trees), { conversations: inPlace.conversations, asks, lost, reading: band.state === "reading" || band.state === "some_reading", now: at, screen });
   return (
     <section ref={screen} className="home waiting-screen" aria-label={BAND_HEADING}>
       <h2 className="waiting-title">{BAND_HEADING}</h2>

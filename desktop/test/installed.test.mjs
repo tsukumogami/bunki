@@ -2141,14 +2141,14 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
 
-  // Colours: the canvas and the rail, in each mode. A value set on the page
-  // before the first switch is still there after the last, so nothing
-  // reloaded in between.
+  // Colours: the canvas and the panel the title bar and the rail lie on, in
+  // each mode. A value set on the page before the first switch is still there
+  // after the last, so nothing reloaded in between.
   const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
   const colours = () =>
     win.evaluate(() => ({
       canvas: getComputedStyle(document.body).backgroundColor,
-      rail: getComputedStyle(document.querySelector(".tasks")).backgroundColor,
+      rail: getComputedStyle(document.querySelector(".layout")).backgroundColor,
       kept: window.bunkiLookTest === "kept",
     }));
   await win.evaluate(() => {
@@ -2727,7 +2727,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
 });
 
 // Overview, in the window itself: what it shows on opening, the main
-// area reaching the window's right edge, the keyboard's way through the
+// area ending 8 pixels from the window's right edge, the keyboard's way through the
 // page with the design's outline on every stop, the three ways home, and
 // the new-session form in the main area. Nothing here asks another origin
 // for anything.
@@ -2779,8 +2779,8 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   assert.equal(await wordmark.getAttribute("aria-label"), "bunki, home");
   assert.equal(await selectedRows(), 0, "a row is marked selected on Overview");
 
-  // The main area takes all the width the rail leaves: it starts where the
-  // rail ends and its right edge is the window's.
+  // The main area takes the width the rail leaves: it starts where the rail
+  // ends, and 8 pixels of the panel show between it and the window's right edge.
   const edges = await win.evaluate(() => {
     const main = document.querySelector("main.main").getBoundingClientRect();
     const rail = document.querySelector("aside.tasks").getBoundingClientRect();
@@ -2794,7 +2794,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
       sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     };
   });
-  assert.ok(Math.abs(edges.right - edges.window) < 1, `the main area ends at ${edges.right}, the window at ${edges.window}`);
+  assert.ok(Math.abs(edges.right + 8 - edges.window) < 1, `the main area ends at ${edges.right}, not 8 pixels short of the window's ${edges.window}`);
   assert.ok(Math.abs(edges.left - edges.railRight) < 1, "the main area doesn't start where the rail ends");
   assert.equal(edges.third, 0, "the third column takes space");
   assert.equal(edges.sideways, 0, "the page scrolls sideways");

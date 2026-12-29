@@ -24,9 +24,8 @@ const REPLIED = markWord({ mark: "your_turn" });
 // CLOSING_TICKS is how many of the page's refreshes go by before the closing
 // messages are all read again. A session that replies is read as it comes, so this
 // is only for one that took a whole turn between two refreshes and for a read
-// that failed. Overview has every session that replied, and bunki-core reads two
-// conversations at a time, so reading them all each time would hold up the open
-// conversation.
+// that failed. Overview has every session that replied, and they're read one at a
+// time, so reading them all each time could go on without a pause.
 export const CLOSING_TICKS = 6;
 
 // countsLine is the line under the heading: how many sessions work, and how
@@ -50,9 +49,10 @@ const CHILD_WORDS: readonly (readonly [word: string, counted: string])[] = [
 ];
 
 // childrenLine counts the sessions right under one by the word each reads, as in
-// "1 working, 1 will resume"; empty for a session with none.
-export function childrenLine(children: readonly TaskEntry[], waits: SessionWaits | undefined): string {
-  const words = children.map((t) => markWord(t, false, waits?.get(t.id)?.mark));
+// "1 working, 1 will resume"; empty for a session with none. Those in untold read
+// Can't tell.
+export function childrenLine(children: readonly TaskEntry[], waits: SessionWaits | undefined, untold: ReadonlySet<string> = new Set()): string {
+  const words = children.map((t) => markWord(t, untold.has(t.id), waits?.get(t.id)?.mark));
   return CHILD_WORDS.map(([word, counted]) => ({ n: words.filter((w) => w === word).length, counted }))
     .filter(({ n }) => n > 0)
     .map(({ n, counted }) => `${n} ${counted}`)
@@ -128,6 +128,9 @@ interface Props {
   // groups are the sessions by state (useGroups). App keeps them, so they
   // outlive this screen.
   groups: readonly OverviewGroup[];
+  // untold are the sessions whose state isn't known yet after a lost connection
+  // (useGroups).
+  untold: ReadonlySet<string>;
   onSelect: (id: string) => void;
   // onNew opens the new-session form, for a workspace with no session yet.
   // Without it there's no way to start one, as while a setup item is failing.
@@ -176,7 +179,7 @@ function troubles(list: TaskListDoc | null, rail: Rail, notificationsOff: boolea
 //
 // The headings and the entries are one run of siblings, so an entry that goes
 // to another group is the same element there and keeps the focus.
-export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff = false, now, fetchFn, tick = 0, onRefused }: Props) {
+export function Overview({ list, rail, groups, untold: held, onSelect, onNew, notificationsOff = false, now, fetchFn, tick = 0, onRefused }: Props) {
   const at = now ?? Date.now();
   const { arranged, waits, waiting } = rail;
   const { lost } = arranged;
@@ -202,13 +205,11 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
     const { task, workspace } = placed;
     const wait = waits?.get(id);
     const ago = age(task.created, at);
-    // Held in its group until its wait is read again after a loss (groups.ts),
-    // it goes on reading Can't tell.
-    const untold = lost || (wait?.kind === "pending" && group !== "replied" && group !== "waiting");
+    const untold = lost || held.has(id);
     const word = markWord(task, untold, wait?.mark);
     const { shown, rest } = untold
       ? { shown: true, rest: "" }
-      : secondLine(word, wait, group === "replied" ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits));
+      : secondLine(word, wait, group === "replied" ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits, held));
     const line = !shown ? rest : rest === "" ? word : `${word}. ${rest}`;
     return (
       <button key={`session:${id}`} type="button" className="overview-entry" onClick={() => onSelect(id)} {...settles(`overview:${id}`)}>

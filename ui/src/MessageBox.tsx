@@ -19,7 +19,7 @@ function mayHaveArrived(n: Notice): boolean {
 }
 
 // refused is a refusal's notice, with the flag only when it's set.
-function refused(sentence: string, detail: string, arrived: boolean | undefined): Notice {
+export function refused(sentence: string, detail: string, arrived: boolean | undefined): Notice {
   return arrived === true ? { kind: "refused", sentence, detail, mayHaveArrived: true } : { kind: "refused", sentence, detail };
 }
 
@@ -31,7 +31,7 @@ function sameSentence(a: Notice, b: Notice): boolean {
 // besides is earlier without the warnings next says again. niwa's explanation
 // can differ between two tries with one sentence; the last try's is shown,
 // since the same sentence twice would read as two messages.
-function besides(earlier: readonly Notice[], next: Notice): Notice[] {
+export function besides(earlier: readonly Notice[], next: Notice): Notice[] {
   return earlier.filter((w) => !sameSentence(w, next));
 }
 

@@ -42,7 +42,7 @@ of a long name, and the whole of one before an ending of a dash and eight
 characters, over made-up answers to the page's reads (`deepnames.mjs`; off
 macOS in the font bunki ships, since a runner's own can be far wider); Overview
 on opening, with the main
-area's right edge at the window's, Tab reaching the wordmark, the rail's
+area's right edge 8 pixels from the window's, Tab reaching the wordmark, the rail's
 controls and rows and Overview's entry with a 2 pixel outline of `--rail-ink`
 on the rail and `--accent` in the main area, the wordmark, Esc and a second
 click going home, and the form in the main area; the type scale's sizes and

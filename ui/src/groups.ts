@@ -74,11 +74,19 @@ function heldBack(rail: Rail, kept: ReadonlySet<string>, groups: readonly Overvi
   return new Set([...kept].filter((id) => !waited.has(id) && rail.waits?.get(id)?.kind === "pending"));
 }
 
+// StateGroups is what useGroups gives: the groups, and in untold the sessions
+// whose connection is back but whose state isn't known yet. Those read Can't tell,
+// on Overview and in the list alike.
+export interface StateGroups {
+  groups: OverviewGroup[];
+  untold: ReadonlySet<string>;
+}
+
 // useGroups is groupsOf with the groups from before a lost connection kept for
 // it, also until each session's wait is read again after it. App calls it
 // whatever screen shows, so an Overview opened after the loss
 // has them too. root is the window's workspace: another one starts with none.
-export function useGroups(rail: Rail, root: string | null | undefined): OverviewGroup[] {
+export function useGroups(rail: Rail, root: string | null | undefined): StateGroups {
   const kept = useRef<{ root: string | null | undefined; groups: OverviewGroup[]; held: Set<string> }>({ root, groups: [], held: new Set() });
   if (kept.current.root !== root) {
     kept.current = { root, groups: [], held: new Set() };
@@ -86,10 +94,12 @@ export function useGroups(rail: Rail, root: string | null | undefined): Overview
   const before = kept.current.groups;
   if (rail.arranged.lost) {
     kept.current.held = new Set(before.flatMap((g) => g.ids));
-    return groupsOf(rail, before);
+    return { groups: groupsOf(rail, before), untold: new Set() };
   }
   const held = heldBack(rail, kept.current.held, before);
   const groups = groupsOf(rail, before, held);
   kept.current = { root, groups, held };
-  return groups;
+  // One that had replied goes on reading Replied, as any that has just stopped.
+  const replied = new Set(groups.find((g) => g.name === "replied")?.ids ?? []);
+  return { groups, untold: new Set([...held].filter((id) => !replied.has(id))) };
 }

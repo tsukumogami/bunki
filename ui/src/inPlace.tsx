@@ -35,8 +35,9 @@ export interface InPlace {
   answered: () => void;
 }
 
-// useInPlace reads the conversations of the sessions trees shows in place. An answer is a tick of its own, so an answered card goes
-// without waiting for the timer. While the connection is lost it reads nothing.
+// useInPlace reads the conversations of the sessions trees shows in place. An
+// answer is a tick of its own, so an answered card goes without waiting for the
+// timer. While the connection is lost it reads nothing.
 export function useInPlace(
   trees: readonly BandTree[],
   { fetchFn, tick = 0, lost, onRefused, onAnswered }: { fetchFn?: Fetch | undefined; tick?: number | undefined; lost: boolean; onRefused?: (() => void) | undefined; onAnswered?: (() => void) | undefined },
@@ -70,7 +71,7 @@ export function WaitedOn({ placed: { task }, inPlace: { conversations, answered 
   }
   return conversation.notice === undefined ? null : (
     <div className="home-card">
-      <HandOffNotice notice={conversation.notice} />
+      <HandOffNotice notice={conversation.notice} name={`copy:${task.id}`} />
     </div>
   );
 }

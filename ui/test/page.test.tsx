@@ -189,7 +189,7 @@ test("the page has the top bar, the rail and the main area, which opens on Overv
   const html = renderToStaticMarkup(<App fetchFn={() => new Promise<Response>(noop)} />);
   assert.match(html, /class="topbar"/);
   assert.match(html, /class="column tasks"/);
-  assert.match(html, /class="column main"/);
+  assert.match(html, /class="column main sheet"/);
   assert.match(html, /class="column context"/);
   assert.match(html, /<section class="overview"/);
   assert.ok(!html.includes("Select a session"), html);

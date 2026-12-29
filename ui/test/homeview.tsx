@@ -7,8 +7,8 @@ import { useGroups } from "../src/groups";
 import { Overview as OverviewAlone } from "../src/Overview";
 import { WaitingScreen as WaitingAlone } from "../src/WaitingScreen";
 
-export function Overview(props: Omit<ComponentProps<typeof OverviewAlone>, "groups">) {
-  return <OverviewAlone {...props} groups={useGroups(props.rail, null)} />;
+export function Overview(props: Omit<ComponentProps<typeof OverviewAlone>, "groups" | "untold">) {
+  return <OverviewAlone {...props} {...useGroups(props.rail, null)} />;
 }
 
 export function WaitingScreen(props: Omit<ComponentProps<typeof WaitingAlone>, "trees" | "asks">) {

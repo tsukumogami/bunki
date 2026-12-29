@@ -18,6 +18,7 @@ import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABL
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
+import { FIND } from "../src/FindField";
 import { closingLine, CLOSING_TICKS, NEW_SESSION, NO_SESSIONS } from "../src/Overview";
 import { age } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
@@ -743,9 +744,9 @@ test("each New session button shows the form in the main area, never beside a co
     assert.ok(!rail(root).contains(form(root)), "the form isn't in the rail");
     assert.equal(byClass(rail(root), "new-task").length, 0);
     assert.equal(
-      elements(rail(root)).filter((e) => ["input", "select", "textarea"].includes(e.localName)).length,
+      elements(rail(root)).filter((e) => ["input", "select", "textarea"].includes(e.localName) && e.getAttribute("aria-label") !== FIND).length,
       0,
-      "the rail holds no field",
+      "the rail holds no field but the search's",
     );
 
     // The rail's button sits at the top of the rail's list.
@@ -1534,7 +1535,7 @@ function focusable(root: FakeElement): FakeElement[] {
   );
 }
 
-test("Tab goes from the wordmark through the rail's button, the count, the control and the rows, then into the main area", async (t) => {
+test("Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("asks", { mark: "waiting" }), task("busy")];
   await withPage(t, core, async (root) => {
@@ -1551,7 +1552,8 @@ test("Tab goes from the wordmark through the rail's button, the count, the contr
       );
       assert.equal(edge.getAttribute("tabindex"), "0");
       const buttons = [wordmark(root), one(byClass(root, "rail-fold"), "fold button"), named(NEW_SESSION), waitingButton(root), named("Overview"), named("Tree"), named("Flat"), ...rows(root)];
-      const expected = [...buttons, edge];
+      const search = one(elements(rail(root)).filter((e) => e.localName === "input"), "the search field");
+      const expected = [...buttons.slice(0, 5), search, ...buttons.slice(5), edge];
       assert.equal(rows(root).length, 3);
       const at = expected.map((e) => order.indexOf(e));
       assert.ok(!at.includes(-1), `${what}: every one is a Tab stop`);
@@ -1589,7 +1591,7 @@ test("Tab goes from the wordmark through the rail's button, the count, the contr
     check("the form");
     // Hidden, the form's fields are no Tab stop.
     await click(wordmark(root));
-    assert.equal(focusable(root).filter((e) => ["input", "select", "textarea"].includes(e.localName)).length, 0);
+    assert.equal(focusable(root).filter((e) => ["input", "select", "textarea"].includes(e.localName) && !rail(root).contains(e)).length, 0);
   });
 });
 
