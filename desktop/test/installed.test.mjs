@@ -2158,7 +2158,12 @@ test("a conversation opens on its last message over the box, which stays put, an
   // The button drops presses until it has been there as long as a card has to.
   await sleep(CARD_STILL_MS);
   await newest.click();
-  await newest.waitFor({ state: "detached", timeout: 5_000 });
+  const requestShows = () => win.evaluate(() => {
+    const { top, bottom } = document.querySelector(".conversation-column").getBoundingClientRect();
+    const start = document.querySelector(".permission-card").getBoundingClientRect().top;
+    return start >= top - 1 && start < bottom;
+  });
+  assert.ok(await waitFor(requestShows, 5_000), "the button didn't bring the request into view");
   await boxStays("as the button was pressed");
   // Neither card has been seen. When everything from the request's start on
   // fits, the end shows. Otherwise the request shows from its start, so that
@@ -2179,6 +2184,7 @@ test("a conversation opens on its last message over the box, which stays put, an
       toEnd: column.scrollHeight - column.clientHeight - column.scrollTop,
       request: last(".permission-card"),
       question: last(".question-card:not(.question-done)"),
+      button: document.querySelector(".to-newest button")?.textContent.trim() ?? null,
     };
   });
   const saw = JSON.stringify(went);
@@ -2187,9 +2193,12 @@ test("a conversation opens on its last message over the box, which stays put, an
   } else {
     assert.ok(Math.abs(went.start) <= 1, `the cards don't fit, and the button didn't show the request from its start: ${saw}`);
   }
-  for (const name of ["request", "question"]) {
-    assert.ok(went[name].top >= -1 && went[name].under >= -1, `the ${name}'s last button isn't in view after the button was pressed: ${saw}`);
-  }
+  // The button stays while a card's last button is still under the column's
+  // edge, and goes with the last of them. How tall the cards are, and so which
+  // of the two it is, depends on the fonts here.
+  assert.ok(went.request.top >= -1 && went.request.under >= -1, `the request's last button isn't in view after the button was pressed: ${saw}`);
+  assert.ok(went.question.top >= -1, `the question's last button is over the view after the button was pressed: ${saw}`);
+  assert.equal(went.button, went.question.under >= -1 ? null : "Waiting on you", `the button doesn't say whether a card's last button is out of view: ${saw}`);
   assert.equal(request.output() + asks.output(), "", "going to the end answered something");
 
   await closeAndCheckGone(t, app, exited);
