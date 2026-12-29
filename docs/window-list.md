@@ -775,13 +775,35 @@ a person wrote stays as they typed it.
 
 ### show-tool-calls
 
-See which tools a session used and where in the conversation, or hide them again, from the window
-or with Ctrl+O. A conversation opens with them hidden.
+See what a session ran, where in the conversation and how each call stands, or hide those rows
+again, from the window or with Ctrl+O. A conversation opens with them in view.
 
-- test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" db671af1918c
+- test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 000000000000
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 5cd318caf4d7
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/handedon.test.tsx` "tool calls shown in one session's conversation are hidden in the next one opened" 7ecec1506709
+- test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" 000000000000
+- test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 000000000000
+
+### see-what-it-does-now
+
+While a session is working, read under its messages what it's doing and for how long, and how many
+other calls run beside that.
+
+- test: `ui/test/runs.test.tsx` "the line of what a session does now follows the state in the header, and hides with nothing" 000000000000
+- test: `ui/test/workingline.test.tsx` "one call at work for 40 seconds, counting on with nothing else drawn again" 000000000000
+
+### show-earlier-rows
+
+In a long run of calls, which shows its last five rows, open the earlier ones in place and hide
+them again.
+
+- test: `ui/test/runs.test.tsx` "opening a long run's earlier rows leaves the button where it is, ${where}" 000000000000
+
+### keep-conversation-without-record
+
+Go on reading an open conversation, what the session ran included, when its record goes.
+
+- test: `ui/test/runs.test.tsx` "an open conversation whose record goes keeps its messages and rows, with the sentence for that under them" 000000000000
 
 ### follow-workflow-steps
 
