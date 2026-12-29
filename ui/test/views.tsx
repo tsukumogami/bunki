@@ -309,6 +309,7 @@ function askView(className: "home-need", state: Partial<AskState>): ReactElement
       raiser={undefined}
       target="top"
       onSelect={noop}
+      now={Date.now()}
       className={className}
     />
   );
@@ -417,6 +418,7 @@ export function stepsTab(steps: StepLineState | undefined, lost = false): [PaneT
 // with its place when that isn't the main area.
 export const views: [string, ReactElement, Place?][] = [
   ["the page before its first read", <App fetchFn={noFetch} />, "page"],
+  ["the page of a window on a workspace", <App fetchFn={noFetch} workspace={{ root: "/ws/tools", choose: noop, open: noop }} />, "page"],
   ["the page of a window with no workspace yet", <App fetchFn={noFetch} workspace={{ root: null, choose: noop, open: noop }} />, "page"],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
   ["the context panel", <ContextPanel />],
@@ -618,7 +620,9 @@ export const views: [string, ReactElement, Place?][] = [
     <PermissionCard taskId="dispatch-0" card={{ ...card, shortened: true, full_text: "make test && make lint" }} fetchFn={noFetch} onAnswered={noop} />,
   ],
   ["a hand-off notice", <HandOffNotice notice={{ kind: "dialog", attach: "claude attach 1" }} />],
-  ["the chooser", <Chooser workspaces={workspaces("ready")} gone="/ws/old" onChoose={noop} onMake={noop} />],
+  ["the workspaces, the window's own gone", <Chooser workspaces={workspaces("ready")} current="/ws/old" gone onChoose={noop} onMake={noop} />],
+  ["the workspaces, none read", <Chooser workspaces={null} notRead onChoose={noop} onMake={noop} />],
+  ["the workspaces of a window with none", <Chooser workspaces={workspaces("ready")} onChoose={noop} onMake={noop} />],
   [
     "the setup band",
     <SetupBand items={[{ id: "niwa", state: "failing", sentence: "niwa isn't installed.", fix: ["brew install niwa"] }]} onCheckAgain={() => Promise.resolve(null)} />,

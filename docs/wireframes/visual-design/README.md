@@ -34,7 +34,7 @@ chat app. Two regions are open by default, the rail and the conversation;
 context opens on the right only when asked. Each session in the tree is one
 line: mark, name, tag, the state's word. The terminal shows up in four places only: a
 `GO` command line, a short live line in the top bar, the mono role tags,
-and machine values (addresses, workflow ids, commands, times) in mono,
+and machine values (addresses, workflow ids, commands) in mono,
 exactly as niwa and koto report them.
 
 **Marks.** Each has its own shape and is always followed by its word, so

@@ -62,7 +62,7 @@ export function answerWithTree(names) {
 
 // deepRows is each third-level row as drawn: its name, how many of the name's
 // characters show in full beside the ellipsis, whether its state's word is
-// whole, its text and its title, and the list's width without a scrollbar.
+// whole, its text, and the list's width without a scrollbar.
 export function deepRows() {
   return [...document.querySelectorAll('.task-list li[aria-level="3"] button.task')].map((row) => {
     const el = row.querySelector(".task-name");
@@ -92,7 +92,6 @@ export function deepRows() {
       shown,
       wordWhole: word.scrollWidth <= word.clientWidth,
       word: word.textContent,
-      title: row.title.split("\n"),
       list: document.querySelector(".tasks").clientWidth,
       height: row.getBoundingClientRect().height,
     };
