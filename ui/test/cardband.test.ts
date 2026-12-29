@@ -47,8 +47,8 @@ test("the count is the design's gold pill while a session waits", () => {
   same(".rail-count.someone", designRule(".pill"), ["background", "color"]);
 });
 
-test("a tree's card on the Waiting screen takes the permission card's edges and fill", () => {
-  same(".waiting-screen .home-tree", designRule(".card"), ["border", "border-top", "background"]);
+test("a session's card on the Waiting screen takes the permission card's edges and fill", () => {
+  same(".waiting-card", designRule(".card"), ["border", "border-top", "background"]);
 });
 
 test("the permission card takes the design's gold top edge, surface fill, border, corners and buttons", () => {

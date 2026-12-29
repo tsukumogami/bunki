@@ -43,9 +43,14 @@ interface Props {
   // wait is the mark the raiser's wait draws in place of its harness mark, as
   // its row in the list does.
   wait?: WaitMarkValue | undefined;
-  // onSelect selects the raiser, or the top session when the raiser isn't
-  // listed.
-  onSelect: () => void;
+  // named says the item is drawn under its raiser's own name, on the Waiting
+  // screen's card, so its last line doesn't name it again or open it. aged says
+  // it still gives the need's age, for a card that has more than this one.
+  named?: { aged: boolean } | undefined;
+  // target is the id of the session the last line opens: the raiser, or the
+  // session the need counts for when the raiser isn't listed.
+  target: string;
+  onSelect: (id: string) => void;
   // className is the item's own class where it's drawn.
   className: string;
 }
@@ -56,15 +61,15 @@ interface Props {
 // was raised, as koto counted it when the needs were read; with no stop
 // mark that line ends saying the page can't tell whether the raiser is
 // stopped on it, so a missing mark never reads as "isn't stopped". That
-// line is the one control that selects a session, the raiser; the ask's own
-// only open it, show its text and copy a line. Nothing in an item settles a
-// need.
+// line is the one control that selects a session, the raiser; under the raiser's
+// own name (named) it's plain text. The ask's own controls only open it, show
+// its text and copy a line. Nothing in an item settles a need.
 //
 // The item is a group named by its kind word, its stop word, what's needed
 // and its question, and Tab stops on it, so a screen reader moving through
 // the Waiting screen or the home view hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, onSelect, className }: Props) {
+export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, named, target, onSelect, className }: Props) {
   const id = useId();
   const kindId = `${id}-kind`;
   const stopId = `${id}-stop`;
@@ -74,6 +79,7 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, on
   // What's needed is part of the name once it's known; a line that only says
   // how the read went is heard on its button instead.
   const labelledBy = [kindId, stop !== "none" && stopId, need.content?.status === "read" && neededId, textId].filter(Boolean).join(" ");
+  const last = [named?.aged === true ? ago : "", stop === "none" ? STOP_UNKNOWN.replace(" · ", "") : ""].filter((s) => s !== "").join(" · ");
   return (
     <div className={`need-item ${className}`} role="group" tabIndex={0} aria-labelledby={labelledBy}>
       <p className="need-kind">
@@ -96,27 +102,25 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, on
         neededId={neededId}
         questionId={textId}
       />
-      <button
-        type="button"
-        className="need-raiser"
-        onClick={onSelect}
-        {...settles(`need:${need.identity}`)}
-      >
-        <span className="need-raiser-name">{raiser === undefined ? need.raised_by.name : raiser.name}</span>
-        {raiser !== undefined && (
-          <>
-            {" · "}
-            <span className="need-raiser-mark">{markWord(raiser, lost, wait)}</span>
-          </>
-        )}
-        {ago !== "" && (
-          <>
-            {" · "}
-            <span className="age">{ago}</span>
-          </>
-        )}
-        {stop === "none" && <span className="need-stop-unknown">{STOP_UNKNOWN}</span>}
-      </button>
+      {named !== undefined && last !== "" && <p className="need-last">{last}</p>}
+      {named === undefined && (
+        <button type="button" className="need-raiser" onClick={() => onSelect(target)} {...settles(`need:${need.identity}:${target}`)}>
+          <span className="need-raiser-name">{raiser === undefined ? need.raised_by.name : raiser.name}</span>
+          {raiser !== undefined && (
+            <>
+              {" · "}
+              <span className="need-raiser-mark">{markWord(raiser, lost, wait)}</span>
+            </>
+          )}
+          {ago !== "" && (
+            <>
+              {" · "}
+              <span className="age">{ago}</span>
+            </>
+          )}
+          {stop === "none" && <span className="need-stop-unknown">{STOP_UNKNOWN}</span>}
+        </button>
+      )}
     </div>
   );
 }

@@ -3,8 +3,9 @@ import type { Fetch } from "./api";
 import type { AskStates } from "./askStates";
 import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, BAND_HEADING, itemKey } from "./Band";
 import type { BandTree, NeedsBand, Rail } from "./lineage";
-import { countName, howMany, type Waiting } from "./waitingCount";
-import { useInPlace, WaitingTrees } from "./WaitingTrees";
+import { WaitingCards } from "./WaitingCards";
+import { cardsOf, countName, howMany, type Waiting, type WaitingCard } from "./waitingCount";
+import { useInPlace } from "./WaitingTrees";
 
 // WaitingCount is the one button over the session list that says how many
 // sessions wait on the person and opens the Waiting screen. It's always there
@@ -57,27 +58,27 @@ function inOrder(order: readonly string[], now: readonly string[]): string[] {
   return [...order.filter((k) => now.includes(k)), ...now.filter((k) => !order.includes(k))];
 }
 
-// useKeptOrder draws trees and their items in the order they had when the
-// screen opened: one that's gone is dropped, and a new one goes to the end, so
-// what the person is reading isn't pushed down. While the connection is lost
-// most entries are away, and their places are kept for when they come back.
-function useKeptOrder(trees: readonly BandTree[], lost: boolean): BandTree[] {
-  const kept = useRef<{ tops: string[]; items: ReadonlyMap<string, string[]> }>({ tops: [], items: new Map() });
-  const byTop = new Map(trees.map((t) => [t.top.task.id, t]));
-  const tops = inOrder(kept.current.tops, [...byTop.keys()]);
+// useKeptOrder draws the cards and their items in the order they had when the
+// screen opened: one that's gone is dropped, a new card goes to the end of the
+// screen and a new item to the end of its card. While the connection is lost
+// most cards are away, and their places are kept for when they come back.
+function useKeptOrder(cards: readonly WaitingCard[], lost: boolean): WaitingCard[] {
+  const kept = useRef<{ sessions: string[]; items: ReadonlyMap<string, string[]> }>({ sessions: [], items: new Map() });
+  const bySession = new Map(cards.map((c) => [c.session.task.id, c]));
+  const sessions = inOrder(kept.current.sessions, [...bySession.keys()]);
   const items = new Map<string, string[]>();
-  const drawn = tops.flatMap((top) => {
-    const tree = byTop.get(top);
-    if (tree === undefined) {
+  const drawn = sessions.flatMap((id) => {
+    const card = bySession.get(id);
+    if (card === undefined) {
       return [];
     }
-    const byKey = new Map(tree.items.map((i) => [itemKey(i), i]));
-    const keys = inOrder(kept.current.items.get(top) ?? [], [...byKey.keys()]);
-    items.set(top, keys);
-    return [{ ...tree, items: keys.flatMap((k) => byKey.get(k) ?? []) }];
+    const byKey = new Map(card.items.map((i) => [itemKey(i.item), i]));
+    const keys = inOrder(kept.current.items.get(id) ?? [], [...byKey.keys()]);
+    items.set(id, keys);
+    return [{ ...card, items: keys.flatMap((k) => byKey.get(k) ?? []) }];
   });
   if (!lost) {
-    kept.current = { tops, items };
+    kept.current = { sessions, items };
   }
   return drawn;
 }
@@ -98,25 +99,26 @@ interface Props {
   now?: number | undefined;
 }
 
-// Waiting is the screen the count opens: every open question and permission
-// request of the window's sessions, answerable here where it is in the
-// conversation. During the first reads it shows what's been read so far, and
-// its first lines say whose questions are still to come.
+// WaitingScreen is the screen the count opens: a card for each session that waits on
+// the person, with every question and permission request of its own, answerable
+// here where it is in the conversation. During the first reads it shows what's
+// been read so far, and its first lines say whose questions are still to come.
 export function WaitingScreen({ rail, trees, asks, onSelect, fetchFn, tick, onRefused, onAnswered, now }: Props) {
   const { arranged, band, waits, waiting } = rail;
   const { lost } = arranged;
-  const ordered = useKeptOrder(trees, lost);
-  const inPlace = useInPlace(ordered, [], { fetchFn, tick, lost, onRefused, onAnswered });
+  const cards = useKeptOrder(cardsOf(trees), lost);
+  const workspaces = new Set([...arranged.placed.values()].map((p) => p.workspace)).size > 1;
+  const inPlace = useInPlace(trees, [], { fetchFn, tick, lost, onRefused, onAnswered });
   return (
     <section className="home waiting-screen" aria-label={BAND_HEADING}>
       <h2 className="waiting-title">{BAND_HEADING}</h2>
       <WaitingWords band={band} waiting={waiting} className="home-empty" />
-      <WaitingTrees
-        trees={ordered}
+      <WaitingCards
+        cards={cards}
         asks={asks}
         waits={waits}
         lost={lost}
-        figures={band.state !== "reading" && !lost}
+        workspaces={workspaces}
         inPlace={inPlace}
         fetchFn={fetchFn}
         onRefused={onRefused}

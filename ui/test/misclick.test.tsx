@@ -766,27 +766,33 @@ for (const name of BUTTONS) {
     }
   });
 
-  test(`a second click where the home view's first card was: ${name} of the card that moves up ${MEANT}`, async (t) => {
-    const core = homeCore();
-    core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
-    core.cards.set("asks", card("r1", 2));
-    core.cards.set("other", card("r2", 2));
-    await withPage(t, core, async (page) => {
-      page.now += LATER;
-      const at = page.middle(page.find((e) => e.localName === "button" && e.textContent === name)[0] as FakeElement, ACROSS[name]);
-      core.tasks = [task("asks", 9), task("other", 1, PERMISSION)];
-      core.cards.delete("asks");
-      await page.clickAt(at);
-      assert.equal(core.answers.length, 1, "the first card is answered");
-      await page.refresh();
-      assert.equal(page.find((e) => e.hasClass("permission-card")).length, 1, "the second card is left");
-      page.now += AT_ONCE;
-      await page.clickAt(at);
-      page.now += LATER;
-      await page.clickAt(at);
-      assert.equal(core.answers.length, 1, `the second card ${MEANT}`);
+  for (const view of ["home view", "Waiting screen"]) {
+    test(`a second click where the ${view}'s first card was: ${name} of the card that moves up ${MEANT}`, async (t) => {
+      const core = homeCore();
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("asks", card("r1", 2));
+      core.cards.set("other", card("r2", 2));
+      await withPage(t, core, async (page) => {
+        if (view === "Waiting screen") {
+          await page.press(page.all((e) => e.hasClass("rail-waiting"), "count"));
+          page.all((e) => e.hasClass("waiting-screen"), "Waiting screen");
+        }
+        page.now += LATER;
+        const at = page.middle(page.find((e) => e.localName === "button" && e.textContent === name)[0] as FakeElement, ACROSS[name]);
+        core.tasks = [task("asks", 9), task("other", 1, PERMISSION)];
+        core.cards.delete("asks");
+        await page.clickAt(at);
+        assert.equal(core.answers.length, 1, "the first card is answered");
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("permission-card")).length, 1, "the second card is left");
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.equal(core.answers.length, 1, `the second card ${MEANT}`);
+      });
     });
-  });
+  }
 
   for (const view of ["conversation", "home view"]) {
     test(`a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later`, async (t) => {

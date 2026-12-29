@@ -1648,7 +1648,7 @@ time,
   height: 32px;
   margin-top: var(--s-2);
   padding: 0 var(--s-2);
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink);
@@ -1661,8 +1661,9 @@ time,
 }
 
 .rail-waiting.selected {
+  border-color: var(--rail-selected-line);
   background: var(--rail-selected);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .rail-waiting-shape {
@@ -1679,6 +1680,7 @@ time,
 
 .rail-count {
   flex: none;
+  box-sizing: border-box;
   min-width: 20px;
   padding: 0 var(--s-1);
   border: 1px solid transparent;
@@ -1898,7 +1900,7 @@ time,
 
 /*
  * The Waiting screen (WaitingScreen.tsx): one column in the middle of the main
- * area, with a card for each tree that waits, its gold edge at the top.
+ * area, with a card for each session that waits, its gold edge at the top.
  */
 .waiting-screen {
   margin: 0 auto;
@@ -1908,23 +1910,127 @@ time,
   margin: 0 0 var(--s-1);
   font-size: var(--t-title);
   line-height: var(--lh-title);
+  font-weight: 600;
 }
 
-.waiting-screen .home-tree {
-  margin-bottom: var(--s-4);
+.waiting-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One card for each session that waits. */
+.waiting-card {
+  margin-bottom: var(--s-3);
   padding: var(--s-3) var(--s-4);
   border: 1px solid var(--line);
   border-top: 4px solid var(--waiting-fill);
   border-radius: var(--r-3);
   background: var(--surface);
+  box-shadow: 0 1px 0 var(--line);
 }
 
-.waiting-screen .home-tree-heading {
-  margin-top: 0;
+.waiting-card-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+  text-align: left;
 }
 
-.waiting-screen .home-items > :last-child > :last-child {
+.waiting-word {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* The shape and the card already say Waiting on you, so only a screen reader
+   needs the word. */
+.waiting-word.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.waiting-under,
+.need-last {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  overflow-wrap: anywhere;
+}
+
+.waiting-item {
+  margin-top: var(--s-2);
+}
+
+.waiting-item.after {
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+
+.waiting-card .home-wait {
+  margin: 0;
+}
+
+.waiting-card .home-need,
+.waiting-card .home-card {
+  padding: 0;
   border-bottom: 0;
+}
+
+/* The request is asked by the session's card itself, so it draws no card of
+   its own inside it. */
+.waiting-card .permission-card {
+  max-width: none;
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* In a narrow window the buttons go under each other, and the card gives up
+   its side padding, so no button leaves the window. */
+.waiting-card .permission-card .actions {
+  flex-wrap: wrap;
+}
+
+.waiting-card .need-text {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.waiting-card .hand-off {
+  margin: var(--s-2) 0 0;
+}
+
+.waiting-open {
+  margin-top: var(--s-3);
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+@media (max-width: 600px) {
+  .waiting-card {
+    padding-right: var(--s-1);
+    padding-left: var(--s-1);
+  }
 }
 
 /*

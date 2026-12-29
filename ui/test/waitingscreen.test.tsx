@@ -194,6 +194,16 @@ function headings(root: FakeElement): string[] {
   return byClass(root, "home-tree-heading").map((e) => `${part(e, "home-name") ?? ""} ${part(e, "home-figure") ?? ""}`);
 }
 
+// cards are the names on the Waiting screen's cards, each with its number of
+// items.
+function cards(root: FakeElement): string[] {
+  return byClass(root, "waiting-card").map((c) => `${part(c, "home-name") ?? ""} ${itemsOf(c).length}`);
+}
+
+function itemsOf(card: FakeElement): FakeElement[] {
+  return one(byClass(card, "home-items"), "list of items").childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
+}
+
 // raiserLine is a need item's last line, as it reads.
 function raiserLine(item: FakeElement): string {
   return one(byClass(item, "need-raiser"), "raiser line").textContent;
@@ -236,7 +246,7 @@ function views(list: TaskListDoc, lineage: LineageByRoot, needs: NeedsByTop, onS
   return railView(list, railFor(list, { lineage, needs }), onSelect);
 }
 
-test("three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers", async () => {
+test("three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers", async () => {
   const core = new FakeCore();
   core.tasks = [
     task("lead", { created: ago(10) }),
@@ -263,7 +273,7 @@ test("three trees, each with one item, show three headings with 1 and the count 
   await mounted(<App fetchFn={core.fetch} />, async (root) => {
     // The page opens on the home view, and the count opens the Waiting screen.
     assert.deepEqual(headings(home(root)), ["lead 1", "second 1", "perm 1"]);
-    assert.equal(part(home(root), "home-counts"), "4 working · 3 waiting on you");
+    assert.equal(part(home(root), "home-counts"), "3 working · 3 waiting on you");
     assert.equal(countText(root), "3");
     assert.equal(countButton(root).getAttribute("aria-label"), "Waiting on you: 3 sessions.");
     assert.equal(countButton(root).getAttribute("aria-current"), null);
@@ -271,7 +281,9 @@ test("three trees, each with one item, show three headings with 1 and the count 
     assert.equal(countButton(root).getAttribute("aria-current"), "page");
     const b = screen(root);
     assert.equal(lines(b), "3 sessions wait on you.");
-    assert.deepEqual(headings(b), ["lead 1", "second 1", "perm 1"]);
+    assert.deepEqual(cards(b), ["deep 1", "ender 1", "perm 1"]);
+    assert.deepEqual(byClass(b, "waiting-under").map((e) => e.textContent), ["under lead", "under second"], "each says whose it is, unless it's a top session");
+    assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["1m", "1m", "now"], "how long each has waited");
     // The rows say it of the same three.
     const saying = byClass(root, "task").filter((row) => part(row, "state-word") === "Waiting on you");
     assert.deepEqual(saying.map((row) => part(row, "task-name")).sort(), ["deep", "ender", "perm"]);
@@ -296,12 +308,15 @@ test("three trees, each with one item, show three headings with 1 and the count 
       ],
     );
     // The fake core reads no raiser (404), so neither need can tell whether
-    // its raiser is stopped on it, and each line says so.
-    assert.equal(raiserLine(first), `deep · Waiting on you · 1m${STOP_UNKNOWN}`);
-    assert.equal(raiserLine(second), `ender · Waiting on you · 1m${STOP_UNKNOWN}`);
+    // its raiser is stopped on it, and each says so. The card names the raiser.
+    for (const item of [first, second]) {
+      assert.equal(byClass(item, "need-raiser").length, 0);
+      assert.equal(part(item, "need-last"), STOP_UNKNOWN.replace(" · ", ""));
+    }
 
     // The permission card is in place.
     const card = one(byClass(b, "permission-card"), "permission card");
+    assert.deepEqual(byClass(b, "waiting-open").map((e) => e.getAttribute("aria-label")), ["Open the session deep", "Open the session ender"], "a permission request is answered in its card");
     const allow = one(byClass(card, "permission-allow"), "Allow once");
     await click(allow);
     assert.ok(core.calls.includes("POST /api/tasks/perm/requests/r1"), core.calls.join("\n"));
@@ -372,7 +387,11 @@ test("a tree whose needs can't be read says so under its items, and the count ta
   ]);
   await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
     const why = "Questions of broken and asks can't be read. Questions of old can't be read. Update koto to read them. Some questions of partial can't be read.";
+    assert.deepEqual(cards(screen(root)).sort(), ["asks 1", "old 1", "partial 1"], "every item has its card");
     for (const view of [screen(root), home(root)]) {
+      assert.equal(lines(view), `At least 3 sessions wait on you. ${why}`);
+    }
+    for (const view of [home(root)]) {
       const notes = byClass(view, "home-tree").map((t) => [part(t, "home-name"), byClass(t, "home-note").map((n) => n.textContent)]);
       // A failed read with nothing to show has no heading here (bunki#178); a
       // held read keeps its last good needs, with the note.
@@ -386,7 +405,6 @@ test("a tree whose needs can't be read says so under its items, and the count ta
         byClass(view, "home-entry").map((e) => part(e, "home-name")),
         ["asks"],
       );
-      assert.equal(lines(view), `At least 3 sessions wait on you. ${why}`);
     }
     assert.equal(TREE_FAILED, "This session's needs can't be read.");
     assert.equal(UPDATE_KOTO, "Update koto to read them.");
@@ -421,7 +439,7 @@ test("what the count can't tell changes its number, its name and the sentences a
     const needs = new Map([["asks", okRead(need("asks/1"), need("asks/2"))], ["more", okRead(need("more/1"))], ["quiet", quiet]]);
     await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
       const said = (e: FakeElement) => `${e.localName} ${e.className} ${e.textContent}`;
-      out = { count: countText(root), rows: [...byClass(root, "task"), ...byClass(root, "home-trees").flatMap(elements)].map(said) };
+      out = { count: countText(root), rows: [...byClass(root, "task"), ...byClass(root, "home-trees").flatMap(elements), ...byClass(root, "waiting-cards").flatMap(elements)].map(said) };
     });
     return out;
   };
@@ -467,14 +485,14 @@ test("a tree koto read only as the session's own draws and counts its items, wit
   ]);
   await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
     const b = screen(root);
-    const notes = byClass(b, "home-tree").map((t) => [part(t, "home-name"), byClass(t, "home-note").map((n) => n.textContent)]);
+    const notes = byClass(home(root), "home-tree").map((t) => [part(t, "home-name"), byClass(t, "home-note").map((n) => n.textContent)]);
     assert.deepEqual(notes, [["own", [`${FAMILY_UNREAD} ${UPDATE_KOTO}`]]], "only the tree with an item is drawn");
     assert.equal(FAMILY_UNREAD, "Needs raised after this session was continued can't be read.");
     assert.equal(byClass(b, "need-item").length, 1);
     assert.equal(countText(root), "1+");
     assert.equal(lines(b), "At least 1 session waits on you. Questions raised after own and idle was continued can't be read. Update koto to read them.");
     // The note is the plain note, never a failure's style.
-    for (const n of byClass(b, "home-note")) {
+    for (const n of byClass(home(root), "home-note")) {
       assert.equal(n.className, "home-note");
     }
     // The idle session sits under Turn ended, as with any read tree.
@@ -490,16 +508,15 @@ test("a tree koto read only as the session's own draws and counts its items, wit
     assert.equal(byClass(home(root), "home-tree").length, 1);
   });
 
-  // Beside a partial read the tree shows both notes, and the count says the
-  // partial read alone.
+  // Beside a partial read the tree shows both notes, and both screens say both.
   const both = new Map<string, TreeRead>([["own", { state: "ok", needs: [need("own/1")], unread: true, familyUnread: true }]]);
   await mounted(views(doc([task("own")]), answered([WS]), both), async (root) => {
     const b = screen(root);
     assert.deepEqual(
-      byClass(b, "home-note").map((n) => n.textContent),
+      byClass(home(root), "home-note").map((n) => n.textContent),
       [TREE_UNREAD, `${FAMILY_UNREAD} ${UPDATE_KOTO}`],
     );
-    assert.equal(lines(b), "At least 1 session waits on you. Some questions of own can't be read.");
+    assert.equal(lines(b), "At least 1 session waits on you. Some questions of own can't be read. Questions raised after own was continued can't be read. Update koto to read them.");
   });
 });
 
@@ -514,7 +531,7 @@ test("before the first answers the count has a plus and the screens say whose qu
   // What's been read by then is there already, without a number on its heading.
   await mounted(views(doc(tasks), answered([WS]), new Map([["a", okRead(need("a/1"))]])), async (root) => {
     assert.equal(countText(root), "1+");
-    assert.deepEqual(headings(screen(root)), ["a "]);
+    assert.deepEqual(cards(screen(root)), ["a 1"]);
     assert.equal(byClass(screen(root), "need-item").length, 1);
     assert.equal(lines(screen(root)), "At least 1 session waits on you. Questions of b are still being read.");
   });
@@ -560,7 +577,20 @@ test("Turn ended lists top sessions at their turn, uncounted and selectable; a h
     );
     await click(turn[0]);
     assert.deepEqual(picked, ["idle"]);
-    for (const view of [screen(root), h]) {
+    // On the Waiting screen each session has its card, which opens it by its
+    // name and by its button. A question no listed session raised is the top's,
+    // and says who raised it.
+    const s = screen(root);
+    assert.deepEqual(cards(s), ["child 1", "top 1"]);
+    picked.length = 0;
+    for (const b of [...byClass(s, "waiting-card-heading"), ...byClass(s, "waiting-open")]) {
+      await click(b);
+    }
+    assert.deepEqual(picked, ["child", "top", "child", "top"]);
+    assert.equal(raiserLine(s), `anchor-far · 1m${STOP_UNKNOWN}`);
+    await click(one(byClass(s, "need-raiser"), "raiser"));
+    assert.equal(picked.at(-1), "top");
+    for (const view of [h]) {
       picked.length = 0;
       assert.equal(byClass(view, "home-need").length, 2);
       const [listed, elsewhere] = byClass(view, "home-need") as [FakeElement, FakeElement];
@@ -587,7 +617,8 @@ test("every heading, item and Turn ended entry is a plain button, in reading ord
   await mounted(views(doc(tasks), answered([WS], [{ id: "asks", parent: "top" }]), needs), async (root) => {
     const buttons = (view: FakeElement) => elements(view).filter((e) => e.localName === "button");
     const waiting = ["home-tree-heading", "home-entry", "ask-toggle", "need-raiser"];
-    assert.deepEqual(buttons(screen(root)).map((e) => e.className), waiting, "the heading, the wait and the need, in order");
+    const card = ["waiting-card-heading", "ask-toggle", "waiting-open"];
+    assert.deepEqual(buttons(screen(root)).map((e) => e.className), card, "the wait and the need of one session are in one card");
     assert.deepEqual(buttons(home(root)).map((e) => e.className), [...waiting, "home-entry", "primary"], "then the Turn ended entry and New session");
     const stops = [countButton(root), ...buttons(screen(root)), ...buttons(home(root))];
     for (const s of stops) {
@@ -647,14 +678,15 @@ test("a tree's needs come after its harness waits, holding up first, then not ho
   await mounted(railView(list, rail), async (root) => {
     const b = screen(root);
     const want = ["Question old-held? [Session is stopped on this]", "Question young-held? [Session is stopped on this]", "Question old-free? [Session isn't stopped on this]", "Question young-free? [Session isn't stopped on this]"];
-    assert.deepEqual(needWords(b, "home-need"), want);
+    assert.deepEqual(cards(b), ["asks 1", "r 1", "top 3"], "each session has its own, the top the three that aren't listed");
+    assert.deepEqual(needWords(b, "home-need").sort(), [...want].sort());
     assert.deepEqual(needWords(home(root), "home-need"), want, "the home view draws them in the same order");
-    assert.equal(byClass(b, "home-entry").length, 1, "the harness wait leads");
-    assert.deepEqual(headings(b), ["top 5"], "the heading has the number of items");
+    assert.equal(byClass(home(root), "home-entry").length, 1, "the harness wait leads");
+    assert.deepEqual(headings(home(root)), ["top 5"], "the heading has the number of items");
     assert.equal(countText(root), "3", "the count has the sessions: the two that ask, and the top for the three that aren't listed");
     assert.equal(part(home(root), "home-counts"), "1 working · 3 waiting on you");
-    for (const item of byClass(b, "home-need")) {
-      assert.ok(!raiserLine(item).endsWith(STOP_UNKNOWN), "a need with a mark says nothing of not telling");
+    for (const item of byClass(root, "home-need")) {
+      assert.ok(!item.textContent.includes(STOP_UNKNOWN), "a need with a mark says nothing of not telling");
     }
   });
 });
@@ -687,7 +719,7 @@ test("placement is sticky: the same answers draw the same screen, and a raiser r
   const seen: { order: string[]; count: string | null; words: Map<string, string> }[] = [];
   const look = async (rail: Rail) => {
     await mounted(railView(list, rail), async (root) => {
-      const b = screen(root);
+      const b = home(root);
       seen.push({
         order: byClass(b, "home-need").map((i) => part(i, "need-text") ?? ""),
         count: countText(root),
@@ -738,16 +770,15 @@ test("under Turn ended an unarmed stop reads Stuck and a finished session Replie
 
 test("a tree's heading carries its top session's wait mark, and Waiting on you when the top is the one counted", async () => {
   const list = doc([task("silent", { mark: "your_turn", created: ago(1) }), task("asks", { mark: "your_turn", created: ago(2) }), task("child")]);
-  const waits = new Map<string, SessionWait>([["silent", { kind: "unarmed", mark: "unarmed" }], ["asks", { kind: "unarmed", mark: "unarmed" }]]);
+  const waits = new Map<string, SessionWait>([["silent", { kind: "unarmed", mark: "unarmed" }], ["asks", { kind: "unarmed", mark: "unarmed" }], ["child", { kind: "none" }]]);
   const needs: NeedsByTop = new Map([
     ["silent", okRead(need("n1", { raised_by: raisedBy("child") }))],
     ["asks", okRead(need("n2", { raised_by: raisedBy("asks") }))],
   ]);
   const rail = railFor(list, { lineage: answered([WS], [{ id: "child", parent: "silent" }]), needs, waits });
   await mounted(railView(list, rail), async (root) => {
-    for (const view of [screen(root), home(root)]) {
-      assert.deepEqual(byClass(view, "home-tree-heading").map((e) => part(e, "mark-word")), ["Stuck", "Waiting on you"]);
-    }
+    assert.deepEqual(byClass(home(root), "home-tree-heading").map((e) => part(e, "mark-word")), ["Stuck", "Waiting on you"]);
+    assert.deepEqual(byClass(screen(root), "waiting-card").map((c) => [part(c, "home-name"), part(c, "waiting-word")]), [["child", "Waiting on you"], ["asks", "Waiting on you"]], "a card says it of its own session");
   });
 });
 

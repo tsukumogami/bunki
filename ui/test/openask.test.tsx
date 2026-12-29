@@ -558,19 +558,21 @@ const VIEWS: Record<string, (needs: NeedsByTop, lost?: boolean) => ReactElement>
   ),
 };
 
-async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => ReactElement): Promise<void> {
+// number is what the heading says of two asks: a session's card gives none.
+async function openAskStays(number: string | undefined, bandOf: (needs: NeedsByTop, lost?: boolean) => ReactElement): Promise<void> {
   const read = (...needs: Need[]): NeedsByTop => new Map([["top", { state: "ok", needs, unread: false, familyUnread: false }], NEW]);
   const listed = (id: string) => need(id, { raised_by: RAISED_BY });
   const both = read(listed("a"), listed("b"));
-  // said is the raiser's mark, whether a stop mark shows, and the heading's
+  const unknown = STOP_UNKNOWN.replace(" · ", "");
+  // said is the raiser's state, whether a stop mark shows, and the heading's
   // number.
   const said = (root: FakeElement) => [
-    byClass(root, "need-raiser-mark")[0]?.textContent,
-    root.textContent.includes("Session isn't stopped on this") && !root.textContent.includes(STOP_UNKNOWN),
+    [...byClass(root, "need-raiser-mark"), ...byClass(root, "waiting-word")][0]?.textContent,
+    root.textContent.includes("Session isn't stopped on this") && !root.textContent.includes(unknown),
     byClass(root, "home-figure")[0]?.textContent,
   ];
   await drawn(bandOf(both), async ({ root, draw }) => {
-    assert.deepEqual(said(root), ["Working", true, "2"]);
+    assert.deepEqual(said(root), ["Working", true, number]);
     await click(toggle(askOf(root, 0)));
     const entry = askOf(root, 0);
     const whole = parts(entry);
@@ -582,7 +584,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.ok(root.textContent.includes(COUNT_LOST));
     // Nothing tells then what its session does, or how many asks there are.
     assert.deepEqual(said(root), ["Can't tell", false, undefined]);
-    assert.ok(root.textContent.includes(STOP_UNKNOWN));
+    assert.ok(root.textContent.includes(unknown));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));
     assert.equal(askOf(root, 0), entry);
@@ -593,7 +595,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.equal(byClass(root, "ask").length, 2);
     assert.equal(unchecked(root), 0);
     assert.ok(!root.textContent.includes(COUNT_LOST));
-    assert.deepEqual(said(root), ["Working", true, "2"]);
+    assert.deepEqual(said(root), ["Working", true, number]);
 
     // While a session that has just started has no answer yet, both stay, with
     // no number on the heading.
@@ -623,7 +625,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
 }
 
 for (const [view, bandOf] of Object.entries(VIEWS)) {
-  test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(bandOf));
+  test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(view === "the home view" ? "2" : undefined, bandOf));
 }
 
 test("an ask kept while the connection is lost has no notice of the question it was merged with", async () => {

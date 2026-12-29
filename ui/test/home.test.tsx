@@ -1438,7 +1438,7 @@ test("a session named with a character outside the bundled typefaces shows that 
   assert.match(tokens.light.get("--f-mono")?.value ?? "", /,\s*monospace$/);
 });
 
-test("what was typed and chosen in the form is still there after going home or selecting a session", async (t) => {
+test("what was typed and chosen in the form is still there after going home, to the Waiting screen or to a session", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" })];
   await withPage(t, core, async (root) => {
@@ -1462,7 +1462,14 @@ test("what was typed and chosen in the form is still there after going home or s
     assert.equal(shown(name), false, "hidden, the field is out of the tab order");
     await click(button(home(root), NEW_SESSION));
     kept();
-    assert.equal(byId(root, "new-task-name"), name, "the same field, never remounted");
+    assert.ok(byId(root, "new-task-name") === name, "the same field, never remounted");
+
+    await click(byClass(root, "rail-waiting")[0]);
+    assert.equal(byClass(root, "waiting-screen").length, 1);
+    assert.equal(shown(name), false);
+    await click(button(rail(root), NEW_SESSION));
+    kept();
+    assert.ok(byId(root, "new-task-name") === name, "the same field there too");
 
     await click(row(root, "turn"));
     assert.equal(view(root), "conversation");
@@ -1904,7 +1911,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   let seen = 0;
   let goldElsewhere = 0;
   for (const r of rules) {
-    const mine = r.selectors.some((s) => own.test(s) && !s.startsWith(".waiting-screen "));
+    const mine = r.selectors.some((s) => own.test(s) && !s.startsWith(".waiting-card "));
     if (mine) {
       seen++;
     }

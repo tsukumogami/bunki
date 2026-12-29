@@ -10,7 +10,7 @@ import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { useAskStates } from "../src/askStates";
 import type { LineageByRoot, NeedsByTop, Rail, TreeRead } from "../src/lineage";
-import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc } from "../src/types";
+import type { Card, HandOff, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc } from "../src/types";
 import { answerTo, COUNT_LOST, countName, howMany, LIST_MAY_LACK, LIST_READING } from "../src/waitingCount";
 import { WaitingCount } from "../src/WaitingScreen";
 import { CANT_TELL, sessionWaits, WAITING_ON_YOU, type WaitsBySession } from "../src/waits";
@@ -101,6 +101,53 @@ test("a question counts for the session that raised it, and for its tree's top w
   }
 });
 
+test("a session whose row can't read Waiting on you isn't counted: the screens still show what it asked, and a sentence says so", async () => {
+  for (const reason of ["instance-gone", "unreadable"]) {
+    const shut = { can_message: false, message_reason: reason };
+    const rail = railOf(doc(task("shut", shut)), [["shut", ok(need("q1", "shut"))]]);
+    assert.deepEqual(rail.waiting.ids, []);
+    assert.equal(rail.waiting.text, "0+");
+    assert.deepEqual(rail.waiting.why, ["Requests of shut aren't counted: no message gets through there."]);
+    assert.ok(!rows(rail).includes("shut"), reason);
+    await mounted(<WaitingScreen rail={rail} onSelect={noop} />, async (root) => {
+      assert.deepEqual(text(root, "home-empty"), rail.waiting.why);
+      assert.deepEqual(byClass(root, "waiting-card").map((c) => text(c, "home-name")[0]), ["shut"], "its card is there");
+      assert.notEqual(text(root, "waiting-word")[0], WAITING_ON_YOU, "and says its own state");
+    });
+  }
+});
+
+test("the home view's working number leaves out a session that works and asked something: its row reads Waiting on you", async () => {
+  const core = waitingPage();
+  await mounted(<App fetchFn={core.fetch} />, async (root) => {
+    await openHome(root);
+    assert.equal(text(root, "home-counts")[0], "1 working · 2 waiting on you");
+  });
+});
+
+test("one session's questions share a card, and it says how long it has waited and how old each is", async () => {
+  const old = { ...need("q2", "a"), age_seconds: 7200 };
+  const rail = railOf(doc(task("a"), task("b")), [
+    ["a", ok(need("q1", "a"), old)],
+    ["b", ok(need("q3", "b"))],
+  ]);
+  await mounted(<WaitingScreen rail={rail} onSelect={noop} now={NOW} />, async (root) => {
+    const cards = byClass(root, "waiting-card");
+    assert.deepEqual(cards.map((c) => [text(c, "home-name")[0], byClass(c, "home-need").length, text(c, "home-age")[0]]), [["a", 2, "2h"], ["b", 1, "1m"]]);
+    assert.deepEqual(text(root, "home-empty"), ["2 sessions wait on you."]);
+    assert.deepEqual(byClass(cards[0] as FakeElement, "need-last").map((e) => e.textContent.split(" · ")[0]).sort(), ["1m", "2h"], "with two, each has its own age");
+    assert.equal(byClass(root, "waiting-under").length, 0);
+  });
+});
+
+test("with sessions of several workspaces each card names its own", async () => {
+  const rail = railOf(doc(task("a", asks()), task("b", asks({ workspace_root: "/work/other" }))));
+  await mounted(<WaitingScreen rail={rail} onSelect={noop} now={NOW} />, async (root) => {
+    assert.deepEqual(text(root, "waiting-under").length, 2);
+    assert.equal(new Set(text(root, "waiting-under")).size, 2);
+  });
+});
+
 test("whatever can't be read puts a plus beside the number and a sentence with the session's name beside its words", () => {
   const whole = { state: "ok" as const, needs: [], unread: false, familyUnread: false };
   const cases: [string, TreeRead, string][] = [
@@ -178,6 +225,7 @@ test("a wait on a question that counts for another session reads Will resume and
   assert.equal(rail.waits?.get("a")?.line, answerTo("boss"));
   assert.equal(rail.waits?.get("b")?.mark, "unknown");
   assert.equal(rail.waits?.get("b")?.line, CANT_TELL);
+  assert.deepEqual(["a", "b"].map((id) => rail.waits?.get(id)?.items), [undefined, undefined], "neither lists a question as the person's to answer there");
 });
 
 test("the count's button is there in every state, in the same three parts, with the number last", () => {
@@ -200,9 +248,15 @@ function reply(status: number, body: unknown): Response {
 class FakeCore {
   tasks: TaskEntry[] = [];
   cards = new Map<string, Card>();
+  notices = new Map<string, HandOff>();
   needs = new Map<string, Need[]>();
   posts: string[] = [];
   fail = false;
+  // slow is the session whose questions koto never gets round to listing.
+  slow: string | undefined = undefined;
+
+  // page is the fetch of a page whose first read lasts as long as slow's.
+  readonly page: Fetch = (input, init) => (input === `/api/tasks/${this.slow}/needs` ? new Promise<Response>(() => {}) : this.fetch(input, init));
 
   readonly fetch: Fetch = withNeeds(
     async (input, init) => {
@@ -237,7 +291,8 @@ class FakeCore {
       const id = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input)?.[1];
       if (id !== undefined) {
         const card = this.cards.get(id);
-        return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [], ...(card === undefined ? {} : { card }) });
+        const notice = this.notices.get(id);
+        return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [], ...(card === undefined ? {} : { card }), ...(notice === undefined ? {} : { notice }) });
       }
       return reply(404, {});
     },
@@ -293,16 +348,15 @@ const button = (root: FakeElement, name: string) => elements(root).find((e) => e
 
 // told is what each of the four places says of who waits: the count, the rows
 // reading Waiting on you, the sentence of the screen that shows, the sessions
-// its cards and questions belong to, and the state its questions say they're in.
+// its cards and questions belong to.
 function told(root: FakeElement) {
   return {
     count: text(root, "rail-count")[0] ?? "",
     rows: byClass(root, "task").filter((r) => r.textContent.includes(WAITING_ON_YOU)).map((r) => text(r, "task-name")[0]).sort(),
     sentence: text(root, "home-empty")[0],
-    trees: text(root, "home-tree-heading").length,
+    sessions: [...text(root, "home-tree-heading"), ...text(root, "waiting-card")].length,
     cards: byClass(root, "permission-card").length,
     questions: byClass(root, "home-need").length,
-    askers: text(root, "need-raiser-mark"),
   };
 }
 
@@ -329,7 +383,7 @@ test("the count, the rows, the Waiting screen and the home view say the same, an
   ] as const) {
     const core = waitingPage();
     await mounted(<App fetchFn={core.fetch} />, async (root) => {
-      const before = { count: "2", rows: ["asks", "wonders"], sentence: "2 sessions wait on you.", trees: 2, cards: 1, questions: 2, askers: [WAITING_ON_YOU, WAITING_ON_YOU] };
+      const before = { count: "2", rows: ["asks", "wonders"], sentence: "2 sessions wait on you.", sessions: 2, cards: 1, questions: 2 };
       await back(root);
       assert.deepEqual(told(root), before, `before, away from ${from}`);
       await there(root);
@@ -338,7 +392,7 @@ test("the count, the rows, the Waiting screen and the home view say the same, an
       await click(button(root, "Allow once"));
       assert.deepEqual(core.posts, ["/api/tasks/asks/requests/r1"]);
       await tick(t);
-      const after = { count: "1", rows: ["wonders"], sentence: "1 session waits on you.", trees: 1, cards: 0, questions: 2, askers: [WAITING_ON_YOU, WAITING_ON_YOU] };
+      const after = { count: "1", rows: ["wonders"], sentence: "1 session waits on you.", sessions: 1, cards: 0, questions: 2 };
       assert.deepEqual(told(root), after, `answered on ${from}`);
       await back(root);
       assert.deepEqual(told(root), after, `answered on ${from}, seen on the other`);
@@ -346,12 +400,107 @@ test("the count, the rows, the Waiting screen and the home view say the same, an
   }
 });
 
+test("during the first read and with the connection lost the four places say the same too, and a permission request read by then can be answered", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const core = waitingPage();
+  core.slow = "busy";
+  await mounted(<App fetchFn={core.page} />, async (root) => {
+    const early = { count: "2+", rows: ["asks", "wonders"], sentence: "At least 2 sessions wait on you. Questions of busy are still being read.", sessions: 2, cards: 1, questions: 2 };
+    for (const open of [openHome, openWaiting]) {
+      await open(root);
+      assert.deepEqual(told(root), early);
+    }
+    await click(button(root, "Allow once"));
+    assert.deepEqual(core.posts, ["/api/tasks/asks/requests/r1"]);
+
+    core.fail = true;
+    await tick(t);
+    for (const open of [openHome, openWaiting]) {
+      await open(root);
+      assert.deepEqual(told(root), { count: "", rows: [], sentence: COUNT_LOST, sessions: 0, cards: 0, questions: 0 });
+    }
+  });
+});
+
+test("the count opens the Waiting screen from a conversation, the home view and the new-session form, and a card there opens its session", async () => {
+  const core = waitingPage();
+  await mounted(<App fetchFn={core.fetch} />, async (root) => {
+    const shows = () => ["home", "waiting-screen", "conversation"].filter((name) => byClass(root, name).length > 0);
+    const row = () => click(byClass(root, "task").find((r) => text(r, "task-name")[0] === "busy"));
+    const form = () => elements(root).find((e) => e.localName === "section" && e.hasClass("new-task"));
+    for (const [from, open, there] of [
+      ["the home view", openHome, ["home"]],
+      ["a conversation", row, ["conversation"]],
+      ["the new-session form", (r: FakeElement) => click(byClass(r, "rail-new")[0]), []],
+    ] as const) {
+      await open(root);
+      assert.deepEqual(shows(), there, from);
+      await openWaiting(root);
+      assert.deepEqual(shows(), ["home", "waiting-screen"], `from ${from}`);
+      assert.equal(byClass(root, "rail-waiting")[0]?.getAttribute("aria-current"), "page");
+      assert.ok(form() === undefined || byClass(root, "form-view")[0]?.hasAttribute("hidden"), "the form isn't there with it");
+    }
+    for (const name of ["waiting-card-heading", "waiting-open"]) {
+      await openWaiting(root);
+      await click(byClass(byClass(root, "waiting-card").find((c) => text(c, "home-name")[0] === "wonders") as FakeElement, name)[0]);
+      assert.deepEqual(shows(), ["conversation"], name);
+      assert.equal(text(byClass(root, "task").find((r) => r.getAttribute("aria-current") === "true") as FakeElement, "task-name")[0], "wonders", name);
+    }
+  });
+});
+
+test("a question that opens or closes adds nothing to the list and takes nothing away: no row moves", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const core = waitingPage();
+  const none = () => core.needs.delete("wonders");
+  const two = core.needs.get("wonders") as Need[];
+  none();
+  await mounted(<App fetchFn={core.fetch} />, async (root) => {
+    // What stands in the column: everything but what's inside a row or the
+    // count, which have a fixed height each.
+    const column = () => {
+      const fixed = [...byClass(root, "task"), ...byClass(root, "rail-waiting")];
+      const inside = new Set<unknown>(fixed.flatMap((b) => elements(b).filter((e) => (e as unknown) !== b)));
+      return elements(byClass(root, "tasks")[0] as FakeElement)
+        .filter((e) => !inside.has(e))
+        .map((e) => `${e.localName}.${e.className}`);
+    };
+    const quiet = column();
+    assert.ok(quiet.length > 5, quiet.join(" "));
+    assert.equal(text(root, "rail-count")[0], "1");
+    core.needs.set("wonders", two);
+    await tick(t, 10_000);
+    assert.equal(text(root, "rail-count")[0], "2", "the questions are there");
+    assert.deepEqual(column(), quiet);
+    none();
+    await tick(t, 10_000);
+    assert.equal(text(root, "rail-count")[0], "1");
+    assert.deepEqual(column(), quiet);
+  });
+});
+
+test("a question asked in a dialog shows once, with the dialog's notice under it, on both screens", async () => {
+  const core = waitingPage();
+  core.tasks = [task("wonders", { mark: "waiting", wait: { kind: "question", card: false }, dialog_needs: ["q1"] })];
+  core.cards.clear();
+  core.notices.set("wonders", { kind: "question", attach: "claude attach abc" });
+  await mounted(<App fetchFn={core.fetch} />, async (root) => {
+    for (const open of [openHome, openWaiting]) {
+      await open(root);
+      assert.deepEqual([text(root, "rail-count")[0], byClass(root, "home-need").length, byClass(root, "home-wait").length], ["1", 2, 0]);
+      const under = byClass(root, "home-need").map((n) => byClass(n.parentNode as FakeElement, "hand-off").length);
+      assert.deepEqual(under.sort(), [0, 1]);
+    }
+  });
+});
+
 test("every button that opens a session, on the Waiting screen and the home view, is under the guard for what moves, by a name of its own", async () => {
   const core = waitingPage();
   core.tasks = [...core.tasks, task("done", { mark: "your_turn" })];
+  core.needs.set("busy", [need("q3", "elsewhere")]);
   await mounted(<App fetchFn={core.fetch} />, async (root) => {
     for (const [open, classes] of [
-      [openWaiting, ["home-tree-heading", "home-entry", "need-raiser"]],
+      [openWaiting, ["waiting-card-heading", "waiting-open", "need-raiser"]],
       [openHome, ["home-tree-heading", "home-entry", "need-raiser"]],
     ] as const) {
       await open(root);
@@ -404,6 +553,10 @@ test("in another workspace every question starts closed, and going back opens no
     assert.equal(root.textContent, "open");
     await draw(<Asks root="/work/other" />);
     assert.equal(root.textContent, "closed");
+    await draw(<Asks root={WS} />);
+    assert.equal(root.textContent, "closed", "with nothing opened in the other");
+    await click(elements(root).find((e) => e.localName === "button"));
+    await draw(<Asks root="/work/other" />);
     await click(elements(root).find((e) => e.localName === "button"));
     await draw(<Asks root={WS} />);
     assert.equal(root.textContent, "closed");
@@ -414,7 +567,7 @@ test("on the open Waiting screen entries keep their order, one that's settled go
   const at = (id: string, minutes: number) => task(id, asks({ created: new Date(NOW - minutes * 60_000).toISOString() }));
   const railWith = (...tasks: TaskEntry[]) => railOf(doc(...tasks));
   const view = (rail: Rail) => <WaitingScreen rail={rail} onSelect={noop} now={NOW} />;
-  const names = (root: FakeElement) => byClass(root, "home-tree-heading").map((e) => text(e, "home-name")[0]);
+  const names = (root: FakeElement) => byClass(root, "waiting-card").map((e) => text(e, "home-name")[0]);
   const first = railWith(at("one", 30), at("two", 20));
   await mounted(view(first), async (root, draw) => {
     const opened = names(root);
@@ -427,5 +580,30 @@ test("on the open Waiting screen entries keep their order, one that's settled go
     assert.deepEqual(after.slice(2).sort(), ["newest", "oldest"]);
     await draw(view(railWith(at("newest", 1), at("two", 20), at("oldest", 90))));
     assert.deepEqual(names(root), after.filter((n) => n !== "one"));
+  });
+});
+
+test("on the open Waiting screen a new question comes last in its card, and every place is kept through a lost connection", async () => {
+  const aged = (identity: string, minutes: number): Need => ({ ...need(identity, "asker"), age_seconds: minutes * 60 });
+  const at = (id: string, minutes: number, over: Partial<TaskEntry> = {}) => task(id, { created: new Date(NOW - minutes * 60_000).toISOString(), ...over });
+  const railWith = (more: TaskEntry[], needs: Need[], lost = false) => railOf(doc(...more, at("asker", 30), at("other", 20, asks())), [["asker", ok(...needs)]], [], new Map(), lost);
+  const view = (rail: Rail) => <WaitingScreen rail={rail} onSelect={noop} now={NOW} />;
+  const seen = (root: FakeElement) => byClass(root, "waiting-card").map((c) => [text(c, "home-name")[0], ...text(c, "ask-question")].join(" "));
+  const two = [aged("q1", 20), aged("q2", 10)];
+  await mounted(view(railWith([], two)), async (root, draw) => {
+    const opened = seen(root);
+    assert.equal(opened.length, 2);
+    const mine = opened.findIndex((c) => c.startsWith("asker"));
+    assert.match(opened[mine] ?? "", /q1.*q2/);
+    // The band has the oldest question first, and the newest session.
+    const more = railWith([at("newest", 1, asks())], [aged("q0", 90), ...two]);
+    const later = [...opened.map((c, i) => (i === mine ? `${c} Question q0?` : c)), "newest"];
+    await draw(view(railWith([], two, true)));
+    assert.deepEqual(seen(root), [], "nothing can be told while it's lost");
+    await draw(view(more));
+    assert.deepEqual(seen(root), later, "back where they were, and what's new last");
+    await draw(view(railWith([at("newest", 1, asks())], [aged("q0", 90), ...two], true)));
+    await draw(view(more));
+    assert.deepEqual(seen(root), later);
   });
 });

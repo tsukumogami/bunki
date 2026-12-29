@@ -105,7 +105,7 @@ function selfTest() {
           '@font-face {\n  font-family: "Some Face";\n  src: url("./fonts/red.woff2") format("woff2");\n}\n' +
           "@media (min-width: 40rem) {\n  .a {\n    padding: 0;\n  }\n}\n" +
           "@keyframes turn {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}\n" +
-          ".mark-asks, .tasks .rail-count, .home-tree, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
+          ".mark-asks, .tasks .rail-count, .waiting-card, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
           ".waiting-screen .home-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
           ".problem, .tasks .refused, .field-error {\n  color: var(--danger);\n  border-color: var(--rail-danger);\n}\n",
       ),
@@ -191,8 +191,8 @@ function selfTest() {
     },
     {
       name: "a gold token on the Will resume mark inside a card's heading",
-      sheets: one(".home-tree .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
-      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.home-tree \.mark-wait \.mark-shape" is not/],
+      sheets: one(".waiting-card .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.waiting-card \.mark-wait \.mark-shape" is not/],
     },
     {
       name: "a gold token on the Will resume mark inside a need",

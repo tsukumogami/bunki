@@ -14,7 +14,7 @@ import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
-import type { Problem, TaskEntry, Workspaces } from "../src/types";
+import type { Need, Problem, TaskEntry, Workspaces } from "../src/types";
 import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
@@ -995,4 +995,22 @@ test("a start in another workspace is still asked a window for when storage refu
   const got: string[] = [];
   ws.started?.(OTHER, (s) => got.push(s))();
   assert.deepEqual(got, []);
+});
+
+test("a question opened in one workspace is closed in the next one the window shows", async (t) => {
+  const core = new FakeCore();
+  const asked: Need = { identity: "q1", need_kind: "ask", text: "Which one?", shortened: false, notify_text: "Which one?", choices: [], age_seconds: 60, raised_by: { name: "anchor-a" } };
+  await mounted(t, <App fetchFn={withNeeds(core.fetch, () => [asked])} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    const toggles = () => byClass(root, "ask-toggle").map((e) => e.getAttribute("aria-expanded"));
+    await click(byClass(root, "rail-waiting")[0]);
+    await click(byClass(root, "ask-toggle")[0]);
+    assert.deepEqual(toggles(), ["true"]);
+    // niwa no longer lists the workspace, which the form's read finds out.
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => w.root !== WS) };
+    await click(byClass(root, "rail-new")[0]);
+    await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+    assert.deepEqual(rowNames(root), ["in-other"]);
+    await click(byClass(root, "rail-waiting")[0]);
+    assert.deepEqual(toggles(), ["false"]);
+  });
 });

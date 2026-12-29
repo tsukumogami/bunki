@@ -607,7 +607,7 @@ const GOLD_CLASSES = [
   /^\.mark-holding$/,
   /^\.mark-not-holding$/,
   /^\.rail-count$/,
-  /^\.home-tree$/,
+  /^\.waiting-card$/,
   /^\.permission(-[a-z0-9-]+)?$/,
 ];
 // Danger is for errors and refusals, for the button that removes a session,

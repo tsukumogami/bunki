@@ -225,11 +225,15 @@ it and it changes again. Nothing moves or resizes meanwhile, and a button that's
 
 Open the session that was pressed, never one that took its place just then. A line, or an entry of
 what waits, that arrives or moves on the screen takes a click or a key a moment later, and at once
-when the person scrolled there or moved it with their own press.
+when the person scrolled there or moved it with their own press. The list that has just come up as a
+workspace opens takes one a moment later too.
 
 - test: `ui/test/settle.test.tsx` "a row brought under the pointer by ${what} takes no press for ${SETTLED} ms" 38ad0cba1caf
 - test: `ui/test/settle.test.tsx` "a press that began before its row moved opens nothing, however long it's held" ffff71ad9052
 - test: `ui/test/settle.test.tsx` "the person's own scrolling holds nothing up" 84117fac18fd
+- test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" 000000000000
+- test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 000000000000
+- test: `ui/test/settle.test.tsx` "the home view that Esc brings takes a press at once, and one that comes by itself doesn't" 000000000000
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
 - test: `ui/test/waitingcount.test.tsx` "every button that opens a session, on the Waiting screen and the home view, is under the guard for what moves, by a name of its own" 1dbb69091eb8
 
@@ -382,7 +386,7 @@ last line it wrote, or none when a later part of its record is too long to read.
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" d0f7c4ba5e5d
-- test: `ui/test/waitingscreen.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" f9906ed1285e
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" f9906ed1285e
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
@@ -433,11 +437,13 @@ sessions leave the list.
 ### see-what-waits-on-me
 
 Read over the list how many sessions wait on a person, the same ones whose lines say so, whatever
-the window shows. Press that to see everything they wait for in one place, with the session each
-comes from, and go straight to that session. The home view shows the same. When some sessions'
+the window shows of its workspace. Press that to see them in one place, a card for each with its
+name, how long it has waited and everything it asks, and go straight to a session from its card.
+The home view shows the same things under each top-level session. When some sessions'
 questions can't be read, are still being read or may be out of date, or the list of sessions may
-lack some, the number has a plus after it, and its name and both screens say why. While those stay
-open, what's there keeps its order and new things come last. An answer given in one place is
+lack some, the number has a plus after it, and its name and both screens say why. So it does when
+a session that asked something can't be sent a message: that one isn't counted, and still shows. On
+the screen the count opens, what's there keeps its place while it's open and new things come last. An answer given in one place is
 settled in the others. On the home view a top-level session that finished its turn, with nothing
 else to wait for and nothing under it waiting on a person, is listed apart and isn't counted.
 
@@ -445,9 +451,11 @@ else to wait for and nothing under it waiting on a person, is listed apart and i
 - test: `ui/test/waitingcount.test.tsx` "the count, the rows, the Waiting screen and the home view say the same, and an answer given on either screen is settled on the other" 8f5c495001eb
 - test: `ui/test/waitingcount.test.tsx` "a session with two questions counts once, beside another with one: 2, and those two rows read Waiting on you" 678b7d45808b
 - test: `ui/test/waitingcount.test.tsx` "whatever can't be read puts a plus beside the number and a sentence with the session's name beside its words" f25854106747
+- test: `ui/test/waitingcount.test.tsx` "a session whose row can't read Waiting on you isn't counted: the screens still show what it asked, and a sentence says so" 000000000000
+- test: `ui/test/waitingcount.test.tsx` "one session's questions share a card, and it says how long it has waited and how old each is" 000000000000
 - test: `ui/test/waitingcount.test.tsx` "on the open Waiting screen entries keep their order, one that's settled goes, and a new one comes last" c90f970e7486
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
-- test: `ui/test/waitingscreen.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" f9906ed1285e
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" f9906ed1285e
 - test: `ui/test/waitingscreen.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 0cdfe2e4d5d5
 - test: `ui/test/waitingscreen.test.tsx` "Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only" a6291089d490
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
@@ -478,7 +486,7 @@ opens nor closes it and copies nothing.
 - test: `ui/test/openask.test.tsx` "an open ask a read couldn't check stays with its text and says so, until a read has it again" 7603b49718aa
 - test: `core/cmd/bunki-core/needs_test.go` "TestContentRoute" d249823e9964
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
-- test: `ui/test/waitingscreen.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" f9906ed1285e
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" f9906ed1285e
 - test: `ui/test/waitingscreen.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" 0a81db88b007
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
 - test: `ui/test/openask.test.tsx` "a press within 700 ms of an ask's buttons moving does nothing, and one after that works" adcfeafeef5b
@@ -997,7 +1005,7 @@ Look at another session, or be refused a start, without losing what was typed an
 one. A refusal says why. The same holds when the start was never sent, or when its answer couldn't
 be read and the session may be there all the same, and the window says which.
 
-- test: `ui/test/home.test.tsx` "what was typed and chosen in the form is still there after going home or selecting a session" 2638d037a6d0
+- test: `ui/test/home.test.tsx` "what was typed and chosen in the form is still there after going home, to the Waiting screen or to a session" 2638d037a6d0
 - test: `ui/test/newtask.test.tsx` "a start clears the request and name; a refusal or unreadable answer keeps them" 489e9c13badf
 - test: `ui/test/newtask.test.tsx` "a refusal shows the sentence with niwa's detail as text" ea8af400fb36
 - test: `ui/test/setup.test.tsx` "signed out, the window still offers New session and Make a workspace, and a start that fails shows its own error" 38f374974377
