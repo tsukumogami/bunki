@@ -382,19 +382,19 @@ for (const tools of ["hidden", "shown"] as const) {
   });
 }
 
-test("a conversation with a long step history stops at its last item, and so does the history", async (t) => {
+test("a pane with a long step history stops at its last step, and the conversation beside it at its last item", async (t) => {
   await withPage(t, "tree", async (root) => {
     const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
     await click(rowFor, "session 5's row");
     const m = main(root);
-    const list = one(m, (e) => e.localName === "ol" && e.hasClass("step-history-list"), "step history list");
+    const list = one(root, (e) => e.hasClass("pane-body"), "pane's content");
     assert.equal(
-      elements(list).filter((e) => e.localName === "li").length,
+      elements(list).filter((e) => e.hasClass("step-row")).length,
       HISTORY_LENGTH,
       "every entry is drawn",
     );
     checkEnd(list, "the step history");
-    checkEnd(m, "the conversation with a long step history");
+    checkEnd(m, "the conversation beside a long step history");
     checkEnd(rail(root), "the rail beside the conversation");
   });
 });

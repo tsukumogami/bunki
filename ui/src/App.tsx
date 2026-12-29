@@ -600,7 +600,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // refresh in flight when the poll joined one. A step read that fails waits
   // for it before it's shown, so a failure that comes first can't show the sentence on a
   // line that was empty when the page is about to show it lost its
-  // connection. Only the step line waits; the list and the conversation
+  // connection. Only the steps wait; the list and the conversation
   // never wait on the step read.
   const loadSteps = useCallback(
     async (id: string, generation: number, listRead?: Promise<unknown>) => {
@@ -618,7 +618,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         }
         if (r.ok) {
           // An answer is newer than any list failure: the core answered for
-          // this task, so the line follows it even while the list read
+          // this task, so the state follows it even while the list read
           // fails, until a later list failure turns runs into the sentence.
           setSteps(stepLineState(r.value.status, r.value.runs));
         } else if (r.reason === "refused") {
@@ -1191,7 +1191,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           conversation={shownConversation}
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
-          steps={steps}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}

@@ -508,7 +508,7 @@ the line, at once. The line keeps its height when what the session waits for cha
 - test: `ui/test/rail.test.tsx` "a Waiting on you row has the whole word in its text once, and a deep one shows its beginning" b8fb1aca6cf9
 - test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 091df618f2d1
 - test: `ui/test/rail.test.tsx` "a collapsed row's name keeps room for six letters: the state's word goes first, then the count of hidden sessions, and the shape and the Stuck count stay" a37b9547cbb2
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 3d1045b1ca09
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 26285eeb4760
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -857,15 +857,14 @@ or with Ctrl+O. A conversation opens with them hidden.
 
 ### follow-workflow-steps
 
-For a session running a workflow, read which step it's at and every step it went through, with
-the time it entered each, or fold those steps away. When the step can't be read, the window says so.
+For a session running a workflow, read in the pane's Steps tab which step it's at and every step it
+went through, with the time it entered each. When the step can't be read, the tab says so.
 
-- test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" 01dd5becf01a
 - test: `core/cmd/bunki-core/steps_test.go` "TestStepsRoute" 3bf82bd2d8d7
 - test: `core/cmd/bunki-core/stepsfixtures_test.go` "TestStepsFixtures" 5b05159ac563
-- test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" cf566b026cee
-- test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with its time, oldest first, repeats kept" d2f3e915c03d
-- test: `ui/test/steps.test.tsx` "an unreadable answer says the step can't be read" 088361d6a974
+- test: `ui/test/steps.test.tsx` "a running workflow and its history show in the Steps tab, and neither in the conversation" 41e94c1cb99e
+- test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with its time, oldest first, repeats kept" 17bf8490d4e6
+- test: `ui/test/steps.test.tsx` "an unreadable answer says the step can't be read" efd26484d12f
 - hand: Read the steps, the needs, the wait and the mode of a session that runs no workflow.
   Passes when koto answers each in the shape bunki reads. It doesn't show a running workflow's
   steps, since this session has none. Hosted tests can't show it: their koto is a stand-in, so
@@ -1054,7 +1053,7 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 3d1045b1ca09
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text

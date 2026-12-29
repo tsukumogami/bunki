@@ -940,8 +940,7 @@ nothing. The box is drawn at the end of the page's body, since the header turns
 `inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.
 
 A refusal, or an answer that can't be read, closes the question and is said under
-the header, after the wait's lines and before the step history, so a long history
-doesn't push it out of a low window. The menu offers the removal again.
+the header, after the wait's lines. The menu offers the removal again.
 
 ## The pane beside a conversation
 
@@ -1005,8 +1004,10 @@ Beside the conversation the pane is part of the panel and has its colours. In th
 conversation's place it's the sheet, with the text at a conversation's size, so a
 rule for the sheet's place or its corners names `.pane.over` beside `.main`.
 
-The Steps tab (`ui/src/StepsTab.tsx`) reads what the step line reads and lists each
-workflow's steps, oldest first and the current one last. A state's name is put in
+The Steps tab (`ui/src/StepsTab.tsx`) is the only place that lists the steps; the
+conversation shows no workflow and no history. App reads them for the selected session
+and keeps their state, `StepLineState` in `StepLine.tsx`, which draws nothing itself.
+The tab lists each workflow's steps, oldest first and the current one last. A state's name is put in
 words by `stepWords`, with koto's own name and the full time (`fullWords` in
 `times.ts`, in the computer's zone like the short one) in a box that shows by pointer and
 by key. That box opens over its row, and under it where the scrolled pane would cut it
@@ -1019,8 +1020,9 @@ high after the list changes, until the next drawing or scroll. A workflow withou
 state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
 read and a lost connection each have a sentence, and no list.
-`ui/test/sidepane.test.tsx` covers the pane and the tab, and `ui/test/pane.test.tsx` the
-whole page with it.
+`ui/test/sidepane.test.tsx` covers the pane and the tab, `ui/test/pane.test.tsx` the
+whole page with it, and `ui/test/steps.test.tsx` what the tab says as answers come late,
+out of order or not at all.
 
 ## The page's store, not in use yet
 
