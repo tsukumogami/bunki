@@ -1028,7 +1028,9 @@ conversation's place the main area stays mounted, `inert` and with `visibility: 
 so what's typed and where it was scrolled to are kept. Open and enlarged are different
 things: only the first is stored, in the entry of `bunki.frame` that holds the list's
 choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
-so neither choice writes over the other.
+so neither choice writes over the other. The tab the pane last showed by a press, on the
+tab or on something in the conversation, is stored there too. One that isn't among the
+pane's tabs gives way to Steps and stays stored, and with none stored the first tab shows.
 
 A part of the conversation opens the pane on a named tab through `OpenPane`
 (`ui/src/paneContext.ts`), which `Frame.tsx` gives as one function that never changes,

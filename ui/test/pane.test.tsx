@@ -72,7 +72,10 @@ async function withSession(width: number, body: (page: Page) => Promise<void>, m
     }
     await page.click(page.row("one"));
     assert.equal(page.view, "conversation");
-    await toSteps(page);
+    // A pick is stored, so a test that looks at the storage picks for itself.
+    if (more.storage === undefined) {
+      await toSteps(page);
+    }
     await body(page);
   });
 }
@@ -561,6 +564,47 @@ test("the pane and its width come back at the next start, and neither the list's
   });
 });
 
+// current is the tab the pane shows.
+const current = (page: Page) => byClass(page.root, "pane-tab").find((e) => e.hasClass("current"))?.textContent;
+const press = (page: Page, tab: string) => page.click(byClass(page.root, "pane-tab").find((e) => e.textContent === tab) as FakeElement);
+
+test("the tab last picked comes back at the next start, for each workspace, and the first one shows until then", async () => {
+  const storage = memory();
+  const both = core();
+  both.workspaces.push({ name: "other", root: OTHER, skills: true });
+  both.tasks.push(task("three", "your_turn", { workspace_root: OTHER }));
+  await withPage({ width: 1600, core: both, storage }, async (page) => {
+    await page.click(page.row("one"));
+    assert.equal(current(page), "Agents");
+    await press(page, "Steps");
+    await key(named(page, PANE_EDGE), page, "ArrowLeft");
+    await page.click(one(page.root, "topbar-workspace"));
+    await page.click(byClass(page.root, "chooser-choice").find((e) => e.getAttribute("title") === OTHER) as FakeElement);
+    await page.click(page.row("three"));
+    assert.equal(current(page), "Agents", "the tab picked in the other workspace");
+  });
+  assert.deepEqual(readPane(storage, WS), { paneOpen: true, paneWidth: 360, paneTab: "steps" });
+  await withPage({ width: 1600, core: core(), storage }, async (page) => {
+    await page.click(page.row("one"));
+    assert.equal(current(page), "Steps");
+    await press(page, "Agents");
+  });
+  assert.equal(readPane(storage, WS).paneTab, "agents");
+});
+
+test("a remembered tab that isn't there falls back to Steps, and stays remembered", async () => {
+  const storage = memory();
+  writePane(storage, WS, { ...USUAL_PANE, paneTab: "later" });
+  await withPage({ width: 1600, core: core(), storage }, async (page) => {
+    await page.click(page.row("one"));
+    assert.equal(current(page), "Steps");
+    await key(named(page, PANE_EDGE), page, "ArrowLeft");
+  });
+  assert.deepEqual(readPane(storage, WS), { paneOpen: true, paneWidth: 360, paneTab: "later" });
+  storage.setItem(FRAME_KEY, JSON.stringify({ v: 1, roots: { [WS]: { paneTab: 3 } } }));
+  assert.deepEqual(readPane(storage, WS), USUAL_PANE);
+});
+
 test("what's stored for the pane stays when the list's choice is written, the reverse too, and fields nobody knows stay with both", () => {
   const storage = memory();
   storage.setItem(FRAME_KEY, JSON.stringify({ v: 1, roots: { [WS]: { later: 7 } } }));
@@ -586,6 +630,7 @@ test("a window that changes its workspace takes that one's pane, and leaves noth
   await withSession(
     1600,
     async (page) => {
+      await toSteps(page);
       await page.click(size(page));
       assert.equal(look(page), "over");
       const change = async (root: string) => {

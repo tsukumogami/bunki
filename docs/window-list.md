@@ -952,13 +952,15 @@ conversation is still there, and the session goes on counting the person as ther
 ### set-the-pane-width
 
 Make the pane wider or narrower by dragging its edge or with the arrow keys, from 320 pixels to
-where the conversation has 400. Its width, and whether it's open, are the same at the next start,
-for each workspace.
+where the conversation has 400. Its width, whether it's open and the tab
+it shows are the same at the next start, for each workspace.
 
 - test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
+- test: `ui/test/pane.test.tsx` "the tab last picked comes back at the next start, for each workspace, and the first one shows until then" f3f0f5d9b3a9
+- test: `ui/test/pane.test.tsx` "a remembered tab that isn't there falls back to Steps, and stays remembered" a144cbf52dc8
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" e4aaee96c4cc
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" fd4e50c80111
 
 ### told-why-nothing-shows
 

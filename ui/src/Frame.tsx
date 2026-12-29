@@ -122,15 +122,14 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   if (covering === "opened" && pane.fits) {
     setCovering("none");
   }
-  // tab is the pane's tab the person last picked, which outlasts a fold.
-  const [tab, setTab] = useState<string | undefined>(undefined);
   const paneShown = held === undefined ? "none" : pane.shown;
   const covered = paneShown === "over";
   const beside = paneShown === "beside";
 
   const change = useCallback(
     (next: Partial<Choice>) => {
-      setKept({ root, choice: { ...choice, ...next } });
+      // One press can change two things, one after the other.
+      setKept((held) => ({ root, choice: { ...(held.root === root ? (held.choice ?? choice) : choice), ...next } }));
       // Only what changed is written: another window on the workspace may have
       // written the rest since this one read it.
       if (storage === undefined) {
@@ -139,7 +138,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       if (next.folded !== undefined || next.width !== undefined) {
         writeFrame(storage, root, { ...readFrame(storage, root), ...next });
       }
-      if (next.paneOpen !== undefined || next.paneWidth !== undefined) {
+      if (next.paneOpen !== undefined || next.paneWidth !== undefined || next.paneTab !== undefined) {
         writePane(storage, root, { ...readPane(storage, root), ...next });
       }
     },
@@ -447,7 +446,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const openTab = useRef<(name: string, from: HTMLElement | null) => void>(() => {});
   useLayoutEffect(() => {
     openTab.current = (name, from) => {
-      setTab(name);
+      change({ paneTab: name });
       if (paneShown === "folded") {
         opener.current = from;
         onPaneButton();
@@ -510,8 +509,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       {held !== undefined && paneShown !== "folded" && (
         <SidePane
           tabs={held.tabs}
-          picked={tab}
-          onPick={setTab}
+          picked={choice.paneTab}
+          onPick={(name) => change({ paneTab: name })}
           session={held.session}
           over={covered}
           covered={over}

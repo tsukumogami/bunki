@@ -19,6 +19,9 @@ export function PaneButton({ open, onPress, button }: { open: boolean; onPress: 
   );
 }
 
+// STEPS_TAB is the tab that shows in place of a picked one that isn't there.
+export const STEPS_TAB = "steps";
+
 // PaneTab is one tab of the pane: its word, and what it draws. onGone is for a
 // tab to call when what has the focus in it is about to go.
 export interface PaneTab {
@@ -28,8 +31,8 @@ export interface PaneTab {
 }
 
 interface Props {
-  // tabs is never empty; the first one shows at first. picked names the one that
-  // shows for whoever holds that, and onPick is a press on one.
+  // tabs is never empty; the first one shows until one is picked. picked names
+  // that one for whoever holds it, and onPick is a press on one.
   tabs: readonly [PaneTab, ...PaneTab[]];
   picked?: string | undefined;
   onPick?: (name: string) => void;
@@ -68,13 +71,13 @@ export function SidePane({ tabs, picked: held, onPick, session, over, onSize, ed
   }, []);
 
   const id = useId();
-  const [own, setOwn] = useState(tabs[0].name);
+  const [own, setOwn] = useState<string | undefined>(undefined);
   const picked = held ?? own;
   const pick = (name: string) => {
     setOwn(name);
     onPick?.(name);
   };
-  const tab = tabs.find((t) => t.name === picked) ?? tabs[0];
+  const tab = (picked === undefined ? undefined : (tabs.find((t) => t.name === picked) ?? tabs.find((t) => t.name === STEPS_TAB))) ?? tabs[0];
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const focusTab = (name: string) => buttons.current.get(name)?.focus();
 
