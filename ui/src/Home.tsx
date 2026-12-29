@@ -3,6 +3,7 @@ import type { AskStates } from "./askStates";
 import { BAND_HEADING, TURN_ENDED } from "./Band";
 import type { BandTree, Rail } from "./lineage";
 import { lastLineText } from "./markdown";
+import { markWord } from "./Mark";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 import { WaitingWords } from "./WaitingScreen";
 import { SessionEntry, useInPlace, WaitingTrees } from "./WaitingTrees";
@@ -95,14 +96,17 @@ export function Home({ list, rail, trees, asks, onSelect, onNew, now, fetchFn, t
   const { arranged, band, waits, waiting } = rail;
   const { lost } = arranged;
   const settled = band.state !== "reading";
+  // Counted as the rows read: a session that works and asked something reads
+  // Waiting on you, and is in that number alone.
+  const working = arranged.working === null ? null : [...arranged.placed.values()].filter(({ task }) => task.mark === "working" && markWord(task, false, waits?.get(task.id)?.mark) === markWord({ mark: "working" })).length;
   const listed = lost || (list !== null && (list.tasks.length > 0 || band.listShort));
   const ended = settled ? band.turnEnded : [];
   const inPlace = useInPlace(trees, ended.map((p) => p.task.id), { fetchFn, tick, lost, onRefused, onAnswered });
   return (
     <section className="home" aria-label="Home">
-      {list !== null && arranged.working !== null && (
+      {list !== null && working !== null && (
         <p className="home-counts" title={waiting.why.join(" ") || undefined}>
-          {listed ? countsLine(arranged.working, lost ? null : waiting.text) : NO_SESSIONS}
+          {listed ? countsLine(working, lost ? null : waiting.text) : NO_SESSIONS}
         </p>
       )}
       {listed && (

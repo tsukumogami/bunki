@@ -24,6 +24,9 @@ Object.defineProperty(FakeElement.prototype, "parentElement", {
     return this.parentNode instanceof FakeElement ? this.parentNode : null;
   },
 });
+for (const size of ["scrollHeight", "clientHeight"]) {
+  Object.defineProperty(FakeElement.prototype, size, { configurable: true, value: 0 });
+}
 const resizes = new EventTarget();
 for (const how of ["addEventListener", "removeEventListener"] as const) {
   Reflect.set(dom.window, how, (type: string, fn: () => void) => {
@@ -53,6 +56,8 @@ class Page {
   tasks: TaskEntry[] = [task("one", 3), task("two", 2), task("three", 1)];
   links: { id: string; parent: string }[] = [];
   failing = false;
+  // checked is when bunki-core has the workspaces' answer, with the setup's.
+  checked: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly t: TestContext,
@@ -66,6 +71,7 @@ class Page {
       return reply({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
     }
     if (input === "/api/workspaces") {
+      await this.checked;
       const setup = this.failing ? [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] : [];
       return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup });
     }
@@ -99,9 +105,13 @@ class Page {
     return found;
   }
 
-  // rect is where a row is, or a branch's toggle beside it. Nothing else has a
-  // place.
+  // rect is where a row is, or a branch's toggle beside it, or an entry of the
+  // home view's. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
+    const entry = (this.find((e) => e.hasClass("home-entry")) as unknown[]).indexOf(el);
+    if (entry >= 0) {
+      return { top: TOP + entry * ROW, bottom: TOP + (entry + 1) * ROW, left: 400, right: 800 };
+    }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
     const at = rows.findIndex((r) => (toggle ? r.parentNode === el.parentNode : (r as unknown) === el));
@@ -210,6 +220,8 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
 const MIDDLE = TOP + ROW + ROW / 2;
 
 // Each brings another row to MIDDLE, and gives which.
+// answer has a held workspaces read answer.
+let answer = () => {};
 const MOVES: Record<string, { lead: (page: Page) => Promise<void>; then: string; before?: (page: Page) => void }> = {
   "a session that starts above it": {
     lead: async (page) => {
@@ -224,6 +236,19 @@ const MOVES: Record<string, { lead: (page: Page) => Promise<void>; then: string;
       await page.refresh();
     },
     then: "three",
+  },
+  "the setup band coming": {
+    before: (page) => {
+      page.failing = true;
+      page.checked = new Promise((resolve) => (answer = resolve));
+    },
+    lead: async (page) => {
+      assert.equal(page.find((e) => e.hasClass("setup-band")).length, 0, "no answer yet");
+      answer();
+      await settle();
+      assert.equal(page.find((e) => e.hasClass("setup-band")).length, 1, "the band is there");
+    },
+    then: "one",
   },
   "the setup band going away": {
     before: (page) => {
@@ -294,6 +319,38 @@ test("a press that began before its row moved opens nothing, however long it's h
   });
 });
 
+test(`a row that has just arrived takes no press for ${SETTLED} ms, though no other moved`, async (t) => {
+  await withPage(t, async (page) => {
+    page.tasks = [...page.tasks, task("older", 0)];
+    await page.refresh();
+    const arrived = page.now;
+    for (const later of [0, SETTLED - 1]) {
+      page.now = arrived + later;
+      await page.clickAt(TOP + 3 * ROW + 5);
+      await page.strike(page.row("older"), "Enter");
+      assert.equal(page.opened(), undefined, `${later} ms after`);
+    }
+    page.now = arrived + SETTLED + 1;
+    await page.clickAt(TOP + 3 * ROW + 5);
+    assert.equal(page.opened(), "older");
+  });
+});
+
+test("a branch's toggle that has just arrived folds nothing until it has settled", async (t) => {
+  await withPage(t, async (page) => {
+    page.links = [{ id: "two", parent: "one" }];
+    await page.refresh();
+    const press = async () => {
+      const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      return page.rows().length;
+    };
+    assert.equal(await press(), 3, "at once");
+    page.now += SETTLED + 1;
+    assert.equal(await press(), 2, "later");
+  });
+});
+
 test("a row that stayed where it was takes a press at once", async (t) => {
   await withPage(t, async (page) => {
     page.tasks = [...page.tasks, task("older", 0)];
@@ -316,6 +373,85 @@ test("the person's own scrolling holds nothing up", async (t) => {
       });
     });
   }
+});
+
+test("a finger that scrolls longer than half a second holds nothing up", async (t) => {
+  await withPage(t, async (page) => {
+    await page.send(page.list(), ["pointerdown", "pointermove", "pointercancel"], { clientX: 50, clientY: MIDDLE });
+    page.now += 600;
+    await page.send(page.list(), ["touchmove"]);
+    page.list().scrollTop = ROW;
+    await page.send(page.list(), ["scroll"]);
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), "three");
+  });
+});
+
+test("dragging the scrollbar's thumb holds nothing up however long it takes, and a scroll after it's let go of does", async (t) => {
+  for (const last of [[], ["pointerup"], ["pointercancel"]]) {
+    await withPage(t, async (page) => {
+      // The browser sends no pointermove meanwhile.
+      await page.send(page.list(), ["pointerdown"], { clientX: 298, clientY: TOP });
+      page.now += 2000;
+      await page.send(page.list(), last);
+      page.list().scrollTop = ROW;
+      await page.send(page.list(), ["scroll"]);
+      await page.clickAt(MIDDLE);
+      assert.equal(page.opened(), last.length === 0 ? "three" : undefined, last.join() || "held");
+    });
+  }
+});
+
+test("a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned", async (t) => {
+  await withPage(t, async (page) => {
+    // The list shows three rows and is scrolled to its end.
+    page.tasks = [task("new", 9), ...page.tasks];
+    await page.refresh();
+    const list = page.list();
+    let top = ROW;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => page.rows().length * ROW });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 3 * ROW });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => Math.min(top, (page.rows().length - 3) * ROW), set: (v: number) => (top = v) });
+    await page.send(list, ["scroll"]);
+    assert.equal(page.at(MIDDLE).getAttribute("data-settles"), "row:two");
+    page.now += POLL_MS - 100;
+    await page.send(list, ["wheel"]);
+    page.now += 100 - POLL_MS;
+    page.tasks = page.tasks.slice(0, -1);
+    await page.refresh();
+    assert.equal(page.at(MIDDLE).getAttribute("data-settles"), "row:one", "another row lies there now");
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), undefined);
+  });
+});
+
+test("the home view that Esc brings takes a press at once, and one that comes by itself doesn't", async (t) => {
+  const replied = (page: Page) => {
+    page.tasks = [{ ...task("one", 3), mark: "your_turn" }, task("two", 2)];
+  };
+  const entry = (page: Page) => page.find((e) => e.hasClass("home-entry"))[0] as FakeElement;
+  await withPage(
+    t,
+    async (page) => {
+      await page.clickAt(TOP + ROW + 5);
+      assert.equal(page.opened(), "two");
+      page.now += 5000;
+      await page.send(page.root, ["keydown", "keyup"], { key: "Escape" });
+      assert.equal(page.opened(), undefined, "Esc went to the home view");
+      await page.send(entry(page), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: TOP + 5 });
+      assert.equal(page.opened(), "one");
+    },
+    replied,
+  );
+  await withPage(t, async (page) => {
+    replied(page);
+    await page.refresh();
+    await page.send(entry(page), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: TOP + 5 });
+    assert.equal(page.opened(), undefined, "a session that just replied");
+    page.now += SETTLED + 1;
+    await page.send(entry(page), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: TOP + 5 });
+    assert.equal(page.opened(), "one");
+  });
 });
 
 test("a key typed in a text field is no scroll of the person's: what the page then scrolls under the pointer takes no press", async (t) => {

@@ -54,7 +54,7 @@ open need its own session raised in the same tree is merged into that need
 and counts once. A koto identity in two trees' answers is drawn once, under
 the tree that holds its listed raiser, else the first newest first.
 `WaitingTrees` (`ui/src/WaitingTrees.tsx`) draws each tree that has an item, for
-the Waiting screen and the home view alike, and only those: a read that failed or
+the home view, and only those: a read that failed or
 left needs unread never draws a tree or takes one out. Each is drawn as a
 heading button (the top session's mark,
 name, workspace and its number of items), then the tree's lines, "This
@@ -84,9 +84,12 @@ row. A window that has yet to choose a workspace has none. `waitingOf` in
 `ui/src/waitingCount.ts` works the count out from the band, and it's the number
 of sessions, not of items: a wait counts its own session, and a question the
 listed session that raised it, or its tree's top when that one isn't listed or
-its row has another word (gone, or refused by niwa). Those are the sessions whose
-rows read Waiting on you, which `rowWaits` sees to: a session at work that has
-asked something reads it too. A session whose own wait is on a question that
+its row has another word (gone, or refused by niwa). `cardsOf` sorts the items
+that way, for the number and the Waiting screen's cards alike. A top session
+whose own row has such a word isn't counted either: its card shows, the number
+takes a plus, and a sentence names it (`notCounted`). The counted ones are the
+sessions whose rows read Waiting on you, which `rowWaits` sees to: a session at
+work that has asked something reads it too. A session whose own wait is on a question that
 counts for another session reads Will resume, and one whose wait is on a question
 no answer holds reads Can't tell.
 
@@ -114,10 +117,30 @@ workspace niwa no longer lists, shows the chooser in place of both screens.
 The Waiting screen and the home view both show the questions for now, until an
 overview of every session takes the home view's place. App keeps what they
 share, the asks' states and the trees as drawn, so an answer or an opened ask on
-one is there on the other. Three things are the Waiting screen's own: it draws
-what has been read so far while the rest is coming, its entries keep the order
-they had when it opened with new ones at the end (`useKeptOrder`), and each tree
-is a card with a gold top edge.
+one is there on the other. The home view draws the items by top session, the
+Waiting screen by the session that waits: `WaitingCards`
+(`ui/src/WaitingCards.tsx`) gives each its own card with a gold top edge, so the
+cards are as many as the number says, but for a session that isn't counted. A
+card has the session's name, how long it has waited (its oldest question, or its
+permission request), "under" and its top session's name when it has one, its
+workspace when the list holds several, then its items. A permission request is
+answered in the card itself, with no card of its own inside. A card with anything
+else ends in "Open the session", since a question is answered there. A question
+names its raiser only when that isn't the card's session. The screen draws what
+has been read so far while the rest is coming, says every reason for a plus over
+the cards rather than in one, and keeps the order it had when it opened
+(`useCardOrder` in `ui/src/cardOrder.ts`): a new card comes last, and a new item
+last in its card.
+
+That order is: the sessions with a permission request bunki holds, which is
+answered on the screen, then the rest, and in both the longest wait first across
+all top sessions, a wait that isn't known last. Since when a request waits is only
+in its session's conversation, read after the screen opened, so the cards with
+one move once among themselves: when all of those are read, or `ORDER_WAIT_MS`, a
+second, after the opening, with what's known then. A later answer fills its card
+and moves nothing. Nor does anything move once the person has opened a question,
+put the focus in a card or scrolled. The move is one like any other to the guards
+below. `ui/test/cardorder.test.tsx` covers it.
 `ui/test/waitingcount.test.tsx` covers the count and that every place agrees with
 it, `ui/test/waitingscreen.test.tsx` the drawing.
 
@@ -127,10 +150,15 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 carries `settles("...")`: the rows, a branch's toggle and the entries. Give a new
 list's buttons that attribute and they're covered. A button that arrived or moved
 on the screen takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
-when the press began. It covers any such button, not just the one under the
-pointer. The person's own scrolling and what their own press moved don't count,
-but for a button that their press brought under the pointer, which a double-click
-would hit. A key typed in a text field isn't scrolling. The cards keep their own
+when the press began. That holds for the first list too, which comes when it's
+read and not when the window opens or a workspace is picked, so the second click
+of a double-click on a workspace opens nothing. It covers any such button, not just the one under the
+pointer. The person's own scrolling and what their own press moved, Esc
+included, don't count, but for a button that their click brought under the
+pointer, which a double-click would hit, and for rows the browser scrolls back
+because the list got shorter. A scrollbar's thumb sends no pointer move while it's
+dragged, so the scrolls of what the pointer is held down on count as the
+person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
 covers it.
 
@@ -339,12 +367,14 @@ warnings over the home view, in that load only, until the next such start.
 ## The home view and the conversation
 
 The home view takes its count of working sessions, its trees and Turn ended from
-the same `Rail` as the Waiting screen. Its counts line reads "N working · M
+the same `Rail` as the Waiting screen. A session at work that asked something
+isn't among the working ones, since its row reads Waiting on you. Its counts line reads "N working · M
 waiting on you", with the count's own text for M and its sentences as hover text.
 A short list with no session reads "0 working · 0+ waiting on you" rather than
 "No sessions yet.". This line may wrap in a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
 one read at a time and those with no answer yet
-first, since bunki-core answers 503 to a conversation read past its two
+first, with a second one beside a read that takes longer than a quarter of a
+second, since bunki-core answers 503 to a conversation read past its two
 slots (`useConversations` in `ui/src/conversations.ts`): a session with a permission request bunki holds
 shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows

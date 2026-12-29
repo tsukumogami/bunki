@@ -1217,6 +1217,16 @@ test("a Waiting on you row says the whole word in its text and its title, and a 
   assert.ok(!hiding.some((r) => r.declarations.some((d) => d.property === "display" || d.property === "visibility")), "assistive technology hears it");
 });
 
+test("the count is as high in every state: a fixed 32 pixels, on one line, with a border whether it's selected or not", () => {
+  assert.equal(declared(".rail-waiting", "height"), "32px");
+  assert.equal(declared(".rail-waiting", "border"), "1px solid transparent");
+  for (const r of RAIL_RULES.filter((r) => r.selectors.some((s) => /^\.rail-waiting[.:]/.test(s)))) {
+    for (const d of r.declarations) {
+      assert.ok(!/^(height|min-height|max-height|margin|padding|border|border-width|line-height|font-size)/.test(d.property) || d.property === "border-color", `${r.selectors.join(", ")} sets ${d.property}`);
+    }
+  }
+});
+
 test("nothing draws a line between the title bar and the list", () => {
   for (const r of RAIL_RULES.filter((r) => r.selectors.some((s) => s === ".topbar" || s === ".tasks" || s === ".column.tasks"))) {
     for (const d of r.declarations) {

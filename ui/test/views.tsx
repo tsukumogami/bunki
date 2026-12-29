@@ -299,6 +299,7 @@ function askView(className: "home-need", state: Partial<AskState>): ReactElement
       states={{ of: () => ({ open: true, all: false, ...state }), change: noop }}
       stop="none"
       raiser={undefined}
+      target="top"
       onSelect={noop}
       className={className}
     />

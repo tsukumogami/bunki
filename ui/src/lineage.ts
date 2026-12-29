@@ -527,16 +527,18 @@ export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" 
 // couldn't be read.
 export type ReadTrouble = "failed" | "update_koto" | "reading" | "slow" | "unread" | "family_unread";
 
-// troubleOf is the trouble with a top session's read, the first that holds in
-// ReadTrouble's order, or undefined for one that was read whole.
-function troubleOf(read: TreeRead | undefined): ReadTrouble | undefined {
+// troublesOf is the trouble with a top session's read: the first that holds in
+// ReadTrouble's order, and family_unread beside any other, since it's about
+// other needs. None for one that was read whole.
+function troublesOf(read: TreeRead | undefined): ReadTrouble[] {
   if (read === undefined) {
-    return "reading";
+    return ["reading"];
   }
   if (read.state !== "ok") {
-    return read.state;
+    return [read.state];
   }
-  return read.held ?? (read.unread ? "unread" : read.familyUnread ? "family_unread" : undefined);
+  const troubles: ReadTrouble[] = read.held !== undefined ? [read.held] : read.unread ? ["unread"] : [];
+  return read.familyUnread ? [...troubles, "family_unread"] : troubles;
 }
 
 // NeedsBand is what waits on the person: the trees with items, newest
@@ -758,10 +760,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     if (read === undefined) {
       reading = true;
     }
-    const lacking = troubleOf(read);
-    if (lacking !== undefined) {
-      troubles.push({ top: place(tree.top), trouble: lacking });
-    }
+    troubles.push(...troublesOf(read).map((trouble) => ({ top: place(tree.top), trouble })));
     const open = tree.needs;
     const mergedWith = new Map<string, TaskEntry>();
     const waits: BandItem[] = [];

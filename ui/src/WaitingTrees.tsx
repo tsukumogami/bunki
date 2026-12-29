@@ -5,7 +5,7 @@ import { itemKey, treeLines, waitWord } from "./Band";
 import { CardPlace } from "./cardPlace";
 import { useConversations } from "./conversations";
 import { HandOffNotice } from "./HandOffNotice";
-import { age, itemTarget, type BandTree, type Placed } from "./lineage";
+import { age, itemTarget, type BandItem, type BandTree, type Placed } from "./lineage";
 import { Mark, type WaitMarkValue } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { PermissionCard } from "./PermissionCard";
@@ -13,13 +13,19 @@ import { settles } from "./settle";
 import type { Conversation as ConversationDoc } from "./types";
 import type { SessionWaits } from "./waits";
 
+// waitOf is the session whose harness wait item shows: its own, or the one
+// merged into a question, if any.
+export function waitOf(item: BandItem): Placed | undefined {
+  return item.kind === "wait" ? item.entry : item.wait;
+}
+
 // waitsIn says which sessions of trees have a card or a hand-off notice to
 // show in place: each harness wait, and each one merged into a question.
 function waitsIn(trees: readonly BandTree[]): string[] {
   const ids = new Set<string>();
   for (const tree of trees) {
     for (const item of tree.items) {
-      const wait = item.kind === "wait" ? item.entry : item.wait;
+      const wait = waitOf(item);
       if (wait !== undefined) {
         ids.add(wait.task.id);
       }
@@ -84,6 +90,28 @@ export function SessionEntry({ placed: { task, workspace }, after, afterClass, w
   );
 }
 
+// WaitedOn is what shows under a harness wait: its permission card, else its
+// hand-off notice, as its conversation's last read has them.
+export function WaitedOn({ placed: { task }, inPlace: { conversations, answered }, fetchFn, onRefused }: { placed: Placed; inPlace: InPlace; fetchFn?: Fetch | undefined; onRefused?: (() => void) | undefined }) {
+  const conversation = conversations.get(task.id);
+  if (task.mark !== "waiting" || conversation === undefined) {
+    return null;
+  }
+  const card = conversation.card;
+  if (card !== undefined && fetchFn !== undefined) {
+    return (
+      <CardPlace key={card.id} className="home-card">
+        <PermissionCard taskId={task.id} card={card} fetchFn={fetchFn} onRefused={onRefused} onAnswered={answered} />
+      </CardPlace>
+    );
+  }
+  return conversation.notice === undefined ? null : (
+    <div className="home-card">
+      <HandOffNotice notice={conversation.notice} />
+    </div>
+  );
+}
+
 interface Props {
   trees: readonly BandTree[];
   // asks is what the person did to each question: App keeps it, so it outlives
@@ -101,34 +129,13 @@ interface Props {
   now: number;
 }
 
-// WaitingTrees draws everything that waits on the person, for the Waiting
-// screen and the home view: a heading per tree, naming its top session and its
+// WaitingTrees draws everything that waits on the person, for the home view: a
+// heading per tree, naming its top session and its
 // number of items, the lines saying its needs can't be read, then its items. A
 // harness wait shows its permission card in place, answerable here, or else
 // its hand-off notice; a question shows as a NeedItem with its stop mark, with
 // the hand-off notice of the wait it was merged with.
-export function WaitingTrees({ trees, asks, waits, lost, figures, inPlace: { conversations, answered }, fetchFn, onRefused, onSelect, now }: Props) {
-  // under is what shows under a harness wait: its permission card, else its
-  // hand-off notice, as its conversation's last read has them.
-  const under = (wait: Placed) => {
-    const conversation = conversations.get(wait.task.id);
-    if (wait.task.mark !== "waiting" || conversation === undefined) {
-      return null;
-    }
-    const card = conversation.card;
-    if (card !== undefined && fetchFn !== undefined) {
-      return (
-        <CardPlace key={card.id} className="home-card">
-          <PermissionCard taskId={wait.task.id} card={card} fetchFn={fetchFn} onRefused={onRefused} onAnswered={answered} />
-        </CardPlace>
-      );
-    }
-    return conversation.notice === undefined ? null : (
-      <div className="home-card">
-        <HandOffNotice notice={conversation.notice} />
-      </div>
-    );
-  };
+export function WaitingTrees({ trees, asks, waits, lost, figures, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
   if (trees.length === 0) {
     return null;
   }
@@ -160,7 +167,7 @@ export function WaitingTrees({ trees, asks, waits, lost, figures, inPlace: { con
                 return (
                   <li key={itemKey(item)}>
                     <SessionEntry placed={item.entry} after={waitWord(item.entry.task)} afterClass="home-wait" name={itemKey(item)} now={now} onSelect={onSelect} />
-                    {under(item.entry)}
+                    <WaitedOn placed={item.entry} inPlace={inPlace} fetchFn={fetchFn} onRefused={onRefused} />
                   </li>
                 );
               }
@@ -175,10 +182,11 @@ export function WaitingTrees({ trees, asks, waits, lost, figures, inPlace: { con
                     stop={item.stop}
                     raiser={item.raiser?.task}
                     wait={item.raiser === undefined ? undefined : waits?.get(item.raiser.task.id)?.mark}
-                    onSelect={() => onSelect(target.task.id)}
+                    target={target.task.id}
+                    onSelect={onSelect}
                     className="home-need"
                   />
-                  {item.wait !== undefined && under(item.wait)}
+                  {item.wait !== undefined && <WaitedOn placed={item.wait} inPlace={inPlace} fetchFn={fetchFn} onRefused={onRefused} />}
                 </li>
               );
             })}

@@ -1,4 +1,4 @@
-import type { NeedsBand, ReadTrouble } from "./lineage";
+import type { BandItem, BandTree, NeedsBand, Placed, ReadTrouble } from "./lineage";
 import type { TaskEntry } from "./types";
 import { CANT_TELL, neededBy, needLine, WAITING_ON_YOU, type SessionWait, type SessionWaits, type WaitContext, type WaitsBySession } from "./waits";
 
@@ -48,32 +48,55 @@ export const troubleSentences: Record<ReadTrouble, (names: string) => string> = 
 };
 const TROUBLE_ORDER = Object.keys(troubleSentences) as ReadTrouble[];
 
+// notCounted is said of sessions whose rows can't read Waiting on you, though
+// something of theirs is open: the number leaves them out.
+function notCounted(names: string): string {
+  return `Requests of ${names} aren't counted: no message gets through there.`;
+}
+
 // canRead says a session's row can say Waiting on you: one that's gone, or
 // that niwa refused a message to, keeps the word for that.
 function canRead(task: TaskEntry): boolean {
   return task.mark !== "gone" && task.can_message !== false;
 }
 
-// waitingOf works out the count from the band. A harness wait counts its own
-// session. A question counts the listed session that raised it, or its tree's
-// top session when that one isn't listed or its row can't say so. A wait merged
-// with a question counts once, as the session both are of. listed is false until
-// a session list has been read.
-export function waitingOf(band: NeedsBand, listed = true): Waiting {
-  const ids = new Set<string>();
-  const askedBy = new Map<string, string>();
-  for (const tree of band.trees) {
+// WaitingCard is one session with all it asks of the person: session, the top
+// session it's under, and its items, each with the tree it's from. counted says
+// it's in the count, as every one is whose row can read Waiting on you.
+export interface WaitingCard {
+  session: Placed;
+  top: Placed;
+  counted: boolean;
+  items: { item: BandItem; tree: BandTree }[];
+}
+
+// cardsOf sorts what's open by the session that waits, each session once, in
+// the order of its first item. A harness wait is its own session's. A question
+// is the listed session's that raised it, or its tree's top session's when that
+// one isn't listed or its row can't say so. A wait merged with a question is the
+// one session's both are of.
+export function cardsOf(trees: readonly BandTree[]): WaitingCard[] {
+  const cards = new Map<string, WaitingCard>();
+  for (const tree of trees) {
     for (const item of tree.items) {
-      if (item.kind === "wait") {
-        ids.add(item.entry.task.id);
-        continue;
-      }
-      const raiser = item.raiser?.task;
-      const id = raiser !== undefined && canRead(raiser) ? raiser.id : tree.top.task.id;
-      ids.add(id);
-      askedBy.set(item.need.identity, id);
+      const raiser = item.kind === "wait" ? undefined : item.raiser;
+      const session = item.kind === "wait" ? item.entry : raiser !== undefined && canRead(raiser.task) ? raiser : tree.top;
+      const { id } = session.task;
+      const card = cards.get(id) ?? { session, top: tree.top, counted: canRead(session.task), items: [] };
+      card.items.push({ item, tree });
+      cards.set(id, card);
     }
   }
+  return [...cards.values()];
+}
+
+// waitingOf works out the count from the band: the sessions cardsOf finds, so
+// the Waiting screen's cards and the number can't disagree. listed is false
+// until a session list has been read.
+export function waitingOf(band: NeedsBand, listed = true): Waiting {
+  const cards = cardsOf(band.trees);
+  const ids = cards.filter((c) => c.counted).map((c) => c.session.task.id);
+  const askedBy = new Map(cards.flatMap((c) => c.items.flatMap(({ item }): [string, string][] => (item.kind === "need" ? [[item.need.identity, c.session.task.id]] : []))));
   if (band.choosing === true) {
     return { ids: [], text: "", why: [], askedBy: new Map() };
   }
@@ -87,12 +110,16 @@ export function waitingOf(band: NeedsBand, listed = true): Waiting {
       why.push(troubleSentences[kind](named(names)));
     }
   }
+  const out = cards.filter((c) => !c.counted).map((c) => c.session.task.name);
+  if (out.length > 0) {
+    why.push(notCounted(named(out)));
+  }
   // The band also reads while it's unknown which sessions belong together.
   if (why.length === 0 && band.state === "reading") {
     why.push(QUESTIONS_READING);
   }
-  const text = why.length > 0 ? `${ids.size}+` : ids.size === 0 ? "" : `${ids.size}`;
-  return { ids: [...ids], text, why, askedBy };
+  const text = why.length > 0 ? `${ids.length}+` : ids.length === 0 ? "" : `${ids.length}`;
+  return { ids, text, why, askedBy };
 }
 
 // howMany is the count in words, for a screen reader and the Waiting screen's
@@ -121,7 +148,8 @@ export function answerTo(name: string): string {
 // person: Waiting on you for exactly the sessions counted, whatever else they
 // do. A wait on a question that counts for another session goes on by itself
 // once that one is answered, so it reads Will resume, and one on a question that
-// no answer of koto's holds can't be told.
+// no answer of koto's holds can't be told. Neither lists what was asked: the line
+// says another thing, and the session that waits lists it.
 export function rowWaits(waits: SessionWaits, waiting: Waiting, reads: WaitsBySession, ctx: WaitContext): SessionWaits {
   const counted = new Set(waiting.ids);
   const out = new Map(waits);
@@ -138,8 +166,11 @@ export function rowWaits(waits: SessionWaits, waiting: Waiting, reads: WaitsBySe
       continue;
     }
     const sessions = neededBy(reads.get(id)).map((identity) => waiting.askedBy.get(identity));
-    const other = sessions.includes(undefined) ? undefined : sessions[0];
-    const told: SessionWait = other === undefined ? { ...wait, kind: "cant_tell", mark: "unknown", line: CANT_TELL } : { ...wait, kind: "other", mark: "wait", line: answerTo(ctx.names?.get(other) ?? other) };
+    const other = sessions.includes(undefined) || sessions[0] === id ? undefined : sessions[0];
+    const told: SessionWait = other === undefined ? { kind: "cant_tell", mark: "unknown", line: CANT_TELL } : { kind: "other", mark: "wait", line: answerTo(ctx.names?.get(other) ?? other) };
+    if (wait.stale !== undefined) {
+      told.stale = wait.stale;
+    }
     out.set(id, told);
   }
   return out;

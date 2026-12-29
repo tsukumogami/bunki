@@ -24,6 +24,10 @@ export interface AskStates {
 // workspace, root: in another one every ask starts closed.
 export function useAskStates(root?: string | null): AskStates {
   const [held, setHeld] = useState<{ root: string | null | undefined; states: ReadonlyMap<string, AskState> }>(() => ({ root, states: new Map() }));
+  if (held.root !== root) {
+    // Dropped while drawing, so going back to a workspace opens none again.
+    setHeld({ root, states: new Map() });
+  }
   const states: ReadonlyMap<string, AskState> = held.root === root ? held.states : new Map();
   const change = useCallback(
     (identity: string, part: Partial<AskState>) =>

@@ -715,8 +715,13 @@ function homeCore(): FakeCore {
   return core;
 }
 
-// On the Waiting screen, which scrolls whole and has no conversation, a card
-// that arrives in the first tree moves the open card under it down.
+// longAgo is a question asks put long before any request, so its card is above
+// the other's.
+const longAgo = (id: string): Need[] =>
+  id !== "asks" ? [] : [{ identity: "q1", need_kind: "ask", text: "Which one?", shortened: false, notify_text: "Which one?", choices: [], age_seconds: 1e8, raised_by: { name: "anchor-asks", task_id: "asks" } }];
+
+// On the Waiting screen, which scrolls whole and has no conversation, a request
+// that arrives in the first card moves the one under it down.
 for (const name of BUTTONS) {
   test(`a card arriving at the top of the Waiting screen with the pointer on another card's button: ${name} of either ${MEANT}`, async (t) => {
     for (const lines of range(1, 8, 1)) {
@@ -739,7 +744,7 @@ for (const name of BUTTONS) {
         page.now += LATER;
         await page.clickAt(at);
         assert.deepEqual(core.answers, [], `a card of ${lines} lines above it`);
-      });
+      }, longAgo);
     }
   });
 }
@@ -766,27 +771,33 @@ for (const name of BUTTONS) {
     }
   });
 
-  test(`a second click where the home view's first card was: ${name} of the card that moves up ${MEANT}`, async (t) => {
-    const core = homeCore();
-    core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
-    core.cards.set("asks", card("r1", 2));
-    core.cards.set("other", card("r2", 2));
-    await withPage(t, core, async (page) => {
-      page.now += LATER;
-      const at = page.middle(page.find((e) => e.localName === "button" && e.textContent === name)[0] as FakeElement, ACROSS[name]);
-      core.tasks = [task("asks", 9), task("other", 1, PERMISSION)];
-      core.cards.delete("asks");
-      await page.clickAt(at);
-      assert.equal(core.answers.length, 1, "the first card is answered");
-      await page.refresh();
-      assert.equal(page.find((e) => e.hasClass("permission-card")).length, 1, "the second card is left");
-      page.now += AT_ONCE;
-      await page.clickAt(at);
-      page.now += LATER;
-      await page.clickAt(at);
-      assert.equal(core.answers.length, 1, `the second card ${MEANT}`);
+  for (const view of ["home view", "Waiting screen"]) {
+    test(`a second click where the ${view}'s first card was: ${name} of the card that moves up ${MEANT}`, async (t) => {
+      const core = homeCore();
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("asks", card("r1", 2));
+      core.cards.set("other", card("r2", 2));
+      await withPage(t, core, async (page) => {
+        if (view === "Waiting screen") {
+          await page.press(page.all((e) => e.hasClass("rail-waiting"), "count"));
+          page.all((e) => e.hasClass("waiting-screen"), "Waiting screen");
+        }
+        page.now += LATER;
+        const at = page.middle(page.find((e) => e.localName === "button" && e.textContent === name)[0] as FakeElement, ACROSS[name]);
+        core.tasks = [task("asks", 9), task("other", 1, PERMISSION)];
+        core.cards.delete("asks");
+        await page.clickAt(at);
+        assert.equal(core.answers.length, 1, "the first card is answered");
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("permission-card")).length, 1, "the second card is left");
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.equal(core.answers.length, 1, `the second card ${MEANT}`);
+      });
     });
-  });
+  }
 
   for (const view of ["conversation", "home view"]) {
     test(`a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later`, async (t) => {

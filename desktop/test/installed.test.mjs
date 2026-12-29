@@ -769,7 +769,7 @@ test("with Claude Code signed out, the window keeps the task list, shows the sig
   assert.equal(dispatches(), before + 1, "niwa wasn't run once for the start");
 
   // A session that's already there still opens.
-  await firstTask.click();
+  await pressWhenStill(firstTask);
   await win.locator(".conversation").waitFor({ state: "visible", timeout: 10_000 });
   await item.waitFor({ state: "visible", timeout: 5_000 });
 
@@ -1102,7 +1102,7 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".task-list .mark-replied").first().waitFor({ state: "attached", timeout: 15_000 });
-  await task.click();
+  await pressWhenStill(task);
   const box = win.locator("form.message-box");
   await box.locator("textarea#message-text").fill("Wrap up and push.");
   await box.getByRole("button", { name: "Send" }).click();
@@ -1655,7 +1655,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
-  await task.click();
+  await pressWhenStill(task);
   const shown = win.locator(".conversation ol.items > li");
   // The conversation reads newest first: it opens on its latest window, the
   // record's last items with the latest at the top, and Earlier messages
@@ -1769,25 +1769,26 @@ function raiseRequest(t, dataDir, dir, session, command) {
   return { done, output: () => out };
 }
 
-// CARD_STILL_MS is how long a permission card has to have stayed in place
-// before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which the card
-// drops clicks after it appears or moves, and a margin. Raise it with that.
-const CARD_STILL_MS = 700 + 200;
+// STILL_MS is how long a permission card, a row or an entry has to have stayed
+// in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which
+// they drop clicks after they appear or move, and a margin. Raise it with that.
+const STILL_MS = 700 + 200;
 
 /**
- * Presses a button on a permission card as a person would, once the card has
- * been in place long enough to take a click. Fails if it keeps moving for 10
- * seconds.
+ * Presses a button as a person would, once it has been in place long enough to
+ * take a click. It's for one that came or moved by itself, as every row of the
+ * first list after the app opens does. What the person's own press or key brings
+ * takes a click at once, so the tests click there without this. Fails if the
+ * button keeps moving for 10 seconds.
  */
-async function pressOnCard(card, name) {
-  const button = card.getByRole("button", { name });
-  // Here rather than at the click, since a scroll starts the card's wait again.
+async function pressWhenStill(button) {
+  // Here rather than at the click, since a scroll starts a card's wait again.
   await button.scrollIntoViewIfNeeded({ timeout: 10_000 });
   const end = Date.now() + 10_000;
   let at = "";
   let since = Date.now();
-  while (Date.now() - since < CARD_STILL_MS) {
-    assert.ok(Date.now() < end, `the card didn't stay in place for ${CARD_STILL_MS} ms, so ${name} wasn't pressed`);
+  while (Date.now() - since < STILL_MS) {
+    assert.ok(Date.now() < end, `the button didn't stay in place for ${STILL_MS} ms, so it wasn't pressed`);
     const now = JSON.stringify(await button.boundingBox());
     if (now !== at) {
       at = now;
@@ -1796,6 +1797,11 @@ async function pressOnCard(card, name) {
     await sleep(50);
   }
   await button.click();
+}
+
+/** Presses a button on a permission card once the card has been in place long enough. */
+async function pressOnCard(card, name) {
+  await pressWhenStill(card.getByRole("button", { name }));
 }
 
 /** Waits up to ms for a raised request's hook to end; fails if it doesn't. */
@@ -1846,7 +1852,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
-  await task.click();
+  await pressWhenStill(task);
 
   // The data folder holds the plugin, hook-path and, while bunki-core runs,
   // hook.sock, beside lock and held/; makes/ comes with the first make.
@@ -2022,7 +2028,7 @@ test("a second click where Show all was reaches neither Allow once nor Deny, how
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
-  await task.click();
+  await pressWhenStill(task);
   const dataDir = coreDataDir(home);
   assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
 
@@ -2060,7 +2066,7 @@ test("a task waiting on a question shows the hand-off notice, and Copy puts exac
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".task-list li button.task .mark.mark-asks").waitFor({ state: "visible", timeout: 10_000 });
-  await task.click();
+  await pressWhenStill(task);
 
   const notice = win.locator("section.hand-off");
   await notice.waitFor({ state: "visible", timeout: 10_000 });
@@ -2172,7 +2178,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const field = win.locator(".main .new-task textarea, .main .new-task input, .main .new-task select").first();
   await field.waitFor({ state: "visible", timeout: 10_000 });
   await field.focus();
-  await task.click();
+  await pressWhenStill(task);
   await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
   const machine = win.locator(".conversation time, .conversation .burst").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
@@ -2355,7 +2361,7 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
   // draws the session as Working.
   const record = join(layout.ClaudeHome, "sessions", "4100.json");
   writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), status: "busy" }));
-  await task.click();
+  await pressWhenStill(task);
   const rail = ".tasks button.task .mark.mark-working";
   const header = ".conversation header .mark-working";
   await win.locator(`${rail} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
@@ -2577,8 +2583,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
           where = "mark";
         } else if (el.matches(".rail-waiting > .rail-count")) {
           where = "count";
-        } else if (el.matches(".home-tree")) {
-          where = "tree";
+        } else if (el.matches(".waiting-card")) {
+          where = "session";
         } else if (el.matches(".permission-card")) {
           where = "card";
         }
@@ -2592,7 +2598,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
         homeEmpty: document.querySelector(".home .home-empty")?.textContent ?? "",
       };
     });
-  const allowed = (where) => ["mark", "home mark", "waiting mark", "count", "waiting tree", "card", "home card", "waiting card"].includes(where);
+  const allowed = (where) => ["mark", "home mark", "waiting mark", "count", "waiting session", "card", "home card"].includes(where);
   // Checks one view in light and in dark: the number over the list is count,
   // nothing is gold but what's allowed, and nothing at all with no number, and
   // each place in must is.
@@ -2688,14 +2694,15 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   assert.equal(await card.count(), 1, "the home view shows the permission card in place");
   await onlyAllowed("the home view with a permission request", "1", ["count", "mark", "home mark", "home card"]);
 
-  // The Waiting screen shows the same card, under the session it belongs to.
+  // The Waiting screen shows the same card in its session's card, whose gold
+  // edge is the one there is.
   await win.locator("button.rail-waiting").click();
   await win.locator(".waiting-screen .permission-card").waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await card.count(), 1, "the Waiting screen shows the permission card in place");
-  await onlyAllowed("the Waiting screen with a permission request", "1", ["count", "mark", "waiting mark", "waiting tree", "waiting card"]);
+  await onlyAllowed("the Waiting screen with a permission request", "1", ["count", "mark", "waiting mark", "waiting session"]);
 
   // The request is answered from its card, so nothing of it stands.
-  await win.locator(".home .home-entry").first().click();
+  await win.locator(".waiting-card-heading").first().click();
   await pressOnCard(card, "Allow once");
   await card.waitFor({ state: "detached", timeout: 10_000 });
   await hookEnded(hook, 5_000);
@@ -2907,6 +2914,8 @@ test("the window opens on the home view, the keyboard reaches every control with
   // box is empty the first time the session is selected and holds the text
   // from then on, until this test's window closes.
   const box = win.locator("form.message-box textarea#message-text");
+  // The home view came by the person's own key each time, Esc or the wordmark,
+  // so its entry takes a click at once.
   for (const [key, before] of [
     ["Enter", ""],
     ["Space", "typed and not sent"],
