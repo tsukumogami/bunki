@@ -58,7 +58,10 @@ over them, by the top session's name, whose needs couldn't be read; a failed or
 unread needs read never draws a card or takes one out. A wait item is an entry with its permission card or hand-off
 notice, or, only where neither is there to say it, one sentence of what it waits on
 ("Asks you a question."), the one the row's card has too. A question wait beside a
-question the same session recorded is left out, since that one says it.
+question the same session recorded comes last and says "The session is stopped on a
+question in its conversation.": its dialog named no question, so it may be the recorded
+one or another. The conversation's notice takes that sentence's place once it's read; a
+session bunki runs itself has no notice, so there it stays.
 A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): the ask itself (see "An ask,
 closed and open"), and one button naming the raiser, its mark word when it's listed, and
 its age when the card holds more than one. Its kind (Ask,

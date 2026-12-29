@@ -12,6 +12,7 @@ import { useAskStates } from "../src/askStates";
 import type { LineageByRoot, NeedsByTop, Rail, TreeRead } from "../src/lineage";
 import type { Card, HandOff, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc } from "../src/types";
 import { answerTo, COUNT_LOST, countName, howMany, LIST_MAY_LACK, LIST_READING } from "../src/waitingCount";
+import { STOPPED_ON_QUESTION } from "../src/WaitingCards";
 import { WaitingCount } from "../src/WaitingScreen";
 import { CANT_TELL, sessionWaits, WAITING_ON_YOU, type WaitsBySession } from "../src/waits";
 import { answered } from "./answered";
@@ -522,7 +523,7 @@ test("what a harness wait asks stands on its card only while nothing else there 
   };
   assert.deepEqual(await cardOf(wait("question"), []), ["Asks you a question."], "all there is to say");
   assert.deepEqual(await cardOf({ mark: "waiting" }, []), [WAITING_ON_YOU], "its kind isn't known");
-  assert.deepEqual(await cardOf(wait("question"), [need("q1", "a")]), ["Question q1?"], "its own question says it, with no line over it and one age");
+  assert.deepEqual(await cardOf(wait("question"), [need("q1", "a")]), ["Question q1?", `after ${STOPPED_ON_QUESTION}`], "it may be stopped on another question than its own: said under it, with no line over it and one age");
   assert.deepEqual(await cardOf(wait("question"), [need("q1", "elsewhere")]), ["Asks you a question.", "after Question q1?anchor-elsewhere · 1m"], "somebody else's question doesn't");
   assert.deepEqual(await cardOf(wait("permission"), [need("q1", "a")]), ["Asks for permission.", "after Question q1?1m"], "a permission prompt is another thing than the question");
 
