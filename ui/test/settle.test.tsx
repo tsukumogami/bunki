@@ -596,7 +596,7 @@ for (const covered of [true, false]) {
   });
 }
 
-test("a row that stayed where it was takes a press at once",async (t) => {
+test("a row that stayed where it was takes a press at once", async (t) => {
   await withPage(t, async (page) => {
     page.tasks = [...page.tasks, task("older", 0)];
     await page.refresh();
