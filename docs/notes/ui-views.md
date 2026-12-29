@@ -167,7 +167,11 @@ another button stood until less than 700 ms before, or stood already and stays, 
 press there may be meant for that one. Only buttons count, no link or text field, and
 none under the list laid over a narrow window (`inert`). A message's Copy
 (`message-copy`) doesn't count either: there's one for each message, and measuring
-them all on every scroll costs more the longer the conversation. Anywhere else it takes a
+them all on every scroll costs more the longer the conversation. Any other button
+without `settles` is measured only while it's in view, which an `IntersectionObserver`
+tells, for the same reason: with 1,000 rows as buttons that takes about a sixth of the
+time. One with `settles` is measured wherever it stands, since something may move it in
+under the pointer. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`. The second click of
