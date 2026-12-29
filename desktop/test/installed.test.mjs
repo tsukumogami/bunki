@@ -2738,7 +2738,7 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 // Sessions often have long names that begin alike, and the ones that wait are
 // often deep in the tree. The page's reads of the list and of who started whom
 // get a made-up tree for an answer; the row drawn is the page's own.
-test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it", async (t) => {
+test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and the card beside it all of it", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2755,24 +2755,36 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   }
   const rows = await win.evaluate(deepRows);
   assert.deepEqual(rows.map((r) => r.name).sort(), DEEP_NAMES.map((n) => n.name).sort(), "the third level's rows");
-  for (const { name, shown, wordWhole, word, title, height, list } of rows) {
+  for (const { name, shown, wordWhole, word, height, list } of rows) {
     assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}, in a list ${list} pixels wide inside`);
     assert.ok(wordWhole, `${name}: its state's word is cut`);
     assert.equal(height, 30, `${name}: the row's height`);
-    assert.equal(title[0], name, `${name}: the title's first line`);
+    // The card comes once the pointer has rested on the row, and holds the name
+    // and the state in full.
+    const row = win.locator('.task-list li[aria-level="3"] button.task').filter({ has: win.getByText(name, { exact: true }) });
+    await row.hover();
+    const card = win.locator(".row-card").filter({ has: win.getByText(name, { exact: true }) });
+    await card.waitFor({ state: "visible", timeout: 5_000 });
+    const [whole, state] = await card.evaluate((el) => {
+      const said = el.querySelector(".row-card-name");
+      return [said.scrollWidth <= said.clientWidth && said.scrollHeight <= said.clientHeight, el.querySelector(".row-card-state").textContent];
+    });
+    assert.ok(whole, `${name}: the card cuts the name`);
     if (DEEP_NAMES.find((n) => n.name === name).mark === "waiting") {
       assert.equal(word, "Waiting on you", `${name}: the word in the row's text`);
-      assert.ok(title.some((line) => line.startsWith("Waiting on you")), `${name}: the title doesn't say Waiting on you`);
+      assert.equal(state, "Waiting on you", `${name}: the state in the card`);
     }
   }
   await closeAndCheckGone(t, app, exited);
 });
 
-// The arrow of a branch lies between the row's words and the list's scrollbar and
+// The arrow of a branch lies over the row's end, before the list's scrollbar and
 // edge. What's drawn of it must fold the branch, so both its outer pixels are
-// pressed. macOS can draw a scrollbar over a list that was just scrolled, so
-// they're pressed again right after a turn of the wheel, in a list that's too long.
-test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll", async (t) => {
+// pressed, as it's drawn with the pointer on the row. macOS can draw a scrollbar
+// over a list that was just scrolled, so they're pressed again right after a turn
+// of the wheel, in a list that's too long. A press just before the arrow's button
+// is the row's: it opens the session and folds nothing.
+test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll, and one beside it opens the session", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2791,8 +2803,13 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
       return { left: left - half, right: right + half, y: (top + bottom) / 2 };
     });
   const open = () => toggle.getAttribute("aria-expanded");
-  const wordEnd = await toggle.evaluate((button) => button.parentElement.querySelector(".state-word").getBoundingClientRect().right);
-  assert.ok((await toggle.evaluate((button) => button.getBoundingClientRect().left)) >= wordEnd - 0.1, "the arrow's button lies over the state's word");
+  // The arrow's button is the row's last 24 pixels, as tall as the row.
+  const sizes = await toggle.evaluate((button) => {
+    const row = button.parentElement.querySelector("button.task").getBoundingClientRect();
+    const { left, right, top, bottom, width } = button.getBoundingClientRect();
+    return { left, width, off: Math.max(Math.abs(right - row.right), Math.abs(top - row.top), Math.abs(bottom - row.bottom)) };
+  });
+  assert.ok(Math.abs(sizes.width - 24) < 0.1 && sizes.off < 0.1, `the arrow's button isn't the row's end: ${JSON.stringify(sizes)}`);
   // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
   const settled = () => win.waitForTimeout(900);
   const scrollTop = () => toggle.evaluate((button) => button.closest(".rail-scroll").scrollTop);
@@ -2835,14 +2852,24 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
           await win.mouse.wheel(0, 10 * down);
           down = -down;
           await atRest(before);
-          at = await arrow();
         }
+        // With the pointer on the row a closed branch's arrow is larger.
+        at = await arrow();
         await win.mouse.click(side === "left" ? at.left + 0.5 : at.right - 0.5, at.y);
         await win.waitForTimeout(50);
         assert.equal(await open(), from === "true" ? "false" : "true", when);
       }
     }
   }
+  await settled();
+  const beside = await toggle.evaluate((button) => {
+    const { left, top, bottom } = button.getBoundingClientRect();
+    return { x: left - 1.5, y: (top + bottom) / 2 };
+  });
+  const stood = await open();
+  await win.mouse.click(beside.x, beside.y);
+  await win.locator('.task-list li[aria-level="2"] button.task[aria-current="true"]').first().waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await open(), stood, "a press beside the arrow folds nothing");
   await closeAndCheckGone(t, app, exited);
 });
 

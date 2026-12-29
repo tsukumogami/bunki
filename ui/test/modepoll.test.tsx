@@ -9,6 +9,7 @@ import { act } from "react";
 import { getMode, modePath, type Fetch, type ModeResult } from "../src/api";
 import { App } from "../src/App";
 import type { Clock } from "../src/poller";
+import { STUCK_ADVICE } from "../src/rowSentences";
 import type { TaskEntry, WaitDoc } from "../src/types";
 import { MODE_IN_FLIGHT, ModePoller, STUCK_SENTENCE, WAIT_CYCLE_MS, WAIT_RETRY_MS, type ModesBySession } from "../src/waits";
 import { elements, FakeElement, installDom } from "./dom";
@@ -272,8 +273,8 @@ test("the page asks for the mode of an unarmed stop only, and draws its answer",
     };
     const unarmed = row("unarmed");
     assert.ok(elements(unarmed).some((e) => e.hasClass("mark-stuck")), "the unarmed stop draws the Stuck mark");
-    const title = unarmed.getAttribute("title") ?? "";
-    assert.ok(title.includes("Stopped with nothing declared"), title);
+    const said = unarmed.getAttribute("aria-description") ?? "";
+    assert.ok(said.startsWith(STUCK_ADVICE), said);
     assert.ok(!elements(row("armed")).some((e) => e.hasClass("mark-stuck")), "an armed stop doesn't");
     // Overview is given each session's wait: each stop whose mode was asked, with
     // nothing to wake it, says so there too, and no other does.
