@@ -148,7 +148,10 @@ tested under plain Node in `desktop/test/notify.test.mjs`, sharing
 `testdata/notify/batches.json` with `ui/test/notifybatch.test.ts`), applies
 observations in read order, ignores one older than 10 seconds, takes a
 raiser's first observation as a baseline when bunki found it already there,
-and otherwise notifies when a need becomes stopped-on: transitions within a
+and otherwise notifies when a need becomes stopped-on. The page calls a need
+that only while a wait in effect names it (`waitNames` in `ui/src/waits.ts`),
+which is narrower than its mark on the question: koto keeps a need `blocking`
+after its wait has ended, and the mark goes by that. Transitions within a
 second make one notification naming the oldest (" and N more"), nothing
 shows while a bunki window has the focus, at most one shows every 30
 seconds, and title and body are stripped of control, invisible and markup
