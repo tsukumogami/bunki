@@ -1981,16 +1981,16 @@ test("a permission request shows as a card in the window and Allow once, Deny an
 /**
  * Adds count items to the record that setUp's items wrote, from item from on,
  * each reading "Item 0051, just written": a prompt and a closing message in
- * turn, as the first ones.
+ * turn, as the first ones. after is what stands behind the number instead.
  */
-function appendItems(layout, from, count) {
+function appendItems(layout, from, count, after = ", just written") {
   const projects = join(layout.ClaudeHome, "projects");
   const name = readdirSync(projects, { recursive: true }).find((f) => String(f).endsWith(`${layout.SessionID}.jsonl`));
   assert.ok(name !== undefined, "the fixture session has no record");
   const uuid = (i) => `b0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
   let lines = "";
   for (let i = from; i < from + count; i++) {
-    const text = `Item ${String(i).padStart(4, "0")}, just written`;
+    const text = `Item ${String(i).padStart(4, "0")}${after}`;
     const prompt = i % 2 === 1;
     lines += `${JSON.stringify({
       type: prompt ? "user" : "assistant",
@@ -2369,6 +2369,8 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  // A piece of code in a message is what the page's code font is read from.
+  appendItems(layout, 5, 2, " in `reader/rows`");
   // The rule covers address literals too, so bunki-core's own is left out.
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -2420,7 +2422,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await field.focus();
   await pressWhenStill(task);
   await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
-  const machine = win.locator(".conversation time, .conversation .burst").first();
+  const machine = win.locator(".conversation .markdown code").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
 
   // Typefaces: each of the four faces loads and is ready, the page declares
@@ -2454,7 +2456,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
       declared,
       ui: getComputedStyle(document.querySelector(".task-list .task-name")).fontFamily,
-      machine: getComputedStyle(document.querySelector(".conversation time, .conversation .burst")).fontFamily,
+      machine: getComputedStyle(document.querySelector(".conversation .markdown code")).fontFamily,
     };
   }, faces);
   assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
@@ -2545,7 +2547,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await cdp.send("CSS.enable");
   const { root } = await cdp.send("DOM.getDocument");
   for (const [selector, family] of [
-    [".conversation time, .conversation .burst", "M PLUS 1 Code"],
+    [".conversation .markdown code", "M PLUS 1 Code"],
     [".topbar button.wordmark", "Shippori Mincho B1"],
   ]) {
     const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
