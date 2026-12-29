@@ -30,13 +30,17 @@ running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
 -items 500`, scrolled item by item to its last; the Working mark, whose arc
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
-gold drawn only on Your turn marks, the permission request's Waiting mark, a
+gold drawn only on the permission request's Waiting on you mark, a
 populated band's heading, count and entries and the permission card's edge, checked
 with a session at its turn (under Turn ended, uncounted, the band saying
 nothing waits) and again with a permission request open, on the
 home view, where the card shows in place, and in the conversation; rail
-rows drawn mark first with their first line one line tall at 1440 pixels,
-light and dark, a stopped session's wait line wholly under it; the home
+rows one line of 30 pixels at 1440 pixels, light and dark, a stopped
+session's included, the mark first and the state's word last and whole; a
+Waiting on you row at the tree's third level showing at least 12 characters
+of a long name, and the whole of one before an ending of a dash and eight
+characters, over made-up answers to the page's reads (`deepnames.mjs`; off
+macOS in the font bunki ships, since a runner's own can be far wider); the home
 view on opening, with the main
 area's right edge at the window's, Tab reaching the wordmark, the rail's
 controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
@@ -77,7 +81,13 @@ It needs a display with a window manager (`xvfb-run` with openbox in CI),
 `xdotool`, `xwininfo` and `xprop`, through which some cases place, minimize,
 close or drag a window as a person would and read it back, and port 7471 free.
 A case that checks what the app does on a window's `close` event closes it that
-way too: closing it over the DevTools protocol may skip the event. When a reopened window lists no
+way too: closing it over the DevTools protocol may skip the event. The first
+key press on an X server is lost now and then, so such a case presses Alt+F4
+through `desktop/test/pressclose.mjs`. A lost key reaches the page, so the
+helper presses again only when the page heard F4, at most 3 times in all and
+only while the window under test is the active one, and the case prints how many
+presses it took. A window still open 2 seconds after a key its page never heard
+fails at once, in words of its own: look at the app then, and not at the key. When a reopened window lists no
 session in time, the case prints what `desktop/test/windowreport.mjs` reads from it: its address and text,
 whether it asks for the printed link, its last reads of `/api/tasks` and what
 that answers now. CI's logs are public, so use that only where the sessions are

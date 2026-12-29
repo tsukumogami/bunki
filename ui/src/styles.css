@@ -110,18 +110,20 @@ time,
 
 /*
  * The window (App.tsx): a top bar over two regions, the rail and the main
- * area. The main area takes all the width the rail leaves, up to the
- * window's right edge. Each region scrolls on its own under the bar.
+ * area. The rail keeps its width in every window, since a narrower one has no
+ * room for a row's name and the whole of its state's word. The main area takes
+ * all the width the rail leaves, up to the window's right edge. Each region
+ * scrolls on its own under the bar.
  *
  * A region is positioned so it holds every box drawn in it, the
- * absolutely positioned ones too (the rail's hidden mark words). A box laid
+ * absolutely positioned ones too (the band's hidden mark words). A box laid
  * out against the window instead would make the window as tall as the
  * region's content, and a scroll that reached the region's end would run on
  * until the window showed nothing (ui/test/scrollend.test.tsx).
  */
 .layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  grid-template-columns: 19rem minmax(0, 1fr);
   grid-template-rows: 44px auto minmax(0, 1fr);
   height: 100vh;
 }
@@ -137,8 +139,11 @@ time,
   box-sizing: border-box;
 }
 
-/* The rail: the same deep blue in light and in dark, with its own inks. */
+/* The rail: one panel with the top bar, with no line between them, light in
+ * the light setting and deep blue in the dark one. It has its own inks. */
 .tasks {
+  padding-left: var(--s-2);
+  padding-right: var(--s-2);
   border-right: 1px solid var(--rail-line);
   background: var(--rail);
   color: var(--rail-ink);
@@ -162,6 +167,11 @@ time,
   cursor: pointer;
 }
 
+/* The list's own sentences start where its rows' marks do. */
+.task-list > p {
+  padding: 0 var(--s-2);
+}
+
 .task-list ul,
 .items {
   list-style: none;
@@ -170,26 +180,26 @@ time,
 }
 
 /*
- * A row is the design's node: one line, the mark's shape first, then the
- * name, which takes the room left and ends in an ellipsis rather than
- * wrapping, then the workspace (flat run), a collapsed node's count and the
- * age. Whitespace between the parts is no grid item, so it takes no column.
+ * A row (TaskList.tsx) is one line, 30 pixels high whatever its session
+ * waits for: the mark's shape, the name, the workspace (flat run), a
+ * collapsed node's count, and the state's word at the end. When there isn't
+ * room for all of it the workspace gives way first, then the name, which ends
+ * in an ellipsis, and the word last of all.
  */
 .task {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
+  display: flex;
   column-gap: var(--s-2);
   align-items: center;
+  box-sizing: border-box;
   width: 100%;
+  height: 30px;
   min-width: 0;
   white-space: nowrap;
   text-align: left;
-  padding: var(--s-1) var(--s-2);
+  padding: 0 var(--s-2);
   margin-bottom: 0;
   border: 1px solid transparent;
-  border-radius: var(--r-1);
+  border-radius: var(--r-2);
   background: none;
   color: inherit;
   font: inherit;
@@ -198,38 +208,69 @@ time,
   cursor: pointer;
 }
 
+.task > .mark,
+.task > .task-folded {
+  flex: none;
+}
+
 .task-name {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* What a stopped session waits for, on a second line under its name. Every
- * other part keeps the first line. */
-.task > :not(.task-wait) {
-  grid-row: 1;
-}
-
-.task-wait {
-  grid-row: 2;
-  grid-column: 2 / -1;
+.state-word {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--rail-ink-2);
   font-size: var(--t-word);
+  font-weight: 400;
   line-height: var(--lh-word);
+}
+
+/*
+ * From the third level down a name has little room beside the longest word,
+ * Waiting on you, so its last two words are hidden from sight there. The gold
+ * sign says the same, assistive technology still hears the whole of it, and
+ * the row's title says it in full.
+ */
+.task-children .task-children .word-rest {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Its parts stand closer there too, which gives the name 8px more. */
+.task-children .task-children .task {
+  column-gap: var(--s-1);
+}
+
+/* The two states that need someone stand out by their words too. */
+.state-word.mark-asks {
+  color: var(--rail-waiting);
+  font-weight: 600;
+}
+
+.state-word.mark-stuck {
+  color: var(--rail-danger);
 }
 
 /* A wait drawn from the read before one that failed keeps its place and
  * size, set in italics. */
-.task-wait.stale,
 .conversation-wait.stale,
 .conversation-wait-items.stale {
   font-style: italic;
 }
 
 .task .task-workspace {
+  flex: 0 1000 auto;
+  min-width: 2.5rem;
   max-width: 7rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -243,22 +284,21 @@ time,
 }
 
 /*
- * A tree row with its collapse toggle, or the toggle's empty place, after it.
- * A collapsed node that hides Unarmed sessions has their count between the
- * two.
+ * A tree row, then its collapse toggle when it has children. One with none
+ * runs to the list's edge, so its name has the toggle's room. A collapsed node
+ * that hides Stuck sessions has their count between the two.
  */
 .tree-node {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 20px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
 }
 
-.tree-node > .tree-toggle,
-.tree-node > .tree-toggle-place {
+.tree-node > .tree-toggle {
   grid-column: 3;
 }
 
-.tree-unarmed {
+.tree-stuck {
   grid-column: 2;
   display: inline-flex;
   align-items: center;
@@ -269,7 +309,7 @@ time,
   line-height: var(--lh-mono);
 }
 
-.tree-unarmed .mark-shape {
+.tree-stuck .mark-shape {
   margin-right: 0;
 }
 
@@ -295,8 +335,9 @@ time,
 }
 
 .task.selected {
-  border-color: var(--rail-line);
+  border-color: var(--rail-selected-line);
   background: var(--rail-selected);
+  font-weight: 600;
 }
 
 /*
@@ -540,7 +581,7 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors, refusals, the Unarmed fault and the button that
+/* Danger is for errors, refusals, the Stuck fault and the button that
  * removes a session (.remove-danger), never another mark. */
 .problem,
 .refused,
@@ -1041,10 +1082,9 @@ time,
  * A session's mark (Mark.tsx): its state's shape, then its word. The word
  * keeps a text colour, since the mark tokens are held to 3:1 against their
  * surfaces and a word needs 4.5:1. The shape takes its state's token, the
- * rail's variant on the rail. Gold is for what waits on the person, so only
- * the Your turn and Waiting shapes have it. Danger is a fault's, so only the
- * Unarmed shape has it: a session that can't take messages is off, not an
- * error.
+ * rail's variant on the rail. Gold is for what waits on the person, so of the
+ * states only Waiting on you has it. Danger is a fault's, so only Stuck has
+ * it: a session that's gone is off, not an error.
  */
 .mark {
   color: var(--ink-2);
@@ -1064,8 +1104,9 @@ time,
 }
 
 /*
- * A compact mark draws the shape alone, as the design's rail rows do. The
- * word stays in the page for assistive technology, out of sight. The mark is
+ * A compact mark draws the shape alone. A list row's has no word, since the
+ * row says it at its end; a band heading's stays in the page for assistive
+ * technology, out of sight. The mark is
  * only as tall as its shape, so its row centres it on the name whatever the
  * typeface is.
  */
@@ -1087,37 +1128,33 @@ time,
   white-space: nowrap;
 }
 
-.mark-working .mark-shape {
+.mark-working .mark-shape,
+.mark-replied .mark-shape {
   color: var(--working);
 }
 
-.mark-your-turn .mark-shape,
+/*
+ * The Waiting on you diamond is the same gold on every surface, with its own
+ * dark sign on it. Its edge is the gold that shows against the surface.
+ */
 .mark-asks .mark-shape {
   color: var(--waiting-mark);
 }
 
-/* The parts knocked out of the Waiting diamond take the surface under it. */
+.mark-asks .mark-gold {
+  fill: var(--waiting-fill);
+}
+
+.mark-asks .mark-sign {
+  fill: var(--on-waiting-fill);
+}
+
+/* The parts knocked out of a need's stop mark take the surface under it. */
 .mark-knock {
   fill: var(--canvas);
 }
 
-.tasks .mark-knock {
-  fill: var(--rail);
-}
-
-.tasks .task.selected .mark-knock {
-  fill: var(--rail-selected);
-}
-
-.tasks .band-entry .mark-knock {
-  fill: var(--rail-waiting-tint);
-}
-
-.tasks .band-entry.selected .mark-knock {
-  fill: var(--rail-selected);
-}
-
-/* Waiting is the idle colour, never gold: it doesn't wait on the person. */
+/* Will resume is the idle colour, never gold: it doesn't wait on the person. */
 .mark-wait .mark-shape {
   color: var(--idle);
 }
@@ -1127,14 +1164,14 @@ time,
 }
 
 /*
- * Unarmed is the danger colour: the session isn't interactive and stopped
+ * Stuck is the danger colour: the session isn't interactive and stopped
  * with nothing that will wake it, a fault.
  */
-.mark-unarmed .mark-shape {
+.mark-stuck .mark-shape {
   color: var(--danger);
 }
 
-.tasks .mark-unarmed .mark-shape {
+.tasks .mark-stuck .mark-shape {
   color: var(--rail-danger);
 }
 
@@ -1151,7 +1188,7 @@ time,
 
 .tasks .band-need .mark-holding .mark-shape,
 .tasks .band-need .mark-not-holding .mark-shape {
-  color: var(--rail-waiting);
+  color: var(--rail-waiting-mark);
 }
 
 /* The bars knocked out of the first take the band need's tint. */
@@ -1161,24 +1198,22 @@ time,
 
 .mark-not-running .mark-shape,
 .mark-unknown .mark-shape,
-.mark-gone .mark-shape,
-.mark-refused .mark-shape {
+.mark-gone .mark-shape {
   color: var(--off);
 }
 
-.tasks .mark-working .mark-shape {
+.tasks .mark-working .mark-shape,
+.tasks .mark-replied .mark-shape {
   color: var(--rail-working);
 }
 
-.tasks .mark-your-turn .mark-shape,
 .tasks .mark-asks .mark-shape {
-  color: var(--rail-waiting);
+  color: var(--rail-waiting-mark);
 }
 
 .tasks .mark-not-running .mark-shape,
 .tasks .mark-unknown .mark-shape,
-.tasks .mark-gone .mark-shape,
-.tasks .mark-refused .mark-shape {
+.tasks .mark-gone .mark-shape {
   color: var(--rail-off);
 }
 
@@ -1256,6 +1291,7 @@ time,
 .band-heading,
 .rail-heading {
   margin: 0 0 var(--s-1);
+  padding: 0 var(--s-2);
   color: var(--rail-ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1270,6 +1306,7 @@ time,
 .band-empty,
 .tree-note {
   margin: 0 0 var(--s-1);
+  padding: 0 var(--s-2);
   color: var(--rail-ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1287,7 +1324,7 @@ time,
   padding: 6px 10px 7px;
   margin-bottom: var(--s-2);
   border: 0;
-  border-left: 3px solid var(--rail-waiting);
+  border-left: 3px solid var(--rail-waiting-mark);
   border-radius: 0 var(--r-2) var(--r-2) 0;
   background: var(--rail-waiting-tint);
   color: var(--rail-ink);
@@ -1408,10 +1445,6 @@ time,
   background: var(--rail-selected);
 }
 
-.tasks .band-tree-heading.selected .mark-knock {
-  fill: var(--rail-selected);
-}
-
 .band-figure {
   color: var(--rail-ink-2);
   font-family: var(--f-mono);
@@ -1442,7 +1475,7 @@ time,
 .band-need {
   margin-bottom: var(--s-2);
   padding: var(--s-1) var(--s-3) var(--s-2);
-  border-left: 3px solid var(--rail-waiting);
+  border-left: 3px solid var(--rail-waiting-mark);
   border-radius: 0 var(--r-2) var(--r-2) 0;
   background: var(--rail-waiting-tint);
   color: var(--rail-ink);
@@ -1472,9 +1505,10 @@ time,
   line-height: var(--lh-row);
 }
 
-/* Turn ended: no gold but the Your turn mark's. */
+/* Turn ended: nothing gold. */
 .turn-heading {
   margin: var(--s-3) 0 var(--s-1);
+  padding: 0 var(--s-2);
   color: var(--rail-ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1661,6 +1695,7 @@ time,
 
 .tree-group-name {
   margin: 0 0 var(--s-1);
+  padding: 0 var(--s-2);
   color: var(--rail-ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1670,18 +1705,28 @@ time,
 /*
  * A generation's indent is these two lengths and nothing else, both the
  * design's: the nested list steps in to where its line runs, under the
- * parent's row, and each item steps in again to clear the line.
+ * parent's mark, and each item steps in again to clear the line. From the
+ * third nested list on, a generation steps in by the second length alone, and
+ * after the fourth not at all, so a deep row keeps room for its state's word.
  *
  * Branch lines: each nested row hangs from a line down its list's left
  * edge, which stops at the last row's own branch.
  */
-.task-children {
-  padding-left: 15px;
+.task-list .task-children {
+  padding-left: 14px;
+}
+
+.task-list .task-children .task-children .task-children {
+  padding-left: 0;
 }
 
 .task-children > li {
   position: relative;
-  padding-left: 14px;
+  padding-left: var(--s-2);
+}
+
+.task-children .task-children .task-children .task-children .task-children > li {
+  padding-left: 0;
 }
 
 .task-children > li::before {
@@ -1701,9 +1746,9 @@ time,
 .task-children > li::after {
   content: "";
   position: absolute;
-  top: 15px;
+  top: 14px;
   left: 0;
-  width: 11px;
+  width: 8px;
   border-top: 1.5px solid var(--rail-line);
 }
 
@@ -1727,7 +1772,6 @@ time,
   gap: var(--s-4);
   padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4));
-  border-bottom: 1px solid var(--rail-line);
   background: var(--rail);
   color: var(--rail-ink);
   -webkit-app-region: drag;
@@ -2299,13 +2343,4 @@ time,
 :root .markdown a:active {
   background: none;
   color: var(--ink);
-}
-
-/* The parts knocked out of a mark take the fill under them. */
-:root button:enabled:hover .mark-knock {
-  fill: var(--hover);
-}
-
-:root button:enabled:active .mark-knock {
-  fill: var(--press);
 }

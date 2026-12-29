@@ -52,7 +52,7 @@ it: the rail draws no band yet, just its alert. The ordinary words come back
 with the next list read that answers.
 
 A tree is a top session and everything drawn under it. Its items are its
-harness waits (a Waiting session, never one niwa refused a message to),
+harness waits (a Waiting on you session, never one niwa refused a message to),
 then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
 and counts once. A koto identity in two trees' answers is drawn once, under
@@ -79,9 +79,9 @@ its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 Under "Turn ended" the band lists the top sessions at their turn whose tree
-isn't drawn, uncounted and with no gold beyond their Your turn mark, each
+isn't drawn, uncounted and with nothing gold, each
 with the mark its row has, there and in the home view, so a stop with nothing
-declared reads Unarmed; a
+declared reads Stuck; a
 session at its turn under a listed session is in neither. The count is the
 number of items, followed by the first ending that holds. While the session
 list has `problems`, a session that waits may be missing from it, so the band is
@@ -132,9 +132,10 @@ takes as its `order` argument (`newestFirst`), so a sort key can replace it
 without touching the tree; the band stays newest first whatever the order. A
 link counts only between two listed sessions of one workspace root, lists
 nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
-list with their true `aria-level`. A generation steps in by the design's two
-lengths, 15px on `.task-children` and 14px on its items, both in
-`ui/css-exceptions.json`; the test fails if another rule adds to them. The
+list with their true `aria-level`. A generation steps in by 14px on `.task-children`
+and 8px on its items; from the third nested list on only by the 8px, and from
+the fifth not at all, so a deep name keeps its room. The test fails if another
+rule adds to them. The
 Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
@@ -180,7 +181,7 @@ tree whole, a closed ask settled elsewhere stays listed too. While the
 connection to bunki-core is lost, or a session that has just started hasn't
 answered yet, the band shows no tree but those with an ask that was open then,
 and only that ask, even once it's closed (`useShownTrees`), with no number in
-the tree's heading. While the connection is lost its raiser reads Unknown and it
+the tree's heading. While the connection is lost its raiser reads Can't tell and it
 has no stop mark, nor the notice of the question it was merged with. An open ask the
 last read didn't check says "bunki couldn't check this ask again. This is what
 it said last." Only a whole read without it takes it away. An answer marked
@@ -372,19 +373,38 @@ A permission card or a question never takes a click or a key press meant for
 what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
 permission card in the conversation and the home view alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
-When the card appears, or anything moves it, so that Allow once or Deny, or one
-of a question's controls, would sit under the resting pointer, it leaves room
-above the card before the page is drawn, which stays, but for a question's,
-which goes once it's answered and gone. For 700 milliseconds
-(`SETTLE_MS`) after that, and after a scroll that isn't the wheel's moves the
-card, it drops every click on the card, one a key makes included, judged by the
-time the press was made. A mouse press or a tap it drops doesn't move the focus
-either, or the next space typed would press the button.
+When the card appears, or anything but a scroll moves it, so that Allow once or
+Deny, or one of a question's controls, would sit under the resting pointer, it
+leaves room above the card before the page is drawn, which stays, though a later
+move that brings a button to the pointer takes it away if the buttons would be
+clear without it; a question's goes once it's answered and gone. For 700
+milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's
+moves the card, it drops every click on the card, one a key makes included,
+judged by the time the press was made. A mouse press or a tap it drops doesn't
+move the focus either, or the next space typed would press the button.
 It looks for a move when the page's elements change, when the window is resized,
 when the card or anything around it changes size (a font that arrives), once all
-the fonts are there, when the page is scrolled, and as each press begins. A press that's under way as the card moves is dropped too: the
-focus it brought to the button goes back to the text field it came from, or to
-nothing when it came from anywhere else. A key's press leaves the focus alone.
+the fonts are there, when the page is scrolled, and as each press begins. A
+press that's under way as the card moves is dropped too: the focus it brought to
+the button goes back to the text field it came from, or to nothing when it came
+from anywhere else, unless a key was pressed on the card meanwhile. A key's
+press leaves the focus alone. The card remembers for each press whether it was
+too early, and looks up the one a click came from by the click's `pointerId`,
+which is below zero when Enter, a space or a script made it, so whatever else is
+pressed meanwhile doesn't let a held press through. A space is the exception:
+when a click that may have been its own is dropped while it's held, as a
+script's may be, or any press's in an old browser, letting go of it may answer.
+A click that doesn't say where it came from is dropped if any press was too
+early. A press ends when it's let go of, or, if it's a mouse's and the page
+didn't hear the release, when the mouse moves with no button down. It stays
+known after that, since its click comes later, and one on a choice's label makes
+a second, on the choice. So that a key that made no click doesn't cost a later
+press its answer once it's up, a space let go of is forgotten at the next press,
+Enter and an arrow key as they're let go of, and Enter and a space typed in the
+answer field, which click nothing, aren't remembered at all. The space bar
+counts as a space even where Option makes it type another one. Once Tab is
+pressed, without Ctrl, Alt or Meta, the focus isn't the press's doing, so the
+card leaves it where Tab brings it.
 For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
 counts as the wheel's, so one that Tab or PageDown makes right after a turn of
 the wheel starts the 700 milliseconds again, even while a trackpad still sends
@@ -395,10 +415,12 @@ Near the end of a page, less room above the card can make the page too short to
 stay where it was, so the buttons are measured again after the room changes. A
 finger's place is kept once it lifts, a mouse's only while it's on the page, and
 the buttons keep further from it (`TOUCH_CLEAR`), since Chrome gives a tap to a
-button less than 16 pixels away; the tests' tap does the same. The
-home view turns the browser's own scroll anchoring off, as the conversation does,
-since that could bring a button under a still pointer; so there the view moves as
-something arrives above what the person reads.
+button less than 16 pixels away; the tests' tap does the same. A mouse that a
+move leaves resting between Allow once and Deny is beside both, so it gets the
+room too, even if it was on one of them before; a click there hits neither. The
+home view turns the browser's own scroll anchoring off, as the conversation
+does, since that could bring a button under a still pointer; so there the view
+moves as something arrives above what the person reads.
 A question card sets `CardPlace`'s `arrows`, which the permission card leaves
 off and which changes two things for an arrow key on a choice. One that comes in
 the 700 milliseconds is dropped whole, so the focus and the choice never part.
@@ -406,11 +428,23 @@ And a scroll that one made holds up no further arrow key on a choice, though a
 click, Enter and Space still wait; a card that comes or changes holds up all of
 them.
 When the card moves, the conversation notes its reading position again, so a
-refresh doesn't undo the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
-covers it with a small layout of its own, since the tests' DOM has none.
+refresh doesn't undo the move or scroll back past text Show all opened.
+`ui/test/misclick.test.tsx` covers it with a small layout of its own, since the
+tests' DOM has none.
 The Remove prompt's cover relies on `CardPlace` dropping presses for the first
 700 milliseconds with no buttons inside, so it must hold no button whose class
 starts with `permission-`, which would be measured as a card's.
+Once an answer to a permission request was taken, or bunki-core can't tell yet
+whether it went, Allow once and Deny stay off for that request until its card is
+gone. bunki-core would refuse a second press as `ended`, and the card would say
+that no answer was sent. `PermissionCard` keeps this by the request's id, and
+both places that draw it key its `CardPlace` by that id too, so the next
+request's card has its buttons on. After any other reply the card can be answered
+again, though Allow once waits for Show all if the card went back to shortened. A
+button that's switched off loses the focus, so once an answer was taken the focus
+goes to the main area, where another Enter answers nothing, unless the person has
+moved it off the card. While bunki-core can't tell, the focus isn't moved, since
+the card then holds a note to read. `ui/test/permission.test.tsx` covers it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
@@ -423,7 +457,23 @@ warnings that belong to the text, such as why bunki handed it back. So the text
 comes back with them, and a session opened again during its send doesn't offer
 the text a second time. Emptying the box drops its warnings, and so does
 pressing Send, which the person does having read them: a send that then fails
-puts its own there. Answers write to the draft of the session they were asked
+puts its own there. A warning that the message may have arrived is the
+exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
+refusal or handed-back message with `may_have_arrived`. It stays through Send,
+above the next refusal, because that refusal's "wasn't sent" is only about the
+last try. When both say the same sentence, only the last one shows. When the
+text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
+comes back with it when the person withdraws the message or niwa refuses it.
+bunki-core can keep two messages of a session, and joins returned texts under a
+new id, so the page finds a held warning by its text (`warningsWith`), not by
+the id. It goes once the page sees the text delivered; after a delivery the page
+didn't see, only the same text held again brings it back. Emptying the box drops
+only the warnings in the box, not a held text's. Both kinds go, as every draft
+does, when the page is loaded again: a message held before that comes back
+without its warning.
+After emptying the box nothing on the page says so any more, though niwa's
+`wake-unconfirmed` can mean the message still arrives when the session next
+starts. Answers write to the draft of the session they were asked
 for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
 between holding and interrupting, and notices about a message that left the
 box, go with the view. The form stays mounted while another
@@ -452,6 +502,33 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
+## The page's store, not in use yet
+
+`ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
+page to move over to, part by part. Nothing the page loads imports them, so
+the rest of these notes still describes the page.
+
+`store.ts` holds the entries bunki-core's store sends, by key. `Store.apply`
+takes a line of the feed whole or, when a conversation keeps more items than
+the page has, not at all. What didn't change stays the same object, which is
+what `memo` and the two hooks, `useEntry` and `useDerived`, go by. A derived
+value is a function declared once, outside the parts that read it, since the
+function itself is what the store knows it by. It reads through its `get` alone,
+so never the clock: an age is worked out where it's drawn.
+
+The types there repeat the Go types in `core/internal/store`, and
+`ui/test/store.test.tsx` reads the Go source and fails when a JSON name or an
+`omitempty` differs. A change to a field in `reader.go` or `values.go` changes
+`store.ts` with it.
+
+`kept.ts` holds what isn't the feed's to change: the drafts, the ten
+conversations opened last, and the messages sent that the feed hasn't brought
+yet. `drafts.ts` is still the one the page uses.
+
+`redraws.ts` counts how often each part is drawn, when the window's
+`localStorage` has `bunki.redraws` set to `1` as the page loads.
+`window.bunkiRedraws()` then gives the counts by part and id.
+
 ## The question card
 
 A question of the session that bunki-core holds
@@ -472,6 +549,6 @@ sent and why, with the typed words back. A reply dropped that late brings its ca
 even under a newer question.
 While a question the page can answer shows, the message box says to answer it in
 the card below, as it does for a permission card, and while the session is
-Waiting also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
+Waiting on you also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
 `ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

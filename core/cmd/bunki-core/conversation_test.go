@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -377,7 +378,7 @@ func fetchConversationFrom(t *testing.T, niwa string, e convEnv, query string, l
 	}
 	stop := runWatch(srv)
 	defer stop()
-	sameInStore(t, srv, h, cred, doc)
+	sameInStore(t, h, cred, doc)
 	return doc, body, took
 }
 
@@ -395,28 +396,60 @@ func runWatch(srv *api.Server) (stop func()) {
 	}
 }
 
+// servedPage serves h, for feeds, until the returned function is called.
+func servedPage(h http.Handler) (page started, stop func()) {
+	// h takes requests to fixtureAddr only, and this server has a port of its own.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = fixtureAddr
+		h.ServeHTTP(w, r)
+	}))
+	return started{base: server.URL + "/", origin: "http://" + fixtureAddr}, func() {
+		server.CloseClientConnections() // Close waits for the feed.
+		server.Close()
+	}
+}
+
 // sameInStore opens the session of doc, which the conversation route answered,
-// in srv's watch loop, and checks that the store's entry has what the route
-// gives. A window asks for doc's start: the entry starts there, or where the
-// latest window does when that's earlier, and the route is asked for the same.
-func sameInStore(t *testing.T, srv *api.Server, h http.Handler, cred string, doc pagedata.Conversation) {
+// in a window of a feed of h, whose watch loop runs, and checks that the store's
+// entry, as the feed gives it, has what the route gives. A window asks for doc's
+// start: the entry starts there, or where the latest window does when that's
+// earlier, and the route is asked for the same.
+func sameInStore(t *testing.T, h http.Handler, cred string, doc pagedata.Conversation) {
 	t.Helper()
-	var talk store.Talk
-	until := func(what string, ok func() bool) {
+	page, stop := servedPage(h)
+	defer stop()
+
+	// The feed is there before the session is opened, and the session is closed
+	// before the feed ends. So it's a person who opens it each time, and the
+	// record is read anew: a new feed gets what was kept, which may be older.
+	feed := page.feed(t, cred, window("", ""))
+	shows := func(w map[string]any) {
 		t.Helper()
-		for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
-			v, there := srv.Store().Get(store.TalkKey(convTaskID))
-			if talk, _ = v.(store.Talk); there && ok() {
-				return
-			}
-			if time.Now().After(end) {
-				t.Fatalf("waited a minute for %s", what)
-			}
+		headers := map[string]string{"Origin": page.origin, guard.CredentialHeader: cred}
+		if code, answer := do(t, "PUT", page.base+"api/feed/"+feed.id+"/interest", interestOf(t, w), headers); code != 204 {
+			t.Fatalf("telling what the window shows got %d %s", code, answer)
 		}
 	}
-	window := store.Window{Open: convTaskID}
-	srv.Show(store.Interest{Windows: []store.Window{window}})
-	defer srv.Show(store.Interest{})
+	defer shows(window("", ""))
+	key := string(store.TalkKey(convTaskID))
+	var talk store.Talk
+	there := false
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		feed.until(what, func(line feedLineOf) bool {
+			if line.Whole || slices.Contains(line.Drop, key) {
+				talk, there = store.Talk{}, false
+			}
+			if tail, sent := line.Talks[key]; sent {
+				items := append(talk.Items[:tail.Keep:tail.Keep], tail.Items...)
+				talk, there = tail.Head, true
+				talk.Items = items
+			}
+			return there && ok()
+		})
+	}
+	shown := window("", convTaskID)
+	shows(shown)
 	until("the conversation's entry", func() bool { return true })
 	if talk.Status != doc.Status || talk.Error != doc.Error {
 		t.Fatalf("the store's entry says %q, %q and the route %q, %q", talk.Status, talk.Error, doc.Status, doc.Error)
@@ -429,8 +462,8 @@ func sameInStore(t *testing.T, srv *api.Server, h http.Handler, cred string, doc
 		t.Fatal(err)
 	}
 	if at < *talk.Start {
-		window.Start, window.Record = &at, talk.Record
-		srv.Show(store.Interest{Windows: []store.Window{window}})
+		shown["start"], shown["record"] = at, talk.Record
+		shows(shown)
 		until("the earlier start", func() bool { return *talk.Start == at })
 	}
 

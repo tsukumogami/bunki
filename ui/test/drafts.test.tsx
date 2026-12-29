@@ -486,3 +486,236 @@ test("a refused send whose text was cleared meanwhile leaves no warning behind",
     assert.ok(!form(root).textContent.includes("niwa turned this down."));
   });
 });
+
+// MAYBE is a refusal that leaves it open whether the message arrived.
+const MAYBE = { result: "refused", reason: "wake-unconfirmed", sentence: "It may have arrived.", detail: "", may_have_arrived: true };
+const LATER = { result: "refused", reason: "busy", sentence: "niwa turned this down.", detail: "" };
+
+// shows counts how often the open box shows text.
+function shows(root: FakeElement, text: string): number {
+  return form(root).textContent.split(text).length - 1;
+}
+
+test("a text sent again and refused for another reason keeps the warning that it may have arrived, above the new one", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    core.sendAnswer = MAYBE;
+    await send(root);
+    core.sendAnswer = LATER;
+    await send(root);
+    const text = form(root).textContent;
+    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+
+    // A refusal that says the message wasn't sent goes with the next try.
+    await send(root);
+    assert.equal(shows(root, LATER.sentence), 1);
+    assert.equal(shows(root, MAYBE.sentence), 1);
+
+    // The same answer twice shows once.
+    core.sendAnswer = MAYBE;
+    await send(root);
+    assert.equal(shows(root, MAYBE.sentence), 1);
+    assert.equal(shows(root, LATER.sentence), 0);
+
+    core.sendAnswer = { result: "delivered" };
+    await send(root);
+    assert.equal(shows(root, MAYBE.sentence), 0, "a delivery ends the warning");
+  });
+});
+
+test("an answer nobody could read keeps its warning when the text is sent again and refused", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    core.sendAnswer = { result: "unreadable" };
+    await send(root);
+    core.sendAnswer = LATER;
+    await send(root);
+    assert.equal(shows(root, "bunki couldn't read niwa's answer."), 1);
+    assert.equal(shows(root, LATER.sentence), 1);
+  });
+});
+
+test("a message handed back that may have arrived keeps its warning when it's sent again and refused", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  core.hold("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK, may_have_arrived: true }));
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    assert.equal(boxText(root), "kestrel");
+    await send(root);
+    assert.equal(warnings(root), 1);
+    assert.equal(shows(root, LATER.sentence), 1);
+
+    await type(root, "");
+    assert.equal(warnings(root), 0, "emptying the box drops it");
+  });
+});
+
+// holdAfterMaybe sends a text that may have arrived again, and has it held.
+async function holdAfterMaybe(t: TestContext, core: Core, root: FakeElement): Promise<void> {
+  await open(root, "a");
+  await type(root, "heron");
+  core.sendAnswer = MAYBE;
+  await send(root);
+  core.sendAnswer = { result: "held" };
+  await send(root);
+  core.hold("a", message("waiting", "heron"));
+  await poll(t);
+  assert.equal(boxText(root), "");
+  assert.equal(shows(root, MAYBE.sentence), 0, "the warning left the box with the text");
+}
+
+test("a text that may have arrived, held and then refused, comes back with both warnings", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    // The person is elsewhere while niwa refuses it.
+    await open(root, "b");
+    core.held.set("a", [message("returned", "heron", { reason: "stop-failed", sentence: LATER.sentence })]);
+    await poll(t);
+    await open(root, "a");
+    assert.equal(boxText(root), "heron");
+    const text = form(root).textContent;
+    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+  });
+});
+
+test("a held text that comes back with the warning it left with shows it once", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    core.held.set("a", [message("returned", "heron", { reason: MAYBE.reason, sentence: MAYBE.sentence, may_have_arrived: true })]);
+    await poll(t);
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+  });
+});
+
+test("a text that may have arrived, held and withdrawn, comes back with its warning", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    await dispatch(
+      elements(root).find((e) => e.localName === "button" && e.textContent === "Withdraw"),
+      new FakeEvent("click"),
+    );
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+  });
+});
+
+test("the delivery of a held text ends the warning it left with", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    core.held.set("a", [message("delivered", "heron")]);
+    await poll(t);
+    core.held.set("a", [message("returned", "kestrel", { reason: "stop-failed", sentence: LATER.sentence })]);
+    await poll(t);
+    assert.equal(boxText(root), "kestrel");
+    assert.equal(shows(root, LATER.sentence), 1);
+    assert.equal(shows(root, MAYBE.sentence), 0);
+  });
+});
+
+// withdraw presses Withdraw on the open session's held message.
+async function withdraw(root: FakeElement): Promise<void> {
+  await dispatch(
+    elements(root).find((e) => e.localName === "button" && e.textContent === "Withdraw"),
+    new FakeEvent("click"),
+  );
+}
+
+test("a message refused while another is held leaves that one's warning with it", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    core.sendAnswer = MAYBE;
+    await send(root);
+    // An earlier message is refused just before heron is held beside it.
+    core.hold("a", message("returned", "kestrel", { reason: "stop-failed", sentence: LATER.sentence }), message("waiting", "heron"));
+    core.sendAnswer = { result: "held" };
+    await send(root);
+    await poll(t);
+    assert.equal(boxText(root), "kestrel");
+    assert.equal(shows(root, LATER.sentence), 1);
+    assert.equal(shows(root, MAYBE.sentence), 0, "the warning is about heron");
+
+    await type(root, "");
+    await poll(t);
+    await withdraw(root);
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+  });
+});
+
+test("a held text the page didn't see delivered doesn't leave its warning to the next one", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    // heron was delivered, and what was added meanwhile now waits.
+    core.held.set("a", [message("waiting", "kestrel")]);
+    await poll(t);
+    await withdraw(root);
+    assert.equal(boxText(root), "kestrel");
+    assert.equal(shows(root, MAYBE.sentence), 0);
+  });
+});
+
+test("the delivery of one held message leaves another's warning with it", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    // A list read before heron was held can show an earlier delivery late.
+    core.held.set("a", [message("delivered", "kestrel"), message("waiting", "heron")]);
+    await poll(t);
+    await poll(t);
+    await withdraw(root);
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+  });
+});
+
+test("a held text that comes back joined to others brings its warning", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    core.held.set("a", [message("waiting", "kestrel\n\nheron\n\ngrey heron")]);
+    await poll(t);
+    await withdraw(root);
+    assert.equal(boxText(root), "kestrel\n\nheron\n\ngrey heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+  });
+});
+
+test("a held text whose words another only contains doesn't pass its warning on", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    core.held.set("a", [message("waiting", "grey heron")]);
+    await poll(t);
+    await withdraw(root);
+    assert.equal(boxText(root), "grey heron");
+    assert.equal(shows(root, MAYBE.sentence), 0);
+  });
+});
+
+test("a refusal without an explanation draws no empty paragraph", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    const paragraphs = () => elements(form(root)).filter((e) => e.localName === "p").map((e) => e.textContent);
+    await type(root, "heron");
+    core.sendAnswer = LATER;
+    await send(root);
+    assert.deepEqual(paragraphs(), [LATER.sentence]);
+    core.sendAnswer = { ...LATER, detail: "the worker is busy" };
+    await send(root);
+    assert.deepEqual(paragraphs(), [LATER.sentence, "the worker is busy"]);
+  });
+});

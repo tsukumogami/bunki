@@ -429,8 +429,17 @@ func RepoRoot() (string, error) {
 	}
 }
 
-// Create lays the fixture out under root and builds the fake niwa into it.
+// Create lays the fixture out under root and builds the fake niwa into it. The
+// layout names root with its links resolved, as niwa and bunki name a workspace:
+// macOS's own temporary folder is under a link.
 func Create(root string) (Layout, error) {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return Layout{}, err
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return Layout{}, err
+	}
 	l := Layout{
 		Root:       root,
 		Home:       filepath.Join(root, "home"),
@@ -891,6 +900,8 @@ func processRecord(pid int, sessionID, status string, waitingFor any) map[string
 // Listed is one session a SessionListing reports.
 type Listed struct {
 	SessionID, Name, InstancePath string
+	// DispatchID is left out when empty.
+	DispatchID string
 	// Exists is niwa's answer: yes, no or unknown.
 	Exists string
 	// WorkspaceRoot is the workspace the session is in; empty means the
@@ -930,6 +941,9 @@ func SessionListing(l Layout, sessions ...Listed) ([]byte, error) {
 			"exists":       s.Exists,
 			"has_instance": true,
 			"created":      fmt.Sprintf("2026-11-30T10:%02d:00Z", i),
+		}
+		if s.DispatchID != "" {
+			row["session"].(map[string]any)["dispatch_id"] = s.DispatchID
 		}
 		if s.Mode != nil {
 			row["mode"] = s.Mode

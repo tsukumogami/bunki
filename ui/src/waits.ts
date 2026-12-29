@@ -113,8 +113,8 @@ export function keepLast<D>(prev: { state: "read"; doc: D } | { state: "failed";
   return next;
 }
 
-// stopped says a session is one whose wait is read: marked Your turn or
-// Waiting, as bunki-core reads only those.
+// stopped says a session is one whose wait is read: marked your_turn or
+// waiting, as bunki-core reads only those.
 export function stopped(t: TaskEntry): boolean {
   return t.mark === "your_turn" || t.mark === "waiting";
 }
@@ -130,17 +130,17 @@ export type Stop = "holding" | "not_holding" | "none";
 // two cycles; this holds the words honest in between.
 export const RAISER_STALE_MS = 10_000;
 
-// gaveUp are the listed raiser marks no wait read is made for: a raiser Not
-// running, Unknown or gone can't tell the person anything trustworthy about
+// gaveUp are the listed raiser marks no wait read is made for: a raiser not
+// running, unknown or gone can't tell the person anything trustworthy about
 // what it's stopped on.
 const gaveUp = new Set(["not_running", "unknown", "gone"]);
 
 // known are the marks the page draws as themselves; any other value reads
-// Unknown (Mark.tsx rowFor), so it counts as Unknown here too.
+// Can't tell (Mark.tsx rowFor), so it counts as unknown here too.
 const known = new Set(["working", "your_turn", "waiting", "not_running", "unknown", "gone"]);
 
-// raiserGaveUp says a listed raiser's mark rules out a read: Not running,
-// Unknown, gone, or a value the page doesn't know (drawn Unknown).
+// raiserGaveUp says a listed raiser's mark rules out a read: not running,
+// unknown, gone, or a value the page doesn't know (drawn Can't tell).
 export function raiserGaveUp(raiser: TaskEntry): boolean {
   return gaveUp.has(raiser.mark) || !known.has(raiser.mark);
 }
@@ -170,7 +170,7 @@ export function stopRead(need: Need, raiser: TaskEntry | undefined, answer: Wait
     return { stop: "none", told: false };
   }
   const blocking = (answer.doc.needs ?? []).some((n) => n.identity === need.identity && n.blocking === true);
-  // A listed raiser that's stopped (Your turn or Waiting) is stopped on what
+  // A listed raiser that's stopped (your_turn or waiting) is stopped on what
   // its wait says; a Working one has moved past whatever its last wait said.
   // An unlisted raiser has no mark, so its read alone tells.
   const stoppedNow = raiser === undefined || stopped(raiser);
@@ -178,8 +178,8 @@ export function stopRead(need: Need, raiser: TaskEntry | undefined, answer: Wait
 }
 
 // needStop says whether a need's raiser is stopped on it: none when the
-// answer isn't ok, is older than RAISER_STALE_MS, the listed raiser is Not
-// running, Unknown or gone, or the connection is lost; holding when the
+// answer isn't ok, is older than RAISER_STALE_MS, the listed raiser is not
+// running, unknown or gone, or the connection is lost; holding when the
 // answer marks the need's identity blocking and the listed raiser, if any,
 // is stopped; not_holding when it isn't blocking, isn't in the answer's
 // needs, or the listed raiser is Working.
@@ -188,15 +188,15 @@ export function needStop(need: Need, raiser: TaskEntry | undefined, answer: Wait
 }
 
 // RaiserSource is where a need's stop comes from: no read (skip, the listed
-// raiser is Not running, Unknown or gone), the tree's own harness read of
+// raiser is not running, unknown or gone), the tree's own harness read of
 // the raiser (harness, it names the same koto session), the raiser read by
 // name (raiser), or nothing yet (pending: the raiser's harness read hasn't
 // answered, and may cover it).
 export type RaiserSource = { kind: "skip" } | { kind: "harness"; id: string } | { kind: "raiser"; key: string } | { kind: "pending" };
 
 // raiserSource picks the read a need's stop comes from, under the tree that
-// owns it (top, with its members' ids). A listed raiser marked Not running,
-// Unknown or gone is skipped. A listed raiser in the tree whose harness read
+// owns it (top, with its members' ids). A listed raiser marked not running,
+// unknown or gone is skipped. A listed raiser in the tree whose harness read
 // names the same koto session as raised_by is already read: its answer
 // stands in and no second read is made. While that stopped raiser's harness
 // read hasn't answered yet, the source is pending, so the first cycle
@@ -284,9 +284,9 @@ export const LINE_MAX = 120;
 export const LEAD_ORDER = ["need", "next-instruction", "session", "checks", "task", "time", "event"];
 
 // WaitMark is the mark a wait draws in place of the harness mark: the gold
-// Waiting on you for a need or a hold, the gold Your turn for a next
-// instruction or an interactive session's own turn, the Waiting mark for
-// anything else armed, and the Unarmed fault for a session that isn't
+// Waiting on you for a need or a hold, Replied for a next
+// instruction or an interactive session's own turn, Will resume for
+// anything else armed, and the Stuck fault for a session that isn't
 // interactive and stopped with nothing that will wake it.
 export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed";
 
@@ -298,9 +298,9 @@ export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed";
 //   - cant_tell: the read can't tell. The harness mark.
 //   - need, next, other: an armed wait in effect, by its lead item.
 //   - owner_turn: nothing armed, and the mode read says the session is
-//     interactive. Your turn, "Turn ended".
+//     interactive. Replied, "Turn ended".
 //   - unarmed: nothing armed, and the mode read says the session isn't
-//     interactive. The Unarmed fault and its reason's line.
+//     interactive. The Stuck fault and its reason's line.
 //   - pending: no wait answer yet, or one with nothing armed (not armed, or
 //     a wait that is null or ended) and no mode answer yet. The harness
 //     mark and no line.
@@ -546,7 +546,7 @@ function unarmedLine(doc: WaitDoc, ctx: WaitContext): string {
 }
 
 // modeWait is rule 5: an ok wait answer with nothing armed, decided by the
-// mode read. Interactive is the person's turn, not interactive the Unarmed
+// mode read. Interactive is the person's turn, not interactive the Stuck
 // fault, a mode read that can't tell or failed is can't tell, and no mode
 // answer yet (or one the core didn't ask koto for, as the session's mark
 // moved on) is pending.
@@ -647,7 +647,7 @@ export function modeIds(tasks: readonly TaskEntry[], waits: WaitsBySession): str
 }
 
 // unarmedHidden counts the sessions a collapsed node hides whose wait reads
-// as the Unarmed fault.
+// as the Stuck fault.
 export function unarmedHidden(hidden: readonly string[], waits: SessionWaits): number {
   return hidden.filter((id) => waits.get(id)?.kind === "unarmed").length;
 }

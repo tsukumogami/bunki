@@ -2,12 +2,12 @@
 
 Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 
-- date: 2026-12-27T10:03:56Z
-- bunki: 0.14.0
-- bunki commit: 6f7211c7ff533a3312a2e770d83df6bc6211fc63
-- niwa: 0.72.0
-- koto: 0.63.0
-- shirabe: 0.79.1
+- date: 2026-12-29T01:43:31Z
+- bunki: 0.16.0
+- bunki commit: b9aacb1d73d4cd69992597482c515d781b94a0ef
+- niwa: 0.74.0
+- koto: 0.64.0
+- shirabe: 0.82.0
 - claude code: 2.1.358
 - removal: removed
 
@@ -40,6 +40,7 @@ Each niwa command the run gave, or asked its bunki-core to run, once. What names
 
 - start-a-session: pass
 - see-workspace-sessions: pass
+- answer-a-question: pass
 - answer-in-the-terminal: pass
 - choose-how-it-runs: pass
 - tell-session-state: pass

@@ -32,8 +32,9 @@ name: Release
 #
 # A tag pushed by hand, as every prerelease's is, never went through
 # prepare-release.yml's checks, so the version job makes these on the tagged
-# commit, for every tag: the README covers the version, every job of ci.yml is
-# green, and the hand-run record is current. Every other job waits on it, so a
+# commit, for every tag: the README covers the version, every job of ci.yml on
+# prepare-release.yml's required-checks list is green, and the hand-run record
+# is current. Every other job waits on it, so a
 # tag it refuses builds and publishes nothing. A tag runs the release.yml of
 # its own commit: one on a commit without these checks doesn't meet them.
 on:
@@ -103,7 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-ci-green.sh || {
-            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise, if ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and tag a commit of main that is green, a normal release through prepare-release.yml"
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise, if ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every listed job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and tag a commit of main that is green, a normal release through prepare-release.yml"
             exit 1
           }
 
@@ -307,8 +308,8 @@ jobs:
 
       - name: Package the zips and images
         run: |
-          npm run package:mac:arm64 -- -c.extraMetadata.version="$BUNKI_VERSION"
-          npm run package:mac:x64 -- -c.extraMetadata.version="$BUNKI_VERSION"
+          scripts/package-mac.sh arm64 -c.extraMetadata.version="$BUNKI_VERSION"
+          scripts/package-mac.sh x64 -c.extraMetadata.version="$BUNKI_VERSION"
 
       - name: Check the zips and images
         run: |

@@ -94,7 +94,7 @@ func TestLoopAndRoutesShareKotosSlots(t *testing.T) {
 		t.Fatalf("%d waits were read with nobody asking", reads)
 	}
 
-	w.srv.watch.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
+	w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
 	for _, kind := range []string{"wait", "mode"} {
 		limit := map[string]int{"wait": WaitSlots, "mode": ModeSlots}[kind]
 		// A read has its slot before koto counts it, so what the loop holds is

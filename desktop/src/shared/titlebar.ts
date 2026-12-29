@@ -10,8 +10,8 @@ export const TOP_BAR_HEIGHT = 44;
 
 /** The top bar's background (`--rail`) and ink (`--rail-ink`) in each mode, from ui/src/tokens.css. */
 export const TOP_BAR_COLOURS = {
-  light: { color: "#17274D", symbolColor: "#EEF1F8" },
-  dark: { color: "#101831", symbolColor: "#EEF1F8" },
+  light: { color: "#E8ECF5", symbolColor: "#131F3A" },
+  dark: { color: "#0A1022", symbolColor: "#E8ECF5" },
 } as const;
 
 /** The overlay for the system's light or dark mode. */

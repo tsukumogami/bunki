@@ -55,7 +55,7 @@ func TestHostedDecline(t *testing.T) {
 	until(t, "the question", func() bool { return len(openIDs(h, "d1")) == 3 })
 	other := ask(t, h, "d2", h.Answerer("d2", nil), "Bash", ls)
 
-	declined, done := h.Decline("d1")
+	declined, _, done := h.Decline("d1", 0)
 	if !declined {
 		t.Error("Decline says it ended nothing")
 	}
@@ -107,7 +107,7 @@ func TestHostedDeclineAfterAnAnswer(t *testing.T) {
 
 	over := make(chan bool)
 	go func() {
-		declined, done := h.Decline("d1")
+		declined, _, done := h.Decline("d1", 0)
 		done(2)
 		over <- declined
 	}()
@@ -157,7 +157,7 @@ func TestHostedDeclineWhileTheLogIsStuck(t *testing.T) {
 
 	over := make(chan bool, 1)
 	go func() {
-		declined, done := h.Decline("d1")
+		declined, _, done := h.Decline("d1", 0)
 		done(2)
 		over <- declined
 	}()
@@ -203,7 +203,7 @@ func TestHostedDeclineOfNothing(t *testing.T) {
 			says(h, "w", "d1", true)
 			a := ask(t, h, "d1", answer, "Bash", ls)
 			c.end(t, h, clock, a)
-			declined, done := h.Decline("d1")
+			declined, _, done := h.Decline("d1", 0)
 			if declined {
 				t.Error("Decline says a request was ended")
 			}
@@ -220,11 +220,11 @@ func TestHostedDeclineOfNothing(t *testing.T) {
 		})
 	}
 	h, _ := hosted()
-	if declined, done := h.Decline("nobody"); declined || done == nil {
+	if declined, _, done := h.Decline("nobody", 0); declined || done == nil {
 		t.Error("a session the holder doesn't have had a request")
 	}
 	h.Restore("d3", "/w", nil) // it has no process
-	if declined, _ := h.Decline("d3"); declined {
+	if declined, _, _ := h.Decline("d3", 0); declined {
 		t.Error("a session with no process had a request")
 	}
 }
@@ -235,7 +235,7 @@ func TestHostedDeclineThenStop(t *testing.T) {
 	h, _ := hosted()
 	answer := h.Answerer("d1", nil)
 	a := ask(t, h, "d1", answer, "Bash", ls)
-	_, done := h.Decline("d1")
+	_, _, done := h.Decline("d1", 0)
 	wantDeclined(t, a.get(t))
 	h.Refuse("d1", WhyStopped, true)
 	late := answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)})
@@ -264,10 +264,49 @@ func TestHostedDeclineOfALateOneAlone(t *testing.T) {
 		end(child.ErrWithdrawn)
 		a.Handed(false)
 	}()
-	declined, done := h.Decline("d1")
+	declined, _, done := h.Decline("d1", 0)
 	if !declined {
 		t.Error("Decline says it ended nothing")
 	}
 	done(2)
 	wantOutcomes(t, h, "declined", "withdrawn")
+}
+
+// A request of a later turn isn't declined: a message that was waiting started
+// that turn. One of the turn itself is, with nothing open at first too.
+func TestHostedDeclineByTurn(t *testing.T) {
+	t.Parallel()
+	h, _ := hosted()
+	answer := h.Answerer("d1", nil)
+	raise := func(turn int) chan child.Answer {
+		got := make(chan child.Answer, 1)
+		go func() {
+			a := answer(context.Background(), child.Request{Turn: turn, Tool: "Bash", Input: json.RawMessage(ls)})
+			a.Handed(true)
+			got <- a
+		}()
+		return got
+	}
+	open := raise(2)
+	until(t, "the request", func() bool { return len(openIDs(h, "d1")) == 1 })
+	declined, last, done := h.Decline("d1", 0)
+	if !declined || last != 2 {
+		t.Errorf("Decline says %v and turn %d, want turn 2", declined, last)
+	}
+	wantDeclined(t, <-open)
+	wantDeclined(t, <-raise(2))
+	raise(3)
+	until(t, "the later turn's request", func() bool { return len(openIDs(h, "d1")) == 1 })
+	done(3)
+	h.Refuse("d1", WhyInterrupted, false)
+
+	declined, last, done = h.Decline("d1", 4)
+	if declined || last != 4 {
+		t.Errorf("with nothing open Decline says %v and turn %d, want turn 4", declined, last)
+	}
+	wantDeclined(t, <-raise(4))
+	done(4)
+	raise(4)
+	until(t, "a request after done", func() bool { return len(openIDs(h, "d1")) == 1 })
+	h.Refuse("d1", WhyStopped, true)
 }

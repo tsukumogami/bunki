@@ -7,13 +7,13 @@
 //     or zero, unless the declaration is listed in css-exceptions.json
 //     ({ file, selector, property, value }, the selector as written with
 //     single spaces). An exception that matches nothing is a problem too.
-//   - a gold token only under the Your turn mark, the permission request's
-//     mark (mark-asks), the band or the permission card, whose edge may
-//     take one; a danger token only under an error, a refusal, the
-//     button that removes a session (remove-danger) or the Unarmed fault
-//     mark (mark-unarmed). A selector naming a mark must name an allowed
-//     one: the band's class doesn't let gold onto another mark drawn inside
-//     it, and an error's class doesn't let danger onto one.
+//   - a gold token only under the Waiting on you mark (mark-asks), a need's
+//     two stop marks (mark-holding, mark-not-holding), the band or the
+//     permission card, whose edge may take one; a danger token only under an
+//     error, a refusal, the button that removes a session (remove-danger) or
+//     the Stuck fault mark (mark-stuck). A selector naming a mark must name
+//     an allowed one: the band's class doesn't let gold onto another mark
+//     drawn inside it, and an error's class doesn't let danger onto one.
 //   - text is a size token with its line height: none under 12 pixels, none
 //     at 12 until the bar exists, a session's name in the list 14 and
 //     conversation text 15. Only machine values and the wordmark have a
@@ -105,7 +105,7 @@ function selfTest() {
           '@font-face {\n  font-family: "Some Face";\n  src: url("./fonts/red.woff2") format("woff2");\n}\n' +
           "@media (min-width: 40rem) {\n  .a {\n    padding: 0;\n  }\n}\n" +
           "@keyframes turn {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}\n" +
-          ".mark-your-turn, .tasks .band-count, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
+          ".mark-asks, .tasks .band-count, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
           ".tasks .band-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
           ".problem, .tasks .refused, .field-error {\n  color: var(--danger);\n  border-color: var(--rail-danger);\n}\n",
       ),
@@ -181,21 +181,21 @@ function selfTest() {
     },
     {
       name: "a gold token under one selector of a list that isn't allowed",
-      sheets: one(".mark-your-turn,\n.task.selected {\n  background: var(--rail-waiting);\n}\n"),
+      sheets: one(".mark-asks,\n.task.selected {\n  background: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:3: --rail-waiting is a gold token, and "\.task\.selected" is not/],
     },
     {
-      name: "a gold token on the Waiting mark",
+      name: "a gold token on the Will resume mark",
       sheets: one(".mark-wait .mark-shape {\n  color: var(--waiting);\n}\n"),
       expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Waiting mark inside the band",
+      name: "a gold token on the Will resume mark inside the band",
       sheets: one(".band-tree-heading .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-tree-heading \.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Waiting mark inside a band need",
+      name: "a gold token on the Will resume mark inside a band need",
       sheets: one(".band-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-need \.mark-wait \.mark-shape" is not/],
     },
@@ -210,9 +210,9 @@ function selfTest() {
       expect: [/^plant\.css:2: --danger is a danger token, and "\.mark-not-running" is not/],
     },
     {
-      name: "a gold token on the Unarmed mark",
-      sheets: one(".mark-unarmed .mark-shape {\n  color: var(--waiting);\n}\n"),
-      expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-unarmed \.mark-shape" is not/],
+      name: "a gold token on the Stuck mark",
+      sheets: one(".mark-stuck .mark-shape {\n  color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-stuck \.mark-shape" is not/],
     },
     {
       name: "a danger token on a mark not allowed it, inside an error",

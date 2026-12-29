@@ -466,10 +466,10 @@ That root isn't the folder above, which is inside an instance. bunki takes the r
 session from a row of `niwa workspace list --json`, and the tool reads the same list and
 takes the listed root that holds the folder. An instance is inside its workspace's root, so
 this finds it whichever instance of the workspace the checkout is in. No listed root holding
-the folder is exit 2. The tool then dispatches one session, named `bunki-release-check-` and
-eight random hexadecimal digits, so that whoever meets it in a list knows what it is, with
-bunki's own argument list and an environment document
-naming that data folder's plugin, so permission requests reach this bunki-core and no other.
+the folder is exit 2. The tool then dispatches one session, named
+`throwaway_dont_approve_handrun_` and eight random hexadecimal digits, so that whoever meets it
+in a list leaves its prompts to the tool, with bunki's own argument list and an environment
+document naming that data folder's plugin, so permission requests reach this bunki-core and no other.
 niwa's own environment is the list `niwarun.Env` keeps, plus `NIWA_CALLER_KEY`. The name is
 printed before the dispatch, and the id with the command that removes it as soon as niwa
 gives it. The environment document's path list names no folder twice, since niwa refuses one
@@ -616,9 +616,10 @@ before the tool was built, took 58 and 18 seconds. The page tells the agent to r
 time limit would kill it before it cleans up.
 
 **Removal.** The session's id is kept from the moment niwa prints it, and only that id is ever
-stopped or removed. niwa makes a slug of the name it's given, so
-`bunki-release-check-5b35fb10` is listed as `bunki_release_check_5b35fb10-` and the instance's
-own suffix.
+stopped or removed. niwa makes a slug of the name it's given: a hyphen becomes an
+underscore, and the slug is cut at 40 characters.
+`throwaway_dont_approve_handrun_5b35fb10` has 39 and no hyphen, so it's listed whole, with a
+hyphen and the instance's own suffix after it.
 
 With no id, the tool runs neither `niwa stop` nor `niwa cleanup`. A name alone doesn't show
 that a session is this run's, so it isn't looked up. The tool says how the name would start in
@@ -732,7 +733,7 @@ Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 - koto: 0.61.0
 - shirabe: 0.78.0
 - claude code: 2.1.358
-- removal: not removed, session bunki-release-check-5b35fb10 (removal-gate, instance-in-use)
+- removal: not removed, session throwaway_dont_approve_handrun_5b35fb10 (removal-gate, instance-in-use)
 
 ## Commands
 

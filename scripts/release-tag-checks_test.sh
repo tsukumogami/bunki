@@ -8,7 +8,9 @@
 # when one of them refuses:
 # - the version job's own steps are run in order, as the runner runs them, with
 #   a stand-in for each check that passes or refuses, and with only the
-#   variables the step itself names;
+#   variables the step itself names. A check's step may name the version and the
+#   token alone, and the job and the workflow none, since a variable set there
+#   could change what a check reads;
 # - every other job waits for the version job, through the jobs it needs, and
 #   its condition, if it has one, calls no status function (always() and the
 #   like), without which a job never runs after a failure;
@@ -257,6 +259,12 @@ faults() {
                  or ([.steps[] | select(.id == "version" and (.run // "" | [scan("(?m)^ *version=.*$")] == ["version=${TAG#v}"]))] | length != 1))
           | "the step with the id version doesn'"'"'t just set version=${TAG#v}, or the job gives out something else"),
          (select(has("defaults") or any(.steps[]; has("shell"))) | "a step of the version job has a shell or defaults of its own"),
+         (select(has("env")) | "the version job sets a variable for all its steps"),
+         (select(has("container")) | "the version job runs in a container, which can set variables of its own"),
+         (.steps[] | select(.run // "" | test("scripts/check-"))
+          | select((.env // {} | to_entries)
+                   - ({VERSION: "${{ steps.version.outputs.version }}", GH_TOKEN: "${{ github.token }}"} | to_entries) != [])
+          | "a check has a variable other than the version and the token: \(.name)"),
          (.steps[] | select(.run // "" | test("scripts/check-"))
           | select(.run | test("^bash scripts/[a-z-]+\\.sh( \"\\$VERSION\")? \\|\\| \\{\n  echo \"::error::[^\n]*\"\n  exit 1\n\\}\n?$") | not)
           | "a check does more than run its script and refuse: \(.name)")),
@@ -272,6 +280,7 @@ faults() {
          (select(.permissions != {contents: "write", "id-token": "write", attestations: "write"})
           | "the release job may do more or less than publish and attest")),
       (select(has("defaults")) | "every step has a shell or defaults of its own"),
+      (select(has("env")) | "a variable is set for every job"),
       (select(.permissions != {}) | "a job with no permissions of its own gets some"),
       ($jobs | keys[] | select(. != "version")
        | (select(reaches(.) | not) | "\(.) doesn'"'"'t wait for the version job"),
@@ -327,6 +336,20 @@ planted "a version given out from somewhere else" '.jobs.version.outputs.version
 planted "a check that's only parsed" '.jobs.version.steps[-1].shell = "bash -n {0}"' \
   "a step of the version job has a shell or defaults of its own"
 planted "a shell for every step" '.defaults.run.shell = "bash -n {0}"' "every step has a shell or defaults of its own"
+planted "a variable on the hand-run record's step" \
+  '(.jobs.version.steps[] | select(.name == "The window*")).env.max_age_days = "90"' \
+  "a check has a variable other than the version and the token: The window's hand part is current"
+planted "a variable on another check's step" \
+  '(.jobs.version.steps[] | select(.name == "CI is green*")).env.GH_REPO = "o/r"' \
+  "a check has a variable other than the version and the token: CI is green on this commit"
+planted "a token that isn't the job's own" \
+  '(.jobs.version.steps[] | select(.name == "The window*")).env.GH_TOKEN = "other"' \
+  "a check has a variable other than the version and the token: The window's hand part is current"
+planted "a variable on the version job" '.jobs.version.env.BASH_ENV = "scripts/env.sh"' \
+  "the version job sets a variable for all its steps"
+planted "a container for the version job" '.jobs.version.container = {"image": "ubuntu:24.04", "env": {"GH_HOST": "example.com"}}' \
+  "the version job runs in a container, which can set variables of its own"
+planted "a variable for every job" '.env.GH_HOST = "example.com"' "a variable is set for every job"
 planted "a look at the tag that's only parsed" \
   '(.jobs.release.steps[] | select(.name == "The tag still names*")).shell = "bash -n {0}"' \
   "a step of the release job has a shell or defaults of its own"

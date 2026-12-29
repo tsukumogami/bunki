@@ -229,7 +229,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   }, []);
   // Each flag says the last read of its resource got no answer from the core.
   // A failed list read means the connection is lost: every mark shows as
-  // Unknown and nothing is started or sent until a list read answers. A
+  // Can't tell and nothing is started or sent until a list read answers. A
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
@@ -346,7 +346,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const needs = useNeeds(fetchFn, settledTops.current, onRefused);
   // Each stopped session's wait and each need's raiser, read on the wait
   // poller's own 5-second cycle, four at a time in all. Only a session
-  // marked Your turn or Waiting has its harness read; a need's raiser is
+  // marked your_turn or waiting has its harness read; a need's raiser is
   // read by koto's name under the tree that owns the need, unless its mark
   // rules a read out or the tree's harness read of it already names the
   // same koto session (waitTargets). The targets lean on the poller's own

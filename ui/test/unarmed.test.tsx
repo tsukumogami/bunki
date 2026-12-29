@@ -1,5 +1,5 @@
-// Covers where the Unarmed fault and the owner's turn are drawn in the rail:
-// a collapsed tree node counts the Unarmed sessions it hides beside its
+// Covers where the Stuck fault and the owner's turn are drawn in the rail:
+// a collapsed tree node counts the Stuck sessions it hides beside its
 // toggle, a mode answer never moves a row or changes the band's count, and
 // the page works its wait lines out against a clock that moves on, so a
 // "today" time and "Recorded Nm" don't go stale.
@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Fetch } from "../src/api";
 import { App, WAIT_CLOCK_MS } from "../src/App";
 import type { LineageByRoot } from "../src/lineage";
-import { toggleLabel, unarmedLabel } from "../src/SessionTree";
+import { toggleLabel, stuckLabel } from "../src/SessionTree";
 import { TaskList } from "../src/TaskList";
 import type { TaskEntry, TaskList as TaskListDoc, WaitDoc } from "../src/types";
 import { OWNER_TURN, RECORDED, sessionWaits, timeWords, type ModeRead, type SessionWaits, type WaitRead } from "../src/waits";
@@ -111,45 +111,50 @@ async function click(el: FakeElement): Promise<void> {
   });
 }
 
+// said is what a row's title says.
+function said(row: FakeElement): string {
+  return row.getAttribute("title") ?? "";
+}
+
 function toggle(root: FakeElement, name: string, open: boolean): FakeElement {
   const found = elements(root).filter((e) => e.localName === "button" && e.getAttribute("aria-label") === toggleLabel(name, open));
   assert.equal(found.length, 1, `one toggle for ${name}`);
   return found[0] as FakeElement;
 }
 
-// counts are the collapsed nodes' unarmed counts: each one's accessible
+// counts are the collapsed nodes' stuck counts: each one's accessible
 // name and the number it shows.
 function counts(root: FakeElement): [string | null, string][] {
   return elements(root)
-    .filter((e) => e.hasClass("tree-unarmed"))
+    .filter((e) => e.hasClass("tree-stuck"))
     .map((e) => [e.getAttribute("aria-label"), e.textContent]);
 }
 
-test("a collapsed node shows a small Unarmed mark and the number of Unarmed sessions it hides; one hiding none shows nothing", async () => {
+test("a collapsed node shows a small Stuck mark and the number of Stuck sessions it hides; one hiding none shows nothing", async () => {
   await mounted(rail(shown()), async (root) => {
     assert.deepEqual(counts(root), [], "nothing while every node is open");
     await click(toggle(root, "lead", true));
-    assert.deepEqual(counts(root), [["3 unarmed sessions hidden below", "3"]], "w1, its child w1a and w2; w3 is the owner's turn");
-    const count = elements(root).find((e) => e.hasClass("tree-unarmed")) as FakeElement;
+    assert.deepEqual(counts(root), [["3 stuck sessions hidden below", "3"]], "w1, its child w1a and w2; w3 is the owner's turn");
+    const count = elements(root).find((e) => e.hasClass("tree-stuck")) as FakeElement;
     assert.equal(count.getAttribute("role"), "img");
-    assert.ok(count.hasClass("mark-unarmed"), "drawn in the Unarmed mark's colour");
+    assert.ok(count.hasClass("mark-stuck"), "drawn in the Stuck mark's colour");
     assert.ok(elements(count).some((e) => e.localName === "svg" && e.getAttribute("aria-hidden") === "true"), "the triangle is hidden from assistive technology");
     await click(toggle(root, "calm", true));
     assert.equal(counts(root).length, 1, "calm hides only an interactive session, so it shows nothing");
     await click(toggle(root, "lead", false));
     assert.deepEqual(counts(root), [], "expanding the node removes the count");
   });
-  assert.equal(unarmedLabel(1), "1 unarmed session hidden below");
-  assert.equal(unarmedLabel(2), "2 unarmed sessions hidden below");
+  assert.equal(stuckLabel(1), "1 stuck session hidden below");
+  assert.equal(stuckLabel(2), "2 stuck sessions hidden below");
 });
 
-test("an unarmed or owner's-turn stop never moves a row or changes the band's count", () => {
+test("a Stuck or owner's-turn stop never moves a row or changes the band's count", () => {
   const order = (html: string) => [...html.matchAll(/<span class="task-name">([^<]*)<\/span>/g)].map((m) => m[1]);
   const count = (html: string) => /<span class="band-count">([^<]*)<\/span>/.exec(html)?.[1];
   const entries = (html: string) => (html.match(/class="band-entry/g) ?? []).length;
   const pending = renderToStaticMarkup(rail(shown(new Map())));
   const first = renderToStaticMarkup(rail(shown()));
-  assert.ok(first.includes("mark-unarmed"), "the Unarmed mark is drawn");
+  assert.ok(first.includes("mark-stuck"), "the Stuck mark is drawn");
   assert.ok(first.includes(OWNER_TURN), "the owner's turn line is drawn");
   // Identical answers draw the same rail.
   assert.equal(renderToStaticMarkup(rail(shown(new Map(modes)))), first);
@@ -208,7 +213,7 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await click(rowOf());
     await settle();
     const today = timeWords(at, start);
-    assert.ok(rowOf().textContent.includes(today), `before midnight the row reads ${today}: ${rowOf().textContent}`);
+    assert.ok(said(rowOf()).includes(today), `before midnight the row's title reads ${today}: ${said(rowOf())}`);
     assert.ok(root.textContent.includes(`${RECORDED} now`), `recorded now: ${root.textContent}`);
 
     await act(async () => {
@@ -221,7 +226,7 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await settle();
     const later = timeWords(at, start + 2 * WAIT_CLOCK_MS);
     assert.notEqual(later, today, "past midnight the time names its day");
-    assert.ok(rowOf().textContent.includes(later), `past midnight the row reads ${later}: ${rowOf().textContent}`);
+    assert.ok(said(rowOf()).includes(later), `past midnight the row's title reads ${later}: ${said(rowOf())}`);
     assert.ok(root.textContent.includes(`${RECORDED} 1m`), `recorded a minute ago: ${root.textContent}`);
   });
 });

@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/steps"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // StepSlots is how many steps reads may run koto at once, each for its own
@@ -17,6 +19,17 @@ const StepSlots = 2
 // SetSteps has the server read each task's workflow steps through koto.
 func (s *Server) SetSteps(koto steps.Lister) {
 	s.stepsKoto = koto
+}
+
+// readSteps is the koto read of the steps in dir.
+func (s *Server) readSteps(dir kotorun.Dir) func(context.Context) steps.Answer {
+	return func(ctx context.Context) steps.Answer { return steps.List(ctx, s.stepsKoto, dir) }
+}
+
+// askSteps has the watch loop told of a read of the steps in dir, one of the
+// route's own (sharedReads.ask), and is false when no slot is free for it.
+func (s *Server) askSteps(life context.Context, dir kotorun.Dir, told func(watch.Read[steps.Answer])) bool {
+	return s.stepReads.ask(life, dir.Arg(), 0, s.readSteps(dir), told) != nil
 }
 
 // taskSteps answers the bunki.steps/v1 document of a listed task: the
@@ -41,9 +54,7 @@ func (s *Server) taskSteps(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, answer.Doc(id))
 		return
 	}
-	read, ok := s.stepReads.get(s.life, dir.Arg(), s.stepJoined, func(ctx context.Context) steps.Answer {
-		return steps.List(ctx, s.stepsKoto, dir)
-	})
+	read, ok := s.stepReads.get(s.life, dir.Arg(), s.stepJoined, s.readSteps(dir))
 	if !ok {
 		busy(w)
 		return

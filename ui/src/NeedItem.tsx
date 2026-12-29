@@ -30,7 +30,7 @@ interface Props {
   // connection to bunki-core is lost.
   unchecked: boolean;
   // lost says the connection to bunki-core is lost, so the raiser's mark reads
-  // Unknown.
+  // Can't tell.
   lost: boolean;
   // states holds what the person did to each ask, by its identity.
   states: AskStates;

@@ -48,11 +48,12 @@ neither documented nor measured;
 `docs/designs/current/DESIGN-bunki-terminal-questions.md` says why each of
 these is so. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
-it as the conversation document's `card`. The match (`Server.TaskForSession`
+it as the conversation document's `card`. The match (`Server.AwaitSession`
 in `core/internal/api/changes.go`) looks in the last listing that worked,
-however old, and only when the session isn't
-there, one started since, in one fresh one, so a request is held without
-waiting for a whole niwa listing. The table counts every change to the set
+however old, and, only when the session isn't there, in a fresh one, so a
+request is held without waiting for a whole niwa listing. A session still not
+there is waited for ("A request from a session that isn't listed yet", below).
+The table counts every change to the set
 it holds (`Table.Changes`: a request or a question held, and one ended however
 it ends, answered, declined, replaced, dropped or closed by readings), and `GET
 /api/changes` answers that count, with `permreq.Hosted`'s added when there is one, as
@@ -147,7 +148,7 @@ of the page's sentences for them says which (`NOT_DELIVERED` and `ENDED` in
 The harness doesn't end a hook whose request was answered in the session,
 so the session's status record ends it: `marks.Marker` hands each reading,
 per session, to `permreq.Table.Observe` through a function (the record's
-own state, before a held request marks the task Waiting, so a held session
+own state, before a held request marks the task `waiting`, so a held session
 reading `busy` counts as out of `waiting`). Only readings started at
 least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
 first handed the request out, and after the last reading that counted,
@@ -406,3 +407,48 @@ packages), but only once bunki-core has sent the line that says it's holding the
 question (`hookclient.Holding`), for which the hook waits 2 seconds
 (`FirstWordTime`), so a bunki-core that hangs or is still starting gives a question
 back within seconds; `core/cmd/bunki-core/timeouts_test.go` checks both orders.
+
+## A request from a session that isn't listed yet
+
+niwa starts a session's harness first and writes the record its listing goes by
+afterwards, so a session's first request can reach bunki before niwa lists it
+(bunki#496). Such a request waits up to 30 seconds from when it came
+(`permreq.LookupLimit`), listings included, and gets its card once a listing has
+the session. niwa gives a start the same 30 seconds to find the session it
+started, and takes the start back after that (read in niwa v0.73.1,
+`dispatchCaptureTimeout`). A request from a session that never appears goes back
+at 30 seconds, unanswered.
+
+The person at the terminal isn't held up meanwhile: the session shows its own
+dialog while the hook waits (measured on Claude Code 2.1.346, in
+`docs/designs/current/DESIGN-bunki-permission-requests.md`). Only sessions bunki
+started run the hook, so nothing else waits like this. Each waiting request
+holds one of the 64 connections (`MaxOpen`).
+
+`Loop.AwaitSession` in `core/internal/watch/listing.go` does the waiting, and
+[core-sessions.md](core-sessions.md) says which listings it goes by.
+
+The 45 minutes a request may stand count from when it came too, so bunki gives up
+before the hook does, however long the lookup took.
+
+Three things end the wait early, each with no card and nothing written to the
+hook:
+
+- The hook goes away. `handle` reads the connection during the lookup and
+  cancels the lookup when it ends.
+- The session asks again. The harness asks one request at a time and doesn't end
+  the hook of one answered in the terminal, so the older one is over. This is
+  only for a request with no card yet; a card shown is replaced by the readings'
+  rule above. Another process that forges a request can so end the wait of a real
+  one, which then stands in the session.
+- The request was answered in the terminal. Its hook stays, so the status record
+  has to tell (`Marker.MovedOn`, `Table.answeredMeanwhile`). A request found a
+  second (`ReadingGap`) or more after it came is checked before its card shows:
+  two looks a second apart, both showing the session out of its permission wait,
+  give it back. A record that's missing, unreadable, doubled or of no known shape
+  says nothing, and the card shows. The record doesn't say which request a wait
+  is for, so one that shows the session's next request already waiting, before
+  that one's hook connects, reads as this one still waiting: the card then shows
+  for the request that's over, and the next one stands in the session. One
+  found sooner isn't checked, since the record can trail the hook, and the
+  readings after its card close it.

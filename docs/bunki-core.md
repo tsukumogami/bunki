@@ -14,16 +14,20 @@ Each session in the list carries a mark:
 | Mark | What it means |
 |------|---------------|
 | Working | the agent is working |
-| Your turn | its turn ended, and the next message is yours |
+| Replied | its turn ended, and the next message is yours |
 | Waiting on you | it's stopped on a permission, a question or something else only you can settle |
-| Waiting | it's stopped until something other than you happens, such as a check, another session or a time |
-| Unarmed | it stopped with nothing set to wake it, though nobody is expected to answer it |
+| Will resume | it's stopped until something other than you happens, such as a check, another session or a time |
+| Stuck | it stopped with nothing set to wake it, though nobody is expected to answer it |
 | Not running | its process has ended, and a message starts it again |
 | Session gone | it no longer exists |
-| Unknown | bunki can't tell |
+| Can't tell | bunki can't tell what it's doing, or can't reach it |
 
-A session that niwa refused a message to shows the reason in place of its
-mark, such as "Instance gone". A selected session shows its conversation:
+Each session takes one line: its mark, its name and that word. From the tree's
+third level down Waiting on you is shortened to Waiting. The rest is in
+the text the line shows when the pointer rests on it: the whole name, what the
+session waits for, who started it and when. A session niwa refused a message
+to reads Session gone when a part of it no longer exists, and Can't tell for
+any other reason; that text says which. A selected session shows its conversation:
 every prompt, one line per burst of tool calls, the answer to each permission
 request beside the call it was for when bunki can tell which that was, and every
 message the agent
@@ -55,19 +59,21 @@ during, or one it finds still running when it starts, shows as cut off.
 ### Sending a message
 
 A message goes to a session through `niwa retask`. While a session is Working
-you choose between interrupting it and holding the message until its turn
-ends, the default. A send that finds the session still working is held too.
-bunki keeps one held message per session, survives its own restart with it,
-delivers it once the turn ends, and gives the text back whenever niwa refuses
-it or bunki can't tell whether niwa got it. A message it gave back stays, beside
-one you hold after it, until its session is open in the page, which puts it in
-the message box; for a session that was removed or is no longer listed, the
-list of sessions shows it until you remove it. bunki never sends it again by
-itself, and the page shows it first, and the held one once it's gone. bunki
-refuses a new message to a session, without asking niwa, while more than 128
-KiB of text it gave back for that session waits for you. It also refuses one
-sent right away when the messages on their way to the session would come to
-more than 1 MiB.
+you choose between interrupting it and holding the message until its turn ends,
+the default. A send that finds the session still working is held too. bunki
+keeps one held message per session, survives its own restart with it, and
+delivers it once the turn ends. While niwa says that the session is busy or
+that another niwa command has it, bunki keeps the message and tries again. It
+gives the text back when niwa keeps saying so for too long, when niwa refuses
+it for any other reason, or when bunki can't tell whether niwa got it. A
+message it gave back stays, beside one you hold after it, until its session is
+open in the page, which puts it in the message box; for a session that was
+removed or is no longer listed, the list of sessions shows it until you remove
+it. bunki never sends it again by itself, and the page shows it first, and the
+held one once it's gone. bunki refuses a new message to a session, without
+asking niwa, while more than 128 KiB of text it gave back for that session
+waits for you. It also refuses one sent right away when the messages on their
+way to the session would come to more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
 detail under it. When niwa says it started a copy of the session instead of
@@ -79,7 +85,7 @@ record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
 
 If the page loses its connection to bunki, it says "Lost connection to
-bunki.", shows every session as Unknown, and starts or sends nothing until
+bunki.", shows every session as Can't tell, and starts or sends nothing until
 bunki answers again.
 
 ## Sessions are niwa's, not bunki's
@@ -114,7 +120,10 @@ Code's status records. With no change it doesn't ask by itself, but while a page
 is open it asks each time the page refreshes its list, every 5 seconds. When niwa
 fails to list the sessions, it's asked again 5 seconds later, and while a
 workspace can't be read, a workspace you named isn't there, the look at niwa's own
-configuration doesn't come back, or niwa's answer isn't a list, once a minute.
+configuration doesn't come back, or niwa's answer isn't a list, once a minute. When
+niwa fails to say which session started which, it's asked again after a minute, or
+sooner when that changes. It's asked for both again when your computer's clock jumps,
+as after a sleep.
 
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal
@@ -123,17 +132,26 @@ is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 bunki-core can also ask koto about a stopped session only when something says the
 answer may have changed: koto wrote one of its files on it, the session or one it
 waits for did something, a time it waits for came, a window came to show its
-workspace, you opened it, or bunki's own mark that you're there ran out. A question
+workspace, you opened it with an answer over a minute old, or bunki's own mark that
+you're there ran out. A question
 koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
 minutes until koto answers. For koto's files it looks at when they were last
-written, and opens none of them.
-Nothing turns this on yet: koto is asked when the page asks.
+written, and opens none of them. While a window shows a workspace it also asks koto
+about every 5 seconds for the questions that wait on you there, and for the
+workflow step of the session that's open. What a session wrote beside its
+question is asked for once, whether for a window or for the page: once more after a
+minute when there was nothing, and 5 minutes or more after koto couldn't say.
 
 bunki-core can also follow the conversations that are open in a window. It then
 looks at each one's record four times a second and reads it when it changed, and
-reads the last message of each session that's done. No window asks for that yet:
-the page still asks for a conversation itself, and with no window asking, none
-of those records is looked at or read for it.
+reads the last message of each session that's done. It follows 32 conversations
+at most, over all windows; one opened beyond those is read once another is closed.
+
+A page asks for both by opening a feed, one answer that goes on for as long as the
+page is open and tells it of each change. bunki-core stops following what a window
+showed about 30 seconds after the window went. bunki's own page opens no feed yet:
+it still asks for each thing by the clock, so for now koto is asked when the page
+asks, and none of those records is looked at or read for a window.
 
 A conversation, however it's read, the page's own read every 5 seconds included,
 also carries facts about each tool call: what it did in a few words, the file it
@@ -189,9 +207,9 @@ go build -tags embedui -o bunki-core ./core/cmd/bunki-core
 
 bunki-core prints one line, the address to open, on 127.0.0.1 (port 7471
 unless you pass `--port`), ending in a one-time start code after `#`. Opening
-it lets that browser use the page. The page keeps the credential it gets for
-that start, so a reload or a second tab keeps working. Restarting bunki-core
-prints a new link.
+it lets that browser use the page, in a tab that already shows bunki too. The
+page keeps the credential it gets for that start, so a reload or a second tab
+keeps working. Restarting bunki-core prints a new link.
 
 ### The data directory
 

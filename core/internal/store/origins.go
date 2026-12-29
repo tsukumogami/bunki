@@ -34,9 +34,9 @@ type origin struct {
 // on a field that's missing, listed twice or gone.
 var origins = []origin{
 	{"List", fromNiwa, []string{"sessions", "problems"}},
-	{"List", fromBunki, []string{"mode", "waiting", "out_of_date", "stale_workspaces", "held_elsewhere", "held_unreadable", "requests_in_terminal"}},
+	{"List", fromBunki, []string{"mode", "waiting", "out_of_date", "stale_workspaces", "held_elsewhere", "held_unreadable", "requests_in_terminal", "own_unread"}},
 	{"HeldSession", fromBunki, []string{"id", "name", "held", "held_beside"}},
-	{"Held", fromBunki, []string{"id", "state", "text", "reason", "sentence", "detail", "declined", "created", "last_attempt"}},
+	{"Held", fromBunki, []string{"id", "state", "text", "reason", "sentence", "detail", "may_have_arrived", "declined", "created", "last_attempt", "unsaved"}},
 	{"Declined", fromBunki, []string{"tool", "label"}},
 	{"Problem", fromNiwa, []string{"subject", "error"}},
 	{"OutOfDate", fromBunki, []string{"since", "reason"}},
@@ -72,9 +72,12 @@ var origins = []origin{
 	{"Sent", fromBunki, []string{"id", "text", "state", "sentence", "sent_at"}},
 
 	{"Needs", fromKoto, []string{"status", "unread", "family_unread", "needs"}},
-	{"Needs", fromBunki, []string{"read_failed"}},
-	{"Need", fromKoto, []string{"identity", "need_kind", "text", "shortened", "full_text", "notify_text", "choices", "raised_by", "raised_at"}},
+	{"Needs", fromBunki, []string{"read_failed", "slow"}},
+	{"Need", fromKoto, []string{"identity", "need_kind", "text", "shortened", "full_text", "notify_text", "choices", "raised_by", "raised_at", "content"}},
 	{"NeedRaiser", fromKoto, []string{"name", "id"}},
+	{"NeedContent", fromKoto, []string{"status", "needed", "ask", "context", "problem", "label", "command", "command_withheld", "standing", "options", "waiting"}},
+	{"ContentOption", fromKoto, []string{"label", "reason", "description", "rule", "standing"}},
+	{"ShownText", fromKoto, []string{"text", "shortened", "full_text"}},
 	{"Choice", fromKoto, []string{"label", "label_shortened", "label_full_text", "meaning", "meaning_shortened", "meaning_full_text"}},
 
 	{"Raiser", fromKoto, []string{"wait"}},

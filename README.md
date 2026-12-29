@@ -10,17 +10,18 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 This page describes
-[bunki 0.14.0](https://github.com/tsukumogami/bunki/releases/tag/v0.14.0).
+[bunki 0.16.0](https://github.com/tsukumogami/bunki/releases/tag/v0.16.0).
 [The releases page](https://github.com/tsukumogami/bunki/releases/) lists
 every release and its files.
 
-bunki's window lists your agent sessions, says which are working and which
-wait on you, and shows each one's conversation. From it you can start a
-session, send it a message and answer its permission requests. A `Bash`
-request shows the command, says when it asks to run outside the sandbox, and
-has a labelled line for each of the background setting, the timeout and the
-description that it sets. A `Write` request shows the file's path and content,
-and either one lists last any field bunki doesn't know.
+bunki's window lists your agent sessions, one line each with its state in a
+word: Working, Waiting on you, Replied, Will resume, Stuck, Not running, Session
+gone or Can't tell. It shows each one's conversation. From it you can start a
+session, send it a message, and answer its permission requests and its
+questions. A `Bash` request shows the command, says when it asks to run outside
+the sandbox, and has a labelled line for each of the background setting, the
+timeout and the description that it sets. A `Write` request shows the file's
+path and content, and either one lists last any field bunki doesn't know.
 [How bunki works](docs/bunki-core.md) has the details.
 
 ## Before you install
@@ -158,9 +159,9 @@ start a session all the same. If it doesn't start, or says it isn't signed in,
 run `claude auth login` in a terminal.
 
 A window for your workspace opens on the session. The word at the top of its
-conversation is Working until the answer is in, then Your turn, with the
-answer below it. The list shows the same state as a shape. Closing the window
-doesn't stop the session.
+conversation is Working until the answer is in, then Replied, with the
+answer below it. The list shows the same word beside the session's name.
+Closing the window doesn't stop the session.
 
 The other choices in **Run as** are shirabe's skills. Some of them finish by
 opening a pull request, and for those bunki shows a notice when GitHub's `gh`

@@ -349,10 +349,25 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, StartResult{ActResult: ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}}})
 		return
 	}
-	dir := ""
+	// The page may have the workspace by the link it's registered through, from
+	// a list read before the disk said where that leads. found may too, when the
+	// disk has answered since. Only what niwa lists is compared: no file is
+	// looked at for the path in the request.
+	listedAs := func(root string) string {
+		if s.folders != nil {
+			if folder, ok := s.folders.Workspace(r.Context(), root); ok {
+				return folder
+			}
+		}
+		return root
+	}
+	// bunki may learn where the link leads after the path in the request is
+	// settled and before the link in found is. A start by the link then matches
+	// as given, and one by the folder because its path was settled first.
+	asked, dir := listedAs(body.Workspace), ""
 	for _, ws := range found {
-		if ws.Root == body.Workspace {
-			dir = ws.Root
+		if folder := listedAs(ws.Root); folder == asked || ws.Root == body.Workspace {
+			dir = folder
 			break
 		}
 	}

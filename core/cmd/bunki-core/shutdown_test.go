@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -132,5 +133,48 @@ func TestStopWhilePolling(t *testing.T) {
 	time.Sleep(time.Second)
 	if took := stopTimed(stop); took > api.ShutdownLimit {
 		t.Errorf("the stop took %s while the pollers ran, want at most %s", took.Round(time.Millisecond), api.ShutdownLimit)
+	}
+}
+
+// TestStopWithFeeds stops bunki-core while six feeds are told of changes and a
+// seventh's reader takes nothing, with a write to it under way.
+func TestStopWithFeeds(t *testing.T) {
+	e := newSix(t)
+	readers := e.feeds(t)
+	// Its first line is longer than what the system holds for a reader.
+	w := e.works[0]
+	for i := range 40 {
+		if err := e.reply(w, fmt.Sprintf("long %d %s", i, strings.Repeat("x", 500<<10))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readers[0].until("the long conversation", says(w.task, "long 39"))
+	stalled := e.s.openFeed(t, e.cred, window(w.root, w.task))
+	defer stalled.Body.Close()
+
+	halt := make(chan struct{})
+	var changing sync.WaitGroup
+	defer changing.Wait()
+	defer close(halt)
+	changing.Go(func() {
+		for i := 0; ; i++ {
+			for _, w := range e.works[1:] {
+				if err := e.reply(w, fmt.Sprintf("change %d", i)); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+			select {
+			case <-halt:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	})
+	for i, r := range readers[1:] {
+		r.until("a change", says(e.works[i+1].task, "change 2"))
+	}
+	if took := stopTimed(e.stop); took > api.ShutdownLimit {
+		t.Errorf("the stop took %s with feeds open, want at most %s", took.Round(time.Millisecond), api.ShutdownLimit)
 	}
 }

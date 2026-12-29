@@ -39,15 +39,20 @@ dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. One more package may start a program:
 `core/internal/child`, which starts, feeds, interrupts and ends one Claude
-Code process for a session. Nothing calls it yet, so bunki-core runs no
-claude. It runs the `claude` its launch names (`child.Program`), never one
+Code process for a session. Only `core/internal/hostproc` calls it, for the session
+manager, which bunki-core opens only when it's given niwa's library
+(`core/cmd/bunki-core/ownsessions.go`). `main` gives none, and no flag, setting or
+variable does, so the program runs no claude. It runs the `claude` its launch names (`child.Program`), never one
 from bunki-core's own PATH, in one shape, `claude -p --input-format
 stream-json --output-format stream-json --verbose --permission-prompt-tool
 stdio` and then the launch's own arguments (`child.Args`), which must name the
 session id once and carry no flag the package sets itself. `Start` refuses a
-launch holding this start's API credential or naming a plugin folder that is,
-or is inside, bunki's own, and it sends no message: the caller checks the
-session and then calls `Send`. An exit's reason is a failed turn's error only
+launch holding this start's API credential, `CLAUDECODE` or
+`CLAUDE_CODE_ENTRYPOINT`, or naming a plugin folder that is, or is inside,
+bunki's own, and it sends no message: the caller checks the
+session and then calls `Send`. With no turn running, `Send` returns once the
+message is written to the process, and during a turn once it's queued; it returns
+`ErrEnded` as soon as the process ends or is being ended. An exit's reason is a failed turn's error only
 when the process exits by itself within 2 seconds of it (`failureLasts`) with
 nothing said in between. Everything that decides which program runs, and with
 which arguments, is in `core/internal/child/command.go`, whose exact source
@@ -184,8 +189,64 @@ not the binary holds it yet, but `core/internal/lintfixture`. The sentinel runs 
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 
+## The page's address
+
+`GET /` answers the page, with one exception. When its `workspace` is another
+spelling of a workspace niwa lists, one registered through a symbolic link, it
+answers 307 to `/` with the resolved folder in its place, every other parameter kept, and
+`Cache-Control: no-store`. Only a spelling in niwa's last workspace list is sent
+on, to the folder bunki last found it to lead to. Asking for the page looks at
+nothing on disk, and the address sent is on this server whatever the parameter
+holds. It has no fragment, so the browser keeps the one the window
+came with, which holds the start code. The route needs no credential, so all it
+tells is that niwa lists a workspace by a link the asker already named, and where
+that link leads. Before niwa's first list the page waits for it, 5 seconds at most.
+
 ## API requests
 
 Every `/api/` request but the start-code exchange needs the per-start credential
 in `X-Bunki-Credential`, and requests that change something need the page's
 exact Origin; `core/internal/guard` holds those rules.
+
+## The feed
+
+`core/internal/api/feed.go` tells a page of changes over one answer that doesn't
+end. What the page says its windows show decides what the watch loop reads
+(`core/internal/watch/open.go`).
+
+- `POST /api/feed` with `{"windows": [{"workspace", "open", "start", "record",
+  "silent"}]}` answers one JSON document a line: a hello with the feed's id, a
+  commit of all the store holds of what the windows show, then a commit for each
+  change, and a beat every 5 seconds whatever else is sent. The lines' schema is
+  `schema/bunki.feed.v1.json`, and `TestFeedSchema` holds each kind to it.
+- `PUT /api/feed/{feed}/interest` takes the same body and answers 204, or 404 once
+  the feed has ended.
+- A window's `workspace`, and a refresh's, may be another spelling of one niwa lists.
+  The server settles it (`core-sessions.md`, "One spelling for a workspace's folder").
+- `POST /api/refresh` with `{"workspace", "open"}`, `open` optional, answers 204 at
+  once. What it finds comes over the feeds.
+- A refused credential is 403 with `credential-refused` before anything else is
+  looked at. A 33rd feed gets 503, over 64 KiB 413, over 20 windows or a body that
+  can't be read 400.
+- The feed's id is random and lets nobody in. Keep the credential, and an error
+  that could hold what a session said, out of every line and log.
+- The server's limits on reading and writing are for whole requests, and a feed
+  lasts past both. net/http lifts the limit on reading once the request's body has
+  been read to its end, and from then on notices a page that goes away. The feed
+  sets a limit of its own on each write.
+- Each 64 KiB written has 5 seconds to find room (`stallLimit`), and a feed whose
+  reader has stopped is dropped. A slow reader isn't promised its feed: the system's
+  buffers grow to megabytes, and a write that found them full goes on only once a good
+  part is free. A window that took 100 KB a second lost its feed on macOS after 5 to 8
+  seconds, and a smaller send buffer didn't help (bunki#444).
+- That a reader is behind is noticed only once the system's buffers are full. On a
+  quiet feed it can take very long, and until then the reader costs one of the 32
+  places, a goroutine, and the reads its windows ask for. What ends it is a line that
+  no longer fits (beats alone take a day or more to get there), its connection
+  closing, or bunki-core stopping.
+- No lock is held while a line is encoded or written, so no reader holds up
+  another, a send or an answer.
+- A feed ends as the run's context does: `context.AfterFunc` moves the write
+  deadline to now, or a stuck write would outlast `ShutdownLimit`. The handler
+  waits for an `AfterFunc` that has begun, since `http.ResponseController` mustn't
+  be used after the handler returned.

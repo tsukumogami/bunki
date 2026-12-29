@@ -14,7 +14,7 @@ import type { NeedsResult } from "../src/api";
 import { useAskStates, useShownTrees } from "../src/askStates";
 import { Band, BAND_LOST } from "../src/Band";
 import { Home } from "../src/Home";
-import { SETTLE_MS } from "../src/cardPlace";
+import { SETTLE_MS, usePointer } from "../src/cardPlace";
 import { COPIED, COPY_FAILED, type Clipboard } from "../src/HandOffNotice";
 import type { NeedsBand, NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
 import { needContent } from "../src/needContent";
@@ -464,6 +464,55 @@ test("a press within 700 ms of an ask's buttons moving does nothing, and one aft
   }
 });
 
+test("a button that comes back to where it was as an ask opens again waits like one that moved, and so does the button that closed it", async () => {
+  // Nothing moves here: buttons only go and come back.
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  proto.getBoundingClientRect = () => ({ top: 10, bottom: 30, left: 0, right: 100 });
+  const clipboard = new FakeClipboard();
+  try {
+    await drawn(<Asks entries={[{ need: need("a") }]} clipboard={clipboard} />, async ({ root }) => {
+      const entry = askOf(root, 0);
+      await click(toggle(entry));
+      const closed = performance.now();
+      await click(toggle(entry));
+      assert.ok(!entry.hasClass("ask-open"));
+      await click(toggle(entry), closed + SETTLE_MS - 1);
+      assert.ok(!entry.hasClass("ask-open"), "a second click so soon doesn't open it again");
+      const opened = performance.now();
+      await click(toggle(entry));
+      assert.ok(entry.hasClass("ask-open"));
+      await click(named(entry, "Copy the command"), opened + SETTLE_MS - 1);
+      assert.deepEqual(clipboard.texts, []);
+      await click(named(entry, "Copy the command"));
+      assert.deepEqual(clipboard.texts, [COMMAND]);
+    });
+  } finally {
+    delete proto.getBoundingClientRect;
+  }
+});
+
+test("an ask that comes under a resting pointer gets no room above it, which would move the others", async () => {
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  proto.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 100 });
+  const Page = ({ asks }: { asks: Need[] }) => {
+    usePointer();
+    return <Asks entries={asks.map((n) => ({ need: n }))} clipboard={new FakeClipboard()} />;
+  };
+  try {
+    await drawn(<Page asks={[]} />, async ({ root, draw }) => {
+      await act(async () => {
+        dom.document.body.dispatchEvent(new FakeEvent("pointermove", { clientX: 50, clientY: 10 }));
+      });
+      await draw(<Page asks={[need("a")]} />);
+      const [room, ...more] = byClass(root, "card-room");
+      assert.ok(room !== undefined && more.length === 0, "one ask");
+      assert.equal(Number.parseFloat(room.style.height ?? "") || 0, 0);
+    });
+  } finally {
+    delete proto.getBoundingClientRect;
+  }
+});
+
 test("an ask takes its width from what holds it: no rule of its own sets one, and its lines wrap", () => {
   const css = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const own = css.flatMap((n) => (n.type === "rule" ? n.selectors.filter((s) => /\.ask\b/.test(s)) : []));
@@ -532,7 +581,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.equal(unchecked(root), 1);
     assert.ok(root.textContent.includes(BAND_LOST));
     // Nothing tells then what its session does, or how many asks there are.
-    assert.deepEqual(said(root), ["Unknown", false, undefined]);
+    assert.deepEqual(said(root), ["Can't tell", false, undefined]);
     assert.ok(root.textContent.includes(STOP_UNKNOWN));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));

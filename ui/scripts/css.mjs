@@ -594,16 +594,14 @@ const COLOUR_FUNCTION = /(?<![\w-])(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|co
 // Properties whose plain words are names of the page's own, not colours.
 const FREE_WORDS = new Set(["font-family", "font", "animation", "animation-name", "grid-area", "grid-template-areas"]);
 
-const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-tint)?)$/;
+const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-mark|-tint)?)$/;
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
-// Gold means "waiting on you" and nothing else: the Your turn and Waiting
-// on you marks, a need's two stop marks (whether its session is stopped
-// on it), the band, and the permission request's edge. A selector naming a mark
+// Gold means "waiting on you" and nothing else: the Waiting on you mark, a
+// need's two stop marks (whether its session is stopped on it), the band, and the permission request's edge. A selector naming a mark
 // must name one of these marks itself (allowed), so the band's class lets
 // no other mark inside it take gold.
 const GOLD_CLASSES = [
-  /^\.mark-your-turn$/,
   /^\.mark-asks$/,
   /^\.mark-holding$/,
   /^\.mark-not-holding$/,
@@ -611,9 +609,9 @@ const GOLD_CLASSES = [
   /^\.permission(-[a-z0-9-]+)?$/,
 ];
 // Danger is for errors and refusals, for the button that removes a session,
-// and among the marks only for the Unarmed fault.
+// and among the marks only for the Stuck fault.
 const DANGER_CLASSES = [
-  /^\.mark-unarmed$/,
+  /^\.mark-stuck$/,
   /^\.remove-danger$/,
   /^\.problem$/,
   /^\.refused$/,
@@ -650,12 +648,12 @@ function colourIn(property, value) {
 
 // MARK_PARTS are the classes of a mark's parts, which every mark has: they
 // don't say which mark a selector is for.
-const MARK_PARTS = new Set([".mark-shape", ".mark-word", ".mark-knock", ".mark-ring", ".mark-arc"]);
+const MARK_PARTS = new Set([".mark-shape", ".mark-word", ".mark-knock", ".mark-gold", ".mark-sign", ".mark-ring", ".mark-arc"]);
 
 // allowed says a selector may take a gold or danger token: it holds one of
 // the classes allowed it. A selector that names a mark must name an allowed
-// one, so a gold token on another mark inside the band, say the Waiting
-// mark in a band heading, isn't let through by the band's class.
+// one, so a gold token on another mark inside the band, say the Will
+// resume mark in a band heading, isn't let through by the band's class.
 function allowed(selector, classes) {
   const found = selector.match(/\.[a-zA-Z_][a-zA-Z0-9_-]*/g) ?? [];
   const ok = (c) => classes.some((re) => re.test(c));
@@ -718,7 +716,7 @@ export function lintCss(file, source, options) {
           problems.push(`${at} ${name} is not a token of tokens.css`);
         }
         for (const [re, classes, what, where] of [
-          [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the permission request's mark, a need's stop mark, the band or the permission card's edge"],
+          [GOLD, GOLD_CLASSES, "gold", "the Waiting on you mark, a need's stop mark, the band or the permission card's edge"],
           [DANGER, DANGER_CLASSES, "danger", "an error, a refusal or the button that removes a session"],
         ]) {
           if (!re.test(name)) {
@@ -793,7 +791,7 @@ export const MACHINE = new Set([
   ".make-folder",
   ".make-repo-name",
   ".task-folded",
-  ".tree-unarmed",
+  ".tree-stuck",
   ".tasks .age",
   ".band-figure",
   ".home-age",

@@ -2,10 +2,10 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -102,7 +102,7 @@ func TestConversationFixturesOpeningSize(t *testing.T) {
 	}
 }
 
-// With a 256 MiB record open in a window, a call's end is in the store within 2
+// With a 256 MiB record open in a window, a call's end is on the feed within 2
 // seconds of its line.
 func TestConversationSpeedOfACallsEnd(t *testing.T) {
 	if raceDetector {
@@ -132,25 +132,18 @@ func TestConversationSpeedOfACallsEnd(t *testing.T) {
 	}
 
 	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
-	srv, _ := handlerServer(t, niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0), nil)
+	srv, cred := handlerServer(t, niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0), nil)
 	defer runWatch(srv)()
-	srv.Show(store.Interest{Windows: []store.Window{{Open: convTaskID}}})
-	defer srv.Show(store.Interest{})
+	page, stop := servedPage(srv.Handler())
+	defer stop()
+	feed := page.feed(t, cred, window("", convTaskID))
 	until := func(call int, state string) {
 		t.Helper()
-		for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
-			v, _ := srv.Store().Get(store.TalkKey(convTaskID))
-			talk, _ := v.(store.Talk)
-			for _, it := range talk.Items {
-				if it.ID == "last-0" && it.List[call].State == state {
-					return
-				}
-			}
-			if time.Now().After(end) {
-				got, _ := json.Marshal(talk.Error)
-				t.Fatalf("waited a minute for call %d to be %s (%d items, %s)", call, state, len(talk.Items), got)
-			}
-		}
+		feed.until(fmt.Sprintf("call %d to be %s", call, state), func(line feedLineOf) bool {
+			return slices.ContainsFunc(line.Talks[string(store.TalkKey(convTaskID))].Items, func(it store.TalkItem) bool {
+				return it.ID == "last-0" && it.List[call].State == state
+			})
+		})
 	}
 	until(4, pagedata.CallRunning)
 	for i := range 5 {
@@ -159,7 +152,7 @@ func TestConversationSpeedOfACallsEnd(t *testing.T) {
 		write(line)
 		until(i, pagedata.CallDone)
 		took := time.Since(began)
-		t.Logf("the end of call %d was in the store after %s", i, took)
+		t.Logf("the end of call %d was on the feed after %s", i, took)
 		if took >= 2*time.Second {
 			t.Errorf("the end of call %d took %s, want under 2s", i, took)
 		}
