@@ -371,11 +371,10 @@ func TestAResultInAFileOfItsOwn(t *testing.T) {
 	const name = "b1.txt"
 	whole := strings.Repeat("a line of it\n", 30000)
 	type kept struct {
-		t           *testing.T
-		dir         string // where the harness keeps the session's results
-		path, name  string // of the record, and what the harness calls the file
-		size        int
-		beside, two string
+		t    *testing.T
+		dir  string // where the harness keeps the session's results
+		name string // what the harness calls the file
+		size int
 	}
 	write := func(k *kept, path, text string) {
 		k.t.Helper()
