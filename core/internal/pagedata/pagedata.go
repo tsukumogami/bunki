@@ -703,14 +703,47 @@ var NeedKinds = []string{NeedAsk, NeedAction, NeedCheck, NeedReview}
 // out when false, is set when koto's answer named no anchors it covered:
 // a koto released before it read an anchor's whole family, which answers
 // for the anchor's own tree but leaves out the needs raised under the
-// family's later anchors, after the session was continued.
+// family's later anchors, after the session was continued. Elsewhere, only
+// with NeedsOK and left out when empty, names the tree's open questions that
+// koto says wait on somebody else, and Settled, likewise, the identities of the
+// questions it lists as settled, settled-on-intent among them, which wait on
+// nobody. Neither are needs: nothing counts them.
 type Needs struct {
-	Schema       string `json:"schema"`
-	TaskID       string `json:"task_id"`
-	Status       string `json:"status"`
-	Unread       bool   `json:"unread"`
-	FamilyUnread bool   `json:"family_unread,omitempty"`
-	Needs        []Need `json:"needs"`
+	Schema       string      `json:"schema"`
+	TaskID       string      `json:"task_id"`
+	Status       string      `json:"status"`
+	Unread       bool        `json:"unread"`
+	FamilyUnread bool        `json:"family_unread,omitempty"`
+	Needs        []Need      `json:"needs"`
+	Elsewhere    []Elsewhere `json:"elsewhere,omitempty"`
+	Settled      []string    `json:"settled,omitempty"`
+}
+
+// Elsewhere is one open question that waits on somebody other than the
+// person: koto's identity for it and whom it waits on.
+type Elsewhere struct {
+	Identity  string    `json:"identity"`
+	WaitingOn Addressee `json:"waiting_on"`
+}
+
+// The kinds of addressee: a session, by its own name or its anchor's, a
+// person who isn't the owner, or one this version of bunki can't tell.
+const (
+	AddresseeSession = "session"
+	AddresseePerson  = "person"
+	AddresseeUnknown = "unknown"
+)
+
+// AddresseeKinds are the kinds an addressee may have.
+var AddresseeKinds = []string{AddresseeSession, AddresseePerson, AddresseeUnknown}
+
+// Addressee is whom a question waits on. Name is koto's name for it, left out
+// when it can't be shown as it is, and TaskID the listed session's id when the
+// name is that session's anchor.
+type Addressee struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name,omitempty"`
+	TaskID string `json:"task_id,omitempty"`
 }
 
 // NeedIdentityPattern is koto's grammar for a need's identity, the one

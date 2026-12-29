@@ -111,6 +111,10 @@ func init() {
 		"Need.identity":  overrides["Need.identity"],
 		"Need.raised_at": at,
 
+		"Needs.settled":      overrides["Needs.settled"],
+		"Elsewhere.identity": overrides["Elsewhere.identity"],
+		"Addressee.kind":     overrides["Addressee.kind"],
+
 		"Steps.status":   overrides["Steps.status"],
 		"Lineage.status": {"enum": []string{store.LineageRead, store.LineageNotRead, store.LineageFailed}, "type": "string"},
 	} {

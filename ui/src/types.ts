@@ -398,7 +398,10 @@ export type NeedsStatus = "ok" | "update_koto" | "unreadable";
 // Needs is the open needs of one top session's tree. unread is true when
 // koto couldn't read some of them; family_unread, left out when false, when
 // koto read only the session's own tree and not the needs raised after the
-// session was continued.
+// session was continued. elsewhere names the tree's open questions that wait on
+// somebody other than the person, and settled those koto lists as settled, which
+// wait on nobody. Neither are needs. Both are left out when empty, and by a
+// bunki-core that doesn't read them.
 export interface Needs {
   schema: "bunki.needs/v1";
   task_id: string;
@@ -406,6 +409,16 @@ export interface Needs {
   needs: Need[];
   unread: boolean;
   family_unread?: boolean;
+  elsewhere?: Elsewhere[];
+  settled?: string[];
+}
+
+// Elsewhere is one open question that waits on somebody other than the person.
+// name is koto's for the addressee, task_id the listed session's id when it's
+// one. A question for anyone bunki-core can't tell is unknown.
+export interface Elsewhere {
+  identity: string;
+  waiting_on: { kind: "session" | "person" | "unknown"; name?: string; task_id?: string };
 }
 
 // The wait document: what koto says a stopped session waits for. It has no
