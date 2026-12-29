@@ -837,7 +837,7 @@ was sent.
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" a8a09e7ee57c
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the line says when a message goes, and only the button beside it, which says so, declines the wait" fa09f6408106
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 8b0164610f0f
-- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" eeb271b68963
+- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 7129c09d3278
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 - test: `ui/test/held.test.tsx` "a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held" 8954acac0ce6
@@ -892,9 +892,9 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" 0fe38d5e960d
 - test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" e3118d64f8fa
 - test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" af72b39ecf92
-- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" 716bc4470ed9
+- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" 19c06aae0897
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the text and both ways to send it, for a retry" 42c7dee33db0
-- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" eeb271b68963
+- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 7129c09d3278
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
@@ -1059,7 +1059,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/question.test.tsx` "page: a question answered in the terminal keeps the hand-off notice and its command" fff2c7d61fe0
 - test: `ui/test/question.test.tsx` "a question answered in the session's terminal shows in full with nothing to click and says why" 3f65a47ce9a8
 - test: `ui/test/question.test.tsx` "page: words typed for a question that ended elsewhere stay until the person leaves the conversation" 052997ba5252
-- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" 716bc4470ed9
+- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" 19c06aae0897
 - test: `ui/test/misclick.test.tsx` "a question arriving with the pointer on ${place.name}: it ${MEANT}" 235285c351d6
 - test: `ui/test/misclick.test.tsx` "a second click on ${name} as the question under the card moves up into its place: the question ${MEANT}" 2cda90ce30c7
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it" 4a93760cf365

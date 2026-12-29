@@ -1414,51 +1414,38 @@ code,
   color: var(--ink-3);
 }
 
-/* The line under the field, and the button that sends at once. It may run into
- * the foot's own margin: the longest sentence then stays in one row in a window
- * 480 pixels wide, and the field stays where it is as the button comes. */
+/* The line under the field, and the button that sends at once. It's one row
+ * high at every width, so the field stays where it is as the button comes. */
 .message-line {
   display: flex;
   align-items: flex-start;
   gap: var(--s-2);
-  margin: 6px -16px 0 2px;
+  margin: 6px 2px 0;
   color: var(--ink-3);
   font-size: var(--t-word);
   line-height: var(--lh-word);
 }
 
+/* Only the first row of this box shows. The short sentence takes no width, so
+ * the long one stands on it in that row where it fits, and else goes to the
+ * next, which is cut off. */
 .message-when {
-  margin: 0;
-}
-
-.message-when-short {
-  display: none;
-}
-
-.message-line:has(.message-at-once) {
-  margin-right: 0;
-}
-
-/* Beside the button only the first row of this box shows. The short sentence
- * takes no width, so the long one stands on it in that row where it fits, and
- * else goes to the next, which is cut off. */
-.message-line:has(.message-at-once) > .message-when {
   display: flex;
   flex: 0 1 auto;
   flex-wrap: wrap;
   min-width: 0;
   height: 18px;
+  margin: 0;
   overflow: hidden;
 }
 
-.message-line:has(.message-at-once) .message-when-short {
-  display: block;
+.message-when-short {
   flex: none;
   width: 0;
   white-space: nowrap;
 }
 
-.message-line:has(.message-at-once) .message-when-long {
+.message-when-long {
   flex: none;
   background: var(--canvas);
   white-space: nowrap;
@@ -1478,8 +1465,8 @@ code,
 
 /* On a low window the field grows less, two lines in one 320 pixels high, so the
  * conversation, the arrow and the line stay in view. The condition is the one
- * that has the conversation scroll as one, and the field comes to its eight
- * lines where it ends. */
+ * that has the conversation scroll as one. Where it ends the field can have its
+ * eight lines: a narrow window comes to them by then, a wide one goes there from six. */
 @media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
   .message-field textarea {
     max-height: calc(45vh - 88px);
@@ -1488,11 +1475,6 @@ code,
 
 .cannot-message {
   margin-top: var(--s-5);
-}
-
-/* It stands where the line stands. */
-.message-box > .cannot-message {
-  margin: 6px 2px 0;
 }
 
 .message-box .detail {

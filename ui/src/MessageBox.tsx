@@ -249,8 +249,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   const turn = turnOf(mark, waits);
   // Why a message is held follows the session once it goes from working to
-  // waiting or back. Until then the answer's own reason stands, which can know
-  // of a wait before the list does.
+  // waiting or back, since the notice would otherwise say it's working while the
+  // line under the field says it waits. Until then the answer's own reason
+  // stands, which can know of a wait before the list does.
   useEffect(() => {
     if (turn !== null) {
       setNotice((n) => (n?.kind === "held" ? { kind: "held", waits: turn === "waiting" } : n));
@@ -346,14 +347,28 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
           ))}
           {notice !== null && why === null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
+          {isBlocked && (
+            <p className="notice refused" role="alert">
+              {blocked}
+            </p>
+          )}
         </div>
       </div>
-      <div className="message-field">
+      <div
+        className="message-field"
+        onMouseDown={(e) => {
+          // The whole box looks like the field, so a press beside the text goes to it.
+          if (e.target === e.currentTarget) {
+            e.preventDefault();
+            e.currentTarget.querySelectorAll("textarea")[0]?.focus();
+          }
+        }}
+      >
         <textarea
           id="message-text"
           ref={steady}
           aria-label="Message"
-          placeholder="Write a message"
+          placeholder={isBlocked ? undefined : "Write a message"}
           value={text}
           readOnly={isBlocked}
           aria-disabled={isBlocked ? "true" : undefined}
@@ -377,36 +392,30 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           </button>
         )}
       </div>
-      {isBlocked ? (
-        <p className="notice refused cannot-message" role="alert">
-          {blocked}
-        </p>
-      ) : (
-        turn !== null && (
-          <div className="message-line">
-            {/* Both sentences are drawn, and the styles show the one that fits. */}
-            <p className="message-when">
-              <span className="message-when-short" aria-hidden="true">
-                {GOES_THEN}
-              </span>
-              <span className="message-when-long" id={`${id}when`}>
-                {turn === "waiting" ? WAITS : WORKS}
-              </span>
-            </p>
-            {atOnce !== null && (
-              <button
-                type="button"
-                className="message-at-once"
-                title={does}
-                disabled={!canSend(text, sending, lost)}
-                onClick={() => void send(atOnce)}
-                {...settles(`send:${atOnce}:${waits ?? ""}:${taskId}`)}
-              >
-                {atOnce === "decline" ? "Decline and send" : "Interrupt and send"}
-              </button>
-            )}
-          </div>
-        )
+      {!isBlocked && turn !== null && (
+        <div className="message-line">
+          {/* Both sentences are drawn, and the styles show the one that fits. */}
+          <p className="message-when">
+            <span className="message-when-short" aria-hidden="true">
+              {GOES_THEN}
+            </span>
+            <span className="message-when-long" id={`${id}when`}>
+              {turn === "waiting" ? WAITS : WORKS}
+            </span>
+          </p>
+          {atOnce !== null && (
+            <button
+              type="button"
+              className="message-at-once"
+              title={does}
+              disabled={!canSend(text, sending, lost)}
+              onClick={() => void send(atOnce)}
+              {...settles(`send:${atOnce}:${waits ?? ""}:${taskId}`)}
+            >
+              {atOnce === "decline" ? "Decline and send" : "Interrupt and send"}
+            </button>
+          )}
+        </div>
       )}
       <div className="only-heard" role="status">
         {sending ? "Sending" : ""}

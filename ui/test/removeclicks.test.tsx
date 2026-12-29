@@ -8,7 +8,7 @@
 // Layout's sizes are taken from the page in headless Chrome at 1280, 640 and
 // 480 pixels wide, where the prompt's sentence wraps to 2, 5 and 10 lines, and
 // Cancel goes under Remove session at 480. With a permission request waiting,
-// the send choices then lie under both buttons there.
+// the message box then lies under both buttons there.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";

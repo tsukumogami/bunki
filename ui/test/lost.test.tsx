@@ -255,6 +255,10 @@ test("a task that can't take messages shows the sentence in place of Send, and i
     assert.ok(!root.textContent.includes("and send") && !root.textContent.includes("this turn ends."), "no other way to send, and no line");
     const box = byId(root, "message-text");
     assert.ok(box.hasAttribute("readonly"), "the box is read-only");
+    assert.equal(box.getAttribute("placeholder"), null, "it doesn't ask for a message");
+    const order = elements(root);
+    const said = order.find((e) => e.hasClass("notice") && e.textContent === sentence);
+    assert.ok(said !== undefined && order.indexOf(said) < order.indexOf(box), "the sentence stands over the box");
 
     const form = elements(root).find((e) => e.localName === "form" && elements(e).includes(box));
     assert.ok(form);

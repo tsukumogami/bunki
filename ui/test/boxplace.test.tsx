@@ -41,8 +41,6 @@ const HEIGHTS: [string, number][] = [
   // The field with its arrow, and the line under it.
   ["message-field", 60],
   ["message-line", LINE_UNDER],
-  // The sentence in place of the line: the styles put it there.
-  ["cannot-message", LINE_UNDER],
   ["item", 100],
   ["own-message", 70],
 ];
@@ -405,9 +403,9 @@ for (const { way, doc, mark, says, stillAsked } of ENDS) {
       assert.ok(!page.all().some((e) => e.textContent === "Send answer"), "no way to answer it here");
       assert.ok(page.text().includes("MariaDB, please"), "the words typed in the card");
       assert.equal(page.typed(), "half a thought", "the words typed in the message box");
-      // A message to one that isn't running goes at once, so there the line goes.
-      const line = page.all().some((e) => e.hasClass("message-line") || e.hasClass("cannot-message"));
-      assert.equal(line, mark !== "not_running");
+      // A message to one that isn't running goes at once and a gone one takes none, so there the line goes.
+      const line = page.all().some((e) => e.hasClass("message-line"));
+      assert.equal(line, mark !== "not_running" && mark !== "gone");
       assert.equal(page.top(page.field()), box + (line ? 0 : LINE_UNDER), "the message box hasn't moved but for its line");
     });
   });
@@ -533,6 +531,25 @@ test("Send is described by the line under the field: with its words as it change
     page.mark = "your_turn";
     await page.poll({ items: items(1) });
     assert.equal(described(), null);
+  });
+});
+
+test("a press in the box beside the text puts the focus in the field and keeps it there", async (t) => {
+  await withPage(t, { items: items(1) }, async (page) => {
+    const press = async (on: FakeElement) => {
+      const event = new FakeEvent("mousedown");
+      await act(async () => {
+        on.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+    let focused = 0;
+    Reflect.set(page.field(), "focus", () => focused++);
+    assert.equal(await press(page.shown("message-field")), true, "the press would take the focus from the field");
+    assert.equal(focused, 1);
+    assert.equal(await press(page.field()), false, "the field takes its own presses");
+    assert.equal(await press(page.send()), false, "so does the arrow");
+    assert.equal(focused, 1);
   });
 });
 

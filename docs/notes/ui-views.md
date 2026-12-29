@@ -632,8 +632,10 @@ button takes no press for 700 ms after it appeared, moved or came to do somethin
 nor one begun before that (`settles`, below). Tab goes from the field to the arrow to
 the button.
 Both sentences of the line are drawn, and the styles show the short one where the long
-one doesn't fit beside the button, so nothing wraps and the field stays where it is at
-480 pixels too. The line itself comes when a turn starts and goes when it ends, and
+one doesn't fit, with or without the button, so nothing wraps or passes the field's
+edges and the field stays where it is at 480 pixels too. For a session that can't take
+messages the line and the arrow go, and the sentence that says why stands over the
+field with the other notices. The line itself comes when a turn starts and goes when it ends, and
 the field moves by its height then.
 The field is one line high when empty and grows to eight, then scrolls in itself. On a
 low window it grows less, to two lines at 320 pixels high; that rule has the same

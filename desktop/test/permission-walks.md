@@ -21,8 +21,8 @@ C1 to C5 are the release walks' P1 to P5, and their clauses are:
   5). P3c: a task started before the restart gets its next request as a
   card (C3's last step).
 - P4a: Decline and send closes the card within 5 seconds (C4 step 2).
-  P4b: Send when the turn ends keeps the card and holds the message (C4
-  steps 4 and 5).
+  P4b: the arrow keeps the card and holds the message (C4 steps 4
+  and 5).
 - P5a: a toolkit question shows Waiting on you and a notice (C5 step 2).
   P5b: while it's open, no card, raw JSON or "answered or ended" line
   shows (C5 step 2). P5c: answering there clears the notice within 10
