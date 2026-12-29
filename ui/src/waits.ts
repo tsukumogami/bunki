@@ -338,6 +338,9 @@ export interface SessionWait {
   sentence?: string | undefined;
   items?: string[];
   recorded?: string;
+  // since is when a session that waits for the person's next message recorded
+  // that, which is when it replied.
+  since?: string;
   stale?: boolean;
 }
 
@@ -451,7 +454,7 @@ const needSentences: Record<NeedKind, string> = {
   check: "Asks you to check something.",
   review: "Asks you for a review.",
 };
-const holdSentences: Record<string, string> = {
+export const holdSentences: Record<string, string> = {
   permission: "Asks for permission.",
   question: "Asks you a question.",
   dialog: "Shows a dialog that waits for your answer.",
@@ -724,7 +727,7 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
     return { kind: "need", mark: "waiting", line, sentence: id === undefined ? undefined : asksSentence(id, doc, ctx), ...header };
   }
   if (lead.kind === "next-instruction") {
-    return { kind: "next", mark: "your_turn", line, ...header };
+    return { kind: "next", mark: "your_turn", line, since: wait.recorded_at, ...header };
   }
   return { kind: "other", mark: "wait", line, sentence: goesOnSentence(open, ctx), ...header };
 }
