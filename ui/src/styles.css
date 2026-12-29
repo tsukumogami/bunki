@@ -184,7 +184,7 @@ time,
  * up, over the edge the sheet draws outside itself and the top of its own edge,
  * so the title bar and the list stay one surface. It ends where the sheet ends. */
 .tasks.over {
-  z-index: 4;
+  z-index: 9;
   margin-bottom: var(--s-2);
   border-radius: 0 var(--r-3) var(--r-3) 0;
   background: var(--rail);
@@ -242,7 +242,7 @@ time,
 /* What the list covered takes no press while the list is there and for a
  * moment after it has gone: this lies over it, with nothing to see. */
 .veil {
-  z-index: 3;
+  z-index: 8;
   grid-row: 2 / -1;
   grid-column: 2;
 }
@@ -2582,7 +2582,7 @@ time,
 }
 
 .head-lines p,
-.head-lines ul {
+.head-lines .conversation-wait-items {
   margin: 0;
 }
 
