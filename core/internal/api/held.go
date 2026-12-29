@@ -103,10 +103,22 @@ func (s *Server) WaitsOnPerson(taskID string) *pagedata.Card {
 	return nil
 }
 
-// hold holds text for t. busy is niwa's answer when a send met a busy task:
-// if the message can't be held, that answer goes back as it is. Once
+// holdWaiting holds text, sent as an interrupt, for a task that waits on a
+// person. Where it can't be held, it's refused, with the same reason.
+func (s *Server) holdWaiting(w http.ResponseWriter, r *http.Request, t held.Task, text string) {
+	waits := niwarun.Answer{Outcome: niwarun.Refused, Reason: refusal.Waiting}
+	if s.held == nil {
+		writeJSON(w, actResult(waits))
+		return
+	}
+	s.hold(w, r, t, text, &waits)
+}
+
+// hold holds text for t. notNow is the refusal a send met that is held for it, of
+// a busy task or one that waits on a person: if the message can't be held, that
+// answer goes back as it is. Once
 // bunki-core is stopping, the store's HoldStopping says where the text goes.
-func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, busy *niwarun.Answer) {
+func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, notNow *niwarun.Answer) {
 	keep := s.held.Hold
 	if s.runs.isStopping() || s.stopping() {
 		keep = s.held.HoldStopping
@@ -117,9 +129,13 @@ func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text 
 	}
 	switch {
 	case err == nil:
-		writeJSON(w, ActResult{Result: resultHeld, Declined: []niwarun.Declined{}})
-	case busy != nil:
-		writeJSON(w, actResult(*busy))
+		res := ActResult{Result: resultHeld, Declined: []niwarun.Declined{}}
+		if notNow != nil && notNow.Reason == refusal.Waiting {
+			res.Reason = refusal.Waiting
+		}
+		writeJSON(w, res)
+	case notNow != nil:
+		writeJSON(w, actResult(*notNow))
 	case errors.Is(err, held.ErrTooLong):
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
 	case errors.Is(err, held.ErrUnreadable):

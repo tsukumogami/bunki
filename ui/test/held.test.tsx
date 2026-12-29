@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText, WITHDRAW_FAILED } from "../src/MessageBox";
+import { afterSend, HELD_BUSY, HELD_CHOSEN, HELD_WAITS, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText, WITHDRAW_FAILED } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -284,6 +284,22 @@ test("a message sent at once to a session that turns out to be busy leaves the b
   assert.deepEqual(modes, ["now"]);
   const notice = elements(container).find((e) => e.hasClass("held-notice"));
   assert.equal(notice?.textContent, HELD_BUSY);
+  assert.equal(Reflect.get(textarea(container), "value"), "");
+  await act(() => root.unmount());
+});
+
+test("an interrupt that finds the session waiting on the person is held, and the window says that's why", async () => {
+  const modes: string[] = [];
+  const fetchFn: Fetch = async (_input, init) => {
+    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+    return reply(200, { result: "held", reason: "waiting", declined: [] });
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
+  await pickMode(container, "Interrupt and send");
+  await sendFrom(container, "stop and look at the logs");
+  assert.deepEqual(modes, ["interrupt"]);
+  const notice = elements(container).find((e) => e.hasClass("held-notice"));
+  assert.equal(notice?.textContent, HELD_WAITS);
   assert.equal(Reflect.get(textarea(container), "value"), "");
   await act(() => root.unmount());
 });

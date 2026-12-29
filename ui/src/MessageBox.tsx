@@ -7,7 +7,7 @@ import type { Held, Mark } from "./types";
 // Notice is what the box shows about the last send.
 export type Notice =
   | { kind: "sent"; text: string; declined: Declined[]; requestDeclined?: boolean }
-  | { kind: "held"; busy: boolean }
+  | { kind: "held"; busy: boolean; waits?: boolean }
   | { kind: "refused"; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-sent" }
@@ -38,6 +38,7 @@ export function besides(earlier: readonly Notice[], next: Notice): Notice[] {
 
 // The sentences about holding a message.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
+export const HELD_WAITS = "The session is waiting on you, so bunki didn't interrupt it. bunki is holding this message and sends it when the turn ends.";
 export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
@@ -97,7 +98,7 @@ export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): 
           : { kind: "sent", text, declined: r.declined },
       };
     case "held":
-      return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
+      return { text: "", notice: r.waits === true ? { kind: "held", busy: false, waits: true } : { kind: "held", busy: mode !== "hold" } };
     case "refused":
       return { text, notice: refused(r.sentence, r.detail, r.mayHaveArrived) };
     case "unreadable":
@@ -412,7 +413,7 @@ export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: s
     case "held":
       return (
         <p className="notice held-notice" role="status">
-          {notice.busy ? HELD_BUSY : HELD_CHOSEN}
+          {notice.waits === true ? HELD_WAITS : notice.busy ? HELD_BUSY : HELD_CHOSEN}
         </p>
       );
     case "refused":

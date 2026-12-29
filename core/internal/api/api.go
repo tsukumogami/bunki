@@ -478,9 +478,10 @@ const (
 // message sends the page's text to a listed task through niwa retask, run
 // from the task's workspace root, or holds it for the turn's end. niwa's
 // answer alone decides whether the message was delivered. A busy answer
-// becomes a held message. Only an interrupt for a task bunki-core doesn't
-// mark Waiting runs retask with --interrupt; every other send runs it
-// without. A delivered message ends the session's prompt, so the request
+// becomes a held message, and so does an interrupt for a task that waits on a
+// person by now, whatever the page last read: only "Decline and send" may
+// decline what it waits on. Any other interrupt runs retask with --interrupt,
+// and every other send runs it without. A delivered message ends the session's prompt, so the request
 // bunki held for the task when the send began is ended as declined; a
 // refused or unreadable send leaves it held.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
@@ -554,8 +555,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if s.requests != nil {
 		pending = s.requests.Pending(task.Entry.ID)
 	}
+	if body.Mode == modeInterrupt && (pending != "" || s.waiting(task)) {
+		done()
+		s.holdWaiting(w, r, heldTask(task), body.Text)
+		return
+	}
 	var answer niwarun.Answer
-	if body.Mode == modeInterrupt && pending == "" && !s.waiting(task) {
+	if body.Mode == modeInterrupt {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
@@ -585,8 +591,8 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
-// waiting reports whether bunki-core marks task Waiting now, so a send
-// to it mustn't interrupt, whatever the page last read.
+// waiting reports whether bunki-core marks task Waiting now, so an
+// interrupt mustn't go to it, whatever the page last read.
 func (s *Server) waiting(task tasks.Task) bool {
 	return s.markOf(task) == pagedata.MarkWaiting
 }

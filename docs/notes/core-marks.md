@@ -133,9 +133,12 @@ command, and warns in the message box that sending now declines the wait,
 offering "Send when the turn ends" (held, the default) or "Decline and
 send" (the send mode `decline`), card or notice. "Decline and send" runs
 `niwa retask --json -- <target> <text>` without `--interrupt`, which ends
-the prompt the session is stopped on; so does an `interrupt` send to a task
-bunki-core itself marks `waiting`, and only "Interrupt and send" for a
-Working task adds `--interrupt`. A choice not sent goes back to "Send when the
+the prompt the session is stopped on. "Interrupt and send" (`interrupt`), which
+the page offers for a Working task, adds `--interrupt`. It never declines: when
+bunki-core itself marks the task `waiting`, or holds a request for it, by the
+time the message comes, niwa isn't run. The message is held, and the answer
+carries the reason `waiting`, which the box says; with nowhere to hold it, it's
+refused with that reason. A choice not sent goes back to "Send when the
 turn ends" when the task's mark changes, a lost connection's unknown
 included, and the text stays. When a send
 answers delivered and bunki

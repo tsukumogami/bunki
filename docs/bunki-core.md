@@ -60,7 +60,8 @@ during, or one it finds still running when it starts, shows as cut off.
 
 A message goes to a session through `niwa retask`. While a session is Working
 you choose between interrupting it and holding the message until its turn ends,
-the default. A send that finds the session still working is held too. bunki
+the default. A send that finds the session still working is held too, and so is
+an interrupt that finds it waiting on you, which declines nothing. bunki
 keeps one held message per session, survives its own restart with it, and
 delivers it once the turn ends. While niwa says that the session is busy or
 that another niwa command has it, bunki keeps the message and tries again. It
