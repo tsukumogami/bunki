@@ -648,18 +648,29 @@ hears from it. Without it a call with no result says "Can't tell how it ended",
 never "Running". Descriptions are shown as somebody wrote them. The working line
 turns only the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
 and it can't tell a description that reads the same ("Ran tests") from those.
+An agent at work says "Working" and one that ended "Finished", where another call
+says "Running" and nothing. One sent to the background has the dashed ring of
+"can't tell", since no end of it was read and it may still be at work.
+
+Files are counted by the name bunki-core gives. One outside the session's folder
+comes as its bare name, so two such files of one name count as one.
 
 Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
 row that can be opened is a button, and gives its kind and all its calls' ids.
 
 In the working line the comma after the words belongs to the dots that cut them
 (`text-overflow` with a text of its own), so it stands right after them. A browser
-that doesn't take a text there shows the dots without it.
+that doesn't take a text there shows the dots without it; Chrome 159 takes it.
 
 The working line's clock is its own and draws nothing else again. It wakes when
 its words change: each second for a minute, then each minute. It has
 `aria-live="off"`, so that no screen reader speaks the seconds; a view that puts it
 in a live region has to keep them out of it.
+
+Before a view shows the rows, two things are open. The states "Refused" and "Didn't
+finish" wait for what `core-sessions.md` lists as not known about them. And a
+run that grows moves its oldest shown row behind the button, also when that row has the
+keyboard's focus or is the open one.
 
 ## The page's store, not in use yet
 

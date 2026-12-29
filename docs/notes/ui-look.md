@@ -39,7 +39,8 @@ off the machine values and the wordmark.
 
 One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
-fill turns to `--hover`, then `--press`, and nothing else changes. A link in
+fill turns to `--hover`, then `--press`, and nothing else changes, except that a
+row for what a session ran is grey at rest and turns to `--ink`. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and

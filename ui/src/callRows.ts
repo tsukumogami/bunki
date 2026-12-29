@@ -114,15 +114,24 @@ const TOGETHER: [State, (n: number) => string][] = [
 // AgentMark is the shape at the start of an agent's row.
 export type AgentMark = "working" | "done" | "unknown" | "not_running";
 
+// agentMark can't tell more of an agent in the background than that it was sent
+// there: nobody has read an end, so it may be at work or not.
 export function agentMark(row: CallRow, live: boolean): AgentMark {
   const [call] = row.calls;
   const state = call === undefined ? "unknown" : stateOf(call, live);
-  return state === "running" ? "working" : state === "done" || state === "unknown" ? state : "not_running";
+  if (state === "running") {
+    return "working";
+  }
+  if (state === "background") {
+    return "unknown";
+  }
+  return state === "done" || state === "unknown" ? state : "not_running";
 }
 
 // rowState is what a row says at its right edge, or "" when there's nothing to
-// say. live is whether the session is Working or Waiting on you and the page
-// still hears from it.
+// say. An agent has a word for being at work and for its end, since its row
+// stands for work of its own. live is whether the session is Working or Waiting
+// on you and the page still hears from it.
 export function rowState(row: CallRow, live: boolean): string {
   const states = row.calls.map((c) => stateOf(c, live));
   const [only] = states;
@@ -157,9 +166,10 @@ export function runningCalls(calls: readonly CallFact[]): CallFact[] {
   return calls.filter((c) => c.state === "running");
 }
 
-// nowWords is what a call at work is doing. Only words bunki-core made are
-// turned: "Ran npm" is its own for a command without a description, and "Used
-// Grep" for any other tool.
+// nowWords is what a call at work is doing. The words bunki-core makes itself
+// are turned: "Ran npm" for a command without a description, and "Used Grep" for
+// any other tool. A description that reads the same, "Ran tests", can't be told
+// from them and is turned too.
 export function nowWords(c: CallFact): Words {
   const [file] = c.files ?? [];
   if (namesFile(c) && file !== undefined) {

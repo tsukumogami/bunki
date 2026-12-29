@@ -111,7 +111,7 @@ export function Rows({
           </span>
         </button>
       )}
-      <ul>
+      <ul className="call-list">
         {(all ? rows : rows.slice(earlier)).map((row) => (
           <li key={row.id}>
             <RowView row={row} live={live} open={open !== undefined && row.calls.some((c) => c.id === open)} onOpen={onOpen} />

@@ -42,7 +42,7 @@ test("an agent that runs is working, and one that ended has finished", () => {
   assert.deepEqual(agent("failed"), ["Failed", "not_running"]);
   assert.deepEqual(agent("denied"), ["Refused", "not_running"]);
   assert.deepEqual(agent("stopped"), ["Didn't finish", "not_running"]);
-  assert.deepEqual(agent("background"), ["Sent to the background", "not_running"]);
+  assert.deepEqual(agent("background"), ["Sent to the background", "unknown"]);
 });
 
 test("neighbours that read share a row, neighbours that change share one, and nothing else does", () => {

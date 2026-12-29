@@ -2549,7 +2549,7 @@ time,
   margin: 0 0 var(--s-3);
 }
 
-.call-rows ul {
+.call-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2634,15 +2634,17 @@ time,
   font-family: var(--f-ui);
 }
 
+/* A shared row can count many endings: they wrap before they push the words out. */
 .call-state {
   display: flex;
   flex: none;
+  max-width: 60%;
   align-items: center;
   gap: 6px;
   margin-left: auto;
   font-size: var(--t-word);
   line-height: var(--lh-word);
-  white-space: nowrap;
+  text-align: right;
 }
 
 .working-line {
@@ -2664,7 +2666,8 @@ time,
 
 /*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill alone changes, so nothing moves or resizes.
+ * place that says how: the fill alone changes, so nothing moves or resizes,
+ * and only the words of a row for what a session ran change colour with it.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
@@ -2674,7 +2677,10 @@ time,
   background: var(--hover);
 }
 
-/* A row for what a session ran is grey at rest, and turns to the text's ink. */
+/*
+ * A row for what a session ran is grey at rest, so that it stands back from the
+ * messages around it. Under the pointer it's what's being read, and takes their ink.
+ */
 :root .call-row:enabled:hover {
   color: var(--ink);
 }

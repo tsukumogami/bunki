@@ -164,7 +164,7 @@ test("a row is 14 on 20 with 4 above and below, its words are cut and its state 
     }
   };
   has(one("call-row"), { "font-size": "var(--t-row)", "line-height": "var(--lh-row)", padding: "var(--s-1) var(--s-2)" });
-  has(one("call-state"), { "font-size": "var(--t-word)", "margin-left": "auto", flex: "none", "white-space": "nowrap" });
+  has(one("call-state"), { "font-size": "var(--t-word)", "margin-left": "auto", flex: "none", "max-width": "60%", "text-align": "right" });
   has(one("call-what"), { "min-width": "0" });
   const cut = { "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" };
   has(one("call-text"), cut);
@@ -179,4 +179,14 @@ test("an agent's check keeps its grey when the row's words turn to ink", () => {
   const check = all(page).find((e) => e.classes.has("call-check"));
   assert.ok(check !== undefined);
   assert.equal(sheet.style(check).get("color"), "var(--ink-2)");
+});
+
+test("the open row has the accent's tint and a blue edge at its left", () => {
+  const sheet = readSheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
+  const one = call("command", "Ran npm");
+  const page = readMarkup(renderToStaticMarkup(<Rows list={[one]} live open={one.id} onOpen={() => {}} />));
+  const row = all(page).find((e) => e.classes.has("call-open"));
+  assert.ok(row !== undefined);
+  assert.equal(sheet.style(row).get("background"), "var(--accent-tint)");
+  assert.equal(sheet.style(row).get("box-shadow"), "inset 3px 0 0 var(--accent)");
 });
