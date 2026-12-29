@@ -858,7 +858,8 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "Newest messages turning into the narrower Waiting on you uncovers a part of ${name}: a press there answers nothing" f58742370039
 - test: `ui/test/misclick.test.tsx` "Waiting on you going away from close ${where} ${name}: a tap meant for it answers nothing" 2c8bad692cd1
 - test: `ui/test/misclick.test.tsx` "Waiting on you ${how} from over ${name}: the card takes no press for 700 ms and stays where that put it" fe75c316ec9e
-- test: `ui/test/misclick.test.tsx` "on a low window ${where}, ${what} with the pointer anywhere: a press without moving it answers only a button it was on already" e9bb1f36e331
+- test: `ui/test/misclick.test.tsx` "on a low window ${where}, ${what} with the pointer anywhere: a press without moving it answers only a button it was on already" bf353e154034
+- test: `ui/test/misclick.test.tsx` "on a window ${getting}, ${typing ? "typing, " : ""}the pointer where ${name} comes: a press there answers nothing, and one on the button does" c25e346367bf
 - test: `ui/test/misclick.test.tsx` "on a low window with ${name} under the strip, a question under the request going: the strip stays, and a press on it answers nothing" f7807e286719
 - test: `ui/test/misclick.test.tsx` "a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later" e36eea20ddb4
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}" fb3121294006

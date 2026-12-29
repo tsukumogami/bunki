@@ -3859,7 +3859,6 @@ const CHANGES: [string, (core: FakeCore) => void, (core: FakeCore, page: Page) =
   ["a request's text getting longer", () => {}, (core) => void core.cards.set("alpha", card("r1", 7))],
   ["messages coming", () => {}, (core) => void core.items.set("alpha", messages(15))],
   ["a question under the request going", (core) => void core.questions.set("alpha", question(5)), (core) => void core.questions.delete("alpha")],
-  ["the window no longer low", () => {}, (_, page) => void Object.assign(page.layout, { low: false, view: VIEW_HEIGHT })],
 ];
 
 for (const [what, before, change] of CHANGES) {
@@ -3884,7 +3883,7 @@ for (const [what, before, change] of CHANGES) {
             await page.refresh();
             await page.frame();
             const says = `${name}, the pointer at ${y}`;
-            if (by === "box" && page.layout.low) {
+            if (by === "box") {
               assert.equal(box(), stood, `the box stays: ${says}`);
             }
             const card = page.button(name);
@@ -3893,7 +3892,7 @@ for (const [what, before, change] of CHANGES) {
             for (const later of [AT_ONCE, LATER]) {
               page.now += later;
               await page.clickAt(at);
-              if (on.localName !== "button") {
+              if (!BUTTONS.some((own) => own === on.textContent)) {
                 assert.deepEqual(core.answers, [], `${later} ms later: ${says}`);
               }
             }
@@ -3905,6 +3904,59 @@ for (const [what, before, change] of CHANGES) {
         assert.ok(shown > 0, "the card shows");
       }
     });
+  }
+}
+
+// A window gets low as it's made lower, and stops being low as it's made wider, with
+// its height as it was.
+for (const [getting, from, to] of [
+  ["getting low", { low: false, view: VIEW_HEIGHT }, { low: true, view: LOW_VIEW }],
+  ["no longer low", { low: true, view: 630 }, { low: false, view: 630 }],
+] as const) {
+  for (const typing of [false, true]) {
+    for (const name of BUTTONS) {
+      test(`on a window ${getting}, ${typing ? "typing, " : ""}the pointer where ${name} comes: a press there answers nothing, and one on the button does`, async (t) => {
+        withFocus(t);
+        // Where the button comes with the pointer out of the way.
+        let at: Point = { x: ACROSS[name], y: 0 };
+        for (const pointed of [false, true]) {
+          const core = twoWait();
+          core.questions.clear();
+          core.cards.set("alpha", card("r1", 3));
+          await withPage(t, core, async (page) => {
+            Object.assign(page.layout, from);
+            await page.select("alpha");
+            if (typing) {
+              await page.turned(9999);
+              messageField(page).focus();
+            }
+            page.now += LATER;
+            if (pointed) {
+              await page.point(at);
+              assert.ok(page.layout.hit(at.x, at.y) !== page.button(name), `${name} isn't there yet`);
+            }
+            Object.assign(page.layout, to);
+            await page.refresh();
+            await page.frame();
+            const r = page.layout.rect(page.button(name));
+            if (!pointed) {
+              at = { x: ACROSS[name], y: (r.top + r.bottom) / 2 };
+              assert.ok(page.layout.hit(at.x, at.y) === page.button(name), `${name} comes into view, at ${at.y}`);
+              return;
+            }
+            assert.ok(roomLeft(page) > 0 && (r.bottom < at.y || r.top > at.y), "the button keeps clear of the pointer");
+            for (const later of [AT_ONCE, LATER]) {
+              page.now += later;
+              await page.clickAt(at);
+              assert.deepEqual(core.answers, [], `${later} ms later`);
+            }
+            page.now += LATER;
+            await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+            assert.equal(core.answers.length, 1, "a press on the button answers");
+          });
+        }
+      });
+    }
   }
 }
 
