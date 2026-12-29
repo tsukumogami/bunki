@@ -519,7 +519,12 @@ time,
   line-height: var(--lh-bar);
 }
 
-/* The line lies round the item, outside its fill. */
+/* The line lies round the item, outside its fill, and over the item below, whose
+ * fill would cover its lowest pixel under the pointer. */
+.menu-item.current {
+  position: relative;
+}
+
 .menu-item.current,
 .icon-item.current {
   box-shadow: 0 0 0 1px var(--rail-selected-line);
