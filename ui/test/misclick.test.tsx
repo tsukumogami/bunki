@@ -1000,9 +1000,9 @@ for (const [size, lines] of [
         const top = page.layout.rect(box).top;
 
         const holds = (when: string) => {
-          assert.strictEqual(page.all((e) => e.getAttribute("id") === "message-text", "message text field"), box, `the same field ${when}`);
+          assert.ok(page.all((e) => e.getAttribute("id") === "message-text", "message text field") === box, `the same field ${when}`);
           assert.equal(Reflect.get(box, "value"), "half a sentence", `its text ${when}`);
-          assert.strictEqual(dom.document.activeElement, box, `its focus ${when}`);
+          assert.ok(dom.document.activeElement === box, `its focus ${when}`);
           assert.equal(page.layout.rect(box).top, top, `its place ${when}`);
         };
         core.tasks = [task("alpha", 0, PERMISSION)];
@@ -1393,8 +1393,8 @@ for (const name of BUTTONS) {
           const field = dom.document.createElement(from);
           dom.document.activeElement = field;
           const on = await page.down(page.middle(page.button(name), ACROSS[name]));
-          assert.equal(on, page.button(name));
-          assert.equal(dom.document.activeElement, on, "the press brought the focus to the button");
+          assert.ok(on === page.button(name), "the press reached the button");
+          assert.ok(dom.document.activeElement === on, "the press brought the focus to the button");
           await page.resize(page.layout.wrapped + 1);
           page.now += LATER;
           await page.up(on);

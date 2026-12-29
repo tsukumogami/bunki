@@ -42,8 +42,7 @@ interface Props {
   // onSelect selects the raiser, or the top session when the raiser isn't
   // listed.
   onSelect: () => void;
-  // className is the item's own class where it's drawn: the band's or the
-  // home view's.
+  // className is the item's own class where it's drawn.
   className: string;
 }
 
@@ -59,7 +58,7 @@ interface Props {
 //
 // The item is a group named by its kind word, its stop word, what's needed
 // and its question, and Tab stops on it, so a screen reader moving through
-// the band or the home view hears what the need is and whether its raiser is
+// the Waiting screen or the home view hears what the need is and whether its raiser is
 // stopped on it before reaching the controls.
 export function NeedItem({ need, unchecked, lost, states, stop, raiser, onSelect, className }: Props) {
   const id = useId();

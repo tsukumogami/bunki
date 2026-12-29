@@ -21,8 +21,10 @@ export function settles(key: string): { "data-settles": string } {
 // scrolls, a scroll is still the person's doing.
 const SCROLLED_MS = 500;
 
-// SCROLL_KEYS scroll the page or bring the next button into view.
+// SCROLL_KEYS scroll the page or bring the next button into view. Typed in a
+// text field they move the caret instead, all but Tab.
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", "Tab", " "]);
+const TEXT_FIELDS = new Set(["input", "textarea"]);
 
 // LET_GO_MS is how long after a press is let go of its click may still come.
 const LET_GO_MS = 1000;
@@ -137,7 +139,8 @@ export function useSettle(): void {
     };
     const press = (e: Event) => {
       const key = e.type === "keydown" ? (e as KeyboardEvent).key : undefined;
-      if (key !== undefined && SCROLL_KEYS.has(key)) {
+      const typed = TEXT_FIELDS.has((e.target as Element | null)?.localName ?? "") && key !== "Tab";
+      if (key !== undefined && SCROLL_KEYS.has(key) && !typed) {
         scrolledAt = e.timeStamp;
       }
       if (key === undefined || key === "Enter" || key === " ") {

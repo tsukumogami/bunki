@@ -318,6 +318,26 @@ test("the person's own scrolling holds nothing up", async (t) => {
   }
 });
 
+test("a key typed in a text field is no scroll of the person's: what the page then scrolls under the pointer takes no press", async (t) => {
+  for (const field of ["input", "textarea"]) {
+    for (const key of [" ", "Home", "End", "ArrowUp", "ArrowDown"]) {
+      await t.test(`${JSON.stringify(key)} in ${field}`, async (st) => {
+        await withPage(st, async (page) => {
+          const typed = dom.document.createElement(field);
+          page.root.appendChild(typed);
+          await page.send(typed, ["keydown", "keyup"], { key });
+          page.list().scrollTop = ROW;
+          await page.send(page.list(), ["scroll"]);
+          await page.clickAt(MIDDLE);
+          const opened = page.opened();
+          typed.remove();
+          assert.equal(opened, undefined);
+        });
+      });
+    }
+  }
+});
+
 test("a row that moved while the person scrolled takes no press, as any that moved", async (t) => {
   await withPage(t, async (page) => {
     page.tasks = [task("new", 9), ...page.tasks];
