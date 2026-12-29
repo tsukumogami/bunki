@@ -140,6 +140,12 @@ ${dark}
       expect: /^plant\.css:9: --stack: /,
     },
     {
+      name: "a font name that starts with two dashes",
+      source: tokens("  --f-some: --apple-system, sans-serif;", ""),
+      config,
+      expect: /^plant\.css:9: --f-some: --apple-system, sans-serif is not a six-digit hex colour/,
+    },
+    {
       name: "a var() of a token that isn't there",
       source: tokens("  --lost: var(--nowhere);", ""),
       config: { ...config, decorative: [...config.decorative, "--lost"] },
