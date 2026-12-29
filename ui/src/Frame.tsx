@@ -391,7 +391,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       </aside>
       {band(over)}
       {/* What the list covers can't be reached by the keyboard either. */}
-      <main className="column main" ref={main} tabIndex={-1} inert={over}>
+      <main className="column main sheet" ref={main} tabIndex={-1} inert={over}>
         {children}
       </main>
       {/* This column holds nothing yet and takes no space (styles.css). */}
