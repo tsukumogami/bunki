@@ -38,6 +38,10 @@ type Call struct {
 	// Burst.
 	Offset int64
 
+	// resultAt is where the line of the call's result starts, for one with a
+	// Burst; 0 while none has been read.
+	resultAt int64
+
 	// use is the call's own id, which its result names.
 	use string
 
@@ -97,7 +101,7 @@ func newCall(burst, id string, b block, at string) Call {
 // prompt, so its content, most of a record's bytes, is decoded only here.
 func (r *reader) results(l line) bool {
 	results, found := resultsOf(l)
-	giveResults(r.calls, results, l)
+	giveResults(r.calls, results, l, r.at)
 	for _, b := range results {
 		// From the end: a result is nearly always a recent call's.
 		for i := len(r.calls) - 1; i >= r.turnCalls; i-- {

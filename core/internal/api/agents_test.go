@@ -10,11 +10,13 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // agentAsks notes what the lister was asked.
 type agentAsks struct {
 	opened []string
+	texts  []string
 	window pagedata.ConversationWindow
 	during func()
 	listed func()
@@ -32,12 +34,17 @@ func (a *agentAsks) List(life context.Context, t tasks.Task, live bool) pagedata
 	return pagedata.Agents{Schema: pagedata.AgentsSchema, Status: pagedata.AgentsNone}
 }
 
-func (a *agentAsks) Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, bool) {
+func (a *agentAsks) Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, []transcript.CallPlace, bool) {
 	a.opened, a.window = append(a.opened, t.Entry.ID+" "+id), w
 	if a.during != nil {
 		a.during()
 	}
-	return pagedata.AgentConversation{Schema: pagedata.AgentConversationSchema, Agent: id}, id == "one"
+	return pagedata.AgentConversation{Schema: pagedata.AgentConversationSchema, Agent: id}, nil, id == "one"
+}
+
+func (a *agentAsks) CallText(_ context.Context, t tasks.Task, id string, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace, bool) {
+	a.texts = append(a.texts, t.Entry.ID+" "+id)
+	return pagedata.CallText{Schema: pagedata.CallTextSchema, Session: t.Entry.ID, Agent: id, Status: pagedata.CallTextNotInRecord}, p, id == "one"
 }
 
 func TestAgentConversationRoute(t *testing.T) {
@@ -91,6 +98,40 @@ func TestAgentConversationRoute(t *testing.T) {
 	}
 	if code, _ := get("a/agents/one/conversation"); code != http.StatusServiceUnavailable {
 		t.Errorf("with its places taken a read gives %d", code)
+	}
+}
+
+func TestAgentCallRoute(t *testing.T) {
+	srv, h, _ := stepsServer(map[string]string{"a": "/ws/a"}, newHeldKoto())
+	asks := &agentAsks{}
+	srv.SetAgents(asks)
+	get := func(path string) (int, string) {
+		t.Helper()
+		rec := <-serve(context.Background(), h, "/api/tasks/"+path)
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := get("a/calls/0123456789abcdef?agent=one"); code != http.StatusOK || !strings.Contains(body, `"agent":"one"`) || !strings.Contains(body, `"call":"0123456789abcdef"`) {
+		t.Errorf("a call of the agent gives %d %s", code, body)
+	}
+	// The reader refuses an id the session hasn't got, and no answer repeats it.
+	for _, id := range []string{"planted", "..%2Fplanted", "planted.jsonl"} {
+		if code, body := get("a/calls/0123456789abcdef?agent=" + id); code != http.StatusNotFound || strings.Contains(body, "planted") {
+			t.Errorf("a call of agent %s gives %d %s", id, code, body)
+		}
+	}
+	asks.texts = nil
+	for path, want := range map[string]int{
+		"a/calls/0123456789abcdef?agent=":           http.StatusNotFound,
+		"a/calls/planted?agent=one":                 http.StatusBadRequest,
+		"unlisted/calls/0123456789abcdef?agent=one": http.StatusNotFound,
+	} {
+		if code, _ := get(path); code != want || len(asks.texts) != 0 {
+			t.Errorf("%s gives %d and reads %v, want %d and nothing", path, code, asks.texts, want)
+		}
+	}
+	// The session's own calls aren't an agent's.
+	if get("a/calls/0123456789abcdef"); len(asks.texts) != 0 {
+		t.Errorf("a call of the session's reads %v", asks.texts)
 	}
 }
 
