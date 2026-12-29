@@ -496,16 +496,16 @@ function openItems(ordered: readonly WaitItem[], ctx: WaitContext): WaitItem[] {
 // for the files that already import it from this one.
 export { timeWords };
 
-// Waited is how long something has waited: short as the page shows it, "4 min",
-// and full as a screen reader says it, "4 minutes".
+// Waited is how long something has waited, or how long ago it was: short as the
+// page shows it, "4 min", and full as a screen reader says it, "4 minutes".
 export interface Waited {
   short: string;
   full: string;
 }
 
-// waitedWords says a span counted in seconds in whole minutes, hours or days,
-// and "now" under a minute, a negative span included. It's undefined for a span
-// that isn't a number.
+// waitedWords says a span counted in seconds, a wait's or the one since a session
+// was started, in whole minutes, hours or days, and "now" under a minute, a
+// negative span included. It's undefined for a span that isn't a number.
 export function waitedWords(seconds: number): Waited | undefined {
   if (!Number.isFinite(seconds)) {
     return undefined;

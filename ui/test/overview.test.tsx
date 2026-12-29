@@ -73,7 +73,7 @@ test("an entry is its state's shape, its name and its state's word, its age in t
   const [entry] = page.entries();
   assert.ok(entry !== undefined);
   assert.equal(entry.textContent.replace(/\s+/g, " ").trim(), "one Working");
-  assert.equal(page.all("span", "overview-name")[0]?.getAttribute("title"), "one, started 2h ago");
+  assert.equal(page.all("span", "overview-name")[0]?.getAttribute("title"), "one, started 2 h ago");
   assert.equal(elements(entry).filter((e) => e.localName === "svg").length, 1);
   await act(async () => {
     entry.dispatchEvent(new FakeEvent("click"));
