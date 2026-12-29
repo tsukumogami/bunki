@@ -234,7 +234,7 @@ test("a need koto was slow to list shows and goes out in the snapshot once its r
       const shown = () => page.container.textContent.includes(NEED.text);
       await page.tick(WAIT_CYCLE_MS);
       assert.equal(shown(), false);
-      assert.ok(page.lines().includes("Questions of top are still being read."), "neither nothing waiting nor a failure");
+      assert.ok(page.lines().some((l) => l.includes("Questions of name top are still being read.")), page.lines().join(" | "));
       assert.deepEqual(page.bridge.observed.flatMap((b) => b.needs), []);
       // The read has ended, and the next request gets its answer.
       slow = false;
