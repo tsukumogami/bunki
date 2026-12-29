@@ -24,11 +24,19 @@ any setting it doesn't know, before it builds anything. The settings:
 - `--memory-limit=<MB>`: how much memory one file's process may hold, 8192
   unless given.
 - `--test-timeout=<ms>`: how long one file may take, 1800000 (30 minutes) unless
-  given. This one is node's own. The longest file takes about 4 minutes on an
-  ordinary hosted run and has come to 10 on a slow one.
+  given. This one is node's own. The longest file takes about 2 minutes on an
+  ordinary hosted run.
 
 node counts a file with no test that matches the name pattern as passed, so
 look at the count of tests in a filtered run.
+
+## Keep files short enough to run side by side
+
+node runs the files at once and the tests of one file one after the other, so
+the suite takes at least as long as its longest file. The tests of a misplaced
+click are in eleven files, `misclick*.test.tsx`, one for each subject. The page
+and layout they share are in `ui/test/misclick.tsx`, which holds no test. Put a
+new one in the file its subject belongs to.
 
 ## Why a comparison of elements has a short error
 
