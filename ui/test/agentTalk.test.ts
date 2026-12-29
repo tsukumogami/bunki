@@ -190,6 +190,22 @@ test("a first ask further back is said to be, until Earlier messages reaches it"
   assert.deepEqual({ first, earlier, earlierState }, { first: { kind: "known", text: "do first" }, earlier: false, earlierState: "idle" });
 });
 
+test("a call at work in earlier messages is read again with the rest", async () => {
+  const run = (state: "running" | "done"): Item => ({ id: "r", kind: "burst", calls: 1, list: [{ id: "c", kind: "command", about: "Run the tests", state }] });
+  const page = new Page();
+  await page.answer({}, doc(50, 90, [say("y")]));
+  await page.clock.advance(TALK_POLL_MS);
+  page.talk.loadEarlier();
+  await page.answer({ before: "50" }, doc(0, 50, [ask("first"), run("running")]));
+  await page.answer({ from: "50" }, doc(50, 90, [say("y")]));
+  assert.deepEqual(page.ids(), ["r", "y"], "an answer asked for before they came takes nothing away");
+  const kept = page.talk.get().items?.[1];
+  await page.clock.advance(TALK_POLL_MS);
+  await page.answer({ from: "0" }, doc(0, 95, [ask("first"), run("done"), say("y")]));
+  assert.equal(page.talk.get().items?.[0]?.list?.[0]?.state, "done");
+  assert.ok(page.talk.get().items?.[1] === kept, "an item that didn't change is the same one");
+});
+
 test("Earlier messages takes the place of the look for the first ask, and the core never gets more than two reads", async () => {
   const page = new Page();
   await page.answer({}, doc(50, 90, [say("y")]));
@@ -229,9 +245,9 @@ test("a record that was replaced takes the place of everything held", async () =
   page.talk.loadEarlier();
   await page.answer({ before: "50" }, doc(0, 50, [ask("first"), say("x")]));
   await page.clock.advance(TALK_POLL_MS);
-  await page.answer({ from: "50" }, doc(0, 8, [ask("other"), say("new")]));
-  assert.deepEqual(page.ids(), ["new"]);
-  assert.deepEqual(page.talk.get().first, { kind: "known", text: "do other" });
+  await page.answer({ from: "0" }, doc(3, 8, [ask("other"), say("new")]));
+  assert.deepEqual(page.ids(), ["other", "new"]);
+  assert.deepEqual(page.talk.get().first, { kind: "reading" }, "it's looked for again");
 });
 
 test("a stale window before the start does so too", async () => {

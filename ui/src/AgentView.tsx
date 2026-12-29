@@ -5,9 +5,11 @@ import type { Talk, TalkReads } from "./agentTalk";
 import { AskedBox } from "./Asked";
 import { EarlierControl, Items } from "./Conversation";
 import { useReadingPlace } from "./conversationOrder";
+import { hasRunning } from "./conversationParts";
 import { Icon } from "./Icon";
 import { scrollerOf } from "./scroller";
 import { LOST } from "./TaskList";
+import { WorkingLine } from "./WorkingLine";
 import type { AgentState } from "./types";
 
 export const ALL_AGENTS = "All agents";
@@ -115,7 +117,7 @@ export function AgentView({
   useLayoutEffect(() => {
     column.current = box.current === null ? null : scrollerOf(box.current);
   }, []);
-  useReadingPlace(column, cards);
+  const { folding } = useReadingPlace(column, cards);
   useEffect(() => {
     if (takeFocus) {
       back.current?.focus({ preventScroll: true });
@@ -123,6 +125,7 @@ export function AgentView({
   }, [takeFocus]);
 
   const working = !lost && state === "working";
+  const calls = useMemo(() => items?.flatMap((item) => (hasRunning(item) ? (item.list ?? []) : [])) ?? [], [items]);
   const by = askedBy(starter, session);
   const text = first.kind === "known" ? first.text : undefined;
   const note = first.kind === "further" ? FURTHER_BACK : undefined;
@@ -150,7 +153,8 @@ export function AgentView({
       {items !== null && (
         <>
           {earlier && <EarlierControl earlier={{ state: earlierState, onLoad: talk.loadEarlier }} />}
-          <Items items={items} toolsShown={callsShown} live={working} working={working} ofAgent />
+          <Items items={items} toolsShown={callsShown} live={working} working={working} ofAgent onFold={folding} />
+          <WorkingLine calls={calls} working={working} />
         </>
       )}
       <p className="agent-last">{last}</p>

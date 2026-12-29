@@ -1,5 +1,6 @@
 import { browserView, type PageView } from "./agents";
 import { getAgentConversation, type AgentConversationResult, type AgentWindow, type Fetch } from "./api";
+import { keepItems } from "./conversationParts";
 import { realClock, type Clock } from "./poller";
 import type { AgentConversation, Item } from "./types";
 
@@ -28,7 +29,7 @@ export type FirstAsk = { kind: "known"; text: string } | { kind: "reading" | "fu
 // read said when it brought no conversation: gone, that the core has no such agent;
 // nothing, that there's no record; unreadable, that it can't tell.
 export interface Talk {
-  items: readonly Item[] | null;
+  items: Item[] | null;
   first: FirstAsk;
   earlier: boolean;
   earlierState: "idle" | "loading" | "failed";
@@ -43,26 +44,18 @@ function firstOf(items: readonly Item[]): FirstAsk {
   return item?.kind === "asked" ? { kind: "known", text: item.text ?? "" } : { kind: "none" };
 }
 
-// Older is the part before the window the page polls: its items, where it
-// starts, and whether the record holds more before that.
-interface Older {
-  items: readonly Item[];
-  start: string;
-  earlier: boolean;
-}
-
 // AgentTalk reads the conversation of one agent for as long as something
-// watches it and the window can be seen. It polls one window, from where that
-// started, so the window only grows; Earlier messages puts the ones before it in
-// front. An answer that starts elsewhere than asked is the core's latest window,
-// after the record was replaced, and takes the place of everything held.
+// watches it and the window can be seen. It polls one window, from its start to
+// the record's end, so the window only grows. Earlier messages puts the ones
+// before it in front, and the polls go on from there: a call at work in them is
+// read again too. An answer that starts elsewhere than asked is the core's latest
+// window, after the record was replaced, and takes the place of everything held.
 //
 // The core reads two of these at once. The polls take one place, and the other is
 // for Earlier messages and the look for the first ask, which gives way to it.
 export class AgentTalk {
   private held: Talk = EMPTY;
   private window: AgentConversation | null = null;
-  private older: Older | null = null;
   private first: FirstAsk = EMPTY.first;
   private earlierState: Talk["earlierState"] = "idle";
   private trouble: Talk["trouble"] = null;
@@ -107,7 +100,7 @@ export class AgentTalk {
   // loadEarlier reads the window before the earliest one held. A press while one
   // is on its way does nothing.
   readonly loadEarlier = (): void => {
-    const before = this.start();
+    const before = this.window?.start;
     if (this.earlierState === "loading" || before === undefined || !this.reading()) {
       return;
     }
@@ -121,7 +114,7 @@ export class AgentTalk {
         this.earlierState = "failed";
       } else if (doc.end === before && doc.start !== undefined) {
         this.earlierState = "idle";
-        this.older = { items: [...doc.items, ...(this.older?.items ?? [])], start: doc.start, earlier: doc.earlier === true };
+        this.window = { ...doc, items: [...doc.items, ...(this.window?.items ?? [])] };
       } else {
         this.replace(doc);
       }
@@ -221,8 +214,11 @@ export class AgentTalk {
       this.trouble = null;
       if (from !== undefined && r.value.start !== from) {
         this.replace(r.value);
+      } else if (from === this.window?.start) {
+        this.window = r.value;
       }
-      this.window = r.value;
+      // Any other answer was asked for before earlier messages came in front.
+      // The next poll reads from where those start.
     }
     this.tell();
     this.findFirst();
@@ -239,19 +235,14 @@ export class AgentTalk {
     this.side?.abort();
     this.side = undefined;
     this.window = doc;
-    this.older = null;
     this.first = EMPTY.first;
     this.earlierState = "idle";
-  }
-
-  private start(): string | undefined {
-    return this.older?.start ?? this.window?.start;
   }
 
   // findFirst looks for the first ask once, in the largest window before the
   // earliest one held. A read that fails is asked again after the next poll.
   private findFirst(): void {
-    const before = this.start();
+    const before = this.window?.start;
     if (this.first.kind !== "reading" || this.side !== undefined || before === undefined || this.trouble !== null || !this.reading()) {
       return;
     }
@@ -287,20 +278,23 @@ export class AgentTalk {
     return r.ok && r.value.status === "ok" ? r.value : null;
   }
 
-  // tell works out what's held and calls the watchers when it changed.
+  // tell works out what's held and calls the watchers when it changed. An item
+  // that didn't change stays the same object, so the view draws only the others.
   private tell(): void {
-    let items: readonly Item[] | null = null;
-    const earlier = (this.older ?? this.window)?.earlier === true;
+    let items: Item[] | null = null;
+    const earlier = this.window?.earlier === true;
     if (this.window !== null) {
-      items = [...(this.older?.items ?? []), ...this.window.items];
+      ({ items } = this.window);
       if (!earlier) {
         this.first = items.length === 0 ? EMPTY.first : firstOf(items);
         items = this.first.kind === "known" ? items.slice(1) : items;
       }
+      items = keepItems(this.held.items ?? [], items);
     }
-    const next: Talk = { items, first: this.first, earlier, earlierState: this.earlierState, trouble: this.trouble };
-    if (JSON.stringify(next) !== JSON.stringify(this.held)) {
-      this.held = next;
+    const { items: was, ...rest } = this.held;
+    const now = { first: this.first, earlier, earlierState: this.earlierState, trouble: this.trouble };
+    if (items !== was || JSON.stringify(now) !== JSON.stringify(rest)) {
+      this.held = { items, ...now };
       this.watchers.forEach((w) => w());
     }
   }
