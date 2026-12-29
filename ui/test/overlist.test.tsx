@@ -7,7 +7,8 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
 import { SETTLE_MS } from "../src/cardPlace";
-import { elements, FakeEvent } from "./dom";
+import { SPOT } from "../src/Frame";
+import { elements, type FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, memory, one, type Page, same, withPage } from "./framepage";
 import { REMOVE_SESSION } from "../src/Conversation";
 import type { Bridge } from "../src/notify";
@@ -58,19 +59,62 @@ test("a list under its usual width says so to the styles, for a finger's rows, a
   });
 });
 
-test("a press outside puts the list away, and the layer takes the presses after it for 700 ms", async (t) => {
-  const tick = clock(t);
+// covers says what the layer lies over: all of the main area, or a square, by
+// its left and top edges, its width and its height.
+function covers(page: Page): string[] | "all" | "nothing" {
+  const [layer] = byClass(page.root, "veil");
+  return layer === undefined ? "nothing" : layer.hasClass("spot") ? ["left", "top", "width", "height"].map((side) => layer.style[side] ?? "") : "all";
+}
+const at = (x: number, y: number) => new FakeEvent("click", { clientX: x, clientY: y });
+const HALF = SPOT / 2;
+
+const PRESSES: Record<string, (page: Page) => FakeElement> = {
+  "a press beside the list": (page) => one(page.root, "veil"),
+  "a session picked in it": (page) => page.row("one"),
+  "an item of its menu": (page) => one(page.side, "rail-waiting"),
+};
+
+for (const [what, press] of Object.entries(PRESSES)) {
+  test(`${what} puts the list away, and only the spot that was pressed takes no press for 700 ms`, async (t) => {
+    const tick = clock(t);
+    await withPage({ width: 600 }, async (page) => {
+      await open(page);
+      assert.equal(covers(page), "all");
+      await page.send(press(page), at(200, 300));
+      assert.equal(page.left, "bar");
+      const spot = [`${200 - HALF}px`, `${300 - HALF}px`, `${SPOT}px`, `${SPOT}px`];
+      assert.deepEqual(covers(page), spot, "the main area waits elsewhere too, or the second click of a double-click lands on it");
+      const view = page.view;
+      await page.send(one(page.root, "veil"), at(200, 300));
+      assert.equal(page.left, "bar");
+      assert.equal(page.view, view);
+      await tick(SETTLE_MS - 1);
+      assert.deepEqual(covers(page), spot);
+      await tick(1);
+      assert.equal(covers(page), "nothing");
+    });
+  });
+}
+
+test("a list put away by a key, or by what stays where it was, leaves nothing over the main area", async () => {
   await withPage({ width: 600 }, async (page) => {
-    await open(page);
-    await page.click(one(page.root, "veil"));
-    assert.equal(page.left, "bar");
-    assert.ok(veiled(page), "the second press of a double-click would land on the conversation");
-    await page.click(one(page.root, "veil"));
-    assert.equal(page.left, "bar");
-    await tick(SETTLE_MS - 1);
-    assert.ok(veiled(page));
-    await tick(1);
-    assert.ok(!veiled(page));
+    const ways: Record<string, () => Promise<void>> = {
+      Escape: () => page.send(page.fold, new FakeEvent("keydown", { key: "Escape" })),
+      "Control+B": () => page.send(page.fold, new FakeEvent("keydown", { key: "b", ctrlKey: true })),
+      "Enter on a row": () => page.send(page.row("one"), new FakeEvent("click", { detail: 0 })),
+      "the fold button": () => page.click(page.fold),
+      "the title bar": () => page.click(one(page.root, "topbar-fill")),
+    };
+    for (const [what, away] of Object.entries(ways)) {
+      await open(page);
+      await away();
+      assert.equal(page.left, "bar", what);
+      assert.equal(covers(page), "nothing", what);
+      // The icons that came under the list take a press at once too.
+      await page.click(page.icon("New"), performance.now());
+      assert.equal(page.view, "new-task", what);
+      await page.click(page.icon("Overview"));
+    }
   });
 });
 
@@ -158,20 +202,37 @@ test("a press beside the list leaves the focus where the keyboard can go on from
   });
 });
 
+// notified is a bridge, and select what a press on a session's notification does.
+let select: (id: string) => void = () => {};
+const notified: Bridge = {
+  onSelect: (fn: (id: string) => void) => {
+    select = fn;
+    return () => {};
+  },
+  onNotificationsOff: () => () => {},
+  observe: () => {},
+  listed: () => {},
+  notificationsOff: async () => false,
+  recheck: async () => {},
+  githubSignIn: async () => null,
+};
+
+test("a list that goes by itself leaves the layer over the whole main area for 700 ms", async (t) => {
+  const tick = clock(t);
+  await withPage({ width: 600, bridge: notified }, async (page) => {
+    await open(page);
+    await tick(5000);
+    await act(async () => select("one"));
+    assert.equal(page.left, "bar");
+    await tick(SETTLE_MS - 1);
+    assert.equal(covers(page), "all");
+    await tick(1);
+    assert.equal(covers(page), "nothing");
+  });
+});
+
 test("the list goes when something else changes what it lies over, and with a press on the title bar", async () => {
-  let select: (id: string) => void = () => {};
-  const bridge: Bridge = {
-    onSelect: (fn: (id: string) => void) => {
-      select = fn;
-      return () => {};
-    },
-    onNotificationsOff: () => () => {},
-    observe: () => {},
-    listed: () => {},
-    notificationsOff: async () => false,
-    recheck: async () => {},
-    githubSignIn: async () => null,
-  };
+  const bridge = notified;
   await withPage({ width: 600, bridge }, async (page) => {
     await open(page);
     await act(async () => select("one"));
@@ -272,6 +333,8 @@ test("the stylesheet: the layer lies over the main area's column and under the l
     Object.fromEntries(rules.flatMap((r) => (r.type === "rule" && r.selectors.includes(selector) ? r.declarations.map((d) => [d.property, d.value]) : [])));
   assert.equal(of(".veil")["grid-column"], "2");
   assert.equal(of(".veil")["grid-row"], "2 / -1");
+  // What's left of it is placed in the window, where the person pressed.
+  assert.equal(of(".veil.spot")["position"], "fixed");
   // Without a column of its own the main area goes beside the layer, in a
   // third column, and the layer is left with no width.
   assert.equal(of(".main")["grid-column"], "2");

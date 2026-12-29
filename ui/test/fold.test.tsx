@@ -97,14 +97,42 @@ test("a key held down on the fold button presses it once", async () => {
   });
 });
 
-test("a press on the bar just after the list folded does nothing", async (t) => {
+const FOLDS: Record<string, (page: Page) => Promise<void>> = {
+  "the button": (page) => page.click(page.fold),
+  "Control+B": (page) => page.send(page.root, new FakeEvent("keydown", { key: "b", ctrlKey: true })),
+};
+
+for (const [what, act] of Object.entries(FOLDS)) {
+  test(`the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it`, async (t) => {
+    t.mock.method(performance, "now", () => 5000);
+    for (const width of [1600, 600]) {
+      await withPage({ width }, async (page) => {
+        if (width === 1600) {
+          await act(page);
+          assert.equal(page.left, "bar");
+          await page.click(page.icon("New"), 5000);
+          assert.equal(page.view, "new-task", "an icon");
+        }
+        await act(page);
+        assert.equal(page.left, width === 1600 ? "list" : "over");
+        await page.click(page.row("one"), 5000);
+        assert.equal(page.view, "conversation", "a row");
+      });
+    }
+  });
+}
+
+test("a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back", async (t) => {
   t.mock.method(performance, "now", () => 5000);
   await withPage({ width: 1600 }, async (page) => {
-    await page.click(page.fold);
+    await page.resize(600);
     await page.click(page.icon("New"), 5000 + SETTLE_MS - 1);
     assert.equal(page.view, "overview");
-    await page.click(page.icon("New"), 5000 + SETTLE_MS);
-    assert.equal(page.view, "new-task");
+    await page.resize(1600);
+    await page.click(page.row("one"), 5000 + SETTLE_MS - 1);
+    assert.equal(page.view, "overview");
+    await page.click(page.row("one"), 5000 + SETTLE_MS);
+    assert.equal(page.view, "conversation");
   });
 });
 
