@@ -36,6 +36,15 @@ export interface Talk {
   trouble: "gone" | "nothing" | "unreadable" | null;
 }
 
+// Again is what came of reading the held window again: whether that worked, and
+// the items it brought.
+export interface Again {
+  ok: boolean;
+  items: readonly Item[];
+}
+
+const NOT_READ: Again = { ok: false, items: [] };
+
 const EMPTY: Talk = { items: null, first: { kind: "reading" }, earlier: false, earlierState: "idle", trouble: null };
 
 // firstOf reads the first ask out of items that begin at the record's start.
@@ -68,6 +77,8 @@ export class AgentTalk {
   private due = false;
   private busy = 0;
   private refused = false;
+  private ended = false;
+  private asking: { answer: Promise<Again>; tell: (r: Again) => void } | undefined;
 
   constructor(
     private readonly fetchFn: Fetch,
@@ -97,6 +108,33 @@ export class AgentTalk {
 
   readonly get = (): Talk => this.held;
 
+  // again reads the held window now rather than at the next poll, and says what
+  // came. The core then knows the calls in it again. A request joins the read
+  // that's under way, and none is made again because of its answer. While nothing
+  // is read, with nobody watching or the window hidden, it says at once that it
+  // didn't work.
+  readonly again = (): Promise<Again> => {
+    if (!this.reading()) {
+      return Promise.resolve(NOT_READ);
+    }
+    if (this.asking === undefined) {
+      let tell: (r: Again) => void = () => {};
+      const answer = new Promise<Again>((resolve) => (tell = resolve));
+      this.asking = { answer, tell };
+      if (this.poll === undefined) {
+        this.next();
+      }
+      return answer;
+    }
+    return this.asking.answer;
+  };
+
+  // end stops every read for good, whoever still watches.
+  end(): void {
+    this.ended = true;
+    this.run();
+  }
+
   // loadEarlier reads the window before the earliest one held. A press while one
   // is on its way does nothing.
   readonly loadEarlier = (): void => {
@@ -124,7 +162,7 @@ export class AgentTalk {
   };
 
   private reading(): boolean {
-    return this.watchers.size > 0 && !this.view.hidden() && !this.refused;
+    return this.watchers.size > 0 && !this.view.hidden() && !this.refused && !this.ended;
   }
 
   // run reads while it should, and otherwise ends every read and timer.
@@ -142,7 +180,14 @@ export class AgentTalk {
     this.timer = undefined;
     this.due = false;
     this.busy = 0;
+    this.answer(NOT_READ);
   };
+
+  private answer(r: Again): void {
+    const { asking } = this;
+    this.asking = undefined;
+    asking?.tell(r);
+  }
 
   // endSide ends the read before the window. An Earlier messages that was
   // waiting for it can be pressed again.
@@ -174,6 +219,7 @@ export class AgentTalk {
       }
       this.busy = 0;
       this.take(r, from);
+      this.answer(r.ok && r.value.status === "ok" ? { ok: true, items: r.value.items } : NOT_READ);
       if (this.due && this.reading()) {
         this.next();
       }
@@ -300,5 +346,31 @@ export class AgentTalk {
   }
 }
 
-// TalkReads is what the view needs of an AgentTalk.
-export type TalkReads = Pick<AgentTalk, "watch" | "get" | "loadEarlier">;
+// TalkReads is what the views need of an AgentTalk.
+export type TalkReads = Pick<AgentTalk, "watch" | "get" | "loadEarlier" | "again">;
+
+// OneTalk holds the AgentTalk of the opened agent, so that what shows the agent
+// and what shows a call of it read through the same one, and what was read is
+// there when the agent shows again. It holds one at most: another agent ends it,
+// and so does another session. It reads only while something watches it.
+export class OneTalk {
+  private held: { session: string; agent: string; talk: AgentTalk } | undefined;
+
+  constructor(private readonly make: (session: string, agent: string) => AgentTalk) {}
+
+  readonly of = (session: string, agent: string): AgentTalk => {
+    if (this.held?.session !== session || this.held.agent !== agent) {
+      this.held?.talk.end();
+      this.held = { session, agent, talk: this.make(session, agent) };
+    }
+    return this.held.talk;
+  };
+
+  // keepTo ends the one held unless it's of this session.
+  keepTo(session: string | null): void {
+    if (this.held !== undefined && this.held.session !== session) {
+      this.held.talk.end();
+      this.held = undefined;
+    }
+  }
+}

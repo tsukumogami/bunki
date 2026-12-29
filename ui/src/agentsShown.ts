@@ -1,12 +1,16 @@
 import type { AgentRow } from "./agents";
+import type { Line } from "./linePlace";
 
 // Opened is the agent the pane shows for a session. Each press makes a new one,
 // so a second press on the same agent can be told from none. name is the
 // agent's, and starter who asked it, as far as the page has known them since.
+// line is what the person was reading when the pane went on to something else,
+// none at the end.
 export interface Opened {
   id: string;
   name?: string;
   starter?: AgentRow["starter"];
+  line?: Line | undefined;
 }
 
 // AgentsShown is what the page shows of the agents: which one is opened in each

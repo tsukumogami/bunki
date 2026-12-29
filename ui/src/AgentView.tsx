@@ -7,6 +7,8 @@ import { AskedBox } from "./Asked";
 import { EarlierControl, Items } from "./Conversation";
 import { useReadingPlace } from "./conversationOrder";
 import { Icon } from "./Icon";
+import { useKeptLine } from "./linePlace";
+import type { Pressed } from "./Rows";
 import { scrollerOf } from "./scroller";
 import { settles } from "./settle";
 import type { AgentState } from "./types";
@@ -55,6 +57,10 @@ export function troubleWords(trouble: NonNullable<Talk["trouble"]>, had: boolean
   }
 }
 
+// OpenCall opens a call of an opened agent: the row that was pressed, the agent's
+// id, and what reads its conversation, which goes on for as long as it's watched.
+export type OpenCall = (row: Pressed, agent: string, talk: TalkReads) => void;
+
 // askedBy names who started the agent, when that has a name.
 function askedBy(starter: AgentRow["starter"], session: string): string | undefined {
   switch (starter.kind) {
@@ -88,9 +94,10 @@ function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentS
 // AgentView is one agent opened: its name and state with the way back to all
 // agents, which stay in view, then who asked it for what, its conversation, and
 // where to write to it. It reads through talk, and what it knows of the agent
-// comes from read. callsShown shows what the agent ran, as in the session's own
-// conversation. It takes the focus when takesFocus says the person has just
-// pressed for it, on the row that had it.
+// comes from read. onOpen opens a call of the agent's, and open is the id of the
+// one that's open. Without onOpen its rows can't be pressed. callsShown shows what
+// the agent ran, as in the session's own conversation. It takes the focus when
+// takesFocus says the person has just pressed for it, on the row that had it.
 export function AgentView({
   opened,
   session,
@@ -99,6 +106,8 @@ export function AgentView({
   lost = false,
   callsShown = true,
   takesFocus,
+  open,
+  onOpen,
   onBack,
 }: {
   opened: Opened;
@@ -108,6 +117,8 @@ export function AgentView({
   lost?: boolean;
   callsShown?: boolean;
   takesFocus?: Pick<AgentsShown, "takePress">;
+  open?: string | undefined;
+  onOpen?: OpenCall | undefined;
   onBack: () => void;
 }) {
   const { id } = opened;
@@ -123,6 +134,8 @@ export function AgentView({
     column.current = box.current === null ? null : scrollerOf(box.current);
   }, []);
   const { folding } = useReadingPlace(column, cards);
+  useKeptLine(box, column, opened, items !== null);
+  const press = useMemo(() => onOpen && ((row: Pressed) => onOpen(row, id, talk)), [onOpen, id, talk]);
   useEffect(() => {
     if (takesFocus?.takePress(opened) === true) {
       back.current?.focus({ preventScroll: true });
@@ -159,7 +172,7 @@ export function AgentView({
       {items !== null && (
         <>
           {earlier && <EarlierControl earlier={{ state: earlierState, onLoad: talk.loadEarlier }} />}
-          <Items items={items} toolsShown={callsShown} live={live} working={working} ofAgent onFold={folding} />
+          <Items items={items} toolsShown={callsShown} live={live} working={working} ofAgent open={open} onOpen={press} onFold={folding} />
         </>
       )}
       <p className="agent-last">{last}</p>

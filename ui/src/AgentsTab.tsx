@@ -2,7 +2,7 @@ import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyn
 import { AgentMark, agentWord } from "./AgentMark";
 import { agentState, orderAgents, useAgents, type AgentRow, type AgentsRead } from "./agents";
 import { AgentsHere, type Here } from "./agentsHere";
-import { AgentView } from "./AgentView";
+import { AgentView, type OpenCall } from "./AgentView";
 import { scrollerOf } from "./scroller";
 import { settles } from "./settle";
 
@@ -175,13 +175,20 @@ export const AgentsList = memo(function AgentsList({
 
 // AgentsTab is the pane's tab with the agents of the session shown, or one of
 // them opened. Its key makes another session's a new one, which takes over no
-// place in it.
-export function AgentsTab() {
+// place in it. onOpen, which has to stay the same function, opens a call of the
+// opened agent's, and open is the id of the one that's open. A call that started
+// an agent the page can't match to one opens the list instead.
+export function AgentsTab(calls: Calls) {
   const here = useContext(AgentsHere);
-  return here && <Tab key={here.session.id} {...here} />;
+  return here && <Tab key={here.session.id} {...here} {...calls} />;
 }
 
-function Tab({ session, reads, talkOf, shown, lost }: Here) {
+interface Calls {
+  open?: string | undefined;
+  onOpen?: OpenCall | undefined;
+}
+
+function Tab({ session, reads, talkOf, shown, lost, open: openCall, onOpen }: Here & Calls) {
   const read = useAgents(reads, session.id);
   const now = () => shown.get(session.id);
   const opened = useSyncExternalStore(shown.watch, now, now);
@@ -190,6 +197,12 @@ function Tab({ session, reads, talkOf, shown, lost }: Here) {
   const id = opened?.id;
   const talk = useMemo(() => (id === undefined ? null : talkOf(session.id, id)), [talkOf, session.id, id]);
   const open = useCallback((agent: string, name: string) => shown.open(session.id, agent, name), [shown, session.id]);
+  const toList = useCallback(() => {
+    place.current.handed = shown.get(session.id)?.id ?? null;
+    place.current.back = true;
+    shown.close(session.id);
+  }, [shown, session.id]);
+  const onCall = useMemo<OpenCall | undefined>(() => onOpen && ((row, agent, its) => (row.kind === "agent" ? toList() : onOpen(row, agent, its))), [onOpen, toList]);
   // The agent's row in the conversation is marked for as long as this shows it.
   useLayoutEffect(() => (id === undefined ? undefined : shown.show(session.id, id)), [shown, session.id, id]);
   if (opened === null || talk === null) {
@@ -205,11 +218,9 @@ function Tab({ session, reads, talkOf, shown, lost }: Here) {
       lost={lost}
       callsShown={ranShown}
       takesFocus={shown}
-      onBack={() => {
-        place.current.handed = opened.id;
-        place.current.back = true;
-        shown.close(session.id);
-      }}
+      open={openCall}
+      onOpen={onCall}
+      onBack={toList}
     />
   );
 }

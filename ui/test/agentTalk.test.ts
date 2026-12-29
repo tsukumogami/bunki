@@ -3,7 +3,7 @@
 // brings nothing says.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { AgentTalk, TALK_POLL_MS, TALK_RETRY_MS } from "../src/agentTalk";
+import { AgentTalk, OneTalk, TALK_POLL_MS, TALK_RETRY_MS } from "../src/agentTalk";
 import { agentConversationPath, type AgentWindow, type Fetch } from "../src/api";
 import type { Clock } from "../src/poller";
 import type { AgentConversation, Item } from "../src/types";
@@ -294,4 +294,93 @@ test("a refused read tells the page and asks no more", async () => {
   assert.equal(page.refused, 1);
   await page.clock.advance(5 * TALK_POLL_MS);
   assert.equal(page.asked.length, 1);
+});
+
+test("the held window can be read again at once, one read at a time, and the answer says what came", async () => {
+  const page = new Page();
+  const first = doc(0, 10, [ask("first"), say("b")]);
+  await page.answer({}, first);
+  assert.deepEqual(page.open(), []);
+  const told: unknown[] = [];
+  const again = () => void page.talk.again().then((r) => told.push(r));
+  again();
+  again();
+  await flush();
+  assert.deepEqual(page.open(), ["?from=0"], "at once, and once");
+  assert.deepEqual(told, []);
+  await page.answer({ from: "0" }, first);
+  const came = { ok: true, items: first.items };
+  assert.deepEqual(told, [came, came]);
+  assert.deepEqual(page.open(), [], "no read is made again because of its answer");
+  await page.clock.advance(TALK_POLL_MS - 1);
+  assert.deepEqual(page.open(), []);
+  await page.clock.advance(1);
+  assert.deepEqual(page.open(), ["?from=0"], "the polls go on");
+  again();
+  assert.deepEqual(page.open(), ["?from=0"], "it joins the poll under way");
+  await page.answer({ from: "0" }, none("unreadable"));
+  assert.deepEqual(told.at(-1), { ok: false, items: [] });
+});
+
+test("reading again says that it didn't work when nothing is read, when it's cut off, and once the core refuses", async () => {
+  const no = { ok: false, items: [] };
+  const page = new Page();
+  await page.answer({}, doc(0, 10, [say("b")]));
+  page.show(false);
+  assert.deepEqual(await page.talk.again(), no);
+  page.show(true);
+  const cut = page.talk.again();
+  page.stop();
+  assert.deepEqual(await cut, no);
+  assert.deepEqual(await page.talk.again(), no);
+  page.stop = page.talk.watch(() => {});
+  const refused = page.talk.again();
+  await page.answer({ from: "0" }, {}, 403);
+  assert.deepEqual(await refused, no);
+  assert.deepEqual(page.open(), []);
+});
+
+test("a busy core is asked again a few times, and then reading again didn't work", async () => {
+  const page = new Page();
+  await page.answer({}, doc(0, 10, [say("b")]));
+  let told: unknown;
+  void page.talk.again().then((r) => (told = r));
+  for (let i = 0; i < 4; i++) {
+    assert.equal(told, undefined, `${i}`);
+    await page.answer({ from: "0" }, {}, 503);
+    await page.clock.advance(TALK_RETRY_MS);
+  }
+  assert.deepEqual(told, { ok: false, items: [] });
+});
+
+test("one agent's conversation is held at most, and another agent or session ends it, also for who still watches", () => {
+  const reading = new Set<string>();
+  const made: string[] = [];
+  const talks = new OneTalk((session, agent) => {
+    made.push(agent);
+    const fetchFn = ((_path: string, init: { signal: AbortSignal }) => {
+      reading.add(agent);
+      init.signal.addEventListener("abort", () => reading.delete(agent));
+      return new Promise<Response>(() => {});
+    }) as unknown as Fetch;
+    return new AgentTalk(fetchFn, session, agent, () => {}, { hidden: () => false, onChange: () => () => {} }, new FakeClock());
+  });
+  const a = talks.of("one", "a");
+  const stops = [a.watch(() => {}), a.watch(() => {})];
+  assert.ok(talks.of("one", "a") === a);
+  assert.deepEqual([...reading], ["a"]);
+  stops[0]?.();
+  assert.deepEqual([...reading], ["a"], "one watcher is enough");
+  stops[1]?.();
+  assert.deepEqual([...reading], [], "nobody needs it");
+  a.watch(() => {});
+  talks.of("one", "b").watch(() => {});
+  assert.deepEqual([...reading], ["b"], "a is still watched, and has ended");
+  a.watch(() => {});
+  assert.deepEqual([...reading], ["b"]);
+  talks.keepTo("one");
+  assert.deepEqual([...reading], ["b"]);
+  talks.keepTo("two");
+  assert.deepEqual([...reading], []);
+  assert.deepEqual(made, ["a", "b"]);
 });

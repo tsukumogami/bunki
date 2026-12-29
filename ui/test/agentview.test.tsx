@@ -10,7 +10,7 @@ import { AgentReads, type AgentsRead } from "../src/agents";
 import { AgentsHere } from "../src/agentsHere";
 import { AgentsShown } from "../src/agentsShown";
 import type { Talk } from "../src/agentTalk";
-import { AgentView, troubleWords } from "../src/AgentView";
+import { AgentView, troubleWords, type OpenCall } from "../src/AgentView";
 import type { Fetch } from "../src/api";
 import type { AgentFact, AgentState, CallFact, Item } from "../src/types";
 import { SidePane } from "../src/SidePane";
@@ -30,7 +30,7 @@ const items: Item[] = [
   { id: "i2", kind: "burst", calls: 1, tools: ["Bash"], list: [running] },
 ];
 const talk = (more: Partial<Talk> = {}): Talk => ({ items, first: { kind: "known", text: "Check the readers." }, earlier: false, earlierState: "idle", trouble: null, ...more });
-const reads = (t: Talk) => ({ watch: () => () => {}, get: () => t, loadEarlier: () => {} });
+const reads = (t: Talk) => ({ watch: () => () => {}, get: () => t, loadEarlier: () => {}, again: () => Promise.resolve({ ok: false, items: [] }) });
 const plain = (markup: string) => markup.replace(/<[^>]*>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " ").trim();
 const view = (read: AgentsRead, t: Talk = talk(), more: { lost?: boolean; callsShown?: boolean } = {}) =>
   renderToStaticMarkup(<AgentView opened={{ id: "a" }} session="fix-report" read={read} talk={reads(t)} onBack={() => {}} {...more} />);
@@ -129,7 +129,7 @@ test("a lost connection shows no state, and says so", () => {
 });
 
 // onThePage draws the tab in a part that scrolls, with a focus that moves.
-async function onThePage(t: TestContext, agents: AgentFact[]) {
+async function onThePage(t: TestContext, agents: AgentFact[], held: Talk = talk(), calls: { open?: string; onOpen?: OpenCall } = {}) {
   const doc = dom.document;
   const own = Object.getOwnPropertyDescriptor(FakeElement.prototype, "focus") as PropertyDescriptor;
   Object.defineProperty(FakeElement.prototype, "focus", {
@@ -170,12 +170,13 @@ async function onThePage(t: TestContext, agents: AgentFact[]) {
     },
   });
   const shown = new AgentsShown();
-  const talkOf = () => reads(talk());
+  let its = reads(held);
+  const talkOf = () => its;
   const show = () =>
     act(async () => {
       root.render(
         <AgentsHere value={{ session: { id: "one", name: "one" }, reads: listReads, talkOf, shown, lost: false }}>
-          <AgentsTab />
+          <AgentsTab {...calls} />
         </AgentsHere>,
       );
       for (let i = 0; i < 5; i++) {
@@ -196,7 +197,7 @@ async function onThePage(t: TestContext, agents: AgentFact[]) {
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     });
-  return { pane, reread, show, shown, button, press, focus: () => doc.activeElement };
+  return { pane, reread, show, hide: () => act(() => root.render(null)), wrote: (now: Talk) => (its = reads(now)), its: () => its, shown, button, press, focus: () => doc.activeElement };
 }
 
 test("opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was", async (t) => {
@@ -325,4 +326,107 @@ test("what an agent was asked is 14 pixels beside the conversation and 15 in its
   const plant = (selector: string, name: string) => `\n${selector} {\n  font-size: var(--t-${name});\n  line-height: var(--lh-${name});\n}`;
   assert.notDeepEqual(sizes(false, plant(".asked-text", "talk")), [size("row")]);
   assert.notDeepEqual(sizes(true, plant(".pane.over .asked-text", "row")), [size("talk")]);
+});
+
+test("a call of an opened agent opens with its row, the agent and what reads its conversation, and shows as open", async (t) => {
+  const pressed: Parameters<OpenCall>[] = [];
+  const page = await onThePage(t, [agent("a", { state: "working" })], talk(), { open: "r", onOpen: (...p) => void pressed.push(p) });
+  page.shown.open("one", "a");
+  await page.show();
+  const row = page.button("Run the import tests");
+  assert.equal(row.getAttribute("aria-current"), "true");
+  page.press(row);
+  assert.equal(pressed.length, 1);
+  assert.deepEqual(pressed[0]?.slice(0, 2), [{ kind: "command", ids: ["r"] }, "a"]);
+  assert.ok(pressed[0]?.[2] === page.its());
+  assert.equal(page.shown.get("one")?.id, "a", "the agent stays opened");
+});
+
+test("without onOpen a call of an opened agent can't be pressed", async (t) => {
+  const page = await onThePage(t, [agent("a")]);
+  page.shown.open("one", "a");
+  await page.show();
+  assert.ok(page.button("Run the import tests") === undefined);
+});
+
+test("a call that started an agent the page can't match opens the list of agents", async (t) => {
+  const pressed: unknown[] = [];
+  const started: CallFact = { id: "s", kind: "agent", about: "look further", state: "running" };
+  const held = talk({ items: [{ id: "i1", kind: "burst", calls: 1, tools: ["Agent"], list: [started] }] });
+  const page = await onThePage(t, [agent("a"), agent("b")], held, { onOpen: (...p) => void pressed.push(p) });
+  page.shown.open("one", "a");
+  await page.show();
+  page.press(page.button("look further"));
+  assert.equal(page.shown.get("one"), null);
+  assert.ok(page.focus() === page.button("a "), "the focus is on the agent it was pressed in");
+  assert.deepEqual(pressed, []);
+});
+
+// laidOut has every item 100 pixels high at its place in pane, which shows 300 of
+// them and scrolls. width is the items' width, and high how high they are then.
+function laidOut(t: TestContext, pane: FakeElement) {
+  const size = { width: 400, high: 100 };
+  const items = () => elements(pane).filter((e) => e.getAttribute("data-item") !== null);
+  const own = ["scrollHeight", "clientHeight", "clientWidth"] as const;
+  Object.defineProperties(pane, {
+    scrollHeight: { configurable: true, get: () => items().length * size.high },
+    clientHeight: { configurable: true, value: 300 },
+    clientWidth: { configurable: true, get: () => size.width },
+  });
+  Reflect.set(FakeElement.prototype, "getBoundingClientRect", function (this: FakeElement) {
+    const at = items().findIndex((e) => e === this);
+    const top = at < 0 ? 0 : at * size.high - pane.scrollTop;
+    const height = at < 0 ? 300 : size.high;
+    return { top, bottom: top + height, left: 0, right: size.width, width: size.width, height };
+  });
+  t.after(() => {
+    Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");
+    own.forEach((name) => Reflect.deleteProperty(pane, name));
+  });
+  return size;
+}
+
+const said = (...ids: number[]): Talk => talk({ items: ids.map((i) => ({ id: `n${i}`, kind: "message", text: `Note ${i}.` })) });
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+test("an agent that shows again stands at the line that was being read, also once it has written more", async (t) => {
+  const page = await onThePage(t, [agent("a")], said(...upTo(10)));
+  const { pane } = page;
+  const size = laidOut(t, pane);
+  const scroll = (to: number) => {
+    pane.scrollTop = to;
+    act(() => void pane.dispatchEvent(new FakeEvent("scroll")));
+  };
+  const away = () => {
+    page.hide();
+    pane.scrollTop = 0;
+  };
+  page.shown.open("one", "a");
+  await page.show();
+  assert.equal(pane.scrollTop, 700, "it opens at the end");
+  scroll(430);
+  away();
+  page.wrote(said(...upTo(14)));
+  await page.show();
+  assert.equal(pane.scrollTop, 430);
+  // Earlier messages came in front.
+  away();
+  page.wrote(said(20, 21, ...upTo(14)));
+  await page.show();
+  assert.equal(pane.scrollTop, 630);
+  // The pane is narrower now, so every item is twice as high.
+  away();
+  Object.assign(size, { width: 200, high: 200 });
+  await page.show();
+  assert.equal(pane.scrollTop, 1260);
+  // The item is gone.
+  away();
+  page.wrote(said(5, 6, 7, 8));
+  await page.show();
+  assert.equal(pane.scrollTop, 500);
+  // At the end it follows what arrives meanwhile.
+  away();
+  page.wrote(said(5, 6, 7, 8, 9));
+  await page.show();
+  assert.equal(pane.scrollTop, 700);
 });

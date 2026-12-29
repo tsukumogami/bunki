@@ -310,6 +310,40 @@ test("rows under the pane that covers the conversation have nothing read", async
   });
 });
 
+test("only the opened agent's conversation is read, and nobody's once another tab or session shows", async (t) => {
+  const tick = clock(t);
+  const made = core();
+  made.agents.set("two", [{ id: "b1", name: "read the log", call: "elsewhere", state: "working" }]);
+  await withAgents(1600, made, async (page) => {
+    // read is whose conversations were read in the next few seconds.
+    const read = async () => {
+      made.asked = [];
+      for (let i = 0; i < 3; i++) {
+        await tick(AGENTS_POLL_MS);
+        await page.send(page.root, new FakeEvent("noop"));
+      }
+      return [...new Set(made.asked.flatMap((path) => /agents\/([^/]+)\/conversation$/.exec(path)?.[1] ?? []))];
+    };
+    assert.deepEqual(await read(), []);
+    await page.click(agentRow(page));
+    assert.deepEqual(await read(), ["a1"]);
+    await page.click(back(page));
+    assert.deepEqual(await read(), []);
+    await page.click(byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("look for tests")) as FakeElement);
+    assert.deepEqual(await read(), ["a2"]);
+    await page.click(agentRow(page));
+    assert.deepEqual(await read(), ["a1"], "another agent opened over it");
+    await page.click(tab(page, "Steps"));
+    assert.deepEqual(await read(), []);
+    await page.click(tab(page, "Agents"));
+    assert.deepEqual(await read(), ["a1"]);
+    await page.click(page.row("two"));
+    assert.deepEqual(await read(), []);
+    await page.click(byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("read the log")) as FakeElement);
+    assert.deepEqual(await read(), ["b1"]);
+  });
+});
+
 test("with 200 agents, a change to one draws no item of the conversation again", async (t) => {
   const window: Parameters<typeof countRedraws>[0] & { bunkiRedraws?: () => Redraws } = { localStorage: { getItem: () => "1" } };
   countRedraws(window);

@@ -1,7 +1,7 @@
-import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentReads } from "./agents";
 import { AgentsShown } from "./agentsShown";
-import { AgentTalk, type TalkReads } from "./agentTalk";
+import { AgentTalk, OneTalk, type TalkReads } from "./agentTalk";
 import type { Fetch } from "./api";
 
 // AGENTS_TAB is the pane's tab for the agents.
@@ -13,7 +13,8 @@ export const AGENTS_TAB = "agents";
 export interface Here {
   session: { id: string; name: string };
   reads: AgentReads;
-  // talkOf begins the reads of one agent's conversation.
+  // talkOf gives what reads one agent's conversation, the same one for as long as
+  // no other agent or session is opened.
   talkOf: (session: string, agent: string) => TalkReads;
   shown: AgentsShown;
   // lost says the page doesn't hear from bunki-core, so no state it knows holds.
@@ -30,7 +31,8 @@ export function useAgentsHere(id: string | null, name: string, lost: boolean, fe
     refused.current = onRefused;
   });
   const reads = useMemo(() => new AgentReads(fetchFn, () => refused.current?.()), [fetchFn]);
-  const talkOf = useCallback((session: string, agent: string) => new AgentTalk(fetchFn, session, agent, () => refused.current?.()), [fetchFn]);
+  const talks = useMemo(() => new OneTalk((session, agent) => new AgentTalk(fetchFn, session, agent, () => refused.current?.())), [fetchFn]);
+  useLayoutEffect(() => talks.keepTo(id), [talks, id]);
   const [shown] = useState(() => new AgentsShown());
-  return useMemo(() => (id === null ? null : { session: { id, name }, reads, talkOf, shown, lost }), [id, name, reads, talkOf, shown, lost]);
+  return useMemo(() => (id === null ? null : { session: { id, name }, reads, talkOf: talks.of, shown, lost }), [id, name, reads, talks, shown, lost]);
 }
