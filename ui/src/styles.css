@@ -3197,7 +3197,8 @@ time,
 /*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill changes, and the ink of the header's
- * grey dots, so nothing moves or resizes.
+ * grey dots, so nothing moves or resizes. Other controls with a rule of their
+ * own, such as Tree and Flat in the list, have it beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
