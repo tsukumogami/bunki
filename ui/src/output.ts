@@ -170,11 +170,31 @@ const SIGNS: Record<string, string> = { removed: "-", added: "+" };
 // most. Any other field keeps its own.
 const LABELS: Record<string, string> = { command: "Command", file: "File", pattern: "Pattern", content: "Content", description: "Description" };
 
-// inputBlocks are the boxes for what a call was given. A description the title
-// already says in the same words is left out. The two sides of an edit share a
+// OutputWords are a row's words, as the conversation has them. file is the part
+// that names a file.
+export interface OutputWords {
+  text: string;
+  file?: string;
+}
+
+// titleSays reports whether the words already say all of a part. A file in the
+// session's folder is named by its path there. One elsewhere is named by its last
+// part alone, which looks like a file at the top of the folder, so neither counts.
+function titleSays(p: CallPart, words: OutputWords): boolean {
+  if (p.left_out > 0) {
+    return false;
+  }
+  if (p.label !== "file") {
+    return p.text === words.text;
+  }
+  return words.file !== undefined && (p.text === words.file || (words.file.includes("/") && p.text.endsWith(`/${words.file}`)));
+}
+
+// inputBlocks are the boxes for what a call was given, without what the title
+// already says in full. The two sides of an edit share a
 // box only when nothing is left out between them: past a gap, the next part may
 // belong to another edit.
-export function inputBlocks(parts: readonly CallPart[], title: string): Block[] {
+export function inputBlocks(parts: readonly CallPart[], words: OutputWords): Block[] {
   const blocks: Block[] = [];
   let removedBefore = false;
   for (const p of parts) {
@@ -182,7 +202,7 @@ export function inputBlocks(parts: readonly CallPart[], title: string): Block[] 
     if (sign === undefined) {
       removedBefore = false;
       const pieces = piecesOf(p.text, p.tail ?? "", p.left_out);
-      if (pieces.length > 0 && !(p.label === "description" && p.left_out === 0 && p.text === title)) {
+      if (pieces.length > 0 && !titleSays(p, words)) {
         blocks.push({ label: LABELS[p.label] ?? p.label, pieces });
       }
       continue;
@@ -190,11 +210,6 @@ export function inputBlocks(parts: readonly CallPart[], title: string): Block[] 
     const pieces = piecesOf(signed(sign, p.text), signed(sign, p.tail ?? ""), p.left_out);
     const last = blocks[blocks.length - 1];
     if (p.label === "added" && removedBefore && last !== undefined) {
-      const before = last.pieces[last.pieces.length - 1];
-      if (before !== undefined && "text" in before && pieces.length > 0) {
-        // signed ends its last line without a break, and the next lines follow in the same box.
-        before.text += "\n";
-      }
       last.pieces.push(...pieces);
     } else if (pieces.length > 0) {
       blocks.push({ pieces });

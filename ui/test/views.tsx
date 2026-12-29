@@ -400,8 +400,8 @@ const readTwo: OpenOutput = {
   session: "dispatch-0",
   words: { text: "Read 2 files" },
   calls: [
-    { id: "k1", words: { text: "Read", file: "reader/rows" }, note: "", state: "done" },
-    { id: "k2", words: { text: "Read", file: "reader/header" }, note: "Failed", state: "failed" },
+    { id: "k1", kind: "read", words: { text: "Read", file: "reader/rows" }, note: "", state: "done" },
+    { id: "k2", kind: "read", words: { text: "Read", file: "reader/header" }, note: "Failed", state: "failed" },
   ],
 };
 const callText: CallText = {
@@ -618,8 +618,8 @@ export const views: [string, ReactElement, Place?][] = [
   ["the Output tab with nothing open", <OutputTab open={undefined} live connected read={noCall} onPick={noop} />, "panel"],
   ["the Output tab, a row of several calls", <OutputTab open={readTwo} live connected read={noCall} onPick={noop} />, "panel"],
   ["the Output tab, one call of several", <OutputTab open={{ ...readTwo, picked: "k2" }} live connected read={noCall} onPick={noop} />, "panel"],
-  ["a call's text in the Output tab", <CallBody said={undefined} doc={callText} title="Ran the import tests" />, "panel"],
-  ["a call's text that couldn't be read", <CallBody said={SENTENCES.unreadable} doc={undefined} title="Ran the import tests" onAgain={noop} />, "panel"],
+  ["a call's text in the Output tab", <CallBody said={undefined} doc={callText} call={{ kind: "command", state: "done", words: { text: "Ran the import tests" } }} />, "panel"],
+  ["a call's text that couldn't be read", <CallBody said={SENTENCES.unreadable} doc={undefined} call={{ kind: "command", state: "done", words: { text: "Ran the import tests" } }} onAgain={noop} />, "panel"],
   ["the chooser", <Chooser workspaces={workspaces("ready")} gone="/ws/old" onChoose={noop} onMake={noop} />],
   [
     "the setup band",

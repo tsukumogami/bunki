@@ -50,6 +50,7 @@
     { "file": "src/styles.css", "selector": ".output-note", "property": "margin", "value": "0 0 10px" },
     { "file": "src/styles.css", "selector": ".output-text", "property": "padding", "value": "10px var(--s-3)" },
     { "file": "src/styles.css", "selector": ".output-text", "property": "border-radius", "value": "10px" },
-    { "file": "src/styles.css", "selector": ".output-call", "property": "padding", "value": "7px var(--s-2)" }
+    { "file": "src/styles.css", "selector": ".output-calls", "property": "padding", "value": "10px var(--s-2)" },
+    { "file": "src/styles.css", "selector": ".output-calls", "property": "border-radius", "value": "10px" }
   ]
 }

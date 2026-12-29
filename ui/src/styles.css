@@ -3428,8 +3428,7 @@ time,
   font-weight: 600;
 }
 
-.output-title-words,
-.output-call-words {
+.output-title-words {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -3472,6 +3471,12 @@ time,
   overflow-wrap: anywhere;
 }
 
+/* Each run of text is a block, so that its lines have the code font's height and
+ * not the box's, and the next run starts on a line of its own. */
+.output-text code {
+  display: block;
+}
+
 .output-gap {
   display: block;
   margin: var(--s-2) 0;
@@ -3484,23 +3489,33 @@ time,
   margin: 0 0 var(--s-3);
 }
 
+/* The box of names keeps a text box's look and its lines: a name's own padding
+ * makes up the rest of the box's. */
 .output-calls {
-  margin: 0;
-  padding: 0;
+  margin: 0 0 var(--s-3);
+  padding: 10px var(--s-2);
+  border: 1px solid var(--rail-line);
+  border-radius: 10px;
+  background: var(--sheet-sunken);
   list-style: none;
 }
 
 .output-call {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--s-2);
   width: 100%;
-  padding: 7px var(--s-2);
+  padding: 0 var(--s-1);
   border: 0;
-  border-radius: var(--r-2);
+  border-radius: var(--r-1);
   background: none;
-  color: inherit;
+  color: var(--ink);
   text-align: left;
+}
+
+.output-call-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .output-call-note {

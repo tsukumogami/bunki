@@ -6,7 +6,7 @@ import { BACK, NOTHING_OPEN, OutputTab, TRY_AGAIN, type OpenOutput, type OutputC
 import { focused, settle, withView, type View } from "./headerpage";
 
 const noop = () => {};
-const call = (id: string, over: Partial<OutputCall> = {}): OutputCall => ({ id, words: { text: `Ran ${id}` }, note: "", state: "done", ...over });
+const call = (id: string, over: Partial<OutputCall> = {}): OutputCall => ({ id, kind: "command", words: { text: `Ran ${id}` }, note: "", state: "done", ...over });
 const row = (over: Partial<OpenOutput> = {}): OpenOutput => ({ session: "s1", words: { text: "Ran c1" }, calls: [call("c1")], ...over });
 
 function gave(id: string, head: string, over: Partial<CallText> = {}): CallAnswer {
@@ -80,7 +80,7 @@ test("a call's text shows as it was recorded, in boxes a key can reach", async (
   await withView(tab(core), async (view) => {
     assert.equal(status(view), SENTENCES.reading);
     await core.answer(0, gave("c1", text));
-    assert.deepEqual(boxes(view), ["run c1", text]);
+    assert.deepEqual(boxes(view), [text, "run c1"]);
     assert.equal(status(view), SENTENCES.arrived);
     for (const box of view.all("output-text")) {
       assert.equal(box.getAttribute("tabindex"), "0");
@@ -88,6 +88,34 @@ test("a call's text shows as it was recorded, in boxes a key can reach", async (
     }
     assert.ok(view.find((e) => ["a", "b", "img"].includes(e.localName)) === undefined);
   });
+});
+
+test("the output stands first and without a name above it, and what the call was given below", async () => {
+  const core = new Core();
+  await withView(tab(core), async (view) => {
+    await core.answer(0, gave("c1", "3 passed"));
+    assert.equal(view.root.textContent, `Ran c1${SENTENCES.arrived}3 passedCommandrun c1`);
+    assert.deepEqual(view.all("output-text").map((e) => e.getAttribute("aria-label")), ["Output", "Command"]);
+  });
+});
+
+test("a change shows its lines, and what it answered only when it didn't go well", async () => {
+  const parts = [{ label: "file", text: "/made-up/reader/rows", left_out: 0 }, { label: "removed", text: "stop", left_out: 0 }, { label: "added", text: "go on", left_out: 0 }];
+  const seen = async (state: OutputCall["state"], file: string) => {
+    const core = new Core();
+    const words = { text: "Changed", file };
+    let text: string | undefined;
+    await withView(tab(core, { open: row({ words, calls: [call("c1", { kind: "change", words, state })] }) }), async (view) => {
+      await core.answer(0, gave("c1", "It answered.", { input: { parts } }));
+      text = view.root.textContent ?? undefined;
+      assert.equal(view.find((e) => e.localName === "code" && e.textContent === file), undefined, "the title is in the window's own font");
+    });
+    return text;
+  };
+  const lines = "- stop+ go on";
+  assert.equal(await seen("done", "reader/rows"), `Changed reader/rows${SENTENCES.arrived}${lines}`);
+  assert.equal(await seen("failed", "reader/rows"), `Changed reader/rows${SENTENCES.arrived}${lines}OutputIt answered.`);
+  assert.equal(await seen("done", "rows"), `Changed rows${SENTENCES.arrived}${lines}File/made-up/reader/rows`);
 });
 
 test("a second row shows only its own text, whatever order the answers come in", async () => {
@@ -98,7 +126,7 @@ test("a second row shows only its own text, whatever order the answers come in",
     assert.ok(core.asked[0]?.signal.aborted);
     await core.answer(1, gave("c2", "second"));
     await core.answer(0, gave("c1", "first"));
-    assert.deepEqual(boxes(view), ["run c2", "second"]);
+    assert.deepEqual(boxes(view), ["second", "run c2"]);
   });
   const other = new Core();
   await withView(tab(other), async (view) => {
@@ -123,7 +151,7 @@ test("a running call shows what it was given, and its result once it ends", asyn
     assert.equal(core.asked.length, 2);
     assert.deepEqual(boxes(view), ["run c1"], "what it was given stays meanwhile");
     await core.answer(1, gave("c1", "done"));
-    assert.deepEqual(boxes(view), ["run c1", "done"]);
+    assert.deepEqual(boxes(view), ["done", "run c1"]);
   });
 });
 
@@ -136,7 +164,7 @@ test("a read that failed can be tried again, and other reasons can't", async () 
       await view.press(TRY_AGAIN);
       assert.equal(view.has(TRY_AGAIN), false, "not while it's read");
       await core.answer(1, gave("c1", "there"));
-      assert.deepEqual(boxes(view), ["run c1", "there"]);
+      assert.deepEqual(boxes(view), ["there", "run c1"]);
     });
   }
   const said: [string, string][] = [["record_gone", SENTENCES.recordGone], ["not_in_record", SENTENCES.notInRecord], ["a_later_word", SENTENCES.unknown]];
@@ -174,11 +202,11 @@ test("a lost connection says so, and the text is read again when it's back", asy
     await core.answer(0, gave("c1", "old"));
     await view.draw(tab(core, { connected: false }));
     assert.equal(status(view), SENTENCES.lost);
-    assert.deepEqual(boxes(view), ["run c1", "old"]);
+    assert.deepEqual(boxes(view), ["old", "run c1"]);
     await view.draw(tab(core));
     assert.equal(core.asked.length, 2);
     await core.answer(1, gave("c1", "new"));
-    assert.deepEqual(boxes(view), ["run c1", "new"]);
+    assert.deepEqual(boxes(view), ["new", "run c1"]);
   });
   await withView(tab(core, { connected: false }), async (view) => {
     assert.equal(status(view), SENTENCES.lostEmpty);
@@ -193,18 +221,18 @@ test("a row of several calls lists them, and leads to one and back", async () =>
   await withView(<></>, async (view) => {
     const draw = () => view.draw(tab(core, { open: row({ words: { text: "Read 2 files" }, calls, picked }), onPick: (id) => (picked = id) }));
     await draw();
-    assert.equal(view.root.textContent, "Read 2 filesRead reader/rowsRead reader/textFailed");
+    assert.equal(view.root.textContent, "Read 2 filesreader/rowsreader/textFailed");
     assert.equal(core.asked.length, 0);
-    await view.press("Read reader/textFailed");
+    await view.press("reader/textFailed");
     assert.equal(picked, "c2");
     await draw();
     assert.equal(focused()?.getAttribute("aria-label"), BACK);
     await core.answer(0, gave("c2", "text"));
-    assert.deepEqual(boxes(view), ["run c2", "text"]);
+    assert.deepEqual(boxes(view), ["text", "run c2"]);
     await view.press(BACK);
     await draw();
     assert.deepEqual(boxes(view), []);
-    assert.equal(focused()?.textContent, "Read reader/textFailed");
+    assert.equal(focused()?.textContent, "reader/textFailed");
   });
 });
 

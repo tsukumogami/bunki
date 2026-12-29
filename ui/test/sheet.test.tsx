@@ -44,12 +44,12 @@ test("Overview, Waiting, a conversation and the new-session form all lie on one 
   });
 });
 
-test("nothing but the sheet has its ground, its edge or its shadow, but for the card beside a row and a text in the Output tab, and the form has no frame of its own", () => {
+test("nothing but the sheet has its ground, its edge or its shadow, but for the card beside a row and a box in the Output tab, and the form has no frame of its own", () => {
   const users = (name: string) => rules.filter((r) => r.declarations.some((d) => d.value.includes(`var(${name})`))).flatMap((r) => r.selectors);
   // The card beside a row lies on the page as a small sheet: it has the sheet's
   // ground, which its state's shape is knocked out in too, and its edge.
-  // The drawing gives the Output tab's texts, which lie on the panel, the sheet's sunken ground.
-  const others: Record<string, string[]> = { "--sheet": [".row-card", ".row-card .mark-knock"], "--sheet-line": [".row-card"], "--sheet-sunken": [".output-text"] };
+  // The drawing gives the Output tab's boxes, which lie on the panel, the sheet's sunken ground.
+  const others: Record<string, string[]> = { "--sheet": [".row-card", ".row-card .mark-knock"], "--sheet-line": [".row-card"], "--sheet-sunken": [".output-text", ".output-calls"] };
   for (const name of ["--sheet", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-sunken", "--sheet-hover", "--sheet-press"]) {
     assert.deepEqual([...new Set(users(name))], [".sheet", ...(others[name] ?? [])], name);
   }

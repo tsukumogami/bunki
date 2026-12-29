@@ -1,7 +1,7 @@
 // What the Output tab reads and says of one call.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { CALL_STATUSES, callPath, getCall, heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, sizeWords, statusSentence, type CallText } from "../src/output";
+import { CALL_STATUSES, callPath, getCall, heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, sizeWords, statusSentence, type CallText, type OutputWords } from "../src/output";
 
 const doc: CallText = { schema: "bunki.call/v1", session: "s 1", call: "c1", status: "no_result", input: { parts: [] } };
 
@@ -56,11 +56,11 @@ test("a change's lines have their signs, and each edit a box of its own", () => 
       { label: "removed", text: "", left_out: 0 },
       { label: "added", text: "one more", left_out: 0 },
     ],
-    "Changed",
+    { text: "Changed" },
   );
   assert.deepEqual(blocks, [
     { label: "File", pieces: [{ text: "reader/rows" }] },
-    { pieces: [{ text: "- stop\n- here\n" }, { text: "+ count it\n+ \n+ go on" }] },
+    { pieces: [{ text: "- stop\n- here" }, { text: "+ count it\n+ \n+ go on" }] },
     { pieces: [{ text: "+ one more" }] },
   ]);
 });
@@ -71,16 +71,24 @@ test("what follows a gap isn't paired with the lines before it", () => {
       { label: "removed", text: "a", tail: "z", left_out: 5000 },
       { label: "added", text: "b", left_out: 0 },
     ],
-    "",
+    { text: "" },
   );
   assert.deepEqual(blocks, [{ pieces: [{ text: "- a" }, { leftOut: 5000 }, { text: "- z" }] }, { pieces: [{ text: "+ b" }] }]);
 });
 
-test("a description is left out only where the title says all of it", () => {
-  const part = { label: "description", text: "Ran the import tests", left_out: 0 };
-  assert.deepEqual(inputBlocks([part], "Ran the import tests"), []);
-  assert.equal(inputBlocks([part], "Ran the import").length, 1);
-  assert.deepEqual(inputBlocks([{ label: "some_field", text: "x", left_out: 0 }], ""), [{ label: "some_field", pieces: [{ text: "x" }] }]);
+test("what the title says in full isn't said again", () => {
+  const kept = (label: string, text: string, words: OutputWords, left_out = 0) => inputBlocks([{ label, text, left_out }], words).length === 1;
+  const ran = { text: "Ran the import tests" };
+  assert.equal(kept("description", "Ran the import tests", ran), false);
+  assert.ok(kept("description", "Ran the import tests", ran, 9));
+  assert.ok(kept("description", "Ran the import tests again", ran));
+  const inside = { text: "Changed", file: "reader/rows" };
+  assert.equal(kept("file", "/made-up/reader/rows", inside), false);
+  assert.equal(kept("file", "reader/rows", inside), false);
+  assert.ok(kept("file", "/made-up/my-reader/rows", inside), "another file whose path only ends alike");
+  assert.ok(kept("file", "/elsewhere/rows", { text: "Changed", file: "rows" }), "a file outside the session's folder is named by its last part alone");
+  assert.ok(kept("file", "/made-up/reader/rows", { text: "Changed" }));
+  assert.deepEqual(inputBlocks([{ label: "some_field", text: "x", left_out: 0 }], { text: "" }), [{ label: "some_field", pieces: [{ text: "x" }] }]);
 });
 
 test("a long result has its beginning, what is left out, and its end", () => {

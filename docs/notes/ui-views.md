@@ -886,7 +886,14 @@ has its words. Nothing opens the tab yet.
 - The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
   "+" before each line, unless something was left out at the end of the first: then the
   second starts a box of its own, so the gap isn't taken for the other's.
-- The description a command was given is left out only when the row says the same words.
+- The first look is the drawing's: under the title stands the box with what came back, or
+  a change's lines, with no name above it. What the call was given comes below, and what
+  the title says in full isn't said again. A file at the top of the session's folder still
+  gets its box, since the title can't tell it from one elsewhere, which it names by its last
+  part alone.
+- What a change that went well answered is left out, since it says nothing the lines don't.
+- A row of several calls has their files' names in one box, each name a button on a line of
+  the drawing's height.
 - The texts are plain: `<pre dir="ltr">`, one `<code>` for each piece, which keeps signs that
   turn the writing direction inside their piece.
 - A box can be focused and scrolled by key. The view's first line has `role="status"` and

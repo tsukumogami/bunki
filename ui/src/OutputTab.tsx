@@ -1,24 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, statusSentence, type CallAnswer, type CallText, type Piece } from "./output";
+import { heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, statusSentence, type CallAnswer, type CallResult, type CallText, type OutputWords, type Piece } from "./output";
 import type { CallFact } from "./types";
-
-// OutputWords are a row's words, as the conversation has them. file is the part
-// drawn as a file's name.
-export interface OutputWords {
-  text: string;
-  file?: string;
-}
 
 // OutputCall is one call of the open row. note is what the row says of how it
 // ended, or "".
 export interface OutputCall {
   id: string;
+  kind: CallFact["kind"];
   words: OutputWords;
   note: string;
   state: CallFact["state"];
   endedAt?: string | undefined;
   size?: number | undefined;
 }
+
+type ShownCall = Pick<OutputCall, "kind" | "words" | "state">;
 
 // OpenOutput is what is open in the tab: a row's words, its calls, and the one of
 // them whose text is shown. Whoever opens a row with one call names that call in
@@ -46,7 +42,7 @@ function WordsOf({ words }: { words: OutputWords }) {
       {words.file !== undefined && (
         <>
           {" "}
-          <code>{words.file}</code>
+          <bdi>{words.file}</bdi>
         </>
       )}
     </bdi>
@@ -78,26 +74,38 @@ function TextBox({ label, name, pieces }: { label: string | undefined; name: str
   );
 }
 
-function Texts({ doc, title }: { doc: CallText; title: string }) {
-  const result = doc.result;
-  const output = result === undefined ? [] : resultPieces(result);
+// Answer is what a call gave. label stands above its box when something else
+// comes before it.
+function Answer({ result, label }: { result: CallResult; label?: string }) {
+  const output = resultPieces(result);
   return (
     <>
-      {inputBlocks(doc.input?.parts ?? [], title).map((b, i) => (
-        <TextBox key={i} label={b.label} name={b.label ?? "The change"} pieces={b.pieces} />
+      {output.length > 0 && <TextBox label={label} name="Output" pieces={output} />}
+      {heldWords(result).map((words) => (
+        <p key={words} className="output-note">
+          {words}
+        </p>
       ))}
-      {output.length > 0 && <TextBox label="Output" name="Output" pieces={output} />}
-      {result !== undefined && (
-        <>
-          {heldWords(result).map((words) => (
-            <p key={words} className="output-note">
-              {words}
-            </p>
-          ))}
-          {result.rest_gone && <p className="output-note">{SENTENCES.restGone}</p>}
-          {output.length === 0 && result.images === 0 && result.others === 0 && !result.rest_gone && <p className="output-note">{SENTENCES.empty}</p>}
-        </>
-      )}
+      {result.rest_gone && <p className="output-note">{SENTENCES.restGone}</p>}
+      {output.length === 0 && result.images === 0 && result.others === 0 && !result.rest_gone && <p className="output-note">{SENTENCES.empty}</p>}
+    </>
+  );
+}
+
+// Texts are a call's texts, what it gave before what it was given. The lines of a
+// change come first of all, and what a change that went well answered says nothing
+// they don't, so it's left out.
+function Texts({ doc, call }: { doc: CallText; call: ShownCall }) {
+  const blocks = inputBlocks(doc.input?.parts ?? [], call.words);
+  const lines = blocks.filter((b) => b.label === undefined);
+  const result = call.kind === "change" && call.state === "done" ? undefined : doc.result;
+  return (
+    <>
+      {lines.map((b, i) => (
+        <TextBox key={i} label={undefined} name="The change" pieces={b.pieces} />
+      ))}
+      {result !== undefined && (lines.length > 0 ? <Answer result={result} label="Output" /> : <Answer result={result} />)}
+      {blocks.map((b, i) => b.label !== undefined && <TextBox key={i} label={b.label} name={b.label} pieces={b.pieces} />)}
     </>
   );
 }
@@ -165,12 +173,12 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
     said = statusSentence(doc.status, call.state, live);
   }
   const again = connected && !reading && (doc === undefined || doc.status === "unreadable");
-  return <CallBody said={said} doc={doc} title={call.words.text} onAgain={again ? () => setAsked(asked + 1) : undefined} />;
+  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked(asked + 1) : undefined} />;
 }
 
 // CallBody is a call's part of the tab as it stands: what is said of it, and its
 // texts where there are any. Without onAgain there's nothing to try again.
-export function CallBody({ said, doc, title, onAgain }: { said: string | undefined; doc: CallText | undefined; title: string; onAgain?: (() => void) | undefined }) {
+export function CallBody({ said, doc, call, onAgain }: { said: string | undefined; doc: CallText | undefined; call: ShownCall; onAgain?: (() => void) | undefined }) {
   return (
     <>
       <p className={said === undefined ? "output-arrived" : "output-note"} role="status">
@@ -181,13 +189,13 @@ export function CallBody({ said, doc, title, onAgain }: { said: string | undefin
           {TRY_AGAIN}
         </button>
       )}
-      {doc !== undefined && <Texts doc={doc} title={title} />}
+      {doc !== undefined && <Texts doc={doc} call={call} />}
     </>
   );
 }
 
 // OutputTab is the pane's Output tab: what the open row's calls were given and
-// what came back. A row with several calls lists them, and onPick opens one, or
+// what came back. A row with several calls lists their files, and onPick opens one, or
 // with undefined goes back to the list. live says the session is at work and the
 // page hears from it, connected that the page hears from bunki at all. refresh
 // reads the conversation the calls are in.
@@ -246,9 +254,9 @@ export function OutputTab({
               }}
               onClick={() => press(c.id, c.id)}
             >
-              <span className="output-call-words">
-                <WordsOf words={c.words} />
-              </span>
+              <code className="output-call-name">
+                <bdi>{c.words.file ?? c.words.text}</bdi>
+              </code>
               {c.note !== "" && <span className="output-call-note">{c.note}</span>}
             </button>
           </li>
