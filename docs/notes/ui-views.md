@@ -60,7 +60,7 @@ notice, or, only where neither is there to say it, one sentence of what it waits
 ("Asks you a question."), the one the row's card has too. A question wait beside a
 question the same session recorded comes last and says "The session is stopped on a
 question in its conversation.": its dialog named no question, so it may be the recorded
-one or another. The conversation's notice takes that sentence's place once it's read; a
+one or another. A wait whose kind isn't known says "on something" there. The conversation's notice takes that sentence's place once it's read; a
 session bunki runs itself has no notice, so there it stays.
 A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): the ask itself (see "An ask,
 closed and open"), and one button naming the raiser, its mark word when it's listed, and

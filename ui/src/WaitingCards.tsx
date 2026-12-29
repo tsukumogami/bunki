@@ -11,8 +11,10 @@ import { showsWaitedOn, WaitedOn, waitOf, type InPlace } from "./inPlace";
 import { WAITING_ON_YOU, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
-// STOPPED_ON_QUESTION is true whether that question is the recorded one or not.
+// STOPPED_ON_QUESTION is true whether that question is the recorded one or not,
+// and STOPPED_ON_SOMETHING when nobody knows what the session is stopped on.
 export const STOPPED_ON_QUESTION = "The session is stopped on a question in its conversation.";
+export const STOPPED_ON_SOMETHING = "The session is stopped on something in its conversation.";
 
 interface Props {
   cards: readonly WaitingCard[];
@@ -50,12 +52,12 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const ago = ageSeconds(waitedFor(card, inPlace.conversations, now));
         const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
-        // A session stopped on a question that also recorded one may be stopped on
-        // that one or on another: a dialog that names its question isn't here as a
-        // wait. So until its conversation is read, a sentence under what it
+        // A session stopped on a question, or on nobody knows what, that also
+        // recorded one may be stopped on that one or on another: a dialog that names
+        // its question isn't here as a wait. So until its conversation is read, a sentence under what it
         // recorded says that it's stopped, and nothing stands over the question.
         const asked = items.some(({ item }) => item.kind === "need" && item.raiser?.task.id === id);
-        const besides = ({ item }: WaitingCard["items"][number]) => asked && item.kind === "wait" && item.entry.task.wait?.kind === "question" && !showsWaitedOn(item.entry, inPlace, fetchFn);
+        const besides = ({ item }: WaitingCard["items"][number]) => asked && item.kind === "wait" && (item.entry.task.wait?.kind ?? "question") === "question" && !showsWaitedOn(item.entry, inPlace, fetchFn);
         const first = items.filter((i) => !besides(i));
         const shown = [...first, ...items.filter(besides)];
         return (
@@ -81,7 +83,7 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
                 if (item.kind === "wait") {
                   return (
                     <li key={itemKey(item)} className={i === 0 ? "waiting-item" : "waiting-item after"}>
-                      {showsWaitedOn(item.entry, inPlace, fetchFn) ? below : <p className="home-wait">{besides({ item, tree }) ? STOPPED_ON_QUESTION : waitSentence(item.entry.task)}</p>}
+                      {showsWaitedOn(item.entry, inPlace, fetchFn) ? below : <p className="home-wait">{!besides({ item, tree }) ? waitSentence(item.entry.task) : item.entry.task.wait?.kind === undefined ? STOPPED_ON_SOMETHING : STOPPED_ON_QUESTION}</p>}
                     </li>
                   );
                 }
