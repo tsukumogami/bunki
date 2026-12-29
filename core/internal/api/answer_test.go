@@ -708,6 +708,15 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		{name: "stopped at its limit, recorded", prints: unread, end: "sleep 30", stopped: true, stands: true, want: recorded + `,"upload_unknown":true}`},
 		{name: "another store", prints: `{"code":"store_mismatch","applied":false,"error":"$KOTO_SESSION_CLOUD_BUCKET","resolved":{"bucket":"$KOTO_SESSION_CLOUD_BUCKET"}}`, end: "exit 3", want: not + `"store_mismatch"}`},
 	}
+	// koto often names the backend in its texts. What such a text would have told
+	// is dropped; what happened reaches the page all the same, and so does a command
+	// that doesn't hold the name.
+	ends = append(ends,
+		end{name: "a machine named after the backend", prints: `{"code":"session_elsewhere","machine":"cloud-1","error":"kept in the cloud store"}`, end: "exit 2", want: not + `"elsewhere"}`},
+		end{name: "a command that names the backend", prints: `{"code":"push_owed","applied":false,"push_command":"koto session flush cloud-sync"}`, end: "exit 3", want: not + `"upload_owed"}`},
+		end{name: "a message that names the backend, and an earlier upload's command", prints: `{"code":"push_owed","applied":false,"error":"the cloud store didn't take it","push_command":"koto session flush anchor-top"}`, end: "exit 3", want: not + `"upload_owed","command":"koto session flush anchor-top"}`},
+		end{name: "a message that names the backend, and a late upload's command", prints: `{"code":"push_owed","applied":true,"error":"the cloud store didn't take it","push_command":"koto session flush anchor-top"}`, end: "exit 3", stands: true, want: recorded + `,"command":"koto session flush anchor-top","not_uploaded":true}`},
+	)
 	for _, name := range []string{"BACKEND", "CLOUD_ENDPOINT", "CLOUD_BUCKET", "CLOUD_REGION", "CLOUD_ACCESS_KEY", "CLOUD_SECRET_KEY", "CLOUD_PATH_STYLE"} {
 		v := "$KOTO_SESSION_" + name
 		ends = append(ends,

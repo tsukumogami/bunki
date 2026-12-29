@@ -3,15 +3,16 @@ import type { Fetch } from "./api";
 import { notChecked, type AskState, type AskStates } from "./askStates";
 import { itemKey, waitSentence } from "./Band";
 import { waitedFor } from "./cardOrder";
-import { ageSeconds } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { optionsOf } from "./OpenAsk";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
 import { showsWaitedOn, WaitedOn, waitOf, type InPlace } from "./inPlace";
+import { dayWords } from "./times";
 import type { Need } from "./types";
-import { WAITING_ON_YOU, type SessionWaits } from "./waits";
+import { WaitedAge } from "./WaitedAge";
+import { WAITING_ON_YOU, waitedWords, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
 // STOPPED_ON_QUESTION is true whether that question is the recorded one or not,
@@ -54,7 +55,8 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
         const { id, name } = session.task;
         const wait = waits?.get(id)?.mark;
         const word = markWord(session.task, lost, wait);
-        const ago = ageSeconds(waitedFor(card, inPlace.conversations, now));
+        const seconds = waitedFor(card, inPlace.conversations, now);
+        const waited = waitedWords(seconds);
         const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const offers = ({ look, answer }: AskState) => look === "yes" && (answer?.step !== "done" || answer.reread === true);
         const buttons = (need: Need) => offers(asks.of(need.identity)) && optionsOf(need).every((o) => o.key !== undefined);
@@ -79,10 +81,10 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
               <span className="home-name" title={name}>
                 {name}
               </span>
-              {ago !== "" && !over && (
+              {waited !== undefined && !over && (
                 <>
                   {" "}
-                  <span className="home-age">{ago}</span>
+                  <WaitedAge waited={waited} className="home-age" title={dayWords(now - seconds * 1000, now)} />
                 </>
               )}
             </button>
@@ -114,6 +116,7 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
                       named={raiser?.task.id === id ? { aged: first.length > 1 } : undefined}
                       target={raiser?.task.id ?? id}
                       onSelect={onSelect}
+                      now={now}
                       className="home-need"
                     />
                     {below}

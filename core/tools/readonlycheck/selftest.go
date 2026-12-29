@@ -626,6 +626,36 @@ import "os"
 const region = "KOTO_SESSION_CLOUD_REGION"
 func f() string { return os.ExpandEnv(region) }
 `)},
+	{"the store settings taken out by a second method", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env func() []string }
+func (s Settings) Raw() []string { return s.env() }
+`)},
+	{"the store settings taken out by a function named as the method", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env func() []string }
+func StoreEnv(s Settings) []string { return s.env() }
+`)},
+	{"the store settings taken out by another type's method of that name", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env func() []string }
+type raw struct{ s Settings }
+func (r raw) StoreEnv() []string { return r.s.env() }
+`)},
+	{"the store settings kept under another field's name", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ values func() []string }
+func (s Settings) Raw() []string { return s.values() }
+`)},
+	{"a second field beside the store settings", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct { env func() []string; raw []string }
+`)},
+	{"a second name in the store settings' one field", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env, raw func() []string }
+`)},
+	{"store settings that aren't a struct", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings []string
+`)},
+	{"a store setting filled in through another package", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+import "github.com/tsukumogami/bunki/core/internal/niwarun"
+var region = niwarun.Env
+`)},
 	{"an invocation's store settings set where koto is started", RuleStoreSettings, answerPlant("setinrun.go", `type second struct{}
 func (second) run(ctx context.Context, inv invocation, env []string) { inv.store = env }
 `)},
@@ -688,6 +718,13 @@ func f(s string) { _, _ = kotorun.NewOption(s) }
 const (backend = "KOTO_SESSION_BACKEND"; endpoint = "KOTO_SESSION_CLOUD_ENDPOINT"; bucket = "KOTO_SESSION_CLOUD_BUCKET"; region = "KOTO_SESSION_CLOUD_REGION"; pathStyle = "KOTO_SESSION_CLOUD_PATH_STYLE"; access = "KOTO_SESSION_CLOUD_ACCESS_KEY"; secret = "KOTO_SESSION_CLOUD_SECRET_KEY")
 type Settings struct{ env func() []string }
 func Read() Settings { return Settings{env: func() []string { return nil }} }
+`)},
+	{"the store settings taken out where the answer gets them (control)", "", source(storePkg, "settings.go", `package kotostore
+import "github.com/tsukumogami/bunki/core/internal/fsread"
+var read = fsread.ReadPrivate
+type Settings struct{ env func() []string }
+func (s Settings) Known() bool { return s.env != nil }
+func (s Settings) StoreEnv() []string { return s.env() }
 `)},
 	{"a test-only environment variable in a raw string", RuleTestEnv, source(plantPkg, "testenvraw.go", "package planted\nimport \"os\"\nfunc f() (string, bool) { return os.LookupEnv(`BUNKI_TEST_ANYTHING`) }\n")},
 	{"a cgo file", RuleCgo, Package{ImportPath: plantPkg, Module: Module, CgoFiles: []string{"x.go"}, Sources: map[string][]byte{}}},

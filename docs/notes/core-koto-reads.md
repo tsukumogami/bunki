@@ -180,10 +180,12 @@ koto a person's answer to one question, `{"schema":"bunki.need-answer/v1",
 "buttons":true}`, and a `POST` there with `{"choice":"<key>"}` hands it over. `{id}`
 is the session whose tree lists the question, and the last two parts are its
 identity. Both routes compare the path with the last needs answer for that tree and
-answer 404 when it isn't there. Whatever a press gets but a 200 (404, a 400 for a
-key the question doesn't have, 409, or 503 while bunki-core shuts down) means that
-nothing was sent, so the page reads the questions again. What koto is given always comes from koto's own
-answer. The code is `core/internal/api/answer.go` and `core/internal/needs/answer.go`.
+answer 404 when it isn't there. A press also gets 404 for a key the question doesn't
+have, 400 for a body out of shape, 409 while another press for the same question runs,
+and 503 while bunki-core shuts down. After each of them this press sent nothing, and
+the page reads the questions again; after a 409 the other press may have sent an
+answer. What koto is given always comes from koto's own answer. The code is
+`core/internal/api/answer.go` and `core/internal/needs/answer.go`.
 
 A page needs two things before it shows a button: the look's yes, and a `key` on the
 option. `needs.Offer` gives the keys, when the needs document or the feed's entry is
@@ -256,7 +258,9 @@ After any other end bunki reads the question again before it says anything
 
 A `recorded` answer with `not_uploaded` is on this machine alone. Its `command` is
 the one koto printed, and is missing when koto named none or bunki withheld it
-(below). With `upload_unknown`
+(below). It's also missing when the store's version floor (koto's `version_floor_` codes)
+stopped the upload: this koto may be too old for the store, or couldn't read the floor.
+With `upload_unknown`
 bunki knows of the answer only from reading the question again, as after a koto that
 was stopped, so nothing says whether it was uploaded. koto's `session_conflict`
 comes with a `resolve_command`, which bunki leaves out: it holds a choice between

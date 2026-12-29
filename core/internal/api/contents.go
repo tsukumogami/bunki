@@ -120,7 +120,7 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 			e.heard = now
 		}
 	}
-	for i, ask := range a.Asks {
+	for _, ask := range a.Asks {
 		key := ask.ID.Arg()
 		e := c.asks[key]
 		if e == nil {
@@ -132,14 +132,7 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 			c.queue(life, e)
 		}
 		e.under[anchor] = true
-		if i < len(a.Needs) {
-			e.need = a.Needs[i]
-			for _, name := range a.Raisers {
-				if name.Arg() == e.need.RaisedBy.Name {
-					e.raiser = name
-				}
-			}
-		}
+		e.need, e.raiser = ask.Need, ask.Raiser
 		if e.content.Status == pagedata.ContentUnreadable && now.Sub(e.failed) >= c.retry {
 			c.queue(life, e)
 		}

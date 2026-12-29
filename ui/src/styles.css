@@ -128,9 +128,8 @@ textarea {
   padding: var(--s-1) var(--s-2);
 }
 
-/* Machine values: times, folders, repositories and tool lines. */
+/* Machine values: folders, repositories and tool lines. */
 code,
-time,
 .burst,
 .make-folder,
 .make-repo-name {
@@ -579,6 +578,12 @@ time,
   padding: 0;
 }
 
+/* Copy's z-index (.message-tools) counts only among the messages, so the button
+ * to the newest end stays over it. */
+.items {
+  isolation: isolate;
+}
+
 /*
  * A row (TaskList.tsx) is one line, 30 pixels high whatever its session
  * waits for: the mark's shape, the name, the workspace (flat run), a
@@ -936,10 +941,16 @@ time,
  * at the end of this part, all three scroll as one instead. The main area never
  * scrolls while a conversation shows: what stands over that, a notice about a
  * start, scrolls in itself when it's long.
+ *
+ * The main area's padding is on its parts instead, so what scrolls in them runs
+ * to the sheet's edge and is cut off there: .conversation-top,
+ * .conversation-column and .conversation-foot have it, and .remove-place and
+ * the notices have a margin. A new part needs its own.
  */
 .main:has(.conversation) {
   display: flex;
   flex-direction: column;
+  padding: 0;
   overflow-y: hidden;
 }
 
@@ -950,6 +961,7 @@ time,
 .main:has(.conversation) > .notice,
 .main:has(.conversation) > .remove-notice {
   max-height: 40%;
+  margin: var(--s-4) var(--s-4) 0;
   overflow-y: auto;
 }
 
@@ -999,7 +1011,10 @@ time,
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  width: 100%;
+  max-width: 700px;
   min-height: 100%;
+  margin: 0 auto;
 }
 
 /* What stands over the field scrolls when it has too little room, so the
@@ -1014,16 +1029,18 @@ time,
   overflow-y: auto;
 }
 
-/* The scrolling parts leave room for the focus ring of what stands at their
- * edge, which they'd cut off. */
-.conversation-top,
-.conversation-column,
-.conversation-foot {
-  padding: 0 var(--s-1) var(--s-1);
+/* The room at the sides also keeps the focus ring of what stands at a part's
+ * edge, which the part would cut off. */
+.conversation-top {
+  padding: var(--s-4) var(--s-4) var(--s-2);
 }
 
-.conversation-top {
-  padding-bottom: var(--s-2);
+.conversation-column {
+  padding: var(--s-3) 20px var(--s-1);
+}
+
+.conversation-foot {
+  padding: 0 var(--s-4) var(--s-4);
 }
 
 /* The button to the newest end lies over the column's lower edge, at the
@@ -1113,6 +1130,7 @@ time,
 }
 
 .conversation > .to-newest button {
+  right: var(--s-4);
   bottom: var(--s-1);
 }
 
@@ -1141,23 +1159,109 @@ time,
   color: var(--ink-3);
 }
 
-.prompt {
-  margin-bottom: var(--s-4);
-  padding: var(--s-2) var(--s-3);
-  border-left: 3px solid var(--line-strong);
-  background: var(--surface);
-}
-
-.prompt.request {
-  border-left-color: var(--accent);
-}
-
+/*
+ * What was sent to the session stands at the right on a shade of its own, as it
+ * was typed; what the session wrote stands at the left on the sheet.
+ */
+.prompt,
 .message,
 .closing {
-  margin-bottom: var(--s-4);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-2);
-  background: var(--surface);
+  position: relative;
+}
+
+.prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: var(--s-1);
+}
+
+.prompt > .text {
+  max-width: 80%;
+  padding: 9px 14px;
+  border-radius: 14px 14px 5px 14px;
+  background: var(--sheet-bubble);
+  box-sizing: border-box;
+}
+
+/* Words that only a screen reader needs. Who wrote a message: its side and shape
+ * show it. On a Waiting card, Waiting on you: the card and its shape say so; and
+ * how long the session has waited, in full words. */
+.message-by,
+.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The day and time over the first message of a day. */
+.day-line {
+  margin-bottom: var(--s-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  color: var(--ink-3);
+  text-align: center;
+}
+
+/* The row under a message always takes its room and only shows on the message
+ * under the pointer or with the focus in it. */
+.message-tools {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 24px;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+/* The row's own height sets most of the gap to what follows, which its lower
+ * edge reaches into: z-index keeps Copy over that, and .items keeps it under
+ * the button to the newest end. */
+.message > .message-tools,
+.closing > .message-tools {
+  margin-bottom: -6px;
+}
+
+.prompt:hover > .message-tools,
+.prompt:focus-within > .message-tools,
+.message:hover > .message-tools,
+.message:focus-within > .message-tools,
+.closing:hover > .message-tools,
+.closing:focus-within > .message-tools {
+  opacity: 1;
+}
+
+.message-tools .message-copy {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--ink-2);
+}
+
+.message-tools .message-copied {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The word that it was copied comes at the row's free end, so nothing moves. */
+.prompt > .message-tools {
+  max-width: 100%;
+}
+
+.prompt .message-copied {
+  order: -1;
 }
 
 .label {
@@ -1166,20 +1270,6 @@ time,
 
 .tasks .label {
   color: var(--rail-ink-2);
-}
-
-.prompt .label,
-.message .label,
-.closing .label {
-  margin: 0 0 var(--s-1);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  text-transform: uppercase;
-}
-
-.label time {
-  margin-left: var(--s-2);
-  text-transform: none;
 }
 
 .prompt .text,
@@ -1223,7 +1313,17 @@ time,
 }
 
 .markdown .md-list {
-  padding-left: var(--s-5);
+  padding-left: 22px;
+}
+
+.markdown .md-item {
+  margin: 2px 0;
+}
+
+/* Filled at every depth: the conversation is a list itself, so the browser
+ * would draw the first level's as circles. */
+.markdown ul.md-list {
+  list-style-type: disc;
 }
 
 .markdown h3,
@@ -1242,8 +1342,8 @@ time,
 }
 
 .markdown code {
-  padding: 0 var(--s-1);
-  border-radius: var(--r-1);
+  padding: 1px 5px;
+  border-radius: 5px;
   background: var(--sunken);
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -1295,6 +1395,9 @@ time,
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+  /* A word stays whole and the table scrolls, where "anywhere" would break
+   * every cell into single letters first. */
+  overflow-wrap: break-word;
 }
 
 .markdown th {
@@ -1309,25 +1412,42 @@ time,
   text-align: right;
 }
 
-/* How a request or a question ended comes first and what was asked after it.
- * That can be some 2,000 characters, so the line stops after three rows. */
 .permission-line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  margin-bottom: var(--s-4);
-  padding: 0 var(--s-3);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
   font-size: var(--t-word);
   line-height: var(--lh-word);
   color: var(--ink-2);
+}
+
+/* How a request or a question ended comes first and what was asked after it.
+ * That can be some 2,000 characters, so the line stops after three rows. */
+.permission-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 
+/* The time always has its place after the words, so nothing moves when it shows. */
+.permission-line > time {
+  flex: none;
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+.permission-line:hover > time,
+.permission-line:focus > time {
+  opacity: 1;
+}
+
 .burst,
 .no-closing {
-  margin-bottom: var(--s-4);
-  padding: 0 var(--s-3);
+  margin-bottom: var(--s-3);
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
@@ -1590,34 +1710,75 @@ time,
 
 /*
  * The permission card, as the design draws it: the surface with a gold top
- * edge, the band's gold, which is the only gold on the card. The text sits
- * in a sunken block in the machine face, and Allow once is the filled
- * button beside a plain Deny.
+ * edge, which is the only gold on the card. It's as wide as the column of
+ * messages. The text sits in a sunken block in the machine face, and Allow once
+ * is the filled button beside a plain Deny.
  */
 .permission-card {
-  max-width: 600px;
-  margin-bottom: var(--s-4);
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  box-sizing: border-box;
+  max-width: 700px;
+  margin-bottom: 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--waiting-fill);
-  border-radius: var(--r-2);
+  border-top: 3px solid var(--waiting-fill);
+  border-radius: var(--r-3);
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--line);
+  box-shadow: 0 1px 2px var(--sheet-card-shade);
   color: var(--ink);
 }
 
 .permission-card .label {
-  margin: 0 0 var(--s-1);
-  color: var(--ink-2);
+  position: relative;
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+/* The tool's own name lies under the sentence, over what follows, so nothing
+ * moves when it shows. It's never wider than the sentence's own room: it takes
+ * its place while it's hidden too, and would make the conversation scroll
+ * sideways. */
+.tool-name {
+  border-bottom: 1px dotted var(--line-strong);
+}
+
+.tool-raw {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-top: var(--s-1);
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  color: var(--ink);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-  font-weight: 700;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tool-name:hover > .tool-raw,
+.tool-name:focus > .tool-raw {
+  opacity: 1;
+}
+
+/* Heard between the two names, and not drawn. */
+.tool-gap {
+  position: absolute;
+  clip-path: inset(50%);
 }
 
 .permission-card .text {
-  margin: 0 0 var(--s-2);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-1);
+  margin: 0 0 var(--s-3);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--sunken);
   color: var(--ink);
   font-family: var(--f-mono);
@@ -1654,7 +1815,7 @@ time,
    it share its place. */
 .permission-card .shortened {
   display: grid;
-  margin: 0 0 var(--s-2);
+  margin: 0 0 var(--s-3);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1672,18 +1833,17 @@ time,
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  margin-top: var(--s-3);
 }
 
 .permission-card .actions button {
-  padding: var(--s-2) var(--s-3);
+  padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .permission-card .actions .permission-allow {
@@ -1701,19 +1861,24 @@ time,
 
 /*
  * A session's question (QuestionCard.tsx). Every word of the session's sits
- * in its question's one shaded .question-words block, in the machine face,
- * and bunki's own words never do. Gold is kept for the permission card and
- * the marks.
+ * in its question's one shaded .question-words block, and bunki's own words
+ * never do: the shade and its line keep the two apart, whatever the session
+ * says. The words are text, like the messages; only a choice's preview, which
+ * can be code, is in the machine face. The card has the permission card's edges, the
+ * gold top one with them, since it waits on the person too. Nothing in it is
+ * gold.
  */
 .question-card {
-  max-width: 600px;
-  margin: var(--s-4) 0;
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  box-sizing: border-box;
+  max-width: 700px;
+  margin: 0 0 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--accent);
-  border-radius: var(--r-2);
+  border-top: 3px solid var(--waiting-fill);
+  border-radius: var(--r-3);
   background: var(--surface);
   color: var(--ink);
+  box-shadow: 0 1px 2px var(--sheet-card-shade);
 }
 
 .question-card p {
@@ -1721,6 +1886,7 @@ time,
 }
 
 .question-lead,
+.question-held,
 .question-count,
 .question-long {
   color: var(--ink-2);
@@ -1748,18 +1914,20 @@ time,
 .question-words {
   display: grid;
   gap: var(--s-3);
-  padding: var(--s-3);
-  border-radius: var(--r-1);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--sunken);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .question-header {
   color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .question-option {
@@ -1775,6 +1943,8 @@ time,
 
 .question-option input {
   flex: none;
+  /* So that a choice's name starts where the line under it does. */
+  margin: 0 3px 0 0;
 }
 
 .question-label {
@@ -1806,6 +1976,14 @@ time,
 .question-card .question-about {
   margin-left: var(--s-5);
   color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.question-card .question-preview {
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
 }
 
 .question-long,
@@ -1815,6 +1993,7 @@ time,
 }
 
 .question-card .question-elsewhere,
+.question-card .question-held,
 .question-card .question-count,
 .question-card .question-status {
   margin-top: var(--s-3);
@@ -1825,6 +2004,7 @@ time,
   padding: 0;
   border: 0;
   background: none;
+  box-shadow: none;
 }
 
 .question-done .question-status {
@@ -1858,11 +2038,11 @@ time,
 }
 
 .question-actions button {
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-2);
+  padding: 5px 14px;
+  border-radius: 9px;
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .question-actions .question-send {
@@ -2212,14 +2392,14 @@ time,
 
 .ask-options button {
   max-width: 100%;
-  padding: var(--s-2) var(--s-3);
+  padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  font-weight: 700;
+  font-weight: 600;
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -2264,8 +2444,9 @@ time,
 
 /* A command to run after an answer stands in the permission card's box. */
 .ask-run code {
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-1);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--sunken);
 }
 
@@ -2680,10 +2861,10 @@ time,
 }
 
 .home-age {
-  color: var(--ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2798,6 +2979,7 @@ time,
  * area, with a card for each session that waits, its gold edge at the top.
  */
 .waiting-screen {
+  max-width: 700px;
   margin: 0 auto;
 }
 
@@ -2818,20 +3000,20 @@ time,
    an answer has the gold edge's room without the gold, so nothing moves. */
 .waiting-card,
 .answered-card {
-  margin-bottom: var(--s-3);
-  padding: var(--s-3) var(--s-4);
+  margin-bottom: 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
   border-radius: var(--r-3);
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--line);
+  box-shadow: 0 1px 2px var(--sheet-card-shade);
 }
 
 .waiting-card {
-  border-top: 4px solid var(--waiting-fill);
+  border-top: 3px solid var(--waiting-fill);
 }
 
 .answered-card {
-  border-top: 4px solid var(--line);
+  border-top: 3px solid var(--line);
 }
 
 .waiting-card-heading {
@@ -2843,26 +3025,19 @@ time,
   border: 0;
   background: none;
   color: var(--ink);
-  font-size: var(--t-talk);
-  line-height: var(--lh-talk);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   text-align: left;
+}
+
+.waiting-card-heading .home-name {
+  font-weight: 600;
 }
 
 .waiting-word {
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-}
-
-/* The shape and the card already say Waiting on you, so only a screen reader
-   needs the word. */
-.waiting-word.only-heard {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .waiting-under,
@@ -2875,7 +3050,7 @@ time,
 }
 
 .waiting-item {
-  margin-top: var(--s-2);
+  margin-top: 6px;
 }
 
 .waiting-item.after {
@@ -2923,13 +3098,14 @@ time,
 
 .waiting-open {
   margin-top: var(--s-3);
-  padding: var(--s-1) var(--s-3);
+  padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-row);
   line-height: var(--lh-row);
+  font-weight: 600;
 }
 
 @media (max-width: 600px) {
@@ -3001,6 +3177,7 @@ time,
 
 .remove-place {
   position: relative;
+  margin: 0 var(--s-4);
 }
 
 .remove-confirm {

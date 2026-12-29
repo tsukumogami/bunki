@@ -1,10 +1,12 @@
 import type { OnAnswer } from "./AskAnswer";
 import type { AskStates } from "./askStates";
-import { ageSeconds } from "./lineage";
 import { markWord, StopMark, stopWord, type StopValue, type WaitMarkValue } from "./Mark";
 import { NEEDED, neededText, OpenAsk } from "./OpenAsk";
 import { settles } from "./settle";
 import type { Need, NeedKind, TaskEntry } from "./types";
+import { dayWords } from "./times";
+import { WaitedAge } from "./WaitedAge";
+import { waitedWords } from "./waits";
 
 // kindWords name what a need asks of the person.
 export const kindWords: Record<NeedKind, string> = {
@@ -55,6 +57,8 @@ interface Props {
   // session the need counts for when the raiser isn't listed.
   target: string;
   onSelect: (id: string) => void;
+  // now is the time the ages are counted back from, for since when.
+  now: number;
   // className is the item's own class where it's drawn.
   className: string;
 }
@@ -77,8 +81,9 @@ interface Props {
 // and its question, and Tab stops on it, so a screen reader moving through
 // the Waiting screen hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, stop, raiser, wait, named, target, onSelect, className }: Props) {
-  const ago = ageSeconds(need.age_seconds);
+export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, stop, raiser, wait, named, target, onSelect, now, className }: Props) {
+  const waited = waitedWords(need.age_seconds);
+  const age = waited !== undefined && <WaitedAge waited={waited} className="need-age" title={dayWords(now - need.age_seconds * 1000, now)} />;
   const kind = kindWord(need.need_kind);
   const stopped = stop === "none" ? STOP_UNKNOWN : stopWord(stop);
   const needed = neededText(need.content)?.text;
@@ -102,7 +107,7 @@ export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, stop, 
           </p>
         }
       />
-      {named?.aged === true && ago !== "" && <p className="need-last">{ago}</p>}
+      {named?.aged === true && age !== false && <p className="need-last">{age}</p>}
       {named === undefined && (
         <button type="button" className="need-raiser" onClick={() => onSelect(target)} {...settles(`need:${need.identity}:${target}`)}>
           <span className="need-raiser-name">{raiser === undefined ? need.raised_by.name : raiser.name}</span>
@@ -112,10 +117,10 @@ export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, stop, 
               <span className="need-raiser-mark">{markWord(raiser, lost, wait)}</span>
             </>
           )}
-          {ago !== "" && (
+          {age !== false && (
             <>
               {" · "}
-              <span className="age">{ago}</span>
+              {age}
             </>
           )}
         </button>

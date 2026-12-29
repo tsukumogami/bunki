@@ -48,7 +48,8 @@ import (
 )
 
 // Timeout is the longest a koto run may take, but for a needs or content
-// read, which NeedsTimeout holds. A run
+// read, which NeedsTimeout holds, a read of a need's history, which
+// HistoryTimeout holds, and an answer, which AnswerTimeout holds. A run
 // still going then is killed with its whole process group.
 const Timeout = 3 * time.Second
 

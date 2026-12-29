@@ -249,6 +249,7 @@ func TestSettle(t *testing.T) {
 		{"recorded, the store takes no upload from this koto", `{"code":"version_floor_unmet","applied":true,"error":"nothing reached the bucket"}`, 3, false, nil, ours, owed("")},
 		{"the store takes no write from this koto", `{"code":"version_floor_unmet","applied":false,"error":"nothing was written"}`, 3, true, nil, open, no(pagedata.AnswerRefused)},
 		{"applied, not seen here", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, open, notKnown},
+		{"applied, closed without an answer", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, closed, notKnown},
 		{"applied, another answer stands", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, other, stands("No")},
 		{"an earlier upload owed", `{"code":"push_owed","applied":false,"push_command":"koto session flush a"}`, 3, false, nil, open, uploadOwed("koto session flush a")},
 		{"an earlier upload owed, nothing read", `{"code":"push_owed","applied":false,"push_command":null}`, 3, false, nil, unread, uploadOwed("")},

@@ -146,7 +146,8 @@ as a control. `NewNeedID` is held to the same package the same way. It also hold
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and
 `ApplyAnswer` and `AnswerQuestion`, which answer a permission request or a question,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
-settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
+settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local` but for the answer to a
+question (below, "The settings an answer runs with"), and `wstrust`'s
 write to one `WriteString` of its `block` function, which makes no call,
 with the plugin key a validated value's `Arg()` and no writer from `io` or
 `fmt` (rule `trust-write`). It holds child's one command to
@@ -210,11 +211,14 @@ as text it makes the file one that lacks a name.
 `store-settings`, `runner-shape`, `perm-answer`):
 
 - Only `core/internal/kotostore/settings.go` may name the seven variables, and
-  no other `KOTO_SESSION_` name. That package never reads bunki-core's own
-  environment.
-- `Settings.StoreEnv()` is the one way to take the values out, and may stand only
-  as the `store:` of the answer's invocation in kotorun. No other koto run may
-  have a `store:`, the history read included, and only `run` may read it.
+  no other `KOTO_SESSION_` name. That package may not call `os`'s reads of the
+  environment, and may import only `fsread` from this module, so no helper elsewhere
+  reads it for it.
+- `Settings.StoreEnv()` is the one way to take the values out: nothing else in
+  `kotostore` may read them from the type, and `Settings` may have no field but the
+  one that rule names. The call may stand only as the `store:` of the answer's
+  invocation in kotorun. No other koto run may have a `store:`, the history read
+  included, and only `run` may read it.
 - The answer has one shape, with one person, one program name and a validated
   option, session name and decision id. `kotorun.NewOption` is called only from
   `core/internal/needs`, on the labels koto keeps for the question.
