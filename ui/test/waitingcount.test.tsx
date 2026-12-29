@@ -234,7 +234,7 @@ test("a wait on a question that counts for another session reads Will resume and
   assert.equal(rail.waits?.get("a")?.line, answerTo("boss"));
   assert.equal(rail.waits?.get("b")?.mark, "unknown");
   assert.equal(rail.waits?.get("b")?.line, CANT_TELL);
-  assert.deepEqual(["a", "b"].map((id) => rail.waits?.get(id)?.items), [undefined, undefined], "neither lists a question as the person's to answer there");
+  assert.deepEqual(["a", "b"].map((id) => rail.waits?.get(id)?.items), [undefined, ["Can't tell whom it waits on"]], "neither lists a question as the person's to answer there");
 });
 
 test("the count's button is there in every state, in the same three parts, with the number last", () => {

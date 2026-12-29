@@ -186,10 +186,10 @@ export function RecordView({ record, running, asking, confirming, notice, onRetr
   const dismissing = confirming ? (
     <div className="make-dismiss" role="alertdialog">
       <p>{DISMISS_CONFIRM}</p>
-      <button type="button" disabled={asking} onClick={onConfirm}>
+      <button type="button" className="make-forget" disabled={asking} onClick={onConfirm}>
         {FORGET}
       </button>
-      <button type="button" disabled={asking} onClick={onCancel}>
+      <button type="button" className="make-keep" disabled={asking} onClick={onCancel}>
         {CANCEL}
       </button>
     </div>

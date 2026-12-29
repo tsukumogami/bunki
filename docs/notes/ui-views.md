@@ -88,6 +88,18 @@ work that has asked something reads it too. A session whose own wait is on a que
 counts for another session reads Will resume, and one whose wait is on a question
 no answer holds reads Can't tell.
 
+koto's wait names a question without saying whom it's for, so the words come from
+the needs answers (`askedOf` in `ui/src/waits.ts`), and a question reads Waiting
+on you only when one of them holds it as the person's. One it names under
+`elsewhere` reads "Waiting on" and the session's name as the list has it, and Will
+resume while the wait is armed, or "another session" when that session isn't
+listed: koto's name for it isn't shown. One no answer holds, as when the two reads
+came at different times, says "Can't tell whom it waits on". One under `settled`
+waits on nobody, so it leads no line, and the header's list has it as "Question
+(done)". Neither list is ever counted, drawn as a card or sent as a notification.
+A partial answer that names a kept question in either takes it out of the
+person's (`merged` in `ui/src/needsPoll.ts`); one it merely leaves out stays.
+
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,
 on the Waiting screen and in Overview's counts line. First comes
@@ -241,7 +253,8 @@ card beside it with what it leaves out: 500 ms (`REST_MS`) after the pointer cam
 finger never, and at once when it gets the focus from the keyboard. The card holds the
 whole name, the state's shape and word, and the sentences of `rowSentences`
 (`ui/src/rowSentences.ts`): what the session waits for or how long ago it stopped, what to do
-about a Stuck one, why it takes no messages, who started it and when, its workspace in a
+about a Stuck one (after whom it waits on, uncut, when a question that isn't known to be the
+person's leads its wait: `notForYou` in `ui/src/waits.ts`), why it takes no messages, who started it and when, its workspace in a
 list of several, and what's under it. A fact the page doesn't have is left out, and the
 time of a state only stands there where a recorded wait gives it. The row's button has the
 same sentences as its `aria-description`, so a screen reader hears them once, and the card
@@ -441,8 +454,10 @@ guard as Overview's other entries are. `ui/test/overviewfind.test.tsx` covers th
 ## The window and the new-session form
 
 The window is a top bar over two regions, the rail and the main area, which
-takes the width the rail leaves, but for 8 pixels; the empty third
-column is still in the markup, with `display: none`. The window itself never
+takes the width the rail leaves, but for 8 pixels. A conversation's pane is a
+third region: beside the conversation it reaches the window's edge, without those
+8 pixels, and the main area has what the list and the pane leave. Folded it isn't in
+the markup. The window itself never
 scrolls: each region scrolls on its own, but for the main area while a
 conversation shows, whose own column scrolls then, or on a low window the whole
 conversation. Each is positioned (`.rail-scroll` and `.column` in
@@ -541,6 +556,24 @@ With no workspace niwa can read, the Workspaces screen and the form say "niwa li
 workspace it can read right now." (`UNREAD_WORKSPACES`) rather than that there
 are none, and that they're reading until a list has told which. They say the
 first too once a list asked for since has failed.
+
+The form asks what the session should do and for a name, and has Start under them. The workspace,
+Run as and Make a workspace are in the closed part under Start, More options (`MoreOptions`). The
+line under the title (`whereLine`) says where the session starts, with the folder when two
+workspaces share a name, and how it runs when that isn't a plain request, so a choice in the closed
+part is never out of sight. The part opens by itself when a choice in it is needed
+(`choiceNeeded`): no workspace is chosen, or the chosen one takes no start. It opens too as the person comes from the
+Workspaces screen's Make a workspace (`toMake`), which leads to the button in it: that button is
+brought into view, and for a moment the form drops a second click meant for the screen. It closes
+as a session starts and as the person leaves the form; nothing else closes it by itself. It's the page's state (`more` in `Entered`), so
+a read leaves it as the person did.
+
+What stops a start stands above Start, outside the closed part, and Start is off then. With only the
+text missing Start is on: a press, or Enter in the name's field, sends nothing, puts the focus in
+the box and says "Write what the session should do first." beside Start (`unwritten`). The line
+stands beside the button, so neither Start nor a field moves as it comes and goes. It has no role of
+its own: the box is described by it, and it's in the page before the focus comes, so a screen reader
+says it once.
 
 The open form never changes its workspace by itself (`presetFor` in
 `NewTask.tsx`). When the window's workspace reads again it's chosen the next
@@ -940,8 +973,7 @@ nothing. The box is drawn at the end of the page's body, since the header turns
 `inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.
 
 A refusal, or an answer that can't be read, closes the question and is said under
-the header, after the wait's lines and before the step history, so a long history
-doesn't push it out of a low window. The menu offers the removal again.
+the header, after the wait's lines. The menu offers the removal again.
 
 ## The pane beside a conversation
 
@@ -964,7 +996,7 @@ the pointer, since something else is under it then. Another session keeps the pi
 tab and starts its content anew. A tab calls `onGone` when what holds the focus in it
 is about to go, and the focus then moves to the tab's button.
 
-`Frame.tsx` is the only caller of `paneOf`, as of `frameOf`, and App gives it the tabs
+`Frame.tsx` is the only component that calls `paneOf` or `frameOf`, and App gives it the tabs
 while a conversation is open. Without them there's no pane and no title bar button.
 Beside the conversation the pane has the layout's third column. While it's in the
 conversation's place the main area stays mounted, `inert` and with `visibility: hidden`,
@@ -992,8 +1024,8 @@ chosen one there. A press that moves nothing and a drag that's called off don't.
 
 Two cases are left. The pane has no room when the window is narrower than the list's
 width and 720. A narrower list can bring it back, from a window 960 wide on, and then
-only folding the pane lets the list be as wide as it was: that's up to 1023 with the list
-at 304, and up to 1119 with the list at its widest, 400. The drag that brought the pane
+the list can be as wide as it was only once the pane is folded or enlarged: that's up to
+1023 with the list at 304, and up to 1119 with the list at its widest, 400. The drag that brought the pane
 back can still go to where it began. And while the pane is enlarged the list can be made
 wider than leaves the pane its 320: in a window 1100 wide a list of 400 leaves it 300, so
 "Back to the conversation" shows the conversation with the pane folded. A narrower list
@@ -1005,17 +1037,25 @@ Beside the conversation the pane is part of the panel and has its colours. In th
 conversation's place it's the sheet, with the text at a conversation's size, so a
 rule for the sheet's place or its corners names `.pane.over` beside `.main`.
 
-The Steps tab (`ui/src/StepsTab.tsx`) reads what the step line reads and lists each
-workflow's steps, oldest first and the current one last. A state's name is put in
+The Steps tab (`ui/src/StepsTab.tsx`) is the only place that lists the steps; the
+conversation shows no workflow and no history. App reads them for the selected session
+and keeps their state, `StepLineState` in `StepLine.tsx`, which draws nothing itself.
+The tab lists each workflow's steps, oldest first and the current one last. A state's name is put in
 words by `stepWords`, with koto's own name and the full time (`fullWords` in
 `times.ts`, in the computer's zone like the short one) in a box that shows by pointer and
-by key. That box opens upwards but for the first two rows, so it never
-makes the pane scroll. A workflow without `history` says "The step history can't be
-read." over the one step that's known, its state now, which has no time then.
+by key. That box opens over its row, and under it where the scrolled pane would cut it
+off at its top. Where neither side has room, it lies over the row, wholly inside what the
+pane shows. `put` measures its place as it comes, at each new drawing, and as the pane
+scrolls or gets another size. Two rare cases are left: a box higher than all the pane
+shows stands out below it, and where scrollbars take up room a box can stand a line too
+high after the list changes, until the next drawing or scroll. A workflow without
+`history` says "The step history can't be read." over the one step that's known, its
+state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
 read and a lost connection each have a sentence, and no list.
-`ui/test/sidepane.test.tsx` covers the pane and the tab, and `ui/test/pane.test.tsx` the
-whole page with it.
+`ui/test/sidepane.test.tsx` covers the pane and the tab, `ui/test/pane.test.tsx` the
+whole page with it, and `ui/test/steps.test.tsx` what the tab says as answers come late,
+out of order or not at all.
 
 ## The page's store, not in use yet
 

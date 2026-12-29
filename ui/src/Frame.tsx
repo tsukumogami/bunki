@@ -86,8 +86,8 @@ function windowWidth(): number {
 
 // Frame lays out the window: the title bar, the list or the bar of icons it
 // folds into, the main area, and the pane beside a conversation. It holds the
-// window's width and what the person chose, and is the only caller of frameOf
-// and paneOf.
+// window's width and what the person chose, and is the only component that asks
+// frameOf and paneOf for the shapes. paneOf builds on frameOf.
 //
 // The list stays mounted while it's folded, hidden from everyone, so its open
 // branches, what's typed in it and where it was scrolled to are still there.
