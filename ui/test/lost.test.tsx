@@ -239,7 +239,7 @@ test("a list read that runs past its timeout keeps the marks and Send, and only 
   );
 });
 
-test("a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn", async (t) => {
+test("a task that can't take messages shows the sentence over the field and no Send, and its held message can still be withdrawn", async (t) => {
   const core = new FakeCore();
   const held: Held = { id: "m1", state: "waiting", text: "held text", declined: [], created: "2026-11-30T10:00:00Z" };
   const sentence = "niwa no longer knows this session, so it can't take messages.";

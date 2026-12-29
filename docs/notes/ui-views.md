@@ -701,8 +701,8 @@ button takes no press for 700 ms after it appeared, moved or came to do somethin
 nor one begun before that (`settles`, below). Its key names the open card's request or
 question, so another in its place counts as something else to do. Once a send by the
 button has answered, the focus goes to the field, unless the person has put it
-elsewhere, and without scrolling to it: not at the press, since a held-down Enter would then type into the text
-that's being sent. Tab goes from the field to the arrow to the button.
+elsewhere. It doesn't go there at the press, since a held-down Enter would then type
+into the text that's being sent. The focus doesn't scroll the view to the field. Tab goes from the field to the arrow to the button.
 Both sentences of the line are drawn, and the styles show the short one where the long
 one doesn't fit, with or without the button, so nothing wraps or passes the field's
 edges and the field stays where it is at 480 pixels too. For a session that can't take

@@ -57,7 +57,8 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
 }
 
 // The line under the field: when a message goes. GOES_THEN takes the place of
-// the first two where they don't fit beside the button that sends at once.
+// the first two where they don't fit, beside the button that sends at once or
+// without it.
 export const WORKS = "It's working. Your message goes when this turn ends.";
 export const WAITS = "It's waiting on you. Your message goes when this turn ends.";
 export const GOES_THEN = "Goes when this turn ends.";
@@ -311,8 +312,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   // sendAtOnce puts the focus in the field once the send has answered: its
   // button can't hold it while that runs, and goes with the text. A focus the
-  // person has put elsewhere meanwhile stays there, and the view never moves:
-  // on a low window they may have scrolled up from the box to read.
+  // person has put elsewhere meanwhile stays there. The focus itself never
+  // moves the view: on a low window they may have scrolled up from the box to
+  // read.
   const sendAtOnce = async (mode: SendMode, button: HTMLButtonElement) => {
     await send(mode);
     const on = document.activeElement;
