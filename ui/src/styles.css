@@ -392,8 +392,8 @@ code,
 /*
  * The scrollbar lies in the strip beside the rows, whether the list scrolls or
  * not, so it never covers a row's arrow. The browser's own can lie over the
- * rows and take the presses there. Its thumb shows under the pointer. The two
- * properties at auto leave the drawing to the rules below. Sideways the list
+ * rows and take the presses there. Its thumb always shows, and it has no track.
+ * The two properties at auto leave the drawing to the rules below. Sideways the list
  * hides what's over: a bar there, drawn for one layout as a branch opens, would
  * change the list's height, and settle.tsx would drop the next press.
  */
@@ -411,13 +411,12 @@ code,
   width: 7px;
 }
 
+/* 6 pixels wide: the strip's last one stays clear, beside the sheet's edge. */
 .task-list .rail-scroll::-webkit-scrollbar-thumb {
+  border-right: 1px solid transparent;
   border-radius: var(--r-1);
-  background: transparent;
-}
-
-.task-list .rail-scroll:hover::-webkit-scrollbar-thumb {
   background: var(--rail-line);
+  background-clip: padding-box;
 }
 
 /* The scroll box under the fold button has room of its own over the first item,

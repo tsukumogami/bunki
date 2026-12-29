@@ -1399,7 +1399,11 @@ test("the list's scrollbar has 7 of the 8 pixels beside the rows to itself, scro
     ["1px", "stable", "auto", "auto", "hidden"],
   );
   assert.equal(declared(`${list}::-webkit-scrollbar`, "width"), "7px");
-  assert.equal(declared(`${list}::-webkit-scrollbar-thumb`, "background"), "transparent", "at rest it isn't seen");
+  assert.deepEqual(
+    ["background", "background-clip", "border-right"].map((p) => declared(`${list}::-webkit-scrollbar-thumb`, p)),
+    ["var(--rail-line)", "padding-box", "1px solid transparent"],
+    "its thumb is seen at rest too, 6 pixels wide",
+  );
 });
 
 test("a list of one workspace has no line that names it, and says it to a screen reader", async () => {

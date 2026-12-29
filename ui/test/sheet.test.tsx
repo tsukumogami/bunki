@@ -108,7 +108,6 @@ test("a scrollbar that takes room has no track, which would cover the sheet's co
   assert.deepEqual(rules.flatMap((r) => r.selectors.filter((s) => s.includes("::-webkit-scrollbar"))), [
     ".task-list .rail-scroll::-webkit-scrollbar",
     ".task-list .rail-scroll::-webkit-scrollbar-thumb",
-    ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb",
   ], "nothing draws a track");
 });
 

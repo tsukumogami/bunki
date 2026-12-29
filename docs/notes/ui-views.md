@@ -225,7 +225,7 @@ the arrow takes room there.
 Nothing may lie over the arrow, or a part of it that's drawn doesn't fold:
 of the 8 pixels beside the rows the first is for the selected row's line, which lies
 outside the row, and the list's scrollbar has the other 7, there whether it scrolls or
-not (`scrollbar-gutter`), and the list's edge (`.list-edge`) begins a pixel inside the
+not (`scrollbar-gutter`), its thumb always in sight while the list scrolls, and the list's edge (`.list-edge`) begins a pixel inside the
 list's right side, with its line on the sheet's edge. The list hides what's over sideways, since Chrome lays
 out a sideways bar for a moment as a branch opens, which `useSettle` takes for a
 shorter list. A collapsed row shows
