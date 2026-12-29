@@ -2753,7 +2753,9 @@ time,
 
 /* Overview's own search field, while the list is folded: the list's, higher and
  * in the sheet's colours. With the focus its edge and a ring round it stand for
- * the outline. */
+ * the outline. Where the system forces its own colours the ring is gone and the
+ * edge hardly changes, so the outline is there, unseen until the system gives
+ * it a colour. */
 .overview-find {
   margin: 0 0 14px;
 }
@@ -2783,7 +2785,7 @@ time,
 }
 
 .overview-find .find input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-tint);
 }

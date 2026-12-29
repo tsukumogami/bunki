@@ -1721,13 +1721,23 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   assert.ok(Number(outline[1]) >= 2, "at least 2 pixels wide");
   assert.equal(value(".tasks :focus-visible", "outline-color"), "var(--rail-ink)");
   assert.equal(value(".topbar :focus-visible", "outline-color"), "var(--rail-ink)");
+  // Overview's search field shows the focus with its edge and a ring instead.
+  // Forced colours take both away, and there its outline is seen.
+  const edged = ".overview-find .find input:focus";
+  assert.equal(value(edged, "outline"), "2px solid transparent");
+  assert.equal(value(edged, "border-color"), "var(--accent)");
+  assert.equal(value(edged, "box-shadow"), "0 0 0 3px var(--accent-tint)");
   for (const r of rules) {
     for (const d of r.declarations) {
-      if (d.property === "outline" || d.property === "outline-width" || d.property === "outline-style") {
+      if (/^outline(-width|-style|-color)?$/.test(d.property)) {
         // The main area takes focus only from the page, to hand it on.
         assert.ok(
           !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus"),
           `${r.selectors.join(", ")} takes the outline away`,
+        );
+        assert.ok(
+          !/\btransparent\b/.test(d.value) || r.selectors.every((s) => s === edged),
+          `${r.selectors.join(", ")} makes the outline unseen`,
         );
       }
     }

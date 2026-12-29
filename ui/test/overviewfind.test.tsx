@@ -250,6 +250,9 @@ test("Escape empties Overview's field first, and only the next press does what i
       480,
       async (page) => {
         await type(page, "icons", listField(page));
+        // Overview's field is a new one after another screen, and is still asked first.
+        await page.click(page.icon("Waiting"));
+        await page.click(page.icon("Overview"));
         // A start's notice goes when the page goes home, so it tells whether it did.
         await act(async () => start(""));
         const notice = () => byClass(main(page), "sent").length;
