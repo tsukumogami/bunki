@@ -238,6 +238,21 @@ test("an Escape that ends the composing of a letter leaves the field alone", asy
   });
 });
 
+test("an Escape that ends the composing of a letter leaves a list laid over the page where it is", async () => {
+  await withPage({ width: 600, core: family() }, async (page) => {
+    await page.click(page.fold);
+    assert.equal(page.left, "over");
+    await type(page, "upload");
+    const event = new FakeEvent("keydown", { key: "Escape" });
+    Reflect.set(event, "isComposing", true);
+    await page.send(box(page), event);
+    assert.equal(page.left, "over");
+    assert.equal(box(page).value, "upload");
+    await escape(page);
+    assert.equal(page.left, "bar", "the next Escape is the person's");
+  });
+});
+
 test("with no session at all, a search doesn't say that none has the name", async () => {
   const core = family();
   core.tasks = [];

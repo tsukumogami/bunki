@@ -274,7 +274,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   // Escape puts the list away before it does anything else on the page. The
   // listener is there from the start, so it's asked before that of a prompt
   // which opened later. The key held down goes on repeating, and that does
-  // nothing more.
+  // nothing more. An Escape that ends the composing of a letter in the search
+  // field is the keyboard's.
   const escape = useRef(putAway);
   useLayoutEffect(() => {
     escape.current = putAway;
@@ -286,7 +287,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
         return;
       }
       if (!event.repeat) {
-        held = !event.defaultPrevented && escape.current("away");
+        held = !event.defaultPrevented && !event.isComposing && escape.current("away");
       }
       if (held) {
         event.preventDefault();
