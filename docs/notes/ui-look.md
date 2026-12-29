@@ -13,7 +13,7 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 `scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Waiting on you
-mark, a need's stop marks, the count, a card of the Waiting screen and the permission request, and the danger tokens only on error and
+mark, a need's stop marks, the count, a card of the Waiting screen, the permission request and the question card, and the danger tokens only on error and
 refusal selectors, the button that removes a session and the menu item before it (the class lists are
 `GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
@@ -21,9 +21,11 @@ in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
 colour token needs a pair, and the design page has to hold it too. The count
 takes the design's gold pill, at `--t-bar`, only while somebody waits, and the
-permission card the design's surface, border, buttons and
-gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
-those rules with the design's. The four `.woff2` files under `ui/src/fonts/` are
+permission card and the question card the design's surface, border, buttons and
+gold top edge, a card's only gold; `ui/test/cardband.test.ts` compares
+those rules with the design's, and fails on gold in any part of a card, which the
+lint lets through. A card's shadow is a solid colour, since the page has no
+transparent ones: `--sheet-card-shade` is the sheet with 12% black over it. The four `.woff2` files under `ui/src/fonts/` are
 committed subsets; `ui/src/fonts/README.md` records each one's source,
 command, SHA-256 and characters, and a page test fails when the page's words
 or bunki-core's sentences use a character a file lacks, so rebuild the
@@ -89,7 +91,7 @@ or record is gone (`goneReasons`), and Can't tell for any other, with the
 reason's sentence in the card beside the row. A `gone` one reads Session gone whatever
 niwa refused it with. Of the states only Waiting on you is gold (`mark-asks`,
 the class `ui/scripts/css.mjs` lets take a gold token beside a need's stop
-marks, the count's, a waiting session's and the permission card's): its diamond and sign (`mark-gold`,
+marks, the count's, a waiting session's, the permission card's and the question card's): its diamond and sign (`mark-gold`,
 `mark-sign`) are the same pair on every surface. The parts knocked out of a
 need's stop mark (`mark-knock`) take the surface the mark sits on.
 
