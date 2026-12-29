@@ -56,7 +56,7 @@ const differ = (a: number, b: number) => Math.abs(a - b) >= 1;
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
 // what their own press did at once, as folding a branch does, or Esc going to
-// the home view, but for a button that a click brought under the pointer, which
+// Overview, but for a button that a click brought under the pointer, which
 // a double-click would hit.
 export function useSettle(): void {
   useEffect(() => {

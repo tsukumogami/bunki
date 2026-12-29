@@ -306,7 +306,7 @@ for (const state of STATES) {
         notCalledGone(root, state);
         assert.ok(root.textContent.includes(`${WS}: ${WORDS[state]}`), root.textContent);
         assert.equal(said(root, "rail-count"), "0+");
-        assert.equal(said(root, "home-empty"), LIST_MAY_LACK);
+        assert.ok(said(root, "overview-lead")?.endsWith(`0+ waiting on you. ${LIST_MAY_LACK}`), said(root, "overview-lead"));
         assert.ok(!root.textContent.includes(BAND_EMPTY_HERE), "the window says nothing waits");
 
         core.state.delete(WS);
@@ -315,7 +315,7 @@ for (const state of STATES) {
         notCalledGone(root, "once niwa reads it again");
         assert.deepEqual(rowNames(root), ["a"]);
         assert.equal(byClass(root, "rail-count").length, 0);
-        assert.equal(said(root, "home-empty"), BAND_EMPTY_HERE);
+        assert.equal(said(root, "overview-lead"), "1 working, 0 waiting on you.");
         assert.ok(!root.textContent.includes(WORDS[state]), "the line stays though niwa reads the workspace");
         // The workspaces the page has lack the window's only when they were
         // read while niwa left it out; then they're read once more.
@@ -333,8 +333,7 @@ for (const state of STATES) {
       assert.deepEqual(rowNames(root), ["b"]);
       assert.ok(!byClass(root, "tasks")[0]?.textContent.includes(WS), root.textContent);
       assert.equal(said(root, "rail-waiting"), "Waiting on you");
-      assert.equal(said(root, "home-empty"), BAND_EMPTY_HERE);
-      assert.equal(said(root, "home-counts"), "1 working · 0 waiting on you");
+      assert.equal(said(root, "overview-lead"), "1 working, 0 waiting on you.");
     });
   });
 
@@ -757,13 +756,15 @@ test("a workspace's line stays the same element when a line above it goes", asyn
   core.state.set(WS, "mid-refresh");
   core.state.set(OTHER, "mid-refresh");
   await withPage(t, core, undefined, async (root) => {
-    const line = () => byClass(root, "problem").find((e) => e.textContent.includes(OTHER));
+    // The list has the line, and so has Overview.
+    const lines = () => ["tasks", "overview"].map((place) => byClass(byClass(root, place)[0] as FakeElement, "problem"));
+    const line = () => lines().map((all) => all.find((e) => e.textContent.includes(OTHER)));
     const before = line();
-    assert.ok(before);
+    assert.ok(before.every((e) => e !== undefined));
     core.state.delete(WS);
     await poll(t);
-    assert.equal(byClass(root, "problem").length, 1);
-    assert.ok(line() === before, "the line was drawn anew");
+    assert.deepEqual(lines().map((all) => all.length), [1, 1]);
+    assert.ok(line().every((e, i) => e === before[i]), "a line was drawn anew");
   });
 });
 

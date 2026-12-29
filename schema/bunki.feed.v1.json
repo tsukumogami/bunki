@@ -1549,7 +1549,8 @@
                               "no_closing",
                               "permission",
                               "unknown_command",
-                              "omitted"
+                              "omitted",
+                              "asked"
                             ],
                             "type": "string"
                           },
@@ -1758,7 +1759,8 @@
                           "no_closing",
                           "permission",
                           "unknown_command",
-                          "omitted"
+                          "omitted",
+                          "asked"
                         ],
                         "type": "string"
                       },

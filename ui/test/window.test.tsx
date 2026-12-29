@@ -165,12 +165,14 @@ for (const { what, workspace, subject, short } of [
     core.problems = [{ subject, error: "it can't be read" }];
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
       const working = workspace === undefined ? 2 : 1;
-      const said = ["rail-waiting", "home-counts", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      const lead = byClass(root, "overview-lead")[0]?.textContent;
+      await click(byClass(root, "rail-waiting")[0]);
+      const said = [byClass(root, "rail-waiting")[0]?.textContent, lead, byClass(root, "home-empty")[0]?.textContent];
       assert.deepEqual(
         said,
         short
-          ? ["Waiting on you0+", `${working} working · 0+ waiting on you`, LIST_MAY_LACK]
-          : ["Waiting on you", `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
+          ? ["Waiting on you0+", `${working} working, 0+ waiting on you. ${LIST_MAY_LACK}`, LIST_MAY_LACK]
+          : ["Waiting on you", `${working} working, 0 waiting on you.`, BAND_EMPTY_HERE],
       );
       assert.equal(root.textContent.includes(`${subject}: it can't be read`), short, "the list names the problems its count goes by, and no other");
     });
@@ -185,6 +187,7 @@ for (const { what, workspace, heading, empty } of [
     const core = new FakeCore();
     core.tasks = [task("in-ws", WS), { ...task("in-other", OTHER), mark: "waiting", wait: { kind: "question", card: false } }];
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
+      await click(byClass(root, "rail-waiting")[0]);
       const said = ["rail-waiting", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
       assert.deepEqual(said, [heading, empty]);
     });
@@ -194,6 +197,7 @@ for (const { what, workspace, heading, empty } of [
 test("a page with no window workspace says nothing waits on the whole computer", async (t) => {
   const core = new FakeCore();
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
+    await click(byClass(root, "rail-waiting")[0]);
     assert.equal(byClass(root, "home-empty")[0]?.textContent, BAND_EMPTY);
   });
 });
@@ -210,7 +214,7 @@ for (const { what, opened, listed, problems } of [
     core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => listed.includes(w.root)) };
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
       assert.equal(byClass(root, "chooser").length, 1);
-      assert.equal(byClass(root, "home").length, 0);
+      assert.equal(byClass(root, "overview").length, 0);
       assert.equal(byClass(root, "rail-waiting").length, 0, "there's no Waiting screen to open");
       for (const wrong of [BAND_EMPTY, BAND_EMPTY_HERE, "No sessions yet."]) {
         assert.ok(!root.textContent.includes(wrong), root.textContent);
@@ -226,7 +230,7 @@ test("another workspace's problem before the window's own doesn't hide it: the c
   core.problems = [OTHER, WS].map((subject) => ({ subject, error: "it can't be read" }));
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
     assert.equal(byClass(root, "rail-waiting")[0]?.textContent, "Waiting on you0+");
-    assert.equal(byClass(root, "home-counts")[0]?.textContent, "1 working · 0+ waiting on you");
+    assert.equal(byClass(root, "overview-lead")[0]?.textContent, `1 working, 0+ waiting on you. ${LIST_MAY_LACK}`);
   });
 });
 
@@ -855,7 +859,7 @@ function openedSession(page: FakeElement): boolean {
 
 // A start from the window a workspace was made in goes to that workspace's
 // window (bunki#134). Until it carried the session there, that window came
-// forward on its home view and neither window said the start had worked.
+// forward on Overview and neither window said the start had worked.
 test("a start into another workspace opens the session in that workspace's window, with the Started notice", async (t) => {
   const core = new StartingCore();
   const browser = new FakeBrowser();
@@ -963,7 +967,7 @@ test("a stored start opens only in its own workspace's window, once, and not whe
   assert.equal(browser.items.get(STARTED_KEY), undefined);
 });
 
-test("a start that named no session opens that workspace's window on its home view, with the Started notice", async (t) => {
+test("a start that named no session opens that workspace's window on Overview, with the Started notice", async (t) => {
   const core = new StartingCore();
   const browser = new FakeBrowser();
   await mountedMany(t, async (mount) => {
