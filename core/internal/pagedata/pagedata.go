@@ -532,14 +532,17 @@ const (
 var CallStates = []string{CallRunning, CallBackground, CallDone, CallFailed, CallDenied, CallStopped, CallUnknown}
 
 // CallFact is what a burst's list tells the page of one tool call: nothing else of
-// what the call was given or answered is in it. A permission line, an item of its
-// own, still says what its request was about, a command itself included. ID is a
-// hash of the harness's id. About is at most 200 characters. Files are the files it
-// names, one at most with today's tools, each at most 1,024 characters: the path in
-// the session's folder or, when a file isn't clearly in it, the name alone. Files
-// and FileCount are absent when they aren't known, as a command's are. Size is the
-// result's, in bytes. EndedAt and Size are absent while the call is at work or when
-// the record doesn't say. Size is absent for a result with no text too.
+// what the call was given or answered is in it. About, at most 200 characters, can
+// be a command's or an agent's description exactly as it was given, or the name of
+// a command's program, so a command of one word can be there whole, and so can one
+// its description repeats. A permission line, an item of its own, still says what
+// its request was about, a command itself included. ID is a hash of the harness's
+// id. Files are the files it names, one at most with today's tools, each at most
+// 1,024 characters: the path in the session's folder or, when a file isn't clearly
+// in it, the name alone. Files and FileCount are absent when they aren't known, as
+// a command's are. Size is the result's, in bytes. EndedAt and Size are absent
+// while the call is at work or when the record doesn't say. Size is absent for a
+// result with no text too.
 type CallFact struct {
 	ID        string   `json:"id"`
 	Kind      string   `json:"kind"`

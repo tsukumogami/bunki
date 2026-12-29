@@ -24,6 +24,10 @@ const (
 
 	// maxFacts is how many calls of a burst are listed.
 	maxFacts = 200
+
+	// maxCWD is how many bytes the folder a file is joined to may have: Linux
+	// opens no longer path, and joining costs its length for every call.
+	maxCWD = 4096
 )
 
 // facts is what's kept of a call for the page: nothing of its input or result
@@ -108,9 +112,9 @@ func newFacts(b block, l line, id string) facts {
 		}
 		// A path can stand with space around it, which is no part of it. One that
 		// isn't absolute starts where the session was at the call, when it's
-		// clear that it does.
+		// clear that it does and the folder's path isn't too long.
 		f.file = strings.TrimSpace(f.file)
-		if cwd := stringOf(l.CWD); startsHere(f.file) && path.IsAbs(cwd) {
+		if cwd := stringOf(l.CWD); startsHere(f.file) && path.IsAbs(cwd) && len(cwd) <= maxCWD {
 			f.file = path.Join(cwd, f.file)
 		}
 	}

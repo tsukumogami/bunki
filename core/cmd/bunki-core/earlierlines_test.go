@@ -206,7 +206,7 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 	}
 }
 
-// states are the states of the calls the group it lists, in order.
+// states are the states of the calls the group lists, in order.
 func states(it pagedata.Item) string {
 	var out []string
 	for _, c := range it.List {
