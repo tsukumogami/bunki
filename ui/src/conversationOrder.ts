@@ -41,6 +41,13 @@ export function shiftOf(noted: readonly Box[], boxes: readonly Box[], scrolled =
   return 0;
 }
 
+// Anchor is the item the person was reading and where it stood, as kept.ts
+// keeps it for each conversation opened.
+export interface Anchor {
+  id: string;
+  top: number;
+}
+
 // Kept is what stays in its place when the column's width changes and every text
 // breaks its lines anew: the first item or card whose top is in view, by its
 // key and where it stands on the screen. When one reply fills the view, it's
