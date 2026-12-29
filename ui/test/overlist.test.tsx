@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
 import { SETTLE_MS } from "../src/cardPlace";
-import { FakeEvent } from "./dom";
+import { elements, FakeEvent } from "./dom";
 import { byClass, Core, memory, one, type Page, same, withPage } from "./framepage";
 import { ASK_REMOVE } from "../src/MoreMenu";
 import { chooseIn, dots, menuItem } from "./menu";
@@ -39,6 +39,23 @@ test("the button lays the list over the main area and puts it away, and nothing 
     assert.equal(page.left, "bar");
     assert.ok(!main.hasAttribute("inert"));
     assert.equal(storage.writes, 0);
+  });
+});
+
+test("a list under its usual width says so to the styles, for a finger's rows, and one under 288 for all", async () => {
+  await withPage({ width: 1600 }, async (page) => {
+    const [grip] = elements(page.root).filter((e) => e.getAttribute("role") === "separator");
+    assert.ok(grip !== undefined);
+    const known = async (key: string) => {
+      await page.send(grip, new FakeEvent("keydown", { key }));
+      return [page.side.style["width"], page.side.hasClass("snug"), page.side.hasClass("narrow")];
+    };
+    assert.deepEqual(await known("ArrowRight"), ["312px", false, false]);
+    assert.deepEqual(await known("ArrowLeft"), ["304px", false, false]);
+    assert.deepEqual(await known("ArrowLeft"), ["296px", true, false]);
+    assert.deepEqual(await known("Home"), ["240px", true, true]);
+    await page.click(page.fold);
+    assert.ok(!page.side.hasClass("snug") && !page.side.hasClass("narrow"), "folded, it has no rows");
   });
 });
 
@@ -286,7 +303,10 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   assert.equal(of(".main")["grid-column"], "2");
   assert.ok(Number(of(".tasks.over")["z-index"]) > Number(of(".veil")["z-index"]));
   assert.deepEqual([of(".veil")["pointer-events"], of(".veil")["display"]], [undefined, undefined], "the layer takes no press");
+  // A row's card lies over the list too, and it isn't in the main area.
+  const over = [".veil", ".tasks.over", ".row-card"];
+  assert.ok(Number(of(".row-card")["z-index"]) > Number(of(".tasks.over")["z-index"]));
   // Nothing in the main area is drawn over the layer.
-  const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => s === ".veil" || s === ".tasks.over") ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
+  const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => over.includes(s)) ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
   assert.ok(Math.max(...others) < Number(of(".veil")["z-index"]));
 });
