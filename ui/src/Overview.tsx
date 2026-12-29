@@ -3,7 +3,7 @@ import { useConversations } from "./conversations";
 import { groupHeadings, type OverviewGroup } from "./groups";
 import { closingLine, NEW_SESSION, NO_SESSIONS } from "./Home";
 import { age, type Rail } from "./lineage";
-import { Mark, StateWord } from "./Mark";
+import { Mark, markWord, StateWord } from "./Mark";
 import { NOTIFICATIONS_OFF } from "./notify";
 import { TREE_UNREADABLE } from "./SessionTree";
 import { settles } from "./settle";
@@ -12,6 +12,8 @@ import type { TaskList as TaskListDoc } from "./types";
 
 export const OVERVIEW_HEADING = "Overview";
 export const LOADING_SESSIONS = "Loading sessions...";
+
+const WORKING = markWord({ mark: "working" });
 
 // CLOSING_TICKS is how many of the page's refreshes go by before the closing
 // messages are read again. A session that replies is read as it comes, so this
@@ -90,13 +92,16 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
   const replied = groups.find((g) => g.name === "replied")?.ids ?? [];
   const conversations = useConversations(lost ? undefined : fetchFn, replied, Math.floor(tick / CLOSING_TICKS), onRefused);
   const none = list !== null && !lost && list.tasks.length === 0;
+  // Counted as the entries read: a session that works and asked something reads
+  // Waiting on you, and is in that number alone.
+  const working = arranged.flat.filter(({ task }) => markWord(task, lost, waits?.get(task.id)?.mark) === WORKING).length;
   const lead = lost
     ? LOST
     : list === null
       ? LOADING_SESSIONS
       : none && !rail.band.listShort
         ? NO_SESSIONS
-        : countsLine(arranged.working ?? 0, waiting.text, waiting.why);
+        : countsLine(working, waiting.text, waiting.why);
   const entry = (id: string, closes: boolean) => {
     const placed = arranged.placed.get(id);
     if (placed === undefined) {

@@ -1,7 +1,7 @@
 // The Overview screen on its own (Overview.tsx): what it says above the groups,
 // what an entry shows, and that nothing it draws later moves an entry. How it
 // behaves inside the page, under the guard for buttons that move and through a
-// lost connection, is further down, with the whole page rendered.
+// lost connection, is in overviewpage.test.tsx.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ComponentProps } from "react";
@@ -12,10 +12,11 @@ import { NOTIFICATIONS_OFF } from "../src/notify";
 import { CLOSING_TICKS, countsLine, LOADING_SESSIONS, Overview } from "../src/Overview";
 import { TREE_UNREADABLE } from "../src/SessionTree";
 import { HELD_UNREADABLE, LOST, REQUESTS_IN_TERMINAL } from "../src/TaskList";
-import type { TaskEntry, TaskList } from "../src/types";
+import type { Need, TaskEntry, TaskList } from "../src/types";
 import { LIST_MAY_LACK } from "../src/waitingCount";
+import { sessionWaits } from "../src/waits";
 import { elements, FakeEvent, installDom } from "./dom";
-import { answeredRail, railFor } from "./railfor";
+import { allNeedsRead, answeredRail, railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -91,6 +92,16 @@ test("a session that waits on the person shows no question, card or answer", asy
   assert.equal(page.all("button").length, 1, "the entry is the only button");
   assert.deepEqual(asked, [], "its conversation isn't read");
   assert.equal(page.lead(), "0 working, 1 waiting on you.");
+});
+
+test("a session that works and asked something is in the second number alone, as its entry reads", async (t) => {
+  const need: Need = { identity: "q-asks", need_kind: "ask", text: "Which?", shortened: false, notify_text: "Which?", choices: [], age_seconds: 60, raised_by: { name: "anchor-asks", task_id: "asks" } };
+  const list = doc([task("asks", 1), task("works", 2)]);
+  const needs = new Map([...allNeedsRead(list.tasks), ["asks", { state: "ok" as const, needs: [need], unread: false, familyUnread: false }]]);
+  const waits = sessionWaits(list.tasks, new Map(), { needs, names: new Map(), now: NOW });
+  const page = await draw(t, { list, rail: answeredRail(list, { needs, waits }) });
+  assert.deepEqual(page.all("span", "state-word").map((w) => w.textContent), ["Waiting on you", "Working"]);
+  assert.equal(page.lead(), "1 working, 1 waiting on you.");
 });
 
 test("what's wrong with the list stands above the groups, with the line that notifications are off", async (t) => {
