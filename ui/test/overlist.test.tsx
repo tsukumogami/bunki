@@ -168,6 +168,28 @@ test("the list goes when something else changes what it lies over, and with a pr
     await page.click(one(page.root, "wordmark"));
     assert.equal(page.left, "bar", "the wordmark was pressed");
     assert.equal(page.view, "home");
+    await open(page);
+    await page.click(one(page.root, "topbar-fill"));
+    assert.equal(page.left, "bar", "the empty part was pressed");
+  });
+});
+
+test("the title bar drags the window, but not while the list lies over the main area", async () => {
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
+  const drags = (selector: string) =>
+    rules.flatMap((r) => (r.type === "rule" && r.selectors.includes(selector) ? r.declarations.filter((d) => d.property === "-webkit-app-region").map((d) => d.value) : []));
+  assert.deepEqual(drags(".topbar"), ["drag"]);
+  assert.deepEqual(drags(".topbar.over"), ["no-drag"]);
+  await withPage({ width: 600 }, async (page) => {
+    const bar = one(page.root, "topbar");
+    assert.ok(!bar.hasClass("over"));
+    await open(page);
+    assert.ok(bar.hasClass("over"));
+    await page.click(one(page.root, "topbar-fill"));
+    assert.ok(!bar.hasClass("over"));
+    await page.resize(1600);
+    assert.equal(page.left, "list");
+    assert.ok(!bar.hasClass("over"));
   });
 });
 

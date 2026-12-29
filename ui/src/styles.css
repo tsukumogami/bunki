@@ -1962,6 +1962,12 @@ time,
   -webkit-app-region: no-drag;
 }
 
+/* A bar that drags the window takes no press for the page. While the list lies
+ * over the main area, a press here puts it away, so then the bar drags nothing. */
+.topbar.over {
+  -webkit-app-region: no-drag;
+}
+
 /*
  * The setup band (SetupBand.tsx): across the page under the top bar, what
  * the setup check found failing or couldn't tell about. It's a standing

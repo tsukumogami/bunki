@@ -3598,6 +3598,27 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   const [dx, dy] = [moved.x - before.x, moved.y - before.y];
   assert.ok(dx >= 40 && dx <= 90 && dy >= 25 && dy <= 60, `the drag moved the window ${dx},${dy}`);
 
+  // With the list laid over the page, a press on the bar's empty part puts the
+  // list away. After it the bar drags the window again.
+  xdo("windowsize", id, 680, 640);
+  await win.locator(".tasks.bar").waitFor({ timeout: 5_000 });
+  await sleep(500);
+  await xclick(await onScreen("button.rail-fold"));
+  await win.locator(".tasks.over").waitFor({ timeout: 5_000 });
+  await sleep(500);
+  const still = geometry(id);
+  await xclick(await onScreen(".topbar .topbar-fill"));
+  await win.locator(".tasks.bar").waitFor({ timeout: 5_000 });
+  assert.deepEqual(geometry(id), still, "putting the list away moved the window");
+  await sleep(500);
+  const hold = await onScreen(".topbar .topbar-fill");
+  await xdrag(hold, { x: hold.x - 80, y: hold.y - 50 });
+  const back = geometry(id);
+  assert.ok(back.x - still.x <= -40 && back.y - still.y <= -25, `once the list was away, a drag on the top bar moved the window ${back.x - still.x},${back.y - still.y}`);
+  xdo("windowsize", id, 900, 640);
+  xdo("windowmove", id, moved.x, moved.y);
+  await sleep(800);
+
   // A double-click maximizes and a second restores.
   await xclick(await onScreen(".topbar .topbar-fill"), 2);
   assert.ok(await waitFor(() => maximized(id), 3_000), "a double-click on the top bar didn't maximize the window");

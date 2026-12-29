@@ -178,7 +178,7 @@ Move the window by dragging its top, resize it by dragging its right or bottom e
 minimize, maximize, restore or close it. A workspace's window keeps the size and place it's left
 at for the next time it opens.
 
-- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 8de0c39fca4b
+- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 5492a15852f0
 
 ### window-comes-back-in-place
 
@@ -304,16 +304,19 @@ Fold the session list into a narrow bar of icons and bring it back with the same
 starts a session, goes back to the conversation last open, with the number of replies it has given
 since, and shows the summary of every session. In a window too narrow for both, the list folds by
 itself, and the button lays it over the page until a session is picked, Escape is pressed, or the
-page beside it or a button in the title bar is pressed. In a conversation, the item at the upper
-edge keeps its top where it was, and a message half written stays as it is.
+page beside it or the title bar is pressed. In a conversation, the first item whose top is in view
+stays where it was, or the line at the upper edge when one item fills the view, and a message half
+written stays as it is.
 
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
 - test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" c26d7d4ceb13
 - test: `ui/test/fold.test.tsx` "a message half written stays in its box as the list folds, comes back and lies over the conversation" fb0a3bc0be13
-- test: `ui/test/fold.test.tsx` "what's being read stays in place as the list folds, comes back and gets wider" 1c718c9929c7
+- test: `ui/test/fold.test.tsx` "the first item whose top is in view stays in place as the list folds, comes back and gets wider" 3aa158b85d87
+- test: `ui/test/fold.test.tsx` "the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes" b069a8b67468
 - test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 1b006c4fb4a7
 - test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
 - test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
+- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 5b2a32556478
 - test: `ui/test/overlist.test.tsx` "a press outside puts the list away, and the layer takes the presses after it for 700 ms" 0a3c1423e51b
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
 
