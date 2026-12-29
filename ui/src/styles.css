@@ -1030,9 +1030,11 @@ code,
 }
 
 /* The room at the sides also keeps the focus ring of what stands at a part's
- * edge, which the part would cut off. */
+ * edge, which the part would cut off. The room at the lower end is what the row
+ * with the time and Copy reaches below the last message (.message-tools), so a
+ * conversation that fits doesn't scroll. */
 .conversation-column {
-  padding: var(--s-3) 20px var(--s-1);
+  padding: var(--s-3) 20px 6px;
 }
 
 .conversation-foot {

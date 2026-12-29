@@ -469,7 +469,7 @@ Key assumptions:
 
 - The header can reach the session's rail name, the `name` the rail shows.
 
-#### Chosen: an in-page confirmation under the header, then home
+#### Chosen: an in-page confirmation over the conversation, then home
 
 The menu in the conversation header of every listed session has a "Remove
 session..." item, which is missing while the connection is lost. It opens an

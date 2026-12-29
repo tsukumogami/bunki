@@ -5,7 +5,7 @@
     { "file": "src/styles.css", "selector": ".message-tools .message-copy", "property": "padding", "value": "2px 7px" },
     { "file": "src/styles.css", "selector": ".message-tools .message-copy", "property": "border-radius", "value": "6px" },
     { "file": "src/styles.css", "selector": ".message > .message-tools, .closing > .message-tools", "property": "margin-bottom", "value": "-6px" },
-    { "file": "src/styles.css", "selector": ".conversation-column", "property": "padding", "value": "var(--s-3) 20px var(--s-1)" },
+    { "file": "src/styles.css", "selector": ".conversation-column", "property": "padding", "value": "var(--s-3) 20px 6px" },
     { "file": "src/styles.css", "selector": ".markdown .md-list", "property": "padding-left", "value": "22px" },
     { "file": "src/styles.css", "selector": ".markdown .md-item", "property": "margin", "value": "2px 0" },
     { "file": "src/styles.css", "selector": ".markdown code", "property": "padding", "value": "1px 5px" },

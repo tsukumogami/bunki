@@ -265,7 +265,8 @@ Outside a field, Escape goes back to the summary of every session, but one press
 card beside a session, or a list laid over the page, is put away first, then the menu in a
 conversation's header is closed, then a search is emptied. While bunki asks whether to remove a
 session, Escape keeps the session, Tab keeps to the two answers and the two keys do nothing. While
-the session is being removed, Escape does nothing.
+the session is being removed, Escape still puts away a card beside a session or a list laid over the
+page, but it doesn't close the question, empty a search or go back to the summary.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" e32a076853b0
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
@@ -991,8 +992,9 @@ the session is being removed another one still opens from the list. When the rem
 window says why and the session stays. When only a program that still uses its folder, a check that ran out of time,
 or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
 went, the session's view, if still open, says so. Removing a session from the opened app needs niwa
-0.74.0 or later. With 0.59.1 up to that version the window says "The session wasn't
-removed.", and nothing is deleted (tsukumogami/niwa#1947). No test here runs the real niwa. bunki
+0.74.0 or later. With 0.71.0 up to that version the window says "The session wasn't
+removed.", and with an older one that bunki needs niwa v0.71.0 or later. Nothing is deleted either
+way (tsukumogami/niwa#1947). No test here runs the real niwa. bunki
 0.15.0 with niwa 0.74.0 was tried once on macOS with a stand-in for Claude Code: a session with no
 repository and one with everything on the remote's main branch went, and one with an unpushed commit
 was refused and kept its work. A branch that's pushed but not merged wasn't tried. The `removal` line

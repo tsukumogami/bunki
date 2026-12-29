@@ -197,6 +197,60 @@ test("the row with the time and Copy takes its room always, and shows on the mes
   }
 });
 
+// sizeRules is the stylesheet at a window size, for the reader above: every rule
+// with no condition, and those whose condition on the size holds there. A rem is
+// 16 pixels.
+function sizeRules(width: number, height: number): string {
+  const holds = (media: string) =>
+    media.split(",").some((all) =>
+      all.split(" and ").every((one) => {
+        const [, side, limit, unit] = /^\s*\(max-(width|height): ([\d.]+)(px|rem)\)\s*$/.exec(one) ?? [];
+        return side !== undefined && (side === "width" ? width : height) <= Number(limit) * (unit === "rem" ? 16 : 1);
+      }),
+    );
+  return readStylesheet(css, STYLES)
+    .flatMap((n) => (n.type === "rule" && (n.media === null || holds(n.media)) ? [`${n.selectors.join(", ")} { ${n.declarations.map((d) => `${d.property}: ${d.value};`).join(" ")} }`] : []))
+    .join("\n");
+}
+
+const TOKENS = readFileSync("src/tokens.css", "utf8");
+
+// lower is the pixels a style gives an element's lower side as margin or padding.
+function lower(style: Map<string, string>, side: "margin" | "padding"): number {
+  const all = style.get(side);
+  const own = style.get(`${side}-bottom`);
+  assert.ok(all === undefined || own === undefined, `${side} is set twice, which this doesn't read`);
+  const parts = (all ?? "0").split(/\s+/);
+  const value = (own ?? parts[2] ?? parts[0] ?? "").replace(/^var\((--[\w-]+)\)$/, (_, name: string) => new RegExp(`^\\s*${name}: ([^;]+);`, "m").exec(TOKENS)?.[1] ?? "");
+  const px = /^(-?[\d.]+)(px)?$/.exec(value);
+  assert.ok(px !== null && (px[2] === "px" || Number(px[1]) === 0), `${side}: ${value} isn't in pixels`);
+  return Number(px[1]);
+}
+
+// What reaches below the padding of the box that scrolls makes it scroll, with a
+// bar where bars take room, though everything in it is in view.
+for (const [width, height] of [[1200, 800], [480, 800]] as const) {
+  test(`a conversation that fits doesn't scroll, since the row under its last message stays in the column's room: ${width}x${height}`, () => {
+    const sheet = readSheet(sizeRules(width, height), STYLES);
+    for (const id of ["m1", "c1"]) {
+      const last = TALK.slice(0, TALK.findIndex((item) => item.id === id) + 1);
+      const root = readMarkup(renderToStaticMarkup(<body>{show(last)}</body>));
+      const li = all(root).filter((e) => e.attrs.has("data-item")).at(-1);
+      const row = li?.children.at(-1);
+      assert.ok(row !== undefined && li?.attrs.get("data-item") === id && row.classes.has("message-tools"), `${id} is last, with its row`);
+      let room = lower(sheet.style(row), "margin");
+      let box = row.parent;
+      while (box !== null && !box.classes.has("conversation-column")) {
+        room += lower(sheet.style(box), "margin") + lower(sheet.style(box), "padding");
+        box = box.parent;
+      }
+      assert.ok(box !== null, "the column holds the messages");
+      room += lower(sheet.style(box), "padding");
+      assert.ok(room >= 0, `${id}: its row reaches ${-room} pixels below the column's room`);
+    }
+  });
+}
+
 test("an outcome's time keeps its place after the words, however long they are, and shows on the line under the pointer or with the focus", () => {
   const root = readMarkup(renderToStaticMarkup(<body>{show(TALK)}</body>));
   const sheet = readSheet(css, STYLES);

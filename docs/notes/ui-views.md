@@ -624,7 +624,9 @@ The record doesn't say who sent a message, and another session can, so it never 
 goes to an earlier message once that loads. Only messages begin a day. The row under
 a message with its time and Copy (`ui/src/MessageTools.tsx`) always takes its room
 and only its opacity changes, so nothing moves under the pointer; its Copy is a
-Tab stop on each message. Every time of day in the page comes from `ui/src/times.ts`, and
+Tab stop on each message. The row reaches a little below the message, and the
+column's lower padding holds that, or a conversation that fits would scroll.
+Every time of day in the page comes from `ui/src/times.ts`, and
 `useToday` there draws the days anew past midnight; `ui/test/times.test.ts` fails on
 another way of writing one. `ui/test/messagelook.test.tsx` covers the rest.
 The messages, the cards and Earlier messages stand in a column at most 700 pixels
@@ -881,8 +883,9 @@ The menu and the question take Escape on the way down, before the page's own
 Escape would go home, and keep taking it while the key stays down
 (`escapeKey.ts`), so one press closes one thing. An Escape that ends the
 composing of a letter is the keyboard's and closes neither. While the card says
-"Removing the session…" Escape does nothing: it neither closes the card nor goes
-home. Another session still opens from the list meanwhile. A line that changes under the
+"Removing the session…" Escape neither closes the card, empties the search nor goes
+home; a row's card and a list laid over the page are still put away first.
+Another session still opens from the list meanwhile. A line that changes under the
 header closes neither and moves no focus. Opened by key the menu puts the focus on
 an item; opened with the mouse it takes the focus itself, and the first arrow goes
 to the first item. The browser then draws the page's ring around the menu only when
