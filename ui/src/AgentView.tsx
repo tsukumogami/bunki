@@ -1,15 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { AgentMark, agentWord } from "./AgentMark";
 import { agentState, orderAgents, type AgentRow, type AgentsRead } from "./agents";
+import type { AgentsShown, Opened } from "./agentsShown";
 import type { Talk, TalkReads } from "./agentTalk";
 import { AskedBox } from "./Asked";
 import { EarlierControl, Items } from "./Conversation";
 import { useReadingPlace } from "./conversationOrder";
-import { hasRunning } from "./conversationParts";
 import { Icon } from "./Icon";
 import { scrollerOf } from "./scroller";
-import { LOST } from "./TaskList";
-import { WorkingLine } from "./WorkingLine";
 import type { AgentState } from "./types";
 
 export const ALL_AGENTS = "All agents";
@@ -25,6 +23,7 @@ const LAST: Record<AgentState, string> = {
 };
 
 const READING = "Reading this agent's conversation.";
+const NO_CONNECTION = "The connection is lost, so this agent can't be read.";
 const NOTHING = "Nothing recorded yet.";
 const RECORD_GONE = "This agent's record is no longer on this computer.";
 const NOT_LISTED = "This agent is no longer in this session's list.";
@@ -85,27 +84,28 @@ function useRow(read: AgentsRead, id: string): { name: string; state: AgentState
 // agents, which stay in view, then who asked it for what, its conversation, and
 // where to write to it. It reads through talk, and what it knows of the agent
 // comes from read. callsShown shows what the agent ran, as in the session's own
-// conversation. takeFocus is for an agent the person opened from the list, whose
-// row had the focus.
+// conversation. It takes the focus when takesFocus says the person has just
+// pressed for it, on the row that had it.
 export function AgentView({
-  id,
+  opened,
   session,
   read,
   talk,
   lost = false,
   callsShown = true,
-  takeFocus = false,
+  takesFocus,
   onBack,
 }: {
-  id: string;
+  opened: Opened;
   session: string;
   read: AgentsRead;
   talk: TalkReads;
   lost?: boolean;
   callsShown?: boolean;
-  takeFocus?: boolean;
+  takesFocus?: Pick<AgentsShown, "takePress">;
   onBack: () => void;
 }) {
+  const { id } = opened;
   const { items, first, earlier, earlierState, trouble } = useSyncExternalStore(talk.watch, talk.get, talk.get);
   const { name, state, starter } = useRow(read, id);
   const box = useRef<HTMLDivElement>(null);
@@ -119,19 +119,18 @@ export function AgentView({
   }, []);
   const { folding } = useReadingPlace(column, cards);
   useEffect(() => {
-    if (takeFocus) {
+    if (takesFocus?.takePress(opened) === true) {
       back.current?.focus({ preventScroll: true });
     }
-  }, [takeFocus]);
+  }, [takesFocus, opened]);
 
   const working = !lost && state === "working";
-  const calls = useMemo(() => items?.flatMap((item) => (hasRunning(item) ? (item.list ?? []) : [])) ?? [], [items]);
   const by = askedBy(starter, session);
   const text = first.kind === "known" ? first.text : undefined;
   const note = first.kind === "further" ? FURTHER_BACK : undefined;
   let last = LAST[state];
   if (lost) {
-    last = LOST;
+    last = NO_CONNECTION;
   } else if (trouble !== null) {
     last = troubleWords(trouble, items !== null, read, id);
   } else if (items === null) {
@@ -154,7 +153,6 @@ export function AgentView({
         <>
           {earlier && <EarlierControl earlier={{ state: earlierState, onLoad: talk.loadEarlier }} />}
           <Items items={items} toolsShown={callsShown} live={working} working={working} ofAgent onFold={folding} />
-          <WorkingLine calls={calls} working={working} />
         </>
       )}
       <p className="agent-last">{last}</p>

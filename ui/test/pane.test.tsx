@@ -38,6 +38,14 @@ const main = (page: Page) => one(page.root, "main");
 const columns = (page: Page) => one(page.root, "layout").style["gridTemplateColumns"];
 const key = (el: FakeElement, page: Page, name: string) => page.send(el, new FakeEvent("keydown", { key: name }));
 
+// toSteps shows the steps, which aren't the first tab.
+async function toSteps(page: Page): Promise<void> {
+  const [steps] = byClass(page.root, "pane-tab").filter((e) => e.textContent === "Steps");
+  if (steps !== undefined) {
+    await page.click(steps);
+  }
+}
+
 // look says how the pane is drawn, and fails when the button or the conversation
 // says something else.
 function look(page: Page): "none" | "folded" | "beside" | "over" {
@@ -64,6 +72,7 @@ async function withSession(width: number, body: (page: Page) => Promise<void>, m
     }
     await page.click(page.row("one"));
     assert.equal(page.view, "conversation");
+    await toSteps(page);
     await body(page);
   });
 }
@@ -80,6 +89,7 @@ test("the pane is open beside a conversation from the start, 352 wide, with its 
     await page.click(page.row("one"));
     assert.equal(look(page), "beside");
     assert.equal(columns(page), "304px minmax(0, 1fr) 352px");
+    await toSteps(page);
     assert.ok(paneOf(page).textContent.includes("Scrutiny"));
     await page.click(one(page.root, "rail-new"));
     assert.equal(page.view, "new-task");

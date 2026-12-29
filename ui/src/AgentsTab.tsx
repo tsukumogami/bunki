@@ -1,13 +1,15 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, type FocusEvent, type RefObject } from "react";
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type FocusEvent, type RefObject } from "react";
 import { AgentMark, agentWord } from "./AgentMark";
-import { agentState, orderAgents, useAgents, type AgentReads, type AgentRow, type AgentsRead } from "./agents";
-import type { TalkReads } from "./agentTalk";
+import { agentState, orderAgents, useAgents, type AgentRow, type AgentsRead } from "./agents";
+import { AgentsHere, type Here } from "./agentsHere";
 import { AgentView } from "./AgentView";
 import { scrollerOf } from "./scroller";
-import { LOST } from "./TaskList";
 
-// The sentences that stand in the list's place. A lost connection has the
-// page's own (LOST).
+// The conversation says beside the pane that the connection is lost, so the tab
+// says only what it keeps from being read, as the steps do.
+export const AGENTS_LOST = "The connection is lost, so the agents can't be read.";
+
+// The sentences that stand in the list's place when the connection stands.
 const NO_LIST: Record<Exclude<AgentsRead["kind"], "list">, string> = {
   none: "This session hasn't started any agents.",
   reading: "Reading this session's agents.",
@@ -135,7 +137,7 @@ export const AgentsList = memo(function AgentsList({
   return (
     <div className="agents" ref={box} tabIndex={-1} onBlur={onBlur}>
       {rows === null ? (
-        <p className="agents-note">{lost || read.kind === "list" ? LOST : NO_LIST[read.kind]}</p>
+        <p className="agents-note">{lost || read.kind === "list" ? AGENTS_LOST : NO_LIST[read.kind]}</p>
       ) : (
         <ul className="agents-list" aria-label="Agents">
           {rows.map(({ agent, level, starter }) => {
@@ -162,53 +164,41 @@ export const AgentsList = memo(function AgentsList({
   );
 });
 
-interface TabProps {
-  session: { id: string; name: string };
-  reads: AgentReads;
-  // opened is the agent that shows in the list's place, null for the list.
-  opened: string | null;
-  onOpen: (id: string | null) => void;
-  // talkOf begins the reads of one agent's conversation (agentTalk.ts).
-  talkOf: (session: string, agent: string) => TalkReads;
-  lost?: boolean;
-  callsShown?: boolean;
+// AgentsTab is the pane's tab with the agents of the session shown, or one of
+// them opened. Its key makes another session's a new one, which takes over no
+// place in it.
+export function AgentsTab() {
+  const here = useContext(AgentsHere);
+  return here && <Tab key={here.session.id} {...here} />;
 }
 
-// AgentsTab is the agents of the session shown, or one of them opened. Its key
-// makes another session's a new one, which takes over no place in it.
-export function AgentsTab(props: TabProps) {
-  return <Tab key={props.session.id} {...props} />;
-}
-
-function Tab({ session, reads, opened, onOpen, talkOf, lost = false, callsShown = true }: TabProps) {
+function Tab({ session, reads, talkOf, shown, lost }: Here) {
   const read = useAgents(reads, session.id);
+  const now = () => shown.get(session.id);
+  const opened = useSyncExternalStore(shown.watch, now, now);
+  const ranShown = useSyncExternalStore(shown.watch, shown.ranShown, shown.ranShown);
   const place = useRef<Place>({ top: 0, handed: null });
-  const pressed = useRef<string | null>(null);
-  const talk = useMemo(() => (opened === null ? null : talkOf(session.id, opened)), [talkOf, session.id, opened]);
-  const open = useCallback(
-    (id: string) => {
-      pressed.current = id;
-      onOpen(id);
-    },
-    [onOpen],
-  );
+  const id = opened?.id;
+  const talk = useMemo(() => (id === undefined ? null : talkOf(session.id, id)), [talkOf, session.id, id]);
+  const open = useCallback((agent: string) => shown.open(session.id, agent), [shown, session.id]);
+  // The agent's row in the conversation is marked for as long as this shows it.
+  useLayoutEffect(() => (id === undefined ? undefined : shown.show(session.id, id)), [shown, session.id, id]);
   if (opened === null || talk === null) {
     return <AgentsList read={read} session={session.name} lost={lost} place={place} onOpen={open} />;
   }
   return (
     <AgentView
-      key={opened}
-      id={opened}
+      key={opened.id}
+      opened={opened}
       session={session.name}
       read={read}
       talk={talk}
       lost={lost}
-      callsShown={callsShown}
-      takeFocus={pressed.current === opened}
+      callsShown={ranShown}
+      takesFocus={shown}
       onBack={() => {
-        pressed.current = null;
-        place.current.handed = opened;
-        onOpen(null);
+        place.current.handed = opened.id;
+        shown.close(session.id);
       }}
     />
   );

@@ -3394,14 +3394,8 @@ code,
   text-align: left;
 }
 
-.call-row .icon,
-.call-check {
+.call-row .icon {
   flex: none;
-}
-
-/* An agent's check keeps its grey under the pointer, as a mark keeps its colour. */
-.call-check {
-  color: var(--ink-2);
 }
 
 /* The row whose call is open keeps its tint and its edge under the pointer. */
@@ -4137,8 +4131,8 @@ code,
 
 /*
  * One agent opened (AgentView.tsx). Its head stays in view while what it's put in
- * scrolls, on that ground (--surface). What it was asked stands in a frame and
- * at the left, so it never looks like the person's own message.
+ * scrolls, on that ground. What it was asked stands in a frame and at the left, so
+ * it never looks like the person's own message.
  */
 .agent-view {
   overflow-anchor: none;
@@ -4147,6 +4141,18 @@ code,
 
 .agent-view button {
   scroll-margin-top: 48px;
+}
+
+.agent-view .markdown p,
+.agent-view .markdown .md-list,
+.agent-view .markdown pre,
+.agent-view .markdown blockquote,
+.agent-view .markdown .table-scroll {
+  margin-bottom: 10px;
+}
+
+.agent-view .markdown > :last-child {
+  margin-bottom: 0;
 }
 
 .agent-head {
@@ -4169,6 +4175,10 @@ code,
   left: 0;
   height: var(--s-4);
   background: inherit;
+}
+
+.pane.beside .agent-head {
+  background: var(--rail);
 }
 
 .agent-head .agent-name {

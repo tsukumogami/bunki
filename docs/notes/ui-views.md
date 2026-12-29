@@ -1064,9 +1064,8 @@ whole page with it.
 ## The agents of a session
 
 `ui/src/AgentsTab.tsx` draws the agents a session started, from
-`GET /api/tasks/{id}/agents` ([what it answers](core-sessions.md)). No view of the
-page holds it yet. The sessions started through niwa aren't agents and never show
-there.
+`GET /api/tasks/{id}/agents` ([what it answers](core-sessions.md)). It's the pane's
+first tab. The sessions started through niwa aren't agents and never show there.
 
 `AgentReads` (`ui/src/agents.ts`) does the reading, outside the components.
 Whatever shows something of a session's agents calls `useAgents` with the session's
@@ -1098,8 +1097,9 @@ with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
 Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with the
 way back, the whole name and the state, stays at the top of whatever scrolls it.
 Under it stands what the agent was asked at its start and by whom, then its
-conversation, drawn by the main conversation's own `Items` and `WorkingLine`, and a
-last line that says where to write, since an agent takes no messages. Going back
+conversation, drawn by the main conversation's own `Items`, and a last line that says
+where to write, since an agent takes no messages. What the agent runs now says so in
+its row, so there's no `WorkingLine`. Hiding what the session ran hides it here too. Going back
 gives the focus to the row that was pressed and puts the list where it was.
 
 `AgentTalk` (`ui/src/agentTalk.ts`) reads the conversation from
@@ -1123,6 +1123,28 @@ couldn't be read. What was read before stays on the page in both cases.
 What an agent was asked later (the item kind `asked`) stands where it came, in the
 same box (`ui/src/Asked.tsx`), and never looks like the person's own message.
 `ui/test/agentTalk.test.ts` and `ui/test/agentview.test.tsx` cover this.
+
+### An agent's row in the conversation
+
+The row of a call that started an agent (`AgentRowView` in `ui/src/Rows.tsx`) finds
+the agent by the call's id, with `useAgentOfCall` (`ui/src/agentOfCall.ts`). It then
+has the agent's name, mark and state, and a press opens the agent in the pane. Until
+the agent is found, when two agents name one call, and while the list can't be read,
+the state is what the call alone tells. After a lost connection it's never Working.
+
+The row has the agents read only while it's in view (`ui/src/inView.ts`) and the pane
+doesn't cover the conversation. It draws itself alone, and only when its own agent
+changes. What the row and the tab share comes through the context `AgentsHere`
+(`ui/src/agentsHere.ts`), not through the views between them. `AgentsShown`
+(`ui/src/agentsShown.ts`) holds which agent is opened in each session, so another
+session shows what was last opened there, and a press doesn't draw the conversation
+again. The row is marked while the pane shows its agent.
+
+A row opens the pane through `OpenPane` (`ui/src/paneContext.ts`), which `Frame.tsx`
+gives: it shows the tab named, and opens a folded pane as the title bar's button
+does. The focus goes to All agents. When the pane had to cover the conversation, going
+back gives the focus to the row, or to the title bar's button if the row is gone.
+`ui/test/agentpane.test.tsx` covers this in the whole page.
 
 ## The page's store, not in use yet
 

@@ -1,4 +1,4 @@
-import type { CallFact } from "./types";
+import type { AgentState, CallFact } from "./types";
 
 // The rows for what a session ran, and the words of the line that says what
 // it's doing now. All of it is worked out from bunki-core's facts of each call,
@@ -111,21 +111,25 @@ const TOGETHER: [State, (n: number) => string][] = [
   ["unknown", (n) => `can't tell how ${n} ended`],
 ];
 
-// AgentMark is the shape at the start of an agent's row.
-export type AgentMark = "working" | "done" | "unknown" | "not_running";
-
-// agentMark can't tell more of an agent in the background than that it was sent
+// agentMark is the state whose shape stands at the start of an agent's row, as far
+// as its call alone tells. It can't tell more of an agent in the background than that it was sent
 // there: nobody has read an end, so it may be at work or not.
-export function agentMark(row: CallRow, live: boolean): AgentMark {
+export function agentMark(row: CallRow, live: boolean): AgentState {
   const [call] = row.calls;
   const state = call === undefined ? "unknown" : stateOf(call, live);
-  if (state === "running") {
-    return "working";
+  switch (state) {
+    case "running":
+      return "working";
+    case "done":
+      return "finished";
+    case "failed":
+      return "failed";
+    case "denied":
+    case "stopped":
+      return "stopped";
+    default:
+      return "unknown";
   }
-  if (state === "background") {
-    return "unknown";
-  }
-  return state === "done" || state === "unknown" ? state : "not_running";
 }
 
 // rowState is what a row says at its right edge, or "" when there's nothing to

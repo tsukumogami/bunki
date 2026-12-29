@@ -6,6 +6,8 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentsList, AgentsTab } from "../src/AgentsTab";
 import { AgentReads, type AgentsRead } from "../src/agents";
+import { AgentsHere } from "../src/agentsHere";
+import { AgentsShown } from "../src/agentsShown";
 import type { Talk } from "../src/agentTalk";
 import { AgentView, troubleWords } from "../src/AgentView";
 import type { Fetch } from "../src/api";
@@ -27,8 +29,8 @@ const items: Item[] = [
 const talk = (more: Partial<Talk> = {}): Talk => ({ items, first: { kind: "known", text: "Check the readers." }, earlier: false, earlierState: "idle", trouble: null, ...more });
 const reads = (t: Talk) => ({ watch: () => () => {}, get: () => t, loadEarlier: () => {} });
 const plain = (markup: string) => markup.replace(/<[^>]*>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " ").trim();
-const view = (read: AgentsRead, t: Talk = talk(), more: { id?: string; lost?: boolean; callsShown?: boolean } = {}) =>
-  renderToStaticMarkup(<AgentView id="a" session="fix-report" read={read} talk={reads(t)} onBack={() => {}} {...more} />);
+const view = (read: AgentsRead, t: Talk = talk(), more: { lost?: boolean; callsShown?: boolean } = {}) =>
+  renderToStaticMarkup(<AgentView opened={{ id: "a" }} session="fix-report" read={read} talk={reads(t)} onBack={() => {}} {...more} />);
 const last = (markup: string) => /<p class="agent-last">(.*?)<\/p>/.exec(markup)?.[1]?.replaceAll("&#x27;", "'");
 const box = (markup: string) => plain(/<div class="asked">(.*?)<\/div>/.exec(markup)?.[1] ?? "");
 
@@ -57,14 +59,14 @@ test("each state has its word in the head and its line at the end", () => {
   ]);
 });
 
-test("a call with no end is at work, and the working line shows, only while the agent is Working", () => {
+test("a call with no end is at work only while the agent is Working, and no line above the last names it again", () => {
   const working = view(list(agent("a", { state: "working" })));
   assert.match(plain(working), /Run the import tests Running/);
-  assert.match(working, /class="working-line"/);
   for (const drawn of [view(list(agent("a"))), view(list(agent("a", { state: "working" })), talk(), { lost: true })]) {
     assert.doesNotMatch(plain(drawn), /Running/);
-    assert.doesNotMatch(drawn, /class="working-line"/);
   }
+  assert.doesNotMatch(working, /working-line/);
+  assert.match(plain(working), /Running Still working\.$/);
 });
 
 test("Asked by names the session or the agent that started it, and only what's known", () => {
@@ -83,10 +85,10 @@ test("a later ask stands where it came and never as the person's own message", (
   assert.doesNotMatch(drawn, /The session/);
 });
 
-test("what it ran can be hidden, and the working line stays", () => {
+test("what it ran can be hidden, and the last line stays", () => {
   const drawn = view(list(agent("a", { state: "working" })), talk(), { callsShown: false });
   assert.doesNotMatch(drawn, /class="call-rows"/);
-  assert.match(drawn, /class="working-line"/);
+  assert.equal(last(drawn), "Still working.");
 });
 
 test("Earlier messages shows only when the record holds more", () => {
@@ -120,7 +122,7 @@ test("a record is said to be gone only when the core says so, and a failed read 
 test("a lost connection shows no state, and says so", () => {
   const drawn = view(list(agent("a", { state: "working" })), talk(), { lost: true });
   assert.doesNotMatch(drawn, /agent-state/);
-  assert.equal(last(drawn), "Lost connection to bunki.");
+  assert.equal(last(drawn), "The connection is lost, so this agent can't be read.");
 });
 
 // onThePage draws the tab in a part that scrolls, with a focus that moves.
@@ -164,11 +166,15 @@ async function onThePage(t: TestContext, agents: AgentFact[]) {
     },
   });
   void changed;
-  const seen: (string | null)[] = [];
+  const shown = new AgentsShown();
   const talkOf = () => reads(talk());
-  const show = (opened: string | null) =>
+  const show = () =>
     act(async () => {
-      root.render(<AgentsTab session={{ id: "one", name: "one" }} reads={listReads} opened={opened} onOpen={(id) => seen.push(id)} talkOf={talkOf} />);
+      root.render(
+        <AgentsHere value={{ session: { id: "one", name: "one" }, reads: listReads, talkOf, shown, lost: false }}>
+          <AgentsTab />
+        </AgentsHere>,
+      );
       for (let i = 0; i < 5; i++) {
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
@@ -176,31 +182,38 @@ async function onThePage(t: TestContext, agents: AgentFact[]) {
   const button = (says: string) =>
     elements(pane).find((e) => e.localName === "button" && (e.getAttribute("aria-label") ?? e.textContent).startsWith(says)) as FakeElement;
   const press = (e: FakeElement) => act(() => void e.dispatchEvent(new FakeEvent("click")));
-  return { pane, show, seen, button, press, focus: () => doc.activeElement, drop: (left: AgentFact[]) => (answer = left) };
+  return { pane, show, shown, button, press, focus: () => doc.activeElement, drop: (left: AgentFact[]) => (answer = left) };
 }
 
 test("opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was", async (t) => {
-  const { pane, show, seen, button, press, focus } = await onThePage(t, [agent("a"), agent("b")]);
-  await show(null);
+  const { pane, show, shown, button, press, focus } = await onThePage(t, [agent("a"), agent("b")]);
+  await show();
   pane.scrollTop = 120;
   pane.dispatchEvent(new FakeEvent("scroll"));
   act(() => button("b").focus());
   press(button("b"));
-  assert.deepEqual(seen, ["b"]);
-  await show("b");
+  assert.equal(shown.get("one")?.id, "b");
+  assert.ok(shown.shows("one", "b"));
   assert.ok(focus() === button("All agents"));
   assert.ok(button("a Finished") === undefined, "the list gives its place");
   pane.scrollTop = 900;
   pane.dispatchEvent(new FakeEvent("scroll"));
   press(button("All agents"));
-  assert.deepEqual(seen, ["b", null]);
-  await show(null);
+  assert.equal(shown.get("one"), null);
+  assert.ok(!shown.shows("one", "b"));
   assert.ok(focus() === button("b"));
   assert.equal(pane.scrollTop, 120);
 });
 
-test("an agent opened from elsewhere takes no focus", async (t) => {
-  const { show, focus } = await onThePage(t, [agent("a")]);
-  await show("a");
+test("an agent that shows again takes no focus, and one pressed for elsewhere does", async (t) => {
+  const { show, shown, button, focus } = await onThePage(t, [agent("a"), agent("b")]);
+  shown.open("one", "a");
+  shown.takePress(shown.get("one")!);
+  await show();
   assert.ok(focus() === dom.document.body);
+  act(() => shown.open("one", "b"));
+  assert.ok(focus() === button("All agents"));
+  act(() => dom.document.body.focus());
+  act(() => shown.open("one", "b"));
+  assert.ok(focus() === button("All agents"), "a second press on the same agent");
 });

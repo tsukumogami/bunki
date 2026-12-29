@@ -176,7 +176,7 @@ test("a row is 14 on 20 with 4 above and below, its words are cut and its state 
 test("an agent's check keeps its grey when the row's words turn to ink", () => {
   const sheet = readSheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const page = readMarkup(renderToStaticMarkup(<Rows list={[call("agent", "look")]} live open="none" onOpen={() => {}} />));
-  const check = all(page).find((e) => e.classes.has("call-check"));
+  const check = all(page).find((e) => e.classes.has("mark-shape"));
   assert.ok(check !== undefined);
   assert.equal(sheet.style(check).get("color"), "var(--ink-2)");
 });

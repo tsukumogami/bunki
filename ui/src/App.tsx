@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { AGENTS_TAB, AgentsHere, useAgentsHere } from "./agentsHere";
+import { AgentsTab } from "./AgentsTab";
 import {
   answerQuestion,
   getChanges,
@@ -1113,7 +1115,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           onRefused,
         };
 
+  const agents = useAgentsHere(choosing ? null : selected, selectedName, lost, fetchFn, onRefused);
+
   return (
+    <AgentsHere value={agents}>
     <Frame
       root={root ?? null}
       storage={frameStorage}
@@ -1122,7 +1127,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       pane={
         choosing || selected === null
           ? undefined
-          : { session: selected, tabs: [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+          : { session: selected, tabs: [{ name: AGENTS_TAB, label: "Agents", draw: () => <AgentsTab /> }, { name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
       }
       items={items}
       top={
@@ -1207,6 +1212,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
           steps={steps}
+          onToolsShown={agents?.shown.setRanShown}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
@@ -1273,5 +1279,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         />
       </div>
     </Frame>
+    </AgentsHere>
   );
 }

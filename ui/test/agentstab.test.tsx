@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AgentsList, AgentsTab } from "../src/AgentsTab";
 import { AgentReads, type AgentsRead } from "../src/agents";
 import { agentsPath, type Fetch } from "../src/api";
+import { AgentsHere } from "../src/agentsHere";
+import { AgentsShown } from "../src/agentsShown";
 import type { AgentFact } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -64,7 +66,7 @@ test("a sentence says why there's no list, and a lost connection shows no state"
   assert.deepEqual(sentence(html({ kind: "unreadable" })), ["bunki couldn't read this session's agents."]);
   for (const read of [list([agent("a", { state: "working" })], 3), { kind: "none" } as const]) {
     const drawn = html(read, true);
-    assert.deepEqual(sentence(drawn), ["Lost connection to bunki."]);
+    assert.deepEqual(sentence(drawn), ["The connection is lost, so the agents can't be read."]);
     assert.deepEqual(heard(drawn), []);
   }
 });
@@ -202,7 +204,15 @@ test("the tab draws the session shown, and never another one's answer", async (t
   const pane = dom.document.createElement("div");
   const root = createRoot(pane as unknown as HTMLElement);
   t.after(() => act(() => root.unmount()));
-  const show = (id: string) => act(() => root.render(<AgentsTab session={{ id, name: id }} reads={reads} opened={null} onOpen={() => {}} talkOf={noTalk} />));
+  const shown = new AgentsShown();
+  const show = (id: string) =>
+    act(() =>
+      root.render(
+        <AgentsHere value={{ session: { id, name: id }, reads, talkOf: noTalk, shown, lost: false }}>
+          <AgentsTab />
+        </AgentsHere>,
+      ),
+    );
   show("one");
   assert.equal(pane.textContent, "Reading this session's agents.");
   await answer("one", "a");

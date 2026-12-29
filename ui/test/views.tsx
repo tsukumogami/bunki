@@ -445,7 +445,7 @@ const talkOf = (more: Partial<Talk> = {}): Talk => ({
   ...more,
 });
 const agentView = (id: string, talk: Talk, more: { read?: AgentsRead; lost?: boolean; callsShown?: boolean } = {}) => (
-  <AgentView id={id} session="fix-report" read={agents} talk={{ watch: () => noop, get: () => talk, loadEarlier: noop }} onBack={noop} {...more} />
+  <AgentView opened={{ id }} session="fix-report" read={agents} talk={{ watch: () => noop, get: () => talk, loadEarlier: noop }} onBack={noop} {...more} />
 );
 
 // stepRuns are a workflow with its history, and one whose history can't be read.

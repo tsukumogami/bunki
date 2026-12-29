@@ -48,6 +48,9 @@ interface Props {
   // toolsAtOpen false hides what the session ran from the start; it shows
   // otherwise.
   toolsAtOpen?: boolean;
+  // onToolsShown hears whether what the session ran shows, at first and after
+  // each change.
+  onToolsShown?: ((shown: boolean) => void) | undefined;
   // scroller is the main area, which the conversation fills. A key that
   // scrolls, pressed there, scrolls the conversation's column.
   scroller?: RefObject<HTMLElement | null> | undefined;
@@ -477,6 +480,7 @@ export function Conversation({
   footer,
   steps,
   toolsAtOpen = true,
+  onToolsShown,
   scroller,
   removal,
   earlier,
@@ -487,6 +491,7 @@ export function Conversation({
   // by session, so each one opens that way. The line that says what it's doing
   // now, the card, the hand-off notice and the permission lines always show.
   const [toolsShown, setToolsShown] = useState(toolsAtOpen);
+  useEffect(() => onToolsShown?.(toolsShown), [onToolsShown, toolsShown]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || !isToolsShortcut(event)) {
