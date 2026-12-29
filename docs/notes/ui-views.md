@@ -137,8 +137,10 @@ answered on the screen, then the rest, and in both the longest wait first across
 all top sessions, a wait that isn't known last. Since when a request waits is only
 in its session's conversation, read after the screen opened, so the cards with
 one move once among themselves: when all of those are read, or `ORDER_WAIT_MS`, a
-second, after the opening, with what's known then. A later answer fills its card
-and moves nothing. Nor does anything move once the person has opened a question,
+second, after the first cards came, with what's known then. A screen opened while
+the first questions are still being read puts all its cards in order at that
+point, and a connection lost before it starts the second again once it's back. A
+later answer fills its card and moves nothing. Nor does anything move once the person has opened a question,
 put the focus in a card or scrolled. The move is one like any other to the guards
 below. `ui/test/cardorder.test.tsx` covers it.
 `ui/test/waitingcount.test.tsx` covers the count and that every place agrees with
@@ -151,8 +153,9 @@ carries `settles("...")`: the rows, a branch's toggle and the entries. Give a ne
 list's buttons that attribute and they're covered. A button that arrived or moved
 on the screen takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
 when the press began. That holds for the first list too, which comes when it's
-read and not when the window opens or a workspace is picked, so the second click
-of a double-click on a workspace opens nothing. It covers any such button, not just the one under the
+read and not when the window opens, so the second click of a double-click on a
+workspace opens nothing. A list that was read while the person chose comes with
+their pick, as their own doing, and only the row under the pointer waits. It covers any such button, not just the one under the
 pointer. The person's own scrolling and what their own press moved, Esc
 included, don't count, but for a button that their click brought under the
 pointer, which a double-click would hit, and for rows the browser scrolls back
@@ -375,8 +378,10 @@ A short list with no session reads "0 working · 0+ waiting on you" rather than
 one read at a time and those with no answer yet
 first, with a second one beside a read that takes longer than a quarter of a
 second, since bunki-core answers 503 to a conversation read past its two
-slots (`useConversations` in `ui/src/conversations.ts`): a session with a permission request bunki holds
-shows its `PermissionCard` in place under its item, answerable there, any
+slots (`useConversations` in `ui/src/conversations.ts`). Leaving the view ends
+its reads, and `getConversation` asks again after a 503, a few times within a
+second, so a session opened meanwhile isn't said not to answer. On the home view a
+session with a permission request bunki holds shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows
 the last line with words of its last closing
 message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in

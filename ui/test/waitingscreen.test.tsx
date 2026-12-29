@@ -604,6 +604,22 @@ test("Turn ended lists top sessions at their turn, uncounted and selectable; a h
   });
 });
 
+test("each tree's heading on the home view opens its own top session", async () => {
+  const needs = new Map([
+    ["one", okRead(need("one/q", { raised_by: raisedBy("one") }))],
+    ["two", okRead(need("two/q", { raised_by: raisedBy("two") }))],
+  ]);
+  const picked: string[] = [];
+  await mounted(views(doc([task("one"), task("two")]), answered([WS]), needs, (id) => picked.push(id)), async (root) => {
+    const headings = byClass(home(root), "home-tree-heading");
+    for (const h of headings) {
+      await click(h);
+    }
+    assert.deepEqual(picked, headings.map((h) => part(h, "home-name")));
+    assert.deepEqual([...picked].sort(), ["one", "two"]);
+  });
+});
+
 test("every heading, item and Turn ended entry is a plain button, in reading order", async () => {
   const tasks = [
     task("top", { created: ago(5) }),

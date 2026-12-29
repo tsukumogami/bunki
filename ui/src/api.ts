@@ -47,8 +47,10 @@ async function readTimed<T>(
   accept: Accept,
   timeoutMs: number,
   busy: boolean,
+  signal?: AbortSignal,
 ): Promise<Result<T> | { ok: false; reason: "busy" } | { ok: false; reason: "timeout" }> {
   const controller = new AbortController();
+  const stop = () => controller.abort();
   // The read races the fetch, and then the body, against this promise rather
   // than waiting for the fetch to notice the abort, so it ends on time even if
   // a fetch never settles. Promise.race attaches a handler at once, so the
@@ -56,7 +58,8 @@ async function readTimed<T>(
   const timedOut = new Promise<never>((_, reject) => {
     controller.signal.addEventListener("abort", () => reject(new Error("the core didn't answer in time")), { once: true });
   });
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(stop, timeoutMs);
+  signal?.addEventListener("abort", stop, { once: true });
   try {
     const resp = await Promise.race([
       fetchFn(path, { headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal }),
@@ -89,6 +92,7 @@ async function readTimed<T>(
     return controller.signal.aborted ? { ok: false, reason: "timeout" } : { ok: false, reason: "failed" };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
 }
 
@@ -164,8 +168,28 @@ export function conversationPath(id: string, window: ConversationWindow = {}): s
   return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
-export function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}): Promise<Result<Conversation>> {
-  return read<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1");
+// CONVERSATION_RETRY_MS is how long after a 503 a conversation is asked for
+// again, and CONVERSATION_TRIES how often in all.
+export const CONVERSATION_RETRY_MS = 250;
+export const CONVERSATION_TRIES = 4;
+
+// getConversation reads a session's conversation. bunki-core takes two such
+// reads at once, whoever asks, and turns a third down at once; most reads are
+// over in no time, so it's asked again before the read counts as failed. An
+// abort of signal ends the read, and frees its place in bunki-core.
+export async function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}, signal?: AbortSignal): Promise<Result<Conversation>> {
+  for (let tries = 1; ; tries++) {
+    const r = await readTimed<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1", FETCH_TIMEOUT_MS, true, signal);
+    if (r.ok || (r.reason !== "busy" && r.reason !== "timeout")) {
+      return r;
+    }
+    if (r.reason === "busy" && tries < CONVERSATION_TRIES) {
+      await new Promise((resolve) => setTimeout(resolve, CONVERSATION_RETRY_MS));
+    }
+    if (r.reason === "timeout" || tries === CONVERSATION_TRIES || signal?.aborted === true) {
+      return { ok: false, reason: "failed" };
+    }
+  }
 }
 
 // getSteps reads the selected task's workflow step.

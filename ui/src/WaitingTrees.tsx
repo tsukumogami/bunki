@@ -107,7 +107,7 @@ export function WaitedOn({ placed: { task }, inPlace: { conversations, answered 
   }
   return conversation.notice === undefined ? null : (
     <div className="home-card">
-      <HandOffNotice notice={conversation.notice} />
+      <HandOffNotice notice={conversation.notice} name={`copy:${task.id}`} />
     </div>
   );
 }

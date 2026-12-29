@@ -5,7 +5,7 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
-import type { Fetch } from "../src/api";
+import { CONVERSATION_RETRY_MS, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
 import { ORDER_WAIT_MS } from "../src/cardOrder";
@@ -42,6 +42,16 @@ class Page {
   hung = new Set<string>();
   failing = new Set<string>();
   asked: string[] = [];
+  // slots is how many conversation reads the core takes at once, reading how
+  // many it's at, and most the most it was ever at.
+  slots = Infinity;
+  reading = 0;
+  most = 0;
+  // notices are the sessions whose conversation says to answer elsewhere, down
+  // says no read gets through, and listed holds the session list back.
+  notices = new Set<string>();
+  down = false;
+  listed: Promise<void> | undefined;
   posts: string[] = [];
   private readonly waiting = new Map<string, () => void>();
 
@@ -78,13 +88,24 @@ class Page {
     this.session(id, started, { mark: "waiting", wait: { kind: "dialog", card: false } });
   }
 
-  readonly fetch: Fetch = withNeeds(
+  // late holds a read back, by its path.
+  late = new Map<string, Promise<void>>();
+  readonly fetch: Fetch = async (input, init) => {
+    await this.late.get(input);
+    return this.served(input, init);
+  };
+
+  private readonly served: Fetch = withNeeds(
     async (input, init) => {
+      if (this.down) {
+        throw new Error("the core is away");
+      }
       if (init?.method === "POST") {
         this.posts.push(input);
         return reply(200, { applied: true });
       }
       if (input === "/api/tasks") {
+        await this.listed;
         return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
       }
       if (input === "/api/workspaces") {
@@ -102,11 +123,25 @@ class Page {
       const id = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input)?.[1];
       if (id !== undefined) {
         this.asked.push(id);
+        if (this.reading >= this.slots) {
+          return reply(503, {});
+        }
         if (this.failing.has(id)) {
           return reply(500, {});
         }
-        if (this.hung.has(id)) {
-          await new Promise<void>((resolve) => this.waiting.set(id, resolve));
+        this.most = Math.max(this.most, ++this.reading);
+        try {
+          await (this.hung.has(id)
+            ? new Promise<void>((resolve, reject) => {
+                this.waiting.set(id, resolve);
+                init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+              })
+            : new Promise<void>((resolve) => setImmediate(resolve)));
+        } finally {
+          this.reading--;
+        }
+        if (this.notices.has(id)) {
+          return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [], notice: { kind: "permission", reason: "stood_too_long", attach: `claude attach ${id}` } });
         }
         const minutes = this.raised.get(id);
         const card = minutes === undefined ? {} : { card: { id: `r-${id}`, tool: "Bash", text: "make test", raised_at: new Date(Date.now() - minutes * 60_000).toISOString(), shortened: false, touches_bunki: false } };
@@ -181,7 +216,7 @@ async function settle(): Promise<void> {
   });
 }
 
-async function withPage(t: TestContext, fill: (page: Page) => void, body: (page: Page) => Promise<void>): Promise<void> {
+async function withPage(t: TestContext, fill: (page: Page) => void, body: (page: Page) => Promise<void>, opens = true): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const page = new Page(t, container);
@@ -198,7 +233,9 @@ async function withPage(t: TestContext, fill: (page: Page) => void, body: (page:
       root.render(<App fetchFn={page.fetch} />);
     });
     await settle();
-    await page.open();
+    if (opens) {
+      await page.open();
+    }
     await body(page);
   } finally {
     await act(async () => {
@@ -289,6 +326,8 @@ test("a read that hangs holds back no other: the order is settled a second after
       await page.pass(ORDER_WAIT_MS / 2);
       assert.deepEqual(page.asked, ["one", "two", "three"], "the others are read beside it");
       assert.equal(page.filled(), 2, "and can be answered");
+      assert.ok(page.button("one", "Open the session") !== undefined, "and the one that hangs can be opened");
+      assert.equal(page.button("two", "Open the session"), undefined);
       assert.deepEqual(page.names(), AS_LISTED, "nothing moves before the order is settled");
       await page.pass(ORDER_WAIT_MS / 2);
       const settled = ["three", "two", "one", "asks"];
@@ -407,5 +446,154 @@ test("after that move a press on any of a card's buttons does nothing for 700 ms
         },
       );
     }
+  }
+});
+
+test("a screen opened before the session list is there puts its cards in the same order", async (t) => {
+  let come = () => {};
+  let tell = () => {};
+  await withPage(
+    t,
+    (page) => {
+      three(page);
+      page.question("elder", 5, 120);
+      page.listed = new Promise((resolve) => (come = resolve));
+      page.late.set("/api/tasks/elder/needs", new Promise((resolve) => (tell = resolve)));
+    },
+    async (page) => {
+      await page.press(byClass(page.root, "rail-waiting")[0]);
+      assert.equal(page.screens(), 1);
+      assert.deepEqual(page.names(), []);
+      come();
+      page.listed = undefined;
+      await page.pass(1);
+      assert.deepEqual(page.names(), [...AS_LISTED], "nothing moves while the first questions are being read");
+      tell();
+      await page.pass(1);
+      assert.deepEqual(page.names(), ["three", "two", "one", "elder", "asks"]);
+      page.permission("new", 6, 200);
+      await page.pass(LONG_AFTER);
+      assert.equal(page.names().at(-1), "new");
+    },
+    false,
+  );
+});
+
+test("a connection lost before the order is settled settles it once it's back", async (t) => {
+  await withPage(
+    t,
+    (page) => {
+      three(page);
+      page.hung.add("one");
+    },
+    async (page) => {
+      page.down = true;
+      await page.press(byClass(page.root, "refresh")[0]);
+      assert.deepEqual(page.names(), [], "nothing is told while it's lost");
+      await page.pass(ORDER_WAIT_MS);
+      page.down = false;
+      await page.answer("one");
+      await page.press(byClass(page.root, "refresh")[0]);
+      assert.equal(page.filled(), 3);
+      assert.deepEqual(page.names(), ["three", "two", "one", "asks"]);
+    },
+  );
+});
+
+test("a question that's all the screen shows while the connection is lost keeps its place when the rest is back", async (t) => {
+  await withPage(
+    t,
+    three,
+    async (page) => {
+      await page.pass(LONG_AFTER);
+      await page.press(elements(page.card("asks")).find((e) => e.getAttribute("aria-expanded") === "false"));
+      page.down = true;
+      await page.press(byClass(page.root, "refresh")[0]);
+      await page.press(byClass(page.root, "wordmark")[0]);
+      await page.press(byClass(page.root, "rail-waiting")[0]);
+      assert.deepEqual(page.names(), ["asks"]);
+      await page.send(byClass(page.card("asks"), "waiting-card-heading")[0], ["focusin"]);
+      page.down = false;
+      await page.pass(LONG_AFTER);
+      await page.pass(LONG_AFTER);
+      assert.equal(page.names().length, 4);
+      assert.equal(page.names()[0], "asks");
+    },
+  );
+});
+
+test("a hand-off notice's Copy takes no press for 700 ms after its card moved", async (t) => {
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+  for (const [after, says] of [
+    [100, []],
+    [SETTLE_MS, ["claude attach first"]],
+  ] as const) {
+    copied.length = 0;
+    await withPage(
+      t,
+      (page) => {
+        page.permission("first", 1, 5);
+        page.notices.add("first");
+        page.permission("last", 2, 20);
+        page.hung.add("last");
+      },
+      async (page) => {
+        page.now += LONG_AFTER;
+        await page.answer("last");
+        assert.deepEqual(page.names(), ["last", "first"]);
+        page.now += after;
+        await page.press(page.button("first", "Copy"));
+        assert.deepEqual(copied, says, `${after} ms after`);
+      },
+    );
+  }
+});
+
+test("the conversations are read one at a time, two when one is slow and never three, and a session opened meanwhile is read at once", async (t) => {
+  await withPage(t, three, async (page) => {
+    assert.equal(page.most, 1);
+  });
+  await withPage(
+    t,
+    (page) => {
+      three(page);
+      page.slots = 2;
+      page.hung = new Set(["one", "two", "three"]);
+    },
+    async (page) => {
+      await page.pass(ORDER_WAIT_MS);
+      await page.pass(ORDER_WAIT_MS);
+      assert.equal(page.most, 2);
+      assert.deepEqual([...new Set(page.asked)], ["one", "two"], "nor is a third asked for");
+      const lost = () => page.root.textContent.includes("bunki isn't responding.");
+      await page.press(byClass(page.card("asks"), "waiting-card-heading")[0]);
+      await page.pass(300);
+      assert.equal(page.reading, 0, "the reads of the screen that's gone are over");
+      assert.equal(page.asked.at(-1), "asks");
+      assert.equal(lost(), false);
+      assert.equal(elements(page.root).some((e) => e.textContent === "Loading..."), false);
+    },
+  );
+});
+
+test("a session opened while others hold both of the core's places is asked for again, and only then said to have failed", async (t) => {
+  for (const frees of [true, false]) {
+    await withPage(
+      t,
+      (page) => page.question("asks", 4, 90),
+      async (page) => {
+        await page.pass(LONG_AFTER);
+        page.slots = 0;
+        await page.press(byClass(page.card("asks"), "waiting-card-heading")[0]);
+        const lost = () => page.root.textContent.includes("bunki isn't responding.");
+        assert.equal(lost(), false);
+        page.slots = frees ? 2 : 0;
+        for (let i = 0; i < 4; i++) {
+          await page.pass(CONVERSATION_RETRY_MS);
+        }
+        assert.equal(lost(), !frees);
+      },
+    );
   }
 });

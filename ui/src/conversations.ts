@@ -40,12 +40,13 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
   const refusedNow = useRef<(() => void) | undefined>(undefined);
   const busy = useRef(false);
   const again = useRef(false);
-  const mounted = useRef(true);
+  // left ends the reads when the view goes, so they don't keep bunki-core's two
+  // places from the conversation the person opens next.
+  const left = useRef(new AbortController());
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    const leaving = new AbortController();
+    left.current = leaving;
+    return () => leaving.abort();
   }, []);
   const key = ids.join("\n");
   useEffect(() => {
@@ -71,8 +72,8 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
     }
     busy.current = true;
     const readOne = async (f: Fetch, id: string) => {
-      const r = await getConversation(f, id);
-      if (!mounted.current || !wantedNow.current.includes(id)) {
+      const r = await getConversation(f, id, {}, left.current.signal);
+      if (left.current.signal.aborted || !wantedNow.current.includes(id)) {
         return;
       }
       if (r.ok) {
@@ -91,7 +92,7 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
           const order = [...now.filter((id) => !answered.current.has(id)), ...now.filter((id) => answered.current.has(id))];
           for (const id of order) {
             const f = fetchNow.current;
-            if (!mounted.current || f === undefined) {
+            if (left.current.signal.aborted || f === undefined) {
               break;
             }
             if (!wantedNow.current.includes(id)) {
@@ -104,7 +105,7 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
             await (going.size < AT_ONCE ? orSlow(reading) : Promise.race(going));
           }
           await Promise.all(going);
-        } while (again.current && mounted.current && fetchNow.current !== undefined);
+        } while (again.current && !left.current.signal.aborted && fetchNow.current !== undefined);
       } finally {
         // A throw would otherwise leave busy set, and no later tick would
         // read again.
