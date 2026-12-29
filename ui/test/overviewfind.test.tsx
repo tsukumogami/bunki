@@ -326,6 +326,37 @@ test("when the list comes while the focus is in Overview's field, the fold butto
   });
 });
 
+test("a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing", async () => {
+  for (const resized of [false, true]) {
+    await folded(1200, async (page) => {
+      await page.click(page.icon("Workspaces"));
+      const other = byClass(main(page), "chooser-choice").find((e) => e.textContent.includes("other")) as FakeElement;
+      other.focus();
+      if (resized) {
+        await page.resize(1190);
+        assert.equal(page.left, "bar");
+      }
+      // A browser gives the focus to the body as the line goes.
+      const doc = page.root.ownerDocument as unknown as { activeElement: FakeElement; body: FakeElement };
+      const { removeChild } = FakeElement.prototype;
+      Reflect.set(FakeElement.prototype, "removeChild", function (this: FakeElement, child: FakeElement) {
+        removeChild.call(this, child);
+        if (child.contains(doc.activeElement)) {
+          doc.activeElement = doc.body;
+        }
+        return child;
+      });
+      try {
+        await page.click(other);
+      } finally {
+        Reflect.deleteProperty(FakeElement.prototype, "removeChild");
+      }
+      assert.equal(page.left, "list", "the other workspace's list isn't folded");
+      same(page.focused, main(page), `${resized ? "after" : "without"} a resize`);
+    });
+  }
+});
+
 test("Control or Command with K goes to the list's field from Overview's, and brings the list back first", async (t) => {
   for (const [platform, held] of [
     ["Linux x86_64", { ctrlKey: true }],

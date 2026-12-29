@@ -118,6 +118,11 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const noteFocus = useCallback(() => {
     focused.current = [side, main].some((part) => part.current?.contains(document.activeElement));
   }, [main]);
+  // A resize that left the shape alone may have noted it long ago. A window that
+  // moves to another workspace has another view, and App places the focus there.
+  useLayoutEffect(() => {
+    focused.current = false;
+  }, [root]);
 
   const putAway = useCallback(
     (how: Gone) => {

@@ -435,8 +435,8 @@ the headings, the same ones in the same order as the field above the list finds,
 state. Pressing one opens it. When none has the name, the page says so. Escape empties the field
 first, and only the next press does anything else. The text goes when a session is opened, on
 going to another screen and with another workspace, and it's never the list's own. A result that
-moved as the name was typed opens nothing for 700 ms. Once the field is empty, everything can be
-opened at once. While the list is open or lies over the page, its own field is there instead.
+moved as the name was typed opens nothing for 700 ms. Once the name is deleted, or Escape pressed,
+everything can be opened at once. While the list is open or lies over the page, its own field is there instead.
 
 - test: `ui/test/overviewfind.test.tsx` "Find is the bar's last icon and isn't in the open list's menu, beside the page or over it" 8b8cd59b3b46
 - test: `ui/test/overviewfind.test.tsx` "Find opens Overview with the focus in its empty field, from another screen, from a session and from Overview itself" 99b10e3df284
@@ -484,6 +484,7 @@ hides or covers what had the focus, the button gets it.
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
 - test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
+- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" ec9d6d67eda9
 - test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
