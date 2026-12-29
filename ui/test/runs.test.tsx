@@ -1,0 +1,446 @@
+// What a session ran, in its conversation as the page reads it: the rows and the
+// line of what it's doing now across reads, the parts that Earlier messages
+// loaded, a record that goes, and how much a call's end draws again.
+import { strict as assert } from "node:assert";
+import { test, type TestContext } from "node:test";
+import { act } from "react";
+import type { Fetch } from "../src/api";
+import { App, POLL_MS } from "../src/App";
+import { RECORD_GONE } from "../src/Conversation";
+import { countRedraws, REDRAWS_KEY, type Redraws } from "../src/redraws";
+import type { CallFact, Conversation as ConversationDoc, Item, Mark as MarkValue, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { columnOf, layOut, type LaidOut } from "./column";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { withNeeds } from "./needsfake";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+const { createRoot } = await import("react-dom/client");
+
+const PATH = "/api/tasks/t-a/conversation";
+const NO_CLOSING = "No closing message yet.";
+const CANT_TELL = "Can't tell how it ended";
+
+function command(id: string, about: string, state: CallFact["state"] = "done"): CallFact {
+  return { id, kind: "command", about, state };
+}
+
+function run(id: string, ...list: CallFact[]): Item {
+  return { id, kind: "burst", calls: list.length, tools: ["Bash"], list };
+}
+
+const prompt = (id: string, text: string): Item => ({ id, kind: "prompt", time: "2026-12-29T10:00:00Z", text });
+const message = (id: string, text: string): Item => ({ id, kind: "message", time: "2026-12-29T10:00:05Z", text });
+const noClosing: Item = { id: "open:no-closing", kind: "no_closing" };
+
+// Part is one window of the record: its edges and what it holds.
+interface Part {
+  start: string;
+  end: string;
+  items: Item[];
+}
+
+// Core answers the list with one session, and its conversation from parts, the
+// oldest first: the last for a read without a place or from its start, and the one
+// that ends at before for a read of an earlier one.
+class Core {
+  parts: Part[];
+  mark: MarkValue = "working";
+  status: ConversationDoc["status"] = "ok";
+  // fail is how a read of the latest part goes wrong, and failBefore whether one of
+  // an earlier part does.
+  fail: "no" | "error" | "lost" = "no";
+  failBefore = false;
+  reads: string[] = [];
+
+  constructor(...parts: Part[]) {
+    this.parts = parts;
+  }
+
+  readonly fetch: Fetch = async (input) => {
+    const json = (doc: unknown) => new Response(JSON.stringify(doc), { status: 200 });
+    if (input === "/api/tasks") {
+      const task: TaskEntry = { id: "t-a", name: "alpha", created: "2026-12-29T10:00:00Z", agent: "claude", workspace_root: "/ws", mark: this.mark };
+      const doc: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [task] };
+      return json(doc);
+    }
+    if (!input.startsWith(PATH)) {
+      return new Response("not found", { status: 404 });
+    }
+    this.reads.push(input.slice(PATH.length));
+    const before = new URLSearchParams(input.slice(PATH.length)).get("before");
+    if (before === null && this.fail === "lost") {
+      throw new TypeError("fetch failed");
+    }
+    if (before === null ? this.fail === "error" : this.failBefore) {
+      return new Response("busy", { status: 503 });
+    }
+    const at = before === null ? this.parts.length - 1 : this.parts.findIndex((p) => p.end === before);
+    const part = this.parts[at];
+    assert.ok(part !== undefined, `no part for ${input}`);
+    const ok = this.status === "ok";
+    const doc: ConversationDoc = {
+      schema: "bunki.conversation/v1",
+      task: { id: "t-a", name: "alpha" },
+      status: this.status,
+      items: ok ? part.items : [],
+      ...(this.status === "unreadable" ? { error: "/x: denied" } : {}),
+      ...(ok ? { start: part.start, end: part.end, ...(at > 0 ? { earlier: true } : {}) } : {}),
+    };
+    return json(doc);
+  };
+
+  // before gives the reads of earlier parts since read n.
+  before(n: number): string[] {
+    return this.reads.slice(n).filter((r) => r.includes("before="));
+  }
+}
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+
+interface Page {
+  root: FakeElement;
+  text(): string;
+  found(name: string): FakeElement[];
+  item(id: string): FakeElement;
+  ids(): (string | null)[];
+  press(words: string): Promise<void>;
+  // read is one more read of the page's own, five seconds on.
+  read(): Promise<void>;
+}
+
+async function opened(t: TestContext, core: Core): Promise<Page> {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const react = createRoot(container as unknown as Element);
+  await act(async () => react.render(<App fetchFn={withNeeds(core.fetch)} />));
+  await settle();
+  t.after(async () => {
+    await act(async () => react.unmount());
+    container.remove();
+  });
+  const found = (name: string) => elements(container).filter((e) => e.hasClass(name));
+  const page: Page = {
+    root: container,
+    text: () => container.textContent,
+    found,
+    item(id) {
+      const item = elements(container).find((e) => e.getAttribute("data-item") === id);
+      assert.ok(item !== undefined, `item ${id}: ${container.textContent}`);
+      return item;
+    },
+    ids: () =>
+      elements(container)
+        .filter((e) => e.hasAttribute("data-item"))
+        .map((e) => e.getAttribute("data-item")),
+    async press(words) {
+      const button = elements(container).find((e) => e.localName === "button" && e.textContent.includes(words));
+      assert.ok(button !== undefined, `a button with ${words}: ${container.textContent}`);
+      await act(async () => {
+        button.dispatchEvent(new FakeEvent("click"));
+      });
+      await settle();
+    },
+    async read() {
+      await act(async () => t.mock.timers.tick(POLL_MS));
+      await settle();
+    },
+  };
+  await page.press("alpha");
+  return page;
+}
+
+// twoParts is a turn cut in two: the earlier part holds a call without its result.
+const twoParts = (state: CallFact["state"] = "running") =>
+  new Core(
+    { start: "0", end: "50", items: [prompt("p1", "Fix the import."), run("b1", command("c1", "Run the import tests", state)), message("m1", "Meanwhile I read the rest.")] },
+    { start: "50", end: "90", items: [message("m2", "The parser looks fine."), run("b2", command("c2", "Look at the parser"))] },
+  );
+
+const withCall = (core: Core, state: CallFact["state"]) => {
+  const part = core.parts[0] as Part;
+  part.items = part.items.map((i) => (i.id === "b1" ? run("b1", command("c1", "Run the import tests", state)) : i));
+};
+
+test("a call's end in an earlier part shows with no press, and moves nothing", async (t) => {
+  const layout: LaidOut = layOut(undefined, { view: 400 });
+  t.after(layout.remove);
+  for (const [state, words] of [
+    ["done", ""],
+    ["failed", "Failed"],
+    ["denied", "Refused"],
+  ] as const) {
+    await t.test(`${state}`, async (t) => {
+      const core = twoParts();
+      const page = await opened(t, core);
+      await page.press("Earlier messages");
+      assert.match(page.item("b1").textContent, /Running/);
+      const region = columnOf(page.root);
+      region.scrollTop = 60;
+      await act(async () => {
+        region.dispatchEvent(new FakeEvent("scroll"));
+      });
+      const [ids, nodes, place] = [page.ids(), page.ids().map((id) => page.item(id ?? "")), layout.rect(page.item("m1")).top];
+
+      withCall(core, state);
+      await page.read();
+      assert.doesNotMatch(page.item("b1").textContent, /Running/);
+      assert.ok(page.item("b1").textContent.trim().endsWith(words === "" ? "Run the import tests" : words), page.item("b1").textContent);
+      assert.deepEqual(page.ids(), ids);
+      nodes.forEach((node, i) => assert.ok(page.item(ids[i] ?? "") === node, `item ${ids[i]} is another node`));
+      assert.equal(layout.rect(page.item("m1")).top, place, "the line being read stays put");
+      assert.equal(region.scrollTop, 60);
+
+      // With its last call over, the part isn't read again.
+      const n = core.reads.length;
+      await page.read();
+      assert.deepEqual(core.before(n), []);
+    });
+  }
+});
+
+test("an earlier part without a call at work isn't read again", async (t) => {
+  for (const state of ["done", "background"] as const) {
+    await t.test(state, async (t) => {
+      const core = twoParts(state);
+      const page = await opened(t, core);
+      await page.press("Earlier messages");
+      const n = core.reads.length;
+      await page.read();
+      await page.read();
+      assert.ok(core.reads.length > n, "the latest part is read");
+      assert.deepEqual(core.before(n), []);
+    });
+  }
+});
+
+test("an earlier part that can't be read again says nothing runs, until a read says more", async (t) => {
+  for (const how of ["fails", "another part"] as const) {
+    await t.test(how, async (t) => {
+      const core = twoParts();
+      const page = await opened(t, core);
+      await page.press("Earlier messages");
+      const first = core.parts[0] as Part;
+      if (how === "fails") {
+        core.failBefore = true;
+      } else {
+        first.start = "7";
+      }
+      await page.read();
+      assert.ok(page.item("b1").textContent.includes(CANT_TELL), page.item("b1").textContent);
+      assert.equal(page.found("working-line")[0]?.textContent, "Working", "the line names no call that may be over");
+      assert.deepEqual(page.ids(), ["p1", "b1", "m1", "m2", "b2"], "nothing that was shown goes");
+
+      core.failBefore = false;
+      first.start = "0";
+      withCall(core, "failed");
+      await page.read();
+      assert.match(page.item("b1").textContent, /Failed/);
+    });
+  }
+});
+
+test("the line of what a session does now follows the state in the header, and hides with nothing", async (t) => {
+  const core = new Core({ start: "0", end: "90", items: [prompt("p1", "Fix the import."), run("b1", command("c1", "Run the import tests", "running")), noClosing] });
+  const page = await opened(t, core);
+  const line = () => page.found("working-line").map((e) => e.textContent);
+  assert.deepEqual(line(), ["Run the import tests"]);
+  assert.ok(!page.text().includes(NO_CLOSING), "the line says it already");
+  const kids = elements(page.found("conversation-column")[0] as FakeElement);
+  const at = (name: string) => kids.findIndex((e) => e.hasClass(name));
+  assert.ok(at("items") < at("working-line"), "the line stands under the last message");
+
+  await page.press("Hide what it ran");
+  assert.equal(page.found("burst").length, 0);
+  assert.deepEqual(line(), ["Run the import tests"], "the line stays");
+  assert.ok(!page.text().includes(NO_CLOSING));
+  await page.press("Show what it ran");
+
+  // The session waits on the person: its call may go on, the line doesn't.
+  core.mark = "waiting";
+  await page.read();
+  assert.deepEqual(line(), []);
+  assert.ok(page.text().includes(NO_CLOSING), page.text());
+  assert.match(page.item("b1").textContent, /Running/);
+
+  // At its own turn nothing is known to run.
+  core.mark = "your_turn";
+  await page.read();
+  assert.deepEqual(line(), []);
+  assert.ok(page.text().includes(NO_CLOSING), page.text());
+  assert.ok(page.item("b1").textContent.includes(CANT_TELL), page.item("b1").textContent);
+
+  core.mark = "working";
+  await page.read();
+  assert.deepEqual(line(), ["Run the import tests"]);
+  assert.ok(!page.text().includes(NO_CLOSING));
+});
+
+test("an open conversation whose record goes keeps its messages and rows, with the sentence for that under them", async (t) => {
+  const core = twoParts();
+  const page = await opened(t, core);
+  await page.press("Earlier messages");
+  const ids = page.ids();
+  const nodes = ids.map((id) => page.item(id ?? ""));
+
+  core.status = "nothing_recorded";
+  await page.read();
+  assert.deepEqual(page.ids(), ids);
+  nodes.forEach((node, i) => assert.ok(page.item(ids[i] ?? "") === node, `item ${ids[i]} is another node`));
+  const all = elements(page.root);
+  const notice = all.findIndex((e) => e.hasClass("notice") && e.textContent === RECORD_GONE);
+  assert.ok(notice > all.findIndex((e) => e.getAttribute("data-item") === "b2"), page.text());
+  assert.ok(!page.text().includes("Nothing recorded yet."));
+  assert.ok(page.item("b1").textContent.includes(CANT_TELL), page.item("b1").textContent);
+
+  // It's back: the sentence goes and the call runs again.
+  core.status = "ok";
+  await page.read();
+  assert.ok(!page.text().includes(RECORD_GONE));
+  assert.deepEqual(page.ids(), ids);
+  assert.match(page.item("b1").textContent, /Running/);
+});
+
+test("only a record known to be gone is said to be: any other failed read keeps the sentence it has", async (t) => {
+  for (const [how, words] of [
+    ["unreadable", "Couldn't read this session's record: /x: denied"],
+    ["error", undefined],
+    ["lost", undefined],
+  ] as const) {
+    await t.test(how, async (t) => {
+      const core = twoParts();
+      const page = await opened(t, core);
+      const ids = page.ids();
+      if (how === "unreadable") {
+        core.status = "unreadable";
+      } else {
+        core.fail = how;
+      }
+      await page.read();
+      assert.deepEqual(page.ids(), ids, "its messages stay");
+      assert.ok(!page.text().includes(RECORD_GONE), page.text());
+      if (words !== undefined) {
+        assert.ok(page.text().includes(words), page.text());
+      }
+    });
+  }
+});
+
+test("a session with no message kept says today's sentence when nothing is recorded", async (t) => {
+  const core = twoParts();
+  core.status = "nothing_recorded";
+  const page = await opened(t, core);
+  assert.ok(page.text().includes("Nothing recorded yet."), page.text());
+  assert.ok(!page.text().includes(RECORD_GONE));
+});
+
+// Heights for a run: 20 pixels for each row and for the button, so opening the
+// earlier rows makes the item taller. Every other item is 100.
+const rowHeights = (el: FakeElement): number | undefined => {
+  if (el.hasClass("call-row") || el.hasClass("call-earlier")) {
+    return 20;
+  }
+  if (el.hasClass("burst") || el.hasClass("call-rows") || el.hasClass("call-list")) {
+    return undefined;
+  }
+  return el.hasAttribute("data-item") || el.hasClass("conversation-top") || el.localName === "form" ? 100 : undefined;
+};
+
+for (const where of ["at the end", "scrolled up"] as const) {
+  test(`opening a long run's earlier rows leaves the button where it is, ${where}`, async (t) => {
+    const layout = layOut(rowHeights, { view: 500 });
+    t.after(layout.remove);
+    const long = run("b1", ...Array.from({ length: 30 }, (_, i) => command(`c${i}`, `Step ${i + 1}`)));
+    const after = where === "at the end" ? [] : [1, 2, 3, 4, 5, 6].map((i) => message(`m${i}`, `Message ${i}`));
+    const core = new Core({ start: "0", end: "90", items: [prompt("p1", "One."), prompt("p2", "Two."), prompt("p3", "Three."), long, ...after] });
+    core.mark = "your_turn";
+    const page = await opened(t, core);
+    const region = columnOf(page.root);
+    if (where === "scrolled up") {
+      region.scrollTop = 200;
+      await act(async () => {
+        region.dispatchEvent(new FakeEvent("scroll"));
+      });
+    }
+    const button = page.found("call-earlier")[0] as FakeElement;
+    const place = () => layout.rect(button).top;
+    const before = place();
+    assert.ok(before >= layout.rect(region).top && before < layout.rect(region).bottom, "the button is in view");
+
+    await page.press("Show 25 earlier");
+    assert.equal(page.found("call-list")[0]?.childNodes.length, 30);
+    assert.equal(place(), before, "opened");
+
+    // A read with nothing new doesn't take the person to the end.
+    await page.read();
+    assert.equal(place(), before, "after a read");
+
+    await page.press("Hide 25 earlier");
+    assert.equal(page.found("call-list")[0]?.childNodes.length, 5);
+    assert.equal(place(), before, "closed again");
+
+    // Back at the end, the view goes with what's new again.
+    if (where === "at the end") {
+      (core.parts[0] as Part).items.push(message("new", "Something new."));
+      await page.read();
+      assert.equal(layout.rect(page.item("new")).bottom, layout.rect(region).bottom, "the view follows the end again");
+    }
+  });
+}
+
+const TURNS = 200;
+const CALLS = 10;
+
+// longTalk is turns of ten calls each, the last call of the last turn as given.
+function longTalk(last: CallFact["state"]): Item[] {
+  return Array.from({ length: TURNS }, (_, turn): Item[] => [
+    prompt(`p${turn}`, `Turn ${turn}`),
+    run(`b${turn}`, ...Array.from({ length: CALLS }, (_, i) => command(`c${turn}-${i}`, `Step ${i}`, turn === TURNS - 1 && i === CALLS - 1 ? last : "done"))),
+  ]).flat();
+}
+
+test("a call's end in 200 turns of ten calls draws its own run and the line again, and nothing else", async (t) => {
+  const window: { localStorage: Pick<Storage, "getItem">; bunkiRedraws?: () => Redraws } = {
+    localStorage: { getItem: (key) => (key === REDRAWS_KEY ? "1" : null) },
+  };
+  countRedraws(window);
+  t.after(() => countRedraws({ localStorage: { getItem: () => null } }));
+  const core = new Core({ start: "0", end: "90", items: longTalk("running") });
+  const page = await opened(t, core);
+  const counts = () => {
+    const all = window.bunkiRedraws?.();
+    assert.ok(all !== undefined, "the count is on");
+    return structuredClone(all);
+  };
+  const drawnSince = (was: Redraws) => {
+    const now = counts();
+    return Object.entries(now["item"] ?? {})
+      .filter(([id, n]) => n !== was["item"]?.[id])
+      .map(([id]) => id);
+  };
+  assert.equal(Object.keys(counts()["item"] ?? {}).length, 2 * TURNS, "every item counts its draws");
+
+  // A read that finds nothing new draws no item.
+  let was = counts();
+  await page.read();
+  assert.deepEqual(drawnSince(was), []);
+
+  was = counts();
+  const last = `b${TURNS - 1}`;
+  const untouched = elements(page.root).filter((e) => e.hasAttribute("data-item") && e.getAttribute("data-item") !== last);
+  const words = untouched.map((e) => e.textContent);
+  core.parts = [{ start: "0", end: "90", items: longTalk("failed") }];
+  await page.read();
+  assert.match(page.item(last).textContent, /Failed/);
+  assert.deepEqual(drawnSince(was), [last]);
+  assert.ok((counts()["working-line"]?.[""] ?? 0) > (was["working-line"]?.[""] ?? 0), "the line is drawn again");
+  const now = elements(page.root).filter((e) => e.hasAttribute("data-item") && e.getAttribute("data-item") !== last);
+  assert.ok(now.length === untouched.length && now.every((e, i) => e === untouched[i]), "another item is another node");
+  assert.deepEqual(now.map((e) => e.textContent), words);
+});
