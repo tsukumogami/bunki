@@ -266,6 +266,18 @@ func TestALongInputOfSeveralParts(t *testing.T) {
 			t.Errorf("%d edits are given in %d parts, the first one %.80q", edits, len(got), got[0].Text)
 		}
 	}
+	// And none of it is taken apart past that.
+	allocs := func(input string) float64 {
+		return testing.AllocsPerRun(1, func() { partsOf("MultiEdit", json.RawMessage(input)) })
+	}
+	for name, of := range map[string]func(n int) string{
+		"edits":  func(n int) string { return `{"edits":[` + strings.Repeat(`0,`, n) + `0]}` },
+		"fields": func(n int) string { return `{` + strings.Repeat(`"a":0,`, n) + `"a":0}` },
+	} {
+		if few, many := allocs(of(2*maxParts)), allocs(of(20*maxParts)); many > 1.5*few {
+			t.Errorf("ten times the %s take %.0f allocations, not %.0f", name, many, few)
+		}
+	}
 }
 
 // What's told once the record has changed since the call's place was noted is never
@@ -428,7 +440,11 @@ func TestAResultInAFileOfItsOwn(t *testing.T) {
 			write(k, filepath.Join(k.dir, name), whole)
 			k.name = "/planted/../" + name
 		}, true},
-		"removed":         {func(*kept) {}, false},
+		"removed": {func(*kept) {}, false},
+		"of a size no file has": {func(k *kept) {
+			write(k, filepath.Join(k.dir, name), whole)
+			k.size = anySize
+		}, false},
 		"of another size": {func(k *kept) { write(k, filepath.Join(k.dir, name), whole+"x") }, false},
 		"a link": {func(k *kept) {
 			write(k, filepath.Join(k.dir, "..", name), whole)

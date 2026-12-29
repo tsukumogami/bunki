@@ -353,6 +353,8 @@ func keptFile(beside json.RawMessage) (name string, size int64, ok bool) {
 		Size int64  `json:"persistedOutputSize"`
 	}
 	_ = json.Unmarshal(beside, &fields)
+	// No file has a size under 0, and anySize is one: it can't come from a record.
+	fields.Size = max(fields.Size, 0)
 	return fields.Path[strings.LastIndexByte(fields.Path, '/')+1:], fields.Size, fields.Path != "" || fields.Size > 0
 }
 
@@ -400,7 +402,7 @@ func readKept(own, name string, size int64) (head, tail []byte, held int64, err 
 }
 
 // partsOf is a call's input with all its text: a part for each field, in the order
-// they were given.
+// they were given. With more than maxParts it's one part, the input as it is.
 func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	var parts []pagedata.CallPart
 	add := func(label string, value json.RawMessage) {
@@ -421,22 +423,28 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	}
 	var fields func(object json.RawMessage, top bool) bool
 	fields = func(object json.RawMessage, top bool) bool {
-		return eachField(object, func(name string, value json.RawMessage) {
-			var edits []json.RawMessage
+		return eachField(object, func(name string, value json.RawMessage) bool {
 			// Only the call's own list of edits is one. A list in an edit is given as
 			// it is: each level more would have all the text below it read again.
-			if top && change && name == "edits" && json.Unmarshal(value, &edits) == nil {
-				for _, edit := range edits {
+			if top && change && name == "edits" && firstByte(value) == '[' {
+				d := json.NewDecoder(bytes.NewReader(value))
+				_, _ = d.Token()
+				for d.More() && len(parts) <= maxParts {
+					var edit json.RawMessage
+					if d.Decode(&edit) != nil {
+						break
+					}
 					if !fields(edit, false) {
 						add(name, edit)
 					}
 				}
-				return
+				return len(parts) <= maxParts
 			}
 			if label, ok := names[name]; ok {
 				name = label
 			}
 			add(name, value)
+			return len(parts) <= maxParts
 		})
 	}
 	if !fields(input, true) || len(parts) > maxParts {
@@ -446,9 +454,9 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	return parts
 }
 
-// eachField calls fn with each field of the JSON object raw, in their order. It
-// returns false, having called nothing, when raw isn't one.
-func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage)) bool {
+// eachField calls fn with each field of the JSON object raw, in their order, until
+// it returns false. eachField returns false itself, having called nothing, when raw isn't one.
+func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage) bool) bool {
 	if firstByte(raw) != '{' || !json.Valid(raw) {
 		return false
 	}
@@ -461,7 +469,9 @@ func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage))
 			break
 		}
 		label, _ := name.(string)
-		fn(label, value)
+		if !fn(label, value) {
+			break
+		}
 	}
 	return true
 }

@@ -113,8 +113,14 @@ func TestTheTextOfACall(t *testing.T) {
 // of the stream, however its read ends. A command's description is its row's text, so
 // the stream has that.
 func TestACallsTextGoesNowhereElse(t *testing.T) {
-	// All the test's files are here, those of bunki-core included.
-	files := t.TempDir()
+	// All the test's files are here, those of bunki-core included. The name is short:
+	// one of them is a socket, whose path macOS takes only up to 104 bytes, half of
+	// which its own temporary folder's can be.
+	files, err := os.MkdirTemp("", "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(files) })
 	t.Setenv("TMPDIR", files)
 	w, f := reading(t, nil)
 	w.appends("d1", "s1", prompted("s1", 0)+strings.Replace(called("s1", "one", "echo planted", "planted"), "Say it", "described", 1))
