@@ -225,8 +225,8 @@ it and it changes again. Nothing moves or resizes meanwhile, and a button that's
 
 Open the session that was pressed, never one that took its place just then. A line, or an entry of
 what waits, that arrives or moves on the screen takes a click or a key a moment later, and at once
-when the person scrolled there or moved it with their own press. The list that has just come up as a
-workspace opens takes one a moment later too.
+when the person scrolled there or moved it with their own press. A list that comes up by itself once it's
+read, as when a window opens, takes one a moment later too.
 
 - test: `ui/test/settle.test.tsx` "a row brought under the pointer by ${what} takes no press for ${SETTLED} ms" 38ad0cba1caf
 - test: `ui/test/settle.test.tsx` "a press that began before its row moved opens nothing, however long it's held" ffff71ad9052
