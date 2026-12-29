@@ -84,19 +84,22 @@ function RowView({ row, live, open, onOpen }: { row: CallRow; live: boolean; ope
 // hears from it: without that, a call with no result can't be told to run.
 // Without onOpen nothing can be opened, and the rows are plain text. open is
 // the id of the call that's open: the row that holds it shows so, also once
-// more calls have joined it.
+// more calls have joined it. onFold is told before the earlier rows open or
+// close, so that who scrolls can leave the button where it is.
 export function Rows({
   list,
   more = 0,
   live,
   open,
   onOpen,
+  onFold,
 }: {
   list: readonly CallFact[];
   more?: number | undefined;
   live: boolean;
   open?: string | undefined;
   onOpen?: ((row: Pressed) => void) | undefined;
+  onFold?: (() => void) | undefined;
 }) {
   const [all, setAll] = useState(false);
   const rows = useMemo(() => joinCalls(list), [list]);
@@ -108,7 +111,15 @@ export function Rows({
     <div className="call-rows">
       {more > 0 && <p className="call-left-out">{more === 1 ? "1 earlier call isn't shown" : `${more} earlier calls aren't shown`}</p>}
       {earlier > 0 && (
-        <button type="button" className="call-row call-earlier" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button
+          type="button"
+          className="call-row call-earlier"
+          aria-expanded={all}
+          onClick={() => {
+            onFold?.();
+            setAll(!all);
+          }}
+        >
           <Icon name={all ? "up" : "down"} small />
           <span>
             {all ? "Hide" : "Show"} {earlier} earlier
