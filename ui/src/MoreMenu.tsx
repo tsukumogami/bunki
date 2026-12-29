@@ -25,6 +25,7 @@ interface Props {
 }
 
 interface Item {
+  id: "tools" | "remove";
   label: string;
   className: string;
   onSelect: () => void;
@@ -48,8 +49,8 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
   const { shown: covered, cover } = useCover(menu);
 
   const list: Item[] = [
-    ...(hasTools ? [{ label: toolsShown ? HIDE_TOOLS : SHOW_TOOLS, className: "more-item", onSelect: onTools, disabled: false, keys: "Control+O" }] : []),
-    ...(onRemove !== undefined ? [{ label: ASK_REMOVE, className: "more-item more-remove", onSelect: onRemove, disabled: removing }] : []),
+    ...(hasTools ? [{ id: "tools" as const, label: toolsShown ? HIDE_TOOLS : SHOW_TOOLS, className: "more-item", onSelect: onTools, disabled: false, keys: "Control+O" }] : []),
+    ...(onRemove !== undefined ? [{ id: "remove" as const, label: ASK_REMOVE, className: "more-item more-remove", onSelect: onRemove, disabled: removing }] : []),
   ];
   const usable = list.flatMap((item, i) => (item.disabled ? [] : [i]));
   const count = usable.length;
@@ -156,7 +157,7 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
         <div className="more-menu" id={id} ref={menu} role="menu" tabIndex={-1} aria-label={MORE} onKeyDown={onMenuKey} onBlur={onLeave}>
           {list.map((item, i) => (
             <button
-              key={item.className}
+              key={item.id}
               type="button"
               role="menuitem"
               tabIndex={-1}

@@ -45,9 +45,8 @@ they turn to `--ink` too, by a rule beside the shared one. They're grey so
 that they stay behind the session's name, and take the text's ink once a person
 reaches for them. The button that removes a session has `--danger-hover` and
 `--danger-press`: `--danger` 8% lighter under the pointer and 8% darker while
-pressed, in light and dark alike. Before, the light button got darker both
-times, so a press looked like more of the same, while the dark one got lighter
-and then darker, by larger steps. A link in
+pressed, in light and dark alike, so
+that a press never looks like more of the same. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
