@@ -110,7 +110,8 @@ first-open prompts are recorded in the section's setup notes.
 ## J1b: Make a workspace
 
 - **Setup:** J1a's window.
-- **Do:** Press New session, choose "Make a workspace", and fill the form:
+- **Do:** Press New session, open "More options" if it's closed, press
+  "Make a workspace", and fill the form:
   "Workspace name" a neutral name, "Repositories (one per line)" the walk
   repository, and "Folder". Leave both boxes ticked, "Let sessions start in
   this workspace" and "Let sessions here run shirabe's skills". Press Make.
@@ -120,9 +121,10 @@ first-open prompts are recorded in the section's setup notes.
 ## J1c: Start a session as a shirabe skill
 
 - **Setup:** J1b's workspace, and the window it was made in.
-- **Do:** From the window the workspace was made in, open New session, pick
-  the workspace under Workspace, set Run as to `scope` (a shirabe skill that
-  runs a koto workflow), write a short Request, and press Start. The start
+- **Do:** From the window the workspace was made in, open New session, open
+  "More options" if it's closed, pick the workspace under Workspace, set
+  Run as to `scope` (a shirabe skill that runs a koto workflow), write
+  something short under "What should it do?", and press Start. The start
   may open or bring forward the workspace's own window, so capture both
   windows in quick succession (every half second or so) from Start until
   15 seconds after the session opens. The notice may show for only a second
