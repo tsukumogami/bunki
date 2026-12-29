@@ -49,6 +49,20 @@
   --press: var(--rail-selected-press);
 }
 
+/*
+ * The sheet has grounds of its own. What's drawn on it asks for a surface, a
+ * line or a sunken field as anywhere else, and gets the sheet's here.
+ */
+.sheet {
+  --canvas: var(--sheet);
+  --surface: var(--sheet);
+  --knock: var(--sheet);
+  --line: var(--sheet-line);
+  --sunken: var(--sheet-sunken);
+  --hover: var(--sheet-hover);
+  --press: var(--sheet-press);
+}
+
 /* A held message's button keeps the main surfaces' white fill on the rail. */
 .held-task button {
   --hover: var(--main-hover);
@@ -128,8 +142,8 @@ time,
  * The window (App.tsx): a top bar over two regions, the rail and the main
  * area. Frame.tsx sets the rail's width as it's folded, opened or dragged, and
  * the one below is what it starts from; no window's width narrows it. The main
- * area takes all the width the rail leaves, up to the window's right edge. Each
- * region scrolls on its own under the bar.
+ * area takes the width the rail leaves, up to the strip of panel at the window's
+ * right edge. Each region scrolls on its own under the bar.
  *
  * A region is positioned so it holds every box drawn in it, the
  * absolutely positioned ones too (hidden mark words). A box laid
@@ -142,6 +156,10 @@ time,
   grid-template-columns: 19rem minmax(0, 1fr);
   grid-template-rows: 44px auto minmax(0, 1fr);
   height: 100vh;
+  background: var(--rail);
+  /* A scrollbar that takes room has no track of its own: a square one would
+   * cover the sheet's corners and draw a stripe down the panel. */
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 /* The regions name their row: the row over them is the setup band's, which
@@ -155,10 +173,13 @@ time,
   box-sizing: border-box;
 }
 
-/* The rail: one panel with the top bar, with no line between them, light in
- * the light setting and deep blue in the dark one. It has its own inks. */
+/* The rail: one panel with the top bar and the window's ground, with no line
+ * between them, light in the light setting and deep blue in the dark one. It
+ * has its own inks. The ground is the layout's own, so the sheet's shadow falls
+ * on it and under the rail's words. */
 .tasks {
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   grid-row: 2 / -1;
@@ -166,15 +187,19 @@ time,
   min-height: 0;
   padding: 0;
   overflow: visible;
-  border-right: 1px solid var(--rail-line);
-  background: var(--rail);
   color: var(--rail-ink);
 }
 
 /* With no room beside the main area the list lies over it, from the bar's
- * own place, so the button that folds it hasn't moved. */
+ * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
+ * up, over the edge the sheet draws outside itself and the top of its own edge,
+ * so the title bar and the list stay one surface. It ends where the sheet ends. */
 .tasks.over {
   z-index: 4;
+  margin-bottom: var(--s-2);
+  border-radius: 0 var(--r-3) var(--r-3) 0;
+  background: var(--rail);
+  box-shadow: 0 -2px 0 var(--rail), 0 0 0 1px var(--rail-line);
 }
 
 /* Its shadow shows that it lies on top. It falls on the main area alone: the
@@ -183,6 +208,7 @@ time,
   position: absolute;
   z-index: -1;
   inset: 0;
+  border-radius: inherit;
   box-shadow: 0 0 26px var(--shadow);
   clip-path: inset(0 -52px 0 0);
   content: "";
@@ -190,10 +216,38 @@ time,
   pointer-events: none;
 }
 
-/* The main area names its column: placed by itself it would go beside the
- * layer below, in a third column, and leave the second one no width. */
+/*
+ * The sheet: what the window shows lies on the one element that has this class,
+ * and nothing else has its colours and its shadow. Its edge is drawn as a
+ * shadow, since a border would move the edge that a fold and the reading place
+ * measure from. The top line and the far shadow show in dark alone, where a
+ * shadow says little.
+ */
+.sheet {
+  border-radius: var(--r-3);
+  background: var(--sheet);
+  box-shadow: inset 0 1px 0 var(--sheet-top), 0 0 0 1px var(--sheet-line), 0 1px 3px var(--sheet-shade), 0 10px 28px var(--sheet-shade-far);
+}
+
+/*
+ * The main area is on the sheet, and the panel shows beside and below it. It
+ * scrolls, and cuts off what it holds at the sheet's corners itself. It names
+ * its column: placed by itself it would go beside the layer below, in a third
+ * column, and leave the second one no width.
+ */
 .main {
   grid-column: 2;
+  margin: 0 var(--s-2) var(--s-2) 0;
+}
+
+/* A low window gives its height to the text. */
+@media (max-height: 420px) {
+  .main,
+  .tasks.over {
+    margin-bottom: 0;
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+  }
 }
 
 /* What the list covered takes no press while the list is there and for a
@@ -296,6 +350,50 @@ time,
 
 .menu-label {
   flex: 1;
+}
+
+/* Between the menu and the sessions, so it doesn't scroll with them. */
+.find-row {
+  flex: none;
+  padding: var(--s-1) var(--s-2) var(--s-2);
+}
+
+/* The field a session's name is typed in (FindField.tsx). The label holds the
+ * icon and the field over it, which leaves room for the icon and lets a press
+ * on it through to itself. */
+.find {
+  position: relative;
+  display: block;
+  color: var(--rail-ink-2);
+}
+
+.find .icon {
+  position: absolute;
+  top: 6px;
+  left: calc(var(--s-2) + 1px);
+  pointer-events: none;
+}
+
+.find input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s-2) 0 calc(var(--s-6) + var(--s-1));
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink);
+}
+
+.find input::placeholder {
+  color: var(--rail-ink-2);
+  opacity: 1;
+}
+
+/* Over the field's own edge, clear of the menu above it. */
+.find input:focus-visible {
+  outline-offset: -1px;
 }
 
 .icon-bar {
@@ -1540,7 +1638,7 @@ time,
 }
 
 /*
- * A need (NeedItem.tsx), on the Waiting screen or the home view: its kind as a word,
+ * A need (NeedItem.tsx), on the Waiting screen: its kind as a word,
  * the ask, whose first line is a button that opens it in place (OpenAsk.tsx),
  * then the line naming who raised it, the one control that selects a session.
  */
@@ -1787,13 +1885,14 @@ time,
  * titlebar-area variables, which a page outside the app doesn't have.
  */
 .topbar {
+  position: relative;
+  z-index: 1;
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: var(--s-4);
   padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4));
-  background: var(--rail);
   color: var(--rail-ink);
   -webkit-app-region: drag;
   user-select: none;
@@ -1817,11 +1916,11 @@ time,
  * allows.
  */
 .setup-band {
+  position: relative;
+  z-index: 1;
   grid-row: 2;
   grid-column: 2;
-  padding: var(--s-2) var(--s-4);
-  border-bottom: 1px solid var(--line-strong);
-  background: var(--sunken);
+  padding: 0 var(--s-4) var(--s-2);
   color: var(--ink);
 }
 
@@ -2008,7 +2107,7 @@ time,
   line-height: var(--lh-name);
 }
 
-/* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
+/* The Waiting screen's column, and what its cards share (WaitingCards.tsx). */
 /*
  * The browser's own scroll anchoring would move a permission card here by
  * itself, so a button could come to rest under a still pointer.
@@ -2018,36 +2117,9 @@ time,
   overflow-anchor: none;
 }
 
-.home-counts {
-  margin: 0 0 var(--s-5);
-  color: var(--ink-2);
-}
-
-.home-heading {
-  margin: 0 0 var(--s-2);
-  color: var(--ink-3);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
 .home-empty {
   margin: 0 0 var(--s-5);
   color: var(--ink-2);
-}
-
-.home-entry {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s-3);
-  width: 100%;
-  padding: var(--s-3) var(--s-1);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-  text-align: left;
 }
 
 /* The name asks for 10rem and its line wraps, so a neighbour that would leave it
@@ -2061,31 +2133,12 @@ time,
   text-overflow: ellipsis;
 }
 
-.home-workspace {
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
 .home-age {
   color: var(--ink-2);
   font-family: var(--f-mono);
   font-size: var(--t-mono);
   line-height: var(--lh-mono);
   font-variant-numeric: tabular-nums;
-}
-
-/* A session at its turn: its closing message's last line, under its name. */
-.home-entry {
-  flex-wrap: wrap;
-}
-
-.home-line {
-  flex-basis: 100%;
-  color: var(--ink-2);
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  overflow-wrap: anywhere;
 }
 
 /* A Waiting session's permission card or hand-off notice, in place under
@@ -2095,51 +2148,13 @@ time,
   border-bottom: 1px solid var(--line);
 }
 
-/* The home view's trees: a heading per tree, its lines, then its items. */
-.home-trees,
-.home-items,
-.home-turn-entries {
+.home-items {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.home-trees {
-  margin-bottom: var(--s-5);
-}
-
-.home-tree-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-3);
-  width: 100%;
-  margin-top: var(--s-3);
-  padding: var(--s-2) var(--s-1);
-  border: 0;
-  border-bottom: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: none;
-  text-align: left;
-}
-
 .home-wait {
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.home-figure {
-  color: var(--ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
-}
-
-.home-note {
-  margin: 0;
-  padding: var(--s-2) var(--s-1);
-  border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -2161,29 +2176,74 @@ time,
   color: var(--ink-2);
 }
 
-.home-turn-heading {
-  margin: 0 0 var(--s-2);
-  color: var(--ink-3);
+/*
+ * Overview (Overview.tsx): one column in the middle of the main area, and in it
+ * an entry of two lines for each session, under a heading for its state.
+ */
+.overview {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.overview h2 {
+  margin: 0 0 2px;
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+}
+
+.overview-lead {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.overview h3 {
+  margin: 18px 0 6px;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  font-weight: 600;
+}
+
+.overview-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  text-align: left;
+}
+
+.overview-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Each line stays one line, so an entry is as high whatever it says. The title
+ * has all of a line that is cut. */
+.overview-name,
+.overview-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-name {
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+/* The line keeps its room while a closing message is still to come. */
+.overview-line {
+  min-height: var(--lh-word);
+  color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.home-turn-entries {
-  margin-bottom: var(--s-5);
-  border-top: 1px solid var(--line);
-}
-
-.home-new {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-3);
-}
-
-.home-or {
-  color: var(--ink-2);
 }
 
 /*
@@ -2322,16 +2382,12 @@ time,
 }
 
 /*
- * The new-session form in the main area (NewTask.tsx), on a surface of its
- * own. While another view shows it stays mounted and hidden.
+ * The new-session form in the main area (NewTask.tsx). While another view
+ * shows it stays mounted and hidden.
  */
 .main .new-task {
   max-width: 36rem;
   margin: 0;
-  padding: var(--s-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--surface);
 }
 
 .main .new-task h2 {

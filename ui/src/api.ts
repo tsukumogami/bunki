@@ -47,8 +47,10 @@ async function readTimed<T>(
   accept: Accept,
   timeoutMs: number,
   busy: boolean,
+  signal?: AbortSignal,
 ): Promise<Result<T> | { ok: false; reason: "busy" } | { ok: false; reason: "timeout" }> {
   const controller = new AbortController();
+  const stop = () => controller.abort();
   // The read races the fetch, and then the body, against this promise rather
   // than waiting for the fetch to notice the abort, so it ends on time even if
   // a fetch never settles. Promise.race attaches a handler at once, so the
@@ -56,7 +58,8 @@ async function readTimed<T>(
   const timedOut = new Promise<never>((_, reject) => {
     controller.signal.addEventListener("abort", () => reject(new Error("the core didn't answer in time")), { once: true });
   });
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(stop, timeoutMs);
+  signal?.addEventListener("abort", stop, { once: true });
   try {
     const resp = await Promise.race([
       fetchFn(path, { headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal }),
@@ -89,6 +92,7 @@ async function readTimed<T>(
     return controller.signal.aborted ? { ok: false, reason: "timeout" } : { ok: false, reason: "failed" };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
 }
 
@@ -143,7 +147,7 @@ export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
 // window bunki-core answered. open says that the read is the open
 // conversation's own, with or without from, and its address then says that the
 // page draws questions (questions=1): bunki-core holds a session's question
-// only for a page that does. The home view and Earlier messages leave it out.
+// only for a page that does. Overview, the Waiting screen and Earlier messages leave it out.
 export interface ConversationWindow {
   from?: string;
   before?: string;
@@ -164,8 +168,11 @@ export function conversationPath(id: string, window: ConversationWindow = {}): s
   return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
-export function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}): Promise<Result<Conversation>> {
-  return read<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1");
+// getConversation reads a session's conversation. An abort of signal ends the
+// read, and frees its place in bunki-core, which takes two at once.
+export async function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}, signal?: AbortSignal): Promise<Result<Conversation>> {
+  const r = await readTimed<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1", FETCH_TIMEOUT_MS, false, signal);
+  return !r.ok && (r.reason === "busy" || r.reason === "timeout") ? { ok: false, reason: "failed" } : r;
 }
 
 // getSteps reads the selected task's workflow step.

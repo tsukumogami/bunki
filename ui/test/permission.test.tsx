@@ -271,7 +271,7 @@ test("once an answer was taken the focus goes from the card to the main area, an
     let answer = (_: Response) => {};
     const fetchFn: Fetch = () => new Promise<Response>((resolve) => (answer = resolve));
     const page = (shown: boolean) => (
-      <main className="column main">
+      <main className="column main sheet">
         {shown && <PermissionCard taskId="d1" card={card} fetchFn={fetchFn} onAnswered={() => {}} />}
         <textarea />
       </main>

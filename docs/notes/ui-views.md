@@ -1,6 +1,6 @@
 # The page's views
 
-Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, the home view, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
+Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, Overview, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
 
 ## The rail and what waits
 
@@ -37,14 +37,14 @@ while the connection is lost or a root's lineage hasn't answered, App keeps
 the poller on the last settled rail's top sessions, so a tree keeps its last
 answer. App works out `arrange` (in the rail's order, `railOrder`) and
 `needsBand` once per draw and hands both, as a `Rail`, to the rail, the Waiting
-screen and the home view, together with the count (`waitingOf`, below), so none
+screen and Overview, together with the count (`waitingOf`, below), so none
 of them can disagree. While the connection is lost the band's state is `lost`,
 never `read`, and `arrange` gives no working count: nothing shows a number, says
-that nothing is waiting, or draws any tree but those with an ask that was open
-when it was lost, whose heading has no number, while the session list keeps its
-rows and their ages. The count's name, the Waiting screen and the home view all
-say "Can't be read: connection lost." (`COUNT_LOST`); the home
-view leaves out its counts line and never says "No sessions yet.". The ordinary
+that nothing is waiting, or draws any card but those with an ask that was open
+when it was lost, while the session list keeps its
+rows and their ages. The count's name and the Waiting screen both
+say "Can't be read: connection lost." (`COUNT_LOST`); Overview
+has the lost line in place of its counts and never says "No sessions yet.". The ordinary
 words come back with the next list read that answers.
 
 A tree is a top session and everything drawn under it. Its items are its
@@ -53,29 +53,17 @@ then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
 and counts once. A koto identity in two trees' answers is drawn once, under
 the tree that holds its listed raiser, else the first newest first.
-`WaitingTrees` (`ui/src/WaitingTrees.tsx`) draws each tree that has an item, for
-the home view, and only those: a read that failed or
-left needs unread never draws a tree or takes one out. Each is drawn as a
-heading button (the top session's mark,
-name, workspace and its number of items), then the tree's lines, "This
-session's needs can't be read." (followed by "Update koto to read them."
-for `update_koto`) or "Some of this session's needs can't be read.", and,
-for an answer with `family_unread`, the plain note "Needs raised after this
-session was continued can't be read. Update koto to read them.", then its
-items. That note never draws a tree by itself or marks the tree failed: a tree with nothing open is left out or under Turn ended as
-any read tree is. A wait item is an entry that says what it waits on ("Permission
+The Waiting screen draws the items as cards (`WaitingCards`, below), and says
+over them, by the top session's name, whose needs couldn't be read; a failed or
+unread needs read never draws a card or takes one out. A wait item is an entry that says what it waits on ("Permission
 prompt", "Question", "Dialog") and its age, with its permission card or hand-off
 notice under it. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
 Action, Check or Review) with its stop mark ("Session is stopped on this" or
 "Session isn't stopped on this"), the ask itself (see "An ask, closed and
 open"), and one button naming the raiser, its mark word when it's listed, and
 its age.
-Selecting a heading selects the top session, a wait its session, and a
+A card's name and its button select its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
-Under "Turn ended" the home view alone lists the top sessions at their turn whose
-tree isn't drawn, uncounted and with nothing gold, each with the mark its row
-has, so a stop with nothing declared reads Stuck; a session at its turn under a
-listed session isn't there.
 
 The count is one button over the list (`WaitingCount` in
 `ui/src/WaitingScreen.tsx`) that opens the Waiting screen. It's there in every
@@ -96,7 +84,7 @@ no answer holds reads Can't tell.
 
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,
-on the Waiting screen, on the home view and over its counts line. First comes
+on the Waiting screen and in Overview's counts line. First comes
 the list: not read yet (`LIST_READING`), or with `problems` (`LIST_MAY_LACK`),
 since a session that waits may be missing from it. In a window with a workspace,
 a problem whose subject is another workspace's folder neither counts nor shows in
@@ -115,11 +103,10 @@ workspace, which lists every session, says "Nothing on this computer is waiting
 on you." (`BAND_EMPTY`). A window that has yet to choose a workspace, or whose
 workspace niwa no longer lists, shows the chooser in place of both screens.
 
-The Waiting screen and the home view both show the questions for now, until an
-overview of every session takes the home view's place. App keeps what they
-share, the asks' states and the trees as drawn, so an answer or an opened ask on
-one is there on the other. The home view draws the items by top session, the
-Waiting screen by the session that waits: `WaitingCards`
+The Waiting screen alone shows the questions; Overview only names what a session
+asks. App keeps the asks' states and the trees as drawn, so an opened ask is
+still open on coming back to the screen. It draws the items by the session that
+waits: `WaitingCards`
 (`ui/src/WaitingCards.tsx`) gives each its own card with a gold top edge, so the
 cards are as many as the number says, but for a session that isn't counted. A
 card has the session's name, how long it has waited (its oldest question, or its
@@ -138,8 +125,10 @@ answered on the screen, then the rest, and in both the longest wait first across
 all top sessions, a wait that isn't known last. Since when a request waits is only
 in its session's conversation, read after the screen opened, so the cards with
 one move once among themselves: when all of those are read, or `ORDER_WAIT_MS`, a
-second, after the opening, with what's known then. A later answer fills its card
-and moves nothing. Nor does anything move once the person has opened a question,
+second, after the first cards came, with what's known then. A screen opened while
+the first questions are still being read puts all its cards in order at that
+point, and a connection lost before it starts the second again once it's back. A
+later answer fills its card and moves nothing. Nor does anything move once the person has opened a question,
 put the focus in a card or scrolled. The move is one like any other to the guards
 below. `ui/test/cardorder.test.tsx` covers it.
 `ui/test/waitingcount.test.tsx` covers the count and that every place agrees with
@@ -149,12 +138,24 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
 carries `settles("...")`: the rows, a branch's toggle and the entries. Give a new
-list's buttons that attribute and they're covered. A button that arrived or moved
-on the screen takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
-when the press began. That holds for the first list too, which comes when it's
-read and not when the window opens or a workspace is picked, so the second click
-of a double-click on a workspace opens nothing. It covers any such button, not just the one under the
-pointer. The person's own scrolling and what their own press moved, Esc
+list's buttons that attribute and they're covered. A button that moved on the
+screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
+when the press began. It covers any such button, not just the one under the
+pointer.
+
+A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
+another button stood until less than 700 ms before, since a press there may be meant
+for that one. Only buttons count, no link or text field. Anywhere else it takes a
+press at once: in the first list after
+the window opens, and in one that's back after it couldn't be read. The other
+button needs no `settles`: a workspace to choose has none, and the second click of
+a double-click on it opens no session. A list that was read while the person chose comes with
+their pick, as their own doing, and there too the entry under the pointer waits. A row
+without a toggle runs to the list's edge, so a toggle that comes to a row already
+there waits, as it does once the first list's links are read. The names on the
+Waiting screen's cards wait wherever they arrive.
+
+The person's own scrolling and what their own press moved, Esc
 included, don't count, but for a button that their click brought under the
 pointer, which a double-click would hit, and for rows the browser scrolls back
 because the list got shorter. A scrollbar's thumb sends no pointer move while it's
@@ -194,8 +195,8 @@ the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 
 ## An ask, closed and open
 
-`OpenAsk` (`ui/src/OpenAsk.tsx`) draws one ask, on the Waiting screen and the
-home view alike. It takes the ask's identity, the need, its state and what to do on an
+`OpenAsk` (`ui/src/OpenAsk.tsx`) draws one ask, on the Waiting
+screen. It takes the ask's identity, the need, its state and what to do on an
 answer, and reads no list, selection or timer. Nothing calls `onAnswer` yet:
 answering is bunki#186, and until then the open ask has no control that answers
 or looks like it does.
@@ -219,7 +220,7 @@ or not at all (`command_withheld`), and Copy copies the string that's drawn.
 
 What a person did to an ask, that it's open, shown whole or copied, is kept by
 koto's identity in `useAskStates` (`ui/src/askStates.ts`), which App calls, so
-it's the same on both screens and there on coming back to one. In another
+it's there on coming back to the Waiting screen. In another
 workspace every ask starts closed. An ask that
 moves to another session's tree is drawn afresh there: it's still open and says
 the same, but focus and scroll place may not follow. One whose top session
@@ -231,9 +232,8 @@ as that answer had it, marked `unchecked`, and a new one is added. An answer
 held slow is marked the same; a failed read keeps the whole last answer. The
 poller can't tell an open ask from a closed one, so while koto can't read a
 tree whole, a closed ask settled elsewhere stays listed too. While the
-connection to bunki-core is lost, both screens show no tree but those with an ask
-that was open then, and only that ask, even once it's closed (`useShownTrees`), with no number in
-the tree's heading. While the connection is lost its raiser reads Can't tell and it
+connection to bunki-core is lost, the Waiting screen shows no card but those with an ask
+that was open then, and only that ask, even once it's closed (`useShownTrees`). While the connection is lost its raiser reads Can't tell and it
 has no stop mark, nor the notice of the question it was merged with. An open ask the
 last read didn't check says "bunki couldn't check this ask again. This is what
 it said last." Only a whole read without it takes it away. An answer marked
@@ -267,6 +267,9 @@ window's width, what the person chose and whether they asked to see the list:
   for it. A pick, the fold button, Escape, a press beside it or on the title bar, and
   anything that changes the view under it put it away. The title bar moves the window
   and hears no press on its empty part, so it's `no-drag` as long as the list is there.
+
+The panel under the title bar and the left side, and the sheet the main area is, are
+in `ui-look.md`. The setup band stands on the panel, above the sheet.
 
 The list and the bar are never there together. The list stays mounted while it's
 folded, under the `hidden` attribute, so its open branches and its scroll are kept.
@@ -308,10 +311,33 @@ elements' style objects before the browser draws. `ui/test/frameShape.test.ts`,
 A test that compares two elements says so with `assert.ok(a === b)`: a failed
 `assert.equal` prints both, and through them the whole page, which takes gigabytes.
 
+## The search by name
+
+`nameHolds` in `ui/src/find.ts` is the one place that says whether a name holds what
+was typed. `FindField` (`ui/src/FindField.tsx`) is only the field and keeps nothing, so
+another view can use it with a list of its own. `useFind`, called by App, holds the text
+and the list's place. Frame draws the field between the menu and the part that scrolls,
+and hides it with the list.
+
+While something is sought, `TaskList` draws the sessions that have it with `FlatList`
+and the usual rows, whatever the stored view, and leaves the view and the folded
+branches alone. So there's nothing to put back but the scroll. `useFind` reads that
+before the found rows are drawn, since a browser moves a list that got shorter at once.
+It takes the scrolling element to be the parent of `TaskList`'s own element.
+
+Escape in the field empties it and stops there. Frame hears the key first, so a list laid
+over the page goes away and the text stays.
+
+The found rows are under the guard in `ui/src/settle.tsx` as any row is: typing moves
+them, and typing isn't the person's own scrolling, a space included. An
+Escape that empties the field is the person's own press, so the rows it brings back open at
+once. A window with no workspace has no field. `ui/test/find.test.ts`
+and `findfield.test.tsx` cover this.
+
 ## The window and the new-session form
 
 The window is a top bar over two regions, the rail and the main area, which
-takes all the width the rail leaves; the empty third
+takes the width the rail leaves, but for 8 pixels; the empty third
 column is still in the markup, with `display: none`. The window itself never
 scrolls: each region scrolls on its own and is positioned (`.rail-scroll` and
 `.column` in `ui/src/styles.css`), so a box drawn out of the flow in it, such as the
@@ -319,23 +345,23 @@ rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
-rail in both views, the Waiting screen, the home view, and a conversation in both
+rail in both views, the Waiting screen, Overview, and a conversation in both
 orders with its tool calls hidden and shown. The top bar also names
 the window's workspace and, in the app, has "New window", which opens a
 window on the chooser. While the window chooses its workspace the main area
-shows the chooser instead of the home view or a conversation. The main area
+shows the chooser instead of Overview or a conversation. The main area
 otherwise shows
-one of three views: the home view (`ui/src/Home.tsx`) when no session is
-selected and the new-session form is closed, a session's conversation, or the
-form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the
-home view's. A start niwa answers hides the form at once, as it always has,
-and shows the new session (or the home view, when the answer names none)
+one of four views: Overview (`ui/src/Overview.tsx`) when no session is
+selected and no other view was asked for, the Waiting screen, a session's conversation, or the
+form (`ui/src/NewTask.tsx`), opened by the list's "New session" button, or by
+Overview's while the workspace has no session. A start niwa answers hides the form at once, as it always has,
+and shows the new session (or Overview, when the answer names none)
 with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
 another workspace shows in that workspace's window only, with the same notice.
-When the person has left the form for a session or the home view before the
+When the person has left the form for a session or Overview before the
 answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
 session is only listed; a start that names no session still shows its notice
 there. A start handed over from another window always opens its session.
@@ -432,29 +458,74 @@ no newline is dropped too, since it may be half read.
 The browser keeps the warnings of the last 20 starts under
 `bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
 by session, so they survive a reload; a start that names no session shows its
-warnings over the home view, in that load only, until the next such start.
+warnings over Overview, in that load only, until the next such start.
 
-## The home view and the conversation
+## Overview
 
-The home view takes its count of working sessions, its trees and Turn ended from
-the same `Rail` as the Waiting screen. A session at work that asked something
-isn't among the working ones, since its row reads Waiting on you. Its counts line reads "N working · M
-waiting on you", with the count's own text for M and its sentences as hover text.
-A short list with no session reads "0 working · 0+ waiting on you" rather than
-"No sessions yet.". This line may wrap in a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
-one read at a time and those with no answer yet
-first, with a second one beside a read that takes longer than a quarter of a
-second, since bunki-core answers 503 to a conversation read past its two
-slots (`useConversations` in `ui/src/conversations.ts`): a session with a permission request bunki holds
-shows its `PermissionCard` in place under its item, answerable there, any
-other wait shows its hand-off notice, and a session under Turn ended shows
-the last line with words of its last closing
-message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
+Overview (`ui/src/Overview.tsx`) is the screen a window opens on. It has every
+session of the workspace once, a child too, under a heading for its state, and
+only opens them: it shows no question, card or answer. It takes the sessions,
+their waits and the count from the same `Rail` as the list and the Waiting
+screen. `groupsOf` (`ui/src/groups.ts`) goes by the word the session's row
+reads, so an entry can't stand under a heading its word contradicts: Waiting on
+you (the count's own set), In progress (Working, Will resume), Replied, Needs a
+look (Stuck), Not running, and Can't tell or gone. `GROUP_ORDER` is their order,
+and a group with no session is left out. Inside a group the order is Flat's.
+While the connection is lost every entry reads Can't tell and keeps the group it
+had; App holds the groups (`useGroups`), so a screen opened after the loss has
+them too, and drops them when the window changes its workspace. Once it's back every wait
+is read again, and a session whose wait has no answer yet keeps its group and
+Can't tell until then, so one that will resume doesn't pass through Replied. Its row in the list reads
+Can't tell for as long, and its parent's entry counts it so (`untold`, from
+`useGroups`); the header of an open conversation has no such state and reads
+Replied until the answer. One that was under Waiting on you isn't kept, since that group is the count's. A
+session that has just stopped, or one on a page that has just opened, does read
+Replied until its first wait read answers, in the list as here.
+
+Over the groups stand the counts line, "N working, M waiting on you.", with the
+count's own text for M and its sentences behind it, then what's wrong with the
+list in the list's own words, then that notifications are off. A session at work
+that asked something isn't among the working ones, since its row reads Waiting on
+you. "No sessions yet." shows, with a New session button, only when the list has
+none and says nothing may be missing.
+
+An entry is the state's mark, the name and one line, cut where it ends, so it's
+two lines high whatever it says. `secondLine` gives the line: a session that
+replied has its closing message's last line; one whose wait has a sentence
+(`SessionWait.sentence` in `ui/src/waits.ts`: what it asks for, when it goes on,
+or that nothing is set to wake it) has that; any other has its state's word, with
+the wait's line after Will resume. A parent's counts of the sessions right under
+it come last. When the line leaves the state's word out, the mark carries it for
+a screen reader. koto wakes a session for each of several things it waits on, so
+with more than one unmet there's no sentence to give, and Will resume and the
+wait's line stay ("Will resume. Waiting until 14:30."). The time it was started is in the hover text.
+
+The headings and the entries are one run of siblings, so an entry that changes
+group is the same element and keeps the focus. Each entry is under the guard for
+rows that move, as `overview:<id>`.
+
+It reads the conversation of each session that replied (`useConversations` in
+`ui/src/conversations.ts`) as the session comes into Replied, the others' not
+again for it, then all of them every sixth refresh (`CLOSING_TICKS`, about 30 seconds): one read at a time,
+since bunki-core answers 503 to a conversation read past its two slots and the
+session opened next needs the other one (bunki#579 has the case of another
+window). Those never tried come first, then the longest due, so one that keeps
+failing doesn't hold back the others. Leaving the screen ends its read. So a session that took a whole turn
+between two refreshes can show its old line for that long. `closingLine` takes
+the last line with words of the last closing
+message, as plain text: `lastLineText` in
 `ui/src/markdown.tsx` reads the message with the conversation's own Markdown
 reader and takes the text of its last block with words, so no Markdown mark
 shows (a table row's cells are joined with a middle dot, a code block gives
-its last line of code). It shows no line when an `omitted` item comes after that
-message. In the conversation that item is a plain notice, in the `notice` class
+its last line of code). It's empty when an `omitted` item comes after that
+message.
+
+`ui/test/groups.test.ts`, `overview.test.tsx` and `overviewpage.test.tsx` cover
+Overview, the last with the whole page.
+
+## The conversation
+
+A part of the record that's too long to read is an `omitted` item. In the conversation that item is a plain notice, in the `notice` class
 and with no role, saying something is left out there. A conversation opens with its tool
 calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
@@ -480,7 +551,7 @@ it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/earlier.test.tsx` cover it.
 A permission card or a question never takes a click or a key press meant for
 what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
-permission card in the conversation and the home view alike, and around each
+permission card in the conversation and on the Waiting screen alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
 When the card appears, or anything but a scroll moves it, so that Allow once or
 Deny, or one of a question's controls, would sit under the resting pointer, it
@@ -527,7 +598,7 @@ the buttons keep further from it (`TOUCH_CLEAR`), since Chrome gives a tap to a
 button less than 16 pixels away; the tests' tap does the same. A mouse that a
 move leaves resting between Allow once and Deny is beside both, so it gets the
 room too, even if it was on one of them before; a click there hits neither. The
-home view turns the browser's own scroll anchoring off, as the conversation
+Waiting screen turns the browser's own scroll anchoring off, as the conversation
 does, since that could bring a button under a still pointer; so there the view
 moves as something arrives above what the person reads.
 A question card sets `CardPlace`'s `arrows`, which the permission card leaves
@@ -557,7 +628,7 @@ the card then holds a note to read. `ui/test/permission.test.tsx` covers it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
-on the selected session each go home. Leaving a session keeps what was typed
+on the selected session each go home, to Overview. Leaving a session keeps what was typed
 and not sent in its message box until the page is loaded again or its
 credential is refused, as after a bunki-core restart: `App.tsx` holds every
 session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
@@ -610,6 +681,33 @@ opened again while a handed-back message is on its way can ask for that id
 once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
+
+## The page's store, not in use yet
+
+`ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
+page to move over to, part by part. Nothing the page loads imports them, so
+the rest of these notes still describes the page.
+
+`store.ts` holds the entries bunki-core's store sends, by key. `Store.apply`
+takes a line of the feed whole or, when a conversation keeps more items than
+the page has, not at all. What didn't change stays the same object, which is
+what `memo` and the two hooks, `useEntry` and `useDerived`, go by. A derived
+value is a function declared once, outside the parts that read it, since the
+function itself is what the store knows it by. It reads through its `get` alone,
+so never the clock: an age is worked out where it's drawn.
+
+The types there repeat the Go types in `core/internal/store`, and
+`ui/test/store.test.tsx` reads the Go source and fails when a JSON name or an
+`omitempty` differs. A change to a field in `reader.go` or `values.go` changes
+`store.ts` with it.
+
+`kept.ts` holds what isn't the feed's to change: the drafts, the ten
+conversations opened last, and the messages sent that the feed hasn't brought
+yet. `drafts.ts` is still the one the page uses.
+
+`redraws.ts` counts how often each part is drawn, when the window's
+`localStorage` has `bunki.redraws` set to `1` as the page loads.
+`window.bunkiRedraws()` then gives the counts by part and id.
 
 ## The question card
 

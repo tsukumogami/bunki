@@ -42,8 +42,10 @@ function drawn(view: ReactElement, place: Place = "main"): El {
       view
     ) : place === "rail" ? (
       <aside className="column tasks">{view}</aside>
+    ) : place === "panel" ? (
+      <div className="layout">{view}</div>
     ) : (
-      <main className="column main">{view}</main>
+      <main className="column main sheet">{view}</main>
     );
   return readMarkup(renderToStaticMarkup(<body>{inPlace}</body>));
 }
@@ -90,13 +92,17 @@ function describe(e: El): string {
 }
 
 // token is the token a value comes down to, following the page's own custom
-// properties (--hover and --press) up from e.
+// properties (--hover and --press, and the grounds the sheet gives what lies
+// on it) up from e.
 function token(on: Sheet, e: El, value: string, state: State | null): string {
   const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
-  if (name === undefined || colours.light.has(name)) {
-    return name ?? value;
+  if (name === undefined) {
+    return value;
   }
   const next = on.inherited(e, name, state);
+  if (next === undefined && colours.light.has(name)) {
+    return name;
+  }
   assert.ok(next !== undefined, `${name} has no value on ${describe(e)}`);
   return token(on, e, next, state);
 }
@@ -234,9 +240,10 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.rail-new", "--rail-hover --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
     ["button.wordmark", "--rail-hover --rail-press"],
-    ["button.home-entry", "--main-hover --main-press"],
-    ["button.chooser-choice", "--main-hover --main-press"],
-    ["button.permission-deny", "--main-hover --main-press"],
+    ["button.setup-check", "--main-hover --main-press"],
+    ["button.overview-entry", "--sheet-hover --sheet-press"],
+    ["button.chooser-choice", "--sheet-hover --sheet-press"],
+    ["button.permission-deny", "--sheet-hover --sheet-press"],
     ["button.permission-allow", "--accent-hover --accent-press"],
     ["button.question-send", "--accent-hover --accent-press"],
     ["button.primary", "--accent-hover --accent-press"],
@@ -275,9 +282,9 @@ test("a link in running text takes no fill: its underline thickens under the poi
   for (const e of links) {
     const [hovered, pressed] = [false, true].map((p) => ({ on: e, pressed: p }));
     const at = (state: State | null) => [fill(sheet, e, state), sheet.inherited(e, "color", state), sheet.style(e, state).get("text-decoration-thickness") ?? "auto"];
-    assert.deepEqual(at(null), ["--surface", "var(--accent)", "auto"]);
-    assert.deepEqual(at(hovered!), ["--surface", "var(--accent)", "2px"]);
-    assert.deepEqual(at(pressed!), ["--surface", "var(--ink)", "2px"]);
+    assert.deepEqual(at(null), ["--sheet", "var(--accent)", "auto"]);
+    assert.deepEqual(at(hovered!), ["--sheet", "var(--accent)", "2px"]);
+    assert.deepEqual(at(pressed!), ["--sheet", "var(--ink)", "2px"]);
   }
   // Without the first the shared fill comes back, and without the second a
   // press looks like the pointer alone.

@@ -1,4 +1,4 @@
-// The end of each scroll area: the rail with its count, the home view and a
+// The end of each scroll area: the rail with its count, Overview and a
 // conversation with its tool calls hidden and shown. The window itself never
 // scrolls; each region under the top bar scrolls on its own and stops at its
 // last item.
@@ -198,8 +198,8 @@ function checkEnd(region: FakeElement, what: string): void {
 const WS = "/work/ws";
 const HOUR = 60 * 60 * 1000;
 // SESSIONS is more rows than any window shows, so the rail scrolls; every
-// fifth session waits on the person, so the count and the home view say
-// entries too.
+// fifth session waits on the person, so the count has a number and Overview a
+// group for them.
 const SESSIONS = 60;
 
 function sessions(): TaskEntry[] {
@@ -344,14 +344,14 @@ for (const view of ["tree", "flat"] as const) {
   });
 }
 
-test("the home view stops at its last entry", async (t) => {
+test("Overview stops at its last entry", async (t) => {
   await withPage(t, "tree", async (root) => {
     const m = main(root);
     assert.ok(
-      elements(m).some((e) => e.hasClass("home")),
-      "the main area shows the home view",
+      elements(m).some((e) => e.hasClass("overview")),
+      "the main area shows Overview",
     );
-    checkEnd(m, "the home view");
+    checkEnd(m, "Overview");
   });
 });
 

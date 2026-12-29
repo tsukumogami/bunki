@@ -35,7 +35,7 @@ import { QUESTIONS_READING } from "../src/waitingCount";
 import { WaitingCount } from "../src/WaitingScreen";
 import { STALE_TITLE, WAITING_ON_YOU, type SessionWaits } from "../src/waits";
 import { answered } from "./answered";
-import { Home } from "./homeview";
+import { Overview } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -131,11 +131,8 @@ function row(root: FakeElement, name: string): FakeElement {
   );
 }
 
-function homeOf(root: FakeElement): FakeElement {
-  return one(
-    elements(root).filter((e) => e.localName === "section" && e.hasClass("home")),
-    "home view",
-  );
+function overviewOf(root: FakeElement): FakeElement {
+  return one(byClass(root, "overview"), "Overview");
 }
 
 // count is the number over the list, null when it draws none.
@@ -143,18 +140,23 @@ function count(root: FakeElement): string | null {
   return part(one(byClass(root, "rail-waiting"), "count"), "rail-count");
 }
 
-// entries are the home view's session entries beside the list, its harness
-// waits and its Turn ended sessions; headings are its trees' headings.
+// entries are Overview's entries beside the list, and entryNames their names, of
+// one group when its heading is given.
 function entries(root: FakeElement): FakeElement[] {
-  return byClass(homeOf(root), "home-entry");
+  return byClass(overviewOf(root), "overview-entry");
 }
 
-function headings(root: FakeElement): string[] {
-  return byClass(homeOf(root), "home-tree-heading").map((e) => `${part(e, "home-name") ?? ""} ${part(e, "home-figure") ?? ""}`);
-}
-
-function entryNames(root: FakeElement): string[] {
-  return entries(root).map((e) => part(e, "home-name") ?? "");
+function entryNames(root: FakeElement, heading?: string): string[] {
+  const names: string[] = [];
+  let under = "";
+  for (const e of elements(one(byClass(overviewOf(root), "overview-groups"), "groups"))) {
+    if (e.localName === "h3") {
+      under = e.textContent;
+    } else if (e.hasClass("overview-name") && (heading === undefined || heading === under)) {
+      names.push(e.textContent.replace(/ \(.*\)$/, ""));
+    }
+  }
+  return names;
 }
 
 function groups(root: FakeElement): FakeElement[] {
@@ -243,8 +245,8 @@ interface ListProps {
   waits?: SessionWaits;
 }
 
-// listOf is the list with the count over it and, beside it, the home view
-// drawn from the same rail, so a test sees both say the same.
+// listOf is the list with the count over it and, beside it, Overview drawn from
+// the same rail, so a test sees both say the same.
 function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
   const lost = props.lost ?? false;
   const onSelect = props.onSelect ?? (() => {});
@@ -264,7 +266,7 @@ function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
         now={NOW}
       />
       <main>
-        <Home list={list} rail={rail} onSelect={onSelect} now={NOW} />
+        <Overview list={list} rail={rail} onSelect={onSelect} now={NOW} />
       </main>
     </>
   );
@@ -282,8 +284,7 @@ function memory(start: Record<string, string> = {}): Pick<Storage, "getItem" | "
   };
 }
 
-// The count is of sessions that wait, not of those at their turn: a parentless
-// session at its turn is drawn under "Turn ended", uncounted.
+// The count is of sessions that wait, not of those at their turn.
 test("the parentless Waiting sessions are counted and listed newest first", async () => {
   const asks = { mark: "waiting" as const, wait: { kind: "question" as const, card: false } };
   const tasks = [
@@ -295,16 +296,9 @@ test("the parentless Waiting sessions are counted and listed newest first", asyn
   const picked: string[] = [];
   await mounted(listOf(doc(tasks), { onSelect: (id) => picked.push(id) }), async (root) => {
     assert.equal(count(root), "3");
-    assert.equal(root.textContent.includes(BAND_EMPTY), false);
 
-    assert.deepEqual(entryNames(root), ["new", "mid", "old"]);
-    assert.deepEqual(headings(root), ["new 1", "mid 1", "old 1"], "each is its own tree, its heading with its one item");
-    assert.deepEqual(
-      entries(root).map((e) => e.textContent),
-      ["Waiting on you new koto 9m Question", "Waiting on you mid tsuku 3h Question", "Waiting on you old tsuku 2d Question"],
-      "each entry has its mark, name, workspace and age, then what it waits on",
-    );
-    for (const e of entries(root)) {
+    assert.deepEqual(entryNames(root, WAITING_ON_YOU), ["new", "mid", "old"]);
+    for (const e of entries(root).slice(0, 3)) {
       assert.equal(one(byClass(e, "mark-asks"), "Waiting mark").localName, "span");
     }
 
@@ -313,36 +307,32 @@ test("the parentless Waiting sessions are counted and listed newest first", asyn
   });
 });
 
-test("a parentless session at its turn is drawn after the counted entries and isn't counted", async () => {
+test("a session at its turn isn't counted", async () => {
   const tasks = [
     task("turn", { mark: "your_turn", created: ago(MINUTE) }),
     task("asks", { mark: "waiting", created: ago(DAY), wait: { kind: "dialog", card: false } }),
   ];
   await mounted(listOf(doc(tasks)), async (root) => {
-    assert.deepEqual(entryNames(root), ["asks", "turn"]);
+    assert.deepEqual([entryNames(root, WAITING_ON_YOU), entryNames(root, "Replied")], [["asks"], ["turn"]]);
     assert.equal(count(root), "1");
   });
   await mounted(listOf(doc([tasks[0] as TaskEntry])), async (root) => {
-    assert.deepEqual(entryNames(root), ["turn"]);
     assert.equal(count(root), null, "nothing counted");
-    assert.equal(part(root, "home-empty"), BAND_EMPTY);
   });
 });
 
-test("with nothing waiting the count has no number and the home view says so", async () => {
+test("with nothing waiting the count has no number, and its name says so", async () => {
   await mounted(listOf(doc([task("busy"), task("off", { mark: "not_running" })])), async (root) => {
     const button = one(byClass(root, "rail-waiting"), "count");
     assert.equal(button.textContent, BAND_HEADING, "the words stay, with no number");
     assert.equal(button.getAttribute("aria-label"), "Waiting on you: No sessions.");
-    assert.deepEqual(entries(root), []);
-    assert.equal(part(root, "home-empty"), BAND_EMPTY);
+    assert.deepEqual(entryNames(root, WAITING_ON_YOU), []);
     assert.equal(BAND_EMPTY, "Nothing on this computer is waiting on you.");
     assert.equal(BAND_HEADING, "Waiting on you");
-    assert.equal(byClass(homeOf(root), "mark").length, 0);
   });
 });
 
-test("a session at its turn under a listed parent isn't listed on the home view; one that can't take messages isn't either", async () => {
+test("every session has one row and one entry, a child and one that can't take messages too", async () => {
   const tasks = [
     task("parent", { mark: "working" }),
     task("child", { mark: "your_turn" }),
@@ -350,12 +340,13 @@ test("a session at its turn under a listed parent isn't listed on the home view;
     task("refused", { mark: "your_turn", can_message: false, message_reason: "instance-gone" }),
   ];
   await mounted(listOf(doc(tasks), { lineage: lineage([WS, links(link("child", "parent"))]) }), async (root) => {
-    assert.deepEqual(entryNames(root), ["alone"], "the parentless one is drawn, under Turn ended");
+    assert.deepEqual(entryNames(root).sort(), ["alone", "child", "parent", "refused"]);
+    assert.deepEqual([entryNames(root, "Replied"), entryNames(root, "Can't tell or gone")], [["alone", "child"], ["refused"]]);
     assert.equal(count(root), null, "a session at its turn isn't counted");
 
     assert.deepEqual(rowNames(root).sort(), ["alone", "child", "parent", "refused"], "every session has one row below");
     assert.equal(part(row(root, "child"), "state-word"), "Replied", "the child shows once, below, at its turn");
-    assert.equal(part(row(root, "alone"), "state-word"), "Replied", "the parentless one shows on the home view and in the list");
+    assert.equal(part(row(root, "alone"), "state-word"), "Replied", "and so does the parentless one");
     assert.equal(part(row(root, "refused"), "state-word"), "Session gone", "the refused one shows that it's gone in its row");
     // Created together, so they go by id.
     assert.deepEqual(drawn(root), ["tsuku: alone, parent[child], refused"]);
@@ -363,9 +354,9 @@ test("a session at its turn under a listed parent isn't listed on the home view;
 });
 
 // bandSessions are the sessions the band draws an entry for when nothing
-// but harness waits is in it: each tree's waits, then Turn ended.
+// but harness waits is in it.
 function bandSessions(band: NeedsBand): Placed[] {
-  return [...band.trees.flatMap((t) => t.items.flatMap((i) => (i.kind === "wait" ? [i.entry] : []))), ...band.turnEnded];
+  return band.trees.flatMap((t) => t.items.flatMap((i) => (i.kind === "wait" ? [i.entry] : [])));
 }
 
 // banded is what the band draws an entry for, from arrange and needsBand
@@ -386,10 +377,6 @@ test("needsBand is the one rule for the band, and arrange gives the working coun
   ];
   const got = arrange(tasks, undefined, NAMES);
   const band = needsBand(got, allNeedsRead(tasks));
-  assert.deepEqual(
-    band.turnEnded.map((p) => `${p.task.id} in ${p.workspace}`),
-    ["turn-2 in koto", "turn in tsuku"],
-  );
   assert.deepEqual(band.trees, []);
   assert.equal(band.count, 0);
   assert.equal(got.working, 2, "a session that can't take messages doesn't read Working");
@@ -397,15 +384,14 @@ test("needsBand is the one rule for the band, and arrange gives the working coun
   const lost = arrange(tasks, undefined, NAMES, true);
   assert.deepEqual(
     needsBand(lost, allNeedsRead(tasks)),
-    { trees: [], turnEnded: [], count: 0, state: "lost", listShort: false, counted: false, empty: false, troubles: [] },
+    { trees: [], count: 0, state: "lost", listShort: false, counted: false, empty: false, troubles: [] },
     "while the connection is lost nobody can tell what waits, so it's never empty",
   );
   assert.equal(lost.working, null);
   assert.equal(lost.flat.length, tasks.length);
 });
 
-// The parentless session at its turn is drawn last, under Turn ended, and
-// isn't counted; the trees come newest first by their top session.
+// The trees come newest first by their top session.
 test("a session marked Waiting is listed and counted whatever dispatched it, once, with its mark", async () => {
   const tasks = [
     task("parent", { mark: "working", created: ago(3 * HOUR) }),
@@ -420,24 +406,19 @@ test("a session marked Waiting is listed and counted whatever dispatched it, onc
   const got = arrange(tasks, tree, NAMES);
   assert.deepEqual(
     banded(got),
-    ["asks", "questions", "alone"],
-    "the parent's tree with its Waiting child, the parentless Waiting one's, then the parentless one at its turn",
+    ["asks", "questions"],
+    "the parent's tree with its Waiting child, then the parentless Waiting one's",
   );
 
   for (const view of ["tree", "flat"] as const) {
     await mounted(listOf(doc(tasks), { lineage: tree, viewStore: { get: () => view, set: () => {} } }), async (root) => {
-      assert.deepEqual(entryNames(root), ["asks", "questions", "alone"], view);
+      assert.deepEqual(entryNames(root, WAITING_ON_YOU), ["asks", "questions"], view);
+      assert.deepEqual(entryNames(root, "Replied"), ["turn-under", "alone"], view);
       assert.equal(count(root), "2", `${view}: each waiting session is counted once`);
-      assert.deepEqual(
-        entries(root).map((e) => e.textContent),
-        ["Waiting on you asks tsuku 9m Permission prompt", "Waiting on you questions koto 2d Question", "Replied alone koto 3h"],
-        `${view}: a Waiting entry names what it waits on`,
-      );
-      assert.deepEqual(headings(root), ["parent 1", "questions 1"], `${view}: the Waiting child is under its parent's tree`);
       const marks = entries(root).map((e) => one(byClass(e, "mark"), "mark per entry"));
       assert.deepEqual(
         marks.map((m) => m.hasClass("mark-asks")),
-        [true, true, false],
+        [true, true, false, false, false, false],
         `${view}: a Waiting entry shows the Waiting mark`,
       );
       assert.equal(byClass(marks[0] as FakeElement, "mark-gold").length, 1, "the gold diamond");
@@ -535,38 +516,34 @@ test("every listed session has exactly one row, whatever the links say", async (
     task("c", { mark: "your_turn", created: ago(2 * HOUR) }),
     task("x", { workspace_root: OTHER, mark: "your_turn", created: ago(HOUR) }),
   ];
-  const fixtures: [string, LineageByRoot, string[], string[]][] = [
+  const fixtures: [string, LineageByRoot, string[]][] = [
     [
       "a link to a session the page doesn't list",
       lineage([WS, links(link("b", "gone"), link("gone", "a"))], [OTHER, links()]),
       ["tsuku: c, b, a", "koto: x"],
-      ["x", "c", "b"],
     ],
     [
       "a link between sessions of two workspace roots",
       lineage([WS, links(link("b", "x"))], [OTHER, links(link("x", "a"))]),
       ["tsuku: c, b, a", "koto: x"],
-      ["x", "c", "b"],
     ],
     [
       "a link still carried for a session that has just left the list",
       lineage([WS, links(link("left", "a"), link("c", "left"), link("b", "a"))], [OTHER, links()]),
       ["tsuku: c, a[b]", "koto: x"],
-      ["x", "c"],
     ],
     [
       "a session naming itself, and two naming each other",
       lineage([WS, links(link("a", "a"), link("b", "c"), link("c", "b"))], [OTHER, links()]),
       ["tsuku: c, b, a", "koto: x"],
-      ["x", "c", "b"],
     ],
   ];
-  for (const [name, tree, shape, band] of fixtures) {
+  for (const [name, tree, shape] of fixtures) {
     await mounted(listOf(doc(listed), { lineage: tree }), async (root) => {
       assert.deepEqual(drawn(root), shape, name);
       assert.equal(rows(root).length, listed.length, `${name}: as many rows as listed sessions`);
       assert.deepEqual(rowNames(root).sort(), ["a", "b", "c", "x"], `${name}: each session once, and none that isn't listed`);
-      assert.deepEqual(entryNames(root), band, `${name}: the child of a link that doesn't count is listed at its turn`);
+      assert.deepEqual(entryNames(root), ["a", "x", "c", "b"], `${name}: one entry each on Overview`);
     });
   }
 });
@@ -582,7 +559,6 @@ test("a workspace whose tree can't be read shows its sessions at the top level w
   const read = lineage([WS, links(link("B", "A"))], other);
   await mounted(listOf(doc(tasks), { lineage: read }), async (root, redraw) => {
     assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1[k2]"]);
-    assert.deepEqual(entryNames(root), [], "both sessions at their turn sit under a listed parent");
     assert.equal(root.textContent.includes(TREE_UNREADABLE), false);
 
     await redraw(listOf(doc(tasks), { lineage: lineage([WS, { state: "unreadable" }], other) }));
@@ -591,12 +567,10 @@ test("a workspace whose tree can't be read shows its sessions at the top level w
     assert.equal(one(byClass(first as FakeElement, "tree-note"), "line").textContent, TREE_UNREADABLE);
     assert.equal(byClass(second as FakeElement, "tree-note").length, 0, "the other workspace has no line");
     assert.equal(TREE_UNREADABLE, "The session tree can't be read for this workspace.");
-    assert.deepEqual(entryNames(root), ["B"], "B, at its turn, is now listed on the home view");
 
     await redraw(listOf(doc(tasks), { lineage: read }));
     assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1[k2]"]);
     assert.equal(root.textContent.includes(TREE_UNREADABLE), false, "the line goes with the next ok answer");
-    assert.deepEqual(entryNames(root), []);
 
     // No answer yet, and an ok answer with no links: top level, no line.
     for (const state of [lineage(other), lineage([WS, { state: "pending" }], other), lineage([WS, links()], other)]) {
@@ -621,7 +595,7 @@ test("the control switches between the tree and one flat run, and says which is 
     assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1, undated"]);
     assert.ok(root.textContent.includes(TREE_UNREADABLE));
     const band = entryNames(root);
-    assert.deepEqual(band, ["k1"]);
+    assert.deepEqual([...band].sort(), ["A", "B", "k1", "undated"]);
 
     // The control sits below the count, in a named group of two buttons.
     const group = one(byClass(root, "rail-view"), "control");
@@ -636,8 +610,8 @@ test("the control switches between the tree and one flat run, and says which is 
     await click(control(root, "flat"));
     assert.deepEqual(pressed(), ["false", "true"]);
     assert.deepEqual(groups(root), [], "no group");
-    assert.equal(elements(root).filter((e) => e.localName === "h3" && !homeOf(root).contains(e)).length, 0, "no group heading");
-    assert.equal(root.textContent.includes(TREE_UNREADABLE), false, "no line, even for the unreadable workspace");
+    assert.equal(elements(root).filter((e) => e.localName === "h3" && !overviewOf(root).contains(e)).length, 0, "no group heading");
+    assert.equal(byClass(root, "tree-note").length, 0, "no line, even for the unreadable workspace");
     const flat = one(byClass(root, "flat"), "flat run");
     assert.deepEqual(rowNames(root), ["B", "k1", "A", "undated"], "every session, newest first");
     assert.deepEqual(
@@ -648,7 +622,7 @@ test("the control switches between the tree and one flat run, and says which is 
     assert.equal(elements(flat).filter((e) => e !== flat && e.localName === "ul").length, 0, "no nested list");
     assert.equal(byClass(root, "task-children").length, 0);
     assert.equal(elements(root).filter((e) => e.hasAttribute("aria-level")).length, 0);
-    assert.deepEqual(entryNames(root), band, "the home view is the same in both");
+    assert.deepEqual(entryNames(root), band, "Overview is the same in both");
 
     await click(control(root, "tree"));
     assert.deepEqual(pressed(), ["true", "false"]);
@@ -813,13 +787,12 @@ test("ages read now, minutes, hours and days, in entries and rows alike", async 
     task("d2", { mark: "your_turn", created: ago(2 * DAY) }),
     task("none", { mark: "your_turn", created: null }),
   ];
-  const ages = ["now", "9m", "3h", "2d", null];
   await mounted(listOf(doc(tasks)), async (root) => {
     assert.deepEqual(entryNames(root), ["s30", "m9", "h3", "d2", "none"]);
     assert.deepEqual(
-      entries(root).map((e) => part(e, "home-age")),
-      ages,
-      "home entries",
+      entries(root).map((e) => one(byClass(e, "overview-name"), "name").getAttribute("title")),
+      ["s30, started just now", "m9, started 9m ago", "h3, started 3h ago", "d2, started 2d ago", "none"],
+      "the titles of Overview's names",
     );
     assert.deepEqual(rowNames(root), ["s30", "m9", "h3", "d2", "none"]);
     const started = ["Started just now", "Started 9m ago", "Started 3h ago", "Started 2d ago", undefined];
@@ -841,7 +814,7 @@ test("the selected session's row is current, and every click on an entry or a ro
     assert.equal(byClass(root, "selected").length, 0);
 
     await redraw(listOf(doc(tasks), { onSelect, selected: "turn" }));
-    const entry = one(entries(root), "home entry");
+    const entry = entries(root).find((e) => e.textContent.includes("turn")) as FakeElement;
     assert.equal(current(root).length, 1);
     assert.ok(current(root)[0] === row(root, "turn"), "its row is current");
     assert.ok(row(root, "turn").hasClass("selected"));
@@ -867,7 +840,7 @@ test("the count, entries, rows and both parts of the control are plain buttons a
   const tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await mounted(listOf(doc(tasks)), async (root) => {
     const reached = [...byClass(root, "rail-waiting"), ...entries(root), ...rows(root), control(root, "tree"), control(root, "flat")];
-    assert.equal(reached.length, 6);
+    assert.equal(reached.length, 7);
     for (const b of reached) {
       // A button element takes Tab, Enter and Space from the browser unless
       // it's disabled or taken out of the tab order.
@@ -908,7 +881,7 @@ test("the rail keeps its lines: loading, empty, problems, records, held messages
   });
 });
 
-test("while the connection is lost every row reads Can't tell and nothing is counted or listed", async () => {
+test("while the connection is lost every row reads Can't tell and nothing is counted, on Overview too", async () => {
   const tasks = [task("turn", { mark: "your_turn" }), task("busy"), task("gone", { can_message: false, message_reason: "instance-gone" })];
   await mounted(listOf(doc(tasks), { lost: true }), async (root) => {
     assert.ok(root.textContent.includes(LOST));
@@ -916,7 +889,10 @@ test("while the connection is lost every row reads Can't tell and nothing is cou
       rows(root).map((r) => part(r, "state-word")),
       ["Can't tell", "Can't tell", "Can't tell"],
     );
-    assert.deepEqual(entries(root), []);
+    assert.deepEqual(
+      entries(root).map((e) => part(e, "overview-line")),
+      ["Can't tell", "Can't tell", "Can't tell"],
+    );
     assert.equal(count(root), null);
   });
 });
@@ -1096,7 +1072,7 @@ test("a generation of the tree steps in by the design's two lengths and nothing 
   assert.equal(after.find((d) => d.property === "left")?.value, "0", "the branch starts at the line");
 });
 
-test("until a workspace's first lineage read answers, the count has a plus and nothing is listed under Turn ended", async () => {
+test("until a workspace's first lineage read answers, the count has a plus", async () => {
   const tasks = [
     task("manager", { created: ago(3 * HOUR) }),
     task("worker", { mark: "your_turn", created: ago(HOUR) }),
@@ -1113,13 +1089,13 @@ test("until a workspace's first lineage read answers, the count has a plus and n
 
   await mounted(listOf(doc(tasks), { lineage: pending }), async (root) => {
     assert.equal(count(root), "1+", "what's known to wait so far, and a plus");
-    assert.deepEqual(entryNames(root), ["asks"], "the worker may sit under a session, so it isn't listed yet");
-    assert.equal(part(root, "home-empty"), `At least 1 session waits on you. ${QUESTIONS_READING}`);
+    assert.deepEqual(entryNames(root, WAITING_ON_YOU), ["asks"]);
+    assert.equal(part(root, "overview-lead"), `1 working, 1+ waiting on you. ${QUESTIONS_READING}`);
     assert.deepEqual(rowNames(root).sort(), ["asks", "manager", "worker"], "every session still has its row");
   });
 
   await mounted(listOf(doc(tasks), { lineage: lineage([WS, links(link("worker", "manager"))], [OTHER, links()]) }), async (root) => {
-    assert.deepEqual(entryNames(root), ["asks"], "the worker under its manager stays out once read");
+    assert.deepEqual(entryNames(root, WAITING_ON_YOU), ["asks"]);
     assert.equal(count(root), "1");
   });
 });
@@ -1415,7 +1391,7 @@ test("a collapsed node that holds the selected session says so, and one that doe
     assert.ok(!holds(row(root, "E")), "a collapsed node that doesn't hold the selected session is not marked");
     assert.equal(countOf(row(root, "E")).getAttribute("title"), foldedTitle(1));
 
-    // Selecting from elsewhere (the home view or the Waiting screen) marks the node that
+    // Selecting from elsewhere (Overview or the Waiting screen) marks the node that
     // hides the new selection, and the selected row itself is never marked.
     await redraw(listOf(doc(tasks), { lineage: tree, selected: "F" }));
     assert.ok(holds(row(root, "E")), "a selection made elsewhere marks the collapsed node that holds the selected session");
@@ -1491,16 +1467,15 @@ test("a gone session sorts after every live sibling, newest first within each, i
       ["tsuku: live-new, live-old, gone-new, gone-parent[kid-live, kid-gone], gone-old", "koto: k-live, k-gone"],
       "gone last at every level, and a gone parent keeps its children under it",
     );
-    assert.deepEqual(entryNames(root), ["live-new"], "no gone session on the home view");
+    assert.deepEqual(entryNames(root, "Can't tell or gone"), ["gone-new", "k-gone", "kid-gone", "gone-parent", "gone-old"]);
     assert.equal(part(row(root, "gone-new"), "state-word"), "Session gone");
     assert.equal(one(byClass(row(root, "gone-new"), "mark").filter((m) => m.hasClass("mark-gone")), "gone mark").localName, "span");
 
     await click(control(root, "flat"));
     // live-old and k-live were created together, so they go by id.
     assert.deepEqual(rowNames(root), ["live-new", "kid-live", "k-live", "live-old", "gone-new", "k-gone", "kid-gone", "gone-parent", "gone-old"]);
-    assert.deepEqual(entryNames(root), ["live-new"]);
   });
-  // The home view keeps the plain order; goneLast changes nothing among
+  // The band keeps the plain order; goneLast changes nothing among
   // sessions that aren't gone.
   const live = tasks.filter((t) => t.mark !== "gone");
   assert.deepEqual([...live].sort(goneLast(newestFirst)), [...live].sort(newestFirst));
@@ -1532,7 +1507,7 @@ test("the rail draws the end-to-end task list's gone session last, as Session go
     const last = row(root, goneTask.name);
     assert.equal(part(last, "state-word"), "Session gone");
     assert.equal(byClass(last, "mark").filter((m) => m.hasClass("mark-gone")).length, 1, "the row draws the gone mark, m-gone");
-    assert.equal(entryNames(root).includes(goneTask.name), false, "the gone session isn't on the home view");
+    assert.ok(entryNames(root, "Can't tell or gone").includes(goneTask.name), "the gone session is in Overview's last group");
     console.log(`the served list's gone session ${goneTask.name} is the last row of its workspace: ${names.join(", ")}`);
   });
 });
@@ -1649,7 +1624,7 @@ test("with a niwa that reports no role the tree is as it was: Not running sessio
   assert.deepEqual(topOf(tasks), ["gone-newest", "stopped-new", "running-old"], "newest first by default, as before");
 });
 
-test("grouping by role leaves subtrees, collapse, the flat run, the band and gone sessions as they were", async () => {
+test("grouping by role leaves subtrees, collapse, the flat run and gone sessions as they were", async () => {
   const tasks = [...ROLE_FIXTURE, task("gone-director", { mark: "gone", dispatch_role: "director", created: "2026-12-17T11:00:00Z" })];
   const toggleOf = (root: FakeElement, name: string) =>
     one(
@@ -1668,11 +1643,6 @@ test("grouping by role leaves subtrees, collapse, the flat run, the band and gon
     await click(control(root, "flat"));
     assert.deepEqual(rowNames(root), [...tasks].sort(goneLast(newestFirst)).map((t) => t.name), "the flat run isn't grouped");
   });
-  assert.deepEqual(
-    bandSessions(needsBand(arrange(tasks, ROLE_TREE, NAMES), allNeedsRead(tasks))).map((e) => e.task.name),
-    ["hook-session", "no-role-dispatch", "lone-worker", "solo-manager", "lead-director"],
-    "what waits stays newest first, sessions under a parent out of it",
-  );
 });
 
 test("with lineage unreadable every session is at the top level, still grouped by role", async () => {

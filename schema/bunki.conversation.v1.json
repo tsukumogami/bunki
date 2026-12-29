@@ -66,9 +66,76 @@
               "no_closing",
               "permission",
               "unknown_command",
-              "omitted"
+              "omitted",
+              "asked"
             ],
             "type": "string"
+          },
+          "list": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "about": {
+                  "type": "string"
+                },
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "ended_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "file_count": {
+                  "type": "integer"
+                },
+                "files": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "command",
+                    "read",
+                    "change",
+                    "agent",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer"
+                },
+                "state": {
+                  "enum": [
+                    "running",
+                    "background",
+                    "done",
+                    "failed",
+                    "denied",
+                    "stopped",
+                    "unknown"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "about",
+                "id",
+                "kind",
+                "state"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "integer"
           },
           "outcome": {
             "enum": [
@@ -143,9 +210,76 @@
               "no_closing",
               "permission",
               "unknown_command",
-              "omitted"
+              "omitted",
+              "asked"
             ],
             "type": "string"
+          },
+          "list": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "about": {
+                  "type": "string"
+                },
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "ended_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "file_count": {
+                  "type": "integer"
+                },
+                "files": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "command",
+                    "read",
+                    "change",
+                    "agent",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer"
+                },
+                "state": {
+                  "enum": [
+                    "running",
+                    "background",
+                    "done",
+                    "failed",
+                    "denied",
+                    "stopped",
+                    "unknown"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "about",
+                "id",
+                "kind",
+                "state"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "integer"
           },
           "outcome": {
             "enum": [

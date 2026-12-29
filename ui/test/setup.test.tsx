@@ -19,7 +19,7 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { getWorkspaces, readSetup, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { Chooser, MAKE_WORKSPACE } from "../src/Chooser";
-import { NEW_SESSION } from "../src/Home";
+import { NEW_SESSION } from "../src/Overview";
 import { afterStart, NewTask, SETUP_INCOMPLETE, type Form } from "../src/NewTask";
 import type { Bridge } from "../src/notify";
 import { CHECK_AGAIN, CHECK_UNFINISHED, checkedSentence, SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
@@ -184,7 +184,7 @@ function band(root: FakeElement): FakeElement | undefined {
 }
 
 // newControls are the page's ways to the new-session form: the rail's
-// button and the home view's, both reading "New session".
+// button, and Overview's in a workspace with no session, both reading "New session".
 function newControls(root: FakeElement): FakeElement[] {
   return elements(root).filter((e) => e.localName === "button" && e.textContent === NEW_SESSION);
 }
@@ -276,14 +276,13 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
   }
 });
 
-test("with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser", async (t) => {
+test("with a failing item, the new-task control and the new-task form aren't in the document, in the rail, Overview or the chooser", async (t) => {
   const core = new FakeCore();
   core.workspaces = workspaces([NO_NIWA]);
   await withPage(t, core, async (root) => {
     assert.ok(band(root));
     assert.equal(newControls(root).length, 0, "no New session button, shown or hidden");
     assert.equal(byClass(root, "rail-new").length, 0);
-    assert.equal(byClass(root, "home-new").length, 0);
     assert.equal(forms(root).length, 0, "no new-session form, shown or hidden");
     assert.equal(byId(root, "new-task-text"), undefined);
     assert.equal(elements(root).filter((e) => e.localName === "form").length, 0);
@@ -373,7 +372,7 @@ test("with an unknown item, the setup band shows its sentence and the new-task c
     assert.ok(found, root.textContent);
     assert.equal(byClass(found, "setup-sentence")[0]?.textContent, UNKNOWN_SENTENCE);
     assert.equal(byClass(found, "setup-fix")[0]?.textContent, SIGN_IN_FIX);
-    assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+    assert.equal(newControls(root).length, 1, "the rail's button");
     assert.equal(forms(root).length, 1);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
@@ -388,7 +387,7 @@ test("signed out, the window still offers New session and Make a workspace, and 
   core.start = { result: "refused", reason: "launch-failed", sentence: "Claude Code couldn't start the session." };
   await withPage(t, core, async (root) => {
     assert.equal(byClass(root, "setup-sentence")[0]?.textContent, SIGNED_OUT_SENTENCE);
-    assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+    assert.equal(newControls(root).length, 1, "the rail's button");
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
     assert.ok(text && shown(text), "the form opened");
@@ -418,9 +417,9 @@ for (const [what, setup] of [
     await withPage(t, core, async (root) => {
       assert.equal(band(root), undefined);
       assert.equal(byClass(root, "setup-band").length + byClass(root, "setup-fix").length, 0);
-      assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+      assert.equal(newControls(root).length, 1, "the rail's button");
       assert.equal(forms(root).length, 1, "the form is mounted, hidden");
-      await dispatch(byClass(root, "primary")[0], "click");
+      await dispatch(byClass(root, "rail-new")[0], "click");
       const text = byId(root, "new-task-text");
       assert.ok(text && shown(text), "the form opened");
     });
@@ -485,14 +484,14 @@ test("page: a malformed setup draws the setup band for its well-formed items and
     assert.deepEqual(byClass(root, "setup-sentence").map((e) => e.textContent), [UNKNOWN_SENTENCE]);
     assert.deepEqual(byClass(root, "setup-fix").map((e) => e.textContent), [FIX]);
     assert.equal(rows(root).length, 1);
-    assert.equal(newControls(root).length, 2);
+    assert.equal(newControls(root).length, 1);
   });
   const odd = new FakeCore();
   odd.workspaces = workspaces("failing");
   await mounted(<App fetchFn={withNeeds(odd.fetch)} />, async (root) => {
     assert.equal(band(root), undefined, "a setup that isn't a list reads as empty: no band");
     assert.equal(rows(root).length, 1);
-    assert.equal(newControls(root).length, 2);
+    assert.equal(newControls(root).length, 1);
   });
 });
 
@@ -558,10 +557,10 @@ test("page: after a start refused with setup-incomplete the page reads the works
     assert.equal(byClass(found, "setup-fix")[0]?.textContent, FIX);
     assert.equal(newControls(root).length, 0);
     assert.equal(forms(root).length, 0);
-    // The form gave way to the home view, and the list is still there.
+    // The form gave way to Overview, and the list is still there.
     const main = elements(root).find((e) => e.localName === "main");
     assert.ok(main);
-    assert.equal(elements(main).filter((e) => e.localName === "section" && e.hasClass("home")).length, 1);
+    assert.equal(elements(main).filter((e) => e.localName === "section" && e.hasClass("overview")).length, 1);
     assert.equal(rows(root).length, 1);
   });
 });
@@ -620,7 +619,7 @@ test("Check again on the band reads the workspaces again: the band goes, and the
     await settle();
     assert.equal(core.count("GET /api/workspaces"), reads + 1);
     assert.equal(band(root), undefined);
-    assert.equal(newControls(root).length, 2);
+    assert.equal(newControls(root).length, 1);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
     assert.ok(text && shown(text));
@@ -812,7 +811,7 @@ test("a start answered after a failing item closed the form still opens its sess
 
 // Every way the person leaves the form counts as a pick (bunki#112), these two
 // included.
-test("Esc pressed while a start waits for its answer goes home, and the answer leaves the home view there", async (t) => {
+test("Esc pressed while a start waits for its answer goes home, and the answer leaves Overview there", async (t) => {
   const core = new FakeCore();
   const { fetch, answer } = heldStart(core);
   t.mock.timers.enable({ apis: ["setInterval"] });
@@ -827,7 +826,7 @@ test("Esc pressed while a start waits for its answer goes home, and the answer l
 
     core.tasks = [task("started-1"), ...core.tasks];
     await answer();
-    assert.equal(byClass(root, "home").length, 1, "the home view is still there");
+    assert.equal(byClass(root, "overview").length, 1, "Overview is still there");
     assert.deepEqual(picked(root), []);
     assert.equal(rows(root).length, 2, "the new session is listed");
   });

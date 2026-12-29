@@ -35,7 +35,8 @@ with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
 `unknown`. The rail draws `gone` as Session gone, sorted after its live
-siblings, and keeps it out of the count, the Waiting screen and the home view. A gone session
+siblings, and keeps it out of the count and the Waiting screen; Overview has it under Can't
+tell or gone. A gone session
 can't be messaged: the messages route answers `refused` with bunki's own
 reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that

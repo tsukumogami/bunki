@@ -109,7 +109,9 @@ func (s Source) Conversation(ctx context.Context, t tasks.Task, w pagedata.Conve
 // ConversationWithCalls is Conversation, and the calls its bursts count, in
 // the record's order, from the same read. Ahead of them come the calls made
 // before the window that may have had no result yet where it starts, with no
-// Burst (earlierCalls).
+// Burst (earlierCalls). For a window that ends before another, what
+// became of the calls it leaves without a result comes from a second read,
+// past its end (settle).
 func (s Source) ConversationWithCalls(_ context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []Call) {
 	doc := pagedata.Conversation{
 		Schema: pagedata.ConversationSchema,
@@ -135,7 +137,8 @@ func (s Source) ConversationWithCalls(_ context.Context, t tasks.Task, w pagedat
 	}
 	path := RecordPath(s.Home, t.Session.InstancePath, t.Session.SessionID)
 
-	win, err := s.polls.readWindow(real, t.Session.SessionID, w)
+	who := whose{session: t.Session.SessionID}
+	win, err := s.polls.readWindow(real, who, w)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		doc.Status = pagedata.StatusNothingRecorded
@@ -146,6 +149,7 @@ func (s Source) ConversationWithCalls(_ context.Context, t tasks.Task, w pagedat
 		doc.Status = pagedata.StatusNothingRecorded
 		return doc, nil
 	}
+	win.tellCalls(real, who, t.Session.InstancePath)
 	doc.Items = append(doc.Items, win.items...)
 	doc.Start = strconv.FormatInt(win.start, 10)
 	doc.End = strconv.FormatInt(win.end, 10)
@@ -164,6 +168,8 @@ type window struct {
 	start, end         int64
 	startTime, endTime string
 	otherSession       bool
+	// part is set for a window that ends before another.
+	part bool
 }
 
 // readWindow reads window w of the record at path.
@@ -188,24 +194,24 @@ type window struct {
 // the window's first prompt is the request. One that starts at a text line
 // reads back too, for the calls that may still wait there (earlierCalls). A
 // cursor that isn't a cut of the record gives the latest window.
-func (c *pollCache) readWindow(path, sessionID string, w pagedata.ConversationWindow) (window, error) {
+func (c *pollCache) readWindow(path string, who whose, w pagedata.ConversationWindow) (window, error) {
 	limit := w.Limit
 	if limit <= 0 {
 		limit = pagedata.DefaultWindow
 	}
 	switch w.Mode {
 	case pagedata.WindowFrom:
-		win, ok, err := c.window(path, sessionID, w.At)
+		win, ok, err := c.window(path, who, w.At)
 		if ok || !stale(err) {
 			return win, err
 		}
 	case pagedata.WindowBefore:
 		if w.At > 0 {
-			start, err := findStart(path, w.At, limit)
+			start, err := findStart(path, who, w.At, limit)
 			if err == nil {
 				var win window
 				var ok bool
-				win, ok, err = assemble(path, sessionID, start, w.At)
+				win, ok, err = assemble(path, who, start, w.At)
 				if ok {
 					return win, err
 				}
@@ -215,15 +221,15 @@ func (c *pollCache) readWindow(path, sessionID string, w pagedata.ConversationWi
 			}
 		}
 	}
-	start, err := findStart(path, -1, limit)
+	start, err := findStart(path, who, -1, limit)
 	if err != nil {
 		return window{}, err
 	}
-	win, ok, err := assemble(path, sessionID, start, 0)
+	win, ok, err := assemble(path, who, start, 0)
 	if err == nil && !ok {
 		// The record changed under the read: the cut found going backward
 		// is no longer one. Read the whole record rather than guess.
-		win, _, err = assemble(path, sessionID, 0, 0)
+		win, _, err = assemble(path, who, 0, 0)
 	}
 	return win, err
 }
@@ -306,14 +312,14 @@ func countLine(l line, later bool) (c cut, items int, laterNow bool) {
 // findStart reads the record backward from end (its end when negative) and
 // returns the first cut before which at least limit items are counted, or 0
 // when the record holds fewer.
-func findStart(path string, end int64, limit int) (int64, error) {
+func findStart(path string, who whose, end int64, limit int) (int64, error) {
 	count := 0
 	later := false
 	start := int64(-1)
 	first := int64(-1)
 	err := fsread.LinesBack(path, fsread.RecordCaps, end, func(raw []byte, at int64) bool {
 		first = at
-		l, ok := classify(raw)
+		l, ok := who.classify(raw)
 		if !ok {
 			return true
 		}
@@ -350,9 +356,9 @@ func findStart(path string, end int64, limit int) (int64, error) {
 // assembles its items, up to the line at before when it's above 0 and to
 // the record's end otherwise. It returns false, with no error, when start
 // or before isn't a cut of the record.
-func assemble(path, sessionID string, start, before int64) (window, bool, error) {
+func assemble(path string, who whose, start, before int64) (window, bool, error) {
 	win := window{start: start}
-	r, other, err := openReader(path, sessionID, start, before)
+	r, other, err := openReader(path, who, start, before)
 	switch {
 	case err != nil:
 		return win, false, err
@@ -372,6 +378,7 @@ func assemble(path, sessionID string, start, before int64) (window, bool, error)
 	}
 	if before > 0 {
 		end = before
+		win.part = true
 	} else {
 		r.closeTurn()
 	}
@@ -387,17 +394,20 @@ func assemble(path, sessionID string, start, before int64) (window, bool, error)
 // the cut at start, up to the line at before when it's above 0, set up as
 // the whole record's reader would be at start; true when the record is
 // another session's.
-func openReader(path, sessionID string, start, before int64) (reader, bool, error) {
-	r := reader{sessionID: sessionID, startAt: start, stopAt: before, startSeen: start == 0}
+func openReader(path string, who whose, start, before int64) (reader, bool, error) {
+	r := reader{sessionID: who.session, agent: who.agent, startAt: start, stopAt: before, startSeen: start == 0}
 	if start > 0 {
-		other, prompted, err := beforeWindow(path, sessionID, start)
+		other, prompted, err := beforeWindow(path, who, start)
 		if err != nil || other {
 			return r, other, err
 		}
 		r.checked = true
 		r.prompted = prompted
-		if r.calls, err = earlierCalls(path, start); err != nil {
-			return r, false, err
+		// They're for permission lines, which an agent's conversation has none of.
+		if who.agent == "" {
+			if r.calls, err = earlierCalls(path, start); err != nil {
+				return r, false, err
+			}
 		}
 	}
 	return r, false, nil
@@ -408,19 +418,19 @@ func openReader(path, sessionID string, start, before int64) (reader, bool, erro
 // the record's first line is another session's, and whether a prompt, or a
 // line too long to read that may have been one, comes before the window,
 // which makes the window's first prompt not the request.
-func beforeWindow(path, sessionID string, at int64) (other, prompted bool, err error) {
+func beforeWindow(path string, who whose, at int64) (other, prompted bool, err error) {
 	checked := false
 	_, err = fsread.LinesFrom(path, fsread.RecordCaps, 0, func(raw []byte, lineAt int64) bool {
 		if lineAt >= at {
 			return false
 		}
-		l, ok := classify(raw)
+		l, ok := who.classify(raw)
 		if !ok {
 			return true
 		}
 		if !checked {
 			checked = true
-			if l.SessionID != sessionID {
+			if l.SessionID != who.session {
 				other = true
 				return false
 			}
@@ -539,10 +549,24 @@ type line struct {
 	// Content is a system line's text; user and assistant lines keep
 	// theirs in Message.
 	Content json.RawMessage `json:"content"`
+
+	// What the harness sets beside a call or its result: where the session was,
+	// how the call ended (resultBlock.ending) and a notice (noticeOf). They're
+	// kept undecoded, so one of an unknown shape doesn't leave the line out.
+	CWD           json.RawMessage `json:"cwd"`
+	DenialKind    json.RawMessage `json:"toolDenialKind"`
+	CallEnded     json.RawMessage `json:"toolCallEnded"`
+	BySendNow     json.RawMessage `json:"interruptedBySendNow"`
+	ByShutdown    json.RawMessage `json:"interruptedByShutdown"`
+	ToolUseResult json.RawMessage `json:"toolUseResult"`
+	Attachment    json.RawMessage `json:"attachment"`
+	AgentID       json.RawMessage `json:"agentId"`
 }
 
 type origin struct {
 	Kind string `json:"kind"`
+	// Body is the text of a prompt one agent sent another, for whose.classify.
+	Body json.RawMessage `json:"body"`
 }
 
 // block is one content block. ID, Name and Input are set on tool_use blocks.
@@ -564,6 +588,7 @@ type block struct {
 // reader would before that line's items (stopped).
 type reader struct {
 	sessionID    string
+	agent        string // whose.agent
 	checked      bool
 	otherSession bool
 	// prompted says a prompt was read, or a line too long to read that may
@@ -617,7 +642,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 		return r.stop(raw, at)
 	}
 	r.at = at
-	l, ok := classify(raw)
+	l, ok := r.classify(raw)
 	if at == r.startAt && r.startAt > 0 {
 		r.startSeen = true
 		var c cut
@@ -636,7 +661,15 @@ func (r *reader) line(raw []byte, at int64) bool {
 			r.turn = turn{prompt: lineID(l, at), events: true}
 		}
 	}
+	// Ahead of the return below: a notice can be an attachment, which classify
+	// leaves out.
+	if e, found := noticeOf(l); found {
+		e.give(r.calls)
+	}
 	if !ok {
+		if unread(raw, l) {
+			loseOpen(r.calls)
+		}
 		return true
 	}
 	if !r.checked {
@@ -703,7 +736,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 				r.text(bid, timestamp(l.Timestamp), b.Text)
 			}
 		case "tool_use":
-			r.tool(bid, l.Timestamp, b)
+			r.tool(bid, l, b)
 		}
 		// thinking blocks and kinds this reader doesn't know produce nothing.
 	}
@@ -717,7 +750,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 // stale.
 func (r *reader) stop(raw []byte, at int64) bool {
 	r.stopped = true
-	l, ok := classify(raw)
+	l, ok := r.classify(raw)
 	var c cut
 	if ok && at == r.stopAt {
 		c, _, _ = countLine(l, false)
@@ -753,6 +786,7 @@ func (r *reader) omit(at int64) bool {
 	r.flushPending()
 	r.turn.omitted = true
 	r.prompted = true
+	loseOpen(r.calls)
 	r.items = append(r.items, pagedata.Item{ID: placeID(at), Kind: pagedata.KindOmitted, Offset: at})
 	return true
 }
@@ -774,7 +808,7 @@ func placeID(at int64) string {
 // tool adds the call block c makes to the open burst, opening one if needed.
 // Text said before it was said mid-turn, so it shows as a message, not as the
 // turn's closing message.
-func (r *reader) tool(id, at string, c block) {
+func (r *reader) tool(id string, l line, c block) {
 	r.turn.events = true
 	r.turn.at = r.at
 	r.turn.omitted = false
@@ -790,8 +824,9 @@ func (r *reader) tool(id, at string, c block) {
 	if !slices.Contains(b.tools, c.Name) {
 		b.tools = append(b.tools, c.Name)
 	}
-	call := newCall(b.id, id, c, at)
+	call := newCall(b.id, id, c, l.Timestamp)
 	call.Offset = r.at
+	call.facts = newFacts(c, l, id)
 	r.calls = append(r.calls, call)
 }
 

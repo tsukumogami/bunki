@@ -858,11 +858,11 @@ class Page {
 
 const notice = { kind: "question" as const, attach: "claude attach abc" };
 
-test("page: the home view shows that a question waits and draws no card, and the conversation draws it", async (t) => {
+test("page: Overview says that a question waits and draws no card, and the conversation draws it", async (t) => {
   await withPage(t, { question: question([database]), notice }, async (page) => {
-    assert.equal(page.cards().length, 0, "none on the home view");
-    assert.ok(page.container.textContent.includes("This session is waiting on a question."), page.container.textContent);
-    assert.ok(!page.calls.some((c) => c.includes("questions=1")), "the home view's reads don't say the card is drawn");
+    assert.equal(page.cards().length, 0, "none on Overview");
+    assert.ok(page.container.textContent.includes("Asks you a question."), page.container.textContent);
+    assert.ok(!page.calls.some((c) => c.includes("questions=1")), "Overview's reads don't say the card is drawn");
     await page.select();
     assert.equal(page.cards().length, 1);
     assert.ok(!page.container.textContent.includes(CANT_ANSWER), "no notice beside a question the page can answer");

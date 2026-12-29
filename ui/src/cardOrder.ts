@@ -3,7 +3,7 @@ import type { AskStates } from "./askStates";
 import { itemKey } from "./Band";
 import type { Conversation } from "./types";
 import type { WaitingCard } from "./waitingCount";
-import { waitOf } from "./WaitingTrees";
+import { waitOf } from "./inPlace";
 
 // The order of the Waiting screen's cards. It's set when the screen opens and
 // kept until it's opened again, so no card moves while the person reads.
@@ -57,10 +57,11 @@ function inOrder(order: readonly string[], now: readonly string[]): string[] {
 interface Kept {
   sessions: string[];
   items: ReadonlyMap<string, string[]>;
-  // unsettled are the sessions whose permission requests were there as the
-  // screen opened, until their order among themselves is settled. It's undefined
-  // before the screen has had anything to put in order.
-  unsettled?: readonly string[];
+  // unsettled are the sessions whose order is still to be settled: those whose
+  // permission requests were there with the first cards, or "all" when what the
+  // sessions ask was still being read then. It's undefined before the screen has
+  // had a card.
+  unsettled?: readonly string[] | "all";
   // open are the questions that were open already as the screen opened.
   open?: ReadonlySet<string>;
 }
@@ -71,26 +72,30 @@ interface Kept {
 // is lost most cards are away, and their places are kept for when they come back.
 //
 // The cards with a permission request move once more, among themselves: when
-// their conversations are read, or ORDER_WAIT_MS after the screen opened with
-// what's known by then. A later answer fills its card and moves none. Nothing
-// moves either once the person has opened a question, put the focus in a card
+// their conversations are read, or ORDER_WAIT_MS after the first cards came with
+// what's known by then. A screen opened while what the sessions ask is still
+// being read (reading) puts all its cards in order at that point. A connection lost
+// before then starts the wait again once it's back. A later answer fills its card
+// and moves none. Nothing moves either once the person has opened a question, put the focus in a card
 // or scrolled. The guards take the move for any other: its buttons take no press
 // for SETTLE_MS (cardPlace.tsx, settle.tsx).
-export function useCardOrder(cards: readonly WaitingCard[], { conversations, asks, lost, now, screen }: { conversations: Conversations; asks: AskStates; lost: boolean; now: number; screen: RefObject<HTMLElement | null> }): WaitingCard[] {
+export function useCardOrder(cards: readonly WaitingCard[], { conversations, asks, lost, reading, now, screen }: { conversations: Conversations; asks: AskStates; lost: boolean; reading: boolean; now: number; screen: RefObject<HTMLElement | null> }): WaitingCard[] {
   const kept = useRef<Kept>({ sessions: [], items: new Map() });
   const [late, setLate] = useState(false);
   const touched = useRef(false);
   const bySession = new Map(cards.map((c) => [idOf(c), c]));
   const inTurn = sorted(cards, conversations, now);
   let sessions = inOrder(kept.current.sessions, inTurn.map(idOf));
-  let unsettled = kept.current.unsettled ?? inTurn.filter(answeredHere).map(idOf);
+  const requests = inTurn.filter(answeredHere).map(idOf);
+  let unsettled = kept.current.unsettled ?? (cards.length === 0 ? undefined : reading ? "all" : requests);
   const open = cards.flatMap((c) => c.items.flatMap(({ item }) => (item.kind === "need" && asks.of(item.need.identity).open ? [item.need.identity] : [])));
   const openBefore = kept.current.open ?? new Set(open);
-  if (!lost && unsettled.length > 0) {
+  if (!lost && unsettled !== undefined && unsettled.length > 0) {
     if (touched.current || open.some((identity) => !openBefore.has(identity))) {
       unsettled = [];
-    } else if (late || unsettled.every((id) => !bySession.has(id) || conversations.has(id))) {
-      const turn = inTurn.map(idOf).filter((id) => unsettled.includes(id));
+    } else if (late || (unsettled === "all" ? !reading && requests.every((id) => conversations.has(id)) : unsettled.every((id) => !bySession.has(id) || conversations.has(id)))) {
+      const those = unsettled;
+      const turn = inTurn.map(idOf).filter((id) => those === "all" || those.includes(id));
       const moving = new Set(turn);
       sessions = sessions.map((id) => (moving.has(id) ? (turn.shift() ?? id) : id));
       unsettled = [];
@@ -108,17 +113,26 @@ export function useCardOrder(cards: readonly WaitingCard[], { conversations, ask
     return [{ ...card, items: keys.flatMap((k) => byKey.get(k) ?? []) }];
   });
   if (!lost) {
-    kept.current = { sessions, items, unsettled, open: openBefore };
+    kept.current = { sessions, items, ...(unsettled === undefined ? {} : { unsettled, open: openBefore }) };
+  } else {
+    // What's drawn meanwhile has a place too, after those that are away.
+    const both = (before: readonly string[], drawn: readonly string[]) => [...before, ...drawn.filter((k) => !before.includes(k))];
+    const all = new Map(kept.current.items);
+    for (const [id, keys] of items) {
+      all.set(id, both(all.get(id) ?? [], keys));
+    }
+    kept.current = { ...kept.current, sessions: both(kept.current.sessions, sessions), items: all };
   }
 
   const ordered = kept.current.unsettled !== undefined;
   useEffect(() => {
-    if (!ordered) {
+    if (!ordered || lost) {
+      setLate(false);
       return;
     }
     const timer = setTimeout(() => setLate(true), ORDER_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [ordered]);
+  }, [ordered, lost]);
 
   useEffect(() => {
     const focused = (e: Event) => {

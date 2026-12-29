@@ -185,13 +185,12 @@ test("conversation statuses each get a message", () => {
   assert.ok(gone.includes("no longer listed"), gone);
 });
 
-test("the page has the top bar, the rail and the main area, which opens on the home view", () => {
+test("the page has the top bar, the rail and the main area, which opens on Overview", () => {
   const html = renderToStaticMarkup(<App fetchFn={() => new Promise<Response>(noop)} />);
   assert.match(html, /class="topbar"/);
   assert.match(html, /class="column tasks"/);
-  assert.match(html, /class="column main"/);
+  assert.match(html, /class="column main sheet"/);
   assert.match(html, /class="column context"/);
-  assert.match(html, /<section class="home"/);
-  assert.ok(html.includes("or pick a session on the left to read its conversation"), html);
+  assert.match(html, /<section class="overview"/);
   assert.ok(!html.includes("Select a session"), html);
 });

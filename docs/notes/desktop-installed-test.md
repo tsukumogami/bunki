@@ -32,18 +32,18 @@ turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on the permission request's Waiting on you mark, the count, the
 session's card on the Waiting screen and the permission card's edge, checked
-with a session at its turn (under Turn ended, with no number over the list) and
-again with a permission request open, on the home view and the Waiting screen,
-where the card shows in place, and in the conversation; rail
+with a session at its turn (under Replied, with no number over the list) and
+again with a permission request open, on Overview, which shows no card, on the
+Waiting screen, where the card shows in place, and in the conversation; rail
 rows one line of 30 pixels at 1440 pixels, light and dark, a stopped
 session's included, the mark first and the state's word last and whole; a
 Waiting on you row at the tree's third level showing at least 12 characters
 of a long name, and the whole of one before an ending of a dash and eight
 characters, over made-up answers to the page's reads (`deepnames.mjs`; off
-macOS in the font bunki ships, since a runner's own can be far wider); the home
-view on opening, with the main
-area's right edge at the window's, Tab reaching the wordmark, the rail's
-controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
+macOS in the font bunki ships, since a runner's own can be far wider); Overview
+on opening, with the main
+area's right edge 8 pixels from the window's, Tab reaching the wordmark, the rail's
+controls and rows and Overview's entry with a 2 pixel outline of `--rail-ink`
 on the rail and `--accent` in the main area, the wordmark, Esc and a second
 click going home, and the form in the main area; the type scale's sizes and
 the wordmark drawn in Shippori Mincho B1 alone), then the windows (the

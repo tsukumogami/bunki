@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { withdrawHeld, type Fetch } from "./api";
+import { nameHolds, seeks } from "./find";
+import { FOUND_NONE, type Find } from "./FindField";
 import { age, type Placed, type Rail } from "./lineage";
 import { Mark, StateWord, markWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
@@ -128,13 +130,17 @@ interface Props {
   // read again.
   onChanged?: (() => void) | undefined;
   // rail is the list arranged in the rail's order (railOrder) and what waits
-  // on the person, which App works out once per draw for the rail and the
-  // home view alike.
+  // on the person, which App works out once per draw for the rail and
+  // Overview alike.
   rail: Rail;
   // waits holds what each stopped session's wait says, by session id: the
   // mark it draws in place of the harness mark and the line in its title.
   // A session it doesn't hold, or one with no line, has none.
   waits?: SessionWaits | undefined;
+  // untold are the sessions whose state isn't known yet after a lost
+  // connection (useGroups in groups.ts). Their rows read Can't tell, as their
+  // entries on Overview do.
+  untold?: ReadonlySet<string> | undefined;
   // notificationsOff says a refusal has turned the desktop notification
   // off, which a line over the rows then says.
   notificationsOff?: boolean | undefined;
@@ -144,6 +150,9 @@ interface Props {
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
+  // find is what's typed in the search field. While it seeks a name, the
+  // sessions that have it are drawn as the flat run, whatever the view.
+  find?: Find | undefined;
   // now is the time ages are counted from, in milliseconds; the time of the
   // draw when it isn't given.
   now?: number | undefined;
@@ -166,9 +175,11 @@ export function TaskList({
   onChanged,
   rail,
   waits,
+  untold,
   notificationsOff,
   mayLack = false,
   viewStore,
+  find,
   now,
 }: Props) {
   const [view, setView] = useState<RailView>(() => viewStore?.get() ?? "tree");
@@ -195,6 +206,8 @@ export function TaskList({
   };
   const at = now ?? Date.now();
   const { arranged, band } = rail;
+  const seeking = find !== undefined && seeks(find.text);
+  const found = seeking ? arranged.flat.filter(({ task }) => nameHolds(task.name, find.text)) : arranged.flat;
 
   // row is one session's button, the same wherever it's drawn: the mark's
   // shape, the name and the state's word, on one line of one height, whatever
@@ -206,17 +219,18 @@ export function TaskList({
   // doesn't vanish without a trace when its row is folded away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false, stuck = 0) => {
     const wait = waits?.get(t.id);
+    const cantTell = lost || untold?.has(t.id) === true;
     const placed = arranged.placed.get(t.id) ?? { task: t, workspace: workspace ?? "" };
     return (
       <button
         type="button"
         className={t.id === selected ? "task selected" : holds ? "task holds-selected" : "task"}
         aria-current={t.id === selected ? "true" : undefined}
-        title={rowTitle(placed, wait, age(t.created, at), markWord(t, lost, wait?.mark) === WAITING_ON_YOU)}
+        title={rowTitle(placed, wait, age(t.created, at), markWord(t, cantTell, wait?.mark) === WAITING_ON_YOU)}
         onClick={() => onSelect(t.id)}
         {...settles(`row:${t.id}`)}
       >
-        <Mark task={t} lost={lost} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
+        <Mark task={t} lost={cantTell} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
         {workspace !== undefined && arranged.groups.length > 1 && (
           <>
             {" "}
@@ -237,14 +251,14 @@ export function TaskList({
             <StuckCount n={stuck} />
           </>
         )}{" "}
-        <StateWord task={t} lost={lost} wait={wait?.mark} />
+        <StateWord task={t} lost={cantTell} wait={wait?.mark} />
       </button>
     );
   };
   return (
     <nav className="task-list" aria-label="Sessions">
       <TaskListHeader view={view} onView={choose} />
-      <div className="rail-scroll">
+      <div className="rail-scroll" ref={find?.list}>
         {lost && (
           <p className="notice lost" role="alert">
             {LOST}
@@ -268,7 +282,12 @@ export function TaskList({
           <p className="notice">No sessions yet.</p>
         )}
         {list !== null && notificationsOff === true && <p className="notice">{NOTIFICATIONS_OFF}</p>}
-        {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
+        {seeking && found.length === 0 && arranged.flat.length > 0 && (
+          <p className="notice" role="status">
+            {FOUND_NONE}
+          </p>
+        )}
+        {view === "tree" && !seeking ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={found} row={row} />}
         {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
           <section className="held-elsewhere" aria-label={mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}>
             <h2>{mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}</h2>

@@ -271,7 +271,7 @@ screen before each click.
 
 **W8a, the wordmark.** Open a session from the rail, then click the
 wordmark at the top bar's left. Should see: the main area goes back to
-the home view, and the window doesn't move.
+Overview, and the window doesn't move.
 
 **W8b, New window.** Click New window. Should see: a second window opens
 on the chooser, and the first window doesn't move. Close the second
