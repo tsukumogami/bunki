@@ -330,7 +330,7 @@ at the upper edge when one item fills the view, and a message half written stays
 - test: `ui/test/fold.test.tsx` "the first item whose top is in view stays in place as the list folds, comes back and gets wider" 3aa158b85d87
 - test: `ui/test/fold.test.tsx` "the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes" b069a8b67468
 - test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 419faf2291f4
-- test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" eeb8d4b0da99
+- test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" 1f705fe637b4
 - test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
 - test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
 - test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 5b2a32556478

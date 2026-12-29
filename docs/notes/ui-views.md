@@ -79,8 +79,9 @@ listed session isn't there.
 
 The count is one button over the list (`WaitingCount` in
 `ui/src/WaitingScreen.tsx`) that opens the Waiting screen. It's there in every
-state and always 32 pixels high, so no question that opens or closes moves a
-row. A window that has yet to choose a workspace has none. `waitingOf` in
+state, 32 pixels high while the list is open, so no question that opens or closes
+moves a row; folded, it's an icon on the bar. A window that has yet to choose a
+workspace has none. `waitingOf` in
 `ui/src/waitingCount.ts` works the count out from the band, and it's the number
 of sessions, not of items: a wait counts its own session, and a question the
 listed session that raised it, or its tree's top when that one isn't listed or
@@ -285,7 +286,7 @@ the line at the upper edge. What stands above the kept item moves, the end of an
 the upper edge cuts among it. Until the person scrolls, later changes keep the same
 thing, so a drag doesn't creep and unfolding undoes a fold. A list laid over the main
 area changes no width and moves nothing. A resized window has wrapped the text before
-Frame measures it, and Overview's place isn't kept.
+Frame measures it, and the place on Overview and the Waiting screen isn't kept.
 
 The choice is in the window's `localStorage` under `bunki.frame`, by workspace, for
 the 20 used last (`readFrame` and `writeFrame`). A drag writes once, at its end. The

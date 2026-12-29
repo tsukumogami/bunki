@@ -177,9 +177,14 @@ test("the bar says how many sessions wait on the person, in the open list's numb
     await page.click(one(page.root, "refresh"));
     assert.deepEqual(await both(), ["2", true, "Waiting on you: 2 sessions."]);
     core.problems = [{ subject: "niwa", error: "couldn't run niwa" }];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["2+", true, "Waiting on you: At least 2 sessions. Some sessions may be missing."]);
     core.tasks = [task("three", "working")];
     await page.click(one(page.root, "refresh"));
     assert.deepEqual(await both(), ["0+", false, "Waiting on you: None found so far. Some sessions may be missing."]);
+    core.gone = true;
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["", false, "Waiting on you. Can't be read: connection lost."]);
   });
 });
 
@@ -214,10 +219,11 @@ test("Chat goes back to the conversation left, says how many replies came meanwh
   });
 });
 
-test("Overview and Chat are off while the window has no workspace", async () => {
+test("Overview and Chat are off while the window has no workspace, and nothing counts who waits", async () => {
   await withPage({ width: 480, root: null }, async (page) => {
     assert.ok(page.icon("Overview").hasAttribute("disabled"));
     assert.ok(page.icon("Chat").hasAttribute("disabled"));
+    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview"]);
   });
 });
 
