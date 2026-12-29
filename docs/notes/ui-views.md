@@ -190,7 +190,8 @@ session, never both.
 
 A collapsed row's name keeps room for six letters down to the narrowest list, 240 pixels.
 What gives way first in a narrow list, one after the other: " on you", the state's whole
-word, then "+N". The shape and the count of Stuck sessions stay. That begins under 288
+word, then "+N". The shape and the count of Stuck sessions stay. A row whose whole word is
+hidden ends in a count, so it has 24 pixels after it for the large arrow. That begins under 288
 pixels (`NARROW`), and where a finger can press, just under the usual 304 (`snug`), since
 the arrow takes room there.
 

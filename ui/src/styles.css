@@ -698,6 +698,13 @@ time,
   padding-right: 11px;
 }
 
+/* With its word hidden the row ends in a count, which stays in sight under the
+ * pointer, so the large arrow has room of its own after it. */
+.narrow .task.closed:has(.tree-stuck),
+.narrow .task-children .task.closed {
+  padding-right: var(--s-5);
+}
+
 /* The two states that need someone stand out by their words too. */
 .state-word.mark-asks {
   color: var(--rail-waiting);
@@ -904,6 +911,15 @@ time,
 
 .task.holds-selected .task-folded {
   color: var(--rail-ink);
+}
+
+/* Dashes drawn twice wouldn't meet, so here the arrow's fill stays inside the
+ * row's line. A mask, unlike a clip, leaves the whole button to press. */
+.task.holds-selected ~ .tree-toggle:not(:focus-visible) {
+  border: 1px solid transparent;
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  mask: linear-gradient(var(--rail-ink) 0 0) padding-box;
 }
 
 /*

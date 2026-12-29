@@ -1039,7 +1039,7 @@ test("a generation of the tree steps in by the design's two lengths and nothing 
   // A selector that reaches a list or an item of the rail's tree.
   const reaches = (selector: string) => /\.task-children(?![-\w])|\.tree(?![-\w])|\.flat(?![-\w])|(?:^|[\s>+~])(?:ul|li)(?![-\w])/.test(selector);
   const sideways = rules
-    .filter((r) => r.selectors.some((s) => reaches(s) && !s.endsWith(" .task")))
+    .filter((r) => r.selectors.some((s) => reaches(s) && !/ \.task(\.closed)?$/.test(s)))
     .flatMap((r) =>
       r.declarations
         .filter((d) => /^(padding|margin)(-|$)/.test(d.property))
@@ -1164,8 +1164,10 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   // No other rule gives a row a height or lets it wrap, one for a session that
   // asks something or one for a selected row included.
   for (const r of RAIL_RULES.filter((r) => r.selectors.some((s) => /\.task(\.[a-z-]+|:[a-z-]+)*$/.test(s) && s !== ".task"))) {
-    // A collapsed row ends 4 pixels sooner, before its small arrow.
-    const sides = (property: string) => property === "padding-left" || (property === "padding-right" && r.selectors.join() === ".task.closed");
+    // A collapsed row ends 4 pixels sooner, before its small arrow, and one
+    // whose word is hidden before the large one.
+    const ends = [".task.closed", ".narrow .task.closed:has(.tree-stuck),.narrow .task-children .task.closed"];
+    const sides = (property: string) => property === "padding-left" || (property === "padding-right" && ends.includes(r.selectors.join()));
     for (const d of r.declarations.filter((d) => !sides(d.property))) {
       assert.ok(!/^(height|min-height|max-height|padding|white-space|display|flex-wrap|line-height|border-width)/.test(d.property), `${r.selectors.join(", ")} sets ${d.property}`);
     }
@@ -1234,6 +1236,13 @@ test("a collapsed row's name keeps room for six letters: the state's word goes f
     [[".task-children .tree-stuck ~ .state-word .word-rest", ".snug .task-folded ~ .state-word .word-rest", ".snug .tree-stuck ~ .state-word", ".snug .task-children .task-folded ~ .state-word"]],
   );
   assert.deepEqual(written(snug[0] as StyleRule), FROM_SIGHT);
+  // A row whose whole word is hidden ends in a count, and the large arrow has
+  // its 24 pixels after that, by the same two cases.
+  const room = RAIL_RULES.filter((r) => r.selectors.some((s) => s.startsWith(".narrow")) && r.declarations.some((d) => d.property === "padding-right"));
+  assert.deepEqual(
+    room.map((r) => [r.selectors, written(r)]),
+    [[[".narrow .task.closed:has(.tree-stuck)", ".narrow .task-children .task.closed"], ["padding-right: var(--s-5)"]]],
+  );
   // The name has its least width, and the count then gives all it has: it
   // shrinks long before the rest and goes whole, onto a line that's cut off.
   assert.equal(declared(".task.closed > .task-name", "min-width"), "60px");
@@ -1313,9 +1322,14 @@ test("a toggle is its row's last 24 pixels, as tall as the row, with its ring in
     ["2px solid var(--rail-ink)", "0", "0 var(--r-2) var(--r-2) 0"],
     "and on a row with the focus with its ring",
   );
+  assert.deepEqual(
+    ["border", "border-left", "border-radius", "mask"].map((p) => declared(".task.holds-selected ~ .tree-toggle:not(:focus-visible)", p)),
+    ["1px solid transparent", "0", "0 var(--r-2) var(--r-2) 0", "linear-gradient(var(--rail-ink) 0 0) padding-box"],
+    "a dashed line is the row's own, with the fill inside it",
+  );
   const at = (selector: string) => RAIL_RULES.findIndex((r) => r.selectors.length === 1 && r.selectors[0] === selector);
   assert.ok(at(".task:focus-visible ~ .tree-toggle") > at(".task.selected ~ .tree-toggle"), "on a selected row the ring wins, being the later rule");
-  assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"),"-2px", "the part that scrolls would cut a ring outside it");
+  assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"), "-2px", "the part that scrolls would cut a ring outside it");
   const side = Number.parseFloat((declared(".task", "padding") ?? "").split(" ")[1] ?? "");
   const edge = Number.parseFloat((declared(".task", "border") ?? "").split(" ")[0] ?? "");
   const end = Number.parseFloat(declared(".task.closed", "padding-right") ?? "");
