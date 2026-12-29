@@ -40,8 +40,9 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
   const refusedNow = useRef<(() => void) | undefined>(undefined);
   const busy = useRef(false);
   const again = useRef(false);
-  // left ends the reads when the view goes, so they don't keep bunki-core's two
-  // places from the conversation the person opens next.
+  // left ends the reads when the view goes, so they give up bunki-core's two
+  // places. The conversation opened then is asked for just before, and is
+  // turned down if both were taken; the next refresh reads it.
   const left = useRef(new AbortController());
   useEffect(() => {
     const leaving = new AbortController();

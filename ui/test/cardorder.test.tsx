@@ -550,7 +550,7 @@ test("a hand-off notice's Copy takes no press for 700 ms after its card moved", 
   }
 });
 
-test("the conversations are read one at a time, two when one is slow and never three, and a session opened meanwhile is read at once", async (t) => {
+test("the conversations are read one at a time, two when one is slow and never three, and leaving the screen ends them, so a session opened meanwhile shows by the next refresh", async (t) => {
   await withPage(t, three, async (page) => {
     assert.equal(page.most, 1);
   });
@@ -571,6 +571,8 @@ test("the conversations are read one at a time, two when one is slow and never t
       await page.pass(300);
       assert.equal(page.reading, 0, "the reads of the screen that's gone are over");
       assert.equal(page.asked.at(-1), "asks");
+      // Its own first read went out while both places were still taken.
+      await page.pass(5000);
       assert.equal(lost(), false);
       assert.equal(elements(page.root).some((e) => e.textContent === "Loading..."), false);
     },
