@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -750,25 +751,41 @@ func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 	}
 }
 
-// stoppedSoon is the real runner whose answer is stopped long before its own
-// limit, the way the limit stops it, once koto has made the file printed.
+// pastDeadline is a context whose deadline passes when passed is closed.
+type pastDeadline struct {
+	context.Context
+	passed chan struct{}
+}
+
+func (c pastDeadline) Done() <-chan struct{} { return c.passed }
+
+func (c pastDeadline) Err() error {
+	select {
+	case <-c.passed:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// stoppedSoon is the real runner whose answer passes its deadline once koto has
+// made the file printed, long before its own limit.
 type stoppedSoon struct {
 	kotorun.Runner
 	printed string
 }
 
 func (k stoppedSoon) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	c := pastDeadline{ctx, make(chan struct{})}
 	go func() {
-		for ctx.Err() == nil {
+		defer close(c.passed)
+		for until := time.Now().Add(ShutdownLimit); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
 			if _, err := os.Stat(k.printed); err == nil {
-				cancel()
+				return
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 	}()
-	return k.Runner.AnswerNeed(ctx, s, dir, o, n, d)
+	return k.Runner.AnswerNeed(c, s, dir, o, n, d)
 }
 
 // unstartable is the real runner whose answer finds a koto that can't be started:
@@ -784,8 +801,8 @@ func (k unstartable) AnswerNeed(ctx context.Context, s kotostore.Settings, dir k
 
 // programOutput makes one file stand in for this program's standard output and
 // standard error and for the writer of Go's own logger, until the test ends. The
-// function it returns reads what was written. What the Go runtime and the race
-// detector say goes to the real standard error and not here.
+// function it returns reads what was written. What goes past these three, as the
+// words of the Go runtime do, TestNothingGoesPastTheProgramsOutput sees.
 func programOutput(t *testing.T) func() string {
 	t.Helper()
 	f, err := os.Create(filepath.Join(t.TempDir(), "output"))
@@ -816,6 +833,13 @@ func programOutput(t *testing.T) func() string {
 // given, which the program sets to its standard error. That writer, standard output,
 // standard error and the writer of Go's own logger must all stay empty.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
+	for _, v := range os.Environ() {
+		// A failure shows what was written, which must hold no real setting.
+		if name, _, _ := strings.Cut(v, "="); strings.HasPrefix(name, "KOTO_SESSION_") {
+			t.Setenv(name, "")
+			os.Unsetenv(name)
+		}
+	}
 	const (
 		unread   = `{"code":"session_place_unread","reason":"$KOTO_SESSION_CLOUD_SECRET_KEY","error":"$KOTO_SESSION_CLOUD_ACCESS_KEY"}`
 		recorded = `{"schema":"bunki.need-answered/v1","result":"recorded"`
@@ -840,6 +864,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		{name: "stopped at its limit, recorded", prints: unread, end: "sleep 30", stopped: true, stands: true, want: recorded + `,"upload_unknown":true}`},
 		{name: "over the limit of its output", prints: unread, end: fmt.Sprintf("env; head -c %d /dev/zero; exit 0", kotorun.AnswerMaxAnswer), want: notKnown},
 		{name: "over the limit of its output, refused", prints: unread, end: fmt.Sprintf("env; head -c %d /dev/zero; exit 2", kotorun.AnswerMaxAnswer), want: notKnown},
+		{name: "its output held open after it ended", prints: unread, end: "sleep 5 & exit 0", want: notKnown},
 		{name: "not started", unstarted: true, want: not + `"refused"}`},
 		{name: "stopped with bunki-core", prints: unread, end: "sleep 30", shutdown: true, want: notKnown},
 		{name: "another store", prints: `{"code":"store_mismatch","applied":false,"error":"$KOTO_SESSION_CLOUD_BUCKET","resolved":{"bucket":"$KOTO_SESSION_CLOUD_BUCKET"}}`, end: "exit 3", want: not + `"store_mismatch"}`},
@@ -985,5 +1010,33 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestNothingGoesPastTheProgramsOutput runs TestSettingsReachNobodyButKoto in a
+// process of its own and reads all of that process's output. So it also finds a line
+// that goes past os.Stderr: from the built-in println, from a logger made as the
+// program started, or from the Go runtime or the race detector.
+func TestNothingGoesPastTheProgramsOutput(t *testing.T) {
+	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$", "-test.v=false")
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "KOTO_SESSION_") {
+			again.Env = append(again.Env, v)
+		}
+	}
+	out, err := again.CombinedOutput()
+	var beside []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		// What the testing package says of a run that passed.
+		if line != "PASS" && !strings.HasPrefix(line, "coverage: ") {
+			beside = append(beside, line)
+		}
+	}
+	if err != nil || len(beside) != 0 {
+		text := strings.Join(beside, "\n")
+		for _, v := range madeUpValues {
+			text = strings.ReplaceAll(text, v, "<a setting>")
+		}
+		t.Errorf("the run ended with %v and wrote this, want nothing:\n%s", err, text[:min(len(text), 8000)])
 	}
 }

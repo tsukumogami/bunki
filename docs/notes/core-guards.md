@@ -251,10 +251,11 @@ values. These things it doesn't hold, and the person who reads a change has to:
   it does with them, nor what `holdsAny` does, which gets them from it. A log line in
   either passes the check. `TestSettingsReachNobodyButKoto` in `core/internal/api` is
   there for that: it presses through the real runner with a koto that succeeds, refuses,
-  fails, is killed, prints too much, can't be started, or is stopped at its limit or
-  with bunki-core. It wants nothing at all in the server's log, through `os.Stdout`,
-  `os.Stderr` and Go's own logger. A line on a way that test doesn't take isn't found,
-  nor one from the built-in `println`, which goes past `os.Stderr`. The `Result` `run`
+  fails, is killed, prints too much, can't be started, leaves something that holds its
+  output open, or is stopped at its limit or with bunki-core. It wants nothing at all in
+  the server's log, through `os.Stdout`, `os.Stderr` and Go's own logger, and
+  `TestNothingGoesPastTheProgramsOutput` runs it again in a process whose whole output
+  it reads. A line on a way the test doesn't take isn't found. The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
   no, for as long as the `Result` is kept.
 - The rule on names reads one string at a time, from its start. A name in the middle
