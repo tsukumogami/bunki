@@ -170,11 +170,12 @@ export function stopRead(need: Need, raiser: TaskEntry | undefined, answer: Wait
     return { stop: "none", told: false };
   }
   const blocking = (answer.doc.needs ?? []).some((n) => n.identity === need.identity && n.blocking === true);
-  // A listed raiser that's stopped (your_turn or waiting) is stopped on what
-  // its wait says; a Working one has moved past whatever its last wait said.
-  // An unlisted raiser has no mark, so its read alone tells: it's stopped while
-  // its wait is in effect. blocking can't say that, since koto may keep it on
-  // an open question after the wait has ended and the raiser works again.
+  // A listed raiser goes by its mark, whether or not its wait is in effect: a
+  // stopped one (your_turn or waiting) is stopped on its open blocking need, a
+  // Working one has moved past it. An unlisted raiser has no mark, so its read
+  // alone tells: it's stopped while its wait is in effect. blocking can't say
+  // that, since koto may keep it on an open need after the wait has ended and
+  // the raiser works again.
   const wait = answer.doc.wait;
   const waitInEffect = wait !== null && wait !== undefined && wait.ended_at === null;
   const stoppedNow = raiser === undefined ? waitInEffect : stopped(raiser);
