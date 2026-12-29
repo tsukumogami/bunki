@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { AGENTS_TAB, AgentsHere, useAgentsHere } from "./agentsHere";
 import {
   answerQuestion,
   getChanges,
@@ -34,14 +35,14 @@ import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { useGroups } from "./groups";
-import { OpensRows, OUTPUT_TAB, useOutput } from "./openOutput";
-import { OutputTab } from "./OutputTab";
+import { AgentsPane, OpensRows, OUTPUT_TAB, OutputPane, useOutput } from "./openOutput";
 import { NEW_SESSION, Overview } from "./Overview";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, WORKSPACES, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { StepsTab } from "./StepsTab";
+import { STEPS_TAB } from "./SidePane";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, SetupItem, Workspaces } from "./types";
@@ -1119,7 +1120,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           onRefused,
         };
 
+  const agents = useAgentsHere(choosing ? null : selected, selectedName, lost, fetchFn, onRefused);
+
   return (
+    <AgentsHere value={agents}>
     <Frame
       root={root ?? null}
       storage={frameStorage}
@@ -1129,8 +1133,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         choosing || selected === null
           ? undefined
           : { session: selected, tabs: [
-                { name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> },
-                { name: OUTPUT_TAB, label: "Output", draw: (onGone) => <OutputTab open={output.open} live={output.live} connected={!lost} read={output.read} refresh={output.refresh} onPick={output.onPick} onGone={onGone} /> },
+                { name: AGENTS_TAB, label: "Agents", draw: (onGone) => <AgentsPane output={output} onGone={onGone} /> },
+                { name: OUTPUT_TAB, label: "Output", draw: (onGone) => <OutputPane output={output} lost={lost} onGone={onGone} /> },
+                { name: STEPS_TAB, label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> },
               ],
             }
       }
@@ -1209,7 +1214,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {!choosing && selected !== null && (
         <OpensRows
           key={selected}
-          onPress={output.onPress}
+          output={output}
           open={output.call}
           name={selectedName}
           mark={selectedMark}
@@ -1219,6 +1224,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
           steps={steps}
+          onToolsShown={agents?.shown.setRanShown}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
@@ -1285,5 +1291,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         />
       </div>
     </Frame>
+    </AgentsHere>
   );
 }

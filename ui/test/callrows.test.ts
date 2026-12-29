@@ -37,11 +37,11 @@ test("an agent that runs is working, and one that ended has finished", () => {
   };
   assert.deepEqual(agent("running"), ["Working", "working"]);
   assert.deepEqual(agent("running", false), ["Can't tell how it ended", "unknown"]);
-  assert.deepEqual(agent("done"), ["Finished", "done"]);
+  assert.deepEqual(agent("done"), ["Finished", "finished"]);
   assert.deepEqual(agent("unknown"), ["Can't tell how it ended", "unknown"]);
-  assert.deepEqual(agent("failed"), ["Failed", "not_running"]);
-  assert.deepEqual(agent("denied"), ["Refused", "not_running"]);
-  assert.deepEqual(agent("stopped"), ["Didn't finish", "not_running"]);
+  assert.deepEqual(agent("failed"), ["Failed", "failed"]);
+  assert.deepEqual(agent("denied"), ["Refused", "stopped"]);
+  assert.deepEqual(agent("stopped"), ["Didn't finish", "stopped"]);
   assert.deepEqual(agent("background"), ["Sent to the background", "unknown"]);
 });
 

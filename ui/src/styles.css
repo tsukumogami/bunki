@@ -3394,14 +3394,8 @@ code,
   text-align: left;
 }
 
-.call-row .icon,
-.call-check {
+.call-row .icon {
   flex: none;
-}
-
-/* An agent's check keeps its grey under the pointer, as a mark keeps its colour. */
-.call-check {
-  color: var(--ink-2);
 }
 
 /* The row whose call is open keeps its tint and its edge under the pointer. */
@@ -4046,6 +4040,189 @@ code,
 :root .markdown a:active {
   background: none;
   color: var(--ink);
+}
+
+/*
+ * The agents a session started (AgentsTab.tsx). The list takes its ground and
+ * its --hover and --press from what it's put in. An agent another one started
+ * steps in 22px, its mark and the gap after it, so its line runs down from the
+ * middle of the mark above. The padding is the accepted design's.
+ */
+.agents-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.agent-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  text-align: left;
+}
+
+.agent-step {
+  position: relative;
+  flex: 0 0 14px;
+  align-self: stretch;
+}
+
+.agent-step::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  bottom: -7px;
+  left: 6px;
+  border-left: 1.5px solid var(--line);
+}
+
+.agent-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-state {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  white-space: nowrap;
+}
+
+/* Who started an agent shows by its place, and is heard. */
+.agent-starter {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.agent-finished .mark-shape {
+  color: var(--ink-2);
+}
+
+.agent-failed .mark-shape {
+  color: var(--off);
+}
+
+.agents-note {
+  margin: 0;
+  padding: var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+/*
+ * One agent opened (AgentView.tsx). Its head stays in view while what it's put in
+ * scrolls, on that ground. What it was asked stands in a frame and at the left, so
+ * it never looks like the person's own message.
+ */
+.agent-view {
+  overflow-anchor: none;
+  overflow-wrap: anywhere;
+}
+
+.agent-view button {
+  scroll-margin-top: 48px;
+}
+
+/* An agent's messages have the pane's size, and a conversation's in its place. */
+.agent-view .text {
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.pane.over .agent-view .text,
+.pane.over .asked-text {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.agent-view .markdown p,
+.agent-view .markdown .md-list,
+.agent-view .markdown pre,
+.agent-view .markdown blockquote,
+.agent-view .markdown .table-scroll {
+  margin-bottom: 10px;
+}
+
+.agent-view .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.agent-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+  background: var(--surface);
+}
+
+/* The space the column leaves above the head: nothing scrolled shows in it. */
+.agent-head::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: var(--s-4);
+  background: inherit;
+}
+
+.pane.beside .agent-head {
+  background: var(--rail);
+}
+
+.agent-head .agent-name {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+}
+
+.asked {
+  margin-bottom: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+}
+
+.asked p {
+  margin: 0;
+}
+
+.asked-by,
+.agent-last {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.asked-text {
+  white-space: pre-wrap;
+}
+
+.agent-last {
+  margin: 0;
 }
 
 /*

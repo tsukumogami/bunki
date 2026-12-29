@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { AgentMark, agentWord } from "./AgentMark";
+import { useAgentOfCall } from "./agentOfCall";
 import { Icon } from "./Icon";
-import { Mark } from "./Mark";
-import { agentMark, earlierCount, joinCalls, rowState, rowWords, type AgentMark, type CallRow, type Words } from "./callRows";
+import { agentMark, earlierCount, joinCalls, rowState, rowWords, type CallRow, type Words } from "./callRows";
 import type { CallFact } from "./types";
 
 // Pressed is what a press on a row gives: the row's kind, which says where it
@@ -40,42 +41,64 @@ export function WordsView({ words, comma = false }: { words: Words; comma?: bool
   );
 }
 
-// An agent that finished has a check. The other shapes are a session's marks.
-function AgentShape({ mark }: { mark: AgentMark }) {
-  if (mark !== "done") {
-    return <Mark task={{ mark }} compact wordless />;
-  }
-  return (
-    <svg className="call-check" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function RowView({ row, live, open, onOpen }: { row: CallRow; live: boolean; open: boolean; onOpen: ((row: Pressed) => void) | undefined }) {
-  const state = rowState(row, live);
+// Line is a row as it's drawn: a button with onPress, and plain text without.
+function Line({ shape, words, state, open, onPress, row }: { shape: ReactNode; words: Words; state: string; open: boolean; onPress: (() => void) | undefined; row?: (el: HTMLElement | null) => void }) {
   const inside = (
     <>
-      {row.kind === "agent" ? <AgentShape mark={agentMark(row, live)} /> : <Icon name={row.kind === "read" || row.kind === "change" ? "file" : "run"} small />}
-      <WordsView words={rowWords(row)} />{" "}
+      {shape}
+      <WordsView words={words} />{" "}
       <span className="call-state">
         {state}
-        {onOpen !== undefined && <Icon name="on" small />}
+        {onPress !== undefined && <Icon name="on" small />}
       </span>
     </>
   );
-  if (onOpen === undefined) {
-    return <div className="call-row">{inside}</div>;
+  if (onPress === undefined) {
+    return (
+      <div className="call-row" ref={row}>
+        {inside}
+      </div>
+    );
   }
   return (
-    <button
-      type="button"
-      className={open ? "call-row call-open" : "call-row"}
-      aria-current={open ? "true" : undefined}
-      onClick={() => onOpen({ kind: row.kind, ids: row.calls.map((c) => c.id) })}
-    >
+    <button type="button" className={open ? "call-row call-open" : "call-row"} aria-current={open ? "true" : undefined} onClick={onPress} ref={row}>
       {inside}
     </button>
+  );
+}
+
+interface RowProps {
+  row: CallRow;
+  live: boolean;
+  open: boolean;
+  onOpen: ((row: Pressed) => void) | undefined;
+}
+
+function pressOf({ row, onOpen }: RowProps): (() => void) | undefined {
+  return onOpen && (() => onOpen({ kind: row.kind, ids: row.calls.map((c) => c.id) }));
+}
+
+function RowView(props: RowProps) {
+  const { row, live, open } = props;
+  return <Line shape={<Icon name={row.kind === "read" || row.kind === "change" ? "file" : "run"} small />} words={rowWords(row)} state={rowState(row, live)} open={open} onPress={pressOf(props)} />;
+}
+
+// AgentRowView is the row of a call that started an agent. It has the agent's
+// name and state once the agent is known, and opens it. Until then, and while
+// the agents can't be read, the state is what the call alone tells.
+function AgentRowView(props: RowProps) {
+  const { row, open } = props;
+  const { agent, state, lost, shown, open: openAgent, row: element } = useAgentOfCall(row.id);
+  const live = props.live && !lost;
+  return (
+    <Line
+      shape={<AgentMark state={state ?? agentMark(row, live)} />}
+      words={agent === undefined ? rowWords(row) : { text: agent.name }}
+      state={state === undefined ? rowState(row, live) : agentWord(state)}
+      open={open || shown}
+      onPress={agent === undefined ? pressOf(props) : openAgent}
+      row={element}
+    />
   );
 }
 
@@ -127,11 +150,14 @@ export function Rows({
         </button>
       )}
       <ul className="call-list">
-        {(all ? rows : rows.slice(earlier)).map((row) => (
-          <li key={row.id}>
-            <RowView row={row} live={live} open={open !== undefined && row.calls.some((c) => c.id === open)} onOpen={onOpen} />
-          </li>
-        ))}
+        {(all ? rows : rows.slice(earlier)).map((row) => {
+          const View = row.kind === "agent" ? AgentRowView : RowView;
+          return (
+            <li key={row.id}>
+              <View row={row} live={live} open={open !== undefined && row.calls.some((c) => c.id === open)} onOpen={onOpen} />
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

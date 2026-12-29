@@ -48,6 +48,8 @@
     { "file": "src/styles.css", "selector": ".task-children .task-children .task-children .task", "property": "padding-left", "value": "59px" },
     { "file": "src/styles.css", "selector": ".task-children .task-children .task-children .task-children .task", "property": "margin-left", "value": "-60px" },
     { "file": "src/styles.css", "selector": ".task-children .task-children .task-children .task-children .task", "property": "padding-left", "value": "67px" },
+    { "file": "src/styles.css", "selector": ".agent-row", "property": "padding", "value": "7px 8px" },
+    { "file": "src/styles.css", "selector": ".agent-view .markdown p, .agent-view .markdown .md-list, .agent-view .markdown pre, .agent-view .markdown blockquote, .agent-view .markdown .table-scroll", "property": "margin-bottom", "value": "10px" },
     { "file": "src/styles.css", "selector": ".menu-item", "property": "gap", "value": "10px" },
     { "file": "src/styles.css", "selector": ".rail-waiting", "property": "gap", "value": "10px" },
     { "file": "src/styles.css", "selector": ".icon-item", "property": "gap", "value": "2px" },

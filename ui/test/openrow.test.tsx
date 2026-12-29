@@ -7,6 +7,7 @@ import { act, useCallback, useContext, useRef, useState, type ReactElement } fro
 import { Conversation } from "../src/Conversation";
 import { Frame } from "../src/Frame";
 import { Covered, OpenPane } from "../src/paneContext";
+import { readPane } from "../src/paneShape";
 import { countRedraws, REDRAWS_KEY, type Redraws } from "../src/redraws";
 import type { Pressed } from "../src/Rows";
 import type { Conversation as ConversationDoc, Item } from "../src/types";
@@ -95,12 +96,12 @@ function Opens() {
   );
 }
 
-function Framed() {
+function Framed({ storage }: { storage?: ReturnType<typeof memory> }) {
   const main = useRef<HTMLElement | null>(null);
   return (
     <Frame
       root={WS}
-      storage={useState(memory)[0]}
+      storage={useState(() => storage ?? memory())[0]}
       top={null}
       band={() => null}
       place="one"
@@ -135,6 +136,18 @@ test("the conversation opens the pane on the tab it names, also when the pane wa
   const first = byClass(page.root, "pane-tab").find((e) => e.textContent === "First") as FakeElement;
   await page.click(first);
   assert.ok(pane(page)?.textContent.includes("The first."), "the person's own pick counts after it");
+});
+
+test("one press opens the folded pane and picks its tab, and both are remembered", async (t) => {
+  windowOf(t, 1600);
+  const storage = memory();
+  const page = await draw(t, <Framed storage={storage} />);
+  await page.click(one(page.root, "pane-button"));
+  assert.equal(readPane(storage, WS).paneOpen, false);
+  await page.click(one(page.root, "opens"));
+  assert.ok(pane(page)?.textContent.includes("The second."));
+  const { paneOpen, paneTab } = readPane(storage, WS);
+  assert.deepEqual([paneOpen, paneTab], [true, "second"]);
 });
 
 test("where there's no room the pane covers the conversation, which knows it, and the focus comes back to what was pressed", async (t) => {

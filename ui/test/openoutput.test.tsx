@@ -254,14 +254,14 @@ test("a running call that left what the page holds keeps its words, and isn't sa
 test("a row that left what the page holds stands as it was last seen", async () => {
   const core = new Records();
   const shows = (...list: CallFact[]) => (core.record = [says("m0", "One."), burst("b1", ...list)]);
-  shows(...FILES.slice(0, 1));
+  shows(...FILES);
   await opened(core, async (page) => {
-    await press(page, row(page, "src/a.ts"));
-    shows(...FILES);
+    await press(page, row(page, "Read 2 files"));
+    shows(...FILES, fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 }));
     await page.click(one(page.root, "refresh"));
     shows(NEW);
     await page.click(one(page.root, "refresh"));
-    assert.ok(text(page).includes("Read 2 files"), text(page));
+    assert.ok(text(page).includes("Read 3 files"), text(page));
   });
 });
 

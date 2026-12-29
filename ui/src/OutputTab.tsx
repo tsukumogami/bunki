@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, statusSentence, type CallAnswer, type CallResult, type CallText, type OutputWords, type Piece } from "./output";
+import { settles } from "./settle";
 import type { CallFact } from "./types";
 
 // OutputCall is one call of the open row. note is what the row says of how it
@@ -31,6 +32,7 @@ export interface OpenOutput {
 export const NOTHING_OPEN = "Nothing is open. Press a row in the conversation to read what it gave.";
 export const TRY_AGAIN = "Try again";
 export const BACK = "All calls of this row";
+export const TO_AGENT = "Back to the agent";
 
 // ReadCall reads one call's text, and ends when signal does.
 export type ReadCall = (session: string, call: string, agent: string | undefined, signal: AbortSignal) => Promise<CallAnswer>;
@@ -279,7 +281,9 @@ export function CallBody({
 // with undefined goes back to the list. live says the session is at work and the
 // page hears from it, connected that the page hears from bunki at all. refresh
 // reads the part of the conversation that the calls are in, or their agent's. onGone
-// is called when what has the focus is about to go (SidePane.tsx).
+// is called when what has the focus is about to go (SidePane.tsx). onBack leads to the
+// agent whose row it is, and takesFocus says once that the person has just come from
+// there, so the focus goes to the way back.
 export function OutputTab({
   open,
   live,
@@ -288,6 +292,8 @@ export function OutputTab({
   refresh,
   onPick,
   onGone,
+  onBack,
+  takesFocus,
 }: {
   open: OpenOutput | undefined;
   live: boolean;
@@ -296,6 +302,8 @@ export function OutputTab({
   refresh?: Refresh | undefined;
   onPick: (call: string | undefined) => void;
   onGone?: (() => void) | undefined;
+  onBack?: (() => void) | undefined;
+  takesFocus?: (() => boolean) | undefined;
 }) {
   const back = useRef<HTMLButtonElement | null>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
@@ -311,10 +319,19 @@ export function OutputTab({
     }
   }, [shown]);
 
+  useEffect(() => {
+    if (takesFocus?.() === true) {
+      back.current?.focus({ preventScroll: true });
+    }
+  }, [takesFocus]);
+
   if (open === undefined) {
     return <p className="output-note">{NOTHING_OPEN}</p>;
   }
-  const several = open.calls.length > 1;
+  // The way back leads from one call to its row's list, and from there to the agent.
+  const toList = open.calls.length > 1 && picked !== undefined ? () => press(picked.id, undefined) : undefined;
+  const label = toList !== undefined ? BACK : TO_AGENT;
+  const goBack = toList ?? onBack;
   const press = (id: string, to: string | undefined) => {
     from.current = id;
     onPick(to);
@@ -336,6 +353,7 @@ export function OutputTab({
                 }
               }}
               onClick={() => press(c.id, c.id)}
+              {...settles(`output:${c.id}`)}
             >
               <code className="output-call-name">
                 <bdi>{c.words.file ?? c.words.text}</bdi>
@@ -364,8 +382,8 @@ export function OutputTab({
   return (
     <div className="output">
       <div className="output-title">
-        {several && picked !== undefined && (
-          <button type="button" className="head-button" ref={back} aria-label={BACK} title={BACK} onClick={() => press(picked.id, undefined)}>
+        {goBack !== undefined && (
+          <button type="button" className="head-button" ref={back} aria-label={label} title={label} onClick={goBack} {...settles(`output:${label}`)}>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
               <path d="M12 5 7 10l5 5" />
             </svg>

@@ -3,10 +3,12 @@ import { BAR, MAIN_LEAST, frameOf, keep, kept, type FrameChoice } from "./frameS
 // The widths of the pane beside a conversation, in pixels.
 export const PANE = { least: 320, usual: 352 };
 
-// PaneChoice is what the person chose: the pane open or not, and how wide it is.
+// PaneChoice is what the person chose: the pane open or not, how wide it is, and
+// the name of the tab they last had it show, once they chose one.
 export interface PaneChoice {
   paneOpen: boolean;
   paneWidth: number;
+  paneTab?: string;
 }
 
 export const USUAL_PANE: PaneChoice = { paneOpen: true, paneWidth: PANE.usual };
@@ -16,14 +18,16 @@ export const USUAL_PANE: PaneChoice = { paneOpen: true, paneWidth: PANE.usual };
 export function readPane(storage: Pick<Storage, "getItem">, root: string | null): PaneChoice {
   const mine = kept(storage, root);
   const width = mine?.["paneWidth"];
+  const tab = mine?.["paneTab"];
   return {
     paneOpen: typeof mine?.["paneOpen"] === "boolean" ? mine["paneOpen"] : USUAL_PANE.paneOpen,
     paneWidth: typeof width === "number" ? paneWidth(width) : USUAL_PANE.paneWidth,
+    ...(typeof tab === "string" ? { paneTab: tab } : {}),
   };
 }
 
 export function writePane(storage: Pick<Storage, "getItem" | "setItem">, root: string | null, choice: PaneChoice): void {
-  keep(storage, root, { paneOpen: choice.paneOpen, paneWidth: paneWidth(choice.paneWidth) });
+  keep(storage, root, { paneOpen: choice.paneOpen, paneWidth: paneWidth(choice.paneWidth), ...(choice.paneTab === undefined ? {} : { paneTab: choice.paneTab }) });
 }
 
 // Covering is why the pane takes the conversation's place, if it does: the

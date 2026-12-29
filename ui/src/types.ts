@@ -138,7 +138,9 @@ export type PermissionOutcome =
 // omitted item stands where one line of the record was too long to read.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command" | "omitted";
+  // asked is a prompt an agent was given, by whoever started it or by another
+  // agent. Only an agent's conversation has it (AgentConversation).
+  kind: "prompt" | "asked" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command" | "omitted";
   time?: string;
   text?: string;
   request?: boolean;
@@ -642,4 +644,48 @@ export interface Makes {
   current: MakeRun | null;
   last: MakeLast | null;
   records?: MakeRecord[];
+}
+
+// AgentState is how an agent stands (bunki.agents/v1). unknown means its record
+// doesn't say.
+export type AgentState = "working" | "finished" | "failed" | "stopped" | "unknown";
+
+// AgentFact is one agent of a session. name is what the call that started it
+// said it was for, or its id. parent is the agent that started it, absent for one
+// the session started and for one the core knows nothing of, and may name one that
+// isn't listed. call is the id of the call that started it. state is absent while
+// the core still reads the records.
+export interface AgentFact {
+  id: string;
+  name: string;
+  kind?: string;
+  parent?: string;
+  call?: string;
+  state?: AgentState;
+  at?: string;
+  ended_at?: string;
+}
+
+// Agents is the bunki.agents/v1 document: the agents a session started. more is
+// how many were left out.
+export interface Agents {
+  schema: string;
+  task: { id: string; name: string };
+  status: "reading" | "read" | "none" | "unreadable";
+  agents?: AgentFact[];
+  more?: number;
+}
+
+// AgentConversation is the bunki.agent/v1 document: a window of one agent's
+// conversation. Its fields are as a Conversation's.
+export interface AgentConversation {
+  schema: string;
+  task: { id: string; name: string };
+  agent: string;
+  status: ConversationStatus;
+  error?: string;
+  items: Item[];
+  start?: string;
+  end?: string;
+  earlier?: boolean;
 }

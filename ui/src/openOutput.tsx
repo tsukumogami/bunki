@@ -1,30 +1,33 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ContextType, type RefObject } from "react";
+import { agentState, useAgents } from "./agents";
+import { AGENTS_TAB, AgentsHere, type Here } from "./agentsHere";
+import { AgentsTab } from "./AgentsTab";
+import type { TalkReads } from "./agentTalk";
+import type { OpenCall } from "./AgentView";
 import { getConversation, type ConversationWindow, type Fetch } from "./api";
 import { joinCalls, rowState, rowWords, type CallRow } from "./callRows";
 import { Conversation } from "./Conversation";
 import { getCall } from "./output";
-import type { OpenOutput, ReadCall, Refresh } from "./OutputTab";
+import { OutputTab, type OpenOutput, type ReadCall, type Refresh } from "./OutputTab";
 import { OpenPane } from "./paneContext";
 import type { Pressed } from "./Rows";
 import type { CallFact, Conversation as ConversationDoc, Item } from "./types";
 
-// Which row of a session's conversation is open in the pane's Output tab, and how
-// its calls are read. OutputTab.tsx draws it.
+// Which row of a session's conversation, or of one of its agents', is open in the
+// pane's Output tab, and how its calls are read. OutputTab.tsx draws it.
 
 // OUTPUT_TAB is the pane's tab for what a call gave.
 export const OUTPUT_TAB = "output";
 
-// AGENTS_TAB is the pane's tab for the session's agents.
-const AGENTS_TAB = "agents";
-
 // Opened is a session's open row: the call that opened it, the one of its calls
 // whose text is shown, the row as it was last seen, and the window of the
-// conversation it's in.
+// conversation it's in, or the agent whose row it is.
 interface Opened {
   call: string;
   picked: string | undefined;
   row: CallRow;
   window: ConversationWindow;
+  agent?: string | undefined;
 }
 
 // Parts is what the page holds of a conversation: where its latest window starts,
@@ -71,17 +74,39 @@ function rowNow(items: readonly Item[], { call, picked, row }: Opened): { at: st
 
 // outputOf is what the tab is told of a row. A call that isn't in what the page
 // holds any more keeps its last words, but it can't be said to run.
-function outputOf(session: string, { picked }: Opened, row: CallRow, live: boolean): OpenOutput {
+function outputOf(session: string, { picked, agent }: Opened, row: CallRow, live: boolean): OpenOutput {
   const alone = (c: CallFact): CallRow => ({ id: c.id, kind: c.kind, calls: [c] });
   return {
     session,
+    agent,
     words: rowWords(row),
     calls: row.calls.map((c) => ({ id: c.id, kind: c.kind, words: rowWords(alone(c)), note: rowState(alone(c), live), state: c.state, endedAt: c.ended_at, size: c.size })),
     picked,
   };
 }
 
+// useOpenRow is what the tab is told of the open row, as it stands in items: what's
+// held of the conversation it's in. live says that a call there can be told to run.
+// at is the call to mark it by.
+function useOpenRow(session: string | null, opened: Opened | undefined, items: readonly Item[] | undefined, live: boolean): { open: OpenOutput | undefined; live: boolean; at: string | undefined } {
+  const found = useMemo(() => (opened === undefined || items === undefined ? undefined : rowNow(items, opened)), [items, opened]);
+  const row = found?.row ?? opened?.row;
+  const running = live && found !== undefined;
+  const open = useMemo(() => (session === null || opened === undefined || row === undefined ? undefined : outputOf(session, opened, row, running)), [session, opened, row, running]);
+  useLayoutEffect(() => {
+    // The row as last seen is for when the conversation no longer holds it.
+    if (opened !== undefined && found !== undefined) {
+      opened.row = found.row;
+    }
+  });
+  return { open, live: running, at: found?.at ?? opened?.call };
+}
+
+// OutputHere is the open row of the session shown, for the parts of the page that
+// open and show it. The functions stay the same ones, so nothing is drawn again for
+// them.
 export interface OutputHere {
+  opened: Opened | undefined;
   open: OpenOutput | undefined;
   // live says that the open row's calls can be told to run.
   live: boolean;
@@ -90,8 +115,15 @@ export interface OutputHere {
   read: ReadCall;
   refresh: Refresh;
   onPick: (call: string | undefined) => void;
-  // onPress opens a row. It stays one function, so no item is drawn again for it.
+  // onPress opens a row of the conversation, and onAgentPress one of an agent's.
   onPress: (row: Pressed) => void;
+  onAgentPress: OpenCall;
+  // way says which way the person has just gone between an agent and its call. The
+  // press took its own button away, so what shows next takes the focus.
+  way: RefObject<"call" | "agent" | null>;
+  // opens shows a tab of the pane, for what the pane draws: OpenPane is only there
+  // for the conversation, which gives it here (OpensRows).
+  opens: RefObject<ContextType<typeof OpenPane>>;
 }
 
 // useOutput keeps which row of each session is open for as long as the page is,
@@ -99,35 +131,32 @@ export interface OutputHere {
 // conversation, and conversation the one it shows.
 export function useOutput(fetchFn: Fetch, session: string | null, conversation: ConversationDoc | null, live: boolean, held: RefObject<Parts>): OutputHere {
   const [all, setAll] = useState<ReadonlyMap<string, Opened>>(new Map());
+  const way = useRef<"call" | "agent" | null>(null);
+  const opens = useRef<ContextType<typeof OpenPane>>(() => {});
   const opened = session === null ? undefined : all.get(session);
   const items = conversation?.items;
-  const found = useMemo(() => (opened === undefined || items === undefined ? undefined : rowNow(items, opened)), [items, opened]);
-  const row = found?.row ?? opened?.row;
-  const running = live && found !== undefined;
-  const open = useMemo(() => (session === null || opened === undefined || row === undefined ? undefined : outputOf(session, opened, row, running)), [session, opened, row, running]);
+  const own = useOpenRow(session, opened?.agent === undefined ? opened : undefined, items, live);
 
   const latest = useRef({ session, items, opened });
   useLayoutEffect(() => {
     latest.current = { session, items, opened };
-    // The row as last seen is for when the conversation no longer holds it.
-    if (opened !== undefined && found !== undefined) {
-      opened.row = found.row;
-    }
   });
 
-  const onPress = useCallback(
-    ({ ids: [call] }: Pressed) => {
-      const { session: id, items: now, opened: was } = latest.current;
-      const pressed = call === undefined || now === undefined ? undefined : rowOf(now, call);
-      if (id === null || call === undefined || pressed === undefined || (was !== undefined && pressed.calls.some((c) => was.row.calls.some((had) => had.id === c.id)))) {
-        return;
-      }
-      // A row of one call names it, so that its text stays when more join the row.
-      const picked = pressed.calls.length === 1 ? call : undefined;
-      setAll((old) => new Map(old).set(id, { call, picked, row: pressed, window: windowOf(held.current, call) }));
-    },
-    [held],
-  );
+  const press = useCallback(({ ids: [call] }: Pressed, now: readonly Item[] | undefined, agent?: string) => {
+    const { session: id, opened: was } = latest.current;
+    const pressed = call === undefined || now === undefined ? undefined : rowOf(now, call);
+    if (id === null || call === undefined || pressed === undefined) {
+      return;
+    }
+    if (was !== undefined && was.agent === agent && pressed.calls.some((c) => was.row.calls.some((had) => had.id === c.id))) {
+      return;
+    }
+    // A row of one call names it, so that its text stays when more join the row.
+    const picked = pressed.calls.length === 1 ? call : undefined;
+    setAll((old) => new Map(old).set(id, { call, picked, row: pressed, window: agent === undefined ? windowOf(held.current, call) : {}, agent }));
+  }, [held]);
+  const onPress = useCallback((row: Pressed) => press(row, latest.current.items), [press]);
+  const onAgentPress = useCallback<OpenCall>((row, agent, talk) => press(row, talk.get().items ?? undefined, agent), [press]);
   const onPick = useCallback((call: string | undefined) => {
     const { session: id, opened: was } = latest.current;
     if (id !== null && was !== undefined) {
@@ -146,13 +175,108 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
     },
     [fetchFn],
   );
-  return { open, live: running, call: found?.at ?? opened?.call, read, refresh, onPick, onPress };
+  return { opened, open: own.open, live: own.live, call: own.at, read, refresh, onPick, onPress, onAgentPress, way, opens };
+}
+
+interface PaneProps {
+  output: OutputHere;
+  // onGone gives the focus to the tab's own button (SidePane.tsx).
+  onGone: () => void;
+}
+
+// OutputPane is what the pane draws for the Output tab.
+export function OutputPane({ output, lost, onGone }: PaneProps & { lost: boolean }) {
+  const here = useContext(AgentsHere);
+  const { opened, open, live, read, refresh, onPick } = output;
+  if (here !== null && opened?.agent !== undefined) {
+    return <AgentsOutput key={JSON.stringify([here.session.id, opened.agent])} here={here} opened={opened} agent={opened.agent} output={output} onGone={onGone} />;
+  }
+  return <OutputTab open={open} live={live} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} />;
+}
+
+// AgentsOutput is the open row of an agent's conversation, which it has read for as
+// long as it shows.
+function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { here: Here; opened: Opened; agent: string }) {
+  const { session, reads, talkOf, lost } = here;
+  const { read, onPick, way, opens } = output;
+  const talk = useMemo<TalkReads>(() => talkOf(session.id, agent), [talkOf, session.id, agent]);
+  const { items } = useSyncExternalStore(talk.watch, talk.get, talk.get);
+  const list = useAgents(reads, session.id);
+  const fact = list.kind === "list" ? list.agents.find((a) => a.id === agent) : undefined;
+  // While the list is read, a call with no end is still at work as far as is known.
+  const working = !lost && (list.kind === "reading" || (fact !== undefined && agentState(fact) === "working"));
+  const { open, live } = useOpenRow(session.id, opened, items ?? undefined, working);
+  const refresh = useCallback<Refresh>(
+    async (call) => {
+      const r = await talk.again();
+      // The window that's held may begin after the call.
+      return r.ok && (holds(r.items, call) || !talk.get().earlier);
+    },
+    [talk],
+  );
+  const takesFocus = useCallback(() => {
+    const now = way.current === "call";
+    way.current = null;
+    return now;
+  }, [way]);
+  const onBack = () => {
+    way.current = "agent";
+    // Opened anew it would start at its end, and not at the line that was being read.
+    if (here.shown.get(session.id)?.id !== agent) {
+      here.shown.open(session.id, agent);
+    }
+    opens.current(AGENTS_TAB, null);
+  };
+  return <OutputTab open={open} live={live} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} onBack={onBack} takesFocus={takesFocus} />;
+}
+
+// AgentsPane is what the pane draws for the Agents tab: the agents, whose rows open
+// the Output tab.
+export function AgentsPane({ output, onGone }: PaneProps) {
+  const { opened, onAgentPress, way, opens } = output;
+  const box = useRef<HTMLDivElement>(null);
+  const onOpen = useCallback<OpenCall>(
+    (row, agent, talk) => {
+      way.current = "call";
+      onAgentPress(row, agent, talk);
+      opens.current(OUTPUT_TAB, null);
+    },
+    [onAgentPress, opens, way],
+  );
+  // The way back from a call leads to its row, or to the tab where that's gone.
+  const gone = useRef(onGone);
+  useLayoutEffect(() => {
+    gone.current = onGone;
+  });
+  useLayoutEffect(() => {
+    if (way.current === "agent") {
+      const row = Array.from(box.current?.querySelectorAll("button") ?? []).find((b) => b.getAttribute("aria-current") === "true");
+      if (row === undefined) {
+        gone.current();
+      } else {
+        row.focus({ preventScroll: true });
+      }
+    }
+    way.current = null;
+  }, [way]);
+  return (
+    <div ref={box}>
+      <AgentsTab open={opened?.agent === undefined ? undefined : opened.call} onOpen={onOpen} />
+    </div>
+  );
 }
 
 // OpensRows is a session's conversation whose rows open the pane on the tab for
-// what they gave. onPress stays one function, as what Conversation gets then does.
-export function OpensRows({ onPress, ...conversation }: { onPress: (row: Pressed) => void } & Omit<ComponentProps<typeof Conversation>, "onOpen">) {
+// what they gave. output is what useOutput gives.
+export function OpensRows({ output, ...conversation }: { output: OutputHere } & Omit<ComponentProps<typeof Conversation>, "onOpen">) {
+  const { onPress, opens } = output;
   const openPane = useContext(OpenPane);
+  useLayoutEffect(() => {
+    opens.current = openPane;
+  }, [opens, openPane]);
+  const here = useContext(AgentsHere);
+  const shown = here?.shown;
+  const session = here?.session.id;
   const onOpen = useCallback(
     (row: Pressed) => {
       // The row's button has the focus once it's pressed, where the browser gives
@@ -161,13 +285,16 @@ export function OpensRows({ onPress, ...conversation }: { onPress: (row: Pressed
       // An agent's own row opens it (Rows.tsx). A call that started one the page
       // can't tell leads to all of them.
       if (row.kind === "agent") {
+        if (session !== undefined) {
+          shown?.close(session);
+        }
         openPane(AGENTS_TAB, from);
         return;
       }
       onPress(row);
       openPane(OUTPUT_TAB, from);
     },
-    [onPress, openPane],
+    [onPress, openPane, shown, session],
   );
   return <Conversation {...conversation} onOpen={onOpen} />;
 }
