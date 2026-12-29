@@ -597,6 +597,48 @@ two in every case the tests of the route's items and permission lines read.
   read again when it moved. The message is the last turn's own; a turn that ended
   without one has none.
 
+- An open conversation whose record goes or can't be read keeps the items it had,
+  with what went wrong in `status` and `error` beside them, until there's a record to
+  read again. A session with another harness session's id starts anew: those items
+  were never its own.
+
+## What one call was given and answered
+
+`GET /api/tasks/{id}/calls/{call}` (`bunki.call/v1`, `core/internal/api/calls.go` and
+`core/internal/transcript/calltext.go`) gives the whole of one call's input and
+result, read from the record at that moment. With `?agent=<id>` the call is that
+agent's. `{call}` is the id the conversation has for it.
+
+- No request can say what to read. The open conversation has a table of where the
+  record has each call (`watch.talk.calls`, one for the session and one for each of
+  its agents a page read), and an id that isn't in it reads no record. The loop fills
+  it for what it reads, and the two conversation routes for the parts and agents they
+  answered with. It goes when no window has the conversation open any more, 30 seconds
+  after the last, so a call asked for later is `not_in_record`. Read the conversation
+  again first.
+- The table has the harness's id for the call and two places, never any text.
+- A place can hold something else by the time it's read. The line there has to have
+  the harness's id, and a result has to name it. If it doesn't, the record is searched
+  once from its start, or for a result from its call's line on. So a call is never
+  answered with another one's words, and one the harness gave no id is found only
+  where it was.
+- `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
+  `not_in_record`, or `unreadable`. The last is also a search that stopped at the
+  limit of one read (256 MiB), a result that could be in a line too long to read, and
+  a read that took 10 seconds. An unlisted agent is a 404 that doesn't repeat its id,
+  but `record_gone` when a page had read the call: its record was there.
+- A result longer than the record takes is in `<session>/tool-results/`, named by
+  `persistedOutputPath` in the line's `toolUseResult`, with its size. Agents' are in
+  the same folder, the session's. Only the last part of that path is used, in the
+  session's own folder, and the file has to be a plain one of that size. If not, the
+  answer has what the record holds and `rest_gone`. What the result's text says of a
+  file is never used: a command can print any path.
+- One such read runs at once, in a place of its own (`callSlot`), so none takes a place
+  from a conversation. It ends at the next line when the page has gone. One that hangs
+  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds.
+- An error's words never leave the read, since a decoder's can quote the record, and
+  neither do a panic's.
+
 ## How often niwa lists sessions
 
 Every listing and lineage read is run by `core/internal/watch`: one `Loop`,
