@@ -683,17 +683,23 @@ area has no padding while a conversation shows, and each part brings its own.
 A conversation reads oldest first, as a chat does, with no setting and no other
 order. The header, and under it the lines about the session (`.conversation-top`), stay
 at the top and the message box at the bottom. The notice a refused or unclear removal
-leaves is among the lines: their box scrolls when it's too tall, and is a Tab stop only
-then, and the page scrolls it to the
-notice when that comes (`show` in `useReadingPlace`, below). Between them a column scrolls by itself
+leaves is among the lines. Nothing up there scrolls by itself, in a normal window or a
+low one, so whatever can get long goes into the column instead. Three lines of a refusal's
+reason show in the notice, and Show all puts the whole reason, as plain text, into the column.
+The notice then has only its sentence and Show less
+(`useCutText` in `ui/src/CutText.tsx`: `short` for the notice, `whole` for the column).
+In a low window the page scrolls to the
+notice when it comes (`show` in `useReadingPlace`, below). Between them a column scrolls by itself
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
-draws itself (`.conversation-own`), then the permission card, the question card
-or the hand-off notice. The main region never scrolls while a conversation
-shows: the lines take at most 30 percent of the conversation's height, the box 50,
+draws itself (`.conversation-own`), the whole reason of a refusal while it's shown, the
+list of what the session waits for (`WaitItems`), then the permission card, the question card
+or the hand-off notice. A card is always last, and stays where it is on the screen when
+what stands between the messages and it comes, changes or goes. The main region never scrolls while a conversation
+shows: the box takes at most 50 percent of the conversation's height,
 and a notice of a start over it 40 percent of the main area, and each scrolls when it
-needs more. A conversation shorter than the column stands at its lower end, over the
+needs more. The lines take the height they need. A conversation shorter than the column stands at its lower end, over the
 box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
@@ -707,7 +713,9 @@ at the upper edge does. Where the scroll's own end or start keeps it from its pl
 it's back there once another width leaves room. At the same width the cut item stays, so what's opened in it
 opens downward from what was pressed. A scroll back to the end starts it again, and so
 do a message that leaves the box and the button that shows over the column's lower
-edge while the end is out of view. That button says "Newest messages", or
+edge while the end is out of view. At the end it's away, so it lies over neither the last
+message nor a card there, but for the one case below. It has the look of the question card's plain
+button, and is 32 pixels high, which the strip on a low window has room for. It says "Newest messages", or
 "Waiting on you" while a card out of view waits for an answer, and then goes to
 the start of a card the person hasn't seen yet. It says that at the end too, when a
 request came above a question whose buttons kept their place. In a column too low for both, it

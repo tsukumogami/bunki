@@ -83,7 +83,7 @@ export const CHANGE_CHECK_MS = 1000;
 export const LOST_AFTER_TIMEOUTS = 3;
 
 // WAIT_CLOCK_MS is how often the time the wait lines are worked out at moves
-// on, so a "today" time and "Recorded Nm" don't go stale while the list and
+// on, so a "today" time and "Recorded N min" don't go stale while the list and
 // the waits stay the same.
 export const WAIT_CLOCK_MS = 30_000;
 

@@ -1182,13 +1182,14 @@ code,
   bottom: var(--s-1);
 }
 
-/* What the session waits for, under the header, then every item of its
- * wait and when it was recorded. */
+/* What the session waits for, under the header, and after the last message every
+ * item of its wait and when it was recorded. */
 .conversation-wait {
   color: var(--ink-2);
 }
 
 .conversation-wait-items {
+  margin: var(--s-3) 0 0;
   padding-left: var(--s-5);
   color: var(--ink-2);
   font-size: var(--t-word);
@@ -2078,7 +2079,11 @@ code,
   margin-top: var(--s-3);
 }
 
-.question-actions button {
+/* The design's plain button, on a question's card, under a text that's cut and over
+ * the column's lower edge. */
+.question-actions button,
+.cut-more button,
+.to-newest button {
   padding: 5px 14px;
   border-radius: 9px;
   font-size: var(--t-row);
@@ -3152,6 +3157,29 @@ code,
   overflow-wrap: anywhere;
 }
 
+/* A text of any length stands over the conversation in three lines (CutText.tsx),
+ * and whole in the conversation's column. */
+.cut-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+/* As far under the text as a card's buttons are. */
+.cut-more {
+  margin-top: var(--s-3);
+}
+
+.whole-text {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The session's workflow steps, among the lines under the header. */
 .step-line {
   list-style: none;
@@ -3277,7 +3305,6 @@ code,
 
 .head-state {
   display: flex;
-  flex-wrap: wrap;
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -3294,8 +3321,10 @@ code,
   font-weight: 600;
 }
 
-/* The dot stays with the state's word, so a step that wraps never begins with it. */
+/* The state's word shows whole, with its dot. A step too long for the rest of the
+ * line is cut off, and its tip has all of it. */
 .head-mark {
+  flex: none;
   white-space: nowrap;
 }
 
@@ -3306,11 +3335,14 @@ code,
 
 .head-step {
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .head-step-words {
+  display: block;
+  overflow: hidden;
   border-radius: var(--r-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .head-button {
@@ -3335,7 +3367,6 @@ code,
 }
 
 .head-lines p,
-.head-lines .conversation-wait-items,
 .head-lines .remove-notice {
   margin: 0;
 }
@@ -3399,7 +3430,7 @@ code,
 }
 
 /* It opens 3 pixels under the dots, whose button is 32 pixels high and stands
- * in the middle of the header, however many lines the step takes. */
+ * in the middle of the header, with or without its second line. */
 .more-menu {
   position: absolute;
   z-index: 4;

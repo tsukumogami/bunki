@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
-import { StepLine, type StepLineState } from "./StepLine";
+import type { StepLineState } from "./StepLine";
 import { latestRun, stepWords } from "./stepWords";
 import type { Mark as MarkValue } from "./types";
 import { STALE_TITLE, type SessionWait } from "./waits";
@@ -22,7 +22,7 @@ interface HeaderProps {
   // undefined while it can.
   gone?: string | undefined;
   // wait is what the session's wait says (waits.ts): the mark it draws in place
-  // of the session's own, and the line and the items among the lines.
+  // of the session's own, and the line under the header.
   wait?: SessionWait | undefined;
   // steps is where the session's workflows stand. The header names the step of
   // the one active last.
@@ -86,12 +86,9 @@ export function ConversationHeader({ name, nameId, lineId, mark, cantTell = fals
 }
 
 interface LinesProps {
-  nameId: string;
   lineId: string;
-  // wait gives its line and every item, with when it was recorded.
+  // wait gives its one line. Its items stand in the conversation (WaitItems).
   wait?: SessionWait | undefined;
-  // steps are all of the session's workflows, with their history.
-  steps?: StepLineState | undefined;
   // presenceFailed says bunki-core's last answer for this session said it
   // couldn't take the lease that tells koto the person is here.
   presenceFailed?: boolean | undefined;
@@ -103,33 +100,22 @@ interface LinesProps {
   notice?: ReactNode;
 }
 
-// HeaderLines is what there is to say under the header's line. Its box scrolls
-// when it would take too much of the conversation's height, and only then a Tab
-// stops at it, so that the keys can scroll it.
-export function HeaderLines({ nameId, lineId, wait, steps, presenceFailed = false, unlisted = false, loading = false, notice }: LinesProps) {
+// HeaderLines is what there is to say under the header's line. It never scrolls
+// by itself, so each part has to stay short whatever it's given: what can get
+// long belongs in the conversation's column.
+export function HeaderLines({ lineId, wait, presenceFailed = false, unlisted = false, loading = false, notice }: LinesProps) {
   const stale = wait?.stale === true;
-  const hasSteps = steps !== undefined && steps.status !== "none";
-  const hasLines = wait?.line !== undefined || wait?.items !== undefined || hasSteps || presenceFailed || unlisted || loading || (notice ?? null) !== null;
-  const { box, held, scrolls } = useScrolls(hasLines);
+  const hasLines = wait?.line !== undefined || presenceFailed || unlisted || loading || (notice ?? null) !== null;
   return (
-    <div className="conversation-top" ref={box} {...(scrolls ? { role: "group", "aria-labelledby": nameId, tabIndex: 0 } : {})}>
+    <div className="conversation-top">
       {hasLines && (
-        <div className="head-lines" ref={held}>
+        <div className="head-lines">
           {wait?.line !== undefined && (
             <p className={stale ? "conversation-wait stale" : "conversation-wait"} id={lineId} title={stale ? STALE_TITLE : undefined}>
               {wait.line}
             </p>
           )}
-          {wait?.items !== undefined && (
-            <ul className={stale ? "conversation-wait-items stale" : "conversation-wait-items"}>
-              {wait.items.map((item, i) => (
-                <li key={i}>{item}</li>
-              ))}
-              {wait.recorded !== undefined && <li className="conversation-wait-recorded">{wait.recorded}</li>}
-            </ul>
-          )}
           {notice}
-          {steps !== undefined && <StepLine state={steps} />}
           {presenceFailed && (
             <p className="notice" role="status">
               {PRESENCE_FAILED}
@@ -143,31 +129,21 @@ export function HeaderLines({ nameId, lineId, wait, steps, presenceFailed = fals
   );
 }
 
-// useScrolls says whether the box has more in it than it shows. On a low window
-// the box is as tall as what it holds, and the conversation scrolls instead.
-function useScrolls(filled: boolean): { box: RefObject<HTMLDivElement | null>; held: RefObject<HTMLDivElement | null>; scrolls: boolean } {
-  const box = useRef<HTMLDivElement | null>(null);
-  const held = useRef<HTMLDivElement | null>(null);
-  const [scrolls, setScrolls] = useState(false);
-  useEffect(() => {
-    const el = box.current;
-    if (el === null) {
-      return;
-    }
-    const measure = () => setScrolls(el.scrollHeight > el.clientHeight);
-    measure();
-    // The tests' DOM has no ResizeObserver.
-    if (typeof ResizeObserver === "undefined") {
-      return;
-    }
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(el);
-    if (held.current !== null) {
-      watcher.observe(held.current);
-    }
-    return () => watcher.disconnect();
-  }, [filled]);
-  return { box, held, scrolls };
+// WaitItems is every item of the session's wait and when it was recorded. It
+// stands in the conversation after the last message, over what waits on the
+// person, and the wait's line under the header names it.
+export function WaitItems({ lineId, wait }: { lineId: string; wait: SessionWait | undefined }) {
+  if (wait?.items === undefined) {
+    return null;
+  }
+  return (
+    <ul className={wait.stale === true ? "conversation-wait-items stale" : "conversation-wait-items"} aria-labelledby={wait.line === undefined ? undefined : lineId}>
+      {wait.items.map((item, i) => (
+        <li key={i}>{item}</li>
+      ))}
+      {wait.recorded !== undefined && <li className="conversation-wait-recorded">{wait.recorded}</li>}
+    </ul>
+  );
 }
 
 // useTip shows the words that belong to an element while the pointer is on it

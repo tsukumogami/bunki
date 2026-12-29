@@ -12,11 +12,15 @@ import { Conversation, REQUEST, SENT, THE_SESSION } from "../src/Conversation";
 import { COPIED } from "../src/HandOffNotice";
 import { COPIED_MS, MESSAGE_COPY_FAILED } from "../src/MessageTools";
 import { PermissionCard } from "../src/PermissionCard";
+import { REMOVE_UNKNOWN, RemoveNotice } from "../src/RemoveQuestion";
+import { PRESENCE_FAILED } from "../src/presence";
 import { DAY_CHECK_MS } from "../src/times";
 import { askWords } from "../src/toolWords";
 import type { Conversation as ConversationDoc, Item } from "../src/types";
-import { all, readMarkup, readSheet } from "./cascade";
+import type { SessionWait } from "../src/waits";
+import { all, readMarkup, readSheet, type El } from "./cascade";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { WholeHeader } from "./wholeheader";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -253,6 +257,63 @@ for (const [width, height] of [[1200, 800], [480, 800]] as const) {
       room += lower(sheet.style(box), "padding");
       assert.ok(room >= 0, `${id}: its row reaches ${-room} pixels below the column's room`);
     }
+  });
+}
+
+// scrollers are the elements of what stands over the messages that the styles, at
+// a window size, give a scroll of their own or a height that cuts them off. The
+// three lines of a long reason are cut on purpose: its button shows the rest.
+function scrollers(rules: string, root: El): string[] {
+  const sheet = readSheet(rules, STYLES);
+  const top = all(root).filter((e) => e.classes.has("conversation-head") || e.classes.has("conversation-top"));
+  assert.equal(top.length, 2, "the header and the lines under it");
+  return top.flatMap((e) => [e, ...all(e)]).flatMap((e) => {
+    const style = sheet.style(e);
+    const name = [...e.classes].join(".") || e.tag;
+    const scrolls = ["overflow", "overflow-x", "overflow-y"].filter((p) => /auto|scroll/.test(style.get(p) ?? ""));
+    const cuts = ["height", "max-height"].filter((p) => e.classes.has("conversation-top") && (style.get(p) ?? "none") !== "none");
+    return [...scrolls, ...cuts].map((p) => `${name} { ${p}: ${style.get(p)} }`);
+  });
+}
+
+// Every line that can stand over the messages, all at once, each at its longest.
+const LONG_NAME = "a name as long as they get ".repeat(5);
+const LONG_WAIT = { mark: "waiting", line: "Waiting on checks: ".padEnd(120, "x"), items: Array.from({ length: 9 }, (_, i) => `Waiting on ${i} `.padEnd(120, "x")), recorded: "Recorded 5 min", stale: true } as unknown as SessionWait;
+const everyLine = (
+  <body>
+    <WholeHeader
+      name={LONG_NAME}
+      mark="your_turn"
+      wait={LONG_WAIT}
+      steps={{ status: "running", runs: [{ id: "r", state: "running_the_tests_of_every_package", last_activity: at(9, 9, 1) }] }}
+      presenceFailed
+      unlisted
+      loading
+      notice={
+        <>
+          <RemoveNotice state="refused" sentence={"The session wasn't removed. ".repeat(9)} reason={<p className="detail cut-text">{"one line of the reason\n".repeat(170)}</p>} />
+          <RemoveNotice state="unknown" />
+        </>
+      }
+    />
+  </body>
+);
+
+// This adds up the styles and lays nothing out, so it says only that no rule gives
+// a part a scroll of its own: a browser has to show how tall the lines get.
+for (const [width, height] of [[1280, 800], [480, 800]] as const) {
+  test(`adding up the styles, nothing over the messages scrolls by itself or is cut off, with every line there at its longest: ${width}x${height}`, () => {
+    const root = readMarkup(renderToStaticMarkup(everyLine));
+    const said = renderToStaticMarkup(everyLine);
+    for (const words of [LONG_NAME, LONG_WAIT.line ?? "", PRESENCE_FAILED, REMOVE_UNKNOWN, "no longer listed", "Loading..."]) {
+      assert.ok(said.includes(renderToStaticMarkup(<>{words}</>)), words);
+    }
+    const rules = sizeRules(width, height);
+    assert.deepEqual(scrollers(rules, root), []);
+    for (const part of [".conversation-top", ".head-lines", ".remove-notice", ".conversation-head"]) {
+      assert.ok(scrollers(`${rules}\n${part} { overflow-y: auto; }`, root).length > 0, `a planted scroll on ${part} is found`);
+    }
+    assert.equal(scrollers(`${rules}\n.conversation-top { max-height: 30%; }`, root).length, 1, "and a planted height");
   });
 }
 

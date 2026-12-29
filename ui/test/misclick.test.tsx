@@ -369,9 +369,9 @@ class Layout {
       return this.low ? { ...outer, top: outer.bottom - STRIP } : { ...outer, top: outer.bottom - 8, bottom: outer.bottom - 8 };
     }
     if (parent.hasClass("to-newest")) {
-      const width = el.textContent === "Newest messages" ? 130 : 110;
-      const top = this.low ? outer.top + 5 : outer.top - 30;
-      return { top, bottom: top + 30, left: this.lidEnd - width, right: this.lidEnd };
+      const width = el.textContent === "Newest messages" ? 152 : 129;
+      const top = this.low ? outer.top + 4 : outer.top - 32;
+      return { top, bottom: top + 32, left: this.lidEnd - width, right: this.lidEnd };
     }
     const siblings = this.blocks(parent);
     if (parent.hasClass("actions") || parent.hasClass("question-actions")) {
@@ -3794,7 +3794,7 @@ for (const says of ["Waiting on you", "Newest messages"]) {
 
 // The part of Allow once is narrower than a finger's room, so the button still
 // stands close to all of it.
-for (const [name, end, x] of [["Deny", 250, 130], ["Allow once", 125, 3]] as const) {
+for (const [name, end, x] of [["Deny", 269, 130], ["Allow once", 144, 3]] as const) {
   test(`Newest messages turning into the narrower Waiting on you uncovers a part of ${name}: a press there answers nothing`, async (t) => {
     const core = twoWait();
     await withPage(t, core, async (page) => {
@@ -3820,7 +3820,7 @@ test("Waiting on you going away by itself with the mouse beside it and beside De
     page.layout.under = 60;
     await page.select("alpha");
     const deny = () => page.layout.rect(page.button("Deny"));
-    page.layout.lidEnd = deny().right + 10 + 110;
+    page.layout.lidEnd = deny().right + 10 + 129;
     await page.turned(deny().bottom - (page.layout.rect(page.layout.region).bottom - 8));
     page.now += LATER;
     await page.point({ x: deny().right + 5, y: page.middle(page.button("Deny"), 0).y });
@@ -3844,8 +3844,8 @@ for (const [name, where] of [["Deny", "beside"], ["Deny", "under"], ["Allow once
       const button = () => page.layout.rect(page.button(name));
       const edge = page.layout.rect(page.layout.region).bottom;
       const lid = () => page.layout.rect(lidOf(page)?.childNodes[0] as FakeElement);
-      page.layout.lidEnd = where === "beside" ? button().right + 4 + 110 : button().right;
-      await page.turned(button().bottom - (edge - (where === "beside" ? 8 : 8 + 30 + 4)));
+      page.layout.lidEnd = where === "beside" ? button().right + 4 + 129 : button().right;
+      await page.turned(button().bottom - (edge - (where === "beside" ? 8 : 8 + 32 + 4)));
       page.now += LATER;
       const at = where === "beside" ? { x: lid().left + 3, y: page.middle(page.button(name), 0).y } : { x: ACROSS[name], y: lid().top + 3 };
       assert.ok(page.layout.hit(at.x, at.y) === page.button("Waiting on you"), "it's there");

@@ -560,40 +560,29 @@ for (const [name, remove] of [
   });
 }
 
-// The conversation's top part stands at 40 to 100 on the screen here, and what
-// it holds at tops[state] from its start, scrolled by its own scrollTop.
-for (const [name, answer, top, height, from, scrolled] of [
-  ["a refusal that starts under its edge and fits", "refused", 90, 50, 0, 80],
-  ["a refusal taller than it, from its start", "refused", 90, 200, 0, 90],
-  ["bunki can't tell, half in view", "unreadable", 30, 50, 0, 20],
-  ["a refusal over its upper edge", "refused", 10, 50, 35, 10],
-  ["a refusal that's in view already", "refused", 5, 50, 0, 0],
-] as const) {
-  test(`the notice of a removal scrolls the conversation's top part until it shows, and nothing else: ${name}`, async () => {
+// What stands over the messages is always in view, so a notice there has nothing to
+// scroll to. boxplace.test.tsx has a low window, where it does.
+for (const answer of ["refused", "unreadable"] as const) {
+  test(`the notice of a removal scrolls nothing: ${answer}`, async () => {
     const core = new Core(task());
     core.remove = async () => json(answer === "refused" ? REFUSAL : { result: "unreadable", sentence: "x", declined: [] });
     await opened(core, async (container) => {
       const withClass = (c: string) => elements(container).filter((e) => e.hasClass(c));
-      const [part] = withClass("conversation-top");
-      const [column] = withClass("conversation-column");
-      assert.ok(part !== undefined && column !== undefined);
-      part.scrollTop = from;
-      const main = elements(container).find((e) => e.hasClass("main"));
-      assert.ok(main !== undefined);
-      const before = [column.scrollTop, main.scrollTop];
+      const parts = ["conversation-top", "conversation-column", "conversation", "main"].map((c) => withClass(c)[0]);
+      assert.ok(parts.every((part) => part !== undefined));
+      parts.forEach((part, i) => (part!.scrollTop = i + 1));
+      const lines = parts[0]!;
       Object.defineProperty(FakeElement.prototype, "getBoundingClientRect", {
         configurable: true,
         value(this: FakeElement) {
-          const holds = elements(this).some((e) => e.hasClass("remove-notice"));
-          const box = this === part ? { top: 40, bottom: 100 } : holds && part.contains(this) ? { top: 40 + top - part.scrollTop, bottom: 40 + top + height - part.scrollTop } : { top: 0, bottom: 0 };
+          const box = this === lines || lines.contains(this) ? { top: 40, bottom: 240 } : { top: 240, bottom: 600 };
           return { left: 0, right: 0, width: 0, height: box.bottom - box.top, ...box };
         },
       });
       try {
         await confirmRemoval(container);
         assert.equal(withClass("remove-notice").length, 1, "it's there once");
-        assert.equal(part.scrollTop, scrolled);
-        assert.deepEqual([column.scrollTop, main.scrollTop], before, "neither the messages nor the main area moved");
+        assert.deepEqual(parts.map((part) => part!.scrollTop), [1, 2, 3, 4]);
       } finally {
         Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");
       }
@@ -601,17 +590,17 @@ for (const [name, answer, top, height, from, scrolled] of [
   });
 }
 
-test("the notice of a removal scrolls with the lines under the header, and the header and the question stand outside every box that scrolls", async () => {
+test("the notice of a removal stands among the lines under the header, and the header and the question outside every box that scrolls", async () => {
   const core = new Core(task());
   core.remove = async () => json(REFUSAL);
   await opened(core, async (container) => {
     const inTop = (el: FakeElement | undefined) => el?.closest(".conversation-top") != null;
     await ask(container);
-    assert.ok(dialog(container) !== undefined && !inTop(dialog(container)), "the lines' scrolling would cut the question off");
+    assert.ok(dialog(container) !== undefined && !inTop(dialog(container)), "it lies over the whole conversation, not among the lines");
     await click(dialogButton(container, REMOVE_SESSION));
     const notices = elements(container).filter((e) => e.hasClass("remove-notice"));
     assert.equal(notices.length, 1);
-    assert.ok(inTop(notices[0]), "beside the lines, it would push the conversation out of a small window");
+    assert.ok(inTop(notices[0]), "with the lines, it scrolls away on a low window");
     const header = elements(container).find((e) => e.hasClass("conversation-head"));
     assert.ok(header !== undefined && !inTop(header));
     // In a low window the whole section scrolls.

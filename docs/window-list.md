@@ -520,16 +520,20 @@ the line, at once. The line keeps its height when what the session waits for cha
 ### see-what-it-waits-for
 
 When a stopped session waits for something, such as checks, another session or a time, read what
-that is, in short in the card beside its line in the list and in full on opening it.
+that is, in short in the card beside its line in the list and under its conversation's header, and in
+full at the end of the conversation. That list scrolls with the messages and stands over a question or
+a permission request, which it never moves.
 
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1
 - test: `ui/test/waitlines.test.tsx` "a rail row says its wait in its description, not on the row, with the wait's mark" db76a50f4308
-- test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" 338cd869aec0
+- test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and the whole wait is listed after the messages, right before the cards" 125a3fc6e3a9
+- test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} ${comes ? "that arrives" : "there as the session opens"} stands where it would without a list of ten things over it" 25a990fef2aa
+- test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} stays where it is as the list over it comes, grows and goes${up > 0 ? ", also for a person who scrolled up" : ""}" b21b1844e27a
 - test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
 - test: `ui/test/sessionwait.test.ts` "a time reads H:MM today and D Mon H:MM on another day, in the viewer's zone" 9855ec1441ac
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `ui/test/rail.test.tsx` "a stopped session waiting on checks says so in its row's description and reads Will resume; a Working row's doesn't and it isn't read" a025d5bfa7df
-- test: `ui/test/unarmed.test.tsx` "the wait lines are worked out against a clock that moves on: a today time and Recorded Nm change past midnight and past a minute" 77ab77385292
+- test: `ui/test/unarmed.test.tsx` "the wait lines are worked out against a clock that moves on: a today time and Recorded N min change past midnight and past a minute" b6b26c7e9289
 
 ### spot-a-stuck-session
 
@@ -844,14 +848,15 @@ a person wrote stays as they typed it.
 Over a conversation, read the session's name, its state and the workflow step it's at, however far
 the conversation is scrolled and however low the window. A name that's cut off, and the step's own
 name, show whole with the pointer on them or on reaching them with Tab. What else there is to say,
-such as the wait or a removal that was refused, stands in lines under it, which scroll when they're
-long.
+such as the wait or a removal that was refused, stands in lines under it, which never scroll by
+themselves.
 
-- test: `ui/test/conversationheader.test.tsx` "the header has the name, then the state's word, a dot and the last active workflow's step in words" 4d94855d0bea
+- test: `ui/test/conversationheader.test.tsx` "the header has the name, then the state's word, a dot and the last active workflow's step in words" 438f4b1afb16
 - test: `ui/test/conversationheader.test.tsx` "the raw name of the step shows while the pointer is on it and while it has the focus" ba0eff56147e
 - test: `ui/test/conversationheader.test.tsx` "a name cut off can be read in full by pointer and key, and one that fits takes no Tab" a51bbeab9f39
-- test: `ui/test/conversationheader.test.tsx` "the lines under the header are a stop for Tab only while their box scrolls, named by the session" 9408eda45a07
-- test: `ui/test/remove.test.tsx` "the notice of a removal scrolls with the lines under the header, and the header and the question stand outside every box that scrolls" 24ae255a87bd
+- test: `ui/test/conversationheader.test.tsx` "the lines under the header are no stop for Tab: their box never scrolls" 6a1892da0ce0
+- test: `ui/test/messagelook.test.tsx` "adding up the styles, nothing over the messages scrolls by itself or is cut off, with every line there at its longest: ${width}x${height}" 8f3eaf98f5cd
+- test: `ui/test/remove.test.tsx` "the notice of a removal stands among the lines under the header, and the header and the question outside every box that scrolls" c5802be78dbe
 
 ### show-tool-calls
 
@@ -1050,8 +1055,10 @@ Remove a session from the menu in its conversation's header after confirming it,
 mind and keep it; a double click on either choice does no more than one click. The second click of
 a double click that opened the session from Overview opens neither the menu nor the question. While
 the session is being removed another one still opens from the list. When the removal is refused, the
-window says why and the session stays. When only a program that still uses its folder, a check that ran out of time,
-or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
+window says why and the session stays. Three lines of a long reason show, and Show all moves it
+into the conversation, whole, until Show less or until the notice goes. When only a program that
+still uses its folder, a check that ran out of time, or both are in the way, it says to try again
+in a few minutes. When bunki can't tell whether it
 went, the session's view, if still open, says so. Removing a session from the opened app needs niwa
 0.74.0 or later. With 0.71.0 up to that version the window says "The session wasn't
 removed.", and with an older one that bunki needs niwa v0.71.0 or later. Nothing is deleted either
@@ -1076,7 +1083,10 @@ of `docs/window-hand-run.md` says how that went at the last hand run.
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" 42d18d044a7e
 - test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the removal again" e250c06213bf
-- test: `ui/test/remove.test.tsx` "the notice of a removal scrolls the conversation's top part until it shows, and nothing else: ${name}" eddb0dbae6ca
+- test: `ui/test/remove.test.tsx` "the notice of a removal scrolls nothing: ${answer}" 5df001d7b32d
+- test: `ui/test/removequestion.test.tsx` "a reason of three lines or less has no button, and a longer one has all of it a press away, word for word and never as markup" 2d2a5f6e4c13
+- test: `ui/test/removequestion.test.tsx` "all of a reason goes with its notice, and the same reason given again is cut again" 92885cb81261
+- test: `ui/test/settle.test.tsx` "the button for all of a long reason takes no press for ${SETTLED} ms after it comes, nor after it moves" b78eef8755fa
 - test: `core/internal/api/oldniwa_test.go` "TestTheRemoveRouteNeverRunsAnOldNiwa" 420ec5b78b16
 
 ### answer-a-permission-request
@@ -1146,7 +1156,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card whose buttons would come under the pointer on ${place.name}: ${name} ${MEANT}" 0931675acf91
 - test: `ui/test/misclick.test.tsx` "${says} going away by itself from over ${name}: a press meant for it answers nothing" 09cf74653d7f
 - test: `ui/test/misclick.test.tsx` "Newest messages turning into the narrower Waiting on you uncovers a part of ${name}: a press there answers nothing" f58742370039
-- test: `ui/test/misclick.test.tsx` "Waiting on you going away from close ${where} ${name}: a tap meant for it answers nothing" 2c8bad692cd1
+- test: `ui/test/misclick.test.tsx` "Waiting on you going away from close ${where} ${name}: a tap meant for it answers nothing" 7a2e0b40e830
 - test: `ui/test/misclick.test.tsx` "Waiting on you ${how} from over ${name}: the card takes no press for 700 ms and stays where that put it" fe75c316ec9e
 - test: `ui/test/misclick.test.tsx` "on a low window ${where}, ${what} with the pointer anywhere: a press without moving it answers only a button it was on already" bf353e154034
 - test: `ui/test/misclick.test.tsx` "on a window ${getting}, ${typing ? "typing, " : ""}the pointer where ${name} comes: a press there answers nothing, and one on the button does" c25e346367bf

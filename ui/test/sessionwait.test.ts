@@ -311,7 +311,7 @@ test("the whole wait lists unmet items, then met ones ending (done), each in lea
     ctx,
   );
   assert.deepEqual(w.items, ["Waiting on you: Ask Pick a port", WAIT_TASK, "Waiting on checks: build, lint (done)", "Waiting on: deploy-done (done)"]);
-  assert.equal(w.recorded, "Recorded 5m");
+  assert.equal(w.recorded, "Recorded 5 min");
   assert.equal(w.line, `Waiting on you: Ask Pick a port +1 more`);
 });
 

@@ -12,7 +12,7 @@ export function WholeHeader({ nameId = "name-id", presenceFailed, unlisted, load
   return (
     <>
       <ConversationHeader {...header} nameId={nameId} lineId="line-id" />
-      <HeaderLines nameId={nameId} lineId="line-id" wait={header.wait} steps={header.steps} presenceFailed={presenceFailed} unlisted={unlisted} loading={loading} notice={notice} />
+      <HeaderLines lineId="line-id" wait={header.wait} presenceFailed={presenceFailed} unlisted={unlisted} loading={loading} notice={notice} />
     </>
   );
 }

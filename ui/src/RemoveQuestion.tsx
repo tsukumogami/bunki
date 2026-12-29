@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
+import { useCutText, type CutText } from "./CutText";
 import { useEscape } from "./escapeKey";
 import { keepOnePress, useCover } from "./pressCover";
 
@@ -14,6 +15,8 @@ export const REMOVE_TEXT =
 export const KEEP = "Keep it";
 export const REMOVE_SESSION = "Remove session";
 export const REMOVING = "Removing the session…";
+// REASON names all of niwa's reason, where it's shown whole.
+export const REASON = "Why the session wasn't removed";
 export const REMOVE_UNKNOWN = "bunki can't tell whether the session was removed. Check the session list.";
 
 // Removal is what the question before a removal needs: the listed
@@ -112,12 +115,12 @@ export function RemoveCard({ state, railName, onKeep, onConfirm, keep, card }: C
 }
 
 // RemoveNotice is what an answer that didn't remove the session leaves under the
-// header.
-export function RemoveNotice({ state, refusal }: { state: "refused" | "unknown"; refusal: RemoveRefusal | null }) {
+// header. reason is niwa's detail, cut when it's long.
+export function RemoveNotice({ state, sentence = "", reason }: { state: "refused" | "unknown"; sentence?: string | undefined; reason?: ReactNode }) {
   return state === "refused" ? (
     <div className="notice refused remove-notice" role="alert">
-      <p>{refusal?.sentence ?? ""}</p>
-      {refusal !== null && refusal.detail !== "" && <p className="detail">{refusal.detail}</p>}
+      <p>{sentence}</p>
+      {reason}
     </div>
   ) : (
     <p className="notice unreadable remove-notice" role="alert">
@@ -135,6 +138,9 @@ export interface RemoveQuestion {
   open: boolean;
   question: ReactNode;
   notice: ReactNode;
+  // reason is niwa's detail: the notice has its short form, and the
+  // conversation its whole one.
+  reason: CutText;
   // told is the notice's box, for the conversation to scroll to.
   told: RefObject<HTMLDivElement | null>;
 }
@@ -155,6 +161,7 @@ export function useRemoveQuestion(removal: Removal | undefined, opener: RefObjec
   const told = useRef<HTMLDivElement | null>(null);
   const { shown: covered, cover, ended } = useCover(card);
   const offered = removal !== undefined;
+  const reason = useCutText(state === "refused" && offered ? (refusal?.detail ?? "") : "", REASON);
   const confirming = state === "confirming" && offered;
   const removing = state === "removing";
   const open = confirming || removing;
@@ -270,9 +277,10 @@ export function useRemoveQuestion(removal: Removal | undefined, opener: RefObjec
     notice:
       (state === "refused" || state === "unknown") && offered ? (
         <div ref={told}>
-          <RemoveNotice state={state} refusal={refusal} />
+          <RemoveNotice state={state} sentence={refusal?.sentence} reason={reason.short} />
         </div>
       ) : null,
+    reason,
     told,
   };
 }

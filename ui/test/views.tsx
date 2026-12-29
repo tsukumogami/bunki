@@ -8,6 +8,7 @@ import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
 import { ContextPanel } from "../src/ContextPanel";
 import { Conversation } from "../src/Conversation";
+import { WaitItems } from "../src/ConversationHeader";
 import { HandOffNotice } from "../src/HandOffNotice";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
@@ -17,6 +18,7 @@ import { FoldButton, IconBar, ListMenu, type MenuItem } from "../src/Menu";
 import { ASK_REMOVE, HIDE_TOOLS, MORE, MoreMenu } from "../src/MoreMenu";
 import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
+import { SHOW_ALL } from "../src/OpenAsk";
 import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
@@ -223,7 +225,7 @@ export function recordView(r: MakeRecord, confirming: boolean): ReactElement {
 }
 
 // waiting is a stopped session's wait with an item of every kind, the
-// background task's included, so the line and the header's list say each.
+// background task's included, so the line and the list say each.
 export const waiting: SessionWait = sessionWait(
   { id: "w", name: "w", created: null, agent: "claude", workspace_root: "/ws", mark: "your_turn" },
   {
@@ -368,13 +370,37 @@ const headers: [string, ReactElement][] = [
   ["a header with a step and its menu closed", <WholeHeader name="fix-report-0" mark="working" steps={ranSteps} menu={<MoreMenu button={{ current: null }} hasTools toolsShown={false} onTools={noop} onRemove={noop} />} />],
   ...marks.map((mark): [string, ReactElement] => [`a header, ${mark}`, <WholeHeader name="fix-report-0" mark={mark} />]),
   ...refusals.map((reason): [string, ReactElement] => [`a header of a session that's gone, ${reason}`, <WholeHeader name="fix-report-0" mark="your_turn" gone={reason} />]),
-  ["a header with a whole wait", <WholeHeader name="x" mark="your_turn" wait={waiting} />],
+  [
+    "a header with a whole wait",
+    <>
+      <WholeHeader name="x" mark="your_turn" wait={waiting} />
+      <WaitItems lineId="line-id" wait={waiting} />
+    </>,
+  ],
   [
     "a header with everything that can fail under it",
-    <WholeHeader name="x" mark="unknown" steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
+    <WholeHeader name="x" mark="unknown" steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" />} />,
   ],
-  ...(["refused", "unknown"] as const).map((state): [string, ReactElement] => [`a removal's notice, ${state}`, <RemoveNotice state={state} refusal={refused} />]),
+  ...(["refused", "unknown"] as const).map((state): [string, ReactElement] => [`a removal's notice, ${state}`, <RemoveNotice state={state} sentence={refused.sentence} reason={<p className="detail cut-text">{refused.detail}</p>} />]),
   ...(["confirming", "removing"] as const).map((state): [string, ReactElement] => [`the removal's question, ${state}`, <RemoveCard state={state} railName="fix-report-0" onKeep={noop} onConfirm={noop} />]),
+  // Only a laid out page can tell that a text is cut.
+  [
+    "a removal's notice with its reason cut, written out",
+    <RemoveNotice
+      state="refused"
+      sentence={refused.sentence}
+      reason={
+        <>
+          <p className="detail cut-text">{refused.detail}</p>
+          <div className="cut-more">
+            <button type="button" aria-expanded={false}>
+              {SHOW_ALL}
+            </button>
+          </div>
+        </>
+      }
+    />,
+  ],
   // The menu opens on a press, which static markup can't make.
   [
     "the open menu, written out",

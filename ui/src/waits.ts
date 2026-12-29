@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type WaitResult } from "./api";
 import { KeyedPoller, realClock, type Clock } from "./poller";
-import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
+import { ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
 import { clock, dateWords, sameDay, timeWords } from "./times";
 import type { ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
@@ -324,7 +324,7 @@ export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 //   - pending: no wait answer yet, or one with nothing armed (not armed, or
 //     a wait that is null or ended) and no mode answer yet. The harness
 //     mark and no line.
-// items and recorded are the whole wait, for the selected session's header.
+// items and recorded are the whole wait, for the selected session's conversation.
 // sentence is the state in one sentence, for a place with room for no more, as
 // Overview's entries: what the session asks (asksSentence), what it goes on
 // after (goesOnSentence), or that nothing will wake it (STUCK_SENTENCE). A wait
@@ -608,12 +608,12 @@ function leadLine(open: readonly WaitItem[], doc: WaitDoc, ctx: WaitContext, max
   return cutLine(more > 0 ? `${itemWords(lead, doc, ctx)} +${more} ${MORE}` : itemWords(lead, doc, ctx), max);
 }
 
-// HEADER_ITEMS is how many of a wait's items the header lists; the rest
+// HEADER_ITEMS is how many of a wait's items the conversation lists; the rest
 // are counted on one "+N more" line, so a wait koto records with many items
-// can't push the conversation down the window.
+// can't push the messages far up the window.
 export const HEADER_ITEMS = 8;
 
-// whole is the header's list of a wait's items, unmet first, then met with
+// whole is the conversation's list of a wait's items, unmet first, then met with
 // " (done)", each group in lead order, at most HEADER_ITEMS of them and a
 // "+N more" line for the rest, and when it was recorded.
 function whole(ordered: readonly WaitItem[], recordedAt: string, doc: WaitDoc, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
@@ -622,8 +622,8 @@ function whole(ordered: readonly WaitItem[], recordedAt: string, doc: WaitDoc, c
   if (all.length > HEADER_ITEMS) {
     items.push(`+${all.length - HEADER_ITEMS} ${MORE}`);
   }
-  const ago = age(recordedAt, ctx.now);
-  return ago === "" ? { items } : { items, recorded: `${RECORDED} ${ago}` };
+  const ago = waitedWords((ctx.now - Date.parse(recordedAt)) / 1000);
+  return ago === undefined ? { items } : { items, recorded: `${RECORDED} ${ago.short}` };
 }
 
 // unarmedLine is the line of a session that isn't interactive and stopped

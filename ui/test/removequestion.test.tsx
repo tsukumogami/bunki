@@ -5,10 +5,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
+import { SHOW_LESS } from "../src/CutText";
 import { ASK_REMOVE, MORE } from "../src/MoreMenu";
-import { KEEP, REMOVE_SESSION, REMOVE_TEXT, REMOVE_TITLE, REMOVE_UNKNOWN, REMOVING } from "../src/RemoveQuestion";
+import { SHOW_ALL } from "../src/OpenAsk";
+import { KEEP, REASON, REMOVE_SESSION, REMOVE_TEXT, REMOVE_TITLE, REMOVE_UNKNOWN, REMOVING } from "../src/RemoveQuestion";
 import type { SessionWait } from "../src/waits";
-import { FakeElement, FakeEvent } from "./dom";
+import { elements, FakeElement, FakeEvent } from "./dom";
 import { Asked, focusCalls, focused, json, Whole, withView, type View } from "./headerpage";
 
 const REFUSAL = {
@@ -153,6 +155,90 @@ test("a refusal shows bunki's sentence and niwa's detail, and the removal is off
     assert.equal(core.requests.length, 2);
     await core.answer(json(REFUSAL));
   });
+});
+
+// withLines says that a reason's three lines hold less than all of it, or all.
+async function withLines(cut: () => boolean, body: () => Promise<void>): Promise<void> {
+  Object.defineProperty(FakeElement.prototype, "clientHeight", { configurable: true, get: () => 60 });
+  Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+    configurable: true,
+    get(this: FakeElement) {
+      return this.hasClass("cut-text") && cut() ? 1020 : 60;
+    },
+  });
+  try {
+    await body();
+  } finally {
+    Reflect.deleteProperty(FakeElement.prototype, "clientHeight");
+    Reflect.deleteProperty(FakeElement.prototype, "scrollHeight");
+  }
+}
+
+// SIGNS holds what a page or a Markdown reader would take for its own.
+const SIGNS = '<b onclick="x()">bold</b> <img src=x> &amp; &lt;i&gt;\n# not a title\n- **not** `code` [no](https://example.com) | a | b |\n\n    four spaces\n<script>1 < 2</script> ~~~';
+
+test("a reason of three lines or less has no button, and a longer one has all of it a press away, word for word and never as markup", async () => {
+  for (const cut of [false, true]) {
+    await withLines(
+      () => cut,
+      async () => {
+        const core = new Asked();
+        await asked(core, async (view) => {
+          await view.press(REMOVE_SESSION);
+          await core.answer(json({ ...REFUSAL, detail: SIGNS }));
+          assert.equal(view.all("cut-text")[0]?.textContent, SIGNS, "the lines hold the words as they came");
+          assert.equal(view.all("whole-text").length, 0);
+          assert.equal(view.has(SHOW_ALL), cut);
+          if (!cut) {
+            return;
+          }
+          assert.equal(view.button(SHOW_ALL).getAttribute("aria-expanded"), "false");
+          await view.press(SHOW_ALL);
+          const [whole] = view.all("whole-text");
+          assert.ok(whole);
+          assert.equal(whole.textContent, SIGNS);
+          assert.deepEqual(elements(whole).filter((e) => e !== whole).map((e) => e.localName), ["code"], "nothing in it was read as markup");
+          assert.ok(whole.closest(".conversation-column") !== null && whole.closest(".remove-notice") === null, "it's in what scrolls");
+          assert.equal(whole.getAttribute("aria-label"), REASON);
+          const [notice] = view.all("remove-notice");
+          assert.equal(notice?.textContent, `${REFUSAL.sentence}${SHOW_LESS}`, "the notice doesn't say again what stands under it");
+          const button = view.button(SHOW_LESS);
+          assert.deepEqual([button.getAttribute("aria-expanded"), button.getAttribute("aria-controls")], ["true", whole.getAttribute("id")]);
+          await view.send(button, "click", { detail: 2 });
+          assert.equal(view.all("whole-text").length, 1, "the second click of a double click takes nothing away");
+          whole.focus();
+          await view.press(SHOW_LESS);
+          assert.equal(view.all("whole-text").length, 0);
+          assert.ok(focused()?.hasClass("conversation-column"), "the column it stood in has the focus");
+          assert.ok(view.has(SHOW_ALL));
+          assert.equal(view.all("cut-text")[0]?.textContent, SIGNS, "the lines are back");
+        });
+      },
+    );
+  }
+});
+
+test("all of a reason goes with its notice, and the same reason given again is cut again", async () => {
+  await withLines(
+    () => true,
+    async () => {
+      const core = new Asked();
+      await asked(core, async (view) => {
+        await view.press(REMOVE_SESSION);
+        await core.answer(json(REFUSAL));
+        await view.press(SHOW_ALL);
+        assert.equal(view.all("whole-text").length, 1);
+        await view.press(MORE);
+        await view.press(ASK_REMOVE);
+        assert.deepEqual([view.all("remove-notice").length, view.all("whole-text").length], [0, 0], "asked again");
+        assert.ok(focused() === view.button(KEEP));
+        await view.press(REMOVE_SESSION);
+        await core.answer(json(REFUSAL));
+        assert.ok(view.has(SHOW_ALL));
+        assert.equal(view.all("whole-text").length, 0);
+      });
+    },
+  );
 });
 
 test("an answer that can't be read says so and reads the list", async () => {

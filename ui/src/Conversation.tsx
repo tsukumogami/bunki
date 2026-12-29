@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type Rea
 import { AgentText } from "./markdown";
 import { InColumn, SETTLE_MS } from "./cardPlace";
 import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
-import { ConversationHeader, HeaderLines } from "./ConversationHeader";
+import { ConversationHeader, HeaderLines, WaitItems } from "./ConversationHeader";
 import { MessageTools } from "./MessageTools";
 import { MoreMenu } from "./MoreMenu";
 import { useRemoveQuestion, type Removal } from "./RemoveQuestion";
@@ -29,8 +29,9 @@ interface Props {
   // mark; undefined while it can.
   gone?: string | undefined;
   // wait is what the session's wait says (waits.ts): the mark it draws in
-  // place of the harness mark, the line under the title, and every item of
-  // the wait with when it was recorded. None draws the harness mark alone.
+  // place of the harness mark, the line under the header, and after the last
+  // message every item of the wait with when it was recorded. None draws the
+  // harness mark alone.
   wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
@@ -40,7 +41,7 @@ interface Props {
   card?: ReactNode;
   // footer holds the message box, which stays under the column that scrolls.
   footer?: ReactNode;
-  // steps is the task's workflow step, shown under the header; none shows
+  // steps is the task's workflow step, shown in the header; none shows
   // nothing.
   steps?: StepLineState | undefined;
   // toolsAtOpen shows tool calls from the start; they open hidden.
@@ -152,7 +153,7 @@ export function Conversation({
   presenceFailed = false,
 }: Props) {
   const dots = useRef<HTMLButtonElement | null>(null);
-  const { ask, removing, open, question, notice, told } = useRemoveQuestion(removal, dots);
+  const { ask, removing, open, question, notice, reason, told } = useRemoveQuestion(removal, dots);
   // A session's conversation opens with its tool calls hidden; App keys this
   // view by session, so each one opens that way. The card, the hand-off
   // notice and the permission lines aren't tool calls and always show.
@@ -179,6 +180,14 @@ export function Conversation({
       show(told.current);
     }
   }, [answered, told, show]);
+  // All of a refusal's reason, once asked for, takes the view and the focus.
+  const { shown: reasonShown, box: reasonBox } = reason;
+  useLayoutEffect(() => {
+    if (reasonShown && reasonBox.current !== null) {
+      show(reasonBox.current);
+      reasonBox.current.focus({ preventScroll: true });
+    }
+  }, [reasonShown, reasonBox, show]);
   useScrollingKeys(scroller, column);
   const id = useId();
   const nameId = `${id}title`;
@@ -210,10 +219,8 @@ export function Conversation({
       />
       <section className="conversation" aria-label="Conversation" inert={open}>
         <HeaderLines
-          nameId={nameId}
           lineId={lineId}
           wait={wait}
-          steps={steps}
           presenceFailed={presenceFailed}
           unlisted={state === "gone"}
           loading={conversation === null && state === "loading"}
@@ -223,9 +230,11 @@ export function Conversation({
           <div className="conversation-column" ref={column} role="group" aria-labelledby={nameId} tabIndex={0}>
             <div className="conversation-flow">
               {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
-              {/* The page's own messages go here, after the last item and before
-                  the cards. It's empty as yet. */}
+              {/* The page's own messages go here, after the last item. It's empty
+                  as yet. */}
               <div className="conversation-own" />
+              {reason.whole}
+              <WaitItems lineId={lineId} wait={wait} />
               <div className="conversation-cards" ref={cards}>
                 <InColumn value={view}>{card}</InColumn>
               </div>

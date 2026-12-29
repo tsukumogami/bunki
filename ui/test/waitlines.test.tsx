@@ -154,20 +154,22 @@ test("a read that can't tell says so under the harness mark; an unarmed wait sho
   assert.equal(line(row(failed, "stale")), `${CANT_TELL}.`);
 });
 
-test("the header is named by the session's name, its mark word and its line, and lists the whole wait", () => {
+test("the header is named by the session's name, its mark word and its line, and the whole wait is listed after the messages, right before the cards", () => {
   const wait = shown().get("checker");
-  const html = renderToStaticMarkup(<Conversation name="checker" mark="your_turn" wait={wait} conversation={null} state="loading" />);
+  const html = renderToStaticMarkup(<Conversation name="checker" mark="your_turn" wait={wait} conversation={null} state="loading" card={<section>A card</section>} />);
   const header = /<header[^>]*>.*<\/header>/.exec(html)?.[0] ?? "";
   const ids = (/aria-labelledby="([^"]*)"/.exec(header)?.[1] ?? "").split(" ");
   assert.equal(ids.length, 3);
-  // The line and the items stand under the header, in the conversation's top.
+  // The line stands under the header, and names the list of the items.
   const lines = /<div class="conversation-top".*/.exec(html)?.[0] ?? "";
   const byId = (id: string) => new RegExp(`id="${id.replace(/[:]/g, "\\$&")}"[^>]*>([^<]*)<`).exec(header + lines)?.[1];
   assert.deepEqual(ids.map(byId), ["checker", "Will resume", "Waiting on checks: build"]);
   assert.match(header, /role="group"/);
+  assert.match(lines, new RegExp(`<div class="conversation-own"></div><ul class="conversation-wait-items" aria-labelledby="${ids[2]}">.*?</ul><div class="conversation-cards"><section>A card</section>`));
+  assert.ok(lines.indexOf("conversation-column") < lines.indexOf("conversation-wait-items"), "it scrolls with the messages");
   const items = [...lines.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
-  assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5m"]);
-  assert.match(lines, /<li class="conversation-wait-recorded">Recorded 5m<\/li>/);
+  assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5 min"]);
+  assert.match(lines, /<li class="conversation-wait-recorded">Recorded 5 min<\/li>/);
 });
 
 test("a header with no wait line is named by its name and mark word alone", () => {

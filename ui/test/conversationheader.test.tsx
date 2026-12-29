@@ -53,7 +53,7 @@ test("the header has the name, then the state's word, a dot and the last active 
   await withView(<WholeHeader name="fix-report-0" mark="working" steps={{ status: "running", runs: RUNS }} />, async (view) => {
     assert.equal(view.all("head-name")[0]?.textContent, "fix-report-0");
     assert.equal(view.all("mark-word")[0]?.textContent, "Working");
-    assert.equal(view.all("head-mark")[0]?.textContent, "Working· ", "the dot stays with the word, so no line begins with it");
+    assert.equal(view.all("head-mark")[0]?.textContent, "Working· ", "the dot stays with the word, and shows however long the step is");
     assert.equal(view.all("head-step")[0]?.textContent, "Running the testsrunning_the_tests", "the raw name is there for its tip");
     assert.deepEqual(tips(view), [], "and not shown");
   });
@@ -121,18 +121,21 @@ test("a name cut off can be read in full by pointer and key, and one that fits t
   });
 });
 
-test("what the header said before is said under its line, in the same order, with nothing left out", async () => {
+test("the wait's line, a removal's notice and what else goes wrong stand under the header, in that order, without the wait's items or the step", async () => {
   const wait: SessionWait = { mark: "waiting", line: "It waits for you.", items: ["one", "two"], recorded: "Recorded at 10:00", stale: true } as unknown as SessionWait;
   await withView(
-    <WholeHeader name="x" nameId="the-name" mark="your_turn" wait={wait} steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
+    <WholeHeader name="x" nameId="the-name" mark="your_turn" wait={wait} steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" />} />,
     async (view) => {
       const lines = view.all("head-lines")[0];
       assert.ok(lines);
       let at = -1;
-      for (const said of ["It waits for you.", "one", "two", "Recorded at 10:00", REMOVE_UNKNOWN, "The workflow step can't be read.", PRESENCE_FAILED, "This session is no longer listed.", "Loading..."]) {
+      for (const said of ["It waits for you.", REMOVE_UNKNOWN, PRESENCE_FAILED, "This session is no longer listed.", "Loading..."]) {
         const next = lines.textContent.indexOf(said, at + 1);
         assert.ok(next > at, `${said} is there, in its order`);
         at = next;
+      }
+      for (const elsewhere of ["one", "two", "Recorded at 10:00", "The workflow step can't be read."]) {
+        assert.ok(!lines.textContent.includes(elsewhere), `${elsewhere} stands somewhere else`);
       }
       assert.equal(view.all("conversation-wait")[0]?.getAttribute("title"), STALE_TITLE);
       const names = view.role("group")?.getAttribute("aria-labelledby")?.split(" ") ?? [];
@@ -142,32 +145,11 @@ test("what the header said before is said under its line, in the same order, wit
   );
 });
 
-test("the lines under the header are a stop for Tab only while their box scrolls, named by the session", async () => {
-  const heights = { scroll: 80, client: 80 };
-  Object.defineProperty(FakeElement.prototype, "scrollHeight", { configurable: true, get: () => heights.scroll });
-  Object.defineProperty(FakeElement.prototype, "clientHeight", { configurable: true, get: () => heights.client });
-  try {
-    await withWidths({ scroll: 100, client: 100 }, async (resized) => {
-      await withView(<WholeHeader name="x" mark="working" presenceFailed />, async (view) => {
-        const { act } = await import("react");
-        const read = () => {
-          const box = view.all("conversation-top")[0];
-          return ["tabindex", "role", "aria-labelledby"].map((name) => box?.getAttribute(name) ?? null);
-        };
-        assert.deepEqual(read(), [null, null, null], "all of it shows");
-        heights.scroll = 200;
-        await act(async () => resized());
-        assert.deepEqual(read(), ["0", "group", "name-id"], "the arrow keys scroll it once Tab reaches it");
-        assert.equal(view.all("head-name")[0]?.getAttribute("id"), "name-id");
-        heights.client = 200;
-        await act(async () => resized());
-        assert.deepEqual(read(), [null, null, null], "on a low window the box is as tall as the lines");
-      });
-    });
-  } finally {
-    Reflect.deleteProperty(FakeElement.prototype, "scrollHeight");
-    Reflect.deleteProperty(FakeElement.prototype, "clientHeight");
-  }
+test("the lines under the header are no stop for Tab: their box never scrolls", async () => {
+  await withView(<WholeHeader name="x" mark="working" presenceFailed />, async (view) => {
+    const box = view.all("conversation-top")[0];
+    assert.deepEqual(["tabindex", "role", "aria-labelledby"].map((name) => box?.getAttribute(name) ?? null), [null, null, null]);
+  });
 });
 
 test("the state reads Can't tell when nothing says what the session does, whatever else is known", async () => {
@@ -197,7 +179,7 @@ test("the name is one line that ends in an ellipsis, and the header closes with 
   assert.equal(of(".head-dot").get("white-space"), "pre", "and keeps the space after it");
   assert.equal(of(".conversation-head").get("align-items"), "center");
   assert.equal(of(".head-button").get("height"), "32px", "the menu's place counts on it");
-  assert.equal(of(".more-menu").get("top"), "calc(50% + 19px)", "under the dots, which stand in the middle however many lines the step takes");
+  assert.equal(of(".more-menu").get("top"), "calc(50% + 19px)", "under the dots, which stand in the middle with or without the second line");
   const lines = of(".head-lines");
   assert.equal(lines.get("overflow-wrap"), "anywhere", "a long step name widens none of the lines");
   for (const property of ["height", "max-height", "overflow", "overflow-y"]) {
