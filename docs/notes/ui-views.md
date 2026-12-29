@@ -202,7 +202,7 @@ The window is a top bar over two regions, the rail and the main area, which
 takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
 column is still in the markup, with `display: none`. The window itself never
 scrolls: each region scrolls on its own, but for the main area while a
-conversation shows, whose own column scrolls then. Each is positioned (`.column`
+conversation shows, whose own column scrolls then, as long as there's room for it. Each is positioned (`.column`
 in `ui/src/styles.css`), so a box drawn out of the flow in it, such as the
 rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
@@ -361,14 +361,14 @@ notice when that comes (`showNotice` in `ui/src/Conversation.tsx`). Between them
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
 draws itself (`.conversation-own`), then the permission card, the question card
-or the hand-off notice. The main region doesn't scroll while a conversation
-shows. A conversation shorter than the column stands at its lower end, over the
+or the hand-off notice. The main region scrolls while a conversation
+shows only when no room is left for the column. A conversation shorter than the column stands at its lower end, over the
 box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
 every commit and whenever the column or what it holds changes size. A
 conversation opens at its end and follows it: new items show there. A scroll up,
-however short, stops that, and the first item in view then stays where it is, whatever arrives,
+of half a pixel or more, stops that, and the first item in view then stays where it is, whatever arrives,
 loads or goes above or below it. When the column's width changes, a long item cut by
 the upper edge breaks its lines anew over the edge too. So then the first item or
 card whose top is in view stays instead, or, when one item fills the view, the line
@@ -420,7 +420,7 @@ judged by the time the press was made. A mouse press or a tap it drops doesn't
 move the focus either, or the next space typed would press the button.
 The button to the newest end lies over the column's lower edge, and in a narrow
 window over a card's buttons. When it goes, moves or gets narrower and so leaves
-free a part of one it lay over, that counts as a move of the card too, and what the
+free a part of one it lay over or stood close beside, that counts as a move of the card too, and what the
 button lay over counts as not having been under the pointer. When it went by itself,
 as when a question ends elsewhere, the card makes room as above. After a press on it,
 or the person's own scroll, no room is made: the card stays where that put it, and

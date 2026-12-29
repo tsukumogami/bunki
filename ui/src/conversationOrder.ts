@@ -105,7 +105,7 @@ function lineAt(el: Element, edge: number): Range | undefined {
 
 // keep is what to keep from now on. What was kept stays so while it stands
 // where it stood: a window made narrower and wider again, in many small steps,
-// then shows what it showed at first.
+// then shows what it showed at first, unless something else moved it in between.
 function keep(column: HTMLElement, now: Seen, was: Steady | undefined): Steady | undefined {
   if (was !== undefined) {
     const at = placeOf(was, now);
@@ -325,7 +325,8 @@ export function useReadingPlace(
     // be the browser's rounding where the column's size changed, or at the end:
     // the heights are whole pixels, and scrollTop isn't.
     const sized = was !== null && (now.scrollHeight !== was.scrollHeight || now.bottom - now.top !== was.bottom - was.top);
-    const up = was === null ? 0 : (sized ? from : was.scrollTop) - now.scrollTop;
+    const left = was !== null && !sized ? was.scrollTop : from;
+    const up = was === null ? 0 : left - now.scrollTop;
     if (sized ? up > 1 : up > 0.4 && (up > 0.99 || endOf(el) - now.scrollTop >= 1)) {
       following.current = false;
     } else if (endOf(el) === 0 || (!cut && now.scrollTop > from && endOf(el) - now.scrollTop <= AT_END)) {
@@ -366,7 +367,7 @@ export function useReadingPlace(
         }
       }
     }
-    note(was === null || Math.abs(now.scrollTop - from) < 0.01);
+    note(was === null || Math.abs(now.scrollTop - left) < (sized ? 1 : 0.01));
   }, [column, cards, note, goToEnd]);
 
   // Runs after every commit: no dependency list.

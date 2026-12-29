@@ -177,9 +177,16 @@ function onLid(lid: Spot | null): boolean {
   return lid !== null && under([lid], NO_EDGES, 0, 0).length > 0;
 }
 
-// opens says the lid lay over a part of one of the buttons that it leaves free
-// now.
-function opens(at: readonly Spot[], edges: Edges, was: Spot | null, lid: Spot | null): boolean {
+// widened is a button and what's beside it as far as a finger's room.
+function widened(s: Spot): Spot {
+  return { top: s.top - TOUCH_CLEAR, bottom: s.bottom + TOUCH_CLEAR, left: s.left - TOUCH_CLEAR, right: s.right + TOUCH_CLEAR };
+}
+
+// opens says the lid lay over a part of one of the buttons, or beside it, that
+// it leaves free now: a tap meant for the lid would go to a button that near.
+function opens(at: readonly Spot[], edges: Edges, before: Spot | null, now: Spot | null): boolean {
+  const was = before && widened(before);
+  const lid = now && widened(now);
   return (
     was !== null &&
     at.some((s) => {
@@ -218,7 +225,7 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // A column that grows, as the message box under it shrinks, can uncover a button
 // that didn't move. That counts as a move too. So does the button over the
 // column's lower edge, as it goes, moves or gets narrower and leaves free a part
-// of a button it lay over. When it went by itself, room is left as above. After
+// of a button it lay over or stood close beside. When it went by itself, room is left as above. After
 // a press on it, or the person's own scroll, none is: the card stays where that
 // put it, and only takes no press for a while.
 //
