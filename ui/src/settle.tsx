@@ -115,7 +115,8 @@ type Name = string | Element;
 // but not what the browser scrolls back when a list got shorter. The other is
 // what they did at once themselves: with a press, as in folding a branch, but for
 // a button that a click brought under the pointer, which a double-click would
-// hit; with Esc or one of the keys in keys.ts; or by moving the list's edge.
+// hit; with Esc or one of the keys in keys.ts; by emptying the search; or by
+// moving the list's edge.
 export function useSettle(): void {
   useEffect(() => {
     let last = new Map<Name, Place>();
@@ -291,6 +292,12 @@ export function useSettle(): void {
         own = null;
       }, 0);
     };
+    // Emptying a field, however it's done, brings back what the search left out.
+    const emptied = (e: Event) => {
+      if ((e.target as Partial<HTMLInputElement> | null)?.value?.trim() === "") {
+        mine("key");
+      }
+    };
     const press = (e: Event) => {
       if (e.type === "pointerdown") {
         held = e.target;
@@ -368,6 +375,7 @@ export function useSettle(): void {
     document.addEventListener("pointermove", drag, true);
     document.addEventListener("pointerdown", press, true);
     document.addEventListener("keydown", press, true);
+    document.addEventListener("input", emptied, true);
     document.addEventListener("pointerup", ended, true);
     document.addEventListener("pointercancel", ended, true);
     document.addEventListener("keyup", ended, true);
@@ -384,6 +392,7 @@ export function useSettle(): void {
       document.removeEventListener("pointermove", drag, true);
       document.removeEventListener("pointerdown", press, true);
       document.removeEventListener("keydown", press, true);
+      document.removeEventListener("input", emptied, true);
       document.removeEventListener("pointerup", ended, true);
       document.removeEventListener("pointercancel", ended, true);
       document.removeEventListener("keyup", ended, true);
