@@ -127,7 +127,7 @@ const answerPrelude = `package kotorun
 import ("context"; "os/exec"; "github.com/tsukumogami/bunki/core/internal/kotostore")
 const (subDecisions = "decisions"; subAnswer = "answer"; subHistory = "history"; subContent = "content"; subRead = "read"; flagProgram = "--program"; programBunki = "bunki"; flagBy = "--by"; personHandle = "person:owner"; endOfFlags = "--"; RootDir = "/")
 const (programOther = "other"; personOther = "person:someone"; flagText = "--text=x")
-type invocation struct{ args []string; dir string; store []string }
+type invocation struct{ args []string; dir string; store func() []string }
 type Dir struct{ s string }
 func (d Dir) Arg() string { return d.s }
 type NeedID struct{ s string }
@@ -592,7 +592,7 @@ import "github.com/tsukumogami/bunki/core/internal/kotostore"
 var s = kotostore.Settings{nil}
 `)},
 	{"the read of a question's history given the store settings", RuleStoreSettings, answerPlant("historystore.go", `func (r Runner) History(ctx context.Context, s kotostore.Settings, id NeedID) error {
-	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, endOfFlags, id.Arg()}, dir: RootDir, store: s.StoreEnv()})
+	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, endOfFlags, id.Arg()}, dir: RootDir, store: s.StoreEnv})
 }
 `)},
 	{"the content read given the store settings", RuleStoreSettings, answerPlant("contentstore.go", `func (r Runner) Content(ctx context.Context, env []string, id NeedID) error {
@@ -609,8 +609,8 @@ var s = kotostore.Settings{nil}
 `)},
 	{"an answer without the store settings", RuleStoreSettings, answerPlant("nostore.go", answerCall(answerWords, ""))},
 	{"an answer given other settings than its own", RuleStoreSettings, answerPlant("otherstore.go", answerCall(answerWords, `, store: []string{"x"}`))},
-	{"an answer for another person", RuleRunnerShape, answerPlant("person.go", answerCall(`subDecisions, subAnswer, flagProgram, programBunki, flagBy, personOther`, `, store: s.StoreEnv()`))},
-	{"an answer under another program's name", RuleRunnerShape, answerPlant("program.go", answerCall(`subDecisions, subAnswer, flagProgram, programOther, flagBy, personHandle`, `, store: s.StoreEnv()`))},
+	{"an answer for another person", RuleRunnerShape, answerPlant("person.go", answerCall(`subDecisions, subAnswer, flagProgram, programBunki, flagBy, personOther`, `, store: s.StoreEnv`))},
+	{"an answer under another program's name", RuleRunnerShape, answerPlant("program.go", answerCall(`subDecisions, subAnswer, flagProgram, programOther, flagBy, personHandle`, `, store: s.StoreEnv`))},
 	{"a store setting filled in with os.LookupEnv", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
 import "os"
 const region = "KOTO_SESSION_CLOUD_REGION"
@@ -656,38 +656,69 @@ type Settings []string
 import "github.com/tsukumogami/bunki/core/internal/niwarun"
 var region = niwarun.Env
 `)},
-	{"an invocation's store settings set where koto is started", RuleStoreSettings, answerPlant("setinrun.go", `type second struct{}
-func (second) run(ctx context.Context, inv invocation, env []string) { inv.store = env }
+	{"an invocation's store settings set where koto is started", RuleStoreSettings, source(kotoPkg, "setinrun.go", `package kotorun
+type invocation struct{ store func() []string }
+type Runner struct{}
+func (Runner) run(inv invocation, env func() []string) { inv.store = env }
 `)},
-	{"the address of an invocation's store settings taken where koto is started", RuleStoreSettings, answerPlant("addressinrun.go", `type second struct{}
-func (second) run(ctx context.Context, inv invocation) *[]string { return &inv.store }
+	{"the address of an invocation's store settings taken where koto is started", RuleStoreSettings, source(kotoPkg, "addressinrun.go", `package kotorun
+type invocation struct{ store func() []string }
+type Runner struct{}
+func (Runner) run(inv invocation) *func() []string { return &inv.store }
+`)},
+	{"an invocation's store settings read by another type's method named as the start of koto", RuleStoreSettings, answerPlant("otherrun.go", `type second struct{}
+func (second) run(inv invocation) []string { return inv.store() }
+`)},
+	{"the answer run a second way, by another method", RuleStoreSettings, answerPlant("again.go", `func (r Runner) AnswerAgain(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv})
+}
+`)},
+	{"the answer run a second way, by another type's method of that name", RuleStoreSettings, answerPlant("secondtype.go", `type second struct{ r Runner }
+func (x second) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
+	return x.r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv})
+}
+`)},
+	{"the store settings called where the answer gets them", RuleStoreSettings, answerPlant("called.go", answerCall(answerWords, `, store: s.StoreEnv()`))},
+	{"a koto run with the store settings and no words of its own", RuleStoreSettings, answerPlant("bare.go", `func (r Runner) bare(ctx context.Context, env func() []string) error { return r.run(ctx, invocation{store: env}) }
+`)},
+	{"the store settings read by another function of the page's server", RuleStoreSettings, source(apiPkg, "readagain.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+func keep(folder string) { _, _ = kotostore.Read(folder) }
+`)},
+	{"the store settings read outside the page's server", RuleStoreSettings, source(needsPkg, "readagain.go", `package needs
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+func answerSettings(folder string) { _, _ = kotostore.Read(folder) }
+`)},
+	{"the store settings read for a look or a press (control)", "", source(apiPkg, "readsettings.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+func answerSettings(folder string) { _, _ = kotostore.Read(folder) }
 `)},
 	{"an answer given settings that aren't its caller's", RuleStoreSettings, answerPlant("globalstore.go", `var kept kotostore.Settings
-`+answerCall(answerWords, `, store: kept.StoreEnv()`))},
-	{"an answer given what another method of its settings returns", RuleStoreSettings, answerPlant("othermethod.go", answerCall(answerWords, `, store: s.Names()`))},
+`+answerCall(answerWords, `, store: kept.StoreEnv`))},
+	{"an answer given what another method of its settings returns", RuleStoreSettings, answerPlant("othermethod.go", answerCall(answerWords, `, store: s.Names`))},
 	{"an option built without its constructor", RuleValidatedLit, answerPlant("optionlit.go", `func f(s string) Option { return Option{s} }
 `)},
 	{"a decision built without its constructor", RuleValidatedLit, answerPlant("decisionlit.go", `func f(s string) Decision { return Decision{s} }
 `)},
 	{"an answer whose last value isn't a decision", RuleRunnerShape, answerPlant("notdecision.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
-	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), n.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), n.Arg()}, dir: dir.Arg(), store: s.StoreEnv})
 }
 `)},
 	{"an answer whose session isn't a session's name", RuleRunnerShape, answerPlant("notsession.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
-	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, d.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, d.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv})
 }
 `)},
 	{"an answer without the end of its flags", RuleRunnerShape, answerPlant("noend.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
-	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv})
 }
 `)},
-	{"an answer with a flag added", RuleRunnerShape, answerPlant("flag.go", answerCall(answerWords+`, flagText`, `, store: s.StoreEnv()`))},
+	{"an answer with a flag added", RuleRunnerShape, answerPlant("flag.go", answerCall(answerWords+`, flagText`, `, store: s.StoreEnv`))},
 	{"an answer whose option is a plain string", RuleRunnerArgs, answerPlant("plain.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o string, n SessionName, d Decision) error {
-	return r.run(ctx, invocation{args: []string{`+answerWords+`, o, endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o, endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv})
 }
 `)},
 	{"an answer run from another folder", RuleRunDir, answerPlant("folder.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, o Option, n SessionName, d Decision) error {
-	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: RootDir, store: s.StoreEnv()})
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: RootDir, store: s.StoreEnv})
 }
 `)},
 	{"a question koto holds answered by another handler", RulePermAnswer, source(apiPkg, "press.go", `package api
@@ -710,7 +741,11 @@ func f(s string) { _, _ = kotorun.NewOption(s) }
 	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, flagText, endOfFlags, id.Arg()}, dir: RootDir})
 }
 `)},
-	{"the answer to a question and the read of its history (control)", "", answerPlant("answer.go", answerCall(answerWords, `, store: s.StoreEnv()`)+`func (r Runner) History(ctx context.Context, id NeedID) error {
+	{"a history read run from an instance's folder", RuleRunDir, answerPlant("historydir.go", `func (r Runner) History(ctx context.Context, dir Dir, id NeedID) error {
+	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, endOfFlags, id.Arg()}, dir: dir.Arg()})
+}
+`)},
+	{"the answer to a question and the read of its history (control)", "", answerPlant("answer.go", answerCall(answerWords, `, store: s.StoreEnv`)+`func (r Runner) History(ctx context.Context, id NeedID) error {
 	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, endOfFlags, id.Arg()}, dir: RootDir})
 }
 `)},

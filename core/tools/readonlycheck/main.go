@@ -52,11 +52,13 @@
 // answer to a question: core/internal/kotostore's settings.go may name the
 // seven variables that say where a session's record is kept, which it reads from
 // the settings file of the session that asked and never from bunki-core's own
-// environment, and kotostore.Settings' StoreEnv(), the one way to take the
-// values out, may be called only as the store: of the answer's invocation. No
-// other koto run may be given one, and only the function that starts koto may
-// read it. In kotostore itself only that method may read the values from their
-// type, and the package may import only core/internal/fsread from this module.
+// environment. Only core/internal/api's answerSettings may have them read, and
+// kotostore.Settings' StoreEnv, the one way to take the values out, may stand
+// only as the store: of the answer's invocation, which only kotorun's
+// Runner.AnswerNeed may build. No other koto run may be given one, and only the
+// method that starts koto may read it. In kotostore itself only StoreEnv may read
+// the values from their type, which has that one field, and the package may import
+// only core/internal/fsread from this module.
 // The data-directory package
 // (core/internal/appdata) is the one broad exception: it may create its
 // directory and set its mode, and import syscall for its lock. The

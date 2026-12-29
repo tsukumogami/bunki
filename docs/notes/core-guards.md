@@ -214,25 +214,43 @@ as text it makes the file one that lacks a name.
   no other `KOTO_SESSION_` name. That package may not call `os`'s reads of the
   environment, and may import only `fsread` from this module, so no helper elsewhere
   reads it for it.
-- `Settings.StoreEnv()` is the one way to take the values out: nothing else in
+- Only `answerSettings` in `core/internal/api`, which serves the look and the press,
+  may call `kotostore.Read`.
+- `Settings.StoreEnv` is the one way to take the values out: nothing else in
   `kotostore` may read them from the type, and `Settings` may have no field but the
-  one that rule names. The call may stand only as the `store:` of the answer's
-  invocation in kotorun. No other koto run may have a `store:`, the history read
-  included, and only `run` may read it.
+  one that rule names. The method may stand only as the `store:` of the answer's
+  invocation, uncalled, and only `Runner.AnswerNeed` in kotorun may build that
+  invocation. No other koto run may have a `store:`, the history read included, and
+  only `Runner.run` may call it.
 - The answer has one shape, with one person, one program name and a validated
   option, session name and decision id. `kotorun.NewOption` is called only from
   `core/internal/needs`, on the labels koto keeps for the question.
 - Only `pressAnswer` in `core/internal/api`, the handler of a person's press, may
   call `AnswerNeed`.
 
+The check reads the source one expression at a time, so it leaves three things to
+the person who reads a change:
+
+- Inside `kotostore`, `Read` and `pick` hold the file's text and the values before
+  they are in a `Settings`, and inside kotorun `Runner.run` holds them again to
+  start koto. No rule says what those three functions do with them.
+- The rule on names reads one string at a time. A name put together from pieces, or
+  code that passes on every variable of a file or of an environment, isn't seen.
+- `answerSettings` hands a `Settings` to its two callers. No rule says how long they
+  keep it. It can't be printed, and only `AnswerNeed` can take anything out of it.
+
 koto is handed the values, so its own output can repeat them. What of it bunki passes
 on, and the check it goes through first, is in
 [core-koto-reads.md](core-koto-reads.md), "Answering a question".
 
 `Settings` prints as a fixed word in every `fmt` form and in JSON, and its
-errors say only which kind of thing was wrong. Two limits stand: another program
-of the same user can read koto's environment while koto runs, and Go can't
-promise that a key is wiped from memory once it was read. A niwa command that
+errors say only which kind of thing was wrong. In a koto run's description the values
+sit behind a function, so no print of one shows them either. Three limits stand:
+another program of the same user can read koto's environment while koto runs; Go can't
+promise that a key is wiped from memory once it was read; and a program of the same
+user that swaps a folder for a link right after the place of the file was checked, or
+made the file a second name (a hard link) of one outside the instance, isn't noticed.
+Such a program could as well write its own settings into the file. A niwa command that
 gives an answer these settings itself could one day replace reading the file.
 
 ## The page's address

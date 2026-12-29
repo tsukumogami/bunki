@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -111,7 +112,7 @@ func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o
 	if !s.Known() || dir.Arg() == "" || o.Arg() == "" || n.Arg() == "" || d.Arg() == "" {
 		return Result{}, ErrNoAnswer
 	}
-	return r.run(ctx, invocation{args: []string{subDecisions, subAnswer, flagProgram, programBunki, flagBy, personHandle, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), max: AnswerMaxAnswer, cut: AnswerTimeout, store: s.StoreEnv()})
+	return r.run(ctx, invocation{args: []string{subDecisions, subAnswer, flagProgram, programBunki, flagBy, personHandle, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), max: AnswerMaxAnswer, cut: AnswerTimeout, store: s.StoreEnv})
 }
 
 // History runs `koto decisions history -- <id>` from RootDir on the local store:
@@ -130,9 +131,10 @@ func (r Runner) History(ctx context.Context, id NeedID) (Result, error) {
 const minPart = 8
 
 // holdsAny reports, for a text, whether it holds the value of one of env's
-// NAME=value entries, or, of an address, what follows its scheme, its host or the
-// name and password in it. A value with a colon and no scheme is read as an address
-// too.
+// NAME=value entries, or, of an address, what follows its scheme, its host, the
+// name and password in it, or any other part of it of minPart characters or more: a
+// label of its host, a folder of its path or a value of its query, since each can
+// name an account. A value with a colon and no scheme is read as an address too.
 func holdsAny(env []string) func(string) bool {
 	return func(text string) bool {
 		text = strings.ToLower(text)
@@ -147,6 +149,7 @@ func holdsAny(env []string) func(string) bool {
 			if u, err := url.Parse("//" + address); err == nil && strings.Contains(value, ":") {
 				password, _ := u.User.Password()
 				looked = append(looked, u.Host, u.Hostname(), u.User.Username(), password)
+				looked = append(looked, longParts(address)...)
 			}
 			for _, v := range looked {
 				if holdsWord(text, v) {
@@ -156,6 +159,13 @@ func holdsAny(env []string) func(string) bool {
 		}
 		return false
 	}
+}
+
+// longParts are the parts of an address of minPart characters or more, as they
+// stand in it.
+func longParts(address string) []string {
+	parts := strings.FieldsFunc(address, func(r rune) bool { return strings.ContainsRune("/.:@?&=#", r) })
+	return slices.DeleteFunc(parts, func(p string) bool { return len(p) < minPart })
 }
 
 // holdsWord reports whether text holds v, as a word of its own when v is short.

@@ -138,9 +138,10 @@ var ctorCallers = map[string]map[string]string{
 // The store settings an answer to a question runs with. storeFile is the one
 // file that may name koto's session variables, storeNames the ones it may
 // name, and storeEnvMethod the one way to take their values out, which only
-// the exact shape with a store may do. storeField is the field of a kotorun
-// invocation that carries them, and storeRunner the one function that reads
-// it, to start koto.
+// the exact shape with a store may do, in the one method needAnswerMethod.
+// storeField is the field of a kotorun invocation that carries them, and
+// storeRunner the one method of kotoRunner that reads it, to start koto.
+// storeRead reads the settings of one session, for storeReader alone.
 const (
 	storeFile      = "settings.go"
 	storeEnvMethod = "StoreEnv"
@@ -148,6 +149,9 @@ const (
 	storeValues    = "env"
 	storeType      = "Settings"
 	storeRunner    = "run"
+	storeRead      = "Read"
+	storeReader    = "answerSettings"
+	kotoRunner     = "Runner"
 )
 
 var storeNames = []string{
@@ -367,7 +371,7 @@ type runner struct {
 // closures included. A runner with exact shapes also takes the dir rules of
 // a runner with exact: an invocation's dir is set only in its literal and an
 // exec.Cmd's Dir only from an invocation's dir. With store set, the literal's
-// store: is the StoreEnv() of the function's unchanged parameter of the type
+// store: is the method StoreEnv of the function's unchanged parameter of the type
 // named store; no other literal may set store:.
 type exactShape struct {
 	words      []string
@@ -915,9 +919,10 @@ func (c *fileChecker) kotoBackend(lit *ast.BasicLit) {
 }
 
 // storeSettings holds the values of the store settings to the one koto run
-// that may have them. Nothing takes them out of their type but the store: of
-// the exact shape that has one (exactLit allows that call), nothing else sets
-// or reads an invocation's store but the function that starts koto, and the
+// that may have them. One function reads them, for a person's look or press.
+// Nothing takes them out of their type but the store: of the exact shape that
+// has one, in the one method that runs it (storeOf allows that), nothing else
+// sets or reads an invocation's store but the method that starts koto, and the
 // settings' own package reads their values only in the method StoreEnv,
 // calls none of os's reads of the environment and imports nothing else of this
 // module but the file reader. Settings has the one field that rule names, so a
@@ -949,13 +954,16 @@ func (c *fileChecker) storeSettings(n ast.Node) {
 			c.add(RuleStoreSettings, n.Pos(), only+"only "+storeEnvMethod+" may read them from their type")
 		}
 		if n.Sel.Name == storeEnvMethod && !c.allowed[n.Pos()] {
-			c.add(RuleStoreSettings, n.Pos(), only+storeEnvMethod+" may be called only as the store: of that koto run")
+			c.add(RuleStoreSettings, n.Pos(), only+storeEnvMethod+" may stand only as the store: of that koto run")
 		}
-		if c.pkg == kotoPkg && n.Sel.Name == storeField && c.fn != storeRunner {
-			c.add(RuleStoreSettings, n.Pos(), only+"only "+storeRunner+" may read an invocation's "+storeField)
+		if c.pkg == kotoPkg && n.Sel.Name == storeField && !c.inKotoRunner(storeRunner) {
+			c.add(RuleStoreSettings, n.Pos(), only+"only "+kotoRunner+"'s "+storeRunner+" may read an invocation's "+storeField)
 		}
 		if p, name, ok := c.qualified(n); ok && c.pkg == storePkg && p == "os" && slices.Contains(environReads, name) {
 			c.add(RuleStoreSettings, n.Pos(), "a missing store setting is never filled in from bunki-core's own environment")
+		}
+		if p, name, ok := c.qualified(n); ok && p == storePkg && name == storeRead && (c.pkg != apiPkg || c.fn != storeReader) {
+			c.add(RuleStoreSettings, n.Pos(), only+"only "+apiPkg+"'s "+storeReader+" may read them")
 		}
 	case *ast.AssignStmt:
 		if c.pkg == kotoPkg && slices.ContainsFunc(n.Lhs, isField) {
@@ -968,6 +976,11 @@ func (c *fileChecker) storeSettings(n ast.Node) {
 	}
 }
 
+// inKotoRunner reports whether the checked code is in kotoRunner's method name.
+func (c *fileChecker) inKotoRunner(name string) bool {
+	return c.fn == name && receiver(c.fnDecl) == kotoRunner
+}
+
 // onlyField reports whether t is a struct with one field, called name.
 func onlyField(t *ast.TypeSpec, name string) bool {
 	st, ok := t.Type.(*ast.StructType)
@@ -975,8 +988,10 @@ func onlyField(t *ast.TypeSpec, name string) bool {
 }
 
 // storeOf checks the store: of a runner's literal, whose args are of the exact
-// shape es when shaped. A shape with a store must have it, the StoreEnv() of
-// the function's unchanged parameter of its type, and nothing else may.
+// shape es when shaped. A shape with a store must have it, the method StoreEnv
+// of the function's unchanged parameter of its type, not called, and nothing else
+// may. Only the method that answers a question may run that shape: a second one
+// like it would be a second way to hand out the settings.
 func (c *fileChecker) storeOf(lit *ast.CompositeLit, store ast.Expr, es exactShape, shaped bool) {
 	if !shaped || es.store == "" {
 		if store != nil {
@@ -984,15 +999,17 @@ func (c *fileChecker) storeOf(lit *ast.CompositeLit, store ast.Expr, es exactSha
 		}
 		return
 	}
-	if call, ok := store.(*ast.CallExpr); ok && len(call.Args) == 0 {
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == storeEnvMethod {
-			if id, ok := sel.X.(*ast.Ident); ok && c.isParam(id.Name, es.store) {
-				c.allowed[sel.Pos()] = true
-				return
-			}
+	if !c.inKotoRunner(needAnswerMethod) {
+		c.add(RuleStoreSettings, lit.Pos(), fmt.Sprintf("%s command %q gets the store settings, so only %s's %s may run it", c.runner.program, strings.Join(es.words, " "), kotoRunner, needAnswerMethod))
+		return
+	}
+	if sel, ok := store.(*ast.SelectorExpr); ok && sel.Sel.Name == storeEnvMethod {
+		if id, ok := sel.X.(*ast.Ident); ok && c.isParam(id.Name, es.store) {
+			c.allowed[sel.Pos()] = true
+			return
 		}
 	}
-	c.add(RuleStoreSettings, lit.Pos(), fmt.Sprintf("%s command %q must have store: set to the %s() of the function's unchanged %s parameter", c.runner.program, strings.Join(es.words, " "), storeEnvMethod, shortType(es.store)))
+	c.add(RuleStoreSettings, lit.Pos(), fmt.Sprintf("%s command %q must have store: set to the method %s, not called, of the function's unchanged %s parameter", c.runner.program, strings.Join(es.words, " "), storeEnvMethod, shortType(es.store)))
 }
 
 func (c *fileChecker) add(rule string, pos token.Pos, msg string) {

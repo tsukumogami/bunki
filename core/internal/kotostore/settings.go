@@ -5,8 +5,10 @@
 // them, and no error says more than which kind of thing was wrong: not the
 // value, not the variable's name, not the file's path.
 //
-// core/tools/readonlycheck holds this file to the seven names below, and the
-// values to kotorun's AnswerNeed.
+// core/tools/readonlycheck holds this file to the seven names below, Read to one
+// caller, and the values, once they are in a Settings, to kotorun's AnswerNeed.
+// Between the file and the Settings, in Read and pick, no check follows them:
+// that part is short so that a person can read it whole.
 package kotostore
 
 import (
@@ -80,7 +82,8 @@ func (s Settings) MarshalJSON() ([]byte, error) { return json.Marshal(hidden) }
 func (s Settings) Known() bool { return s.env != nil }
 
 // StoreEnv takes the values out, as NAME=value, for a process's environment.
-// Only kotorun's AnswerNeed may call it (core/tools/readonlycheck).
+// Only kotorun's AnswerNeed may name it, for its one run of koto, and only that
+// run calls it (core/tools/readonlycheck).
 func (s Settings) StoreEnv() []string {
 	if s.env == nil {
 		return nil
@@ -92,7 +95,9 @@ func (s Settings) StoreEnv() []string {
 // instance. The file counts only when, with every link followed, it lies inside
 // that folder, it's a regular file no other user can read or change, and it
 // holds what koto needs. A setting that's missing is never filled in from
-// anywhere else.
+// anywhere else. A program of the same user that swaps a folder for a link between
+// the two steps, or that made the file a second name of one elsewhere, isn't
+// noticed; it could write any settings into the file as well.
 func Read(instance string) (Settings, error) {
 	folder, err := fsread.Resolve(instance)
 	if err != nil {
