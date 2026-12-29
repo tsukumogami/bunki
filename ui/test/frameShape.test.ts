@@ -41,7 +41,7 @@ test("at every width the main area keeps its room, a folded list stays folded, a
 });
 
 test("a width out of bounds is brought to the nearest that's allowed, and one that's no number to the usual", () => {
-  assert.equal(frameOf(1600, open(12), false).column, 288);
+  assert.equal(frameOf(1600, open(12), false).column, 240);
   assert.equal(frameOf(1600, open(4000), false).column, 400);
   assert.equal(frameOf(1600, open(303.6), false).column, 304);
   assert.equal(frameOf(1600, open(Number.NaN), false).column, 304);
