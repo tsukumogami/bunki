@@ -113,8 +113,8 @@ func TestSendHeldNow(t *testing.T) {
 			call: "/ws s1 heron", result: resultDelivered, left: pagedata.HeldDelivered, declined: true},
 		{name: "declines the question it names", mode: modeDecline, request: "q1", mark: pagedata.MarkWaiting, asks: "q1", answer: delivered,
 			call: "/ws s1 heron", result: resultDelivered, left: pagedata.HeldDelivered},
-		{name: "declines a wait in the terminal", mode: modeDecline, mark: pagedata.MarkWaiting, answer: delivered,
-			call: "/ws s1 heron", result: resultDelivered, left: pagedata.HeldDelivered},
+		{name: "a decline that names nothing meets a wait in the terminal", mode: modeDecline, mark: pagedata.MarkWaiting, answer: delivered,
+			result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
 		{name: "the request it names has ended, and nothing waits", mode: modeDecline, request: "r1", mark: pagedata.MarkYourTurn, answer: delivered,
 			call: "/ws s1 heron", result: resultDelivered, left: pagedata.HeldDelivered},
 
@@ -128,7 +128,9 @@ func TestSendHeldNow(t *testing.T) {
 			result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
 		{name: "another question is open by now", mode: modeDecline, request: "r1", mark: pagedata.MarkWaiting, asks: "q1", answer: delivered,
 			result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
-		{name: "a request is open where the terminal's wait was", mode: modeDecline, mark: pagedata.MarkWaiting, card: "r1", answer: delivered,
+		{name: "a decline that names nothing meets a question", mode: modeDecline, mark: pagedata.MarkWaiting, asks: "q1", answer: delivered,
+			result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
+		{name: "a decline that names nothing meets a request", mode: modeDecline, mark: pagedata.MarkWaiting, card: "r1", answer: delivered,
 			result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
 		{name: "a wait in the terminal follows the request it names", mode: modeDecline, request: "r1", mark: pagedata.MarkWaiting, answer: delivered,
 			result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
@@ -142,6 +144,9 @@ func TestSendHeldNow(t *testing.T) {
 		{name: "niwa refuses it", mode: modeInterrupt, mark: pagedata.MarkWorking,
 			answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "transcript-gone"},
 			call:   "interrupt /ws s1 heron", result: resultRefused, reason: "transcript-gone", left: pagedata.HeldReturned},
+		{name: "niwa refuses the decline", mode: modeDecline, request: "r1", mark: pagedata.MarkWaiting, card: "r1",
+			answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "transcript-gone"},
+			call:   "/ws s1 heron", result: resultRefused, reason: "transcript-gone", left: pagedata.HeldReturned},
 		{name: "niwa's answer can't be read", mode: modeDecline, request: "r1", mark: pagedata.MarkWaiting, card: "r1",
 			answer: niwarun.Answer{Outcome: niwarun.Unreadable},
 			call:   "/ws s1 heron", result: resultUnreadable, left: pagedata.HeldReturned},
@@ -483,6 +488,7 @@ func TestSendHeldToAnOwnSession(t *testing.T) {
 		mode    string
 		open    string // "request" or "question"
 		another bool   // the press names another one than is open
+		unnamed bool   // the press names none
 		working bool
 		state   sessions.State
 		err     error
@@ -500,6 +506,8 @@ func TestSendHeldToAnOwnSession(t *testing.T) {
 		{name: "an interrupt meets a question", mode: modeInterrupt, open: "question", working: true, result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
 		{name: "another request is open", mode: modeDecline, open: "request", another: true, working: true, result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
 		{name: "another question is open", mode: modeDecline, open: "question", another: true, working: true, result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
+		{name: "a decline that names nothing meets a request", mode: modeDecline, open: "request", unnamed: true, working: true, result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
+		{name: "a decline that names nothing meets a question", mode: modeDecline, open: "question", unnamed: true, working: true, result: resultHeld, reason: refusal.Waiting, left: pagedata.HeldWaiting},
 		{name: "its process is starting", mode: modeInterrupt, err: no(sessions.ReasonStarting), call: "interrupt", result: resultHeld, left: pagedata.HeldWaiting},
 		{name: "it has finished", mode: modeInterrupt, state: sessions.Finished, result: resultRefused, reason: refusal.OwnFinished, left: pagedata.HeldReturned},
 		{name: "it finished just now", mode: modeInterrupt, err: no(sessions.ReasonFinished), call: "interrupt", result: resultRefused, reason: refusal.OwnFinished, left: pagedata.HeldReturned},
@@ -523,6 +531,9 @@ func TestSendHeldToAnOwnSession(t *testing.T) {
 			}
 			if c.another {
 				request = "another"
+			}
+			if c.unnamed {
+				request = ""
 			}
 			s.m.own.Working, s.m.err = c.working, c.err
 			if c.state != "" {

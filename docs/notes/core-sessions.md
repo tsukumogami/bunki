@@ -222,8 +222,8 @@ one, and any other query is 400 rather than a guess.
 
 `POST /api/tasks/{id}/held/{message}/send` sends the waiting message with that id
 before its turn's end (`sendheld.go`). Its `mode` is `interrupt` or `decline`, and
-`request` names the request or question a decline was offered for, empty for a wait
-that bunki shows neither of. `Store.BeginMessage` marks the message `sending` in its
+`request` names the request or question a decline was offered for. A decline that
+names none is held while the session waits, as one that names another is. `Store.BeginMessage` marks the message `sending` in its
 file before niwa has it, so of any number of presses one sends:
 
 | The message | The answer |

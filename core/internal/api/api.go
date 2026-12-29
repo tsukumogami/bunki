@@ -466,10 +466,10 @@ type ActResult struct {
 	RequestDeclined bool               `json:"request_declined,omitempty"`
 }
 
-// Send modes. decline is "Decline and send" for a task marked Waiting: a
-// plain retask, which ends the prompt the session is stopped on without
-// cutting a running tool. interrupt is "Interrupt and send" for a task
-// marked Working.
+// Send modes. interrupt cuts a turn short. decline ends the request or the
+// question the session is stopped on, which only a held message's own send does,
+// since that one names it (see sendHeld). A page from before that still sends it as
+// a message's mode, where it means now.
 const (
 	modeNow       = "now"
 	modeInterrupt = "interrupt"
@@ -480,12 +480,9 @@ const (
 // message sends the page's text to a listed task through niwa retask, run
 // from the task's workspace root, or holds it for the turn's end. niwa's
 // answer alone decides whether the message was delivered. A busy answer
-// becomes a held message. So does any send but "Decline and send" for a task
-// that waits on a person by now, whatever the page last read, since only that
-// one may decline a wait bunki-core knows of. Any other interrupt runs retask
-// with --interrupt, and every other send runs it without. A delivered message
-// ends the session's prompt, so the request bunki held for the task when the
-// send began is ended as declined; a refused or unreadable send leaves it held.
+// becomes a held message. So does any send for a task that waits on a person by
+// now, whatever the page last read: a message sent here declines nothing. An
+// interrupt runs retask with --interrupt, and every other send runs it without.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
@@ -553,11 +550,8 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	pending := ""
-	if s.requests != nil {
-		pending = s.requests.Pending(task.Entry.ID)
-	}
-	if body.Mode != modeDecline && (pending != "" || s.waiting(task)) {
+	// The mark first, as in sendHeldNiwa.
+	if s.waiting(task) || s.openFor(task.Entry.ID) != "" {
 		done()
 		s.holdFor(w, r, heldTask(task), body.Text, refusal.Waiting)
 		return
@@ -586,15 +580,11 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.hold(w, r, heldTask(task), body.Text, &answer)
 		return
 	}
-	res := actResult(answer)
-	if answer.Outcome == niwarun.Delivered && pending != "" {
-		res.RequestDeclined = s.requests.Decline(task.Entry.ID, pending)
-	}
-	writeJSON(w, res)
+	writeJSON(w, actResult(answer))
 }
 
-// waiting reports whether bunki-core marks task Waiting now, so only
-// "Decline and send" may go to it, whatever the page last read.
+// waiting reports whether bunki-core marks task Waiting now, so that a message
+// would decline what it waits on, whatever the page last read.
 func (s *Server) waiting(task tasks.Task) bool {
 	return s.markOf(task) == pagedata.MarkWaiting
 }

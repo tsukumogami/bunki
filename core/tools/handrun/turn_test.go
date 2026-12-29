@@ -22,17 +22,22 @@ import (
 // two of the run's reads.
 type talk struct {
 	mu    sync.Mutex
+	b     *bench
 	h     *hand
 	mark  string
 	items []pagedata.Item
 	card  *pagedata.Card
 	// notice stands in the conversation while a question is open.
 	notice *pagedata.Notice
-	sent   []string
+	// sent are the messages bunki was asked to send and those niwa was, by whom in
+	// throughBunki and seen.
+	sent         []string
+	throughBunki int
+	seen         int
 	// take is what the session does with a message.
 	take func(text string)
-	// refusing, when set, is niwa's reason for refusing every message.
-	refusing string
+	// refusing, when set, says that niwa refuses every message.
+	refusing bool
 	// listing, when set, answers the next read of the list with the mark it
 	// returns, in place of mark, and may move the session on.
 	listing func() string
@@ -84,9 +89,24 @@ func (s *talk) arrive(text string) {
 	}
 }
 
+// niwas has the session take each message the run gave the stand-in niwa itself
+// since the last look.
+func (s *talk) niwas() {
+	calls := s.b.verbs("retask")
+	for _, c := range calls[s.seen:] {
+		s.seen++
+		text := c.Args[len(c.Args)-1]
+		s.sent = append(s.sent, text)
+		if !s.refusing {
+			s.take(text)
+		}
+	}
+}
+
 func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.niwas()
 	var answer any
 	switch path := r.URL.Path; {
 	case s.missing != nil && s.missing():
@@ -125,10 +145,7 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		s.sent = append(s.sent, body.Text)
-		if s.refusing != "" {
-			answer = map[string]string{"result": refused, "reason": s.refusing}
-			break
-		}
+		s.throughBunki++
 		s.take(body.Text)
 		answer = map[string]string{"result": delivered}
 	case strings.Contains(path, "/requests/"):
@@ -157,7 +174,8 @@ func newTalk(t *testing.T) (*hand, *talk) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &talk{h: h}
+	h.niwa = newNiwa(filepath.Join(b.l.NiwaDir, "niwa"), b.environ, []string{"/bin", "/usr/bin"}, "stand-in-key")
+	s := &talk{b: b, h: h}
 	s.begin("the first")
 	s.end("REFUSED")
 	server := httptest.NewServer(s)
@@ -380,7 +398,7 @@ func TestQuestion(t *testing.T) {
 	}
 }
 
-// TestNextArrivesOnce counts the message that declines a question, at the
+// TestNextArrivesOnce counts the message that ends a question, at the
 // person's turn it leads to and at the last read before the removal. A step
 // that sent it goes on whatever the count, which belongs to the question's step.
 func TestNextArrivesOnce(t *testing.T) {
@@ -429,6 +447,18 @@ func TestNextArrivesOnce(t *testing.T) {
 			}
 			if h.next.sent != len(c.takes) || h.next.fault != c.early {
 				t.Errorf("it counts %d sent and says %q, want %d and %q", h.next.sent, h.next.fault, len(c.takes), c.early)
+			}
+			// Each went through niwa, to this run's session, and the record says so once.
+			if s.throughBunki != 0 || s.seen != len(c.takes) {
+				t.Errorf("%d went through bunki and %d through niwa, want none and %d", s.throughBunki, s.seen, len(c.takes))
+			}
+			s.b.onlyOurs()
+			var notes []string
+			if len(c.takes) > 0 {
+				notes = []string{nextNote}
+			}
+			if !slices.Equal(h.notes, notes) {
+				t.Errorf("the record's notes are %q, want %q", h.notes, notes)
 			}
 			if c.late != nil {
 				c.late(h, s)
@@ -513,16 +543,42 @@ func TestNextArrivesOnce(t *testing.T) {
 	// fails too, since it never saw the message arrive.
 	t.Run("one niwa refuses", func(t *testing.T) {
 		h, s := newTalk(t)
-		s.refusing = "session-unreadable"
+		s.refusing = true
+		s.b.answer("retask.stdout.txt", `{"schema":"niwa.refusal/v1","reason":"session-unreadable","detail":"why it is so"}`)
+		s.b.answer("retask.exit.txt", "1")
 		s.question()
-		if f := h.ready(context.Background()); f != messageRefused || h.over != messageRefused {
-			t.Errorf("got %q and the run over with %q, want %q for both", f, h.over, messageRefused)
+		if f := h.ready(context.Background()); f != nextRefused || h.over != nextRefused {
+			t.Errorf("got %q and the run over with %q, want %q for both", f, h.over, nextRefused)
+		}
+		if tries := s.b.verbs("retask"); len(tries) != 1 {
+			t.Errorf("niwa was asked %d times, want once", len(tries))
+		}
+		for _, want := range []string{"niwa retask said: why it is so\n", string(nextRefused) + ": session-unreadable\n"} {
+			if out := s.b.out.String(); !strings.Contains(out, want) {
+				t.Errorf("it printed:\n%s\nwant %q", out, want)
+			}
 		}
 		h.countNext(context.Background())
 		if got := h.results[questionStep]; got != nextRefused {
 			t.Errorf("the question's step got %q, want %q", got, nextRefused)
 		}
 	})
+}
+
+// An answer that can't be read leaves open whether the message went, so the run ends
+// there and never sends it again.
+func TestNextWithNoAnswerEndsTheRun(t *testing.T) {
+	h, s := newTalk(t)
+	s.refusing = true
+	s.b.answer("retask.stdout.txt", "not an answer")
+	s.b.answer("retask.exit.txt", "1")
+	s.question()
+	if f := h.ready(context.Background()); f != nextUnsure || h.over != nextUnsure {
+		t.Errorf("got %q and the run over with %q, want %q for both", f, h.over, nextUnsure)
+	}
+	if tries := s.b.verbs("retask"); len(tries) != 1 {
+		t.Errorf("niwa was asked %d times, want once", len(tries))
+	}
 }
 
 // TestReadyWaitsForTheTurn has a prompt arrive right after a mark that still
@@ -533,7 +589,7 @@ func TestReadyWaitsForTheTurn(t *testing.T) {
 			s.items = nil
 			s.arrive("the first")
 		},
-		"the message that declines a question": func(s *talk) {
+		"the message that ends a question": func(s *talk) {
 			s.items = nil
 			s.begin("the first")
 			s.question()

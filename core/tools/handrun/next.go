@@ -2,15 +2,38 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
-// next is the message that declines a question. Only ready sends it, through
-// bunki, while a question is open, and it has to reach the session once each
-// time.
+// next is the message that ends a question left to the terminal. Only ready sends
+// it, through niwa, while a question is open, and it has to reach the session once
+// each time.
 const next = "NEXT"
+
+// nextNote is what the record says of it, so that nobody reads it as bunki's.
+const nextNote = "The question left to the terminal was ended by this run itself, with niwa retask and the text NEXT. bunki had no part in that."
+
+// endQuestion sends next with the run's own niwa, to the run's own session. One that
+// niwa refuses, or gives no answer for that can be read, ends the run, with what niwa
+// said, and isn't sent again.
+func (h *hand) endQuestion(ctx context.Context) fault {
+	if !slices.Contains(h.notes, nextNote) {
+		h.notes = append(h.notes, nextNote)
+	}
+	h.say("ending the question in the terminal through niwa, not bunki")
+	sent, why, err := h.end(ctx, "retask", retaskCommand(h.session.id, next))
+	switch {
+	case err == nil && sent:
+		return ""
+	case why.Reason != "":
+		h.next.refused++
+		return h.refuse(nextRefused, why)
+	}
+	return h.refuse(nextUnsure, refusal{})
+}
 
 // nextCount is how often next was sent, and what came of counting it.
 type nextCount struct {
@@ -24,14 +47,15 @@ type nextCount struct {
 }
 
 const (
-	nextRefused fault = "the message that declines the question was refused"
-	nextClosed  fault = "the question closed by itself, before the message that declines it was sent"
-	nextUnsent  fault = "the message that declines the question was never sent"
+	nextRefused fault = "the message that ends the question was refused"
+	nextUnsure  fault = "niwa didn't answer that it delivered the message that ends the question"
+	nextClosed  fault = "the question closed by itself, before the message that ends it was sent"
+	nextUnsent  fault = "the message that ends the question was never sent"
 
-	nextMore   fault = "the message that declines a question reached the session more often than it was sent"
-	nextFewer  fault = "at the last read before the removal, bunki showed the message that declines a question fewer times than it was sent"
-	nextUnread fault = "the conversation couldn't be read at the last read before the removal, so how often the message that declines a question reached the session isn't known"
-	nextPart   fault = "bunki showed only the end of the conversation at the last read before the removal, so how often the message that declines a question reached the session isn't known"
+	nextMore   fault = "the message that ends a question reached the session more often than it was sent"
+	nextFewer  fault = "at the last read before the removal, bunki showed the message that ends a question fewer times than it was sent"
+	nextUnread fault = "the conversation couldn't be read at the last read before the removal, so how often the message that ends a question reached the session isn't known"
+	nextPart   fault = "bunki showed only the end of the conversation at the last read before the removal, so how often the message that ends a question reached the session isn't known"
 )
 
 // arrivals counts how often text reached the session. niwa can put a line ahead
@@ -59,7 +83,7 @@ func (h *hand) tooMany(items []pagedata.Item) {
 // second delivery can come long after the first. What is wrong goes to the step
 // the question belongs to, after whatever that step already failed over. That
 // step passes only when next arrived, so a question it saw that next never
-// declined fails it here. Without such a question, and with next never sent,
+// ended fails it here. Without such a question, and with next never sent,
 // there's nothing to count.
 func (h *hand) countNext(ctx context.Context) {
 	step := h.results[questionStep]

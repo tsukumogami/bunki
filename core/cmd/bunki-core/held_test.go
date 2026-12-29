@@ -45,6 +45,27 @@ func (s started) message(t *testing.T, cred, id, text, mode string) map[string]a
 	return doc
 }
 
+// decline leaves text for task id and then sends it, declining request, as the page
+// does, and returns the answer's result.
+func (s started) decline(t *testing.T, cred, id, text, request string) map[string]any {
+	t.Helper()
+	if got := s.message(t, cred, id, text, "hold"); got["result"] != "held" {
+		t.Fatalf("%q wasn't held: %v", text, got)
+	}
+	tasks := s.list(t, cred).Tasks
+	i := slices.IndexFunc(tasks, func(e pagedata.TaskEntry) bool { return e.ID == id })
+	if i < 0 || tasks[i].Held == nil {
+		t.Fatalf("the list doesn't have %q held for %s", text, id)
+	}
+	status, out := do(t, "POST", s.base+"api/tasks/"+id+"/held/"+tasks[i].Held.ID+"/send", `{"mode":"decline","request":"`+request+`"}`,
+		map[string]string{"Origin": s.origin, guard.CredentialHeader: cred})
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); status != 200 || err != nil {
+		t.Fatalf("decline = %d %s", status, out)
+	}
+	return doc
+}
+
 // list reads the task list.
 func (s started) list(t *testing.T, cred string) pagedata.TaskList {
 	t.Helper()

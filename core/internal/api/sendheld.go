@@ -18,7 +18,8 @@ import (
 // sendHeld sends the waiting message the path names now, before its turn's end,
 // with the mode the person picked: interrupt, which stops a working turn, or decline,
 // which turns down what the session waits on. `request` is the request or question
-// decline was offered for, empty for a wait bunki shows neither of.
+// decline was offered for. A decline that names none declines nothing: bunki can't
+// tell one wait it shows neither of from the next.
 //
 // The message goes once. It's marked sending in its file before the session can have
 // it, so a second press, from this window or another, sends nothing and gets a 409,
@@ -77,13 +78,14 @@ func (s *Server) openFor(id string) string {
 
 // meetsAnother reports whether a send with mode, offered for request, meets a session
 // that waits on a person for something it wasn't offered for, so that it would turn
-// down what the person hasn't seen. An interrupt is offered for none. open is what
-// openFor gives, and waiting says that the session is marked Waiting.
+// down what the person hasn't seen. An interrupt is offered for none, and neither is
+// a decline that names none. open is what openFor gives, and waiting says that the
+// session is marked Waiting.
 func meetsAnother(mode, request, open string, waiting bool) bool {
-	if mode == modeInterrupt {
-		return open != "" || waiting
+	if open == "" {
+		return waiting
 	}
-	return open != request && (open != "" || waiting)
+	return mode == modeInterrupt || open != request
 }
 
 // sendHeldNiwa is sendHeld for a session of niwa's.

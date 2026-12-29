@@ -63,7 +63,7 @@ ends the process, and for the lines before it returns. `Refuse` waits for the
 lines, which take the session's lock, so it's never called with that lock held.
 Text sent with `Manager.Message` waits in the process for the turn to end, and an
 open request holds its turn. So
-"Decline and send" is an act of its own, `Manager.DeclineAndSend`:
+declining and sending is an act of its own, `Manager.DeclineAndSend`:
 `Hosted.Decline` ends every open request as declined, `Interrupt` stops the turn,
 and the text goes once the turn has ended (`turnWait`, 5 seconds at most). A
 request the turn raised before that is declined too, one still on its way to the
@@ -314,8 +314,7 @@ Claude Code would run it. Where any other goes, the first line that fits:
 | has no process | is refused, with `own-stopped`, `own-finished` or `own-removed` |
 | is registered, but its first process isn't started yet | is refused, with `own-session` |
 | "send when the turn ends" was picked | is held |
-| has a request or a question open, and "Decline and send" was picked | `DeclineAndSend` |
-| has a request or a question open | is held, with the reason `waiting`, and declines nothing |
+| has a request or a question open | is held, with the reason `waiting`, and declines nothing, whatever its mode |
 | the turn is to be interrupted | `InterruptAndSend` |
 | works on a turn, or is still starting | is held |
 | has an earlier message held, and this is a plain send | is held, joined to that one |
@@ -327,8 +326,9 @@ niwa's sessions, where a plain send overtakes the held message.
 
 A held message sent before its turn's end (`sendHeldOwn`, whose route is in
 [core-sessions.md](core-sessions.md#held-messages)) goes by the same table, but it's
-never held anew, only left waiting. A decline that finds something else open than it
-names leaves it so too, and one that finds nothing open any more sends the message
+never held anew, only left waiting, and it alone can decline: "Decline and send" names
+the request or question it was offered for, and goes as `DeclineAndSend` when that one is
+open. One that names another, or none, is left waiting, and one that finds nothing open any more sends the message
 when the turn has ended. The one compared is the one that stands first on
 the page; a second one open behind it is declined with it, since both belong to the
 turn that stops.

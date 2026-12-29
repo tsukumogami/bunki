@@ -180,6 +180,7 @@ type scriptTask struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Held *struct {
+		ID    string `json:"id"`
 		State string `json:"state"`
 		Text  string `json:"text"`
 	} `json:"held"`

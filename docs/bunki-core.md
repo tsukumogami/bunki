@@ -63,7 +63,8 @@ the message is held until its turn ends, unless you send it with Command (Contro
 elsewhere than on a Mac), which interrupts the session. A held message can still
 be sent at once, or taken back. A send that finds the session still working is held too, and so is
 one that finds it waiting on you: only "Decline and send" declines what it waits
-on. bunki
+on. While it waits in its terminal, a message waits for the turn's end; it can't be sent
+by declining from here. bunki
 keeps one held message per session, survives its own restart with it, and
 delivers it once the turn ends. While niwa says that the session is busy or
 that another niwa command has it, bunki keeps the message and tries again. It
