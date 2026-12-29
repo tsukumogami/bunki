@@ -1087,7 +1087,7 @@ code,
 }
 
 .conversation-foot {
-  padding: 6px 20px 14px;
+  padding: 6px 20px 20px;
 }
 
 /* The button to the newest end lies over the column's lower edge, at the
@@ -1590,9 +1590,8 @@ code,
 }
 
 /* It grows with its text up to eight lines, then scrolls. What gets the focus on
- * a low window stops above the strip: the margin has the line under the field
- * do so too. It's the field's 6px and 1px of edge, the line's 6px and 18px, and
- * 7px to spare. */
+ * a low window stops above the strip: the margin has the edge of the
+ * box do so too. It's the box's 6px and 1px of edge, and 7px to spare. */
 .message-field textarea {
   flex: 1;
   align-self: stretch;
@@ -1609,7 +1608,7 @@ code,
   line-height: var(--lh-talk);
   overflow-wrap: anywhere;
   resize: none;
-  scroll-margin-bottom: 38px;
+  scroll-margin-bottom: 14px;
 }
 
 /* The box around it shows the focus. Where the system forces its own colours the
@@ -1646,47 +1645,6 @@ code,
   color: var(--ink-3);
 }
 
-/* The line under the field, and the button that sends at once. It's one row
- * high at every width, so the field stays where it is as the button comes. It
- * keeps that row with nothing to say too: nothing under the pointer may move as
- * a turn starts or ends. */
-.message-line {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-2);
-  min-height: var(--lh-word);
-  margin: 6px 2px 0;
-  color: var(--ink-3);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-/* Only the first row of this box shows. The short sentence takes no width, so
- * the long one stands on it in that row where it fits, and else goes to the
- * next, which is cut off. */
-.message-when {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  min-width: 0;
-  height: 18px;
-  margin: 0;
-  overflow: hidden;
-}
-
-.message-when-short {
-  flex: none;
-  width: 0;
-  white-space: nowrap;
-}
-
-.message-when-long {
-  flex: none;
-  background: var(--canvas);
-  white-space: nowrap;
-}
-
-.message-at-once,
 .held-when button {
   padding: 0 var(--s-1);
   border: 0;
@@ -1695,11 +1653,6 @@ code,
   color: var(--accent);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-}
-
-.message-at-once {
-  flex: none;
-  white-space: nowrap;
 }
 
 /* On a low window the field grows less, two lines in one 320 pixels high, so the

@@ -9,9 +9,7 @@ import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
 import { Drafts } from "../src/drafts";
 import {
   afterSend,
-  DECLINES,
-  DECLINES_REQUEST,
-  GOES_THEN,
+  arrowSays,
   HELD_BUSY,
   HELD_WAITS,
   HeldView,
@@ -19,11 +17,8 @@ import {
   NoticeView,
   REQUEST_DECLINED,
   sendMode,
-  TURNS_DOWN,
-  WAITS,
   withText,
   WITHDRAW_FAILED,
-  WORKS,
 } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
@@ -61,53 +56,133 @@ function typed(text: string): Drafts {
   return drafts;
 }
 
-test("while the session works the arrow holds a message, and a button that's there once there's text interrupts", () => {
+test("a message is held while the session works or waits, and only one that works can be interrupted", () => {
   assert.equal(sendMode("working", false), "hold");
   assert.equal(sendMode("working", true), "interrupt");
   assert.equal(sendMode("waiting", false), "hold");
-  assert.equal(sendMode("waiting", true), "decline");
+  assert.equal(sendMode("waiting", true), "hold");
   assert.equal(sendMode(null, false), "now");
   assert.equal(sendMode(null, true), "now");
-
-  const box = (mark: "working" | "your_turn", text: string) =>
-    renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} drafts={typed(text)} />).replaceAll("&#x27;", "'");
-  assert.ok(box("working", "heron").includes(WORKS), box("working", "heron"));
-  assert.ok(box("working", "heron").includes("Interrupt and send"));
-  for (const nothing of ["", " \n "]) {
-    assert.ok(box("working", nothing).includes(WORKS), "the line shows before anything is typed");
-    assert.ok(!box("working", nothing).includes("Interrupt and send"), "with nothing to send there's no button");
-  }
-  assert.ok(!box("your_turn", "heron").includes(GOES_THEN) && !box("your_turn", "heron").includes("and send"), box("your_turn", "heron"));
-  assert.ok(!box("working", "heron").includes("radio"), "no choice to make first");
 });
 
-// The line and the button's description follow the mark, and an open card says
-// what the session waits for before the next list does.
-for (const [mark, waits, line, label, does] of [
-  ["working", undefined, WORKS, "Interrupt and send", null],
-  ["waiting", undefined, WAITS, "Decline and send", DECLINES],
-  ["waiting", "question", WAITS, "Decline and send", TURNS_DOWN],
-  ["waiting", "permission", WAITS, "Decline and send", DECLINES_REQUEST],
-  ["working", "question", WAITS, "Decline and send", TURNS_DOWN],
-  ["your_turn", "permission", WAITS, "Decline and send", DECLINES_REQUEST],
+// The arrow's hover text follows the mark, and an open card says that the session
+// waits before the next list does.
+for (const [mark, waits, turn] of [
+  ["working", undefined, "working"],
+  ["waiting", undefined, "waiting"],
+  ["waiting", "question", "waiting"],
+  ["waiting", "permission", "waiting"],
+  ["working", "question", "waiting"],
+  ["your_turn", "permission", "waiting"],
+  ["your_turn", undefined, null],
+  ["not_running", undefined, null],
 ] as const) {
-  test(`marked ${mark}, with ${waits === undefined ? "no card" : `a ${waits}`}, the line and the button say what sending does`, async () => {
+  test(`marked ${mark}, with ${waits === undefined ? "no card" : `a ${waits}`}, Send says when a message goes and nothing stands under the field`, async () => {
     const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} drafts={typed("heron")} />);
-    const button = elements(container).find((e) => e.localName === "button" && e.textContent === label);
-    assert.ok(button, container.textContent);
-    assert.equal(button.getAttribute("title"), does);
     const arrow = arrowOf(container);
-    const said = elements(container).find((e) => e.getAttribute("id") === arrow.getAttribute("aria-describedby"));
-    assert.equal(said?.textContent, line, "the arrow is described by the line");
+    assert.equal(arrow.getAttribute("aria-label"), "Send");
+    assert.equal(arrow.getAttribute("title"), arrowSays(turn));
+    const parts = elements(container).filter((e) => e.localName === "form")[0]!.childNodes as FakeElement[];
+    const under = parts.slice(parts.findIndex((e) => e.hasClass("message-field")) + 1);
+    assert.deepEqual(under.map((e) => e.getAttribute("class")), ["only-heard"], "only what a screen reader hears comes after the field");
     await act(() => root.unmount());
   });
 }
 
-test("Tab goes from the field to the arrow and then to the button", async () => {
+test("Send says how a message goes at once only while there's work to interrupt, with this system's key", () => {
+  const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  try {
+    for (const [platform, key] of [["MacIntel", "Command"], ["Linux x86_64", "Control"]] as const) {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform } });
+      assert.equal(arrowSays("working"), `Send when this turn ends. ${key}+Enter, or a click here with ${key}, interrupts it and sends now.`);
+      assert.equal(arrowSays("waiting"), "Send when this turn ends. It's waiting on you.");
+      assert.equal(arrowSays(null), "Send");
+    }
+  } finally {
+    if (was === undefined) {
+      Reflect.deleteProperty(globalThis, "navigator");
+    } else {
+      Object.defineProperty(globalThis, "navigator", was);
+    }
+  }
+});
+
+test("Tab goes from the field to the arrow", async () => {
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark="working" drafts={typed("heron")} />);
   const stops = elements(container).filter((e) => ["textarea", "button"].includes(e.localName));
-  assert.deepEqual(stops.map((e) => e.getAttribute("aria-label") ?? e.textContent), ["Message", "Send", "Interrupt and send"]);
+  assert.deepEqual(stops.map((e) => e.getAttribute("aria-label") ?? e.textContent), ["Message", "Send"]);
   assert.ok(stops.every((e) => !e.hasAttribute("tabindex")));
+  await act(() => root.unmount());
+});
+
+// Which keys and clicks send, and as what. "own" says the browser does with the
+// key what it always does in a field: a new line, or the end of a composition.
+const MODIFIERS = [{ ctrlKey: true }, { metaKey: true }];
+for (const [mark, plain, atOnce] of [
+  ["working", "hold", "interrupt"],
+  ["waiting", "hold", "hold"],
+  ["your_turn", "now", "now"],
+] as const) {
+  test(`marked ${mark}, Enter and a click send as ${plain}, with Control or Command as ${atOnce}`, async () => {
+    const modes: string[] = [];
+    const fetchFn: Fetch = async (_input, init) => {
+      modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+      return reply(200, { result: "held", declined: [] });
+    };
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />);
+    await typeIn(container, "heron");
+    assert.equal(await enter(container), true, "the browser would put a line in too");
+    await sendFrom(container, "heron");
+    assert.deepEqual(modes.splice(0), [plain, plain]);
+    for (const held of MODIFIERS) {
+      await typeIn(container, "heron");
+      assert.equal(await enter(container, held), true);
+      await typeIn(container, "heron");
+      const click = new FakeEvent("click", held);
+      await act(async () => {
+        arrowOf(container).dispatchEvent(click);
+      });
+      await settle();
+      assert.equal(click.defaultPrevented, true, "the browser would submit the form too");
+      assert.deepEqual(modes.splice(0), [atOnce, atOnce], JSON.stringify(held));
+    }
+    assert.equal(valueOf(container), "", "a held or delivered message leaves the box");
+    await act(() => root.unmount());
+  });
+}
+
+for (const [what, init, own] of [
+  ["Shift", { shiftKey: true }, true],
+  ["Shift and Control", { shiftKey: true, ctrlKey: true }, true],
+  ["Alt", { altKey: true }, true],
+  ["an input method's window open", { isComposing: true }, true],
+  ["an input method that took the key", { keyCode: 229 }, true],
+  ["Control and an input method's window open", { ctrlKey: true, isComposing: true }, true],
+  ["the key held down", { repeat: true }, false],
+  ["the key held down with Control", { repeat: true, ctrlKey: true }, false],
+] as const) {
+  test(`Enter with ${what} sends nothing`, async () => {
+    const posts: unknown[] = [];
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async (...all) => (posts.push(all), reply(200, {}))} mark="working" />);
+    await typeIn(container, "heron");
+    assert.equal(await enter(container, init), !own, own ? "the field has to get the key" : "a line would be added for each repeat");
+    assert.deepEqual(posts, []);
+    assert.equal(valueOf(container), "heron");
+    await act(() => root.unmount());
+  });
+}
+
+test("Enter while a dead key waits for its letter sends nothing, and the next one sends", async () => {
+  let posts = 0;
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => (posts++, reply(200, { result: "held", declined: [] }))} mark="working" drafts={typed("caf")} />);
+  await press(container, "Dead");
+  await press(container, "Shift");
+  assert.equal(await enter(container), false, "the field has to get the key");
+  assert.equal(posts, 0);
+  await press(container, "Dead");
+  await press(container, "e");
+  assert.equal(await enter(container), true);
+  assert.equal(posts, 1, "the letter ended the dead key");
   await act(() => root.unmount());
 });
 
@@ -311,10 +386,28 @@ async function sendFrom(container: FakeElement, text: string) {
   await settle();
 }
 
-// sendAtOnce types text and presses the button beside the line.
-async function sendAtOnce(container: FakeElement, text: string, label: string) {
+// valueOf is the box's text.
+function valueOf(container: FakeElement): unknown {
+  return Reflect.get(textarea(container), "value");
+}
+
+// press puts a key down in the field and says whether the page took it from the
+// browser.
+async function press(container: FakeElement, key: string, init: ConstructorParameters<typeof FakeEvent>[1] = {}): Promise<boolean> {
+  const event = new FakeEvent("keydown", { key, ...init });
+  await act(async () => {
+    textarea(container).dispatchEvent(event);
+  });
+  await settle();
+  return event.defaultPrevented;
+}
+
+const enter = (container: FakeElement, init?: ConstructorParameters<typeof FakeEvent>[1]) => press(container, "Enter", init);
+
+// sendAtOnce types text and presses Control and Enter.
+async function sendAtOnce(container: FakeElement, text: string) {
   await typeIn(container, text);
-  await clickButton(container, label);
+  await enter(container, { ctrlKey: true });
 }
 
 for (const answer of [
@@ -328,7 +421,7 @@ for (const answer of [
       return reply(200, answer);
     };
     const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
-    await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
+    await sendAtOnce(container, "stop and look at the logs");
     await sendFrom(container, "then carry on");
     assert.deepEqual(modes, ["interrupt", "hold"], "interrupting is for that one message");
     await act(() => root.unmount());
@@ -357,7 +450,7 @@ test("an interrupt that finds the session waiting on the person is held, and the
     return reply(200, { result: "held", reason: "waiting", declined: [] });
   };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
-  await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
+  await sendAtOnce(container, "stop and look at the logs");
   assert.deepEqual(modes, ["interrupt"]);
   const notice = elements(container).find((e) => e.hasClass("held-notice"));
   assert.equal(notice?.textContent, HELD_WAITS);
@@ -380,7 +473,7 @@ test("a plain send that finds the session waiting on the person is held, and the
   await act(() => root.unmount());
 });
 
-test("a message held as the line said shows no notice, and the page is read again so the message shows", async () => {
+test("a message held as Send said shows no notice, and the page is read again so the message shows", async () => {
   let changed = 0;
   const { container, root } = await render(
     <MessageBox taskId="d1" fetchFn={async () => reply(200, { result: "held", declined: [] })} mark="working" onChanged={() => changed++} />,
@@ -396,7 +489,7 @@ test("why a message is held follows the session: one that worked and now waits s
   const fetchFn: Fetch = async () => reply(200, { result: "held", declined: [] });
   const box = (mark: "working" | "waiting") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
   const { container, root } = await render(box("working"));
-  await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
+  await sendAtOnce(container, "stop and look at the logs");
   const why = () => elements(container).find((e) => e.hasClass("held-notice"))?.textContent;
   assert.equal(why(), HELD_BUSY);
   await act(async () => root.render(box("waiting")));
@@ -404,7 +497,7 @@ test("why a message is held follows the session: one that worked and now waits s
   await act(() => root.unmount());
 });
 
-test("while a message is on its way both buttons are off, and a screen reader hears Sending", async () => {
+test("while a message is on its way Send is off, and a screen reader hears Sending", async () => {
   let answer = () => {};
   const answered = new Promise<void>((resolve) => {
     answer = resolve;
@@ -419,7 +512,7 @@ test("while a message is on its way both buttons are off, and a screen reader he
   assert.equal(heard(), "");
   await sendFrom(container, "please continue");
   assert.equal(heard(), "Sending");
-  assert.equal(off(), 2);
+  assert.equal(off(), 1);
   await act(async () => answer());
   await settle();
   assert.equal(heard(), "");
@@ -434,10 +527,10 @@ test("a send that didn't go keeps the text and both ways to send it, for a retry
     return reply(502, {});
   };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
-  await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
+  await sendAtOnce(container, "stop and look at the logs");
   assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
-  await clickButton(container, "Interrupt and send");
-  await clickButton(container, "Interrupt and send");
+  await enter(container, { ctrlKey: true });
+  await enter(container, { metaKey: true });
   await sendFrom(container, "stop and look at the logs");
   assert.deepEqual(modes, ["interrupt", "interrupt", "interrupt", "hold"]);
   await act(() => root.unmount());
@@ -454,16 +547,15 @@ test("a send bunki turned away because it couldn't read the session list says it
   await act(() => root.unmount());
 });
 
-// The button means what the mark says now (bunki#44): interrupting while
-// Working and declining while Waiting. As the mark changes the text stays, the
-// arrow still doesn't interrupt or decline, and the button is another one to
-// the guard over late presses (settle.tsx), which looks at its key.
-for (const [from, before, to, after, mode] of [
-  ["working", "Interrupt and send", "your_turn", null, "now"],
-  ["working", "Interrupt and send", "waiting", "Decline and send", "hold"],
-  ["waiting", "Decline and send", "working", "Interrupt and send", "hold"],
+// The keys mean what the mark says now (bunki#44): a press that would have
+// interrupted declines nothing once the session waits. As the mark changes the
+// text stays.
+for (const [from, to, mode] of [
+  ["working", "your_turn", "now"],
+  ["working", "waiting", "hold"],
+  ["waiting", "working", "interrupt"],
 ] as const) {
-  test(`with a text typed, "${before}" ${after === null ? "goes" : `makes way for "${after}"`} once the mark goes from ${from} to ${to}, and the text stays`, async () => {
+  test(`Control and Enter send as ${mode} once the mark goes from ${from} to ${to}, and the text stays until then`, async () => {
     const modes: string[] = [];
     const fetchFn: Fetch = async (_input, init) => {
       modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
@@ -472,17 +564,11 @@ for (const [from, before, to, after, mode] of [
     const box = (mark: "working" | "waiting" | "your_turn") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
     const { container, root } = await render(box(from));
     await typeIn(container, "stop and look at the logs");
-    const atOnce = () => elements(container).filter((e) => e.localName === "button" && e.hasClass("message-at-once"));
-    assert.deepEqual(atOnce().map((e) => e.textContent), [before]);
-    const key = atOnce()[0]!.getAttribute("data-settles");
-    assert.ok(key !== null && key !== "", "the guard knows the button");
     await act(async () => {
       root.render(box(to));
     });
-    assert.deepEqual(atOnce().map((e) => e.textContent), after === null ? [] : [after]);
-    assert.ok(atOnce().every((e) => e.getAttribute("data-settles") !== key), "to the guard it's another button");
-    assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
-    await sendFrom(container, "stop and look at the logs");
+    assert.equal(valueOf(container), "stop and look at the logs");
+    await enter(container, { ctrlKey: true });
     assert.deepEqual(modes, [mode]);
     await act(() => root.unmount());
   });
@@ -490,36 +576,31 @@ for (const [from, before, to, after, mode] of [
 
 // A message already sent keeps the meaning it had at the press, whatever the
 // mark does before the answer.
-for (const [from, label, to, sent] of [
-  ["working", "Interrupt and send", "waiting", "interrupt"],
-  ["waiting", "Decline and send", "working", "decline"],
-] as const) {
-  test(`a message sent with "${label}" goes as that when the mark turns ${to} before the answer, and a retry of it by the arrow holds`, async () => {
-    const modes: string[] = [];
-    let answer = () => {};
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    const fetchFn: Fetch = async (_input, init) => {
-      modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
-      await answered;
-      return reply(502, {});
-    };
-    const box = (mark: "working" | "waiting") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
-    const { container, root } = await render(box(from));
-    await sendAtOnce(container, "stop and look at the logs", label);
-    await act(async () => {
-      root.render(box(to));
-    });
-    assert.deepEqual(modes, [sent], "sent once, as pressed");
-    await act(async () => answer());
-    await settle();
-    assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
-    await sendFrom(container, "stop and look at the logs");
-    assert.deepEqual(modes, [sent, "hold"]);
-    await act(() => root.unmount());
+test("a message sent to interrupt goes as that when the mark turns waiting before the answer, and a retry holds", async () => {
+  const modes: string[] = [];
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
   });
-}
+  const fetchFn: Fetch = async (_input, init) => {
+    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+    await answered;
+    return reply(502, {});
+  };
+  const box = (mark: "working" | "waiting") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
+  const { container, root } = await render(box("working"));
+  await sendAtOnce(container, "stop and look at the logs");
+  await act(async () => {
+    root.render(box("waiting"));
+  });
+  assert.deepEqual(modes, ["interrupt"], "sent once, as pressed");
+  await act(async () => answer());
+  await settle();
+  assert.equal(valueOf(container), "stop and look at the logs");
+  await enter(container, { ctrlKey: true });
+  assert.deepEqual(modes, ["interrupt", "hold"]);
+  await act(() => root.unmount());
+});
 
 // clickButton clicks the button in container whose text is label.
 async function clickButton(container: FakeElement, label: string) {
@@ -744,66 +825,6 @@ test("the rail's row takes out the message it shows and leaves the waiting one",
   await act(() => first.root.unmount());
   await act(() => second.root.unmount());
 });
-
-// "Decline and send" on a Waiting task posts the decline mode, never the
-// interrupt, and a delivered answer that declined the task's permission
-// request says so in the box's notice and has the page read again at once,
-// so the card goes without waiting for the timer. A delivery that declined
-// nothing doesn't.
-test("Decline and send on a Waiting task sends without interrupting and says the request was declined", async () => {
-  const modes: string[] = [];
-  let declined = true;
-  const fetchFn: Fetch = async (_input, init) => {
-    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
-    return reply(200, declined ? { result: "delivered", declined: [], request_declined: true } : { result: "delivered", declined: [] });
-  };
-  let changed = 0;
-  const { container, root } = await render(
-    <MessageBox taskId="d1" fetchFn={fetchFn} mark="waiting" onChanged={() => changed++} />,
-  );
-  await sendAtOnce(container, "skip the deploy", "Decline and send");
-  assert.deepEqual(modes, ["decline"]);
-  assert.ok(container.textContent.includes("Sent: skip the deploy"), container.textContent);
-  assert.ok(container.textContent.includes(REQUEST_DECLINED), container.textContent);
-  assert.equal(changed, 1, "a declined request didn't have the page read again");
-  declined = false;
-  await sendAtOnce(container, "and the release", "Decline and send");
-  assert.ok(!container.textContent.includes(REQUEST_DECLINED), container.textContent);
-  assert.equal(changed, 1, "a delivery that declined nothing had the page read again");
-  await act(() => root.unmount());
-});
-
-for (const [mark, label] of [["working", "Interrupt and send"], ["waiting", "Decline and send"]] as const) {
-  test(`${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere`, async () => {
-    let answer = (_: Response) => {};
-    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={() => new Promise<Response>((done) => (answer = done))} mark={mark} />);
-    const field = container.querySelectorAll("textarea")[0]!;
-    const page = field.ownerDocument!;
-    let focused = 0;
-    Reflect.set(field, "focus", (how?: FocusOptions) => {
-      assert.equal(how?.preventScroll, true, "the focus would scroll the field into view");
-      focused++;
-    });
-    const answered = (body: unknown) => act(async () => answer(reply(200, body)));
-    await sendAtOnce(container, "stop here", label);
-    assert.equal(focused, 0, "a held-down Enter would type into the text that's being sent");
-    await answered({ result: "delivered", declined: [] });
-    assert.equal(focused, 1, "the button went, and the focus with it");
-
-    // A refused send keeps the text and so the button, which may still have the focus.
-    await sendAtOnce(container, "and here", label);
-    page.activeElement = container.querySelectorAll("button").find((b) => b.textContent === label)!;
-    await answered({ result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" });
-    assert.equal(focused, 2, "the focus stayed on the button");
-
-    page.activeElement = page.createElement("a");
-    await clickButton(container, label);
-    await answered({ result: "delivered", declined: [] });
-    page.activeElement = page.body;
-    assert.equal(focused, 2, "the focus was taken from where the person put it");
-    await act(() => root.unmount());
-  });
-}
 
 test("sendMessage reads whether a delivered message declined the request", async () => {
   const declined = await sendMessage(async () => reply(200, { result: "delivered", declined: [], request_declined: true }), "d1", "x", "decline");

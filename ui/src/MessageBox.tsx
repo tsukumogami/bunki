@@ -1,7 +1,8 @@
-import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
 import { Left } from "./conversationOrder";
 import { Icon } from "./Icon";
+import { modifier } from "./keys";
 import { settles } from "./settle";
 import { Drafts, warningsWith } from "./drafts";
 import type { Held, Mark } from "./types";
@@ -56,12 +57,18 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
   return !sending && !lost && !blocked && text.trim() !== "";
 }
 
-// The line under the field: when a message goes. GOES_THEN takes the place of
-// the first two where they don't fit, beside the button that sends at once or
-// without it.
-export const WORKS = "It's working. Your message goes when this turn ends.";
-export const WAITS = "It's waiting on you. Your message goes when this turn ends.";
-export const GOES_THEN = "Goes when this turn ends.";
+// arrowSays is the arrow's hover text, which a screen reader reads after its
+// name: when a message goes, and while the session works how one goes at once.
+export function arrowSays(turn: Turn): string {
+  switch (turn) {
+    case null:
+      return "Send";
+    case "waiting":
+      return "Send when this turn ends. It's waiting on you.";
+    case "working":
+      return `Send when this turn ends. ${modifier()}+Enter, or a click here with ${modifier()}, interrupts it and sends now.`;
+  }
+}
 
 // What declining does, in the description of the button that does it.
 export const TURNS_DOWN = "Sending turns the question down.";
@@ -80,20 +87,21 @@ function turnOf(mark: Mark | undefined, waits: "question" | "permission" | undef
   return mark === "working" ? "working" : null;
 }
 
-// sendMode is how a message goes. While the session works or waits the arrow
-// holds it for the turn's end. The button beside the line sends it at once,
-// which interrupts a session that works and declines what one waits on.
+// sendMode is how a message leaves the box. While the session works or waits it
+// is held for the turn's end. atOnce interrupts a session that works; one that
+// waits on the person has nothing to interrupt, and what it waits on is never
+// declined from the box.
 export function sendMode(turn: Turn, atOnce: boolean): SendMode {
   if (turn === null) {
     return "now";
   }
-  return !atOnce ? "hold" : turn === "waiting" ? "decline" : "interrupt";
+  return atOnce && turn === "working" ? "interrupt" : "hold";
 }
 
 // afterSend is the box's text and notice once a send of text in mode has
 // answered. A delivery or a held message clears the box; every other answer
-// keeps the text, so nothing typed is lost. A message held as the line said
-// it would be needs no notice. A refused credential returns null: the page then
+// keeps the text, so nothing typed is lost. A message held as the
+// arrow said it would be needs no notice. A refused credential returns null: the page then
 // asks for the link instead.
 export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice | null } | null {
   switch (r.result) {
@@ -180,8 +188,8 @@ interface Props {
   // lost says the last task-list read got no answer; nothing is sent then.
   lost?: boolean | undefined;
   // blocked is the sentence for why the task can't take messages any more,
-  // or null when it can. The field stays, read-only, the arrow and the line
-  // go, and the sentence stands over the field with the notices; the held
+  // or null when it can. The field stays, read-only, the arrow
+  // goes, and the sentence stands over the field with the notices; the held
   // strip's Withdraw still works.
   blocked?: string | null | undefined;
   // gone says the session was removed; blocked is then its sentence, which
@@ -189,9 +197,6 @@ interface Props {
   gone?: boolean | undefined;
   // waits is what an open card waits for the person to answer.
   waits?: "question" | "permission" | undefined;
-  // waitsId is the id of that card's request or question. One that takes
-  // another's place makes the button that declines a new one to the click guard.
-  waitsId?: string | undefined;
   // drafts keeps the box's text while the person is elsewhere; without it
   // the text goes with the box.
   drafts?: Drafts | undefined;
@@ -199,7 +204,7 @@ interface Props {
 
 // MessageBox sends a message to the selected task, or holds it for the
 // turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, waitsId, drafts: kept }: Props) {
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, drafts: kept }: Props) {
   const [own] = useState(() => new Drafts());
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
@@ -209,7 +214,6 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // goes when the person leaves; what's about the text is in the draft's warnings.
   const [notice, setNotice] = useState<Notice | null>(null);
   const handled = useRef(new Set<string>());
-  const form = useRef<HTMLFormElement>(null);
 
   // A delivered message is shown once and its notice cleared; a returned
   // one comes back to the box with its sentence, and is taken back. handled
@@ -256,7 +260,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const turn = turnOf(mark, waits);
   // Why a message is held follows the session once it goes from working to
   // waiting or back, since the notice would otherwise say it's working while the
-  // line under the field says it waits. Until then the answer's own reason
+  // arrow says it waits. Until then the answer's own reason
   // stands, which can know of a wait before the list does.
   useEffect(() => {
     if (turn !== null) {
@@ -265,7 +269,6 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   }, [turn]);
   const isBlocked = blocked !== null;
   const leftBox = useContext(Left);
-  const id = useId();
 
   const send = async (mode: SendMode) => {
     if (!canSend(text, sending, lost, isBlocked)) {
@@ -310,16 +313,26 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
-  // sendAtOnce puts the focus in the field once the send has answered: its
-  // button can't hold it while that runs, and goes with the text. A focus the
-  // person has put elsewhere meanwhile stays there. The focus itself never
-  // moves the view: on a low window they may have scrolled up from the box to
-  // read.
-  const sendAtOnce = async (mode: SendMode, button: HTMLButtonElement) => {
-    await send(mode);
-    const on = document.activeElement;
-    if (on === null || on === document.body || on === button) {
-      form.current?.querySelectorAll("textarea")[0]?.focus({ preventScroll: true });
+  // dead says the last key typed was a dead key, an accent that waits for its
+  // letter. Not every system reports that as composing.
+  const dead = useRef(false);
+
+  // onKeyDown sends by Enter. One that ends an input method's composition, or
+  // that a dead key waits for, belongs to the text; so does Enter with Shift or
+  // Alt. A key held down sends once and adds no lines after it.
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") {
+      return;
+    }
+    const pending = dead.current;
+    dead.current = e.key === "Dead";
+    // 229 is the key code of a key an input method took.
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || pending || e.shiftKey || e.altKey) {
+      return;
+    }
+    e.preventDefault();
+    if (!e.repeat) {
+      void send(sendMode(turn, e.metaKey || e.ctrlKey));
     }
   };
 
@@ -345,14 +358,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
   }
-  const atOnce = turn !== null && !isBlocked && text.trim() !== "" ? sendMode(turn, true) : null;
-  const does = turn !== "waiting" ? undefined : waits === "question" ? TURNS_DOWN : waits === "permission" ? DECLINES_REQUEST : DECLINES;
   const why = notice?.kind === "held" ? notice : null;
   // Everything that comes and goes stands over the field, so the field and the
   // arrow keep their places as it does.
   return (
     <form
-      ref={form}
       className="message-box"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
@@ -397,47 +407,30 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             // Emptying the box drops its warnings.
             drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
           }}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            dead.current = false;
+          }}
           rows={1}
         />
         {!isBlocked && (
           <button
             type="submit"
             className="message-send"
-            title="Send"
+            title={arrowSays(turn)}
             aria-label="Send"
             disabled={!canSend(text, sending, lost)}
-            aria-describedby={turn === null ? undefined : `${id}when`}
+            onClick={(e: MouseEvent) => {
+              // Without a modifier the form's own submit sends.
+              if (e.metaKey || e.ctrlKey) {
+                e.preventDefault();
+                void send(sendMode(turn, true));
+              }
+            }}
             {...settles(`arrow:${taskId}`)}
           >
             <Icon name="up" />
           </button>
-        )}
-      </div>
-      <div className="message-line">
-        {!isBlocked && turn !== null && (
-          <>
-            {/* Both sentences are drawn, and the styles show the one that fits. */}
-            <p className="message-when">
-              <span className="message-when-short" aria-hidden="true">
-                {GOES_THEN}
-              </span>
-              <span className="message-when-long" id={`${id}when`}>
-                {turn === "waiting" ? WAITS : WORKS}
-              </span>
-            </p>
-            {atOnce !== null && (
-              <button
-                type="button"
-                className="message-at-once"
-                title={does}
-                disabled={!canSend(text, sending, lost)}
-                onClick={(e) => void sendAtOnce(atOnce, e.currentTarget)}
-                {...settles(`send:${atOnce}:${waits ?? ""}:${waitsId ?? ""}:${taskId}`)}
-              >
-                {atOnce === "decline" ? "Decline and send" : "Interrupt and send"}
-              </button>
-            )}
-          </>
         )}
       </div>
       <div className="only-heard" role="status">

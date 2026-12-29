@@ -113,10 +113,6 @@ class Page {
   // holds the messages it sent.
   arrow: number | undefined;
   posts: string[] = [];
-  // atOnce is where the button is that sends at once, undefined for nowhere.
-  atOnce: number | undefined;
-  // across is from where to where it goes in the line, undefined for the whole width.
-  across: readonly [number, number] | undefined;
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -188,10 +184,6 @@ class Page {
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
     if (this.arrow !== undefined && el.hasClass("message-send")) {
       return { top: this.arrow, bottom: this.arrow + ROW, left: this.main, right: 800 };
-    }
-    if (this.atOnce !== undefined && el.hasClass("message-at-once")) {
-      const [left, right] = this.across ?? [this.main, 800];
-      return { top: this.atOnce, bottom: this.atOnce + ROW, left, right };
     }
     if (this.spoken && el.hasClass("message-copy")) {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
@@ -1348,72 +1340,6 @@ test("the arrow takes a click at once in a session opened from the list, away fr
     assert.deepEqual(page.posts, [DRAFT]);
   });
 });
-
-for (const [name, mark] of [["Decline and send", "waiting"], ["Interrupt and send", "working"]] as const) {
-  test(`the second click of a double-click on an entry doesn't press ${name}, which came under it`, async (t) => {
-    await withPage(
-      t,
-      async (page) => {
-        await drafted(page);
-        // The arrow is elsewhere, so only this button's own guard counts.
-        page.atOnce = page.arrow;
-        page.arrow = undefined;
-        page.tasks = page.tasks.map((one) => ({ ...one, mark }));
-        await page.refresh();
-        page.now += 5000;
-        await page.press(page.entry("one"), "a click");
-        assert.equal(page.opened(), "one");
-        const button = page.find((e) => e.hasClass("message-at-once"))[0] as FakeElement;
-        assert.equal(button.textContent, name);
-        page.now += 180;
-        await page.press(button, "a click");
-        assert.deepEqual(page.posts, [], "the second click");
-        assert.equal(page.text(), DRAFT, "the draft stays");
-        page.now += SETTLED - 180;
-        await page.press(button, "a click");
-        assert.deepEqual(page.posts, [DRAFT]);
-      },
-    );
-  });
-}
-
-// The button is laid out by hand: ACROSS is from where to where Chrome drew it, first
-// as "Interrupt and send" and then as "Decline and send", in a window this wide.
-const ACROSS = [
-  [1200, [730, 850], [770, 882]],
-  [480, [330, 450], [338, 450]],
-] as const;
-
-for (const [wide, working, waiting] of ACROSS) {
-  test(`${wide} wide, a click meant for Interrupt and send declines nothing within ${SETTLED} ms of the button saying Decline and send`, async (t) => {
-    await withPage(t, async (page) => {
-      const to = async (mark: "working" | "waiting", across: readonly [number, number]) => {
-        page.across = across;
-        page.tasks = page.tasks.map((one) => ({ ...one, mark }));
-        await page.refresh();
-      };
-      await drafted(page);
-      page.atOnce = page.arrow;
-      page.arrow = undefined;
-      await to("working", working);
-      await page.press(page.row("one"), "a click");
-      page.now += 5000;
-      const button = () => page.find((e) => e.hasClass("message-at-once"))[0] as FakeElement;
-      assert.equal(button().textContent, "Interrupt and send");
-      await to("waiting", waiting);
-      assert.equal(button().textContent, "Decline and send");
-      for (const wait of [0, 180, SETTLED - 181]) {
-        page.now += wait;
-        await page.press(button(), "a click");
-        assert.deepEqual(page.posts, []);
-      }
-      assert.equal(page.text(), DRAFT, "the draft stays");
-      page.now += 1;
-      await page.press(button(), "a click");
-      assert.deepEqual(page.posts, [DRAFT]);
-    });
-  });
-}
 
 for (const how of ["Enter", "Space"] as const) {
   test(`the arrow takes ${how} at once in a session just opened`, async (t) => {

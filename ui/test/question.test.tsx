@@ -7,8 +7,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { answerQuestion, conversationPath, type Fetch, type QuestionReply, type QuestionResult } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { Drafts } from "../src/drafts";
-import { DECLINES_REQUEST, MessageBox, TURNS_DOWN } from "../src/MessageBox";
 import {
   answerable,
   DISMISSED,
@@ -457,22 +455,6 @@ test("closing a card the focus is on sends the focus to the main area, not to th
     assert.equal(m.text(), "");
     assert.equal(focused, 1);
   });
-});
-
-test("the message box says what Decline and send does to what a card above it waits for", () => {
-  const box = (mark: "waiting" | "working" | "your_turn", waits: "question" | "permission" | undefined, blocked: string | null = null) => {
-    const drafts = new Drafts();
-    drafts.change("d1", () => ({ text: "heron" }));
-    return renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} blocked={blocked} drafts={drafts} />);
-  };
-  // The card counts before the list's next read says that the session waits.
-  for (const mark of ["waiting", "working", "your_turn"] as const) {
-    assert.ok(box(mark, "question").includes(`title="${TURNS_DOWN}"`), mark);
-    assert.ok(box(mark, "permission").includes(`title="${DECLINES_REQUEST}"`), mark);
-    assert.ok(box(mark, "question").includes(">Decline and send<") && !box(mark, "question").includes("Interrupt and send"), mark);
-  }
-  assert.ok(!box("waiting", undefined).includes(TURNS_DOWN) && !box("waiting", undefined).includes(DECLINES_REQUEST));
-  assert.ok(!box("waiting", "question", "It can't take messages.").includes("and send"));
 });
 
 test("an option goes out by its place, with the id the card showed", async () => {
@@ -978,22 +960,14 @@ test("page: an answer refused as ended reads the conversation again, and the que
   });
 });
 
-test("page: the card and the notice stand over the message box, whose button turns the question down only while the page can answer it", async (t) => {
+test("page: the card and the notice stand over the message box", async (t) => {
   await withPage(t, { question: question([database]), notice }, async (page) => {
     await page.select();
     const at = (name: string) => elements(page.container).findIndex((e) => e.hasClass(name));
     assert.ok(at("question-card") >= 0 && at("question-card") < at("message-box"));
-    await act(async () => {
-      const field = elements(page.container).find((e) => prop(e, "id") === "message-text")!;
-      Reflect.set(field, "value", "heron");
-      field.dispatchEvent(new FakeEvent("input"));
-    });
-    const does = () => elements(page.container).find((e) => e.hasClass("message-at-once"))?.getAttribute("title");
-    assert.equal(does(), TURNS_DOWN);
     page.doc = { question: question([database], { answer_in_session: "stood_too_long" }), notice };
     await page.poll();
     assert.ok(at("hand-off") >= 0 && at("hand-off") < at("message-box"));
-    assert.notEqual(does(), TURNS_DOWN, "the card no longer takes an answer");
   });
 });
 

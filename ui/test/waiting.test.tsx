@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, LOOK_LEAD, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
 import { Drafts } from "../src/drafts";
-import { DECLINES, MessageBox, WAITS } from "../src/MessageBox";
+import { arrowSays, MessageBox } from "../src/MessageBox";
 import { TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
 import type { HandOff, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
@@ -215,17 +215,16 @@ test("a clipboard that refuses leaves the command to select by hand", async () =
   await act(() => root.unmount());
 });
 
-test("for a Waiting task the line says when a message goes, and only the button beside it, which says so, declines the wait", () => {
+test("the box of a Waiting task offers nothing that declines the wait, and Send says a message waits", () => {
   const box = (mark: Mark) => {
     const drafts = new Drafts();
     drafts.change("d1", () => ({ text: "heron" }));
     return renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => new Response("{}")} mark={mark} drafts={drafts} />).replaceAll("&#x27;", "'");
   };
-  const html = box("waiting");
-  assert.ok(html.includes(WAITS), html);
-  assert.match(html, new RegExp(`<button[^>]* title="${DECLINES}"[^>]*>Decline and send</button>`));
-  assert.ok(!html.includes("Interrupt"), html);
-  for (const mark of ["working", "your_turn", "not_running", "unknown"] as const) {
-    assert.ok(!box(mark).includes(WAITS) && !box(mark).includes("Decline"), `${mark} shows the Waiting line`);
+  const says = `title="${arrowSays("waiting")}"`;
+  assert.ok(box("waiting").includes(says), box("waiting"));
+  for (const mark of ["waiting", "working", "your_turn", "not_running", "unknown"] as const) {
+    assert.ok(!box(mark).includes("Decline"), mark);
+    assert.equal(box(mark).includes(says), mark === "waiting", mark);
   }
 });

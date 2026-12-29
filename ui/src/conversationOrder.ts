@@ -232,7 +232,7 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
   const bottom = low ? edge - stripOf(el) : edge;
   const foot = box("", column).bottom;
   const focused = low ? document.activeElement : null;
-  // The message field is measured with the line under it.
+  // The message field is measured with the edge of its box.
   const lower = focused?.id === "message-text" ? (focused.closest(".message-box") ?? focused) : focused;
   const most = endOf(el);
   const end = low ? Math.max(0, Math.min(most, el.scrollTop + foot - bottom)) : most;

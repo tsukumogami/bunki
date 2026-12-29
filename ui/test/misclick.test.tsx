@@ -891,7 +891,6 @@ const PLACES: Place[] = [
   { name: "a link in the newest message, short conversation", mark: {}, items: 1, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
   { name: "a link in the newest message, long conversation", mark: {}, items: 12, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
   { name: "the arrow that sends", mark: {}, items: 12, scroll: 0, target: inBox("message-send"), typed: "carry on", tries: ROOM_BELOW },
-  { name: "Interrupt and send", mark: {}, items: 12, scroll: 0, target: inBox("message-at-once"), typed: "carry on", tries: ROOM_BELOW },
   {
     name: "the message text field, with the session waiting for the person",
     mark: { mark: "waiting", wait: { kind: "permission", card: false } },
@@ -933,42 +932,6 @@ async function fill(page: Page, text: string | undefined): Promise<void> {
   });
   page.now += LATER;
 }
-
-test("the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that", async (t) => {
-  const core = new FakeCore();
-  core.tasks = [task("alpha", 0)];
-  core.items.set("alpha", messages(12));
-  await withPage(t, core, async (page) => {
-    await page.select("alpha");
-    await fill(page, "carry on");
-    page.now -= LATER;
-    const button = () => page.all((e) => e.hasClass("message-at-once"), "button beside the line");
-    const at = page.middle(button(), 50);
-    page.now += SETTLED - 10;
-    await page.clickAt(at);
-    assert.deepEqual(core.sent, [], "too soon after it came");
-
-    // A press on Interrupt and send that's let go of once it says Decline and send.
-    page.now += LATER;
-    assert.equal(button().textContent, "Interrupt and send");
-    const on = await page.down(at);
-    core.tasks = [task("alpha", 0, { mark: "waiting", wait: { kind: "permission", card: false } })];
-    await page.refresh();
-    assert.equal(button().textContent, "Decline and send");
-    await page.up(on);
-    assert.deepEqual(core.sent, [], "begun before the change");
-
-    core.tasks = [task("alpha", 0)];
-    await page.refresh();
-    page.now += SETTLED - 10;
-    await page.clickAt(page.middle(button(), 50));
-    assert.deepEqual(core.sent, [], "too soon after the change");
-    page.now += 20;
-    await page.clickAt(page.middle(button(), 50));
-    await settle();
-    assert.deepEqual(core.sent, ['{"text":"carry on","mode":"interrupt"}']);
-  });
-});
 
 async function arrives(t: TestContext, place: Place, name: ButtonName): Promise<void> {
   for (const { lines, below } of place.tries) {
@@ -2893,40 +2856,6 @@ function question(choices: number): Question {
 }
 
 const ASKS = { mark: "waiting", wait: { kind: "question", card: false } } as const;
-
-// Both say Decline and send, in the same place, before and after.
-for (const [kind, mark, raise] of [
-  ["request", PERMISSION, (core: FakeCore, id: string) => core.cards.set("alpha", card(id, 2))],
-  ["question", ASKS, (core: FakeCore, id: string) => core.questions.set("alpha", { ...question(2), id })],
-] as const) {
-  test(`Decline and send takes no press for 700 ms after another ${kind} takes the place of the one it was for`, async (t) => {
-    const core = new FakeCore();
-    core.tasks = [task("alpha", 0, mark)];
-    core.items.set("alpha", messages(12));
-    raise(core, "w1");
-    await withPage(t, core, async (page) => {
-      await page.select("alpha");
-      await fill(page, "leave it");
-      const button = () => page.all((e) => e.hasClass("message-at-once"), "button beside the line");
-      const at = page.middle(button(), 50);
-      assert.equal(button().textContent, "Decline and send");
-
-      raise(core, "w2");
-      await page.refresh();
-      assert.equal(button().textContent, "Decline and send");
-      assert.deepEqual(page.middle(button(), 50), at, "it stands where it stood");
-      page.now += SETTLED - 10;
-      await page.clickAt(at);
-      await settle();
-      assert.deepEqual(core.sent, [], "a press meant for the first one");
-
-      page.now += 20;
-      await page.clickAt(at);
-      await settle();
-      assert.deepEqual(core.sent, ['{"text":"leave it","mode":"decline"}']);
-    });
-  });
-}
 
 // Where the pointer rests across: over Send answer, or over Dismiss. A choice
 // is under both.

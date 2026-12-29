@@ -10,7 +10,7 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { DECLINES_REQUEST, WAITS, WORKS } from "../src/MessageBox";
+import { arrowSays } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
 import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
 import { NEWEST_MESSAGES, WAITING_ON_YOU } from "../src/Conversation";
@@ -26,10 +26,6 @@ const { createRoot } = await import("react-dom/client");
 Reflect.set(globalThis, "requestAnimationFrame", () => 1);
 Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
-// LINE_UNDER is the height of the line under the message field, which keeps it when a
-// message would go at once and the line has no words.
-const LINE_UNDER = 20;
-
 // HEIGHTS is each part's height, by class.
 const HEIGHTS: [string, number][] = [
   ["conversation-head", 100],
@@ -38,9 +34,8 @@ const HEIGHTS: [string, number][] = [
   ["question-card", 500],
   ["permission-card", 300],
   ["hand-off", 80],
-  // The field with its arrow, and the line under it.
+  // The field with its arrow.
   ["message-field", 60],
-  ["message-line", LINE_UNDER],
   ["item", 100],
   ["own-message", 70],
 ];
@@ -193,11 +188,6 @@ class Page {
     return this.all().find((e) => e.localName === "button" && e.getAttribute("type") === "submit")!;
   }
 
-  // atOnce is the button beside the line under the field.
-  atOnce(): FakeElement | undefined {
-    return this.all().find((e) => e.hasClass("message-at-once"));
-  }
-
   withdraw(): FakeElement {
     return elements(this.region()).find((e) => e.localName === "button" && e.textContent === "Withdraw")!;
   }
@@ -332,13 +322,10 @@ test("a question that comes and goes beside a permission card leaves that card w
   // With enough over the card: a column that isn't full yet has nowhere to keep it.
   await withPage(t, { items: items(12), card }, async (page) => {
     const at = () => page.top(page.all().find((e) => e.hasClass("permission-card"))!);
-    await page.type("half a thought");
-    const [before, does] = [at(), page.atOnce()?.getAttribute("title")];
-    assert.equal(does, DECLINES_REQUEST);
+    const before = at();
     await page.poll({ items: items(12), question, card });
     assert.ok(page.all().some((e) => e.hasClass("question-card")));
     assert.equal(at(), before);
-    assert.equal(page.atOnce()?.getAttribute("title"), does, "the button still says what it did");
     await page.poll({ items: items(12), card });
     assert.equal(at(), before);
   });
@@ -406,8 +393,6 @@ for (const { way, doc, mark, says, stillAsked } of ENDS) {
       assert.ok(!page.all().some((e) => e.textContent === "Send answer"), "no way to answer it here");
       assert.ok(page.text().includes("MariaDB, please"), "the words typed in the card");
       assert.equal(page.typed(), "half a thought", "the words typed in the message box");
-      // A message to one that isn't running goes at once and a gone one takes none, so there the line says nothing.
-      assert.equal(page.shown("message-line").textContent !== "", mark !== "not_running" && mark !== "gone");
       assert.equal(page.top(page.field()), box, "the message box hasn't moved");
     });
   });
@@ -496,7 +481,7 @@ test("a card that arrives while the person types leaves the focus, the text and 
     await page.type("half a");
     const at = page.top(field);
     const key = async (type: string, name: string) => {
-      const event = new FakeEvent(type, { key: name });
+      const event = new FakeEvent(type, { key: name, shiftKey: name === "Enter" });
       await act(async () => {
         dom.document.activeElement.dispatchEvent(event);
       });
@@ -517,22 +502,22 @@ test("a card that arrives while the person types leaves the focus, the text and 
       assert.equal(page.top(field), at);
       assert.deepEqual(page.posted, [], "nothing was answered or sent");
     }
+    // An Enter that goes down with the card there sends the text, and answers nothing.
+    await act(async () => {
+      field.dispatchEvent(new FakeEvent("keydown", { key: "Enter" }));
+    });
+    await settle();
+    assert.deepEqual(page.posted, ["/api/tasks/t-a/messages"]);
   });
 });
 
-test("Send is described by the line under the field: with its words as it changes, and by nothing without a line", async (t) => {
+test("Send's hover text changes with the session", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
-    const described = () => {
-      const id = page.send().getAttribute("aria-describedby");
-      return id === null ? null : page.all().find((e) => e.getAttribute("id") === id)?.textContent;
-    };
-    assert.equal(described(), WAITS);
-    page.mark = "working";
-    await page.poll({ items: items(1) });
-    assert.equal(described(), WORKS);
-    page.mark = "your_turn";
-    await page.poll({ items: items(1) });
-    assert.equal(described(), null);
+    for (const [mark, turn] of [["waiting", "waiting"], ["working", "working"], ["your_turn", null]] as const) {
+      page.mark = mark;
+      await page.poll({ items: items(1) });
+      assert.equal(page.send().getAttribute("title"), arrowSays(turn));
+    }
   });
 });
 
@@ -555,18 +540,18 @@ test("a press in the box beside the text puts the focus in the field and keeps i
   });
 });
 
-test("typing brings the button beside the line and emptying the field takes it away, and the field and the arrow stay", async (t) => {
+test("the field and the arrow stay where they are as the session starts, works, waits and ends its turn, with a text and without", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
     const places = () => [page.top(page.field()), page.top(page.send())];
-    const before = places();
-    assert.ok(page.atOnce() === undefined, "nothing to send");
-    await page.type("half a thought");
-    assert.equal(page.atOnce()?.textContent, "Decline and send");
-    assert.ok((page.atOnce()?.parentNode as FakeElement).hasClass("message-line"), "it's in the line, which has its height already");
-    assert.deepEqual(places(), before);
-    await page.type("");
-    assert.ok(page.atOnce() === undefined);
-    assert.deepEqual(places(), before);
+    for (const text of ["", "half a thought"]) {
+      await page.type(text);
+      const before = places();
+      for (const mark of ["not_running", "working", "waiting", "working", "your_turn", "unknown"] as const) {
+        page.mark = mark;
+        await page.poll({ items: items(1) });
+        assert.deepEqual(places(), before, mark);
+      }
+    }
   });
 });
 
@@ -1244,7 +1229,7 @@ test("on a low window a card that arrives while the person types moves neither t
     assert.equal(page.newest()?.textContent, WAITING_ON_YOU);
     for (const key of ["Enter", " "]) {
       for (const type of ["keydown", "keyup"]) {
-        const event = new FakeEvent(type, { key });
+        const event = new FakeEvent(type, { key, shiftKey: key === "Enter" });
         await act(async () => {
           field.dispatchEvent(event);
         });
@@ -1263,7 +1248,7 @@ test("on a low window a card that arrives while the person types moves neither t
 
 // Typing draws only the message box again. In a browser it's a ResizeObserver
 // that then has the view put right; without one here, a scroll's event does.
-test("on a low window the field grows upwards while the person types, and the arrow and the line stay", async (t) => {
+test("on a low window the field grows upwards while the person types, and the box's lower edge stays", async (t) => {
   let tall = 60;
   await withPage(t, { items: items(20) }, async (page) => {
     await page.sized(true, LOW_VIEW);
@@ -1275,12 +1260,11 @@ test("on a low window the field grows upwards while the person types, and the ar
       await page.fire(page.whole(), "scroll");
     };
     await grow("one line", 60);
-    const [field, line] = [page.shown("message-field"), page.shown("message-line")];
-    const [end, under] = [page.layout.rect(field).bottom, page.top(line)];
+    const field = page.shown("message-field");
+    const end = page.layout.rect(field).bottom;
     for (const [text, to] of [["one line\nand another", 84], ["one line", 60]] as const) {
       await grow(text, to);
       assert.equal(page.layout.rect(field).bottom, end, `${to} high`);
-      assert.equal(page.top(line), under, `${to} high`);
     }
     dom.document.activeElement = dom.document.body;
   }, VIEW, (el) => (el.hasClass("message-field") ? tall : heightOf(el)));
@@ -1371,13 +1355,13 @@ test("on a low window a refused send leaves the view with a person who scrolled 
     await page.type("and the docs");
     let refuse = (_: unknown) => {};
     page.answer = new Promise((done) => (refuse = done));
-    await page.fire(page.atOnce()!, "click");
+    await page.fire(page.shown("message-box"), "submit");
     assert.equal(page.posted.length, 1);
     await page.wholeTo(300);
     const read = page.top(page.item("m5"));
     await act(async () => refuse({ result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" }));
     await settle();
-    assert.equal(focused, 1);
+    assert.equal(focused, 0);
     assert.equal(page.top(page.item("m5")), read);
   });
 });
@@ -1458,26 +1442,19 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
 });
 
-// Nothing is laid out here: this reads that the line stands under the field, and what
-// the styles give it. With them it's one row high, whatever it says.
-test("the line under the message field is there whatever the session does, with words or without, and the styles give it a row's height", async (t) => {
+test("nothing stands under the message field, and the styles give the room under it", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
     // With a draft the box stays for a session that's gone too.
     await page.type("half a thought");
     for (const mark of ["working", "waiting", "your_turn", "not_running", "gone"] as const) {
       page.mark = mark;
       await page.poll({ items: items(1) });
-      const line = page.shown("message-line");
-      const beside = (line.parentNode as FakeElement).childNodes;
-      assert.ok(beside[beside.indexOf(line) - 1] === page.shown("message-field"), `${mark}: it isn't under the field`);
-      assert.equal(line.textContent !== "", mark === "working" || mark === "waiting", mark);
+      const beside = (page.shown("message-field").parentNode as FakeElement).childNodes as FakeElement[];
+      const under = beside.slice(beside.indexOf(page.shown("message-field")) + 1);
+      assert.deepEqual(under.map((e) => e.getAttribute("class")), ["only-heard"], mark);
     }
   });
-  const row = "var(--lh-word)";
-  assert.equal(valueOf(".message-line", "min-height", null), row);
-  for (const part of [".message-line", ".message-at-once"]) {
-    assert.equal(valueOf(part, "line-height", null), row, part);
-  }
+  assert.equal(valueOf(".conversation-foot", "padding", null), "6px 20px 20px");
 });
 
 test("the header takes at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {

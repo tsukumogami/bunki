@@ -482,7 +482,7 @@ for (const width of WIDTHS) {
           field.dispatchEvent(new FakeEvent("input"));
         });
         page.now += LATER;
-        assert.ok(page.root.textContent.includes("Decline and send"), "there's a text to send, and both ways to send it");
+        assert.equal(page.find((e) => e.hasClass("message-send"))?.hasAttribute("disabled"), false, "there's a text to send");
         await doubleClick(page, core, name);
         await page.later(LATER);
         assert.deepEqual(core.writes, name === REMOVE_CANCEL ? [] : ["/api/tasks/fix-report/remove"], "no message and no answer");
