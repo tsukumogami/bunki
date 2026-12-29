@@ -1073,14 +1073,24 @@ read and a lost connection each have a sentence, and no list.
 `ui/test/sidepane.test.tsx` covers the pane and the tab, and `ui/test/pane.test.tsx` the
 whole page with it.
 
-## The Output tab, not in the window yet
+## The Output tab
 
 `ui/src/OutputTab.tsx` draws what a row's calls were given and what came back, and
 `ui/src/output.ts` reads it (`GET /api/tasks/{id}/calls/{call}`, `core-sessions.md`) and
-has its words. Nothing opens the tab yet.
+has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the presses.
+`ui/test/openoutput.test.tsx` holds the three together in the whole page.
 
-- Whoever opens it passes the row as `open`, and names the call in `picked` for a row of
-  one call too. Without that name the view goes to the list when more calls join the row.
+- `useOutput` remembers each session's open row until the page is closed: the call that was
+  pressed, the row as last seen and the window of the conversation it's in, never a text. The
+  row's words and states come from the conversation shown, so a call's end reaches the tab
+  with the conversation's next read. A call the page no longer holds keeps its last words,
+  but isn't said to run.
+- `refresh` asks for that window again, `from` its start for the newest part and `before` its
+  end for an older one. It changes nothing the conversation shows.
+- `OpensRows` is inside the frame, since `OpenPane` is only there. A call that started an
+  agent opens the tab for the agents and no output.
+- A row of one call names it in `picked`. Without that name the view goes to the list when
+  more calls join the row.
 - Each call has a view of its own, by its key. A read ends with its view, and an answer that
   names another session, agent or call is refused, so no answer shows under another call.
   The text is in the view's state alone and goes with it.

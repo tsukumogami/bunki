@@ -849,6 +849,22 @@ again, from the window or with Ctrl+O. A conversation opens with them in view.
 - test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
 - test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" ff0dd1f308b7
 
+### read-what-a-call-gave
+
+Press a row of what a session ran and read in the pane what that call was given and what came
+back, also a long one's beginning and end, or why there's nothing to read. A row of several calls
+lists them first. The row stays marked, and a session shows its open row again when you come back
+to it. Where the pane has no room it covers the conversation, and going back leads to the row.
+
+- test: `ui/test/openoutput.test.tsx` "a press on a row opens its text in the pane and marks the row, and a second press leaves it open" 4b120cb6b030
+- test: `ui/test/openoutput.test.tsx` "a row of several files lists them, and one of them opens" b05138a540fd
+- test: `ui/test/openoutput.test.tsx` "a call of an earlier part has that part read again, not the newest" d718630f70f4
+- test: `ui/test/openoutput.test.tsx` "a running call shows its result once it has ended, without a press" 6490d6ae44e5
+- test: `ui/test/openoutput.test.tsx` "another session shows none of it, and the first one's row is open again on the way back" caefd661153b
+- test: `ui/test/openoutput.test.tsx` "a lost connection keeps the row open and says that it may have changed" bce6a14edb46
+- test: `ui/test/openoutput.test.tsx` "where the pane has no room it covers the conversation, and the way back leads to the row" e88256f17c32
+- test: `ui/test/outputtab.test.tsx` "a read that failed can be tried again, and other reasons can't" 401eac668d14
+
 ### see-what-it-does-now
 
 While a session is working, read under its messages what it's doing and for how long, and how many
