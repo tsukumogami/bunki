@@ -271,6 +271,29 @@ test("Escape puts away a list, then goes back from the pane, then leaves the con
   });
 });
 
+test("Escape gives the focus back to what opened the covering pane, wherever it went since", async () => {
+  await withSession(480, async (page) => {
+    await page.click(button(page));
+    assert.equal(look(page), "over");
+    page.fold.focus();
+    await key(page.fold, page, "Escape");
+    assert.equal(look(page), "folded");
+    same(page.focused, button(page), "the focus isn't where the pane was opened from");
+    // It's the way back of one Escape: a pane that goes by itself leaves the
+    // focus where it is, and so does Escape from one that nothing opened.
+    await page.click(button(page));
+    page.fold.focus();
+    await page.resize(1600);
+    assert.equal(look(page), "beside");
+    same(page.focused, page.fold, "a pane that got its room took the focus");
+    await page.click(size(page));
+    page.fold.focus();
+    await key(page.fold, page, "Escape");
+    assert.equal(look(page), "beside");
+    same(page.focused, page.fold, "the way back from the enlarged pane took the focus");
+  });
+});
+
 test("Escape held down goes back from the pane and does nothing more", async () => {
   await withSession(1600, async (page) => {
     await page.click(size(page));

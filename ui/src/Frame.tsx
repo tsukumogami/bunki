@@ -311,6 +311,11 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   // another view and sees to it.
   const drawnPane = useRef(paneShown);
   const paneFocused = useRef(false);
+  // opener is what the person pressed to open a pane that then covered the
+  // conversation. The focus goes back there from the pane, and after Escape from
+  // anywhere, if it's still there. escaped says that Escape was pressed.
+  const opener = useRef<HTMLElement | null>(null);
+  const escaped = useRef(false);
   useLayoutEffect(() => {
     if (drawnPane.current === paneShown) {
       return;
@@ -320,10 +325,18 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       setRest(how ?? "all");
     }
     drawnPane.current = paneShown;
-    if (paneFocused.current || (paneShown === "over" && main.current?.contains(document.activeElement) === true)) {
+    const from = paneShown === "over" ? null : opener.current;
+    const lost = paneFocused.current || (paneShown === "over" && main.current?.contains(document.activeElement) === true);
+    if ((lost || escaped.current) && from !== null && document.contains(from) && !inHidden(from)) {
+      from.focus({ preventScroll: true });
+    } else if (lost) {
       paneButton.current?.focus();
     }
     paneFocused.current = false;
+    escaped.current = false;
+    if (paneShown !== "over") {
+      opener.current = null;
+    }
   }, [paneShown, main]);
 
   // The button that expands the conversation goes when the window has no room for
@@ -356,7 +369,11 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   useLayoutEffect(() => {
     escape.current = (event) => {
       const text = (event.target as { value?: unknown } | null)?.value;
-      return putAway("away") || ((typeof text !== "string" || text === "") && uncover());
+      if (putAway("away")) {
+        return true;
+      }
+      escaped.current = covered && (typeof text !== "string" || text === "");
+      return escaped.current && uncover();
     };
   });
   useEffect(() => {
@@ -441,8 +458,11 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   }));
   const start = places.find((item) => item.name === "new");
 
-  const onPaneButton = () => {
+  // onPaneButton is for whatever opens the pane or folds it, and from is what the
+  // person pressed for it.
+  const onPaneButton = (from: HTMLElement | null) => {
     const next = pressPane(width, choice, covering);
+    opener.current = next.covering === "opened" ? from : null;
     setCovering(next.covering);
     if (next.paneOpen !== choice.paneOpen) {
       change({ paneOpen: next.paneOpen });
@@ -475,7 +495,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     <div className="layout" ref={layout} onClickCapture={notePress}>
       <header className={over ? "topbar over" : "topbar"} ref={topbar} onClickCapture={() => void putAway("away")}>
         {top}
-        {paneHolds !== undefined && <PaneButton open={paneShown !== "folded"} onPress={onPaneButton} button={paneButton} />}
+        {paneHolds !== undefined && <PaneButton open={paneShown !== "folded"} onPress={() => onPaneButton(paneButton.current)} button={paneButton} />}
       </header>
       <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < LIST.usual ? " snug" : ""}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">

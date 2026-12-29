@@ -908,14 +908,16 @@ a window too narrow for the list the button isn't there.
 
 Give the pane the conversation's place, to read it large, and go back. A pane opened in a window
 with no room for it beside the conversation takes that place too, until there's room. The way back
-is its button, Escape, the title bar's button, or picking a session. What was typed in the
-conversation is still there, and the session goes on counting the person as there.
+is its button, Escape, the title bar's button, or picking a session. After Escape the keyboard's
+focus is on what opened it there. What was typed in the conversation is still there, and the
+session goes on counting the person as there.
 
 - test: `ui/test/pane.test.tsx` "opened without room the pane covers the conversation until it's left, and is beside it once there's room" 7bd7c2c3843d
 - test: `ui/test/pane.test.tsx` "the pane enlarged stays so at every width, and its button leads back beside the conversation" e592e847838b
 - test: `ui/test/pane.test.tsx` "the conversation under the pane can't be reached, keeps what's typed in it, and is the same one afterwards" 3ffc1024ae54
 - test: `ui/test/pane.test.tsx` "the person counts as present while the pane covers the conversation" 1c81671dbb21
 - test: `ui/test/pane.test.tsx` "Escape puts away a list, then goes back from the pane, then leaves the conversation" 4c62fe652772
+- test: `ui/test/pane.test.tsx` "Escape gives the focus back to what opened the covering pane, wherever it went since" 8dc4d1d9b855
 - test: `ui/test/pane.test.tsx` "where the pane was, the conversation takes no press for 700 ms, and all of it none when the pane went by itself" 4352683af275
 
 ### set-the-pane-width

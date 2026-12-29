@@ -992,7 +992,11 @@ so neither choice writes over the other.
 
 Focus that was in a pane that went, or in a conversation the pane now covers, goes to
 the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
-runs before it takes the pane off the page. A list laid over the
+runs before it takes the pane off the page. When the pane was opened over the
+conversation, the focus goes back to what the person pressed for that (`opener`)
+instead, if it's still there, and after Escape it does so from anywhere: the focus
+may be on the title bar's button or further on by then. Whatever opens the pane
+hands itself to `onPaneButton`. A list laid over the
 pane takes the focus from it to the fold button. Escape puts away a laid-over list
 first and then the covering pane, but in a search field with a word in it that word
 goes first. A change of what the main area shows ends the covering too.
