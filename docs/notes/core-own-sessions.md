@@ -325,6 +325,12 @@ A message that goes now while an earlier one is held leaves that one held, and i
 goes after this one's turn. The line before the last is the one difference from
 niwa's sessions, where a plain send overtakes the held message.
 
+A held message sent before its turn's end (`sendHeldOwn`, whose route is in
+[core-sessions.md](core-sessions.md#held-messages)) goes by the same table, but it's
+never held anew, only left waiting. A decline that finds something else open than it
+names leaves it so too, and one that finds nothing open any more sends the message
+when the turn has ended.
+
 A request's context ends when bunki-core is told to stop, as it does when the page
 goes away. Neither may lose the text, so the look for the session then gets a second
 of its own (`lookUp`), and a text whose session still isn't found is held. A send that

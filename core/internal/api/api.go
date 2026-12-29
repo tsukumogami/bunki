@@ -368,6 +368,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("POST /api/tasks/{id}/remove", s.remove)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
+	mux.HandleFunc("POST /api/tasks/{id}/held/{message}/send", s.sendHeld)
 	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
 	mux.HandleFunc("GET /api/run-as", s.runAs)

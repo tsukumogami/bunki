@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
 )
@@ -21,9 +22,10 @@ var (
 			`{"text":"heron","mode":"now"}`, `{"text":"heron","mode":"interrupt"}`,
 			`{"text":"heron","mode":"decline"}`, `{"text":"heron","mode":"hold"}`,
 		},
-		"POST /api/tasks/{id}/remove":             {""},
-		"DELETE /api/tasks/{id}/held":             {""},
-		"POST /api/tasks/{id}/requests/{request}": {`{"answer":"allow"}`, `{"answer":"deny"}`},
+		"POST /api/tasks/{id}/remove":              {""},
+		"DELETE /api/tasks/{id}/held":              {""},
+		"POST /api/tasks/{id}/held/{message}/send": {`{"mode":"interrupt"}`, `{"mode":"decline"}`},
+		"POST /api/tasks/{id}/requests/{request}":  {`{"answer":"allow"}`, `{"answer":"deny"}`},
 	}
 	elsewhere = []string{
 		"POST /api/session", "POST /api/tasks", "POST /api/makes", "POST /api/makes/{id}/retry",
@@ -83,8 +85,12 @@ func TestNothingForAnOwnSessionReachesNiwa(t *testing.T) {
 			c.set(s)
 			for route, bodies := range onSessions {
 				method, path, _ := strings.Cut(route, " ")
-				path = strings.NewReplacer("{id}", c.task, "{request}", "r1").Replace(path)
 				for _, body := range bodies {
+					m, err := s.st.Hold(held.Task{ID: c.task, SessionID: "s2", Target: "s2", Workspace: "/ws"}, "heron")
+					if err != nil {
+						t.Fatal(err)
+					}
+					path := strings.NewReplacer("{id}", c.task, "{request}", "r1", "{message}", m.ID).Replace(path)
 					rec := send(t, s.h, method, path, body, acting)
 					var got ActResult
 					_ = json.Unmarshal(rec.Body.Bytes(), &got)
@@ -95,6 +101,15 @@ func TestNothingForAnOwnSessionReachesNiwa(t *testing.T) {
 						}
 					case strings.HasSuffix(route, "/messages") && c.why != "":
 						if rec.Code != http.StatusOK || got.Result != resultRefused || got.Reason != c.why || got.Sentence != refusal.Sentence(c.why) {
+							t.Errorf("%s %s: %d %s", route, body, rec.Code, rec.Body)
+						}
+					case strings.HasSuffix(route, "/send") && c.why != "":
+						// While bunki can't tell whose the session is, the message waits.
+						want, why := resultRefused, c.why
+						if why == refusal.OwnUnplaced {
+							want, why = resultHeld, ""
+						}
+						if rec.Code != http.StatusOK || got.Result != want || got.Reason != why {
 							t.Errorf("%s %s: %d %s", route, body, rec.Code, rec.Body)
 						}
 					}

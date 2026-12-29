@@ -223,18 +223,11 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 	} else {
 		text, err = s.held.Withdraw(r.PathValue("id"))
 	}
-	switch {
-	case err == nil:
-		writeJSON(w, map[string]string{"text": text})
-	case errors.Is(err, held.ErrNone), errors.Is(err, held.ErrNoSuch):
-		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.Is(err, held.ErrSending):
-		writeStatus(w, http.StatusConflict, map[string]string{"reason": "sending"})
-	case errors.Is(err, held.ErrUnreadable):
-		writeStatus(w, http.StatusConflict, map[string]string{"reason": reasonHeldUnreadable})
-	default:
-		writeStatus(w, http.StatusInternalServerError, map[string]string{"reason": reasonHeldNotKept})
+	if err != nil {
+		writeHeldError(w, err)
+		return
 	}
+	writeJSON(w, map[string]string{"text": text})
 }
 
 // addHeld adds each task's held message to the list. A held message whose

@@ -225,14 +225,7 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	var no *hostlib.Refusal
 	switch {
 	case err == nil && ok:
-		res := ActResult{Result: resultDelivered, RequestDeclined: sent.Declined, Declined: []niwarun.Declined{}}
-		if sent.Behind {
-			res.Sentence = OwnBehindSentence
-			if sent.Declined {
-				res.Sentence = OwnDeclinedBehindSentence
-			}
-		}
-		writeJSON(w, res)
+		writeJSON(w, ownDelivered(sent))
 	case errors.As(err, &no) && passes(no.Reason):
 		s.holdFor(w, r, task, text, reasonBusy)
 	case errors.As(err, &no):
@@ -241,12 +234,30 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		if s.unread(r) {
 			s.handBack(task, text)
 		}
-		res := ActResult{Result: resultUnreadable, Sentence: OwnUnsureSentence, Declined: []niwarun.Declined{}}
-		if errors.Is(err, sessions.ErrDeclinedNotSent) {
-			res.Sentence, res.RequestDeclined = OwnDeclinedUnsureSentence, true
-		}
-		writeJSON(w, res)
+		writeJSON(w, ownUnsure(err))
 	}
+}
+
+// ownDelivered is the answer to a send the session's process took.
+func ownDelivered(sent sessions.Sent) ActResult {
+	res := ActResult{Result: resultDelivered, RequestDeclined: sent.Declined, Declined: []niwarun.Declined{}}
+	if sent.Behind {
+		res.Sentence = OwnBehindSentence
+		if sent.Declined {
+			res.Sentence = OwnDeclinedBehindSentence
+		}
+	}
+	return res
+}
+
+// ownUnsure is the answer to a send that failed with err, so that its text may have
+// arrived.
+func ownUnsure(err error) ActResult {
+	res := ActResult{Result: resultUnreadable, Sentence: OwnUnsureSentence, Declined: []niwarun.Declined{}}
+	if errors.Is(err, sessions.ErrDeclinedNotSent) {
+		res.Sentence, res.RequestDeclined = OwnDeclinedUnsureSentence, true
+	}
+	return res
 }
 
 // turnAway refuses text, a message to t, whose session can't take one for reason.
@@ -349,6 +360,12 @@ func (s *Server) SendOwn(ctx context.Context, id, text string) niwarun.Answer {
 		return niwarun.Answer{Outcome: niwarun.Refused, Reason: refused}
 	}
 	_, err, ok := s.tellOwn(ctx, own.ID, text, s.plain)
+	return ownAnswer(err, ok)
+}
+
+// ownAnswer is what the held store is told of a send to a session bunki runs, which
+// ended with err, or hadn't when its time was over and ok is false.
+func ownAnswer(err error, ok bool) niwarun.Answer {
 	var no *hostlib.Refusal
 	switch {
 	case !ok:
