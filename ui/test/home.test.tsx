@@ -1578,9 +1578,11 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
       }
       for (const e of elements(root)) {
         const index = e.getAttribute("tabindex");
+        // A conversation's column is a stop, so the keys can scroll it.
+        const column = index === "0" && what === "a conversation" && e.hasClass("conversation-column");
         assert.ok(
-          index === null || (index === "-1" && e === main(root)) || e === edge,
-          `${what}: only the main area, which is no Tab stop, and the list's edge carry a tab index`,
+          index === null || (index === "-1" && e === main(root)) || e === edge || column,
+          `${what}: only the main area, which is no Tab stop, the list's edge and a conversation's column carry a tab index`,
         );
       }
     };

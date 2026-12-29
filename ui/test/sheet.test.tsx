@@ -97,7 +97,14 @@ test("a scrollbar that takes room has no track, which would cover the sheet's co
   assert.equal(of(".layout")["scrollbar-color"], "var(--line-strong) transparent");
   assert.equal(of(".column")["overflow-y"], "auto");
   const others = rules.filter((r) => r.declarations.some((d) => d.property.startsWith("scrollbar"))).flatMap((r) => r.selectors);
-  assert.deepEqual(others, [".layout"]);
+  // The list's own bar lies beside its rows, on the left side's ground.
+  assert.deepEqual(others, [".layout", ".rail-scroll", ".task-list .rail-scroll"]);
+  assert.equal(of(".rail-scroll")["scrollbar-color"], "var(--rail-line) transparent");
+  assert.deepEqual(rules.flatMap((r) => r.selectors.filter((s) => s.includes("::-webkit-scrollbar"))), [
+    ".task-list .rail-scroll::-webkit-scrollbar",
+    ".task-list .rail-scroll::-webkit-scrollbar-thumb",
+    ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb",
+  ], "nothing draws a track");
 });
 
 // An edge or a corner that some other rule gives one of the window's regions, in
@@ -112,6 +119,8 @@ test("no other rule gives a region of the window an edge, corners, a shadow or a
     ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`]),
     ".column overflow-y",
     ".main:focus outline",
+    // A conversation's own parts scroll, and the sheet still cuts them off at its corners.
+    ".main:has(.conversation) overflow-y",
     ".sheet border-radius",
     ".sheet box-shadow",
     ".tasks overflow",

@@ -81,6 +81,12 @@ class Page {
   listed: Promise<void> = Promise.resolve();
   // rest is how long the first list has stood there when a test begins.
   rest = 5000;
+  // under lays Overview's entries under the rows, each a row lower.
+  under = false;
+  // roots are the workspaces niwa lists.
+  roots = [WS];
+  // makes says that Make a workspace has a place too.
+  makes = false;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
   checked: Promise<void> = Promise.resolve();
 
@@ -100,7 +106,7 @@ class Page {
     if (input === "/api/workspaces") {
       await this.checked;
       const setup = this.failing ? [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] : [];
-      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup });
+      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: this.roots.map((root) => ({ name: "ws", root, skills: true })), setup });
     }
     if (input.startsWith("/api/lineage?root=")) {
       return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: this.links });
@@ -132,16 +138,22 @@ class Page {
     return found;
   }
 
-  // rect is where a row is, or a branch's toggle beside it, or an entry of
+  // rect is where a row is, or a branch's toggle over its end, or an entry of
   // Overview's, or what lies where an entry comes: a workspace to choose, or a
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
+    if (this.makes && el.hasClass("chooser-make")) {
+      // Below the workspaces, so where the first one comes while there are none.
+      const top = TOP + this.find((e) => e.hasClass("chooser-choice")).length * ROW;
+      return { top, bottom: top + ROW, left: 400, right: 800 };
+    }
     // Each kind on the card has a place of its own, so none moves as others come.
     const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
     const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
-      return { top: TOP + entry * ROW, bottom: TOP + (entry + 1) * ROW, left: 400, right: 800 };
+      const top = TOP + (entry + (this.under ? 1 : 0)) * ROW;
+      return { top, bottom: top + ROW, left: this.under ? 0 : 400, right: 800 };
     }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
@@ -151,9 +163,8 @@ class Page {
     }
     const band = this.find((e) => e.hasClass("setup-band")).length > 0 ? BAND : 0;
     const top = TOP + band + at * ROW - this.list().scrollTop;
-    // A row with no toggle has the toggle's room.
-    const alone = !this.find((e) => e.hasClass("tree-toggle")).some((e) => e.parentNode === el.parentNode);
-    return { top, bottom: top + ROW, left: toggle ? 280 : 0, right: toggle || alone ? 304 : 280 };
+    // A toggle lies over its row's last 8 pixels, and the row keeps its width.
+    return { top, bottom: top + ROW, left: toggle ? 296 : 0, right: 304 };
   }
 
   // at is the row at a height.
@@ -554,13 +565,46 @@ for (const [when, late] of [
   });
 }
 
+for (const held of [true, false]) {
+  for (const how of STRIKES) {
+    test(`a workspace's line takes ${how} as soon as ${held ? "the first list of workspaces is read" : "the window opens with its list"}`, async (t) => {
+      for (const line of [0, 1]) {
+        let chosen = "";
+        await withPage(
+          t,
+          async (page) => {
+            const choices = () => page.find((e) => e.hasClass("chooser-choice"));
+            if (held) {
+              assert.equal(choices().length, 0, "the workspaces are still being read");
+              answer();
+              await settle();
+            }
+            assert.equal(choices().length, 2, "the list shows");
+            await page.press(choices()[line] as FakeElement, how);
+            assert.equal(chosen, page.roots[line], `the press on line ${line + 1} was dropped`);
+          },
+          (page) => {
+            page.roots = [WS, "/work/other"];
+            page.makes = true;
+            page.rest = 0;
+            if (held) {
+              page.checked = new Promise((resolve) => (answer = resolve));
+            }
+          },
+          { root: null, choose: (root) => void (chosen = root), open: () => {} },
+        );
+      }
+    });
+  }
+}
+
 test("a branch's toggle that comes where its row reached folds nothing until it has settled", async (t) => {
   await withPage(t, async (page) => {
     page.links = [{ id: "two", parent: "one" }];
     await page.refresh();
     const press = async () => {
       const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
-      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 300, clientY: TOP + 5 });
       return page.rows().length;
     };
     assert.equal(await press(), 3, "at once");
@@ -568,6 +612,31 @@ test("a branch's toggle that comes where its row reached folds nothing until it 
     assert.equal(await press(), 2, "later");
   });
 });
+
+for (const covered of [true, false]) {
+  test(`a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        const main = page.find((e) => e.hasClass("main"))[0] as FakeElement;
+        if (covered) {
+          main.setAttribute("inert", "");
+        }
+        // This look sees that it's covered.
+        await page.refresh();
+        page.tasks = [...page.tasks, task("older", 0)];
+        await page.refresh();
+        const row = page.row("older");
+        assert.equal(page.rect(page.entry("three")).top, page.rect(row).top, "an entry stands there, and stays");
+        await page.clickAt(page.rect(row).top + ROW / 2);
+        assert.equal(page.opened(), covered ? "older" : undefined);
+      },
+      (page) => {
+        page.under = true;
+      },
+    );
+  });
+}
 
 test("a row that stayed where it was takes a press at once", async (t) => {
   await withPage(t, async (page) => {
