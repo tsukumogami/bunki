@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -156,16 +157,28 @@ var (
 	portRe    = regexp.MustCompile(`sin6?_port=htons\((\d+)\)`)
 )
 
+// storeNames are the names of the settings koto reaches a session's store with.
+var storeNames = []string{
+	"KOTO_SESSION_BACKEND", "KOTO_SESSION_CLOUD_ENDPOINT", "KOTO_SESSION_CLOUD_BUCKET", "KOTO_SESSION_CLOUD_REGION",
+	"KOTO_SESSION_CLOUD_PATH_STYLE", "KOTO_SESSION_CLOUD_ACCESS_KEY", "KOTO_SESSION_CLOUD_SECRET_KEY",
+}
+
 // kotoEnvProblems lists what in one koto run's environment, as strace -v
 // printed it, could make koto act for a session other than the one its
 // arguments name: the harness's session id, an anchor, or a KOTO_SESSION_
-// variable other than KOTO_SESSION_BACKEND=local. A trace without -v has
-// no environment to read, and nothing is listed.
+// variable other than KOTO_SESSION_BACKEND=local. A person's answer runs with the
+// asking session's store settings, so it may have the seven names of those, and
+// is listed when it has the local backend instead. No value is listed. A trace
+// without -v has no environment to read, and nothing is listed.
 func kotoEnvProblems(args, env []string) []string {
 	var problems []string
+	answer := kotoShape(args) == answerShape
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		switch {
+		case answer && slices.Contains(storeNames, name) && kv != "KOTO_SESSION_BACKEND=local":
+		case answer && name == "KOTO_SESSION_BACKEND":
+			problems = append(problems, fmt.Sprintf("koto was started with %q on the local backend", args))
 		case kv == "KOTO_SESSION_BACKEND=local":
 		case name == "CLAUDE_CODE_SESSION_ID", name == "KOTO_ANCHOR",
 			strings.HasPrefix(name, "KOTO_SESSION_"):
