@@ -69,6 +69,8 @@ var WireNames = []WireName{
 	{"backgroundTaskId", Field},
 	{"taskId", Value},
 	{"taskId", Field},
+	// The tag around the id of the run a notice is of.
+	{"task-id", Value},
 	// The import path of the package holding the session list's types.
 	{"github.com/tsukumogami/bunki/core/internal/tasks", Anywhere},
 	// The session list's field and the conversation's.

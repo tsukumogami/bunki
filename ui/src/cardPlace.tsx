@@ -100,7 +100,7 @@ export interface CardView {
   note: () => void;
 }
 
-// InColumn gives a card its column; none on the home view, which scrolls whole.
+// InColumn gives a card its column; none on the Waiting screen, which scrolls whole.
 export const InColumn = createContext<CardView | null>(null);
 
 // checks look at every card on the page again.

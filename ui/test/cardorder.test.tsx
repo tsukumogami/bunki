@@ -179,7 +179,7 @@ class Page {
 
   press = (el: FakeElement | undefined) => this.send(el, ["pointerdown", "pointerup", "click"]);
 
-  // open goes to the home view and from there to the Waiting screen.
+  // open goes to Overview and from there to the Waiting screen.
   async open(): Promise<void> {
     await this.pass(LONG_AFTER);
     await this.press(byClass(this.root, "wordmark")[0]);
@@ -566,17 +566,24 @@ test("a conversation with no answer yet is read before those that have one", asy
   );
 });
 
-for (const from of ["the Waiting screen", "the home view"]) {
+for (const from of ["the Waiting screen", "Overview"]) {
   test(`${from} reads one conversation at a time, a slow one too, so a session opened meanwhile shows at once, and leaving ends the read`, async (t) => {
     await withPage(
       t,
       (page) => {
-        three(page);
+        if (from === "Overview") {
+          for (const [i, id] of ["one", "two", "three"].entries()) {
+            page.session(id, i + 1, { mark: "your_turn" });
+          }
+          page.question("asks", 4, 90);
+        } else {
+          three(page);
+        }
         page.slots = 2;
         page.hung = new Set(["one", "two", "three"]);
       },
       async (page) => {
-        if (from === "the home view") {
+        if (from === "Overview") {
           await page.press(byClass(page.root, "wordmark")[0]);
         }
         await page.pass(ORDER_WAIT_MS);

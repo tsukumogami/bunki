@@ -139,13 +139,17 @@ interface Props {
   // read again.
   onChanged?: (() => void) | undefined;
   // rail is the list arranged in the rail's order (railOrder) and what waits
-  // on the person, which App works out once per draw for the rail and the
-  // home view alike.
+  // on the person, which App works out once per draw for the rail and
+  // Overview alike.
   rail: Rail;
   // waits holds what each stopped session's wait says, by session id: the
   // mark it draws in place of the harness mark and the line in its title.
   // A session it doesn't hold, or one with no line, has none.
   waits?: SessionWaits | undefined;
+  // untold are the sessions whose state isn't known yet after a lost
+  // connection (useGroups in groups.ts). Their rows read Can't tell, as their
+  // entries on Overview do.
+  untold?: ReadonlySet<string> | undefined;
   // notificationsOff says a refusal has turned the desktop notification
   // off, which a line over the rows then says.
   notificationsOff?: boolean | undefined;
@@ -183,6 +187,7 @@ export function TaskList({
   onChanged,
   rail,
   waits,
+  untold,
   notificationsOff,
   mayLack = false,
   viewStore,
@@ -227,17 +232,18 @@ export function TaskList({
   // trace when its row is folded away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
     const wait = waits?.get(t.id);
+    const cantTell = lost || untold?.has(t.id) === true;
     const placed = arranged.placed.get(t.id) ?? { task: t, workspace: workspace ?? "" };
     return (
       <button
         type="button"
         className={t.id === selected ? "task selected" : holds ? "task holds-selected" : "task"}
         aria-current={t.id === selected ? "true" : undefined}
-        title={rowTitle(placed, wait, age(t.created, at), markWord(t, lost, wait?.mark) === WAITING_ON_YOU)}
+        title={rowTitle(placed, wait, age(t.created, at), markWord(t, cantTell, wait?.mark) === WAITING_ON_YOU)}
         onClick={() => onSelect(t.id)}
         {...settles(`row:${t.id}`)}
       >
-        <Mark task={t} lost={lost} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
+        <Mark task={t} lost={cantTell} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
         {workspace !== undefined && arranged.groups.length > 1 && (
           <>
             {" "}
@@ -252,7 +258,7 @@ export function TaskList({
             </span>
           </>
         )}{" "}
-        <StateWord task={t} lost={lost} wait={wait?.mark} />
+        <StateWord task={t} lost={cantTell} wait={wait?.mark} />
       </button>
     );
   };

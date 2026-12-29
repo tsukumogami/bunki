@@ -82,6 +82,13 @@ export function dayWords(ms: number, now: number, timeZone?: string): string {
   return `${day}, ${clockOf(then)}`;
 }
 
+const dateOf = (p: Parts): string => `${p.day} ${(MONTHS[p.month] ?? "").slice(0, 3)}`;
+
+// dateWords is a day in a sentence, "18 Dec".
+export function dateWords(ms: number, timeZone?: string): string {
+  return dateOf(partsOf(ms, timeZone));
+}
+
 // timeWords is a time in a line of text: "14:30" today, "18 Dec 14:30" on
 // another day. A time the page can't read shows as it came.
 export function timeWords(at: string, now: number, timeZone?: string): string {
@@ -93,7 +100,7 @@ export function timeWords(at: string, now: number, timeZone?: string): string {
   if (dayNumber(then) === dayNumber(partsOf(now, timeZone))) {
     return clockOf(then);
   }
-  return `${then.day} ${(MONTHS[then.month] ?? "").slice(0, 3)} ${clockOf(then)}`;
+  return `${dateOf(then)} ${clockOf(then)}`;
 }
 
 // DAY_CHECK_MS is how often a view looks whether a new day has begun. It looks

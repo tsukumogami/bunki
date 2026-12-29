@@ -147,7 +147,7 @@ export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
 // window bunki-core answered. open says that the read is the open
 // conversation's own, with or without from, and its address then says that the
 // page draws questions (questions=1): bunki-core holds a session's question
-// only for a page that does. The home view and Earlier messages leave it out.
+// only for a page that does. Overview, the Waiting screen and Earlier messages leave it out.
 export interface ConversationWindow {
   from?: string;
   before?: string;

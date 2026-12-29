@@ -87,6 +87,9 @@ type Server struct {
 	guard         *guard.Guard
 	messenger     Messenger
 	conversations ConversationSource
+	agents        AgentReader
+	agentSlots    chan struct{}
+	listSlots     chan struct{}
 	page          fs.FS
 	convSlots     chan struct{}
 
@@ -98,7 +101,8 @@ type Server struct {
 	// reads of waits and modes are waited for through WaitReads. The routes'
 	// koto reads, and the loop's of needs and steps, which are the same ones,
 	// are waited for by their sharedReads, or needContents for what an ask
-	// says, through StopRuns.
+	// says, through StopRuns. Nothing waits for a background read of a session's
+	// agents: it runs no program and writes nothing.
 	life context.Context
 	// log takes what the server has to say and no page is there to be told.
 	// nil says nothing.
@@ -354,6 +358,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/changes", s.changes)
 	mux.HandleFunc("GET /api/lineage", s.lineageDoc)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
+	mux.HandleFunc("GET /api/tasks/{id}/agents", s.taskAgents)
+	mux.HandleFunc("GET /api/tasks/{id}/agents/{agent}/conversation", s.agentConversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
 	mux.HandleFunc("GET /api/tasks/{id}/wait", s.taskWait)
@@ -844,7 +850,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			if s.requests != nil && !owned && window.Mode != pagedata.WindowBefore && drawsQuestions(r.URL.Query()) {
 				// The page says so on every read of the conversation on
 				// screen, the first one and a session's with no record yet
-				// included, and on none of the home view's. A page that can't
+				// included, and on none of Overview's. A page that can't
 				// draw a question must not have one held for it.
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}

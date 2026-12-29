@@ -1,10 +1,10 @@
 import type { BandItem, BandTree, NeedsBand, Placed, ReadTrouble } from "./lineage";
 import type { TaskEntry } from "./types";
-import { CANT_TELL, neededBy, needLine, WAITING_ON_YOU, type SessionWait, type SessionWaits, type WaitContext, type WaitsBySession } from "./waits";
+import { asksSentence, CANT_TELL, neededBy, needLine, WAITING_ON_YOU, type SessionWait, type SessionWaits, type WaitContext, type WaitsBySession } from "./waits";
 
 // Which sessions wait on the person, and the count of them. needsBand decides
 // what is open and what was read; this only reads its answer. The rows, the
-// count over the list, the Waiting screen and the home view's first line all
+// count over the list, the Waiting screen and Overview's first line all
 // take it from here, so none of them can say another number.
 
 // The sentences for what the count may lack, each a whole sentence, since
@@ -144,6 +144,11 @@ export function answerTo(name: string): string {
   return `Waiting on your answer to ${name}`;
 }
 
+// answerSentence is that line as one sentence, for a place with room for no more.
+export function answerSentence(name: string): string {
+  return `Goes on by itself when ${name} has your answer.`;
+}
+
 // rowWaits is what each session's wait draws once it's known who waits on the
 // person: Waiting on you for exactly the sessions counted, whatever else they
 // do. A wait on a question that counts for another session goes on by itself
@@ -158,7 +163,7 @@ export function rowWaits(waits: SessionWaits, waiting: Waiting, reads: WaitsBySe
       if (wait.mark !== "waiting") {
         const asked = [...waiting.askedBy].find(([, session]) => session === id);
         const line = asked === undefined ? WAITING_ON_YOU : needLine(asked[0], undefined, ctx);
-        out.set(id, { ...wait, kind: "need", mark: "waiting", line });
+        out.set(id, { ...wait, kind: "need", mark: "waiting", line, sentence: asked === undefined ? undefined : asksSentence(asked[0], undefined, ctx) });
       }
       continue;
     }
@@ -167,7 +172,8 @@ export function rowWaits(waits: SessionWaits, waiting: Waiting, reads: WaitsBySe
     }
     const sessions = neededBy(reads.get(id)).map((identity) => waiting.askedBy.get(identity));
     const other = sessions.includes(undefined) || sessions[0] === id ? undefined : sessions[0];
-    const told: SessionWait = other === undefined ? { kind: "cant_tell", mark: "unknown", line: CANT_TELL } : { kind: "other", mark: "wait", line: answerTo(ctx.names?.get(other) ?? other) };
+    const name = other === undefined ? undefined : (ctx.names?.get(other) ?? other);
+    const told: SessionWait = name === undefined ? { kind: "cant_tell", mark: "unknown", line: CANT_TELL } : { kind: "other", mark: "wait", line: answerTo(name), sentence: answerSentence(name) };
     if (wait.stale !== undefined) {
       told.stale = wait.stale;
     }

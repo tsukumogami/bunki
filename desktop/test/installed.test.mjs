@@ -759,8 +759,8 @@ test("with Claude Code signed out, the window keeps the task list, shows the sig
     "text",
     "the fix line can't be selected",
   );
-  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
+  await win.locator(".tasks button.rail-new").waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".main .overview button.primary").count(), 0, "Overview offers a new session beside the list's own button");
 
   const workspaces = await askCore(win, "GET", "/api/workspaces");
   assert.deepEqual(JSON.parse(workspaces).setup, [
@@ -800,8 +800,8 @@ test("with a sign-in the app couldn't determine, the band says so and New sessio
   const item = win.locator('.setup-band .setup-item[data-setup="claude-sign-in"]');
   await item.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await item.locator(".setup-sentence").innerText()).trim(), SIGN_IN_UNKNOWN_SENTENCE);
-  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
+  await win.locator(".tasks button.rail-new").waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".main .overview button.primary").count(), 0, "Overview offers a new session beside the list's own button");
 
   await closeAndCheckGone(t, app, exited);
 });
@@ -853,7 +853,7 @@ test("Check again on the band says when it found the same answer, and clears the
   await sleep(2_500);
   await band.locator("button.setup-check").click();
   await band.waitFor({ state: "detached", timeout: 15_000 });
-  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  await win.locator(".tasks button.rail-new").waitFor({ state: "visible", timeout: 5_000 });
   assert.deepEqual(JSON.parse(await askCore(win, "GET", "/api/workspaces")).setup, []);
   const answer = JSON.parse(await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" }));
   assert.equal(answer.result, "started", JSON.stringify(answer));
@@ -1397,11 +1397,11 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
   const win = await app.firstWindow();
   await win.locator(".task-list .notice", { hasText: "No sessions yet." }).waitFor({ state: "visible", timeout: 10_000 });
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's page");
-  // The home view says the same in place of its counts, and still offers a
-  // way to start a session.
-  assert.equal((await win.locator(".main .home .home-counts").innerText()).trim(), "No sessions yet.");
-  assert.equal(await win.locator(".main .home .home-heading").count(), 0, "the home view has a Waiting on you heading with no sessions");
-  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  // Overview says the same in place of its counts, and offers a way to start a
+  // session.
+  assert.equal((await win.locator(".main .overview .overview-lead").innerText()).trim(), "No sessions yet.");
+  assert.equal(await win.locator(".main .overview h3").count(), 0, "Overview has a heading with no sessions");
+  await win.locator(".main .overview button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
 
   await closeAndCheckGone(t, app, exited);
 });
@@ -2363,7 +2363,7 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 // system's own typeface for the interface and the two the page brings, loaded
 // from bunki-core and drawn, the wordmark's two characters included; the
 // type scale's sizes; a button's fill under the pointer and pressed; and no
-// request to any other origin while the home view, the new-session form and a
+// request to any other origin while Overview, the new-session form and a
 // conversation show.
 // The app runs with every host name mapped to nothing, so a fetch of a font
 // from anywhere else would fail and be recorded.
@@ -2410,10 +2410,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   );
   assert.deepEqual(controls, [], "the page has a control for the colour scheme");
 
-  // The window opened on the home view. Using the new-session form and
+  // The window opened on Overview. Using the new-session form and
   // opening a session, as a person would: the form shows in the main area,
   // and selecting a session puts its conversation there instead.
-  await win.locator(".main .home").waitFor({ state: "visible", timeout: 5_000 });
+  await win.locator(".main .overview").waitFor({ state: "visible", timeout: 5_000 });
   await win.locator(".tasks button.rail-new").click();
   const field = win.locator(".main .new-task textarea, .main .new-task input, .main .new-task select").first();
   await field.waitFor({ state: "visible", timeout: 10_000 });
@@ -2766,8 +2766,8 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
 });
 
 // Gold means "waiting on you" and nothing else. In the window, with a
-// session at its turn, nothing is gold: it reads Replied and sits under the
-// home view's Turn ended, uncounted, and there's no number over the list. With
+// session at its turn, nothing is gold: it reads Replied and sits under
+// Overview's Replied, uncounted, and there's no number over the list. With
 // a permission request open, the only elements that compute to a gold token
 // are the Waiting on you marks and the row's word for it, the number over the
 // list, the permission card's edge and, on the Waiting screen, the top edge of
@@ -2785,7 +2785,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   // for anything in a Waiting on you mark or a row's word for it,
   // "count" for the number over the list, "tree" for a session's card on the
   // Waiting screen, "card" for the permission card itself, and otherwise the
-  // element's own tag and class. One on the Waiting screen or the home view
+  // element's own tag and class. One on the Waiting screen or Overview
   // says so first.
   const gold = () =>
     win.evaluate(() => {
@@ -2817,7 +2817,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
         if (!props.some((p) => values.has(style[p]))) {
           continue;
         }
-        const place = el.closest(".waiting-screen") !== null ? "waiting " : el.closest(".home") !== null ? "home " : "";
+        const place = el.closest(".waiting-screen") !== null ? "waiting " : el.closest(".overview") !== null ? "overview " : "";
         let where = `${el.localName}.${el.getAttribute("class") ?? ""}`;
         if (el.closest(".mark-asks") !== null) {
           where = "mark";
@@ -2834,11 +2834,12 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
         found,
         values: values.size,
         count: document.querySelector(".rail-waiting .rail-count")?.textContent ?? "",
-        homeHeading: document.querySelector(".home .home-heading")?.textContent ?? "",
-        homeEmpty: document.querySelector(".home .home-empty")?.textContent ?? "",
+        headings: [...document.querySelectorAll(".overview h3")].map((h) => h.textContent),
+        lead: document.querySelector(".overview .overview-lead")?.textContent ?? "",
+        nobody: document.querySelector(".waiting-screen .home-empty")?.textContent ?? "",
       };
     });
-  const allowed = (where) => ["mark", "home mark", "waiting mark", "count", "waiting session", "card", "home card"].includes(where);
+  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card"].includes(where);
   // Checks one view in light and in dark: the number over the list is count,
   // nothing is gold but what's allowed, and nothing at all with no number, and
   // each place in must is.
@@ -2861,17 +2862,18 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   const NOBODY = "Nothing in this workspace is waiting on you on this computer.";
 
   // The fixture's session is idle, so it's at its turn: once its needs read
-  // has answered it's under Turn ended on the home view, the view the window
-  // opens on, uncounted. It waits on nothing, so nothing is gold, on the
+  // has answered it's under Replied on Overview, the screen the window opens
+  // on, uncounted. It waits on nothing, so nothing is gold, on the
   // Waiting screen either.
-  await win.locator(".home .home-turn-entries .home-entry .mark-replied").waitFor({ state: "visible", timeout: 10_000 });
-  await onlyAllowed("the home view at a session's turn", "", []);
-  assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
-  assert.equal((await gold()).homeEmpty, NOBODY, "the home view's line at a session's turn");
+  await win.locator(".overview .overview-entry .mark-replied").waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".overview .overview-lead", { hasText: /^0 working, 0 waiting on you\.$/ }).waitFor({ state: "visible", timeout: 10_000 });
+  await onlyAllowed("Overview at a session's turn", "", []);
+  assert.deepEqual((await gold()).headings, ["Replied"], "Overview's headings at a session's turn");
+  assert.equal((await gold()).lead, "0 working, 0 waiting on you.", "Overview's line at a session's turn");
   await win.locator("button.rail-waiting").click();
   await win.locator(".waiting-screen").waitFor({ state: "visible", timeout: 5_000 });
   await onlyAllowed("the Waiting screen at a session's turn", "", []);
-  assert.equal((await gold()).homeEmpty, NOBODY, "the Waiting screen's line at a session's turn");
+  assert.equal((await gold()).nobody, NOBODY, "the Waiting screen's line at a session's turn");
 
   // At 1440 pixels wide, in light and dark, each rail row is one line 30
   // pixels high, a stopped session's included: the shape, the name and the
@@ -2926,13 +2928,13 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   await win.locator(".conversation header .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
   await onlyAllowed("the conversation with a permission request", "1", ["count", "mark", "card"]);
 
-  // The home view with that session waiting: its entry's mark and its card,
-  // shown in place, are the gold.
+  // Overview with that session waiting: its entry's mark is the gold, and it
+  // shows no card.
   await win.locator(".topbar button.wordmark").click();
-  await win.locator(".home .home-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
-  await win.locator(".home .permission-card").waitFor({ state: "visible", timeout: 10_000 });
-  assert.equal(await card.count(), 1, "the home view shows the permission card in place");
-  await onlyAllowed("the home view with a permission request", "1", ["count", "mark", "home mark", "home card"]);
+  await win.locator(".overview .overview-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await card.count(), 0, "Overview shows a permission card");
+  assert.deepEqual((await gold()).headings, ["Waiting on you"], "Overview's headings with a permission request");
+  await onlyAllowed("Overview with a permission request", "1", ["count", "mark", "overview mark"]);
 
   // The Waiting screen shows the same card in its session's card, whose gold
   // edge is the one there is.
@@ -2947,30 +2949,29 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   await card.waitFor({ state: "detached", timeout: 10_000 });
   await hookEnded(hook, 5_000);
 
-  // The session starts a turn: nothing waits, the number goes and the home
-  // view says so.
+  // The session starts a turn: nothing waits, the number goes and Overview
+  // says so.
   processRecord(layout, "busy", null);
   await win.locator(".rail-waiting .rail-count").waitFor({ state: "detached", timeout: 15_000 });
   await win.locator(".topbar button.wordmark").click();
-  await win.locator(".home .home-empty").waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".overview .overview-lead", { hasText: "1 working, 0 waiting on you." }).waitFor({ state: "visible", timeout: 10_000 });
   for (const colorScheme of ["light", "dark"]) {
     await win.emulateMedia({ colorScheme });
     const none = await gold();
     assert.equal(none.count, "", `${colorScheme}: a number over the list with nothing waiting`);
-    assert.equal(await win.locator(".home .home-turn-entries .home-entry").count(), 0, `${colorScheme}: a working session is under Turn ended`);
-    assert.equal(none.homeEmpty, NOBODY, `${colorScheme}: the home view's line`);
+    assert.deepEqual(none.headings, ["In progress"], `${colorScheme}: Overview's headings with a session at work`);
     assert.deepEqual(none.found, [], `${colorScheme}: something is gold with nothing waiting`);
   }
 
   await closeAndCheckGone(t, app, exited);
 });
 
-// The home view, in the window itself: what it shows on opening, the main
+// Overview, in the window itself: what it shows on opening, the main
 // area ending 8 pixels from the window's right edge, the keyboard's way through the
 // page with the design's outline on every stop, the three ways home, and
 // the new-session form in the main area. Nothing here asks another origin
 // for anything.
-test("the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home", async (t) => {
+test("the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2980,16 +2981,16 @@ test("the window opens on the home view, the keyboard reaches every control with
   const row = win.locator(".task-list li button.task").first();
   await row.waitFor({ state: "visible", timeout: 10_000 });
 
-  const home = win.locator(".main .home");
+  const overview = win.locator(".main .overview");
   const conversation = win.locator(".main .conversation");
   const form = win.locator(".main .form-view");
   const wordmark = win.locator(".topbar button.wordmark");
-  const entry = home.locator("button.home-entry");
+  const entry = overview.locator("button.overview-entry");
   // Which of the three views the main area shows; exactly one at a time.
   const view = async () => {
     const shown = [];
     for (const [name, locator] of [
-      ["home", home],
+      ["overview", overview],
       ["conversation", conversation],
       ["form", form],
     ]) {
@@ -3002,26 +3003,21 @@ test("the window opens on the home view, the keyboard reaches every control with
   };
   const selectedRows = () => win.locator(".tasks .selected").count();
 
-  // On opening: the counts, what waits, and the way to start a session. The
-  // fixture's session is idle, so it's at its turn: once its needs read has
-  // answered, nothing waits and it's the one entry under Turn ended,
-  // uncounted.
+  // On opening: the counts and every session. The fixture's session is idle, so
+  // it's at its turn: once its needs read has answered, nothing waits and it's
+  // the one entry, under Replied. New session is in the list alone.
   await entry.first().waitFor({ state: "visible", timeout: 10_000 });
-  assert.equal(await view(), "home", "the window didn't open on the home view");
-  assert.equal((await home.locator(".home-counts").innerText()).trim(), "0 working · 0 waiting on you");
-  assert.equal((await home.locator(".home-heading").innerText()).trim().toLowerCase(), "waiting on you");
-  assert.equal((await home.locator(".home-empty").innerText()).trim(), "Nothing in this workspace is waiting on you on this computer.");
-  assert.equal((await home.locator(".home-turn-heading").innerText()).trim(), "Turn ended");
-  assert.equal(await entry.count(), 1, "the home view's entries");
-  assert.equal(await home.locator(".home-turn-entries button.home-entry").count(), 1, "the session at its turn isn't under Turn ended");
-  assert.equal((await entry.locator(".home-name").innerText()).trim(), layout.TaskName);
-  assert.equal((await entry.locator(".mark-replied .mark-word").innerText()).trim(), "Replied");
-  assert.notEqual((await entry.locator(".home-workspace").innerText()).trim(), "", "the entry names no workspace");
-  assert.equal((await home.locator("button.primary").innerText()).trim(), "New session");
-  assert.equal((await home.locator(".home-or").innerText()).trim(), "or pick a session on the left to read its conversation");
+  assert.equal(await view(), "overview", "the window didn't open on Overview");
+  await overview.locator("h3", { hasText: "Replied" }).waitFor({ state: "visible", timeout: 10_000 });
+  await overview.locator(".overview-lead", { hasText: /^0 working, 0 waiting on you\.$/ }).waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await overview.locator("h3").count(), 1, "Overview's headings");
+  assert.equal(await entry.count(), 1, "Overview's entries");
+  assert.equal((await entry.locator(".overview-name").innerText()).trim(), layout.TaskName);
+  assert.equal(await entry.locator(".mark-replied").count(), 1, "the entry's mark isn't Replied");
+  assert.equal(await overview.locator("button.primary").count(), 0, "Overview offers a new session beside the list's own button");
   assert.equal((await wordmark.innerText()).trim(), "分岐 bunki");
   assert.equal(await wordmark.getAttribute("aria-label"), "bunki, home");
-  assert.equal(await selectedRows(), 0, "a row is marked selected on the home view");
+  assert.equal(await selectedRows(), 0, "a row is marked selected on Overview");
 
   // The main area takes the width the rail leaves: it starts where the rail
   // ends, and 8 pixels of the panel show between it and the window's right edge.
@@ -3075,10 +3071,8 @@ test("the window opens on the home view, the keyboard reaches every control with
         what = "waiting";
       } else if (classes.contains("task")) {
         what = "row";
-      } else if (classes.contains("home-entry")) {
-        what = "home entry";
-      } else if (el.matches(".home button.primary")) {
-        what = "home new";
+      } else if (classes.contains("overview-entry")) {
+        what = "entry";
       }
       return {
         what,
@@ -3093,7 +3087,7 @@ test("the window opens on the home view, the keyboard reaches every control with
       };
     });
   // Nothing has been focused yet, so the first pass starts at the top of
-  // the page. The second goes on from the home view's button, the last
+  // the page. The second goes on from Overview's entry, the last
   // control: Tab leaves the page there and comes back in at the top, and a
   // press that lands on no control is passed over. The form is mounted and
   // hidden all the while, so no stop may be inside it.
@@ -3107,11 +3101,11 @@ test("the window opens on the home view, the keyboard reaches every control with
         continue;
       }
       stops.push(at);
-      if (at.what === "home new") {
+      if (at.what === "entry") {
         break;
       }
     }
-    const named = ["wordmark", "new", "waiting", "tree", "flat", "row", "home entry", "home new"];
+    const named = ["wordmark", "new", "waiting", "tree", "flat", "row", "entry"];
     assert.deepEqual(
       stops.map((s) => s.what).filter((what) => named.includes(what)),
       named,
@@ -3132,7 +3126,7 @@ test("the window opens on the home view, the keyboard reaches every control with
     assert.notEqual(stops[0].tokens.accent, stops[0].tokens.railInk, `${colorScheme}: the two outline tokens are one colour`);
   }
   await win.emulateMedia({ colorScheme: "light" });
-  assert.equal(await view(), "home", "Tab alone changed the view");
+  assert.equal(await view(), "overview", "Tab alone changed the view");
 
   // Enter and Space on a row each select it; Esc outside a field goes home
   // and clears the selected look in the list.
@@ -3144,8 +3138,8 @@ test("the window opens on the home view, the keyboard reaches every control with
     assert.equal(await selectedRows(), 1, `${key} on a row: the row alone isn't marked selected`);
     await row.focus();
     await win.keyboard.press("Escape");
-    await home.waitFor({ state: "visible", timeout: 5_000 });
-    assert.equal(await view(), "home", "Esc outside a field");
+    await overview.waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await view(), "overview", "Esc outside a field");
     assert.equal(await selectedRows(), 0, "Esc left a row marked selected");
   }
 
@@ -3154,7 +3148,7 @@ test("the window opens on the home view, the keyboard reaches every control with
   // box is empty the first time the session is selected and holds the text
   // from then on, until this test's window closes.
   const box = win.locator("form.message-box textarea#message-text");
-  // The home view came by the person's own key each time, Esc or the wordmark,
+  // Overview came by the person's own key each time, Esc or the wordmark,
   // so its entry takes a click at once.
   for (const [key, before] of [
     ["Enter", ""],
@@ -3171,8 +3165,8 @@ test("the window opens on the home view, the keyboard reaches every control with
     assert.equal(await box.inputValue(), "typed and not sent");
     await wordmark.focus();
     await win.keyboard.press(key);
-    await home.waitFor({ state: "visible", timeout: 5_000 });
-    assert.equal(await view(), "home", `${key} on the wordmark`);
+    await overview.waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await view(), "overview", `${key} on the wordmark`);
     assert.equal(await selectedRows(), 0, `${key} on the wordmark left a row marked selected`);
   }
 
@@ -3181,16 +3175,16 @@ test("the window opens on the home view, the keyboard reaches every control with
   await conversation.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await box.inputValue(), "typed and not sent", "the message box didn't keep its unsent text");
   await row.click();
-  await home.waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await view(), "home", "a second click on the selected row");
+  await overview.waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await view(), "overview", "a second click on the selected row");
   assert.equal(await selectedRows(), 0, "a second click on the row left it marked selected");
 
-  // The form: each New session button shows it in the main area, never
+  // The form: the list's New session button shows it in the main area, never
   // beside a conversation and never in the rail, with its fields in order.
-  await home.locator("button.primary").click();
+  await win.locator(".tasks button.rail-new").click();
   const request = win.locator(".main .new-task textarea#new-task-text");
   await request.waitFor({ state: "visible", timeout: 10_000 });
-  assert.equal(await view(), "form", "the home view's New session button");
+  assert.equal(await view(), "form", "the list's New session button, from Overview");
   assert.equal(await win.locator(".tasks .new-task").count(), 0, "the form is drawn in the rail");
   const labels = await win.evaluate(() => [...document.querySelectorAll(".main .new-task-form label.label")].map((l) => l.getAttribute("for")));
   assert.deepEqual(labels, ["new-task-workspace", "new-task-name", "new-task-run-as", "new-task-text"], "the form's fields aren't Workspace, Name, Run as, Request");
@@ -3202,8 +3196,8 @@ test("the window opens on the home view, the keyboard reaches every control with
   assert.equal(await view(), "form", "Esc in the form's Request field closed the form");
   await wordmark.focus();
   await win.keyboard.press("Escape");
-  await home.waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await view(), "home", "Esc outside a field, with the form open");
+  await overview.waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await view(), "overview", "Esc outside a field, with the form open");
   // Hidden, the form is out of the tab order and what was typed is kept.
   assert.equal(await win.locator(".main .form-view").getAttribute("hidden"), "", "the hidden form has no hidden attribute");
   await row.click();
@@ -3753,7 +3747,7 @@ test("a closed window opened again with New window goes back to its place when i
     `the window was at ${JSON.stringify(was)} and came back at ${JSON.stringify(contentBox(id))}`,
   );
   await sleep(1_000);
-  assert.ok(await added.locator(".main .home").isVisible(), "the second click opened something");
+  assert.ok(await added.locator(".main .overview").isVisible(), "the second click opened something");
   assert.equal(await added.locator(".main .conversation").count(), 0, "the second click opened a session");
   assert.ok(isKept(), `the place became ${JSON.stringify(keptPlace())}`);
 
@@ -3819,7 +3813,7 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   await win.locator(".main .conversation").waitFor({ state: "visible", timeout: 10_000 });
   const before = geometry(id);
   await xclick(await onScreen(".topbar button.wordmark"));
-  await win.locator(".main .home").waitFor({ state: "visible", timeout: 5_000 });
+  await win.locator(".main .overview").waitFor({ state: "visible", timeout: 5_000 });
   assert.deepEqual(geometry(id), before, "clicking the wordmark moved the window");
 
   // A drag on the top bar's empty part moves the window.

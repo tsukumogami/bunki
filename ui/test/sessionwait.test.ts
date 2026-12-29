@@ -17,6 +17,7 @@ import {
   LEAD_ORDER,
   sessionWait,
   sessionWaits,
+  STUCK_SENTENCE,
   timeWords,
   WAIT_NEXT,
   WAIT_TASK,
@@ -109,6 +110,51 @@ test("each lead kind has its words", () => {
   assert.equal(line([{ kind: "webhook", met: false }]), "Waiting on: webhook");
   assert.equal(WAIT_NEXT, "Waiting for your next instruction");
   assert.equal(WAIT_TASK, "Waiting on a background task");
+});
+
+test("the sentence says what a session asks or what it goes on after, and a vague or unknown reason has none", () => {
+  const said = (items: WaitItem[], over: Partial<WaitDoc> = {}, c: WaitContext = ctx) => sessionWait(task("a"), armed(items, over), c).sentence;
+  const asks = (kind: NeedKind) => said([{ kind: "need", needs: [PORT], met: false }], {}, { ...ctx, needs: needs(need(PORT, "Pick a port", kind)) });
+  assert.deepEqual((["ask", "action", "check", "review"] as const).map(asks), ["Asks you a question.", "Asks you to do something.", "Asks you to check something.", "Asks you for a review."]);
+  const unread = { ...ctx, needs: new Map() };
+  assert.equal(said([{ kind: "need", needs: [PORT], met: false }], { needs: [{ identity: PORT, need_kind: "review", blocking: true }] }, unread), "Asks you for a review.", "the kind from the wait read's own needs");
+  assert.equal(said([{ kind: "need", needs: [PORT], met: false }], {}, unread), undefined, "no answer says its kind");
+
+  const cases: [WaitItem, string | undefined][] = [
+    [{ kind: "time", at: "2026-12-17T22:45:00Z", met: false }, "Goes on by itself at 22:45."],
+    [{ kind: "time", at: "2026-12-18T14:30:00Z", met: false }, "Goes on by itself on 18 Dec at 14:30."],
+    [{ kind: "time", met: false }, undefined],
+    [{ kind: "session", sessions: [{ name: "anchor-x", task: "fix-id" }], met: false }, "Goes on by itself when fix-docs finishes."],
+    [{ kind: "session", sessions: [{ name: "a" }, { name: "b" }, { name: "c" }], met: false }, "Goes on by itself when 3 sessions finish."],
+    [CHECKS, "Goes on by itself when the checks finish."],
+    [{ kind: "task", task: "t1", met: false }, "Goes on by itself when background work finishes."],
+    [{ kind: "event", event: "deploy-done", met: false }, undefined],
+    [{ kind: "webhook", met: false }, undefined],
+  ];
+  for (const [item, sentence] of cases) {
+    assert.equal(said([item]), sentence, JSON.stringify(item));
+  }
+  // koto wakes a session for each item it waits on, so with two nothing says
+  // which one it goes on after. A met one is no longer waited on.
+  const time: WaitItem = { kind: "time", at: "2026-12-17T22:45:00Z", met: false };
+  assert.equal(said([CHECKS, time]), undefined);
+  assert.equal(said([{ ...CHECKS, met: true }, time]), "Goes on by itself at 22:45.");
+  assert.equal(said([{ kind: "next-instruction", met: false }]), undefined);
+});
+
+test("a harness hold's sentence names what it asks, and a stop with nothing to wake it says so", () => {
+  const hold = (kind: string, tagged: string[] = []) =>
+    sessionWait(task("a", { mark: "waiting", wait: { kind, card: false } as NonNullable<TaskEntry["wait"]>, dialog_needs: tagged }), undefined, ctx).sentence;
+  assert.deepEqual(["permission", "question", "dialog", "another"].map((k) => hold(k)), [
+    "Asks for permission.",
+    "Asks you a question.",
+    "Shows a dialog that waits for your answer.",
+    undefined,
+  ]);
+  assert.equal(hold("dialog", [PORT]), "Asks you a question.", "the tagged question's own kind");
+  const stopped: WaitRead = { state: "read", doc: { status: "ok", armed: false, wait: null, needs: [] } as unknown as WaitDoc };
+  const modes = new Map([["a", { state: "read" as const, doc: { status: "not_interactive" as const } }]]);
+  assert.equal(sessionWaits([task("a")], new Map([["a", stopped]]), ctx, modes as never).get("a")?.sentence, STUCK_SENTENCE);
 });
 
 test("a time reads H:MM today and D Mon H:MM on another day, in the viewer's zone", () => {
@@ -207,10 +253,10 @@ test("the mark follows the lead: need is Waiting on you, next instruction Replie
 test("a harness hold keeps Waiting on you whatever its wait answer says, with the tagged need's line or the hold's words", () => {
   const held = (kind: "permission" | "question" | "dialog", over: Partial<TaskEntry> = {}) => task("h", { mark: "waiting", wait: { kind, card: false }, ...over });
   for (const read of [armed([CHECKS]), { state: "read", doc: { status: "update_koto" } }, { state: "read", doc: { status: "unreadable" } }, { state: "failed" }, undefined] as (WaitRead | undefined)[]) {
-    assert.deepEqual(sessionWait(held("question", { dialog_needs: [PORT] }), read, ctx), { kind: "hold", mark: "waiting", line: "Waiting on you: Ask Pick a port" });
-    assert.deepEqual(sessionWait(held("permission"), read, ctx), { kind: "hold", mark: "waiting", line: "Permission prompt" });
-    assert.deepEqual(sessionWait(held("question"), read, ctx), { kind: "hold", mark: "waiting", line: "Question" });
-    assert.deepEqual(sessionWait(held("dialog"), read, ctx), { kind: "hold", mark: "waiting", line: "Dialog" });
+    assert.deepEqual(sessionWait(held("question", { dialog_needs: [PORT] }), read, ctx), { kind: "hold", mark: "waiting", line: "Waiting on you: Ask Pick a port", sentence: "Asks you a question." });
+    assert.deepEqual(sessionWait(held("permission"), read, ctx), { kind: "hold", mark: "waiting", line: "Permission prompt", sentence: "Asks for permission." });
+    assert.deepEqual(sessionWait(held("question"), read, ctx), { kind: "hold", mark: "waiting", line: "Question", sentence: "Asks you a question." });
+    assert.deepEqual(sessionWait(held("dialog"), read, ctx), { kind: "hold", mark: "waiting", line: "Dialog", sentence: "Shows a dialog that waits for your answer." });
   }
   // A tag naming a need no ok needs answer holds reads the hold's words.
   assert.equal(sessionWait(held("question", { dialog_needs: ["a1b2c3d4-0000-4000-8000-00000000000f"] }), armed([CHECKS]), ctx).line, "Question");

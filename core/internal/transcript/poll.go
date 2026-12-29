@@ -29,8 +29,9 @@ type pollCache struct {
 }
 
 type pollKey struct {
-	path, sessionID string
-	start           int64
+	path  string
+	who   whose
+	start int64
 }
 
 type pollEntry struct {
@@ -45,21 +46,21 @@ func newPollCache() *pollCache {
 }
 
 // window assembles the window that starts at the cut start and runs to the
-// end of the record at path, as assemble(path, sessionID, start, 0) does,
+// end of the record at path, as assemble(path, who, start, 0) does,
 // reading only what the last poll of it didn't. A nil cache reads it whole.
-func (c *pollCache) window(path, sessionID string, start int64) (window, bool, error) {
+func (c *pollCache) window(path string, who whose, start int64) (window, bool, error) {
 	if c == nil {
-		return assemble(path, sessionID, start, 0)
+		return assemble(path, who, start, 0)
 	}
 	info, err := fsread.Lstat(path)
 	if err != nil {
-		return assemble(path, sessionID, start, 0)
+		return assemble(path, who, start, 0)
 	}
-	key := pollKey{path: path, sessionID: sessionID, start: start}
+	key := pollKey{path: path, who: who, start: start}
 	r, at, hit := c.get(key, info)
 	if !hit {
 		var other bool
-		r, other, err = openReader(path, sessionID, start, 0)
+		r, other, err = openReader(path, who, start, 0)
 		switch {
 		case err != nil:
 			return window{start: start}, false, err
@@ -78,7 +79,7 @@ func (c *pollCache) window(path, sessionID string, start int64) (window, bool, e
 	if hit && errors.Is(err, fsread.ErrNotLineStart) {
 		// The record changed under the kept reader: read it again.
 		c.drop(key)
-		return assemble(path, sessionID, start, 0)
+		return assemble(path, who, start, 0)
 	}
 	win := window{start: start}
 	switch {
