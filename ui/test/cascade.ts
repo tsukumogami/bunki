@@ -257,7 +257,8 @@ const SAME: Record<string, RegExp> = {
 // LOW_RULES are the page's own rules for a low window, whole, by condition and
 // selector. readSheet skips them, so what they set isn't seen here: a rule is
 // listed once it's sure that it hides no part and changes no colour, with the
-// reason. Any other rule, property or value under these two conditions fails.
+// reason. Any other rule, property or value under these conditions fails, but for
+// the room and the corners readSheet leaves out in every narrow or low window.
 const LOW_RULES: Record<string, Record<string, string>> = {
   "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)": {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
@@ -270,6 +271,11 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     ".conversation-flow": "flex: 1 0 auto; min-height: 0",
     // Empty room after Send, which holds no words.
     ".conversation-foot::after": 'flex: none; height: 2.5rem; content: ""',
+  },
+  "(max-height: 420px)": {
+    // The sheet, and what's laid over it, go down to the window's own edge, which
+    // takes the place of theirs. No part is hidden and no colour changes.
+    ".main, .pane.over, .tasks.over": "margin-bottom: 0; border-bottom-width: 0; border-bottom-right-radius: 0; border-bottom-left-radius: 0",
   },
   "(max-height: 30rem)": {
     // Less room around the field, and one line of text in it, which scrolls.
@@ -288,11 +294,10 @@ export function readSheet(css: string, file: string): Sheet {
     }
     // Nothing here asks about these, so readSheet leaves them out:
     // - what LOW_RULES lists;
-    // - the room and the sheet's lower edge and corners in a narrow or a low
-    //   window;
+    // - the room and the sheet's corners in a narrow or a low window;
     // - the shadows of what floats (the menu, the words over the header, the
-    //   removal question, the card beside a row), in the dark setting, which are boxes before and after
-    //   it, and no element's;
+    //   removal question, the card beside a row), in the dark setting, which are
+    //   boxes before and after it, and no element's;
     // - motion, and a pointer that doesn't hover, since the tests ask with one
     //   that does. The rules under "(hover: none), (any-pointer: coarse)" are
     //   left out only because rail.test.tsx reads them, so neither goes without
@@ -301,7 +306,7 @@ export function readSheet(css: string, file: string): Sheet {
     // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {
       const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
-      const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(width|(left|right)-radius))$/.test(d.property));
+      const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       const shadows =
         node.media === "(prefers-color-scheme: dark)" &&
         node.selectors.every((text) => /^\.(more-menu|head-tip|remove-card|row-card)::(before|after)$/.test(text)) &&
