@@ -1,8 +1,8 @@
 // Every button and row answers the pointer and a press: its fill changes
 // under the pointer and again while it's pressed, in light and in dark, and
-// nothing else about it does, so nothing moves or resizes. Only a grey icon or
-// word around the sheet turns to ink too, and New session's edge to the accent
-// colour, neither of which takes room. The views of
+// nothing else about it does, so nothing moves or resizes. Only the few controls
+// named below (TURNS_TO_INK, TO_INK) turn from grey to ink too, and New
+// session's edge to the accent colour, neither of which takes room. The views of
 // views.tsx are rendered, every control on them is found, and the stylesheet
 // is worked out on each at rest, under the pointer and pressed (cascade.ts).
 // The colours a control then shows together have to be pairs of
@@ -126,8 +126,8 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // What an answer may change: the fill, and the parts of a mark that are cut
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
-// The controls drawn in grey that turn to the text's ink as well. No other
-// control may.
+// The controls on the sheet drawn in grey that turn to the text's ink as well.
+// TO_INK has those around the sheet, and no other control may.
 const TURNS_TO_INK = ["head-button"];
 
 function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
@@ -135,8 +135,9 @@ function inked(e: El, property: string, from: string | undefined, to: string | u
 }
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
-// The two looks that go with the fill, each from and to the one colour.
-const TO_INK = new Set(["rail-fold", "icon-item", "topbar-workspace", "refresh", "new-window"]);
+// The two looks around the sheet that go with the fill, each from and to the one
+// colour. The workspace's name has only the fill.
+const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "new-window"]);
 function goesWithFill(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   const has = (classes: Set<string>) => [...classes].some((c) => e.classes.has(c));
   return (
@@ -313,7 +314,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
-    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .topbar-workspace:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
+    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",

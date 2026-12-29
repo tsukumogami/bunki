@@ -397,6 +397,12 @@ time,
   background: var(--rail-line);
 }
 
+/* The scroll box under the fold button has room of its own over the first item,
+ * for the line round it. */
+.tasks.bar .fold-row {
+  padding-bottom: var(--s-1);
+}
+
 /* The bar is narrow, and its words need the width. */
 .tasks.bar .rail-scroll {
   padding-inline: var(--s-1);
@@ -3444,11 +3450,10 @@ time,
   background: var(--press);
 }
 
-/* Around the sheet, a grey icon or word turns to ink, and New session's edge to
- * the accent. */
+/* Around the sheet, a grey icon turns to ink, and New session's edge to
+ * the accent. The workspace's name stays grey. */
 :root .rail-fold:enabled:hover,
 :root .icon-item:enabled:hover,
-:root .topbar-workspace:enabled:hover,
 :root .refresh:enabled:hover,
 :root .new-window:enabled:hover {
   color: var(--rail-ink);
