@@ -17,6 +17,7 @@ type agentAsks struct {
 	opened []string
 	window pagedata.ConversationWindow
 	during func()
+	listed func()
 	life   context.Context
 	asked  []string
 	live   []bool
@@ -25,6 +26,9 @@ type agentAsks struct {
 func (a *agentAsks) List(life context.Context, t tasks.Task, live bool) pagedata.Agents {
 	a.life = life
 	a.asked, a.live = append(a.asked, t.Entry.ID), append(a.live, live)
+	if a.listed != nil {
+		a.listed()
+	}
 	return pagedata.Agents{Schema: pagedata.AgentsSchema, Status: pagedata.AgentsNone}
 }
 
@@ -68,8 +72,8 @@ func TestAgentConversationRoute(t *testing.T) {
 	if code, _ := get("unlisted/agents/one/conversation"); code != http.StatusNotFound {
 		t.Errorf("a session that isn't listed gives %d", code)
 	}
-	if len(asks.opened) != 0 {
-		t.Errorf("read %v", asks.opened)
+	if len(asks.opened) != 0 || len(asks.asked) != 0 {
+		t.Errorf("read %v and listed %v", asks.opened, asks.asked)
 	}
 
 	// It takes its own places, and gives each back.
@@ -123,6 +127,37 @@ func TestAgentsRoute(t *testing.T) {
 		if code, _ := get("a"); code != http.StatusOK || len(asks.live) != 1 || asks.live[0] != c.live {
 			t.Errorf("a session marked %s was asked about as live %v", c.mark, asks.live)
 		}
+	}
+	// While a list is read, the session's own conversation is answered.
+	asks.asked = nil
+	inside, on := make(chan struct{}), make(chan struct{})
+	asks.listed = func() {
+		if len(asks.asked) == 1 {
+			close(inside)
+			<-on
+		}
+	}
+	first := serve(context.Background(), h, "/api/tasks/a/agents")
+	<-inside
+	if rec := <-serve(context.Background(), h, "/api/tasks/a/conversation"); rec.Code != http.StatusOK || len(asks.asked) != 1 {
+		t.Errorf("while a list is read the conversation gives %d, and the lists asked for are %v", rec.Code, asks.asked)
+	}
+	if len(srv.listSlots) != 1 || len(srv.convSlots) != 0 || len(srv.agentSlots) != 0 {
+		t.Error("a list holds another place than its own")
+	}
+	close(on)
+	<-first
+	asks.listed = nil
+	for range agentLists {
+		if !take(srv.listSlots) {
+			t.Fatal("a list's place wasn't given back")
+		}
+	}
+	if code, _ := get("a"); code != http.StatusServiceUnavailable {
+		t.Errorf("with its places taken a list gives %d", code)
+	}
+	for range agentLists {
+		release(srv.listSlots)
 	}
 	stop()
 	if asks.life.Err() == nil {

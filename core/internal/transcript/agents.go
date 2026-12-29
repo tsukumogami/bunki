@@ -39,6 +39,9 @@ const (
 // several, none of which holds more than a line.
 var agentCaps = fsread.Caps{MaxBytes: 64 << 20, MaxLine: fsread.RecordCaps.MaxLine}
 
+// timeCaps bound the look for the first or last line with a time.
+var timeCaps = fsread.Caps{MaxBytes: 16 << 20, MaxLine: fsread.RecordCaps.MaxLine}
+
 // Agents lists the agents that sessions started, from the harness's files: a
 // record for each, a small file beside it, and the marks of its end in the
 // record of whoever started it (docs/notes/core-sessions.md). It reads when it's
@@ -70,18 +73,15 @@ type agentMarks struct {
 	ends            *agentEnds
 
 	small map[string]smallFile
-	last  map[string]lastTime
-	began map[string]string
+	times map[string]times
 }
 
 // agentEnds are the marks the starters' records hold.
 type agentEnds struct {
 	// read says how far each starter's record was read; the session's own is "".
 	read map[string]readTo
-	// ends are an agent's ends, by a hash of the notice: the harness writes a
-	// notice when it's queued and again when it's delivered, and the first one's
-	// time is the end's.
-	ends map[string]map[[sha256.Size]byte]agentEnd
+	// ends are an agent's ends, by a hash of the notice's text.
+	ends map[string]map[[sha256.Size]byte]notices
 	// refused has the ids of the calls whose result came as an error.
 	refused map[string]bool
 	// launched is set when the session's record names an agent it started.
@@ -91,6 +91,23 @@ type agentEnds struct {
 type agentEnd struct {
 	at    time.Time
 	state string
+}
+
+// notices are the times of the notices with one text. The harness writes a notice
+// when it's queued and again when it's delivered, and sometimes queues it twice in
+// a second, so first is the end's time. One queued again later is another end that
+// is told in the same words.
+type notices struct {
+	first, queued, again time.Time
+	state                string
+}
+
+// end is the last end these notices tell of.
+func (n notices) end() agentEnd {
+	if n.again.Sub(n.queued) > worksOn {
+		return agentEnd{n.again, n.state}
+	}
+	return agentEnd{n.first, n.state}
 }
 
 // readTo is how far a record was read: next is where the next line starts, and
@@ -117,15 +134,18 @@ type fields struct {
 	Stopped     bool   `json:"stoppedByUser"`
 }
 
-type lastTime struct {
-	info fs.FileInfo
-	at   time.Time
+// times are when an agent's record starts, as the page is told it, and when its
+// last line is from.
+type times struct {
+	info  fs.FileInfo
+	began string
+	last  time.Time
 }
 
 func newAgentEnds() *agentEnds {
 	return &agentEnds{
 		read:    map[string]readTo{},
-		ends:    map[string]map[[sha256.Size]byte]agentEnd{},
+		ends:    map[string]map[[sha256.Size]byte]notices{},
 		refused: map[string]bool{},
 	}
 }
@@ -217,7 +237,7 @@ func (a *Agents) marksOf(path string) *agentMarks {
 			}
 			delete(a.kept, oldest)
 		}
-		m = &agentMarks{ends: newAgentEnds(), small: map[string]smallFile{}, last: map[string]lastTime{}, began: map[string]string{}}
+		m = &agentMarks{ends: newAgentEnds(), small: map[string]smallFile{}, times: map[string]times{}}
 		a.kept[path] = m
 	}
 	m.used = a.uses
@@ -303,7 +323,7 @@ func sameLook(a, b fs.FileInfo) bool {
 // lookAt brings what's kept of the agents' own files up to date. A file that
 // can't be read leaves its agent with less said of it, and the others as they are.
 func (m *agentMarks) lookAt(dir string, ids []string) {
-	small, last, began := map[string]smallFile{}, map[string]lastTime{}, map[string]string{}
+	small, at := map[string]smallFile{}, map[string]times{}
 	for _, id := range ids {
 		path := filepath.Join(dir, "agent-"+id+".meta.json")
 		if info, err := fsread.Lstat(path); err == nil {
@@ -321,18 +341,17 @@ func (m *agentMarks) lookAt(dir string, ids []string) {
 		}
 		path = agentRecord(dir, id)
 		if info, err := fsread.Lstat(path); err == nil {
-			kept := m.last[id]
+			kept := m.times[id]
 			if !sameLook(kept.info, info) {
-				kept = lastTime{info: info, at: lastLineTime(path)}
+				kept.info, kept.last = info, lastLineTime(path)
+				if kept.began == "" {
+					kept.began = firstLineTime(path)
+				}
 			}
-			last[id] = kept
-		}
-		began[id] = m.began[id]
-		if began[id] == "" {
-			began[id] = firstLineTime(path)
+			at[id] = kept
 		}
 	}
-	m.small, m.last, m.began = small, last, began
+	m.small, m.times = small, at
 }
 
 // timedLine is a line that a person's or an agent's word is on, as the harness
@@ -350,7 +369,7 @@ func timedLine(raw []byte) (time.Time, bool) {
 }
 
 func lastLineTime(path string) (at time.Time) {
-	_ = fsread.LinesBack(path, agentCaps, -1, func(raw []byte, _ int64) bool {
+	_ = fsread.LinesBack(path, timeCaps, -1, func(raw []byte, _ int64) bool {
 		var ok bool
 		at, ok = timedLine(raw)
 		return !ok
@@ -360,7 +379,7 @@ func lastLineTime(path string) (at time.Time) {
 
 func firstLineTime(path string) string {
 	var at time.Time
-	_, _ = fsread.LinesFrom(path, agentCaps, 0, func(raw []byte, _ int64) bool {
+	_, _ = fsread.LinesFrom(path, timeCaps, 0, func(raw []byte, _ int64) bool {
 		var ok bool
 		at, ok = timedLine(raw)
 		return !ok
@@ -402,13 +421,23 @@ func (e *agentEnds) behind(starters []starter) (n int64) {
 		if err != nil {
 			continue
 		}
-		if r := e.read[s.id]; r.info != nil && os.SameFile(r.info, info) && info.Size() >= r.size {
+		r := e.read[s.id]
+		switch {
+		case r.bad && !opens(s.path):
+			// There's nothing to read until it can be.
+		case !r.bad && r.info != nil && os.SameFile(r.info, info) && info.Size() >= r.size:
 			n += info.Size() - r.size
-		} else {
+		default:
 			n += info.Size()
 		}
 	}
 	return n
+}
+
+// opens reports whether the record at path can be read.
+func opens(path string) bool {
+	_, err := fsread.LinesFrom(path, timeCaps, 0, func([]byte, int64) bool { return false }, nil)
+	return err == nil
 }
 
 // readAll reads what the starters' records grew by, one read after another. It
@@ -564,7 +593,7 @@ func (e *agentEnds) takeNotice(l endLine, at time.Time) {
 		return
 	}
 	if plainID(id) {
-		e.add(id, sha256.Sum256([]byte(text)), agentEnd{at, state})
+		e.add(id, sha256.Sum256([]byte(text)), agentEnd{at, state}, l.Type == "queue-operation")
 	}
 }
 
@@ -582,7 +611,7 @@ func (e *agentEnds) takeResult(l endLine, at time.Time, starter string) {
 			e.launched = true
 		}
 		if r.Status == "completed" && !r.Async && plainID(r.Agent) {
-			e.add(r.Agent, sha256.Sum256([]byte(l.Timestamp)), agentEnd{at, pagedata.AgentFinished})
+			e.add(r.Agent, sha256.Sum256([]byte(l.Timestamp)), agentEnd{at, pagedata.AgentFinished}, false)
 		}
 		return
 	}
@@ -601,20 +630,33 @@ func (e *agentEnds) takeResult(l endLine, at time.Time, starter string) {
 	}
 }
 
-func (e *agentEnds) add(id string, notice [sha256.Size]byte, end agentEnd) {
+// add keeps an end of agent id's. The copies of its notice can be read in any
+// order, since they can be in two records.
+func (e *agentEnds) add(id string, notice [sha256.Size]byte, end agentEnd, queued bool) {
 	if e.ends[id] == nil {
-		e.ends[id] = map[[sha256.Size]byte]agentEnd{}
+		e.ends[id] = map[[sha256.Size]byte]notices{}
 	}
-	if had, ok := e.ends[id][notice]; !ok || end.at.Before(had.at) {
-		e.ends[id][notice] = end
+	n := e.ends[id][notice]
+	n.state = end.state
+	if n.first.IsZero() || end.at.Before(n.first) {
+		n.first = end.at
 	}
+	if queued {
+		if n.queued.IsZero() || end.at.Before(n.queued) {
+			n.queued = end.at
+		}
+		if end.at.After(n.again) {
+			n.again = end.at
+		}
+	}
+	e.ends[id][notice] = n
 }
 
 // newest is an agent's last end; false when the records hold none.
 func (e *agentEnds) newest(id string) (agentEnd, bool) {
 	var last agentEnd
-	for _, end := range e.ends[id] {
-		if end.at.After(last.at) {
+	for _, n := range e.ends[id] {
+		if end := n.end(); end.at.After(last.at) {
 			last = end
 		}
 	}
@@ -632,7 +674,7 @@ func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.Agent
 		}
 		fact := pagedata.AgentFact{
 			ID: id, Name: cutTo(f.Description, agentNameLength), Kind: cutTo(f.AgentType, agentNameLength),
-			Parent: f.Parent, Call: call, At: m.began[id],
+			Parent: f.Parent, Call: call, At: m.times[id].began,
 		}
 		if fact.Name == "" {
 			fact.Name = id
@@ -654,7 +696,7 @@ func (m *agentMarks) state(id string, f fields, live bool) (state, ended string)
 		atWork = pagedata.AgentWorking
 	}
 	if end, ok := m.ends.newest(id); ok {
-		if m.last[id].at.Sub(end.at) > worksOn {
+		if m.times[id].last.Sub(end.at) > worksOn {
 			return atWork, ""
 		}
 		return end.state, stamp(end.at)

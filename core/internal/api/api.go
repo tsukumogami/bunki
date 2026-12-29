@@ -89,6 +89,7 @@ type Server struct {
 	conversations ConversationSource
 	agents        AgentReader
 	agentSlots    chan struct{}
+	listSlots     chan struct{}
 	page          fs.FS
 	convSlots     chan struct{}
 

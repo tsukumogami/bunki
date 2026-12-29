@@ -12,6 +12,10 @@ import (
 // take none of the session conversations' places.
 const agentReads = 2
 
+// agentLists is how many lists of agents may be read at once. One reads up to a
+// few MiB in the request, and two of the same session wait for each other.
+const agentLists = 4
+
 // noSuchAgent answers for an agent the session has no file of. It doesn't repeat
 // the id it was asked for.
 const noSuchAgent = "that session has no such agent"
@@ -29,7 +33,7 @@ type AgentReader interface {
 
 // SetAgents has the server read the sessions' agents through a.
 func (s *Server) SetAgents(a AgentReader) {
-	s.agents, s.agentSlots = a, make(chan struct{}, agentReads)
+	s.agents, s.agentSlots, s.listSlots = a, make(chan struct{}, agentReads), make(chan struct{}, agentLists)
 }
 
 // taskAgents answers the bunki.agents/v1 document of a listed session: the
@@ -54,7 +58,15 @@ func (s *Server) taskAgents(w http.ResponseWriter, r *http.Request) {
 		life = context.Background()
 	}
 	mark := s.markOf(t)
-	writeJSON(w, s.agents.List(life, t, mark == pagedata.MarkWorking || mark == pagedata.MarkWaiting))
+	if !take(s.listSlots) {
+		busy(w)
+		return
+	}
+	doc := func() pagedata.Agents {
+		defer release(s.listSlots)
+		return s.agents.List(life, t, mark == pagedata.MarkWorking || mark == pagedata.MarkWaiting)
+	}()
+	writeJSON(w, doc)
 }
 
 // agentConversation answers a bunki.agent/v1 document: a window of the

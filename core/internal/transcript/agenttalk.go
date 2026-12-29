@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
@@ -98,27 +99,44 @@ func unwrapped(content json.RawMessage) json.RawMessage {
 	return asJSON(strings.TrimSpace(text[:last]))
 }
 
+// errNoAgent says that the session has no such agent.
+var errNoAgent = errors.New("no such agent")
+
 // recordOf is the record of agent id of the session t points at and the rule for
-// its lines, false when that session has no such agent. Every read of one agent
+// its lines. The error is errNoAgent when that session has no such agent, and
+// another when that can't be told, since a folder can't be read. Every read of one agent
 // starts here: the id becomes part of a path only once it's one of a file in the
 // session's own agents' folder, and no folder on the way there is a link. The
 // readers in fsread refuse a record that is one.
-func (a *Agents) recordOf(t tasks.Task, id string) (path string, who whose, ok bool) {
-	if !plainID(id) || a.src.HomeErr != nil || t.Session.Agent != "" && t.Session.Agent != claudeAgent {
-		return "", whose{}, false
+func (a *Agents) recordOf(t tasks.Task, id string) (path string, who whose, err error) {
+	if !plainID(id) || t.Session.Agent != "" && t.Session.Agent != claudeAgent {
+		return "", whose{}, errNoAgent
+	}
+	if a.src.HomeErr != nil {
+		return "", whose{}, a.src.HomeErr
 	}
 	record, status, _ := a.src.locate(t)
-	if status != pagedata.StatusOK {
-		return "", whose{}, false
+	switch status {
+	case pagedata.StatusNothingRecorded:
+		return "", whose{}, errNoAgent
+	case pagedata.StatusUnreadable:
+		return "", whose{}, errors.New("the session's record can't be read")
 	}
 	dir, err := agentsFolder(record)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fsread.ErrNotRegular) {
+		return "", whose{}, errNoAgent
+	}
 	if err != nil {
-		return "", whose{}, false
+		return "", whose{}, err
 	}
-	if ids, err := agentIDs(dir); err != nil || !slices.Contains(ids, id) {
-		return "", whose{}, false
+	ids, err := agentIDs(dir)
+	if err != nil {
+		return "", whose{}, err
 	}
-	return agentRecord(dir, id), whose{t.Session.SessionID, id}, true
+	if !slices.Contains(ids, id) {
+		return "", whose{}, errNoAgent
+	}
+	return agentRecord(dir, id), whose{t.Session.SessionID, id}, nil
 }
 
 // Conversation reads window w of the conversation of agent id of the session t
@@ -132,9 +150,13 @@ func (a *Agents) Conversation(t tasks.Task, id string, w pagedata.ConversationWi
 		Status: pagedata.StatusOK,
 		Items:  []pagedata.Item{},
 	}
-	path, who, ok := a.recordOf(t, id)
-	if !ok {
+	path, who, err := a.recordOf(t, id)
+	if errors.Is(err, errNoAgent) {
 		return doc, false
+	}
+	if err != nil {
+		doc.Status, doc.Error = pagedata.StatusUnreadable, "the agent's record can't be read"
+		return doc, true
 	}
 	win, err := a.src.polls.readWindow(path, who, w)
 	switch {

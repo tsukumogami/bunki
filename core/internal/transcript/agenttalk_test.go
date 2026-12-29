@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -288,4 +289,61 @@ func TestAgentTalkUnreadable(t *testing.T) {
 	if doc.Status != pagedata.StatusUnreadable || doc.Error != "the agent's record can't be read" || len(doc.Items) != 0 {
 		t.Errorf("a record that can't be read gives %+v", doc)
 	}
+}
+
+// An agent that isn't there is one thing, and a look for it that failed another:
+// only the first says that the session has no such agent.
+func TestAgentTalkTellsNoAgentFromNoLook(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, nil)
+	says := func(what, want string) {
+		t.Helper()
+		doc, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{Limit: 5})
+		if ok != (want != "") || ok && doc.Status != want {
+			t.Errorf("%s: the answer is %v %q, want %q", what, ok, doc.Status, want)
+		}
+		if ok && want == pagedata.StatusUnreadable && (doc.Error != "the agent's record can't be read" || len(doc.Items) != 0) {
+			t.Errorf("%s: the answer says %q", what, doc.Error)
+		}
+	}
+	move := func(from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says("at first", pagedata.StatusOK)
+
+	src := h.r.src
+	src.HomeErr = errors.New("no home")
+	h.r = NewAgents(src)
+	says("with no harness home", pagedata.StatusUnreadable)
+	src.HomeErr = nil
+	h.r = NewAgents(src)
+
+	if os.Getuid() != 0 {
+		if err := os.Chmod(h.dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		says("with a folder that can't be listed", pagedata.StatusUnreadable)
+		if err := os.Chmod(h.dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kept := h.record + ".kept"
+	move(h.record, kept)
+	says("with no record of the session", "")
+	if err := os.Symlink(kept, h.record); err != nil {
+		t.Fatal(err)
+	}
+	says("with a link as the session's record", pagedata.StatusUnreadable)
+	move(kept, h.record)
+
+	move(h.dir, h.dir+"-kept")
+	says("with no agents' folder", "")
+	if err := os.Symlink(h.dir+"-kept", h.dir); err != nil {
+		t.Fatal(err)
+	}
+	says("with a link as the agents' folder", "")
 }

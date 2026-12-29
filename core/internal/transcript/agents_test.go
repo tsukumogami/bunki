@@ -290,6 +290,26 @@ func TestAgentsWorkAgain(t *testing.T) {
 	h.want(false, want)
 }
 
+// An agent can end twice in the same words. The harness also queues a notice twice
+// in a second, which is one end.
+func TestAgentsEndTwiceInTheSameWords(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("twice", 1, 30, aboutAgent("twice"))
+	h.agent("still", 1, 50, aboutAgent("still"))
+	h.agent("doubled", 1, 15.5, aboutAgent("doubled"))
+	h.add(h.record,
+		queuedNotice(10, "twice", "killed"), userNotice(11, "twice", "killed"),
+		queuedNotice(31, "twice", "killed"), userNotice(32, "twice", "killed"),
+		queuedNotice(10, "still", "killed"), queuedNotice(31, "still", "killed"), userNotice(47, "still", "killed"),
+		attachedNotice(10, "doubled", "killed"), queuedNotice(10.4, "doubled", "killed"), queuedNotice(11, "doubled", "killed"))
+	h.want(true, map[string]string{"twice": "stopped", "still": "working", "doubled": "working"})
+	for _, a := range h.list(true).Agents {
+		if a.ID == "twice" && a.EndedAt != at(31) {
+			t.Errorf("it ended at %q, want its second end", a.EndedAt)
+		}
+	}
+}
+
 func TestAgentsOfAgents(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("top", 1, 9, aboutAgent("top"))
@@ -345,6 +365,14 @@ func TestAgentsAreCutAtTheLimit(t *testing.T) {
 	}
 	if slices.Contains(order, "done004") || !slices.Contains(order, "done005") {
 		t.Error("the ones left out aren't those started first")
+	}
+
+	h := newAgentsHome(t)
+	for i := range 205 {
+		h.agent(fmt.Sprintf("n%03d", i), float64(i), 300, nil)
+	}
+	if doc := h.list(true); len(doc.Agents) != 200 || doc.More != 5 {
+		t.Errorf("the list has %d and %d more, want 200 and 5", len(doc.Agents), doc.More)
 	}
 
 	// Two that name each other as starters are listed, once each.
@@ -446,6 +474,30 @@ func TestAgentsOneUnreadableFile(t *testing.T) {
 		// Its starter's record would say how it ended.
 		h.want(true, map[string]string{"big": "finished", "torn": "working", "fine": "working", "starter": "working", "under": "unknown"})
 	}
+	if os.Getuid() != 0 {
+		// Once it can be read it's read as any other: a long one in the background.
+		path := filepath.Join(h.dir, "agent-starter.jsonl")
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		filler := agentLine("starter", "assistant", 9, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 1<<20)}})
+		h.add(path, filler, filler, filler, filler, filler)
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if doc := h.list(true); doc.Status != pagedata.AgentsRead {
+				t.Fatalf("with a long record that can't be read the list is %q", doc.Status)
+			}
+		}
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if doc := h.list(true); doc.Status != pagedata.AgentsReading {
+			t.Errorf("a long record that can be read again gives %q", doc.Status)
+		}
+		h.settled()
+	}
 	for _, a := range h.list(true).Agents {
 		if named := a.Name != a.ID; named != (a.ID != "big" && a.ID != "torn") {
 			t.Errorf("agent %s is named %q", a.ID, a.Name)
@@ -461,6 +513,13 @@ func TestAgentsReadInTheBackground(t *testing.T) {
 
 	h.r.place <- struct{}{} // another session's read
 	for range 3 {
+		// Neither conversation waits for it.
+		if talk := h.r.src.Conversation(context.Background(), h.task, pagedata.ConversationWindow{Limit: 5}); talk.Status != pagedata.StatusOK {
+			t.Fatalf("while it reads the session's conversation is %q", talk.Status)
+		}
+		if talk, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{Limit: 5}); !ok || talk.Status != pagedata.StatusOK {
+			t.Fatalf("while it reads the agent's conversation is %q", talk.Status)
+		}
 		doc := h.list(true)
 		if doc.Status != pagedata.AgentsReading || len(doc.Agents) != 1 || doc.Agents[0].State != "" || doc.Agents[0].Name != "job of one" {
 			t.Fatalf("while it reads the list is %+v", doc)

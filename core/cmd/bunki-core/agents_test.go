@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -178,18 +179,33 @@ func TestAgentsWordsStayWhereTheyBelong(t *testing.T) {
 	only("the list with a torn small file", body)
 	if os.Getuid() != 0 {
 		for _, path := range []string{filepath.Join(h.dir, "agent-one.meta.json"), filepath.Join(h.dir, "agent-one.jsonl"), h.record, h.dir} {
+			// What was read of a file that hasn't changed is kept, so it changes.
+			if path != h.dir {
+				f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = f.WriteString("\n")
+				if err := errors.Join(err, f.Close()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := os.Chmod(path, 0); err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = os.Chmod(path, 0o700) }()
-			_, answer := h.get("/agents")
-			only("the list without "+filepath.Base(path), string(answer))
+			doc, answer := h.list(t)
+			only("the list without "+filepath.Base(path), answer)
+			if unread := path == h.record || path == h.dir; unread != (doc.Status == pagedata.AgentsUnreadable) {
+				t.Errorf("the list without %s is %q", filepath.Base(path), doc.Status)
+			}
 			// The agent's own record can be read until the second of these.
-			_, answer = h.get("/agents/one/conversation")
+			_, talk := h.get("/agents/one/conversation")
+			answer = string(talk)
 			if path == filepath.Join(h.dir, "agent-one.meta.json") {
-				only("the agent's conversation without its small file", string(answer), "PLANTED-answer", "PLANTED-prompt")
+				only("the agent's conversation without its small file", answer, "PLANTED-answer", "PLANTED-prompt")
 			} else {
-				only("the agent's conversation without "+filepath.Base(path), string(answer))
+				only("the agent's conversation without "+filepath.Base(path), answer)
 			}
 		}
 	}
@@ -207,6 +223,42 @@ func TestAgentsWordsStayWhereTheyBelong(t *testing.T) {
 	})
 	if err != nil || files == 0 {
 		t.Errorf("looked at %d files bunki-core wrote: %v", files, err)
+	}
+}
+
+// Nothing but the two routes looks at an agent's file: the folder is named in the
+// reader alone, the server's routes alone call that, and nothing else is given one.
+func TestOnlyTheRoutesReadAgents(t *testing.T) {
+	want := map[string][]string{
+		`"subagents"`:                           {"core/internal/transcript/agents.go"},
+		"agentsFolder(":                         {"core/internal/transcript/agents.go", "core/internal/transcript/agenttalk.go"},
+		"NewAgents(":                            {"core/cmd/bunki-core/main.go", "core/internal/transcript/agents.go"},
+		"NewAgents(conv)":                       {"core/cmd/bunki-core/main.go"},
+		"SetAgents(transcript.NewAgents(conv))": {"core/cmd/bunki-core/main.go"},
+		"s.agents.":                             {"core/internal/api/agents.go"},
+	}
+	got := map[string][]string{}
+	root := repoRoot(t)
+	err := filepath.WalkDir(filepath.Join(root, "core"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		src, err := os.ReadFile(path)
+		rel, _ := filepath.Rel(root, path)
+		for word := range want {
+			if strings.Contains(string(src), word) {
+				got[word] = append(got[word], filepath.ToSlash(rel))
+			}
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for word, files := range want {
+		if !slices.Equal(got[word], files) {
+			t.Errorf("%s is in %v, want %v", word, got[word], files)
+		}
 	}
 }
 

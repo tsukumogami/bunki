@@ -847,6 +847,10 @@ What the files hold:
   agent's record the `user` line is marked `isMeta` and words of the harness stand
   ahead of the tag. The first copy's time is taken for the end's. The second mostly
   comes within 5 seconds, but can come more than a minute later.
+- An agent can end twice in the same words. In 3,782 sessions one text was queued
+  twice 18 times: 14 within a second and with no work between, which is one end, and
+  4 at least 10 seconds apart with work between. So a text queued again more than 5
+  seconds after it first was is another end, at that time.
 - The result of the call that started an agent has `toolUseResult.agentId`. With
   `status` `async_launched` it says nothing of the end. With `completed` the call
   waited for the agent and its end is there.
@@ -864,6 +868,18 @@ What isn't known, and what follows:
 - How a call that waited marks an agent that failed or was stopped. Its result is
   taken to be an error then, and the agent reads unknown.
 - What a notice with no `status` means (one was seen, in 2.1.347). It's passed over.
+- An agent with no small file, or one that's torn or too big, isn't known to be
+  another agent's. When it is, and its notice is only in that agent's record, that
+  record isn't read for it, and the agent can read working.
+- With no notice, `finished` or `stoppedByUser` also hides that an agent was given
+  more and works again.
+- With no agents' folder at all, a session whose only launch still waits for its
+  agent has no result to show it, so the list is `none`, not `unreadable`.
+- A starter that has no record is still named as an agent's starter, though it
+  isn't in the list.
+- A folder on the way swapped for a link after it was checked and before a file in
+  it is opened would be followed. Only a process of the same user can do that, and
+  the session's own record has the same gap.
 - A session that was started again may have agents its earlier process left with
   no end. They read working while the session works.
 - Agents of the harness's workflows have their files in
@@ -892,8 +908,12 @@ How it reads:
   with anything but letters, digits and dashes is no agent's. A small file over 64
   KiB isn't read, and its agent goes by its id.
 - With more than 200 agents, ones that aren't at work are left out first. An agent
-  counts as at work while one it started is, so a list never holds an agent without
-  the listed one that started it.
+  counts as at work while one it started is, so the cut never leaves an agent
+  without the listed one that started it.
+- Four lists are read at once, in places of their own. With all taken the answer is
+  the 503 a conversation gives then.
+- The first and the last line with a time are looked for in 16 MiB of a record. With
+  none there an agent has no start, or counts as not at work again.
 
 `GET /api/tasks/{id}/agents/{agent}/conversation` (`bunki.agent/v1`) gives one
 agent's conversation, with `limit`, `from` and `before` as a session's takes them.
@@ -906,7 +926,7 @@ the records hold, and what the rule makes of it:
 - The first prompt is a plain `user` line. A later one is a `user` line marked
   `isMeta` whose `origin.kind` is `coordinator` (whoever started the agent) or
   `peer` (another agent), or an `attachment` line of type `queued_command` with the
-  same `origin` inside the attachment. Each is an item of kind `asked`, and no item
+  same `origin` inside the attachment (every one of 1,817 seen has it). Each is an item of kind `asked`, and no item
   is a `prompt`: nobody typed any of them.
 - For a `peer` the text is `origin.body`, without the harness's words around it.
   For a `coordinator` the harness's first and last line are taken off when both are
@@ -914,7 +934,9 @@ the records hold, and what the rule makes of it:
 - A turn that ends because the agent was given more has no closing words to miss, so
   only the record's end can say `no_closing`.
 - An agent's id becomes part of a path only once it's one of a file in the session's
-  folder. Any other is a 404 that doesn't repeat it. `Agents.recordOf` checks that
+  folder. Any other is a 404 that doesn't repeat it. When the folder or the session's
+  record can't be read, whether there is such an agent isn't known, and the answer is
+  `unreadable`. `Agents.recordOf` checks that
   and gives the record's path with the rule for its lines. Whatever else reads one
   agent starts there, and reads the lines through `whose.classify`.
 - Two such reads run at once, in places of their own, so they never take one from a
