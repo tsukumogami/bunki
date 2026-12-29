@@ -56,6 +56,8 @@ class Page {
   tasks: TaskEntry[] = [task("one", 3), task("two", 2), task("three", 1)];
   links: { id: string; parent: string }[] = [];
   failing = false;
+  // checked is when bunki-core has the workspaces' answer, with the setup's.
+  checked: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly t: TestContext,
@@ -69,6 +71,7 @@ class Page {
       return reply({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
     }
     if (input === "/api/workspaces") {
+      await this.checked;
       const setup = this.failing ? [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] : [];
       return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup });
     }
@@ -217,6 +220,8 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
 const MIDDLE = TOP + ROW + ROW / 2;
 
 // Each brings another row to MIDDLE, and gives which.
+// answer has a held workspaces read answer.
+let answer = () => {};
 const MOVES: Record<string, { lead: (page: Page) => Promise<void>; then: string; before?: (page: Page) => void }> = {
   "a session that starts above it": {
     lead: async (page) => {
@@ -233,9 +238,14 @@ const MOVES: Record<string, { lead: (page: Page) => Promise<void>; then: string;
     then: "three",
   },
   "the setup band coming": {
-    lead: async (page) => {
+    before: (page) => {
       page.failing = true;
-      await page.refresh();
+      page.checked = new Promise((resolve) => (answer = resolve));
+    },
+    lead: async (page) => {
+      assert.equal(page.find((e) => e.hasClass("setup-band")).length, 0, "no answer yet");
+      answer();
+      await settle();
       assert.equal(page.find((e) => e.hasClass("setup-band")).length, 1, "the band is there");
     },
     then: "one",

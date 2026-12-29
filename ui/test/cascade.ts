@@ -240,8 +240,11 @@ export function readSheet(css: string, file: string): Sheet {
     }
     // Nothing here asks about motion. Any other condition could change what
     // an element looks like, so it's added here before the page uses it.
+    // The narrow window's rules may set only room inside a box, which nothing
+    // here reads.
     if (node.media !== null) {
-      if (node.media !== "(prefers-reduced-motion: reduce)") {
+      const room = /^\(max-width: \d+px\)$/.test(node.media) && node.declarations.every((d) => /^padding-(left|right)$/.test(d.property));
+      if (node.media !== "(prefers-reduced-motion: reduce)" && !room) {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
       return [];

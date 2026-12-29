@@ -1000,14 +1000,25 @@ test("a start in another workspace is still asked a window for when storage refu
 test("a question opened in one workspace is closed in the next one the window shows", async (t) => {
   const core = new FakeCore();
   const asked: Need = { identity: "q1", need_kind: "ask", text: "Which one?", shortened: false, notify_text: "Which one?", choices: [], age_seconds: 60, raised_by: { name: "anchor-a" } };
-  await mounted(t, <App fetchFn={withNeeds(core.fetch, () => [asked])} workspace={new FakeWorkspace(WS)} />, async (root) => {
+  // Check again has the page read the workspaces once more.
+  const bridge = {
+    observe: () => {},
+    listed: () => {},
+    onSelect: () => () => {},
+    notificationsOff: async () => false,
+    onNotificationsOff: () => () => {},
+    recheck: async () => {},
+    githubSignIn: async () => "signed-in" as const,
+  };
+  core.workspaces = { ...READY, setup: [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] };
+  await mounted(t, <App fetchFn={withNeeds(core.fetch, () => [asked])} workspace={new FakeWorkspace(WS)} bridge={bridge} />, async (root) => {
     const toggles = () => byClass(root, "ask-toggle").map((e) => e.getAttribute("aria-expanded"));
     await click(byClass(root, "rail-waiting")[0]);
     await click(byClass(root, "ask-toggle")[0]);
     assert.deepEqual(toggles(), ["true"]);
-    // niwa no longer lists the workspace, which the form's read finds out.
+    // niwa no longer lists the workspace.
     core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => w.root !== WS) };
-    await click(byClass(root, "rail-new")[0]);
+    await click(byClass(root, "setup-check")[0]);
     await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
     assert.deepEqual(rowNames(root), ["in-other"]);
     await click(byClass(root, "rail-waiting")[0]);

@@ -450,7 +450,8 @@ test("the count opens the Waiting screen from a conversation, the home view and 
 });
 
 test("a question that opens or closes adds nothing to the list and takes nothing away: no row moves", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  // The needs reads go by setTimeout.
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const core = waitingPage();
   const none = () => core.needs.delete("wonders");
   const two = core.needs.get("wonders") as Need[];
