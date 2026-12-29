@@ -875,6 +875,8 @@ What isn't known, and what follows:
 - An agent's agent whose notices are only in its starter's record can't be told to
   have ended twice in the same words: a delivered copy can come late, so only a text
   queued twice counts. Whether that happens isn't known.
+- An agent whose own record can't be read can't be told to have gone back to work
+  after its end: it keeps the end that was read.
 - With no notice, `finished` or `stoppedByUser` also hides that an agent was given
   more and works again.
 - With no agents' folder at all, a session whose only launch still waits for its
