@@ -177,7 +177,9 @@ class Placed {
   }
 }
 
-const inPane = (...runs: StepRun[]) => <div className="pane-body">{steps(running(...runs))}</div>;
+// The words are placed in the real pane, whose scrolling part StepsTab finds by its class.
+const drawnIn = (draw: PaneTab["draw"]) => <SidePane tabs={[{ name: "steps", label: "Steps", draw }]} session="x" over={false} onSize={noop} />;
+const inPane = (...runs: StepRun[]) => drawnIn(() => steps(running(...runs)));
 
 async function placed(bottom: number, rowHeight: number, body: (at: Placed) => Promise<void>): Promise<void> {
   let at: Placed | undefined;
@@ -272,13 +274,12 @@ test("a step's words move with the list when another workflow comes on top, and 
 test("measuring where a step's words stand comes to rest: with nothing changed it sets nothing and draws nothing", async () => {
   await placed(500, 34, async (at) => {
     let drawn = 0;
-    const counted = () => (
-      <div className="pane-body">
+    const counted = () =>
+      drawnIn(() => (
         <Profiler id="steps" onRender={() => void drawn++}>
           {steps(running(RUN))}
         </Profiler>
-      </div>
-    );
+      ));
     await at.view.draw(counted());
     const row = at.view.all("step-row")[2]!;
     const style = Reflect.get(within(row, "step-tip")!, "style") as { top?: string };

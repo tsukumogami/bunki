@@ -874,16 +874,18 @@ the time it entered each, or fold those steps away. When the step can't be read,
 ### show-the-pane
 
 Have a pane at the right of a conversation, open at first, with the steps of the workflows running
-in that session: which are done, which one it's at, and when each began. The button at the right
-end of the title bar folds the pane away and opens it again. Another session keeps the pane as it
-is, with that session's steps. In a narrower window the pane gets narrower, then folds, before the
-list does, and comes back with the room.
+in that session: which are done, which one it's at, and when each began. Under the pointer, or on
+reaching it by key, a step shows the workflow's own name for it and the day and time in full. The
+button at the right end of the title bar folds the pane away and opens it again. Another session
+keeps the pane as it is, with that session's steps. In a narrower window the pane gets narrower,
+then folds, before the list does, and comes back with the room.
 
 - test: `ui/test/pane.test.tsx` "the pane is open beside a conversation from the start, 352 wide, with its session's steps, and no other view has it or its button" 5ac969af2c2e
 - test: `ui/test/pane.test.tsx` "the button stands last in the title bar, folds the pane away and opens it again, and keeps the focus" 4d297fad254a
 - test: `ui/test/pane.test.tsx` "a narrower window narrows the pane to 320, folds it, and folds the list last, and room brings all of it back" 735a3dc8e7f1
 - test: `ui/test/pane.test.tsx` "a session picked brings the conversation back from under the pane, and a pane beside it stays with that session's steps alone" 1c2e52cccfb2
 - test: `ui/test/sidepane.test.tsx` "the steps stand oldest first, ticked but for the current one, with the day of a time that isn't today's" d65aaac7fca7
+- test: `ui/test/sidepane.test.tsx` "a step's name as koto has it and its full time show by pointer and by key" 1148c4a4565c
 - test: `ui/test/sidepane.test.tsx` "none, unreadable and a lost connection are each said in a sentence, and nothing is said before the first read" 8379e9b33105
 
 ### read-the-pane-large

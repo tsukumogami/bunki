@@ -143,8 +143,10 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
   );
 }
 
-// put places a row's words over it where the pane has room there, else under it,
-// and where neither side has room over the row itself, inside what the pane shows.
+// put places a row's words over it where the pane (SidePane's .pane-body, which
+// scrolls) has room there, else under it, and where neither side has room over the
+// row itself, inside what the pane shows, but for words higher than all of that,
+// which stand out below.
 // The pane would cut off what stands out of its top, and scroll for what stands
 // out below. The page's CSP takes no style attribute, so it's set here.
 function put(row: HTMLElement | null, tip: HTMLElement | null): void {

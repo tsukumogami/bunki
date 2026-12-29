@@ -1012,8 +1012,11 @@ words by `stepWords`, with koto's own name and the full time (`fullWords` in
 by key. That box opens over its row, and under it where the scrolled pane would cut it
 off at its top. Where neither side has room, it lies over the row, wholly inside what the
 pane shows. `put` measures its place as it comes, at each new drawing, and as the pane
-scrolls or gets another size. A workflow without `history` says "The step history can't be
-read." over the one step that's known, its state now, which has no time then.
+scrolls or gets another size. Two rare cases are left: a box higher than all the pane
+shows stands out below it, and where scrollbars take up room a box can stand a line too
+high after the list changes, until the next drawing or scroll. A workflow without
+`history` says "The step history can't be read." over the one step that's known, its
+state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
 read and a lost connection each have a sentence, and no list.
 `ui/test/sidepane.test.tsx` covers the pane and the tab, and `ui/test/pane.test.tsx` the
