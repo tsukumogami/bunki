@@ -724,6 +724,10 @@ type ContentOption struct {
 	Description *ShownText `json:"description,omitempty"`
 	Rule        *ShownText `json:"rule,omitempty"`
 	Standing    bool       `json:"standing,omitempty"`
+	// Key, OwnWords and Stored are as in Choice.
+	Key      string `json:"key,omitempty"`
+	OwnWords bool   `json:"own_words,omitempty"`
+	Stored   string `json:"-"`
 }
 
 // ShownText is a text from koto as the page shows it, escaped and cut as a
@@ -736,8 +740,11 @@ type ShownText struct {
 }
 
 // Choice is one of a need's options: its label and the meaning koto gives
-// it, each escaped and cut as a need's text is. Choices are shown, never
-// offered as controls.
+// it, each escaped and cut as a need's text is. Key names the option in a
+// person's answer from the page; an option without one is shown and can't be
+// given there. OwnWords says an option has none because it needs what the person
+// would write. Stored is the label as koto keeps it, which an answer gives back;
+// the page never gets it.
 type Choice struct {
 	Label            string `json:"label"`
 	LabelShortened   bool   `json:"label_shortened"`
@@ -745,6 +752,9 @@ type Choice struct {
 	Meaning          string `json:"meaning"`
 	MeaningShortened bool   `json:"meaning_shortened"`
 	MeaningFullText  string `json:"meaning_full_text,omitempty"`
+	Key              string `json:"key,omitempty"`
+	OwnWords         bool   `json:"own_words,omitempty"`
+	Stored           string `json:"-"`
 }
 
 // NeedRaiser names the session that raised a need: koto's name for it and,
@@ -908,4 +918,91 @@ type WaitNeed struct {
 	Identity string `json:"identity"`
 	NeedKind string `json:"need_kind"`
 	Blocking bool   `json:"blocking"`
+}
+
+// NeedAnswerSchema is the "schema" value of whether a need can be answered from
+// the page, and NeedAnsweredSchema that of what came of an answer.
+const (
+	NeedAnswerSchema   = "bunki.need-answer/v1"
+	NeedAnsweredSchema = "bunki.need-answered/v1"
+)
+
+// NeedAnswer says whether bunki can hand koto a person's answer to one need.
+// Buttons is all it says: why not isn't told, since the reason would be about
+// the asking session's settings.
+type NeedAnswer struct {
+	Schema  string `json:"schema"`
+	Buttons bool   `json:"buttons"`
+}
+
+// What came of an answer. Only recorded says that this press's answer stands.
+const (
+	// AnswerRecorded: koto recorded this press's answer.
+	AnswerRecorded = "recorded"
+	// AnswerNotRecorded: this press recorded nothing. Reason says why.
+	AnswerNotRecorded = "not_recorded"
+	// AnswerAnswered: the need was no longer open before anything was sent, so
+	// nothing was.
+	AnswerAnswered = "answered"
+	// AnswerNotKnown: koto was given the answer and nothing says whether it
+	// recorded it.
+	AnswerNotKnown = "not_known"
+)
+
+// AnswerResults lists every result a press may have.
+var AnswerResults = []string{AnswerRecorded, AnswerNotRecorded, AnswerAnswered, AnswerNotKnown}
+
+// Why an answer wasn't recorded.
+const (
+	// AnswerNotChecked: bunki couldn't read whether the need is still open, so
+	// it sent nothing.
+	AnswerNotChecked = "not_checked"
+	// AnswerSettings: the asking session's settings can't be used any more, so
+	// nothing was sent.
+	AnswerSettings = "settings"
+	// AnswerElsewhere: the asking session lives on another machine (Machine).
+	AnswerElsewhere = "elsewhere"
+	// AnswerUnreachable, AnswerTimeout and AnswerThrottled: koto couldn't read
+	// where the session is kept, for now.
+	AnswerUnreachable = "unreachable"
+	AnswerTimeout     = "timeout"
+	AnswerThrottled   = "throttled"
+	// AnswerDenied: the store refused this machine.
+	AnswerDenied = "denied"
+	// AnswerUnreadable: koto couldn't make out where the session is kept, for a
+	// reason that trying again doesn't change or bunki doesn't know.
+	AnswerUnreadable = "unreadable"
+	// AnswerCopiedHome: this machine's koto folder is a copy of another's.
+	// Command is what koto says to run.
+	AnswerCopiedHome = "copied_home"
+	// AnswerOther: another answer stands, and AnswerClosed: the need was closed
+	// without one.
+	AnswerOther  = "other_answer"
+	AnswerClosed = "closed"
+	// AnswerRefused: koto refused the answer for any other reason, or couldn't
+	// be started.
+	AnswerRefused = "refused"
+)
+
+// AnswerReasons lists every reason a press may carry.
+var AnswerReasons = []string{
+	AnswerNotChecked, AnswerSettings, AnswerElsewhere, AnswerUnreachable, AnswerTimeout, AnswerThrottled,
+	AnswerDenied, AnswerUnreadable, AnswerCopiedHome, AnswerOther, AnswerClosed, AnswerRefused,
+}
+
+// NeedAnswered is what came of one press. TryAgain says the same press may be
+// made again. Answer is what stands on the need, when koto said. Machine is the
+// name koto gave of the machine to answer on, and Command a command of koto's
+// for the person to run; bunki never runs it. NotUploaded says the recorded
+// answer is on this machine alone until it's pushed, by Command when there is
+// one.
+type NeedAnswered struct {
+	Schema      string     `json:"schema"`
+	Result      string     `json:"result"`
+	Reason      string     `json:"reason,omitempty"`
+	TryAgain    bool       `json:"try_again,omitempty"`
+	Answer      *ShownText `json:"answer,omitempty"`
+	Machine     string     `json:"machine,omitempty"`
+	Command     string     `json:"command,omitempty"`
+	NotUploaded bool       `json:"not_uploaded,omitempty"`
 }

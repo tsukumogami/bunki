@@ -108,7 +108,8 @@ type Server struct {
 	// nil says nothing.
 	log io.Writer
 
-	// runs tracks the niwa runs that start a task or send a message.
+	// runs tracks the niwa runs that start a task or send a message, and koto's
+	// of a person's answer.
 	runs runs
 
 	// marker marks the listed tasks; without one, every task is Unknown.
@@ -156,6 +157,15 @@ type Server struct {
 
 	// contents holds each listed ask's content (contents.go).
 	contents *needContents
+
+	// answers gives koto a person's answer to a need; without it, no need can be
+	// answered from the page. answering holds the identities of the needs a press
+	// runs for, and answerLooks bounds the looks that start koto at once
+	// (answer.go).
+	answers     Answerer
+	answerMu    sync.Mutex
+	answering   map[string]bool
+	answerLooks chan struct{}
 
 	// needJoined, when set, is called each time a request joins a needs
 	// read in flight. Only tests set it, before any request is served.
@@ -278,6 +288,8 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newNeedReads(),
 		contents:      newNeedContents(),
+		answering:     map[string]bool{},
+		answerLooks:   make(chan struct{}, AnswerLookSlots),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
@@ -362,6 +374,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/agents/{agent}/conversation", s.agentConversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
+	mux.HandleFunc("GET /api/tasks/{id}/needs/{session}/{decision}/answer", s.lookAnswer)
+	mux.HandleFunc("POST /api/tasks/{id}/needs/{session}/{decision}/answer", s.pressAnswer)
 	mux.HandleFunc("GET /api/tasks/{id}/wait", s.taskWait)
 	mux.HandleFunc("GET /api/tasks/{id}/raisers/{name}/wait", s.raiserWait)
 	mux.HandleFunc("GET /api/tasks/{id}/mode", s.taskMode)

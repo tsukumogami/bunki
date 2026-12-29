@@ -1,0 +1,350 @@
+package needs
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+)
+
+// OwnWords is the label of the one option that needs what the person would
+// write, so the page offers no button for it: an answer from there carries no
+// words of theirs. It's one of the options shirabe gives a question whose
+// writer named none (DEFAULT_NEED_OPTIONS in its question content). This is the
+// one place bunki names it.
+const OwnWords = "Do it another way"
+
+// program is the name an answer from the page is recorded under, and byProgram
+// how koto says that a program recorded it for the person.
+const (
+	program   = "bunki"
+	byProgram = "person-program"
+)
+
+// Offer gives each option of n the page may answer with its key, and marks the
+// one that needs the person's own words. koto takes an answer by the options it
+// lists for the need, and by the content's when it lists none, so those labels
+// alone get a key, in both lists. No option gets one unless the person can see
+// all that's asked:
+//
+//   - with a content, when all of it is given;
+//   - with none, when koto said that there's none, the question's own text is
+//     there and nothing of it or of an option is cut;
+//   - otherwise, a content not read yet or not shown among them, never.
+//
+// Neither does any when two options have one label. n's own lists stay as they
+// are.
+func Offer(n pagedata.Need) pagedata.Need {
+	n.Choices = append([]pagedata.Choice{}, n.Choices...)
+	n.Content.Options = slices.Clone(n.Content.Options)
+	keys := keysOf(n)
+	for i := range n.Choices {
+		c := &n.Choices[i]
+		c.Key, c.OwnWords = keys[c.Stored], c.Stored == OwnWords
+	}
+	for i := range n.Content.Options {
+		o := &n.Content.Options[i]
+		o.Key, o.OwnWords = keys[o.Stored], o.Stored == OwnWords
+	}
+	return n
+}
+
+// keysOf are the keys of the labels n may be answered with, by label.
+func keysOf(n pagedata.Need) map[string]string {
+	switch n.Content.Status {
+	case pagedata.ContentRead:
+		if n.Content.CommandWithheld {
+			return nil
+		}
+	case pagedata.ContentNone:
+		if strings.TrimSpace(n.Text) == "" || n.Shortened {
+			return nil
+		}
+		for _, c := range n.Choices {
+			if c.LabelShortened || c.MeaningShortened {
+				return nil
+			}
+		}
+	default:
+		return nil
+	}
+	var labels []string
+	for _, c := range n.Choices {
+		labels = append(labels, c.Stored)
+	}
+	if len(labels) == 0 {
+		for _, o := range n.Content.Options {
+			labels = append(labels, o.Stored)
+		}
+	}
+	keys := map[string]string{}
+	for i, label := range labels {
+		if slices.Contains(labels[:i], label) {
+			return nil
+		}
+		if _, err := kotorun.NewOption(label); err == nil && label != OwnWords {
+			sum := sha256.Sum256([]byte(label))
+			keys[label] = hex.EncodeToString(sum[:])
+		}
+	}
+	return keys
+}
+
+// Chosen is the option of n, a need Offer gave its keys, that key names, and its
+// label as koto keeps it. ok is false when no option has that key.
+func Chosen(n pagedata.Need, key string) (o kotorun.Option, label string, ok bool) {
+	if key == "" {
+		return kotorun.Option{}, "", false
+	}
+	for _, c := range n.Choices {
+		if c.Key == key {
+			label = c.Stored
+		}
+	}
+	for _, c := range n.Content.Options {
+		if c.Key == key {
+			label = c.Stored
+		}
+	}
+	o, err := kotorun.NewOption(label)
+	return o, label, err == nil
+}
+
+// Historian runs koto's read of what stands on one need. kotorun.Runner is the
+// real one.
+type Historian interface {
+	History(ctx context.Context, id kotorun.NeedID) (kotorun.Result, error)
+}
+
+// Standing is what koto says of one need. The zero value is a need nothing could
+// be read of.
+type Standing struct {
+	Read bool
+	Open bool
+	// Answered is set when an answer stands. Option is its option's label and
+	// Text what the page may show of it.
+	Answered bool
+	Option   string
+	Text     *pagedata.ShownText
+	// Ours is set when the page of a bunki gave that answer.
+	Ours bool
+}
+
+// history is the part of koto's answer the rules read.
+type history struct {
+	V        *int   `json:"v"`
+	Identity string `json:"identity"`
+	Open     *bool  `json:"open"`
+	Answer   *struct {
+		Option    *string `json:"option"`
+		Text      *string `json:"text"`
+		Outcome   *string `json:"outcome"`
+		SettledBy *string `json:"settled_by"`
+		Program   *string `json:"program"`
+	} `json:"answer"`
+}
+
+// Stands reads what stands on the need id. A run that failed, a refusal and an
+// answer out of shape or about another need are all a need nothing could be read
+// of.
+func Stands(ctx context.Context, koto Historian, id kotorun.NeedID) Standing {
+	res, err := koto.History(ctx, id)
+	if err != nil || res.ExitCode != 0 {
+		return Standing{}
+	}
+	var h history
+	if json.Unmarshal(res.Stdout, &h) != nil || h.V == nil || *h.V != formatVersion || h.Identity != id.Arg() || h.Open == nil {
+		return Standing{}
+	}
+	s := Standing{Read: true, Open: *h.Open}
+	if a := h.Answer; a != nil && !s.Open {
+		s.Answered = true
+		for _, t := range []*string{a.Option, a.Text, a.Outcome} {
+			if s.Text = shownText(t); s.Text != nil {
+				break
+			}
+		}
+		if a.Option != nil {
+			s.Option = *a.Option
+		}
+		s.Ours = a.SettledBy != nil && *a.SettledBy == byProgram && a.Program != nil && *a.Program == program
+	}
+	return s
+}
+
+// refusedPress is the part of koto's refusal of an answer the rules read. koto
+// prints one on standard output, so whether there's text there says nothing.
+type refusedPress struct {
+	Error       string  `json:"error"`
+	Code        string  `json:"code"`
+	Field       string  `json:"field"`
+	Reason      string  `json:"reason"`
+	Machine     *string `json:"machine"`
+	Applied     *bool   `json:"applied"`
+	PushCommand *string `json:"push_command"`
+}
+
+// koto's refusal codes, field and reason for an answer that the page tells
+// apart, and its exit code for a write that failed or may have.
+const (
+	codeElsewhere = "session_elsewhere"
+	codeUnread    = "session_place_unread"
+	codePushOwed  = "push_owed"
+	codeConflict  = "session_conflict"
+	codeInvalid   = "invalid_decision"
+	fieldID       = "id"
+	reasonCopied  = "copied_home"
+	exitWrite     = 3
+)
+
+// retryable are the reasons koto gives for a store that may answer the next
+// time.
+var retryable = map[string]string{
+	"unreachable": pagedata.AnswerUnreachable,
+	"timeout":     pagedata.AnswerTimeout,
+	"throttled":   pagedata.AnswerThrottled,
+}
+
+// Settle works out what came of a press, for the option label, from how koto's
+// run ended and what stands on the need now. again reads the latter, and is
+// called once at most: never after exit 0, which alone says that koto recorded
+// the answer, nor when koto didn't run.
+//
+// A run that was stopped or ended in no way koto has may have recorded the
+// answer and not have shown it here yet, so with the need still open nothing is
+// known of it. A press is only offered again for a store that may answer later,
+// and only while the need is known to be open.
+func Settle(label string, res kotorun.Result, err error, again func() Standing) pagedata.NeedAnswered {
+	if err == nil && res.ExitCode == 0 {
+		return Answered(pagedata.AnswerRecorded, "")
+	}
+	if errors.Is(err, kotorun.ErrNotFound) || errors.Is(err, kotorun.ErrNotStarted) || errors.Is(err, kotorun.ErrNoAnswer) {
+		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerRefused)
+	}
+	var says refusedPress
+	refused := err == nil && json.Unmarshal(res.Stdout, &says) == nil && says.Code != ""
+	applied := says.Applied != nil && *says.Applied
+	now := again()
+	switch {
+	case now.Answered && now.Ours && now.Option == label:
+		out := Answered(pagedata.AnswerRecorded, "")
+		if applied && (says.Code == codePushOwed || says.Code == codeConflict) {
+			out.NotUploaded = true
+			if says.Code == codePushOwed && says.PushCommand != nil {
+				out.Command = kotoCommand(*says.PushCommand)
+			}
+		}
+		return out
+	case now.Answered:
+		out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerOther)
+		out.Answer = now.Text
+		return out
+	case now.Read && !now.Open:
+		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerClosed)
+	case applied, !refused && !res.Unwritten:
+		return Answered(pagedata.AnswerNotKnown, "")
+	case !now.Read && res.ExitCode == exitWrite && !res.Unwritten && says.Code != codeUnread:
+		return Answered(pagedata.AnswerNotKnown, "")
+	}
+	return refusedWith(says, now.Open)
+}
+
+// refusedWith is what a refusal that recorded nothing says. open is whether the
+// need is known to be open still.
+func refusedWith(says refusedPress, open bool) pagedata.NeedAnswered {
+	switch says.Code {
+	case codeElsewhere:
+		out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerElsewhere)
+		if says.Machine != nil && shownName(*says.Machine) {
+			out.Machine = *says.Machine
+		}
+		return out
+	case codeUnread:
+		if reason, ok := retryable[says.Reason]; ok {
+			out := Answered(pagedata.AnswerNotRecorded, reason)
+			out.TryAgain = open
+			return out
+		}
+		switch says.Reason {
+		case pagedata.AnswerDenied:
+			return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerDenied)
+		case reasonCopied:
+			out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerCopiedHome)
+			out.Command = quotedCommand(says.Error)
+			return out
+		}
+		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerUnreadable)
+	case codeInvalid:
+		// koto found the need closed where the session is kept, and this
+		// machine's own store hasn't heard.
+		if says.Field == fieldID {
+			return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerOther)
+		}
+	}
+	return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerRefused)
+}
+
+// Answered is a press's document with a result and a reason.
+func Answered(result, reason string) pagedata.NeedAnswered {
+	return pagedata.NeedAnswered{Schema: pagedata.NeedAnsweredSchema, Result: result, Reason: reason}
+}
+
+// plainCommand is a koto command of plain words alone, which a person can run as
+// it's shown: nothing in it means anything to a shell.
+var plainCommand = regexp.MustCompile(`^koto( [A-Za-z0-9_.,/:=@+-]+)+$`)
+
+// kotoCommand is s when it's a plain koto command, or empty.
+func kotoCommand(s string) string {
+	if len(s) > maxCommand || !plainCommand.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+// quotedCommand is the first koto command a message of koto's gives between
+// backquotes, or empty.
+func quotedCommand(message string) string {
+	parts := strings.Split(message, "`")
+	for i := 1; i < len(parts)-1; i += 2 {
+		if c := kotoCommand(parts[i]); c != "" {
+			return c
+		}
+	}
+	return ""
+}
+
+// RanIn is the folder the session with this name runs in, from koto's listing of
+// an instance's sessions, or empty when the listing isn't in shape or doesn't
+// name it exactly once.
+func RanIn(listing []byte, name string) string {
+	var l struct {
+		Sessions *[]struct {
+			ID     *string `json:"id"`
+			Folder *string `json:"execution_dir"`
+		} `json:"sessions"`
+	}
+	if json.Unmarshal(listing, &l) != nil || l.Sessions == nil {
+		return ""
+	}
+	folder, seen := "", false
+	for _, r := range *l.Sessions {
+		if r.ID == nil {
+			return ""
+		}
+		if *r.ID != name {
+			continue
+		}
+		if seen || r.Folder == nil {
+			return ""
+		}
+		folder, seen = *r.Folder, true
+	}
+	return folder
+}

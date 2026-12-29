@@ -325,6 +325,9 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "key": {
+                              "type": "string"
+                            },
                             "label": {
                               "type": "string"
                             },
@@ -341,6 +344,9 @@
                               "type": "string"
                             },
                             "meaning_shortened": {
+                              "type": "boolean"
+                            },
+                            "own_words": {
                               "type": "boolean"
                             }
                           },
@@ -462,6 +468,9 @@
                                   ],
                                   "type": "object"
                                 },
+                                "key": {
+                                  "type": "string"
+                                },
                                 "label": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -480,6 +489,9 @@
                                     "text"
                                   ],
                                   "type": "object"
+                                },
+                                "own_words": {
+                                  "type": "boolean"
                                 },
                                 "reason": {
                                   "additionalProperties": false,

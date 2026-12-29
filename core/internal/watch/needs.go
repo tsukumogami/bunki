@@ -539,13 +539,15 @@ func (l *Loop) putNeeds(put map[store.Key]store.Value) {
 		}
 		for _, need := range shows.Needs {
 			contents[need.Identity] = l.contentOf(need.Identity)
+			need.Content = contents[need.Identity]
+			need = needs.Offer(need)
 			e.Needs = append(e.Needs, store.Need{
 				Identity: need.Identity, NeedKind: need.NeedKind,
 				Text: need.Text, Shortened: need.Shortened, FullText: need.FullText, NotifyText: need.NotifyText,
 				Choices:  need.Choices,
 				RaisedBy: store.NeedRaiser{Name: need.RaisedBy.Name, ID: needs.RaiserTask(need.RaisedBy.Name, l.known.tasks)},
 				RaisedAt: t.raised[need.Identity],
-				Content:  contents[need.Identity],
+				Content:  need.Content,
 			})
 		}
 		put[store.NeedsKey(top)] = e

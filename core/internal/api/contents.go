@@ -74,7 +74,11 @@ type needContents struct {
 
 // askContent is what's held for one ask.
 type askContent struct {
-	id     kotorun.NeedID
+	id kotorun.NeedID
+	// need is the ask as the last needs answer that lists it gave it, and raiser
+	// the session that raised it, empty when its name isn't one koto takes.
+	need   pagedata.Need
+	raiser kotorun.SessionName
 	raised time.Time
 	// heard is when a needs answer last listed the ask.
 	heard   time.Time
@@ -116,7 +120,7 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 			e.heard = now
 		}
 	}
-	for _, ask := range a.Asks {
+	for i, ask := range a.Asks {
 		key := ask.ID.Arg()
 		e := c.asks[key]
 		if e == nil {
@@ -128,6 +132,14 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 			c.queue(life, e)
 		}
 		e.under[anchor] = true
+		if i < len(a.Needs) {
+			e.need = a.Needs[i]
+			for _, name := range a.Raisers {
+				if name.Arg() == e.need.RaisedBy.Name {
+					e.raiser = name
+				}
+			}
+		}
 		if e.content.Status == pagedata.ContentUnreadable && now.Sub(e.failed) >= c.retry {
 			c.queue(life, e)
 		}
@@ -246,11 +258,28 @@ func (c *needContents) took(life context.Context, e *askContent, content pagedat
 	e.content, e.failed = content, now
 }
 
-// fill gives each need of a document its content as it stands.
+// fill gives each need of a document its content as it stands, and each option
+// the page may answer with its key.
 func (c *needContents) fill(list []pagedata.Need) {
 	for i := range list {
 		list[i].Content, _ = c.of(list[i].Identity)
+		list[i] = needs.Offer(list[i])
 	}
+}
+
+// ask is the ask with this identity in the tree under anchor, as the page was
+// last given it, with its content and its options' keys. ok is false when the
+// tree's last answer didn't list it.
+func (c *needContents) ask(anchor, identity string) (id kotorun.NeedID, raiser kotorun.SessionName, need pagedata.Need, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.asks[identity]
+	if e == nil || !e.under[anchor] {
+		return kotorun.NeedID{}, kotorun.SessionName{}, pagedata.Need{}, false
+	}
+	need = e.need
+	need.Content = e.content
+	return e.id, e.raiser, needs.Offer(need), true
 }
 
 // of is the content of the ask with this identity as it stands, and whether one

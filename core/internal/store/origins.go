@@ -77,8 +77,10 @@ var origins = []origin{
 	{"NeedRaiser", fromKoto, []string{"name", "id"}},
 	{"NeedContent", fromKoto, []string{"status", "needed", "ask", "context", "problem", "label", "command", "command_withheld", "standing", "options", "waiting"}},
 	{"ContentOption", fromKoto, []string{"label", "reason", "description", "rule", "standing"}},
+	{"ContentOption", fromBunki, []string{"key", "own_words"}},
 	{"ShownText", fromKoto, []string{"text", "shortened", "full_text"}},
 	{"Choice", fromKoto, []string{"label", "label_shortened", "label_full_text", "meaning", "meaning_shortened", "meaning_full_text"}},
+	{"Choice", fromBunki, []string{"key", "own_words"}},
 
 	{"Raiser", fromKoto, []string{"wait"}},
 	{"WaitDoc", fromKoto, []string{"status", "armed", "reason", "wait", "needs", "session"}},

@@ -346,6 +346,7 @@ func need(it item) (pagedata.Need, bool) {
 			n.Choices = append(n.Choices, pagedata.Choice{
 				Label: label.Text, LabelShortened: label.Shortened, LabelFullText: label.Full,
 				Meaning: meaning.Text, MeaningShortened: meaning.Shortened, MeaningFullText: meaning.Full,
+				Stored: *o.Label,
 			})
 		}
 	}

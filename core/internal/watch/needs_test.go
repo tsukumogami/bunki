@@ -377,13 +377,14 @@ func TestNeedsOfTwentyTreesShowInTime(t *testing.T) {
 	}
 }
 
-// The entry has every field of koto's need, but for its age, and the need's content.
+// The entry has every field of koto's need, but for its age, the need's content
+// and the keys of the options the page may answer with.
 func TestNeedsEntry(t *testing.T) {
 	c := newSaying(t, "/ws:a", "/ws:b")
 	c.hold("anchor-s-b/000000000001", contentWith("Merge it"))
-	long := strings.Repeat("a long text ", 400)
+	long := strings.Repeat("a long text ", 200)
 	c.tell("s-a", fmt.Sprintf(`{"v":1,"unread":["x"],"items":[{"identity":"anchor-s-b/000000000001","question":%q,"need_kind":"review",`+
-		`"options":[{"label":%q,"meaning":%q}],"raised_by":"anchor-s-b","waiting_on":"person:owner","kind":"open","age_seconds":90}]}`, long, long, long))
+		`"options":[{"label":%q,"meaning":%q},{"label":"Do it another way","meaning":"m"}],"raised_by":"anchor-s-b","waiting_on":"person:owner","kind":"open","age_seconds":90}]}`, long, long, long))
 	c.working("/ws", "s-a", "s-b")
 	c.goes(2 * time.Second)
 	c.Loop.mu.Lock()
@@ -394,9 +395,12 @@ func TestNeedsEntry(t *testing.T) {
 		t.Fatalf("koto's answer has %d needs, want 1", len(answer.Needs))
 	}
 	of := answer.Needs[0]
+	offered := of
+	offered.Content = contentWith("Merge it")
+	choices := needs.Offer(offered).Choices
 	want := store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, Needs: []store.Need{{
 		Identity: of.Identity, NeedKind: pagedata.NeedReview, Text: of.Text, Shortened: true, FullText: of.FullText, NotifyText: of.NotifyText,
-		Choices: of.Choices, RaisedBy: store.NeedRaiser{Name: "anchor-s-b", ID: "d-b"}, RaisedAt: raised[of.Identity],
+		Choices: choices, RaisedBy: store.NeedRaiser{Name: "anchor-s-b", ID: "d-b"}, RaisedAt: raised[of.Identity],
 		Content: contentWith("Merge it"),
 	}}}
 	got, _ := c.needsOf("d-a")
@@ -404,7 +408,11 @@ func TestNeedsEntry(t *testing.T) {
 		t.Errorf("the entry is %+v, want %+v", got, want)
 	}
 	// A field that's empty here could be left out and never missed.
-	for _, v := range []reflect.Value{reflect.ValueOf(want.Needs[0]), reflect.ValueOf(of.Choices[0])} {
+	if !choices[1].OwnWords || choices[1].Key != "" {
+		t.Errorf("the option that needs the person's own words is %+v", choices[1])
+	}
+	choices[0].OwnWords = true
+	for _, v := range []reflect.Value{reflect.ValueOf(want.Needs[0]), reflect.ValueOf(choices[0])} {
 		for i := range v.NumField() {
 			if v.Field(i).IsZero() {
 				t.Errorf("the test's need has no %s", v.Type().Field(i).Name)

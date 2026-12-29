@@ -54,8 +54,8 @@ var shipIt = pagedata.Need{
 	Text:       "Ship it?",
 	NotifyText: "Ship it?",
 	Choices: []pagedata.Choice{
-		{Label: "Yes", Meaning: "confirmed"},
-		{Label: "No", Meaning: "declined"},
+		{Label: "Yes", Meaning: "confirmed", Stored: "Yes"},
+		{Label: "No", Meaning: "declined", Stored: "No"},
 	},
 	RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + topSession, TaskID: "t-top"},
 	AgeSeconds: 42,
@@ -279,7 +279,7 @@ func TestReadShowsTextAndChoicesThroughShown(t *testing.T) {
 		t.Fatalf("need text = %q shortened %v, want %q shortened", n.Text, n.Shortened, q.Text)
 	}
 	label, meaning := shown.Show("Yes\u200b"), shown.Show(long)
-	want := []pagedata.Choice{{Label: label.Text, Meaning: meaning.Text, MeaningShortened: true, MeaningFullText: meaning.Full}}
+	want := []pagedata.Choice{{Label: label.Text, Meaning: meaning.Text, MeaningShortened: true, MeaningFullText: meaning.Full, Stored: "Yes\u200b"}}
 	if !reflect.DeepEqual(n.Choices, want) || n.Choices[0].Label != `Yes\u200b` {
 		t.Fatalf("choices = %+v, want %+v", n.Choices, want)
 	}
