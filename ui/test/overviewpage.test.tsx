@@ -207,7 +207,7 @@ for (const how of ["a click", "Enter", "Space"] as const) {
   });
 }
 
-test("a session that arrives opens only after it has stood there a moment", async (t) => {
+test("a session that arrives where another was opens only after it has stood there a moment", async (t) => {
   await withPage(t, [task("one", 1), task("two", 2)], async (page) => {
     page.tasks = [task("one", 1), task("two", 2), task("new", 3)];
     await page.refresh();
