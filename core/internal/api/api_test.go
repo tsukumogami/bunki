@@ -865,10 +865,10 @@ func TestSendToAGoneSessionIsRefused(t *testing.T) {
 			}
 		})
 	}
-	for _, mark := range []string{pagedata.MarkNotRunning, pagedata.MarkWaiting} {
-		t.Run(mark+" now", func(t *testing.T) {
-			srv, m, _ := newServer(t, mark)
-			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"now"}`, acting)
+	for _, c := range []struct{ mark, mode string }{{pagedata.MarkNotRunning, "now"}, {pagedata.MarkWaiting, "decline"}} {
+		t.Run(c.mark+" "+c.mode, func(t *testing.T) {
+			srv, m, _ := newServer(t, c.mark)
+			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"`+c.mode+`"}`, acting)
 			var got ActResult
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)

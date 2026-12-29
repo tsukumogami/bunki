@@ -463,7 +463,8 @@ const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text,
-// and empty where refusal.Detail leaves it out. MayHaveArrived is set for
+// and empty where refusal.Detail leaves it out. A held answer has no
+// Sentence, and a Reason, refusal.Waiting, only when the send met a wait. MayHaveArrived is set for
 // a refusal that leaves it open whether the message arrived (refusal.Unsure).
 // It stays unset on an unreadable answer, which always leaves that open.
 // RequestDeclined is set when a delivered message ended the permission
@@ -492,11 +493,12 @@ const (
 // message sends the page's text to a listed task through niwa retask, run
 // from the task's workspace root, or holds it for the turn's end. niwa's
 // answer alone decides whether the message was delivered. A busy answer
-// becomes a held message. Only an interrupt for a task bunki-core doesn't
-// mark Waiting runs retask with --interrupt; every other send runs it
-// without. A delivered message ends the session's prompt, so the request
-// bunki held for the task when the send began is ended as declined; a
-// refused or unreadable send leaves it held.
+// becomes a held message. So does any send but "Decline and send" for a task
+// that waits on a person by now, whatever the page last read, since only that
+// one may decline a wait bunki-core knows of. Any other interrupt runs retask
+// with --interrupt, and every other send runs it without. A delivered message
+// ends the session's prompt, so the request bunki held for the task when the
+// send began is ended as declined; a refused or unreadable send leaves it held.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
@@ -568,8 +570,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if s.requests != nil {
 		pending = s.requests.Pending(task.Entry.ID)
 	}
+	if body.Mode != modeDecline && (pending != "" || s.waiting(task)) {
+		done()
+		s.holdFor(w, r, heldTask(task), body.Text, refusal.Waiting)
+		return
+	}
 	var answer niwarun.Answer
-	if body.Mode == modeInterrupt && pending == "" && !s.waiting(task) {
+	if body.Mode == modeInterrupt {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
@@ -599,8 +606,8 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
-// waiting reports whether bunki-core marks task Waiting now, so a send
-// to it mustn't interrupt, whatever the page last read.
+// waiting reports whether bunki-core marks task Waiting now, so only
+// "Decline and send" may go to it, whatever the page last read.
 func (s *Server) waiting(task tasks.Task) bool {
 	return s.markOf(task) == pagedata.MarkWaiting
 }

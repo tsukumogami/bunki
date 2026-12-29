@@ -219,11 +219,11 @@ func TestOwnSessionFromStartToEnd(t *testing.T) {
 			}
 			r.waitIdle()
 
-			// A message sent while a request is open declines it and goes once.
+			// "Decline and send" while a request is open declines it and goes once.
 			r.open()
 			r.send("permission", "now", "delivered")
 			r.card()
-			if got := r.send("merlin", "now", "delivered"); got["request_declined"] != true {
+			if got := r.send("merlin", "decline", "delivered"); got["request_declined"] != true {
 				t.Errorf("the page isn't told that the request was declined: %v", got)
 			}
 			if c := r.conversationDoc(t, r.cred, r.id()).Card; c != nil {

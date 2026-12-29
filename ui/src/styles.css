@@ -194,9 +194,11 @@ time,
 /* With no room beside the main area the list lies over it, from the bar's
  * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
  * up, over the edge the sheet draws outside itself and the top of its own edge,
- * so the title bar and the list stay one surface. It ends where the sheet ends. */
+ * so the title bar and the list stay one surface. It ends where the sheet ends.
+ * It and the veil lie over the question and the cover (.remove-over,
+ * .press-cover), since the list stays usable while the question is open. */
 .tasks.over {
-  z-index: 4;
+  z-index: 9;
   margin-bottom: var(--s-2);
   border-radius: 0 var(--r-3) var(--r-3) 0;
   background: var(--rail);
@@ -253,7 +255,7 @@ time,
 /* What the list covered takes no press while the list is there and for a
  * moment after it has gone: this lies over it, with nothing to see. */
 .veil {
-  z-index: 3;
+  z-index: 8;
   grid-row: 2 / -1;
   grid-column: 2;
 }
@@ -1163,8 +1165,9 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors, refusals, the Stuck fault and the button that
- * removes a session (.remove-danger), never another mark. */
+/* Danger is for errors, refusals, the Stuck fault, the button that removes a
+ * session (.remove-danger) and the menu item that asks first (.more-remove),
+ * never another mark. */
 .problem,
 .refused,
 .unreadable,
@@ -2892,8 +2895,310 @@ time,
 }
 
 /*
+ * A conversation's header (ConversationHeader.tsx): the session's name, its
+ * state and its workflow's step, and the menu's button, closed off by a line.
+ * What else there is to say stands under the line (.head-lines).
+ */
+.conversation-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.conversation-head .head-name {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--r-1);
+  font-size: var(--t-name);
+  line-height: var(--lh-name);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name's own box cuts what's drawn outside it, its outline too, and the
+ * step's would touch the dot before it. */
+.conversation-head .head-name:focus-visible,
+.head-step-words:focus-visible {
+  outline-offset: 0;
+}
+
+.head-state {
+  display: flex;
+  flex-wrap: wrap;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* The shape's 14px stand in the middle of the word's 18px line. */
+.head-state .mark-shape {
+  margin: 2px 6px 0 0;
+  vertical-align: top;
+}
+
+.head-state .mark-word {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The dot stays with the state's word, so a step that wraps never begins with it. */
+.head-mark {
+  white-space: nowrap;
+}
+
+.head-dot {
+  margin-left: 6px;
+  white-space: pre;
+}
+
+.head-step {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.head-step-words {
+  border-radius: var(--r-1);
+}
+
+.head-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink-2);
+}
+
+.head-lines {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-2) 20px;
+  overflow-wrap: anywhere;
+}
+
+.head-lines p,
+.head-lines .conversation-wait-items {
+  margin: 0;
+}
+
+/*
+ * What floats over the conversation: the menu, the words in full beside the
+ * name or the step, and the card of the removal's question. Each has two
+ * shadows with an opacity, which a colour of tokens.css has none of, so they're
+ * boxes of their own that draw nothing else.
+ */
+.more-menu,
+.head-tip,
+.remove-card {
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.more-menu::before,
+.head-tip::before,
+.remove-card::before,
+.more-menu::after,
+.head-tip::after,
+.remove-card::after {
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+}
+
+.more-menu::before,
+.head-tip::before,
+.remove-card::before {
+  box-shadow: 0 1px 3px var(--shadow);
+  opacity: 0.14;
+}
+
+.more-menu::after,
+.head-tip::after,
+.remove-card::after {
+  box-shadow: 0 10px 26px var(--shadow);
+  opacity: 0.16;
+}
+
+@media (prefers-color-scheme: dark) {
+  .more-menu::before,
+  .head-tip::before,
+  .remove-card::before {
+    box-shadow: 0 2px 6px var(--shadow);
+    opacity: 0.45;
+  }
+
+  .more-menu::after,
+  .head-tip::after,
+  .remove-card::after {
+    box-shadow: 0 14px 36px var(--shadow);
+    opacity: 0.55;
+  }
+}
+
+/* It opens 3 pixels under the dots, whose button is 32 pixels high and stands
+ * in the middle of the header, however many lines the step takes. */
+.more-menu {
+  position: absolute;
+  z-index: 4;
+  top: calc(50% + 19px);
+  right: 10px;
+  min-width: 200px;
+  padding: var(--s-1);
+  border-radius: 10px;
+}
+
+.more-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.more-item.more-remove {
+  color: var(--danger);
+}
+
+.head-tip {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 20px;
+  width: max-content;
+  max-width: min(420px, calc(100% - 40px));
+  padding: 10px var(--s-3);
+  border-radius: 10px;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/*
+ * The question before a session is removed (RemoveQuestion.tsx). It covers the
+ * main area, whose edge cuts the dimming at its corners. A card taller than that
+ * area scrolls in .remove-room, so the dimming stays put.
+ */
+.remove-over,
+.remove-dim,
+.remove-room {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.remove-over {
+  z-index: 6;
+}
+
+.remove-dim {
+  background: var(--dim);
+  opacity: 0.45;
+}
+
+.remove-room {
+  display: grid;
+  overflow-y: auto;
+  padding: var(--s-4);
+}
+
+.remove-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: var(--s-3) 14px;
+  border-radius: var(--r-3);
+}
+
+.remove-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.remove-name {
+  margin: var(--s-1) 0 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.remove-text {
+  margin: 6px 0 10px;
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.remove-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.remove-acts button {
+  padding: 5px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+  scroll-margin: var(--s-3);
+}
+
+/* The fill itself is .remove-danger's, further up, as .remove-notice's look is.
+ * It lies under the clear border too, so the edge turns with it under the
+ * pointer and while pressed. */
+.remove-acts .remove-danger {
+  border-color: transparent;
+  color: var(--on-danger);
+}
+
+/* The ring shows on any focus here, not only :focus-visible's: the page moves
+ * the focus to Keep it, and Enter presses it, after a click as after a key. */
+.remove-acts button:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The box around the cover is out of the flow, so the page stays as it is for as
+ * long as the cover stands. */
+.press-place {
+  position: absolute;
+}
+
+/* Where a menu or the card stood, for a moment after a press on it: nothing to
+ * see, and it takes a double click's second click. */
+.press-cover {
+  position: fixed;
+  z-index: 7;
+}
+
+/*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill alone changes, so nothing moves or resizes.
+ * place that says how: the fill changes, and the ink of the header's
+ * grey dots, so nothing moves or resizes. Other controls with a rule of their
+ * own, such as Tree and Flat in the list, have it beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
@@ -2901,6 +3206,10 @@ time,
 :root summary:hover,
 :root a:hover {
   background: var(--hover);
+}
+
+:root .head-button:enabled:hover {
+  color: var(--ink);
 }
 
 :root button:enabled:active,

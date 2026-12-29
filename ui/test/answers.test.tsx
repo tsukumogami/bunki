@@ -124,6 +124,13 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // What an answer may change: the fill, and the parts of a mark that are cut
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
+// The controls drawn in grey that turn to the text's ink as well. No other
+// control may.
+const TURNS_TO_INK = ["head-button"];
+
+function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
+  return TURNS_TO_INK.some((c) => e.classes.has(c)) && property === "color" && from === "var(--ink-2)" && to === "var(--ink)";
+}
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
 // A tree node's toggle appears under the pointer, which takes no room either.
@@ -162,7 +169,7 @@ function problems(on: Sheet, e: El): string[] {
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
         const may = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck") ? STUCK_MAY_CHANGE : mayChange;
-        if (rest.get(property) !== now.get(property) && (isOff(e) || !may.has(property))) {
+        if (rest.get(property) !== now.get(property) && (isOff(e) || !(may.has(property) || inked(part, property, rest.get(property), now.get(property))))) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
       }
@@ -260,7 +267,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a tree node's toggle, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -270,6 +277,7 @@ test("one rule paints the pointer's look and one the press, and only a tree node
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
     ".rail-view-part:hover { color: var(--rail-ink); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
+    ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
@@ -374,6 +382,14 @@ test("a control with a look missing, one that never answers, and a look that cha
     assert.match(row(`.task:hover {\n ${property}: ${value};\n}`), new RegExp(`under the pointer, its ${property} goes from`), property);
     assert.match(row(`.task:active {\n ${property}: ${value};\n}`), new RegExp(`pressed, its ${property} goes from`), property);
   }
+  // Only the listed grey controls turn to the text's ink, and to nothing else.
+  assert.match(row(".task:hover {\n color: var(--ink);\n}"), /under the pointer, its color goes from/);
+  const grey = (on: string) => row(`.other {\n color: var(--ink-2);\n}\n.other:${on} {\n color: var(--ink);\n}`, <button className="other">a</button>, "main");
+  assert.match(grey("hover"), /under the pointer, its color goes from var\(--ink-2\) to var\(--ink\)/);
+  assert.match(grey("active"), /pressed, its color goes from var\(--ink-2\) to var\(--ink\)/);
+  const dots = (extra: string) => row(extra, <button className="head-button">a</button>, "main");
+  assert.equal(dots(""), "");
+  assert.match(dots(":root .head-button:enabled:hover {\n color: var(--accent);\n}"), /under the pointer, its color goes from/);
   // A part cut out of a mark inside a control has to follow the fill, or it
   // shows as a square. No control holds such a mark today, so the stylesheet
   // has no rule for it, and one drawn without its rules is reported.
@@ -516,6 +532,23 @@ test("in a low window only the page's own listed rules are let through: any othe
   refused(low, caption, `${away};\n    color: transparent`);
   assert.doesNotThrow(() => read(low, ".message-box textarea", "height: 2.25rem"));
   refused(low, ".message-box textarea", "height: 0.25rem");
+});
+
+test("in the dark setting only the shadow of a box before or after an element may change", () => {
+  const read = (selector: string, declarations: string, setting = "(prefers-color-scheme: dark)"): Sheet =>
+    readSheet(`${css}\n@media ${setting} {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
+  assert.doesNotThrow(() => read(".more-menu::before", "box-shadow: none"));
+  assert.throws(() => read(".more-menu::before", "box-shadow: none", "(min-width: 1px)"), /is outside what this reads/);
+  assert.doesNotThrow(() => read(".more-menu::after", "opacity: 0.5"));
+  for (const [selector, declarations] of [
+    [".more-menu", "box-shadow: none"],
+    [".more-menu", "opacity: 0.5"],
+    [".more-menu::before", "background: none"],
+    [".more-menu::before", "box-shadow: none;\n    display: none"],
+    [".more-menu::before,\n  .more-menu", "opacity: 0"],
+  ] as const) {
+    assert.throws(() => read(selector, declarations), /is outside what this reads/, `${selector} { ${declarations} }`);
+  }
 });
 
 test("every control written in src/ is a button, a link or a summary, and some view draws it", () => {
