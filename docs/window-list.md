@@ -301,6 +301,7 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" eb7015418928
 - test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 461cb5c43dbb
 - test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't" e37734c3a1ed
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting through a key that changes the page but doesn't move it" c187b8fa68a5
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
 - test: `ui/test/workspaces.test.tsx` "a line that has just moved takes no press for a moment, by click, Enter or Space, and one a list first shows does" 21d8f1b5ae29
 - test: `ui/test/waitingcount.test.tsx` "every button that opens a session, on the Waiting screen and Overview, is under the guard for what moves, by a name of its own" 3fd41663c090
@@ -424,7 +425,7 @@ field is empty, the sessions that come back can be opened at once.
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 607e687b1966
 - test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
-- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 9ec2589e0ab2
+- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 2eafa125978c
 
 ### find-while-the-list-is-folded
 
@@ -462,7 +463,8 @@ something in the laid-over list, or pressed beside it, takes no second press wit
 that of a press on the button when folding moved it, as zoomed in on a low window. When the list
 folds or comes back by itself, everything it changed waits that long. In a conversation scrolled up,
 the first item whose top is in view stays where it was, or the line at the upper edge when one item
-fills the view. One at its end stays there. A message half written stays as it is.
+fills the view. One at its end stays there. A message half written stays as it is. When the list
+hides or covers what had the focus, the button gets it.
 
 - test: `ui/test/boxplace.test.tsx` "scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is" 4069772d10fa
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
@@ -481,6 +483,8 @@ fills the view. One at its end stays there. A message half written stays as it i
 - test: `ui/test/fold.test.tsx` "the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it" a3f3abe227d9
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
+- test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
+- test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
 

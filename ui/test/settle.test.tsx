@@ -1000,6 +1000,24 @@ test("Overview that Esc brings takes a press at once, and an entry that moved by
   });
 });
 
+test("a row that moved by itself goes on waiting through a key that changes the page but doesn't move it", async (t) => {
+  await withPage(t, async (page) => {
+    await page.clickAt(TOP + 5);
+    assert.equal(page.opened(), "one");
+    page.now += 5000;
+    page.tasks = [task("new", 9), ...page.tasks];
+    await page.refresh();
+    page.now += 100;
+    await page.send(page.root, ["keydown", "keyup"], { key: "Escape" });
+    assert.equal(page.opened(), undefined, "Esc went to Overview");
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), undefined, "the row is where it moved to by itself");
+    page.now += SETTLED;
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), "one");
+  });
+});
+
 test("a key typed in a text field is no scroll of the person's: what the page then scrolls under the pointer takes no press", async (t) => {
   for (const field of ["input", "textarea"]) {
     for (const key of [" ", "Home", "End", "ArrowUp", "ArrowDown"]) {

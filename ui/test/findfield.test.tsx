@@ -422,11 +422,20 @@ for (const [strike, events] of Object.entries(STRIKES)) {
 
 for (const blank of ["", " "]) {
   test(`once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other`, async (t) => {
-    for (const presses of [1, 2]) {
+    // The name was typed long ago or just now.
+    for (const [presses, typed] of [
+      [1, 5000],
+      [2, 5000],
+      [1, 100],
+      [2, 100],
+    ] as const) {
       await laidOut(t, async (page, clock) => {
+        // The guard sees where the rows are before the name moves them.
+        await page.resize(1200);
+        clock.now += 5000;
         await type(page, "upload");
         const before = names(page).indexOf("upload tests");
-        clock.now += 5000;
+        clock.now += typed;
         await type(page, blank);
         assert.notEqual(names(page).indexOf("upload tests"), before, "the row moved");
         for (let i = 1; i <= presses; i++) {
@@ -435,7 +444,7 @@ for (const blank of ["", " "]) {
         }
         // A second click on an open session's row leaves it, wherever it comes.
         const open = byClass(page.side, "task").find((e) => e.getAttribute("aria-current") === "true")?.getAttribute("data-settles");
-        assert.equal(open, presses === 1 ? "row:tests" : undefined, `${presses} presses`);
+        assert.equal(open, presses === 1 ? "row:tests" : undefined, `${presses} presses, ${typed} ms after the name was typed`);
         assert.equal(page.view, presses === 1 ? "conversation" : "overview");
       });
       t.mock.restoreAll();

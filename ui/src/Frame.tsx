@@ -111,7 +111,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const fold = useRef<HTMLButtonElement>(null);
   // focused says that the focus was on the left side or in the main area as the
   // shape began to change. What had it may be gone or hidden once the change is
-  // drawn, as Overview's search field is once the list is there.
+  // drawn, as Overview's search field is once the list is there, or under a list
+  // laid over it.
   const focused = useRef(false);
   const gone = useRef<Gone>("away");
   const noteFocus = useCallback(() => {
@@ -244,7 +245,10 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     }
     focused.current = false;
     const active = document.activeElement;
-    if (active === null || active === document.body || inHidden(active)) {
+    // What the list is laid over is inert, and the browser takes the focus from
+    // it a little later.
+    const under = frame.left === "over" && main.current?.contains(active);
+    if (active === null || active === document.body || inHidden(active) || under) {
       (wasOver && gone.current === "picked" ? main : fold).current?.focus();
     }
   }, [frame.left, main]);
