@@ -5,7 +5,7 @@ import { AgentsTab } from "./AgentsTab";
 import { AgentTalk, type TalkReads } from "./agentTalk";
 import type { OpenCall } from "./AgentView";
 import { getConversation, type ConversationWindow, type Fetch } from "./api";
-import { joinCalls, rowState, rowWords, type CallRow } from "./callRows";
+import { earlierCount, joinCalls, rowState, rowWords, type CallRow } from "./callRows";
 import { Conversation } from "./Conversation";
 import { getCall } from "./output";
 import { OutputTab, type OpenOutput, type ReadCall, type Refresh } from "./OutputTab";
@@ -71,6 +71,13 @@ function rowNow(items: readonly Item[], { call, picked, row }: Opened): { at: st
     }
   }
   return undefined;
+}
+
+// isFolded says whether the row that holds a call is one of its run's earlier ones,
+// which show only once the run is unfolded.
+function isFolded(items: readonly Item[], call: string): boolean {
+  const rows = joinCalls(items.find((item) => item.list?.some((c) => c.id === call) === true)?.list ?? []);
+  return rows.findIndex((row) => row.calls.some((c) => c.id === call)) < earlierCount(rows);
 }
 
 // outputOf is what the tab is told of a row. A call that isn't in what the page
@@ -216,7 +223,7 @@ function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { her
   const fact = list.kind === "list" ? list.agents.find((a) => a.id === agent) : undefined;
   // While the list is read, a call with no end is still at work as far as is known.
   const working = !lost && (list.kind === "reading" || (fact !== undefined && agentState(fact) === "working"));
-  const { open, live } = useOpenRow(session.id, opened, items ?? undefined, working);
+  const { open, live, at } = useOpenRow(session.id, opened, items ?? undefined, working);
   const refresh = useCallback<Refresh>(
     async (call) => {
       const r = await talk.again();
@@ -236,15 +243,34 @@ function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { her
     if (here.shown.get(session.id)?.id !== agent) {
       here.shown.open(session.id, agent);
     }
+    // An agent at work soon has newer calls that fold the row away.
+    if (items !== null && at !== undefined && isFolded(items, at)) {
+      here.shown.get(session.id)?.unfolded?.add(at);
+    }
     opens.current(AGENTS_TAB, null);
   };
   return <OutputTab open={open} live={live} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} onBack={onBack} takesFocus={takesFocus} />;
+}
+
+const watchNothing = () => () => {};
+
+// useAgentRow is the call to mark the open row by in its agent's conversation, while
+// that agent is the opened one.
+function useAgentRow(opened: Opened | undefined): string | undefined {
+  const here = useContext(AgentsHere);
+  const agent = opened?.agent;
+  const shows = () => here !== null && agent !== undefined && here.shown.get(here.session.id)?.id === agent;
+  const shown = useSyncExternalStore(here?.shown.watch ?? watchNothing, shows, shows);
+  const talk = useMemo(() => (shown && here !== null && agent !== undefined ? here.talkOf(here.session.id, agent) : null), [shown, here, agent]);
+  const items = useSyncExternalStore(talk?.watch ?? watchNothing, () => talk?.get().items ?? null);
+  return useMemo(() => (opened === undefined || items === null ? undefined : rowNow(items, opened)?.at), [opened, items]);
 }
 
 // AgentsPane is what the pane draws for the Agents tab: the agents, whose rows open
 // the Output tab.
 export function AgentsPane({ output, onGone }: PaneProps) {
   const { opened, onAgentPress, way, opens } = output;
+  const at = useAgentRow(opened);
   const box = useRef<HTMLDivElement>(null);
   const onOpen = useCallback<OpenCall>(
     (row, agent, talk) => {
@@ -272,7 +298,7 @@ export function AgentsPane({ output, onGone }: PaneProps) {
   }, [way]);
   return (
     <div ref={box}>
-      <AgentsTab open={opened?.agent === undefined ? undefined : opened.call} onOpen={onOpen} />
+      <AgentsTab open={at} onOpen={onOpen} />
     </div>
   );
 }

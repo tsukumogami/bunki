@@ -2,7 +2,7 @@
 // page: what a press opens, the way back to the agent, and how the agent's
 // conversation is read again when bunki-core no longer knows the call.
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import type { Fetch } from "../src/api";
 import { SENTENCES } from "../src/output";
 import { BACK, TO_AGENT, TRY_AGAIN } from "../src/OutputTab";
@@ -188,6 +188,86 @@ test("an agent's running call says so and shows its result once it has ended", a
   });
 });
 
+test("a call of an agent that isn't at work isn't said to run", async () => {
+  const core = new AgentCalls();
+  core.agents = [{ id: "a1", name: "check the readers", call: "c1", state: "finished" }];
+  core.talks["a1"] = [burst("x2", fact("slow", "command", "Ran the slow tests", { state: "running" }))];
+  core.running.add("slow");
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the slow tests"));
+    assert.ok(inside(page).textContent.includes(SENTENCES.noResult), inside(page).textContent);
+  });
+});
+
+// goesOn has the opened agent's conversation read again, now with items.
+async function goesOn(t: TestContext, page: Page, core: AgentCalls, ...items: Item[]): Promise<void> {
+  core.talks["a1"] = items;
+  for (let i = 0; i < 6; i++) {
+    t.mock.timers.tick(1000);
+    await page.click(one(page.root, "refresh"));
+  }
+}
+const steps = (n: number) => Array.from({ length: n }, (_, i) => fact(`s${i}`, "command", `Ran step ${i}.`));
+
+test("the way back leads to the row also when the agent has gone on and newer calls folded it away", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new AgentCalls();
+  core.talks["a1"] = [burst("x2", ...steps(3))];
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran step 1."));
+    await goesOn(t, page, core, burst("x2", ...steps(12)));
+    await press(page, back(page));
+    assert.deepEqual(marked(inside(page)), ["Ran step 1."]);
+    same(page.focused, rowIn(inside(page), "Ran step 1."), "the focus is on the row");
+  });
+});
+
+test("with the row gone the way back leads to the tab's button", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new AgentCalls();
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    await goesOn(t, page, core, { id: "x9", kind: "message", text: "Something else." });
+    await press(page, back(page));
+    assert.deepEqual(marked(inside(page)), []);
+    same(page.focused, tab(page, "Agents"), "the focus is on the tab");
+  });
+});
+
+test("an agent's row that lost its first call is marked by the call shown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new AgentCalls();
+  const three = [...files, fact("f2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 })];
+  core.talks["a1"] = [burst("x3", ...three)];
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Read 3 files"));
+    await press(page, byClass(page.root, "output-call")[1] as FakeElement);
+    await goesOn(t, page, core, burst("x3", ...three.slice(1)));
+    await press(page, back(page));
+    await press(page, back(page));
+    assert.deepEqual(marked(inside(page)), ["Read 2 files"]);
+    same(page.focused, rowIn(inside(page), "Read 2 files"), "the focus is on the row");
+  });
+});
+
+test("a tab picked by hand moves no focus", async () => {
+  await opened(new AgentCalls(), async (page) => {
+    const pick = async (name: string) => {
+      await press(page, tab(page, name));
+      same(page.focused, tab(page, name), `the focus stays on ${name}`);
+    };
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    await pick("Steps");
+    await pick("Output");
+    await pick("Agents");
+    await pick("Output");
+    await press(page, back(page));
+    await pick("Steps");
+    await pick("Agents");
+    await pick("Output");
+  });
+});
+
 test("only one row is open, the session's or an agent's", async () => {
   const core = new AgentCalls();
   await opened(core, async (page) => {
@@ -228,9 +308,12 @@ test("an agent's call is read again, and its row followed, also with another age
       if (another) {
         await press(page, byClass(page.root, "agent-row")[1] as FakeElement);
       }
+      await page.click(tab(page, "Output"));
+      // To another session and back, when nothing of the agent's is held any more.
+      await page.click(page.row("one"));
       core.known.clear();
       core.asked = [];
-      await page.click(tab(page, "Output"));
+      await page.click(page.row("two"));
       assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
       core.asked = [];
       for (let i = 0; i < 6; i++) {

@@ -178,6 +178,15 @@ test("a call that the record lost says so, and one whose part couldn't be read c
     assert.ok(text(page).includes(SENTENCES.notInRecord), text(page));
     assert.ok(!text(page).includes(TRY_AGAIN));
   });
+  // So does a record that was replaced by a shorter one, read whole.
+  const short = new Records();
+  await opened(short, async (page) => {
+    short.known.clear();
+    short.cut = true;
+    short.record = [says("m1", "Two.")];
+    await press(page, row(page, "Ran the import tests"));
+    assert.ok(text(page).includes(SENTENCES.notInRecord), text(page));
+  });
   // The latest window instead of the one asked for says nothing of a call before it.
   const other = new Records();
   await opened(other, async (page) => {

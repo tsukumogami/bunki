@@ -220,6 +220,26 @@ test("a running call that bunki-core no longer knows has its conversation read a
   });
 });
 
+test("a slow read of the conversation isn't started over by the next ask for a running call", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const signals: AbortSignal[] = [];
+  const refresh = (_: string, signal: AbortSignal) => {
+    signals.push(signal);
+    return new Promise<boolean>(() => {});
+  };
+  await withView(tab(core, { open: row({ calls: [call("c1", { state: "running" })] }), refresh }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    await core.answer(1, without("c1", "not_in_record"));
+    await core.answer(2, without("c1", "not_in_record"));
+    await pass(5 * RUNNING_MS);
+    assert.equal(core.asked.length, 3);
+    assert.deepEqual(signals.map((s) => s.aborted), [false]);
+    assert.equal(status(view), SENTENCES.running);
+  });
+});
+
 test("a change's answer waits until it's known how the change went", async (t) => {
   const pass = clock(t);
   const core = new Core();

@@ -187,8 +187,9 @@ function CallView({ session, agent, call, live, connected, read, refresh, onGone
 
   // A running call is asked for until it has a result, while the window can be
   // seen. That its record is gone is an answer too. A call that bunki-core doesn't
-  // know any more is read from the start again, its part of the conversation too.
-  const waits = connected && live && call.state === "running" && doc?.status === "no_result";
+  // know any more is read from the start again, its part of the conversation too, and
+  // nothing is asked beside that.
+  const waits = connected && !reading && live && call.state === "running" && doc?.status === "no_result";
   useEffect(() => {
     if (!waits) {
       return;
