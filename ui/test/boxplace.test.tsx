@@ -179,6 +179,9 @@ class Page {
   field(): FakeElement {
     const el = this.all().find((e) => e.getAttribute("id") === "message-text");
     assert.ok(el, "the message box");
+    // The page knows the field by its id, which the tests' DOM keeps only as an
+    // attribute. Without it the line under the field wouldn't count to it.
+    Reflect.set(el, "id", "message-text");
     return el;
   }
 
@@ -1257,6 +1260,31 @@ test("on a low window a card that arrives while the person types moves neither t
     assert.equal(page.top(page.shown("permission-card")), 0, "the button leads to the card's start");
     dom.document.activeElement = dom.document.body;
   });
+});
+
+// Typing draws only the message box again. In a browser it's a ResizeObserver
+// that then has the view put right; without one here, a scroll's event does.
+test("on a low window the field grows upwards while the person types, and the arrow and the line stay", async (t) => {
+  let tall = 60;
+  await withPage(t, { items: items(20) }, async (page) => {
+    await page.sized(true, LOW_VIEW);
+    await page.wholeTo(Number.MAX_SAFE_INTEGER);
+    dom.document.activeElement = page.field();
+    const grow = async (text: string, to: number) => {
+      tall = to;
+      await page.type(text);
+      await page.fire(page.whole(), "scroll");
+    };
+    await grow("one line", 60);
+    const [field, line] = [page.shown("message-field"), page.shown("message-line")];
+    const [end, under] = [page.layout.rect(field).bottom, page.top(line)];
+    for (const [text, to] of [["one line\nand another", 84], ["one line", 60]] as const) {
+      await grow(text, to);
+      assert.equal(page.layout.rect(field).bottom, end, `${to} high`);
+      assert.equal(page.top(line), under, `${to} high`);
+    }
+    dom.document.activeElement = dom.document.body;
+  }, VIEW, (el) => (el.hasClass("message-field") ? tall : heightOf(el)));
 });
 
 test("a window dragged lower and higher again while the person types keeps the field in view", async (t) => {
