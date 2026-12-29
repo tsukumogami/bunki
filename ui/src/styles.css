@@ -248,6 +248,43 @@ time,
   flex: 1;
 }
 
+/* The field a session's name is typed in (FindField.tsx). The label is the
+ * box, so a press on its icon lands in the field too. */
+.find {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-2);
+  color: var(--rail-ink-2);
+}
+
+.find:focus-within {
+  border-color: var(--rail-ink);
+}
+
+.find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-ink);
+}
+
+.find input::placeholder {
+  color: var(--rail-ink-2);
+  opacity: 1;
+}
+
+/* The box's edge shows the focus. */
+.find input:focus-visible {
+  outline: 0;
+}
+
 .icon-bar {
   display: grid;
   gap: var(--s-1);
