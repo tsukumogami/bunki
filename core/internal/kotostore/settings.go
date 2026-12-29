@@ -6,9 +6,11 @@
 // value, not the variable's name, not the file's path.
 //
 // core/tools/readonlycheck holds this file to the seven names below, Read to one
-// caller, and the values, once they are in a Settings, to kotorun's AnswerNeed.
-// Between the file and the Settings, in Read and pick, no check follows them:
-// that part is short so that a person can read it whole.
+// caller outside this package, and the values, once they are in a Settings, to
+// kotorun's AnswerNeed. Between the file and the Settings, in Read and pick, no
+// rule follows them. So this is the package's one file, short enough to read
+// whole, and the check holds it to the source that was reviewed: any change here,
+// a comment's too, needs a new digest in that check's pinned.go.
 package kotostore
 
 import (

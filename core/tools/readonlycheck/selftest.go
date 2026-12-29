@@ -689,9 +689,43 @@ func keep(folder string) { _, _ = kotostore.Read(folder) }
 import "github.com/tsukumogami/bunki/core/internal/kotostore"
 func answerSettings(folder string) { _, _ = kotostore.Read(folder) }
 `)},
-	{"the store settings read for a look or a press (control)", "", source(apiPkg, "readsettings.go", `package api
+	{"the store settings read by a function named as the server's method", RuleStoreSettings, source(apiPkg, "readfunc.go", `package api
 import "github.com/tsukumogami/bunki/core/internal/kotostore"
 func answerSettings(folder string) { _, _ = kotostore.Read(folder) }
+`)},
+	{"the store settings read by another type's method of that name", RuleStoreSettings, source(apiPkg, "readtype.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+type keeper struct{ kept kotostore.Settings }
+func (k *keeper) answerSettings(folder string) { k.kept, _ = kotostore.Read(folder) }
+`)},
+	{"the store settings read for a look or a press (control)", "", source(apiPkg, "readsettings.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+func (s *Server) answerSettings(folder string) { _, _ = kotostore.Read(folder) }
+`)},
+	{"the store settings taken out by a function of their own package", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env func() []string }
+func (s Settings) StoreEnv() []string { return s.env() }
+func Raw(s Settings) []string { return s.StoreEnv() }
+`)},
+	{"the store settings' values compared with something other than nil", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env *[7]string }
+func (s Settings) Same(o *[7]string) bool { return s.env == o }
+`)},
+	{"an invocation's store settings set in parentheses where koto is started", RuleStoreSettings, source(kotoPkg, "setparens.go", `package kotorun
+type invocation struct{ store func() []string }
+type Runner struct{}
+func (Runner) run(inv invocation, env func() []string) { (inv.store) = env }
+`)},
+	{"an invocation's store settings set by a range where koto is started", RuleStoreSettings, source(kotoPkg, "setrange.go", `package kotorun
+type invocation struct{ store func() []string }
+type Runner struct{}
+func (Runner) run(inv invocation, envs []func() []string) { for _, inv.store = range envs { } }
+`)},
+	{"an answer's invocation kept before it runs", RuleStoreSettings, answerPlant("keptinv.go", `var last invocation
+func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
+	last = invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv}
+	return r.run(ctx, last)
+}
 `)},
 	{"an answer given settings that aren't its caller's", RuleStoreSettings, answerPlant("globalstore.go", `var kept kotostore.Settings
 `+answerCall(answerWords, `, store: kept.StoreEnv`))},
@@ -729,9 +763,17 @@ func lookAtAnswer(a answerer) { _ = a.AnswerNeed("Yes") }
 type answerer interface{ AnswerNeed(label string) string }
 func pressAnswer(a answerer) { _ = a.AnswerNeed("Yes") }
 `)},
+	{"a question koto holds answered by another type's method named as the handler", RulePermAnswer, source(apiPkg, "press.go", `package api
+type answerer interface{ AnswerNeed(label string) string }
+type timer struct{ a answerer }
+func (t timer) pressAnswer() { _ = t.a.AnswerNeed("Yes") }
+`)},
 	{"a question koto holds answered on a person's press (control)", "", source(apiPkg, "press.go", `package api
 type answerer interface{ AnswerNeed(label string) string }
-func pressAnswer(a answerer) { _ = a.AnswerNeed("Yes") }
+func (s *Server) pressAnswer(a answerer) { _ = a.AnswerNeed("Yes") }
+`)},
+	{"NewOption called inside kotorun", RuleCtorCaller, answerPlant("ctoroption.go", `func NewOption(s string) (Option, error) { return Option{s}, nil }
+func Name(s string) Option { o, _ := NewOption(s); return o }
 `)},
 	{"the page's server building an option of its own", RuleCtorCaller, source(apiPkg, "option.go", `package api
 import "github.com/tsukumogami/bunki/core/internal/kotorun"
@@ -1662,6 +1704,17 @@ func f() any { return reflect.New(reflect.TypeOf(command{}).Field(0).Type.Elem()
 import r "reflect"
 func f(c any) any { v, _ := r.TypeOf(c).Elem().FieldByName("command"); return r.New(v.Type.Elem()).Interface() }
 `)},
+	{"a method called by its name in a text/template", RuleReflectImport, source(apiPkg, "other.go", `package api
+import "text/template"
+func f(w io.Writer, s any) { _ = template.Must(template.New("x").Parse("{{.StoreEnv}}")).Execute(w, s) }
+`)},
+	{"a method called by its name in an html/template", RuleReflectImport, source(needsPkg, "other.go", `package needs
+import t "html/template"
+func f(w io.Writer, s any) { _ = t.Must(t.New("x").Parse("{{.StoreEnv}}")).Execute(w, s) }
+`)},
+	{"a second file beside the store settings", RulePinned, source(storePkg, "again.go", `package kotostore
+var Again = Read
+`)},
 	{"an append of child's own", RulePinned, source(childPkg, "other.go", `package child
 func append(a []string, b ...string) []string { return b }
 `)},
@@ -1715,8 +1768,25 @@ func selfTestSources() ([]string, bool) {
 			failed = failed || !ok
 		}
 	}
-	check(sourcePlants)
-	check(pinPlants)
+	// Each plant in the store settings' file is judged as if it had been
+	// reviewed, so the other rules answer for it and not the digest.
+	pinnedStore := storeDigest
+	for _, p := range append(slices.Clone(sourcePlants), pinPlants...) {
+		if src, ok := p.pkg.Sources[storeFile]; ok && p.pkg.ImportPath == storePkg {
+			sum := sha256.Sum256(src)
+			storeDigest = hex.EncodeToString(sum[:])
+		}
+		check([]plant{p})
+		storeDigest = pinnedStore
+	}
+	const store = "package kotostore\n"
+	storeSum := sha256.Sum256([]byte(store))
+	storeDigest = hex.EncodeToString(storeSum[:])
+	check([]plant{
+		{storeFile + " as it was reviewed (control)", "", source(storePkg, storeFile, store)},
+		{storeFile + " with only a comment added since", RulePinned, source(storePkg, storeFile, store+"// More.\n")},
+	})
+	storeDigest = pinnedStore
 	reviewed := pinned
 	// One file, reviewed and then with a comment added.
 	const src = "package child\n"

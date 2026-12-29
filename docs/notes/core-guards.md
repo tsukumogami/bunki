@@ -214,30 +214,39 @@ as text it makes the file one that lacks a name.
   no other `KOTO_SESSION_` name. That package may not call `os`'s reads of the
   environment, and may import only `fsread` from this module, so no helper elsewhere
   reads it for it.
-- Only `answerSettings` in `core/internal/api`, which serves the look and the press,
+- That package is the one file `settings.go`, held byte for byte to the source that
+  was reviewed, by a digest in the check's `pinned.go` (rule `pinned-file`), as
+  `child`'s `command.go` is. Any change to it, a comment's too, fails until a person
+  has read where the values go and set the new digest.
+- Only `Server.answerSettings` in `core/internal/api`, which serves the look and the press,
   may call `kotostore.Read`.
 - `Settings.StoreEnv` is the one way to take the values out: nothing else in
   `kotostore` may read them from the type, and `Settings` may have no field but the
   one that rule names. The method may stand only as the `store:` of the answer's
   invocation, uncalled, and only `Runner.AnswerNeed` in kotorun may build that
-  invocation. No other koto run may have a `store:`, the history read included, and
+  invocation, as an argument of the run and kept nowhere. No package may import
+  `text/template` or `html/template`, which call a method by a name in a string. No other koto run may have a `store:`, the history read included, and
   only `Runner.run` may call it.
 - The answer has one shape, with one person, one program name and a validated
   option, session name and decision id. `kotorun.NewOption` is called only from
   `core/internal/needs`, on the labels koto keeps for the question.
-- Only `pressAnswer` in `core/internal/api`, the handler of a person's press, may
+- Only `Server.pressAnswer` in `core/internal/api`, the handler of a person's press, may
   call `AnswerNeed`.
 
-The check reads the source one expression at a time, so it leaves three things to
+The check reads the source one expression at a time, so it leaves these things to
 the person who reads a change:
 
-- Inside `kotostore`, `Read` and `pick` hold the file's text and the values before
-  they are in a `Settings`, and inside kotorun `Runner.run` holds them again to
-  start koto. No rule says what those three functions do with them.
+- Inside `kotostore` the digest says only that nothing changed since the review. No
+  rule says what `Read`, `pick` and `StoreEnv` do with the values.
+- Inside kotorun `Runner.run` holds the values to start koto, and no rule says what
+  it does with them. The `Result` it returns keeps them behind `HoldsSetting`, which
+  tells its caller only yes or no, for as long as the `Result` is kept.
 - The rule on names reads one string at a time. A name put together from pieces, or
   code that passes on every variable of a file or of an environment, isn't seen.
 - `answerSettings` hands a `Settings` to its two callers. No rule says how long they
-  keep it. It can't be printed, and only `AnswerNeed` can take anything out of it.
+  keep it. It prints as a fixed word, and only `AnswerNeed` may take the values out.
+- `pressAnswer` is held by its name and its type. No rule says who calls it: that only
+  its route does is for the reader to see.
 
 koto is handed the values, so its own output can repeat them. What of it bunki passes
 on, and the check it goes through first, is in

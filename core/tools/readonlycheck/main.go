@@ -52,13 +52,14 @@
 // answer to a question: core/internal/kotostore's settings.go may name the
 // seven variables that say where a session's record is kept, which it reads from
 // the settings file of the session that asked and never from bunki-core's own
-// environment. Only core/internal/api's answerSettings may have them read, and
+// environment. Only core/internal/api's Server.answerSettings may have them read, and
 // kotostore.Settings' StoreEnv, the one way to take the values out, may stand
 // only as the store: of the answer's invocation, which only kotorun's
-// Runner.AnswerNeed may build. No other koto run may be given one, and only the
+// Runner.AnswerNeed may build, as an argument of the run itself. No other koto run may be given one, and only the
 // method that starts koto may read it. In kotostore itself only StoreEnv may read
 // the values from their type, which has that one field, and the package may import
-// only core/internal/fsread from this module.
+// only core/internal/fsread from this module. It is that one file, held to its
+// digest in pinned.go, since no rule here follows the values inside it.
 // The data-directory package
 // (core/internal/appdata) is the one broad exception: it may create its
 // directory and set its mode, and import syscall for its lock. The
@@ -77,12 +78,13 @@
 // only in permreq's Hosted.ApplyAnswer and Hosted.AnswerQuestion, by name or in a
 // literal without field names, and only the answer endpoint's handler may call
 // either. Only the handler of a person's press on a question's option,
-// core/internal/api's pressAnswer, may call kotorun's AnswerNeed.
+// core/internal/api's Server.pressAnswer, may call kotorun's AnswerNeed.
 //
 // child is held one way more, since rules on syntax can be got around by code
 // written to: pinned.go holds the SHA-256 of its command.go, which alone may
 // import os/exec and name runCommand, and of its proc_darwin.go. And no package
-// may import reflect.
+// may import reflect, or text/template and html/template, which call a method by
+// a name in a string.
 //
 // The dependency allowlist fails when the binary is built from any package
 // outside the standard library, this module and the modules listed in

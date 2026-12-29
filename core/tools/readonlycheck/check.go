@@ -152,6 +152,7 @@ const (
 	storeRead      = "Read"
 	storeReader    = "answerSettings"
 	kotoRunner     = "Runner"
+	pageServer     = "Server"
 )
 
 var storeNames = []string{
@@ -574,6 +575,8 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string, valid
 			c.add(RuleUnsafeImport, imp.Pos(), "package "+p+" isn't allowed")
 		case p == "reflect":
 			c.add(RuleReflectImport, imp.Pos(), "reflect can make or change a value the other rules can't see")
+		case p == "text/template" || p == "html/template":
+			c.add(RuleReflectImport, imp.Pos(), p+" calls a method by a name in a string, which the other rules can't see")
 		case p == "os/exec" && !c.isRunner:
 			c.add(RuleExecImport, imp.Pos(), "os/exec is imported outside "+runnerPkgs())
 		case (p == "syscall" || strings.HasPrefix(p, "golang.org/x/sys")) && !c.isRunner && pkgPath != readerPkg && pkgPath != appdataPkg:
@@ -630,6 +633,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string, valid
 	}
 	c.indirect(file)
 	c.pin(name, src, file)
+	c.pinStore(name, src, file)
 	return c.out, c.dials
 }
 
@@ -919,14 +923,16 @@ func (c *fileChecker) kotoBackend(lit *ast.BasicLit) {
 }
 
 // storeSettings holds the values of the store settings to the one koto run
-// that may have them. One function reads them, for a person's look or press.
+// that may have them. One method reads them, for a person's look or press.
 // Nothing takes them out of their type but the store: of the exact shape that
 // has one, in the one method that runs it (storeOf allows that), nothing else
 // sets or reads an invocation's store but the method that starts koto, and the
 // settings' own package reads their values only in the method StoreEnv,
 // calls none of os's reads of the environment and imports nothing else of this
 // module but the file reader. Settings has the one field that rule names, so a
-// value can't sit in another.
+// value can't sit in another. That package is one file, held to its reviewed
+// source as well (pinStore), so what these rules can't follow inside it can't
+// change unseen.
 func (c *fileChecker) storeSettings(n ast.Node) {
 	const only = "the store settings are for the answer to a question alone; "
 	isField := func(e ast.Expr) bool {
@@ -962,12 +968,25 @@ func (c *fileChecker) storeSettings(n ast.Node) {
 		if p, name, ok := c.qualified(n); ok && c.pkg == storePkg && p == "os" && slices.Contains(environReads, name) {
 			c.add(RuleStoreSettings, n.Pos(), "a missing store setting is never filled in from bunki-core's own environment")
 		}
-		if p, name, ok := c.qualified(n); ok && p == storePkg && name == storeRead && (c.pkg != apiPkg || c.fn != storeReader) {
-			c.add(RuleStoreSettings, n.Pos(), only+"only "+apiPkg+"'s "+storeReader+" may read them")
+		if p, name, ok := c.qualified(n); ok && p == storePkg && name == storeRead && (c.pkg != apiPkg || !c.inMethod(pageServer, storeReader)) {
+			c.add(RuleStoreSettings, n.Pos(), only+"only "+apiPkg+"'s "+pageServer+"."+storeReader+" may read them")
 		}
 	case *ast.AssignStmt:
 		if c.pkg == kotoPkg && slices.ContainsFunc(n.Lhs, isField) {
 			c.add(RuleStoreSettings, n.Pos(), only+"an invocation's "+storeField+" is set only in its literal")
+		}
+	case *ast.RangeStmt:
+		if c.pkg == kotoPkg && (isField(n.Key) || isField(n.Value)) {
+			c.add(RuleStoreSettings, n.Pos(), only+"an invocation's "+storeField+" is set only in its literal")
+		}
+	case *ast.CallExpr:
+		// An invocation written out as an argument of run is run there and kept nowhere.
+		if sel, ok := n.Fun.(*ast.SelectorExpr); ok && c.pkg == kotoPkg && sel.Sel.Name == storeRunner {
+			for _, arg := range n.Args {
+				if lit, ok := arg.(*ast.CompositeLit); ok {
+					c.allowed[lit.Pos()] = true
+				}
+			}
 		}
 	case *ast.UnaryExpr:
 		if c.pkg == kotoPkg && n.Op == token.AND && isField(n.X) {
@@ -977,8 +996,11 @@ func (c *fileChecker) storeSettings(n ast.Node) {
 }
 
 // inKotoRunner reports whether the checked code is in kotoRunner's method name.
-func (c *fileChecker) inKotoRunner(name string) bool {
-	return c.fn == name && receiver(c.fnDecl) == kotoRunner
+func (c *fileChecker) inKotoRunner(name string) bool { return c.inMethod(kotoRunner, name) }
+
+// inMethod reports whether the checked code is in the method name of the type typ.
+func (c *fileChecker) inMethod(typ, name string) bool {
+	return c.fn == name && receiver(c.fnDecl) == typ
 }
 
 // onlyField reports whether t is a struct with one field, called name.
@@ -991,7 +1013,8 @@ func onlyField(t *ast.TypeSpec, name string) bool {
 // shape es when shaped. A shape with a store must have it, the method StoreEnv
 // of the function's unchanged parameter of its type, not called, and nothing else
 // may. Only the method that answers a question may run that shape: a second one
-// like it would be a second way to hand out the settings.
+// like it would be a second way to hand out the settings. It must write the
+// literal as an argument of run, so it can't keep one for a later run.
 func (c *fileChecker) storeOf(lit *ast.CompositeLit, store ast.Expr, es exactShape, shaped bool) {
 	if !shaped || es.store == "" {
 		if store != nil {
@@ -1001,6 +1024,10 @@ func (c *fileChecker) storeOf(lit *ast.CompositeLit, store ast.Expr, es exactSha
 	}
 	if !c.inKotoRunner(needAnswerMethod) {
 		c.add(RuleStoreSettings, lit.Pos(), fmt.Sprintf("%s command %q gets the store settings, so only %s's %s may run it", c.runner.program, strings.Join(es.words, " "), kotoRunner, needAnswerMethod))
+		return
+	}
+	if !c.allowed[lit.Pos()] {
+		c.add(RuleStoreSettings, lit.Pos(), fmt.Sprintf("%s command %q gets the store settings, so its invocation must stand as an argument of %s and be kept nowhere", c.runner.program, strings.Join(es.words, " "), storeRunner))
 		return
 	}
 	if sel, ok := store.(*ast.SelectorExpr); ok && sel.Sel.Name == storeEnvMethod {
@@ -1213,8 +1240,8 @@ func (c *fileChecker) listen(call *ast.CallExpr) {
 // answer reports a reference to a method that answers a permission request or
 // a question anywhere but the answer endpoint's handler.
 func (c *fileChecker) answer(sel *ast.SelectorExpr) {
-	if sel.Sel.Name == needAnswerMethod && (c.pkg != apiPkg || c.fn != needAnswerHandler) {
-		c.add(RulePermAnswer, sel.Pos(), needAnswerMethod+" answers a question for the person; only "+apiPkg+"'s "+needAnswerHandler+" may call it")
+	if sel.Sel.Name == needAnswerMethod && (c.pkg != apiPkg || !c.inMethod(pageServer, needAnswerHandler)) {
+		c.add(RulePermAnswer, sel.Pos(), needAnswerMethod+" answers a question for the person; only "+apiPkg+"'s "+pageServer+"."+needAnswerHandler+" may call it")
 	}
 	if !slices.Contains(answerMethods, sel.Sel.Name) {
 		return
