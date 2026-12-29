@@ -639,6 +639,19 @@ type Settings struct{ env func() []string }
 type raw struct{ s Settings }
 func (r raw) StoreEnv() []string { return r.s.env() }
 `)},
+	{"the store settings kept under another field's name", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ values func() []string }
+func (s Settings) Raw() []string { return s.values() }
+`)},
+	{"a second field beside the store settings", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct { env func() []string; raw []string }
+`)},
+	{"a second name in the store settings' one field", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env, raw func() []string }
+`)},
+	{"store settings that aren't a struct", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings []string
+`)},
 	{"a store setting filled in through another package", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
 import "github.com/tsukumogami/bunki/core/internal/niwarun"
 var region = niwarun.Env

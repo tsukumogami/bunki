@@ -920,7 +920,8 @@ func (c *fileChecker) kotoBackend(lit *ast.BasicLit) {
 // or reads an invocation's store but the function that starts koto, and the
 // settings' own package reads their values only in the method StoreEnv,
 // calls none of os's reads of the environment and imports nothing else of this
-// module but the file reader.
+// module but the file reader. Settings has the one field that rule names, so a
+// value can't sit in another.
 func (c *fileChecker) storeSettings(n ast.Node) {
 	const only = "the store settings are for the answer to a question alone; "
 	isField := func(e ast.Expr) bool {
@@ -932,6 +933,10 @@ func (c *fileChecker) storeSettings(n ast.Node) {
 		return ok && id.Name == "nil"
 	}
 	switch n := n.(type) {
+	case *ast.TypeSpec:
+		if c.pkg == storePkg && n.Name.Name == storeType && !onlyField(n, storeValues) {
+			c.add(RuleStoreSettings, n.Pos(), only+storeType+" must be a struct whose one field is "+storeValues)
+		}
 	case *ast.BinaryExpr:
 		// Whether there are values at all may be asked anywhere in the package.
 		if n.Op == token.EQL || n.Op == token.NEQ {
@@ -961,6 +966,12 @@ func (c *fileChecker) storeSettings(n ast.Node) {
 			c.add(RuleStoreSettings, n.Pos(), only+"an invocation's "+storeField+" is set only in its literal")
 		}
 	}
+}
+
+// onlyField reports whether t is a struct with one field, called name.
+func onlyField(t *ast.TypeSpec, name string) bool {
+	st, ok := t.Type.(*ast.StructType)
+	return ok && len(st.Fields.List) == 1 && len(st.Fields.List[0].Names) == 1 && st.Fields.List[0].Names[0].Name == name
 }
 
 // storeOf checks the store: of a runner's literal, whose args are of the exact
