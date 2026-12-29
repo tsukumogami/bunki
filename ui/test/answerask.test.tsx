@@ -13,7 +13,7 @@ import { NO_UNDO } from "../src/AskAnswer";
 import { SETTLE_MS } from "../src/cardPlace";
 import { useAskStates, type AskState } from "../src/askStates";
 import type { BandTree } from "../src/lineage";
-import { askedOf, NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
+import { askedOf, COPY_COMMAND, COPY_PENDING, NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
 import type { Need, Needs, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -130,10 +130,11 @@ async function click(el: FakeElement | undefined, what: string, at?: number): Pr
 const press = (root: FakeElement, name: string, at?: number) => click(button(root, name), `the button ${name}`, at);
 const openWaiting = (root: FakeElement) => click(byClass(root, "rail-waiting")[0], "the count");
 
-// place is what the ask's answer place says and offers.
+// place is what the ask's answer place says and offers. The card's "Open the session", which
+// may stand last in it, has a test of its own.
 function place(root: FakeElement): string {
   return byClass(root, "ask-answer")
-    .map((e) => e.textContent)
+    .map((e) => e.textContent.replace(/Open the session$/, ""))
     .join("|");
 }
 
@@ -260,8 +261,8 @@ test("every end of a press has its own sentence, true with a machine or a comman
   const back = { text: "Send back", shortened: false };
   const rows: [Pressed, RegExp][] = [
     [{ result: "recorded" }, /^You answered "Approve"\. If you change your mind, say so in the session that asked\.$/],
-    [{ result: "recorded", notUploaded: true, command: "koto up" }, /recorded on this computer, but not uploaded.*To upload it, run this: koto up$/],
-    [{ result: "recorded", notUploaded: true }, /recorded on this computer, but not uploaded\..*This is the usual one\..* koto session flush anchor-lead$/],
+    [{ result: "recorded", notUploaded: true, command: "koto up" }, /^You answered "Approve"\. If you change your mind, say so in the session that asked\. It's recorded on this computer, but not uploaded\. To upload it, run this: koto up$/],
+    [{ result: "recorded", notUploaded: true }, /change your mind, say so in the session that asked\. It's recorded on this computer, but not uploaded\. bunki has no command.*This is the usual one\..* koto session flush anchor-lead$/],
     [{ result: "recorded", uploadUnknown: true }, /can't tell whether the answer was uploaded/],
     [{ result: "answered", answer: back }, /already answered: "Send back"\. Nothing was sent\.$/],
     [{ result: "answered" }, /^This question was already answered\. Nothing was sent\.$/],
@@ -276,7 +277,7 @@ test("every end of a press has its own sentence, true with a machine or a comman
     [not("settings"), /^Nothing was sent\..*settings/],
     [not("elsewhere", { machine: "studio" }), /wasn't recorded\. The session that asked runs on studio\. Answer it on that machine: type \/shirabe:pending in the session that asked\.$/],
     [not("elsewhere"), /runs on another machine\. Answer it on that machine: type \/shirabe:pending in the session that asked\.$/],
-    [not("store_mismatch"), /wasn't recorded\..*another store/],
+    [not("store_mismatch"), /wasn't recorded\. The session that asked is kept in a different store from the one its settings name\. Answer in the session that asked\.$/],
     [not("upload_owed", { command: "koto up" }), /something from earlier to upload first\. Once that's done, answer again\. Run this first: koto up$/],
     [not("upload_owed"), /This is the usual one\..* koto session flush anchor-lead$/],
     [not("unreachable", { tryAgain: true }), /wasn't recorded\..*couldn't reach/],
@@ -641,17 +642,19 @@ test("after an answer of which nothing is known a list that names the question a
 
 test("no button under a question takes a press within 700 ms of appearing or moving, and each takes one after that", async () => {
   const picked = { key: "approve", label: YES };
-  const steps: [AskState["answer"], string[]][] = [
+  const steps: [AskState["answer"], string[], open?: boolean][] = [
     [undefined, ["Approve", "Send back"]],
     [{ ...picked, step: "confirm" }, ["Send the answer", "Cancel"]],
     [{ ...picked, step: "done", pressed: { result: "not_recorded", reason: "unreachable", tryAgain: true } }, ["Try again", "Choose another answer"]],
     [{ ...picked, step: "done", pressed: { result: "recorded", notUploaded: true, command: "koto session upload lead" } }, ["Copy the command", "Dismiss"]],
+    [undefined, [COPY_PENDING, COPY_COMMAND], true],
   ];
+  const asks = need("lead/q1", { content: { status: "read", command: "make check" } });
   let top = 0;
   const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: () => unknown };
   proto.getBoundingClientRect = () => ({ top, bottom: top + 20, left: 0, right: 100 });
   try {
-    for (const [answer, names] of steps) {
+    for (const [answer, names, open = false] of steps) {
       for (const name of names) {
         const done: string[] = [];
         let arrive = () => {};
@@ -663,7 +666,7 @@ test("no button under a question takes a press within 700 ms of appearing or mov
             <ul>
               {above && <li>Another question</li>}
               <li key="ask">
-                <OpenAsk identity="lead/q1" need={need("lead/q1")} unchecked={false} state={{ open: false, all: false, look: "yes", answer }} onState={() => done.push("state")} onAnswer={() => done.push("sent")} clipboard={clipboard} />
+                <OpenAsk identity="lead/q1" need={asks} unchecked={false} state={{ open, all: false, look: "yes", answer }} onState={() => done.push("state")} onAnswer={() => done.push("sent")} clipboard={clipboard} />
               </li>
             </ul>
           );
@@ -1197,7 +1200,7 @@ test("the button under a refusal: another answer beside a second try, any answer
     await onWaiting(core, async (root) => {
       await press(root, "Approve");
       await press(root, "Send the answer");
-      const under = elements(byClass(root, "ask-answer")[0] as FakeElement).filter((e) => e.localName === "button" && e.getAttribute("aria-label") !== "Copy the command");
+      const under = elements(byClass(root, "ask-answer")[0] as FakeElement).filter((e) => e.localName === "button" && !["Copy the command", "Open the session lead"].includes(e.getAttribute("aria-label") ?? ""));
       assert.equal(under.map((e) => e.textContent).join(""), buttons, reason);
       await click(under.at(-1), reason);
       assert.equal(place(root), after, reason);
@@ -1241,4 +1244,78 @@ test("a card keeps its gold edge while an answer to a question that left the lis
       assert.notEqual(byClass(root, "waiting-word")[0]?.textContent, "Waiting on you");
     }),
   );
+});
+
+test("Open the session stands in the row under a result when its card holds one question, and at the end of a card with two", async () => {
+  const refused = () => reply(200, { ...RECORDED, result: "not_recorded", reason: "unreachable", try_again: true });
+  const rowOf = (root: FakeElement) => byClass(root, "ask-options").map((row) => row.textContent);
+  const opener = (root: FakeElement) => button(root, "Open the session lead") as FakeElement;
+  for (const [press_, row] of [
+    [() => reply(200, RECORDED), ["DismissOpen the session"]],
+    [refused, ["Try againChoose another answerOpen the session"]],
+  ] as const) {
+    const core = new FakeCore();
+    core.press = press_;
+    await onWaiting(core, async (root) => {
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      assert.deepEqual(rowOf(root), row);
+      assert.equal(byClass(root, "waiting-open").length, 1, "and nowhere else");
+      await click(opener(root), "Open the session");
+      assert.equal(byClass(root, "waiting-screen").length, 0, "it opens the session");
+    });
+  }
+  const core = new FakeCore();
+  core.needs = [need("lead/q1"), need("lead/q2")];
+  core.press = refused;
+  await onWaiting(core, async (root) => {
+    await press(root, "Approve");
+    await press(root, "Send the answer");
+    assert.deepEqual(rowOf(root), ["Try againChoose another answer", "ApproveSend back"]);
+    assert.ok(opener(root).parentNode === byClass(root, "waiting-card")[0], "the card's own last button");
+  });
+  const unknown = new FakeCore();
+  unknown.press = () => reply(500, {});
+  await onWaiting(unknown, async (root) => {
+    await press(root, "Approve");
+    await press(root, "Send the answer");
+    assert.equal(byClass(root, "waiting-open").length, 1, "there with no row to stand in");
+    assert.ok(opener(root).parentNode === byClass(root, "waiting-card")[0]);
+  });
+});
+
+test("a question that turned out to take no answer in bunki stands after those that do once the screen is opened again, and not before", async () => {
+  const elsewhere = () => reply(200, { ...RECORDED, result: "not_recorded", reason: "elsewhere" });
+  const ways: [string, (core: FakeCore) => void, boolean][] = [
+    ["the look says no", (core) => void (core.look = () => reply(200, { ...LOOKED, buttons: core.calls.at(-1)?.includes("/tasks/lead/") !== true })), false],
+    ["a press says no", (core) => void (core.press = elsewhere), true],
+    [
+      "it left the list",
+      (core) => {
+        core.press = () => {
+          core.needs = [];
+          return reply(200, { ...RECORDED, not_uploaded: true });
+        };
+      },
+      true,
+    ],
+  ];
+  for (const [what, set, presses] of ways) {
+    const core = new FakeCore();
+    core.tasks = [task("lead"), task("second")];
+    core.needs = [need("lead/q1", { age_seconds: 600 })];
+    core.second = [need("second/q2", { raised_by: { name: "anchor-second", task_id: "second" } })];
+    set(core);
+    const names = (root: FakeElement) => byClass(root, "waiting-screen").flatMap((s) => byClass(s, "home-name").map((e) => e.textContent));
+    await onWaiting(core, async (root) => {
+      if (presses) {
+        await press(root, "Approve");
+        await press(root, "Send the answer");
+      }
+      assert.deepEqual(names(root), ["lead", "second"], `${what}: in its place`);
+      await click(byClass(root, "wordmark")[0], "Overview");
+      await openWaiting(root);
+      assert.deepEqual(names(root), ["second", "lead"], `${what}: opened again`);
+    });
+  }
 });

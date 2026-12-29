@@ -1,3 +1,4 @@
+import { resultRow } from "./AskAnswer";
 import type { Answering } from "./answering";
 import type { Fetch } from "./api";
 import { notChecked, type AskState, type AskStates } from "./askStates";
@@ -75,6 +76,15 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
         // Nothing in the card waits on the person any more: it's there for what came
         // of their answer.
         const over = items.every(({ item }) => item.kind === "need" && item.gone === true && asks.of(item.need.identity).answer?.step !== "sending");
+        // The button that opens the session. Under the one question a card holds it stands
+        // beside the buttons of its answer's result, as the design sets buttons side by side.
+        const open = !items.every(answerable) && (
+          <button type="button" className="waiting-open" aria-label={`${OPEN_SESSION} ${name}`} onClick={() => onSelect(id)} {...settles(`open:${id}`)}>
+            {OPEN_SESSION}
+          </button>
+        );
+        const only = items.length === 1 ? items[0]?.item : undefined;
+        const inRow = only?.kind === "need" && resultRow(asks.of(only.need.identity), only.gone === true);
         return (
           <li key={id} className={over ? "answered-card" : "waiting-card"}>
             <button type="button" className="waiting-card-heading" onClick={() => onSelect(id)} {...settles(`card:${id}`)}>
@@ -112,6 +122,7 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
                       states={asks}
                       onAnswer={(identity, key, label) => answering.send(tree.top.task.id, identity, key, label)}
                       gone={item.gone}
+                      beside={inRow && open}
                       stop={item.stop}
                       raiser={raiser?.task}
                       wait={raiser === undefined ? undefined : waits?.get(raiser.task.id)?.mark}
@@ -126,11 +137,7 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
                 );
               })}
             </ul>
-            {!items.every(answerable) && (
-              <button type="button" className="waiting-open" aria-label={`${OPEN_SESSION} ${name}`} onClick={() => onSelect(id)} {...settles(`open:${id}`)}>
-                {OPEN_SESSION}
-              </button>
-            )}
+            {!inRow && open}
           </li>
         );
       })}

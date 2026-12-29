@@ -46,6 +46,19 @@ function changed(was: AskedText | undefined, now: AskedText, arrived: "arrived m
   return was !== undefined && (was.question !== now.question || (now.details !== undefined && was.details !== now.details && (was.details !== undefined || arrived === "arrived counts")));
 }
 
+// resultRow says whether what came of an ask's answer stands with its buttons in a row
+// under it, where a card may put a button of its own.
+export function resultRow({ answer }: AskState, gone: boolean): boolean {
+  switch (answer?.step) {
+    case "done":
+      return gone || answer.pressed.result !== "not_known";
+    case "confirm":
+      return gone;
+    default:
+      return false;
+  }
+}
+
 interface Props {
   identity: string;
   options: readonly Option[];
@@ -60,6 +73,8 @@ interface Props {
   off: boolean;
   // commandLine draws a command with its Copy button.
   commandLine: (command: string) => ReactNode;
+  // beside is a button of the card's, drawn last in the row under a result (resultRow).
+  beside?: ReactNode;
 }
 
 // AskAnswer is the place under a question where it's answered: a button for
@@ -80,7 +95,7 @@ interface Props {
 // Any other press puts it on the place itself, where another Enter presses nothing.
 // Every button here is behind the ask's guard (CardPlace), so the second click of a
 // double-click does nothing.
-export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine }: Props) {
+export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine, beside }: Props) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -178,6 +193,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
           <button type="button" key="dismiss" onClick={dismiss}>
             {back}
           </button>
+          {resultRow(state, gone) && beside}
         </div>
       )}
       {confirms && picked !== undefined && (

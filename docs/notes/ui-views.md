@@ -140,9 +140,12 @@ the cards rather than in one, and keeps the order it had when it opened
 (`useCardOrder` in `ui/src/cardOrder.ts`): a new card comes last, and a new item
 last in its card.
 
-That order is: the sessions with a permission request bunki holds, which is
-answered on the screen, then the rest, and in both the longest wait first across
-all top sessions, a wait that isn't known last. Since when a request waits is only
+That order is: the sessions with a permission request bunki holds, then those with a
+question whose every answer has a key in the needs list, then the rest, and in each the
+longest wait first across all top sessions, a wait that isn't known last. A card counts by
+its best item. The keys are there with the question, so the order doesn't wait for
+bunki-core's look at it. A look that says no afterwards, or buttons that come later, leave
+the card where it is until the screen is opened again (`hasButtons`). Since when a request waits is only
 in its session's conversation, read after the screen opened, so the cards with
 one move once among themselves: when all of those are read, or `ORDER_WAIT_MS`, a
 second, after the first cards came, with what's known then. A screen opened while
@@ -399,7 +402,9 @@ back in the first one its questions are looked at again.
 One question at a time takes one answer, but nothing limits how many questions have an answer
 on its way at once.
 
-A card whose every question has all its buttons doesn't end with "Open the session". One does
+A card whose every question has all its buttons doesn't end with "Open the session". Once it
+does, for what came of an answer, and holds that question alone, the button stands in the row
+of "Dismiss" or "Try again" (`resultRow` in `ui/src/AskAnswer.tsx`). One does
 whose question stands for the session's own stop as well (`item.wait`): the session may have a
 dialog of its own open, which only the conversation shows.
 

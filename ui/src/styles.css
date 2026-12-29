@@ -2382,10 +2382,11 @@ code,
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-2);
-  margin-top: var(--s-2);
+  margin-top: 10px;
 }
 
-.ask-options button {
+.ask-options button,
+.ask-copy button {
   max-width: 100%;
   padding: 5px 14px;
   border: 1px solid var(--line-strong);
@@ -3156,6 +3157,11 @@ code,
 
 .waiting-card .hand-off {
   margin: var(--s-2) 0 0;
+}
+
+/* "Open the session" beside the buttons of an answer's result. */
+.ask-options .waiting-open {
+  margin-top: 0;
 }
 
 .waiting-open {

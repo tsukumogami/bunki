@@ -94,12 +94,11 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
   const stays = open ? [STAYS_OPEN] : [];
   switch (p.result) {
     case "recorded": {
-      const lines = [`You answered ${quoted(label)}.`];
-      const mind = "If you change your mind, say so in the session that asked.";
+      const lines = [`You answered ${quoted(label)}.`, "If you change your mind, say so in the session that asked."];
       if (p.notUploaded !== true) {
-        return { lines: [...lines, ...(p.uploadUnknown === true ? ["bunki can't tell whether the answer was uploaded."] : []), mind] };
+        return { lines: [...lines, ...(p.uploadUnknown === true ? ["bunki can't tell whether the answer was uploaded."] : [])] };
       }
-      return { lines: [...lines, "It's recorded on this computer, but not uploaded.", mind], ...toRun(p.command, "To upload it, run this:", flush(identity)) };
+      return { lines: [...lines, "It's recorded on this computer, but not uploaded."], ...toRun(p.command, "To upload it, run this:", flush(identity)) };
     }
     case "answered":
       return { lines: [p.reason === "closed" ? "This question was closed without an answer." : p.answer === undefined ? "This question was already answered." : `This question was already answered: ${quoted(p.answer)}.`, "Nothing was sent."] };
@@ -131,7 +130,7 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
     case "elsewhere":
       return { lines: [`${yours} wasn't recorded. The session that asked runs on ${p.machine ?? "another machine"}.`, `Answer it on that machine: type ${PENDING} in the session that asked.`] };
     case "store_mismatch":
-      return { lines: [`${yours} wasn't recorded. The session that asked belongs to another store than its settings name.`, IN_SESSION] };
+      return { lines: [`${yours} wasn't recorded. The session that asked is kept in a different store from the one its settings name.`, IN_SESSION] };
     case "upload_owed":
       return {
         lines: [`${yours} wasn't recorded. koto has something from earlier to upload first. Once that's done, answer again.`],
