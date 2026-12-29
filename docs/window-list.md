@@ -386,7 +386,7 @@ last line it wrote, or none when a later part of its record is too long to read.
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 385e2f7f1ef4
-- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" 89d6e1b5c6a2
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" aad5448c192b
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
@@ -443,8 +443,10 @@ The home view shows the same things under each top-level session. When some sess
 questions can't be read, are still being read or may be out of date, or the list of sessions may
 lack some, the number has a plus after it, and its name and both screens say why. So it does when
 a session that asked something can't be sent a message: that one isn't counted, and still shows. On
-the screen the count opens, what's there keeps its place while it's open and new things come last. An answer given in one place is
-settled in the others. On the home view a top-level session that finished its turn, with nothing
+the screen the count opens, the sessions whose request is answered right there come first, then the
+rest, and the longest wait is on top in both. That order is settled within a second of opening the
+screen, and not once the person has begun to use it. Then what's there keeps its place while it's
+open, and new things come last. An answer given in one place is settled in the others. On the home view a top-level session that finished its turn, with nothing
 else to wait for and nothing under it waiting on a person, is listed apart and isn't counted.
 
 - test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes" 98834b575249
@@ -454,8 +456,13 @@ else to wait for and nothing under it waiting on a person, is listed apart and i
 - test: `ui/test/waitingcount.test.tsx` "a session whose row can't read Waiting on you isn't counted: the screens still show what it asked, and a sentence says so" b4ac59c8e564
 - test: `ui/test/waitingcount.test.tsx` "one session's questions share a card, and it says how long it has waited and how old each is" 87872d3840f7
 - test: `ui/test/waitingcount.test.tsx` "on the open Waiting screen entries keep their order, one that's settled goes, and a new one comes last" c28614e10e2b
+- test: `ui/test/cardorder.test.tsx` "the cards that can be answered on the screen come first, then the rest, in both the longest wait first across every top session" 1221517e4200
+- test: `ui/test/cardorder.test.tsx` "a new card goes to the end of the open screen, whatever it is, and opening the screen again sorts anew" ff9b2b23c719
+- test: `ui/test/cardorder.test.tsx` "a read that hangs holds back no other: the order is settled a second after the opening, a request without a time last in its part, and a late answer moves nothing" 3c798746a528
+- test: `ui/test/cardorder.test.tsx` "once the person has ${what}, nothing moves until the screen is opened again" fea7db56a729
+- test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" d5ef881c60dd
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
-- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" 89d6e1b5c6a2
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" aad5448c192b
 - test: `ui/test/waitingscreen.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 5b3eb5c7b4c1
 - test: `ui/test/waitingscreen.test.tsx` "Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only" a6291089d490
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
@@ -486,7 +493,7 @@ opens nor closes it and copies nothing.
 - test: `ui/test/openask.test.tsx` "an open ask a read couldn't check stays with its text and says so, until a read has it again" 7603b49718aa
 - test: `core/cmd/bunki-core/needs_test.go` "TestContentRoute" d249823e9964
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
-- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" 89d6e1b5c6a2
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" aad5448c192b
 - test: `ui/test/waitingscreen.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" 0a81db88b007
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
 - test: `ui/test/openask.test.tsx` "a press within 700 ms of an ask's buttons moving does nothing, and one after that works" adcfeafeef5b
@@ -861,7 +868,7 @@ A click or a key press meant for something else never allows or denies a permiss
 when the request turns up or moves under the pointer just then. A person can still answer it a
 moment later.
 
-- test: `ui/test/misclick.test.tsx` "a card arriving at the top of the Waiting screen with the pointer on another card's button: ${name} of either ${MEANT}" 737d4fcf7620
+- test: `ui/test/misclick.test.tsx` "a card arriving at the top of the Waiting screen with the pointer on another card's button: ${name} of either ${MEANT}" cad82b69e15c
 - test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
 - test: `ui/test/misclick.test.tsx` "a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later" e36eea20ddb4
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}" fb3121294006

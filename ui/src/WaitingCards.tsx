@@ -1,28 +1,16 @@
 import type { Fetch } from "./api";
 import { notChecked, type AskStates } from "./askStates";
 import { itemKey, waitWord } from "./Band";
+import { waitedFor } from "./cardOrder";
 import { ageSeconds } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { settles } from "./settle";
-import type { Conversation } from "./types";
 import type { WaitingCard } from "./waitingCount";
 import { WaitedOn, waitOf, type InPlace } from "./WaitingTrees";
 import { WAITING_ON_YOU, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
-
-// waitedFor is how many seconds a card's session has waited: since the oldest
-// of its questions, or since its permission request was raised. A session
-// stopped on something else has no time that can be read, so it has none.
-function waitedFor({ session, items }: WaitingCard, conversations: ReadonlyMap<string, Conversation>, now: number): number {
-  const spans = items.map(({ item }) => {
-    const raised = conversations.get(session.task.id)?.card?.raised_at;
-    return item.kind === "need" ? item.need.age_seconds : raised === undefined ? NaN : (now - Date.parse(raised)) / 1000;
-  });
-  const known = spans.filter((s) => Number.isFinite(s));
-  return known.length === 0 ? NaN : Math.max(...known);
-}
 
 interface Props {
   cards: readonly WaitingCard[];

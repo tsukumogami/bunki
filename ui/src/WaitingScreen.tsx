@@ -1,10 +1,11 @@
 import { useRef } from "react";
 import type { Fetch } from "./api";
 import type { AskStates } from "./askStates";
-import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, BAND_HEADING, itemKey } from "./Band";
+import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, BAND_HEADING } from "./Band";
+import { useCardOrder } from "./cardOrder";
 import type { BandTree, NeedsBand, Rail } from "./lineage";
 import { WaitingCards } from "./WaitingCards";
-import { cardsOf, countName, howMany, type Waiting, type WaitingCard } from "./waitingCount";
+import { cardsOf, countName, howMany, type Waiting } from "./waitingCount";
 import { useInPlace } from "./WaitingTrees";
 
 // WaitingCount is the one button over the session list that says how many
@@ -52,37 +53,6 @@ export function WaitingWords({ band, waiting, className }: { band: NeedsBand; wa
   return <p className={className}>{[lead, ...why].filter((s) => s !== "").join(" ")}</p>;
 }
 
-// inOrder is now's keys with those order holds first, as it has them, and new
-// ones after them.
-function inOrder(order: readonly string[], now: readonly string[]): string[] {
-  return [...order.filter((k) => now.includes(k)), ...now.filter((k) => !order.includes(k))];
-}
-
-// useKeptOrder draws the cards and their items in the order they had when the
-// screen opened: one that's gone is dropped, a new card goes to the end of the
-// screen and a new item to the end of its card. While the connection is lost
-// most cards are away, and their places are kept for when they come back.
-function useKeptOrder(cards: readonly WaitingCard[], lost: boolean): WaitingCard[] {
-  const kept = useRef<{ sessions: string[]; items: ReadonlyMap<string, string[]> }>({ sessions: [], items: new Map() });
-  const bySession = new Map(cards.map((c) => [c.session.task.id, c]));
-  const sessions = inOrder(kept.current.sessions, [...bySession.keys()]);
-  const items = new Map<string, string[]>();
-  const drawn = sessions.flatMap((id) => {
-    const card = bySession.get(id);
-    if (card === undefined) {
-      return [];
-    }
-    const byKey = new Map(card.items.map((i) => [itemKey(i.item), i]));
-    const keys = inOrder(kept.current.items.get(id) ?? [], [...byKey.keys()]);
-    items.set(id, keys);
-    return [{ ...card, items: keys.flatMap((k) => byKey.get(k) ?? []) }];
-  });
-  if (!lost) {
-    kept.current = { sessions, items };
-  }
-  return drawn;
-}
-
 interface Props {
   rail: Rail;
   // trees and asks are App's, as for the home view.
@@ -106,11 +76,13 @@ interface Props {
 export function WaitingScreen({ rail, trees, asks, onSelect, fetchFn, tick, onRefused, onAnswered, now }: Props) {
   const { arranged, band, waits, waiting } = rail;
   const { lost } = arranged;
-  const cards = useKeptOrder(cardsOf(trees), lost);
   const workspaces = new Set([...arranged.placed.values()].map((p) => p.workspace)).size > 1;
   const inPlace = useInPlace(trees, [], { fetchFn, tick, lost, onRefused, onAnswered });
+  const screen = useRef<HTMLElement | null>(null);
+  const at = now ?? Date.now();
+  const cards = useCardOrder(cardsOf(trees), { conversations: inPlace.conversations, asks, lost, now: at, screen });
   return (
-    <section className="home waiting-screen" aria-label={BAND_HEADING}>
+    <section ref={screen} className="home waiting-screen" aria-label={BAND_HEADING}>
       <h2 className="waiting-title">{BAND_HEADING}</h2>
       <WaitingWords band={band} waiting={waiting} className="home-empty" />
       <WaitingCards
@@ -123,7 +95,7 @@ export function WaitingScreen({ rail, trees, asks, onSelect, fetchFn, tick, onRe
         fetchFn={fetchFn}
         onRefused={onRefused}
         onSelect={onSelect}
-        now={now ?? Date.now()}
+        now={at}
       />
     </section>
   );

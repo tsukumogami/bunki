@@ -266,7 +266,7 @@ test("three sessions that wait show three cards and the count 3, each named, and
     needed: { text: "Set the key", shortened: false },
     context: { text: "The test reads it.", shortened: false },
   };
-  core.needs.set("lead", [need("lead/1", { raised_by: raisedBy("deep"), content })]);
+  core.needs.set("lead", [need("lead/1", { raised_by: raisedBy("deep"), content, age_seconds: 120 })]);
   core.needs.set("second", [need("second/1", { raised_by: raisedBy("ender"), age_seconds: 90 })]);
   core.cards.set("perm", { id: "r1", tool: "Bash", text: "make test", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
 
@@ -281,9 +281,9 @@ test("three sessions that wait show three cards and the count 3, each named, and
     assert.equal(countButton(root).getAttribute("aria-current"), "page");
     const b = screen(root);
     assert.equal(lines(b), "3 sessions wait on you.");
-    assert.deepEqual(cards(b), ["deep 1", "ender 1", "perm 1"]);
+    assert.deepEqual(cards(b), ["perm 1", "deep 1", "ender 1"], "the one that's answered here first, then the longest wait");
     assert.deepEqual(byClass(b, "waiting-under").map((e) => e.textContent), ["under lead", "under second"], "each says whose it is, unless it's a top session");
-    assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["1m", "1m", "now"], "how long each has waited");
+    assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["now", "2m", "1m"], "how long each has waited");
     // The rows say it of the same three.
     const saying = byClass(root, "task").filter((row) => part(row, "state-word") === "Waiting on you");
     assert.deepEqual(saying.map((row) => part(row, "task-name")).sort(), ["deep", "ender", "perm"]);

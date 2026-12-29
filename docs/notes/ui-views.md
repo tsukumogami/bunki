@@ -129,7 +129,18 @@ else ends in "Open the session", since a question is answered there. A question
 names its raiser only when that isn't the card's session. The screen draws what
 has been read so far while the rest is coming, says every reason for a plus over
 the cards rather than in one, and keeps the order it had when it opened
-(`useKeptOrder`): a new card comes last, and a new item last in its card.
+(`useCardOrder` in `ui/src/cardOrder.ts`): a new card comes last, and a new item
+last in its card.
+
+That order is: the sessions with a permission request bunki holds, which is
+answered on the screen, then the rest, and in both the longest wait first across
+all top sessions, a wait that isn't known last. Since when a request waits is only
+in its session's conversation, read after the screen opened, so the cards with
+one move once among themselves: when all of those are read, or `ORDER_WAIT_MS`, a
+second, after the opening, with what's known then. A later answer fills its card
+and moves nothing. Nor does anything move once the person has opened a question,
+put the focus in a card or scrolled. The move is one like any other to the guards
+below. `ui/test/cardorder.test.tsx` covers it.
 `ui/test/waitingcount.test.tsx` covers the count and that every place agrees with
 it, `ui/test/waitingscreen.test.tsx` the drawing.
 
@@ -362,7 +373,8 @@ waiting on you", with the count's own text for M and its sentences as hover text
 A short list with no session reads "0 working · 0+ waiting on you" rather than
 "No sessions yet.". This line may wrap in a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
 one read at a time and those with no answer yet
-first, since bunki-core answers 503 to a conversation read past its two
+first, with a second one beside a read that takes longer than a quarter of a
+second, since bunki-core answers 503 to a conversation read past its two
 slots (`useConversations` in `ui/src/conversations.ts`): a session with a permission request bunki holds
 shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows
