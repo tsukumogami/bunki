@@ -481,7 +481,6 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // written, and as the person leaves the form or it shows another workspace's.
   const [unwritten, setUnwritten] = useState(false);
   const written = form.text.trim() !== "";
-  useLayoutEffect(() => setUnwritten(false), [written, hidden, here, mode]);
   const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
   const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
   const [run, setRun] = useState<MakeRun | null>(null);
@@ -500,9 +499,14 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
   const problem = problems.find((p) => p.subject === form.workspace)?.error;
   const withheld = cannotStart(workspaces, problem, form.workspace);
+  // The line about an empty box ends too as another reason turns Start off, which
+  // stands above Start then.
+  const stopped = lost || withheld !== null || notFinished(workspaces, form.workspace);
+  useLayoutEffect(() => setUnwritten(false), [written, hidden, here, mode, stopped]);
   // More options opens by itself as a choice in it comes to be needed, as the
-  // form is shown while one is, and as the person comes to make a workspace. After that it's the person's to close: the reason
-  // stands above Start either way. It never closes under them.
+  // form is shown while one is, and as the person comes to make a workspace. After
+  // that it's the person's to close: the reason stands above Start either way. It
+  // never closes under them.
   const needed = !hidden && choiceNeeded(workspaces, withheld, form.workspace);
   useLayoutEffect(() => {
     if (needed) {
@@ -526,6 +530,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // top for the new view (App.tsx). The second click of a double-click lands on
   // whatever has come under the pointer, so for a moment the form takes none.
   const makeButton = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null);
   const broughtFor = useRef(toMake);
   useEffect(() => {
     if (hidden || !more || broughtFor.current === toMake) {
@@ -536,7 +541,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     const until = performance.now() + SETTLE_MS;
     const drop = (e: MouseEvent) => {
       // A key's click, and a screen reader's, counts no clicks.
-      if (e.detail > 0 && e.timeStamp < until && (e.target as Element | null)?.closest(".new-task") != null) {
+      if (e.detail > 0 && e.timeStamp < until && section.current?.contains(e.target as Node | null) === true) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -1014,7 +1019,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   if (mode === "make-form") {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeForm
           fetchFn={fetchFn}
@@ -1034,7 +1039,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }
   if (mode === "making" && run !== null) {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeView run={run} />
       </section>
@@ -1043,7 +1048,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   if (mode === "record" && record !== null) {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Workspace not finished</h2>
         <RecordView
           record={record}
@@ -1071,6 +1076,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       makeNotice={makeNotice}
       onMake={openMake}
       makeButton={makeButton}
+      section={section}
       withheld={withheld}
       runAs={runAs}
       form={form}
@@ -1116,6 +1122,7 @@ interface ViewProps {
   onSubmit: (e: FormEvent) => void;
   onMake?: (() => void) | undefined;
   makeButton?: RefObject<HTMLButtonElement | null> | undefined;
+  section?: RefObject<HTMLElement | null> | undefined;
   // onRetryRecord opens the view of a workspace that isn't finished.
   onRetryRecord?: ((id: string) => void) | undefined;
   // unreadable are the records bunki couldn't read, each offered by its
@@ -1145,6 +1152,7 @@ export function NewTaskView({
   onSubmit,
   onMake,
   makeButton,
+  section,
   onRetryRecord,
   unreadable = [],
 }: ViewProps) {
@@ -1179,10 +1187,6 @@ export function NewTaskView({
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
     const offered = shownRunAs(workspaces.workspaces, form, runAs);
-    const off = !onlyTextMissing(form, starting, lost, withheld !== null || unfinished);
-    // Once Start is off for another reason, that one stands above it, and writing
-    // something wouldn't turn it on.
-    const toWrite = unwritten && !off;
     // The ids of the reasons above Start, which describe it to a screen reader.
     const reasons = [
       ...(form.workspace === "" ? ["nothing-chosen"] : []),
@@ -1216,8 +1220,8 @@ export function NewTaskView({
             value={form.text}
             disabled={starting}
             rows={5}
-            aria-invalid={toWrite ? true : undefined}
-            aria-describedby={toWrite ? "unwritten" : undefined}
+            aria-invalid={unwritten ? true : undefined}
+            aria-describedby={unwritten ? "unwritten" : undefined}
             onChange={(e) => onChange({ ...form, text: e.target.value })}
           />
         </div>
@@ -1269,12 +1273,12 @@ export function NewTaskView({
             type="submit"
             className="primary"
             aria-describedby={reasons.length > 0 ? reasons.join(" ") : undefined}
-            disabled={off}
+            disabled={!onlyTextMissing(form, starting, lost, withheld !== null || unfinished)}
             {...settles("start")}
           >
             {starting ? STARTING : "Start"}
           </button>
-          {toWrite && (
+          {unwritten && (
             <p id="unwritten" className="unwritten">
               {WRITE_FIRST}
             </p>
@@ -1335,7 +1339,7 @@ export function NewTaskView({
   }
   const listed = workspaces !== null && workspaces !== "failed" && workspaces.state === "ready" ? workspaces.workspaces : [];
   return (
-    <section className="new-task" aria-label="New session">
+    <section ref={section} className="new-task" aria-label="New session">
       <h2>New session</h2>
       {listed.length > 0 && <p className="new-task-lead">{whereLine(listed, form, runAs)}</p>}
       {body}

@@ -872,6 +872,16 @@ function withRobin(): Core {
   return core;
 }
 
+test("while a choice in More options is needed New session opens it again, though the person left the form", async (t) => {
+  await withPage(t, { core: withRobin() }, async (page) => {
+    await chooseRobin(page);
+    assert.equal(moreOpen(page), true);
+    await page.click(one(page.root, "wordmark"));
+    await page.click(one(page.root, "rail-new"));
+    assert.equal(moreOpen(page), true);
+  });
+});
+
 // chooseRobin picks it in heron's form.
 async function chooseRobin(page: Page): Promise<void> {
   await page.click(one(page.root, "rail-new"));

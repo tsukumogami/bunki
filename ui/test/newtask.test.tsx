@@ -424,6 +424,7 @@ test("page: Start over an empty box sends nothing, leads to the box, and says so
     assert.equal(start()?.hasAttribute("disabled"), true);
     fresh();
     await draw();
+    fresh();
 
     await type("new-task-text", "fix it");
     await submit();
