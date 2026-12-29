@@ -191,7 +191,7 @@ test("a call's end in an earlier part shows with no press, and moves nothing", a
       withCall(core, state);
       await page.read();
       assert.doesNotMatch(page.item("b1").textContent, /Running/);
-      assert.ok(page.item("b1").textContent.trim().endsWith(words === "" ? "Run the import tests" : words), page.item("b1").textContent);
+      assert.ok(page.item("b1").textContent.trim().endsWith(words === "" ? "Ran the import tests" : words), page.item("b1").textContent);
       assert.deepEqual(page.ids(), ids);
       nodes.forEach((node, i) => assert.ok(page.item(ids[i] ?? "") === node, `item ${ids[i]} is another node`));
       assert.equal(layout.rect(page.item("m1")).top, place, "the line being read stays put");
@@ -250,7 +250,7 @@ test("the line of what a session does now follows the state in the header, and h
   const core = new Core({ start: "0", end: "90", items: [prompt("p1", "Fix the import."), run("b1", command("c1", "Run the import tests", "running")), noClosing] });
   const page = await opened(t, core);
   const line = () => page.found("working-line").map((e) => e.textContent);
-  assert.deepEqual(line(), ["Run the import tests"]);
+  assert.deepEqual(line(), ["Running the import tests"]);
   assert.ok(!page.text().includes(NO_CLOSING), "the line says it already");
   const kids = elements(page.found("conversation-column")[0] as FakeElement);
   const at = (name: string) => kids.findIndex((e) => e.hasClass(name));
@@ -258,7 +258,7 @@ test("the line of what a session does now follows the state in the header, and h
 
   await page.press("Hide what it ran");
   assert.equal(page.found("burst").length, 0);
-  assert.deepEqual(line(), ["Run the import tests"], "the line stays");
+  assert.deepEqual(line(), ["Running the import tests"], "the line stays");
   assert.ok(!page.text().includes(NO_CLOSING));
   await page.press("Show what it ran");
 
@@ -278,7 +278,7 @@ test("the line of what a session does now follows the state in the header, and h
 
   core.mark = "working";
   await page.read();
-  assert.deepEqual(line(), ["Run the import tests"]);
+  assert.deepEqual(line(), ["Running the import tests"]);
   assert.ok(!page.text().includes(NO_CLOSING));
 });
 

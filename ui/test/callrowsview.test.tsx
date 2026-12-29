@@ -190,3 +190,15 @@ test("the open row has the accent's tint and a blue edge at its left", () => {
   assert.equal(sheet.style(row).get("background"), "var(--accent-tint)");
   assert.equal(sheet.style(row).get("box-shadow"), "inset 3px 0 0 var(--accent)");
 });
+
+test("the whole words of a command's row, in its title, say the same as the row", () => {
+  for (const [state, says] of [
+    ["done", "Ran the import tests"],
+    ["failed", "Ran the import tests"],
+    ["denied", "Run the import tests"],
+  ] as const) {
+    const html = renderToStaticMarkup(<Rows list={[call("command", "Run the import tests", state)]} live />);
+    assert.ok(html.includes(`title="${says}"`), html);
+    assert.ok(html.includes(`>${says}</span>`), html);
+  }
+});

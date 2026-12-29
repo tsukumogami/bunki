@@ -966,8 +966,11 @@ whole; of a longer run the last five show, under a button for the others.
 
 `live` says that the session is Working or Waiting on you, that the page still
 hears from it and that its record can be read. Without it a call with no result says "Can't tell how it ended",
-never "Running". Descriptions are shown as somebody wrote them. The working line
-turns only the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
+never "Running". Descriptions are shown as somebody wrote them, but for the first
+word of a command's: "Run the import tests" says "Ran" in the row once the command
+finished or failed, and "Running" in the working line. `ui/src/commandVerbs.ts` lists
+the verbs with both forms, and says when one stays as written. The working line also
+turns the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
 and it can't tell a description that reads the same ("Ran tests") from those.
 An agent at work says "Working" and one that ended well "Finished", where another call
 says "Running" and nothing. One sent to the background has the dotted ring of

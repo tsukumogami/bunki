@@ -80,11 +80,11 @@ test("one call at work for 40 seconds, counting on with nothing else drawn again
       </Profiler>
     </>,
   );
-  assert.equal(page.text(), "besideRun the import tests");
+  assert.equal(page.text(), "besideRunning the import tests");
   await clock.go(40);
-  assert.equal(page.text(), "besideRun the import tests, 40 seconds so far");
+  assert.equal(page.text(), "besideRunning the import tests, 40 seconds so far");
   await clock.go(1);
-  assert.equal(page.text(), "besideRun the import tests, 41 seconds so far");
+  assert.equal(page.text(), "besideRunning the import tests, 41 seconds so far");
   assert.equal(beside, 1);
   assert.equal(commits, 42);
 });
@@ -171,7 +171,7 @@ test("the line's words are cut where there's no room, and its time stays whole",
   const words = all(bare).find((x) => x.classes.has("call-text"));
   assert.ok(words !== undefined);
   assert.equal(sheet.style(words).get("text-overflow"), "ellipsis");
-  assert.match(renderToStaticMarkup(<WorkingLine calls={[running("Run the import tests")]} working clock={clock} />), /title="Run the import tests"/);
+  assert.match(renderToStaticMarkup(<WorkingLine calls={[running("Run the import tests")]} working clock={clock} />), /title="Running the import tests"/);
 });
 
 test("the comma after a file's name is in the text's font, also when the name is cut", () => {

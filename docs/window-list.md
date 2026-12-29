@@ -890,15 +890,15 @@ again, from the window or with Ctrl+O. A conversation opens with them in view.
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
-- test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" ff0dd1f308b7
+- test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 19de02e4e34c
 
 ### see-what-it-does-now
 
 While a session is working, read under its messages what it's doing and for how long, and how many
 other calls run beside that.
 
-- test: `ui/test/runs.test.tsx` "the line of what a session does now follows the state in the header, and hides with nothing" 4f5d5cf6b70e
-- test: `ui/test/workingline.test.tsx` "one call at work for 40 seconds, counting on with nothing else drawn again" c18600baa4d4
+- test: `ui/test/runs.test.tsx` "the line of what a session does now follows the state in the header, and hides with nothing" 1667ee1ae195
+- test: `ui/test/workingline.test.tsx` "one call at work for 40 seconds, counting on with nothing else drawn again" 76a258286977
 
 ### show-earlier-rows
 
