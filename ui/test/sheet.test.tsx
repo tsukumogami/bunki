@@ -44,10 +44,13 @@ test("Overview, Waiting, a conversation and the new-session form all lie on one 
   });
 });
 
-test("nothing but the sheet has its ground, its edge or its shadow, and the form has no frame of its own", () => {
+test("nothing but the sheet has its ground, its edge or its shadow, but for the card beside a row, and the form has no frame of its own", () => {
   const users = (name: string) => rules.filter((r) => r.declarations.some((d) => d.value.includes(`var(${name})`))).flatMap((r) => r.selectors);
+  // The card beside a row lies on the page as a small sheet: it has the sheet's
+  // ground, which its state's shape is knocked out in too, and its edge.
+  const card: Record<string, string[]> = { "--sheet": [".row-card", ".row-card .mark-knock"], "--sheet-line": [".row-card"] };
   for (const name of ["--sheet", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-sunken", "--sheet-hover", "--sheet-press"]) {
-    assert.deepEqual([...new Set(users(name))], [".sheet"], name);
+    assert.deepEqual([...new Set(users(name))], [".sheet", ...(card[name] ?? [])], name);
   }
   // The one ground that lies on the sheet is under what was sent to a session.
   assert.deepEqual(users("--sheet-bubble"), [".prompt > .text"]);
