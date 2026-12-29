@@ -1,6 +1,6 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
-// schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
+// schema/bunki.call.v1.json, schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
 // schema/bunki.needs.v1.json, schema/bunki.wait.v1.json,
 // schema/bunki.mode.v1.json and schema/bunki.feed.v1.json, from the Go
 // types bunki-core encodes them with, so the committed schemas can't drift
@@ -47,6 +47,7 @@ type Document struct {
 var Documents = []Document{
 	{Path: "schema/bunki.task-list.v1.json", Title: pagedata.TaskListSchema, Type: reflect.TypeOf(pagedata.TaskList{})},
 	{Path: "schema/bunki.conversation.v1.json", Title: pagedata.ConversationSchema, Type: reflect.TypeOf(pagedata.Conversation{})},
+	{Path: "schema/bunki.call.v1.json", Title: pagedata.CallTextSchema, Type: reflect.TypeOf(pagedata.CallText{})},
 	{Path: "schema/bunki.lineage.v1.json", Title: pagedata.LineageSchema, Type: reflect.TypeOf(pagedata.Lineage{})},
 	{Path: "schema/bunki.steps.v1.json", Title: pagedata.StepsSchema, Type: reflect.TypeOf(pagedata.Steps{})},
 	{Path: "schema/bunki.needs.v1.json", Title: pagedata.NeedsSchema, Type: reflect.TypeOf(pagedata.Needs{})},
@@ -124,6 +125,9 @@ var overrides = map[string]map[string]any{
 	"Item.reason":                {"enum": pagedata.RefusalReasons, "type": "string"},
 	"Item.time":                  {"format": "date-time", "type": "string"},
 	"Question.raised_at":         {"format": "date-time", "type": "string"},
+
+	"CallText.schema": {"const": pagedata.CallTextSchema, "type": "string"},
+	"CallText.status": {"enum": pagedata.CallTextStatuses, "type": "string"},
 
 	"Lineage.schema":        {"const": pagedata.LineageSchema, "type": "string"},
 	"Lineage.status":        {"enum": pagedata.LineageStatuses, "type": "string"},

@@ -92,7 +92,14 @@ func callID(use, line string) string {
 		use = line
 	}
 	sum := sha256.Sum256([]byte(use))
-	return hex.EncodeToString(sum[:])[:16]
+	return hex.EncodeToString(sum[:])[:callIDLen]
+}
+
+const callIDLen = 16
+
+// IsCallID says whether id has the shape callID gives.
+func IsCallID(id string) bool {
+	return len(id) == callIDLen && strings.Trim(id, "0123456789abcdef") == ""
 }
 
 // newFacts is what's kept of the call block b makes on line l, whose burst part
@@ -393,11 +400,13 @@ func overOpen(calls []Call) {
 	}
 }
 
-// giveResults gives each call among calls what its result on line l says.
-func giveResults(calls []Call, results []resultBlock, l line) {
+// giveResults gives each call among calls what its result on line l, which starts
+// at offset at, says.
+func giveResults(calls []Call, results []resultBlock, l line, at int64) {
 	for _, b := range results {
 		for i := len(calls) - 1; i >= 0; i-- {
 			if b.Use != "" && calls[i].use == b.Use {
+				calls[i].resultAt = at
 				b.ending(l, calls[i].Tool, len(results) == 1).give(calls)
 				break
 			}
@@ -454,7 +463,7 @@ func settle(path string, end int64, calls []Call) {
 	done := false
 	// It isn't told of a skipped line: one that long is past laterCaps' byte
 	// cap too, which the size below shows.
-	_, err := fsread.LinesFrom(path, laterCaps, end, func(raw []byte, _ int64) bool {
+	_, err := fsread.LinesFrom(path, laterCaps, end, func(raw []byte, at int64) bool {
 		l, ok := classify(raw)
 		if !ok {
 			if unread(raw, l) {
@@ -462,7 +471,7 @@ func settle(path string, end int64, calls []Call) {
 			}
 		} else if !l.IsSidechain && !l.IsMeta && !l.IsCompactSummary {
 			if results, found := resultsOf(l); found {
-				giveResults(calls, results, l)
+				giveResults(calls, results, l, at)
 			} else if c, _, _ := countLine(l, false); c == promptCut || c == commandCut {
 				overOpen(calls)
 			}

@@ -26,8 +26,8 @@ type Talks struct {
 	Slots chan struct{}
 
 	// Read reads window w of a session's conversation, permission lines
-	// included.
-	Read func(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation
+	// included, and says where the record has its calls.
+	Read func(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.CallPlace)
 
 	// Lines tells the permission lines Read would put in the conversation from
 	// any others. It reads no file.
@@ -142,8 +142,15 @@ type talk struct {
 	ended  time.Time
 	failed bool
 
-	// value is the entry, nil while there's none.
+	// value is the entry, nil while there's none, and from the session its items
+	// were read for.
 	value *store.Talk
+	from  tasks.Task
+
+	// calls says where the record has the calls of the conversation, those of the
+	// earlier parts a page read included, by the id the page has for a call. It
+	// lasts as long as the conversation is read, whatever becomes of the record.
+	calls map[string]transcript.CallPlace
 
 	// finish is the stop the session is in, nil while it isn't at its turn.
 	finish *finish
@@ -300,7 +307,7 @@ func (l *Loop) letGo(t *talk) {
 	}
 	t.opening++
 	t.open, t.kept, t.turned = false, false, false
-	t.value, t.start, t.asked, t.refused = nil, nil, nil, nil
+	t.value, t.start, t.asked, t.refused, t.calls = nil, nil, nil, nil, nil
 	l.cfg.Store.Commit(nil, []store.Key{store.TalkKey(t.id)})
 }
 
@@ -323,6 +330,7 @@ func (t *talk) lists(task tasks.Task) {
 	if !sameRecord(task, t.task) {
 		// Another harness session, with a record of its own.
 		t.looked, t.want = false, true
+		t.calls = nil
 	}
 	t.task = task
 }
@@ -633,24 +641,24 @@ func (l *Loop) startTalks(now time.Time) {
 
 // window reads the conversation from the earliest start asked for that there's a
 // window at, else from where the entry starts, else its latest window.
-func (l *Loop) window(ctx context.Context, r *talkRead) (doc pagedata.Conversation) {
+func (l *Loop) window(ctx context.Context, r *talkRead) (doc pagedata.Conversation, calls []transcript.CallPlace) {
 	defer func() {
 		// A panic here would stop bunki-core.
 		if recover() != nil {
-			doc = pagedata.Conversation{Status: pagedata.StatusUnreadable, Error: readFailed}
+			doc, calls = pagedata.Conversation{Status: pagedata.StatusUnreadable, Error: readFailed}, nil
 		}
 	}()
 	for _, at := range r.asks {
-		doc = l.Talks.Read(ctx, r.task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: at})
+		doc, calls = l.Talks.Read(ctx, r.task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: at})
 		if doc.Status != pagedata.StatusOK || startsAt(doc, at) {
-			return doc
+			return doc, calls
 		}
 		r.refused = append(r.refused, at)
 	}
 	// In place of one refused comes the latest window, which may do.
 	switch latest := len(r.refused) > 0; {
 	case latest && (r.start == nil || startsAt(doc, *r.start)):
-		return doc
+		return doc, calls
 	case r.start != nil:
 		return l.Talks.Read(ctx, r.task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: *r.start})
 	}
@@ -662,7 +670,7 @@ func startsAt(doc pagedata.Conversation, at int64) bool {
 }
 
 func (l *Loop) readTalk(ctx context.Context, t *talk, r *talkRead) {
-	doc := l.window(ctx, r)
+	doc, calls := l.window(ctx, r)
 	after := l.recordOf(r.task)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -671,13 +679,15 @@ func (l *Loop) readTalk(ctx context.Context, t *talk, r *talkRead) {
 		t.reading = nil
 		<-l.Talks.Slots
 	}
-	l.tookTalk(t, r, doc, after)
+	l.tookTalk(t, r, doc, calls, after)
 	l.startTalks(l.now())
 }
 
-// tookTalk takes in what the read r gave, unless something newer is known.
-// after is the record as it was when the read had ended. The Loop's lock is held.
-func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, after fs.FileInfo) {
+// tookTalk takes in what the read r gave, unless something newer is known. A
+// conversation whose record is gone or can't be read keeps the items it has, beside
+// what went wrong. after is the record as it was when the read had ended. The Loop's
+// lock is held.
+func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, calls []transcript.CallPlace, after fs.FileInfo) {
 	if r.n < t.stood || r.opening != t.opening || !t.read() || !sameRecord(r.task, t.task) {
 		return
 	}
@@ -693,8 +703,14 @@ func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, after f
 		return
 	}
 	t.stood, t.of, t.ended, t.failed = r.n, r.of, l.now(), false
-	v := store.Talk{Status: doc.Status, Error: doc.Error}
+	v := store.Talk{}
+	if t.value != nil && doc.Status != pagedata.StatusOK && sameRecord(t.from, t.task) {
+		v = *t.value
+	}
+	v.Status, v.Error = doc.Status, doc.Error
 	if doc.Status == pagedata.StatusOK {
+		t.from = r.task
+		t.notes(calls)
 		for _, at := range r.asks {
 			if t.asked == nil || at < *t.asked {
 				t.asked = &at
@@ -720,6 +736,41 @@ func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, after f
 	}
 	t.value = &v
 	l.commitTalk(t)
+}
+
+// notes puts the places of calls in the conversation's own. The Loop's lock is held.
+func (t *talk) notes(calls []transcript.CallPlace) {
+	if t.calls == nil {
+		t.calls = map[string]transcript.CallPlace{}
+	}
+	for _, c := range calls {
+		t.calls[c.ID] = c
+	}
+}
+
+// NoteCalls notes where the record of task's session has calls, for a conversation
+// that's open: those of an earlier part, which the Loop doesn't read, or one that was
+// found elsewhere than it was.
+func (l *Loop) NoteCalls(task tasks.Task, calls []transcript.CallPlace) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if t := l.talks.by[task.Entry.ID]; t != nil && t.read() && sameRecord(t.task, task) {
+		t.notes(calls)
+	}
+}
+
+// Call says where the record has a call of session id's conversation, by the id the
+// page has for it, and which task the session is, or was when niwa last listed it.
+// The place is empty for a call that isn't known of. open is false when no window has
+// the conversation open.
+func (l *Loop) Call(id, call string) (task tasks.Task, place transcript.CallPlace, open bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.talks.by[id]
+	if t == nil || !t.read() {
+		return tasks.Task{}, transcript.CallPlace{}, false
+	}
+	return t.task, t.calls[call], true
 }
 
 // replaced says whether the file a look found before isn't the one found after,

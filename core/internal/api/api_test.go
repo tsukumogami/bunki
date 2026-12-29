@@ -221,6 +221,10 @@ func (c *conversations) CallsWithLater(_ context.Context, _ tasks.Task, _ pageda
 	return calls, nil
 }
 
+func (*conversations) CallText(_ context.Context, _ tasks.Task, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace) {
+	return pagedata.CallText{Status: pagedata.CallTextNotInRecord}, p
+}
+
 func get(t *testing.T, h http.Handler, method, path string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	return send(t, h, method, path, "", headers)
@@ -269,6 +273,13 @@ func TestGuard(t *testing.T) {
 		{"api without the credential", "GET", "/api/tasks", none, 403, guard.ReasonCredential},
 		{"api with a wrong credential", "GET", "/api/tasks", map[string]string{guard.CredentialHeader: "nope"}, 403, guard.ReasonCredential},
 		{"conversation without the credential", "GET", "/api/tasks/d1/conversation", none, 403, guard.ReasonCredential},
+		{"call without the credential", "GET", "/api/tasks/d1/calls/0123456789abcdef", none, 403, guard.ReasonCredential},
+		{"call for another host", "GET", "/api/tasks/d1/calls/0123456789abcdef", map[string]string{"Host": "evil.example:7471"}, 403, guard.ReasonHost},
+		{"call from another origin", "GET", "/api/tasks/d1/calls/0123456789abcdef", map[string]string{"Origin": "http://evil.example"}, 403, guard.ReasonOrigin},
+		{"call", "GET", "/api/tasks/d1/calls/0123456789abcdef", nil, 200, ""},
+		{"call of an unknown task", "GET", "/api/tasks/nope/calls/0123456789abcdef", nil, 404, ""},
+		{"call that's no id", "GET", "/api/tasks/d1/calls/..%2F..%2Fetc", nil, 400, ""},
+		{"call of an agent", "GET", "/api/tasks/d1/calls/0123456789abcdef?agent=a1", nil, 400, ""},
 		{"wrong host", "GET", "/", map[string]string{"Host": "localhost:7471"}, 403, guard.ReasonHost},
 		{"rebinding host", "GET", "/api/tasks", map[string]string{"Host": "evil.example:7471"}, 403, guard.ReasonHost},
 		{"other origin", "GET", "/api/tasks", map[string]string{"Origin": "http://evil.example"}, 403, guard.ReasonOrigin},

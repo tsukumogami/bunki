@@ -556,6 +556,73 @@ type CallFact struct {
 	Size      int64    `json:"size,omitempty"`
 }
 
+// CallTextSchema names the document that says what one call was given and what it
+// answered. It's read from the record each time it's asked for and never kept.
+const CallTextSchema = "bunki.call/v1"
+
+// Statuses of a call's text. CallTextNoResult is a call the record has no result
+// of, CallTextRecordGone a record that's no longer there, CallTextNotInRecord a
+// call that isn't in the record, or isn't known of in the open conversation, and
+// CallTextUnreadable a read that failed, took too long or couldn't reach far enough
+// to tell.
+const (
+	CallTextOK          = "ok"
+	CallTextNoResult    = "no_result"
+	CallTextRecordGone  = "record_gone"
+	CallTextNotInRecord = "not_in_record"
+	CallTextUnreadable  = "unreadable"
+)
+
+// CallTextStatuses are the statuses a call's text may have.
+var CallTextStatuses = []string{CallTextOK, CallTextNoResult, CallTextRecordGone, CallTextNotInRecord, CallTextUnreadable}
+
+// CallText is the bunki.call/v1 document. Session and Call are bunki's own ids, as
+// the conversation has them. Result is there with CallTextOK alone, and Input with
+// that and CallTextNoResult, and with CallTextUnreadable when only the result
+// couldn't be read.
+type CallText struct {
+	Schema  string      `json:"schema"`
+	Session string      `json:"session"`
+	Call    string      `json:"call"`
+	Status  string      `json:"status"`
+	Input   *CallInput  `json:"input,omitempty"`
+	Result  *CallResult `json:"result,omitempty"`
+}
+
+// CallInput is what a call was given, a part for each of its fields, in the order
+// they were given. An input of more than 256 KiB holds the first and the last 128
+// KiB of all its text.
+type CallInput struct {
+	Parts []CallPart `json:"parts"`
+}
+
+// CallPart is one field of a call's input. Label is the field's name, but "file" for
+// the file a call names, and "removed" and "added" for the two texts of each edit;
+// "input" labels an input that has no fields. Tail is the end of a text that isn't
+// all there, and LeftOut how many bytes are missing between Text and Tail, those of
+// whole parts left out after this one included.
+type CallPart struct {
+	Label   string `json:"label"`
+	Text    string `json:"text"`
+	Tail    string `json:"tail,omitempty"`
+	LeftOut int64  `json:"left_out"`
+}
+
+// CallResult is what a call answered. Head is all of its text, or the first 128 KiB
+// of more than 256 KiB, with the last 128 KiB in Tail and the bytes between counted
+// in LeftOut. Images counts the images it held, and Others what was neither an image
+// nor text; neither is given. RestGone is set when the harness kept the text in a
+// file of its own and that can't be read, so that Head is only what the record has
+// of it.
+type CallResult struct {
+	Head     string `json:"head"`
+	Tail     string `json:"tail"`
+	LeftOut  int64  `json:"left_out"`
+	Images   int    `json:"images"`
+	Others   int    `json:"others"`
+	RestGone bool   `json:"rest_gone"`
+}
+
 // Steps statuses. None means there's nothing to show: no running workflow,
 // or no folder to read. Running means Runs holds what to show. Unreadable
 // means the step couldn't be read, and the page shows a fixed sentence.

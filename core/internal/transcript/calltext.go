@@ -1,0 +1,429 @@
+package transcript
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+const (
+	// halfText is how many bytes of a text too long to give whole are given of its
+	// start, and as many of its end. What fits in both is given whole.
+	halfText = 128 << 10
+
+	// maxParts is how many parts of an input are given.
+	maxParts = 400
+
+	// maxLabel is how many characters a part's label may have.
+	maxLabel = 100
+
+	// keptResults is the folder in a session's own folder where the harness keeps
+	// results too long for the record.
+	keptResults = "tool-results"
+)
+
+// textCaps bound one read for a call's text.
+var textCaps = fsread.RecordCaps
+
+// CallPlace is where the record had a call of a conversation when it was read. It
+// holds nothing of what the call was given or answered.
+type CallPlace struct {
+	// ID is the id the page has for the call.
+	ID string
+
+	// use is the harness's id for it, empty when it gave none. call is where the
+	// call's line starts and result where its result's does, 0 while none was read.
+	use          string
+	call, result int64
+}
+
+// Places says where the calls of a conversation's window are, those of its bursts.
+func Places(calls []Call) []CallPlace {
+	var out []CallPlace
+	for _, c := range calls {
+		if c.Burst != "" {
+			out = append(out, CallPlace{ID: c.facts.id, use: c.use, call: c.Offset, result: c.resultAt})
+		}
+	}
+	return out
+}
+
+// CallText reads what the call at p, in the conversation of the session t points at,
+// was given and answered. A p with no ID is a call that isn't known of: the record is
+// then only looked for. It never fails: what went wrong is the document's status, and
+// no words of an error leave it, since a decoder's can quote what it read. The place
+// returned is p with the lines where they are now.
+//
+// A place says nothing of what's there by now, so the line has to hold the harness's
+// id for the call. When it doesn't, the record is searched once from its start. The
+// read stops at the next line once ctx ends.
+func (s Source) CallText(ctx context.Context, t tasks.Task, p CallPlace) (pagedata.CallText, CallPlace) {
+	doc := pagedata.CallText{Schema: pagedata.CallTextSchema, Session: t.Entry.ID, Call: p.ID, Status: pagedata.CallTextUnreadable}
+	if t.Session.Agent != "" && t.Session.Agent != claudeAgent {
+		doc.Status = pagedata.CallTextNotInRecord
+		return doc, p
+	}
+	if s.HomeErr != nil {
+		return doc, p
+	}
+	path, status, _ := s.locate(t)
+	switch {
+	case status == pagedata.StatusNothingRecorded:
+		doc.Status = pagedata.CallTextRecordGone
+		return doc, p
+	case status != pagedata.StatusOK:
+		return doc, p
+	case p.ID == "":
+		doc.Status = pagedata.CallTextNotInRecord
+		return doc, p
+	}
+
+	f := finding{place: p}
+	err := f.find(ctx, path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		doc.Status = pagedata.CallTextRecordGone
+		return doc, p
+	case err != nil:
+		return doc, p
+	case f.input == nil && f.short:
+		return doc, p
+	case f.input == nil:
+		doc.Status = pagedata.CallTextNotInRecord
+		return doc, p
+	}
+	doc.Input = &pagedata.CallInput{Parts: cutParts(partsOf(f.tool, f.input))}
+	switch {
+	case f.result != nil:
+		doc.Status = pagedata.CallTextOK
+		doc.Result = f.result.text(path, f.beside)
+	case !f.short && !f.lost:
+		doc.Status = pagedata.CallTextNoResult
+	}
+	return doc, f.place
+}
+
+// finding is one search for a call and its result.
+type finding struct {
+	place CallPlace
+
+	// tool and input are the call's, input nil until it's found. result is its
+	// result, nil until then, and beside what the harness set beside it, when it's
+	// the line's only one.
+	tool   string
+	input  json.RawMessage
+	result *resultBlock
+	beside json.RawMessage
+
+	// short is set when the search ended at the limit of one read, and lost when a
+	// line after the call that could hold its result couldn't be read.
+	short, lost bool
+}
+
+// find looks for the call and its result at their places in the record at path, and
+// searches for what isn't there: for a result from its call's line on, since it
+// can't come before, and for a call from the record's start.
+func (f *finding) find(ctx context.Context, path string) error {
+	at := func(place int64) error {
+		_, err := fsread.LinesFrom(path, textCaps, place, func(raw []byte, at int64) bool {
+			f.take(raw, at)
+			return false
+		}, func(int64) bool { return false })
+		if errors.Is(err, fsread.ErrNotLineStart) {
+			err = nil // The record is another by now, or shorter.
+		}
+		return errors.Join(err, ctx.Err())
+	}
+	start := f.place.call
+	if err := at(start); err != nil {
+		return err
+	}
+	if f.input == nil {
+		start = 0
+	} else if f.place.result > 0 {
+		if err := at(f.place.result); err != nil || f.result != nil {
+			return err
+		}
+	}
+	return f.search(ctx, path, start)
+}
+
+// search reads the record at path from the line at start on until it has the call
+// and its result.
+func (f *finding) search(ctx context.Context, path string, start int64) error {
+	// Nearly every line is another call's. One without the id anywhere in it is
+	// left at that, which decoding it would take many times as long to say.
+	var id []byte
+	if f.place.use != "" && !strings.ContainsFunc(f.place.use, func(r rune) bool { return r <= ' ' || r > '~' || strings.ContainsRune(`"\/<>&`, r) }) {
+		id = []byte(f.place.use)
+	}
+	_, err := fsread.LinesFrom(path, textCaps, start, func(raw []byte, at int64) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		if bytes.Contains(raw, id) {
+			f.take(raw, at)
+		}
+		return f.result == nil
+	}, func(int64) bool {
+		f.lost = f.lost || f.input != nil
+		return ctx.Err() == nil
+	})
+	switch {
+	case errors.Is(err, fsread.ErrNotLineStart):
+		// It was a line's start a moment ago: the record is being changed.
+		f.short = true
+		return nil
+	case err != nil || ctx.Err() != nil:
+		return errors.Join(err, ctx.Err())
+	case f.result != nil:
+		return nil
+	}
+	// After the read, so that a record that grew past the limit during it counts.
+	info, err := fsread.Lstat(path)
+	if err != nil {
+		return err
+	}
+	f.short = info.Size()-start > textCaps.MaxBytes
+	return nil
+}
+
+// take takes the call, or once that's found its result, from line raw, which starts
+// at offset at, when it holds it.
+func (f *finding) take(raw []byte, at int64) {
+	l, ok := classify(raw)
+	switch {
+	case !ok:
+		f.lost = f.lost || f.input != nil && unread(raw, l)
+	case l.IsSidechain || l.IsMeta || l.IsCompactSummary:
+	case f.input == nil:
+		if l.Type != "assistant" {
+			return
+		}
+		id := lineID(l, at)
+		for i, b := range assistantBlocks(l.Message.Content) {
+			if b.Type == "tool_use" && b.ID == f.place.use && callID(b.ID, blockID(id, i)) == f.place.ID {
+				f.tool, f.input, f.place.call = b.Name, b.Input, at
+				if f.input == nil {
+					f.input = json.RawMessage("null")
+				}
+				return
+			}
+		}
+	case f.place.use != "":
+		results, _ := resultsOf(l)
+		for _, b := range results {
+			if b.Use != f.place.use {
+				continue
+			}
+			f.result, f.place.result = &b, at
+			if len(results) == 1 {
+				f.beside = l.ToolUseResult
+			}
+			return
+		}
+	}
+}
+
+// text is what result b answered, in the record at path. beside is what the harness
+// set beside it.
+func (b resultBlock) text(path string, beside json.RawMessage) *pagedata.CallResult {
+	out := &pagedata.CallResult{}
+	var text strings.Builder
+	for i, c := range assistantBlocks(b.Content) {
+		switch c.Type {
+		case "text":
+			if i > 0 && text.Len() > 0 && !strings.HasSuffix(text.String(), "\n") {
+				text.WriteByte('\n')
+			}
+			text.WriteString(c.Text)
+		case "image":
+			out.Images++
+		default:
+			out.Others++
+		}
+	}
+	size := int64(text.Len())
+	if text.Len() <= 2*halfText {
+		out.Head = text.String()
+	} else {
+		s := text.String()
+		out.Head, out.Tail = wholeEnd(s[:halfText]), wholeStart(s[len(s)-halfText:])
+	}
+	if name, kept, ok := keptFile(beside); ok {
+		if head, tail, err := readKept(path, name, kept); err != nil {
+			out.RestGone = true
+		} else {
+			out.Head, out.Tail, size = string(head), string(tail), kept
+			if len(tail) > 0 {
+				out.Head, out.Tail = wholeEnd(out.Head), wholeStart(out.Tail)
+			}
+		}
+	}
+	out.LeftOut = size - int64(len(out.Head)) - int64(len(out.Tail))
+	return out
+}
+
+// keptFile reads the fields the harness sets beside a result it kept in a file of its
+// own: the last part of the file's path, and its size. Nothing else of the path is
+// used, and nothing is taken from the result's text, which can name any file.
+func keptFile(beside json.RawMessage) (name string, size int64, ok bool) {
+	if firstByte(beside) != '{' || !bytes.Contains(beside, []byte("persistedOutput")) {
+		return "", 0, false
+	}
+	var fields struct {
+		Path string `json:"persistedOutputPath"`
+		Size int64  `json:"persistedOutputSize"`
+	}
+	_ = json.Unmarshal(beside, &fields)
+	return fields.Path[strings.LastIndexByte(fields.Path, '/')+1:], fields.Size, fields.Path != "" || fields.Size > 0
+}
+
+var errNotKept = errors.New("not a file the harness kept for this session")
+
+// readKept reads both ends of the file name of size bytes in the folder where the
+// harness keeps results of the session whose record is at path, which has no link in
+// it. The folder may have none either: resolved, it has to be the same.
+func readKept(path, name string, size int64) (head, tail []byte, err error) {
+	own, isRecord := strings.CutSuffix(path, ".jsonl")
+	if !isRecord || name == "" || name == "." || name == ".." || size < 0 {
+		return nil, nil, errNotKept
+	}
+	dir := filepath.Join(own, keptResults)
+	real, err := fsread.Resolve(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if real != dir {
+		return nil, nil, errNotKept
+	}
+	return fsread.Ends(filepath.Join(dir, name), size, halfText)
+}
+
+// partsOf is a call's input with all its text: a part for each field, in the order
+// they were given.
+func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
+	var parts []pagedata.CallPart
+	add := func(label string, value json.RawMessage) {
+		text := string(value)
+		if firstByte(value) == '"' {
+			text = stringOf(value)
+		}
+		parts = append(parts, pagedata.CallPart{Label: shorten(label, maxLabel), Text: text})
+	}
+	change := kindOf(tool) == pagedata.CallChange
+	names := map[string]string{}
+	if change || kindOf(tool) == pagedata.CallRead {
+		names["file_path"], names["notebook_path"] = "file", "file"
+	}
+	if change {
+		names["old_string"], names["new_string"] = "removed", "added"
+		names["content"], names["new_source"] = "added", "added"
+	}
+	var fields func(object json.RawMessage) bool
+	fields = func(object json.RawMessage) bool {
+		return eachField(object, func(name string, value json.RawMessage) {
+			var edits []json.RawMessage
+			if change && name == "edits" && json.Unmarshal(value, &edits) == nil {
+				for _, edit := range edits {
+					if !fields(edit) {
+						add(name, edit)
+					}
+				}
+				return
+			}
+			if label, ok := names[name]; ok {
+				name = label
+			}
+			add(name, value)
+		})
+	}
+	if !fields(input) {
+		parts = nil
+		add("input", input)
+	}
+	return parts
+}
+
+// eachField calls fn with each field of the JSON object raw, in their order. It
+// returns false, having called nothing, when raw isn't one.
+func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage)) bool {
+	if firstByte(raw) != '{' || !json.Valid(raw) {
+		return false
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	_, _ = d.Token()
+	for d.More() {
+		name, _ := d.Token()
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
+			break
+		}
+		label, _ := name.(string)
+		fn(label, value)
+	}
+	return true
+}
+
+// cutParts is parts with no more than the first and the last halfText bytes of all
+// their text, and no more than maxParts of them. What's left out is counted on the
+// part before it.
+func cutParts(parts []pagedata.CallPart) []pagedata.CallPart {
+	total := 0
+	for _, p := range parts {
+		total += len(p.Text)
+	}
+	out := []pagedata.CallPart{}
+	at := 0
+	for i, p := range parts {
+		n := len(p.Text)
+		// How much of the part lies in the first bytes given, and in the last.
+		first, last := min(max(halfText-at, 0), n), min(max(at+n-(total-halfText), 0), n)
+		at += n
+		between := i >= maxParts/2 && i < len(parts)-maxParts/2
+		switch {
+		case between || total > 2*halfText && first+last == 0 && n > 0:
+			// The first part is never one of these.
+			out[len(out)-1].LeftOut += int64(n)
+			continue
+		case total > 2*halfText && first < n && last < n:
+			text := p.Text
+			p.Text, p.Tail = wholeEnd(text[:first]), wholeStart(text[n-last:])
+			p.LeftOut = int64(n - len(p.Text) - len(p.Tail))
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// wholeEnd is s without a character its end cuts in two.
+func wholeEnd(s string) string {
+	for i := len(s) - 1; i >= 0 && i >= len(s)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(s[i]) {
+			if !utf8.FullRuneInString(s[i:]) {
+				return s[:i]
+			}
+			break
+		}
+	}
+	return s
+}
+
+// wholeStart is s without the rest of a character its start cuts in two.
+func wholeStart(s string) string {
+	for i := 0; i < len(s) && i < utf8.UTFMax; i++ {
+		if utf8.RuneStart(s[i]) {
+			return s[i:]
+		}
+	}
+	return s
+}
