@@ -2,8 +2,11 @@
 // goes, where it stands, and that neither it nor the place it covered takes a
 // press. The page is the whole one (framepage.tsx); the tests lay its list out.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
+import { readStylesheet } from "../scripts/css.mjs";
+import type { Fetch } from "../src/api";
 import { SETTLE_MS } from "../src/cardPlace";
 import type { Placed, Starter } from "../src/lineage";
 import { cardPlace, REST_MS } from "../src/RowCard";
@@ -39,6 +42,7 @@ test("the sentences say what a session waits for, and who started it and when", 
 });
 
 test("a Stuck session's sentences say what the person can do, and a session that replied says how long ago", () => {
+  assert.equal(STUCK_ADVICE, "It stopped partway, and nothing is set to start it again. Write to it to get it going.");
   assert.equal(sentences({ wait: wait({ kind: "unarmed", mark: "unarmed", line: "Stopped", sentence: "Nothing will wake it." }) }), `${STUCK_ADVICE} Started by you, 40m ago.`);
   const next = { kind: "next", mark: "your_turn", line: "Your next message" } as const;
   assert.equal(sentences({ wait: wait({ ...next, since: ago(12) }) }), "Replied 12m ago. Started by you, 40m ago.");
@@ -90,6 +94,8 @@ const TOP = 100;
 
 interface Clock {
   now: number;
+  // first is where the first row's top is.
+  first: number;
   card: number;
   list: { top: number; bottom: number };
   focusVisible: boolean;
@@ -103,6 +109,7 @@ const cards = () => byClass(document.body as unknown as FakeElement, "row-card")
 async function laidOut(t: TestContext, body: (page: Page, clock: Clock) => Promise<void>, { width = 1200, core = new Core() } = {}): Promise<void> {
   const clock: Clock = {
     now: 10_000,
+    first: TOP,
     card: 120,
     list: { top: 0, bottom: 800 },
     focusVisible: true,
@@ -133,7 +140,7 @@ async function laidOut(t: TestContext, body: (page: Page, clock: Clock) => Promi
         return boxed(0, clock.list.top, LIST, clock.list.bottom - clock.list.top);
       }
       const at = byClass(page.side, "task").findIndex((e) => e === this);
-      return at < 0 ? boxed(0, 0, 0, 0) : boxed(0, TOP + at * ROW, LIST, ROW);
+      return at < 0 ? boxed(0, 0, 0, 0) : boxed(0, clock.first + at * ROW, LIST, ROW);
     };
     try {
       await body(page, clock);
@@ -206,7 +213,49 @@ test("a card opens after the pointer rested on a row for 500 ms, and goes with i
     await enter(page.row("two"), "touch");
     await clock.tick(1000);
     assert.equal(cards().length, 0, "a finger");
+    // A press before the time is over is the end of it.
+    await enter(page.row("one"));
+    await clock.tick(300);
+    await press(page.row("one"), 20, 5, clock.now);
+    await clock.tick(1000);
+    assert.equal(cards().length, 0, "a press on the row meanwhile");
   });
+});
+
+test("the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says", async (t) => {
+  const core = new Core();
+  core.tasks = [task("stopped", "your_turn"), task("later", "your_turn"), task("done", "your_turn")];
+  const recorded = new Date(Date.now() - 12.5 * 60_000).toISOString();
+  const doc = (armed: boolean, item: object) => ({ status: "ok", armed, reason: "koto", session: "anchor-x", wait: { recorded_at: recorded, activity_hook: "seen", items: [item], ended_at: null }, needs: [] });
+  const checks = { kind: "checks", checks: ["build"], met: false };
+  const waits: Record<string, object> = { stopped: doc(false, checks), later: doc(true, checks), done: doc(true, { kind: "next-instruction", met: false }) };
+  const rest = core.fetch;
+  const fetchFn: Fetch = async (input, init) => {
+    const m = /^\/api\/tasks\/([^/]+)\/(wait|mode)$/.exec(input);
+    return m === null || core.gone ? rest(input, init) : new Response(JSON.stringify(m[2] === "wait" ? waits[m[1] ?? ""] : { status: "not_interactive" }), { status: 200 });
+  };
+  Reflect.set(core, "fetch", fetchFn);
+  await laidOut(
+    t,
+    async (page) => {
+      const reads = async (id: string, word: string, shape: string) => {
+        await focus(page.row(id));
+        const card = cardOf();
+        assert.equal(one(card, "row-card-state").textContent.trim(), word, id);
+        assert.equal(byClass(card, shape).length, 1, `${id}: ${shape}`);
+        assert.equal(one(page.row(id), "state-word").textContent.trim(), word, `${id}: the row`);
+        await send(page.row(id), "focusout");
+        return card.textContent;
+      };
+      assert.ok((await reads("stopped", "Stuck", "mark-stuck")).includes(STUCK_ADVICE));
+      assert.ok((await reads("later", "Will resume", "mark-wait")).includes("Goes on by itself when the checks finish."));
+      assert.ok((await reads("done", "Replied", "mark")).includes("Replied 12m ago."), "how long ago is the wait's own time");
+      core.gone = true;
+      await page.click(one(page.root, "refresh"));
+      assert.ok(!(await reads("stopped", "Can't tell", "mark")).includes(STUCK_ADVICE));
+    },
+    { core },
+  );
 });
 
 test("a card opens at once when a row gets the keyboard's focus, and goes when the focus leaves", async (t) => {
@@ -226,16 +275,42 @@ test("a card opens at once when a row gets the keyboard's focus, and goes when t
   });
 });
 
+const placeOf = (card: FakeElement) => {
+  const { left, top } = Reflect.get(card, "style") as { left: string; top: string };
+  return [left, top];
+};
+const indexOf = (page: Page, id: string) => byClass(page.side, "task").findIndex((e) => e === page.row(id));
+
 test("the card is drawn outside the list, moves no row, and is placed beside its row", async (t) => {
+  // Out of the page's flow, it can move nothing, and it's as wide as its place
+  // is worked out for.
+  const own = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").flatMap((n) => (n.type === "rule" && n.selectors.includes(".row-card") ? n.declarations : []));
+  const value = (property: string) => own.filter((d) => d.property === property).map((d) => d.value);
+  assert.deepEqual([value("position"), value("width"), value("box-sizing")], [["fixed"], ["260px"], ["border-box"]]);
   await laidOut(t, async (page) => {
-    const before = byClass(page.side, "task").length;
     await focus(page.row("two"));
     const card = cardOf();
     assert.ok(byClass(page.root, "row-card").length === 0, "outside the page's own parts, so nothing cuts it off");
-    assert.equal(byClass(page.side, "task").length, before);
-    const at = byClass(page.side, "task").findIndex((e) => e === page.row("two"));
-    const style = Reflect.get(card, "style") as { left: string; top: string };
-    assert.deepEqual([style.left, style.top], [`${LIST + 10}px`, `${TOP + at * ROW - 6}px`]);
+    assert.deepEqual(placeOf(card), [`${LIST + 10}px`, `${TOP + indexOf(page, "two") * ROW - 6}px`]);
+  });
+});
+
+test("the card stays inside the window it's in: with the list laid over at 480, and when the window gets lower", async (t) => {
+  await laidOut(
+    t,
+    async (page) => {
+      await page.send(page.fold, new FakeEvent("click"));
+      assert.equal(page.left, "over");
+      await focus(page.row("one"));
+      assert.deepEqual(placeOf(cardOf()), [`${480 - 260 - 8}px`, `${TOP + indexOf(page, "one") * ROW + ROW + 4}px`]);
+    },
+    { width: 480 },
+  );
+  await laidOut(t, async (page) => {
+    await focus(page.row("one"));
+    Reflect.set(window, "innerHeight", 200);
+    await page.resize(1200);
+    assert.deepEqual(placeOf(cardOf()), [`${LIST + 10}px`, `${200 - 120 - 12}px`]);
   });
 });
 
@@ -276,6 +351,20 @@ test("Escape closes the card alone, leaves the focus on the row, and held down c
     },
     { width: 480 },
   );
+});
+
+test("Escape closes a card the pointer opened too, and only that", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    await page.click(page.row("two"));
+    await enter(page.row("one"));
+    await clock.tick(REST_MS);
+    assert.equal(cards().length, 1);
+    assert.ok((await key(page.root, "Escape")).defaultPrevented);
+    assert.equal(cards().length, 0);
+    assert.equal(page.view, "conversation", "the session stays");
+    await key(page.root, "Escape");
+    assert.equal(page.view, "overview", "the next press goes home");
+  });
 });
 
 test("any press closes the card, and one elsewhere does what it's for", async (t) => {
@@ -326,6 +415,10 @@ test("for 700 ms after a card went, its place takes no press, and other places d
     assert.equal(cards().length, 0);
     assert.ok(!(await press(page.fold, ...inside, clock.now + 699)), "at 699 ms");
     assert.equal(page.left, "list");
+    for (const type of ["dblclick", "auxclick", "contextmenu"]) {
+      const at = { clientX: inside[0], clientY: inside[1], timeStamp: clock.now + 699, detail: 1 };
+      assert.ok((await send(page.fold, type, at)).defaultPrevented, `${type} at 699 ms`);
+    }
     assert.ok(await press(page.row("two"), 20, TOP + ROW + 5, clock.now + 699), "a press beside the place");
     assert.ok(page.row("two").hasClass("selected"));
     assert.ok(await press(page.fold, ...inside, clock.now + 700), "at 700 ms");
@@ -354,14 +447,17 @@ test("a card that moves or gets smaller leaves a place that takes no press", asy
     assert.equal(cards().length, 1);
     assert.ok(!(await press(page.fold, ...lower, clock.now + 100)), "the part it gave up");
     clock.now += 2000;
-    // Moved: from one row to another, the place beside the first.
-    clock.card = 20;
+    // Moved: it's still there, beside its row, which the list scrolled down.
+    clock.card = 120;
     await focus(page.row("one"));
-    await send(page.row("one"), "focusout");
-    await focus(page.row("two"));
-    const at = byClass(page.side, "task").findIndex((e) => e === page.row("one"));
-    assert.ok(!(await press(page.fold, LIST + 20, TOP + at * ROW, clock.now + 100)), "the place beside the first row");
+    const was = placeOf(cardOf());
+    clock.first += 300;
+    await act(async () => document.dispatchEvent(new FakeEvent("scroll") as unknown as Event));
+    assert.notDeepEqual(placeOf(cardOf()), was, "the same card, elsewhere");
+    assert.ok(!(await press(page.fold, ...lower, clock.now + 699)), "the place it left");
     assert.equal(page.left, "list");
+    assert.ok(await press(page.fold, ...lower, clock.now + 700));
+    assert.equal(page.left, "bar");
   });
 });
 

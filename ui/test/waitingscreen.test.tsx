@@ -525,7 +525,7 @@ test("a card opens its session, by its name and by its button, and a question no
       await click(b);
     }
     assert.deepEqual(picked, ["child", "top", "child", "top"]);
-    assert.equal(raiserLine(s), "anchor-far · 1m","koto's name for a raiser that isn't listed");
+    assert.equal(raiserLine(s), "anchor-far · 1m", "koto's name for a raiser that isn't listed");
     await click(one(byClass(s, "need-raiser"), "raiser"));
     assert.equal(picked.at(-1), "top");
   });

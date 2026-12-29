@@ -1275,6 +1275,19 @@ test("an open node's toggle shows only under the pointer and with the focus, a c
 });
 
 test("a toggle and its large arrow show at all times where a finger can press, after the state's word", () => {
+  // These are all the rules there are for a finger: cascade.ts reads none of
+  // them, so one more has to be named here.
+  assert.deepEqual(
+    TOUCH_RULES.map((r) => r.selectors),
+    [
+      [".tree-toggle"],
+      [".branch > .task", ".branch > .task.closed"],
+      [".task-children .tree-stuck ~ .state-word .word-rest", ".snug .task-folded ~ .state-word .word-rest", ".snug .tree-stuck ~ .state-word", ".snug .task-children .task-folded ~ .state-word"],
+      [".branch:hover .state-word", ".branch:has(:focus-visible) .state-word"],
+    ],
+  );
+  const alone = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n) => n.type === "rule" && n.media === "(hover: none)");
+  assert.equal(alone.length, 0, "and none under the shorter condition, which cascade.ts skips too");
   const said = (selector: string) => TOUCH_RULES.filter((r) => r.selectors.includes(selector)).flatMap((r) => r.declarations.map((d) => `${d.property}: ${d.value}`));
   assert.deepEqual(said(".tree-toggle"), ["--arrow: 14px", "justify-items: center", "opacity: 1"]);
   // The row's words end where the toggle begins, so the word stays.
@@ -1307,6 +1320,11 @@ test("a press on a toggle folds and opens no session, and one anywhere else on t
     // The toggle stands beside the row's button, not in it, so a press goes to
     // one of the two.
     assert.ok(!elements(row(root, "A")).includes(toggle()));
+    // It's a button Tab stops at, and the styles know a row that has one.
+    assert.equal(toggle().localName, "button");
+    assert.deepEqual([toggle().hasAttribute("tabindex"), toggle().hasAttribute("disabled")], [false, false]);
+    assert.ok((toggle().parentNode as FakeElement).hasClass("branch"));
+    assert.equal(byClass(root, "branch").length, 1, "the session with none under it isn't one");
     for (const target of [toggle, arrow, () => one(elements(arrow()).filter((e) => e.localName === "path"), "drawn arrow")]) {
       const before = rows(root).length;
       await click(target());

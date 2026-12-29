@@ -41,6 +41,23 @@ test("the button lays the list over the main area and puts it away, and nothing 
   });
 });
 
+test("a list under its usual width says so to the styles, for a finger's rows, and one under 288 for all", async () => {
+  await withPage({ width: 1600 }, async (page) => {
+    const [grip] = elements(page.root).filter((e) => e.getAttribute("role") === "separator");
+    assert.ok(grip !== undefined);
+    const known = async (key: string) => {
+      await page.send(grip, new FakeEvent("keydown", { key }));
+      return [page.side.style["width"], page.side.hasClass("snug"), page.side.hasClass("narrow")];
+    };
+    assert.deepEqual(await known("ArrowRight"), ["312px", false, false]);
+    assert.deepEqual(await known("ArrowLeft"), ["304px", false, false]);
+    assert.deepEqual(await known("ArrowLeft"), ["296px", true, false]);
+    assert.deepEqual(await known("Home"), ["240px", true, true]);
+    await page.click(page.fold);
+    assert.ok(!page.side.hasClass("snug") && !page.side.hasClass("narrow"), "folded, it has no rows");
+  });
+});
+
 test("a press outside puts the list away, and the layer takes the presses after it for 700 ms", async (t) => {
   const tick = clock(t);
   await withPage({ width: 600 }, async (page) => {
