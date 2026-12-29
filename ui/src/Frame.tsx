@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { SETTLE_MS } from "./cardPlace";
 import { ContextPanel } from "./ContextPanel";
 import { frameOf, listWidth, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
+import { pressed } from "./keys";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "./Menu";
 
 export type FrameStorage = Pick<Storage, "getItem" | "setItem">;
@@ -246,6 +248,34 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     }
   };
 
+  // The key for the search field opens the list first, so the field is there to
+  // take the focus. The browser's own meaning of a key is stopped only where the
+  // page's works: a window with no workspace yet has no field.
+  const findRow = useRef<HTMLDivElement>(null);
+  const keys = useRef({ toggle, listShown });
+  useLayoutEffect(() => {
+    keys.current = { toggle, listShown };
+  });
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const key = pressed(event);
+      const field = findRow.current?.querySelectorAll("input")[0];
+      if (key === "B") {
+        event.preventDefault();
+        keys.current.toggle();
+      } else if (key === "K" && field !== undefined) {
+        event.preventDefault();
+        if (!keys.current.listShown) {
+          flushSync(keys.current.toggle);
+        }
+        field.focus();
+        field.select();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   const picked = useCallback(() => putAway("picked"), [putAway]);
   // An item puts away a list that lies over what it leads to.
   const places = items.map((item) => ({
@@ -271,7 +301,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   return (
     <div className="layout" ref={layout}>
       <header className={over ? "topbar over" : "topbar"} onClickCapture={() => void putAway("away")}>{top}</header>
-      <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
+      <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < LIST.usual ? " snug" : ""}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
           <FoldButton folded={!listShown} onToggle={toggle} button={fold} />
           {listShown && start !== undefined && start.disabled !== true && (
@@ -283,7 +313,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
         </div>
         {listShown && <ListMenu items={places} />}
         {find !== undefined && (
-          <div className="find-row" hidden={!listShown}>
+          <div className="find-row" hidden={!listShown} ref={findRow}>
             {find}
           </div>
         )}

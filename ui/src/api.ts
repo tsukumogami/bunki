@@ -468,10 +468,11 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // A delivered result's requestDeclined is set when the message ended the
 // permission request bunki held for the task, as declined. A refused one's
 // mayHaveArrived is set when the message may have arrived all the same, which
-// an unreadable answer always leaves open.
+// an unreadable answer always leaves open. A held one's waits is set when it
+// was to go at once and the session waits on the person.
 export type SendResult =
   | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
-  | { result: "held" }
+  | { result: "held"; waits?: boolean }
   | { result: "refused"; reason: string; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
@@ -515,7 +516,7 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
           ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
           : { result: "delivered", declined: declinedList(d.declined) };
       case "held":
-        return { result: "held" };
+        return d.reason === "waiting" ? { result: "held", waits: true } : { result: "held" };
       case "refused":
         return {
           result: "refused",
