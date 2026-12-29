@@ -265,7 +265,7 @@ Point at a button, a row or a link and it changes, so it's clear what a click wo
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 
 - test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else" 887876f7aaa8
-- test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" 618b5904b276
+- test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" eaa35d7bfae3
 - test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 92c14d4db5d9
 
 ### open-only-what-i-pressed
@@ -318,7 +318,7 @@ the two keys do nothing.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" ae0f6393f66d
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" fecf57ecc683
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" b6c85cd0d867
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 - test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
@@ -461,10 +461,13 @@ fills the view. One at its end stays there. A message half written stays as it i
 
 ### set-the-list-width
 
-Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
-whether it's folded, are the same at the next start, for each workspace.
+Make the session list wider or narrower by dragging its edge or with the arrow keys. A pane beside
+the conversation keeps its width meanwhile. The list's width, and whether it's folded, are the same
+at the next start, for each workspace.
 
 - test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow" e959f49b5a5d
+- test: `ui/test/pane.test.tsx` "the list dragged wider stops where the conversation has 400, and the pane keeps its width" 632b8026257d
+- test: `ui/test/pane.test.tsx` "the keys on the list's edge leave the pane its width too, so each way can be gone back" 16d49ab40a07
 - test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" d5f89cab95e9
 - test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 088b2621f170
 

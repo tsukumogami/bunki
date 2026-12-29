@@ -390,25 +390,109 @@ test("a drag of the pane's edge moves it as it goes and is written once at its e
   assert.deepEqual(readPane(storage, WS), { paneOpen: true, paneWidth: 420 });
 });
 
-test("the list's edge narrows the pane to 320 and stops there, and a drag back gives the pane its width again", async () => {
-  await withSession(1056, async (page) => {
-    const edge = named(page, EDGE);
-    Reflect.set(edge, "setPointerCapture", () => {});
-    const drag = async (type: string, clientX: number) => {
-      await page.send(edge, new FakeEvent(type, { clientX }));
-      return columns(page);
-    };
-    await drag("pointerdown", 304);
-    assert.equal(await drag("pointermove", 390), "336px minmax(0, 1fr) 320px");
-    assert.equal(await drag("pointermove", 304), "304px minmax(0, 1fr) 352px");
-    await drag("pointerup", 304);
-    await key(edge, page, "End");
-    assert.equal(columns(page), "336px minmax(0, 1fr) 320px");
-    await page.click(button(page));
-    assert.equal(named(page, EDGE).getAttribute("aria-valuemax"), "400", "a folded pane holds the list back");
+// listEdge is the list's edge, for a drag: each step gives the columns after it.
+function listEdge(page: Page): (type: string, clientX: number) => Promise<unknown> {
+  const edge = named(page, EDGE);
+  Reflect.set(edge, "setPointerCapture", () => {});
+  return async (type, clientX) => {
+    await page.send(edge, new FakeEvent(type, { clientX }));
+    return columns(page);
+  };
+}
+
+test("the list dragged wider stops where the conversation has 400, and the pane keeps its width", async () => {
+  const storage = memory();
+  await withSession(
+    1100,
+    async (page) => {
+      const drag = listEdge(page);
+      assert.equal(await drag("pointerdown", 304), "304px minmax(0, 1fr) 352px");
+      assert.equal(await drag("pointermove", 330), "330px minmax(0, 1fr) 352px");
+      assert.equal(await drag("pointermove", 600), "348px minmax(0, 1fr) 352px");
+      assert.equal(await drag("pointerup", 600), "348px minmax(0, 1fr) 352px");
+      assert.equal(named(page, EDGE).getAttribute("aria-valuemax"), "348");
+      await page.click(button(page));
+      assert.equal(named(page, EDGE).getAttribute("aria-valuemax"), "400", "a folded pane holds the list back");
+    },
+    { storage },
+  );
+  assert.equal(readPane(storage, WS).paneWidth, 352);
+});
+
+// Each window leaves the pane less than the person chose for it.
+for (const [width, chosen, shown] of [
+  [1040, 352, 336],
+  [1280, 700, 576],
+] as const) {
+  test(`${width} wide, a pane chosen ${chosen} wide stays at ${shown} while the list goes to 280, and a second drag brings the list back`, async () => {
+    const storage = memory();
+    writePane(storage, WS, { ...USUAL_PANE, paneWidth: chosen });
+    await withSession(
+      width,
+      async (page) => {
+        const drag = listEdge(page);
+        assert.equal(await drag("pointerdown", 304), `304px minmax(0, 1fr) ${shown}px`);
+        assert.equal(await drag("pointermove", 290), `290px minmax(0, 1fr) ${shown}px`);
+        assert.equal(await drag("pointermove", 280), `280px minmax(0, 1fr) ${shown}px`);
+        assert.equal(await drag("pointerup", 280), `280px minmax(0, 1fr) ${shown}px`);
+        assert.equal(await drag("pointerdown", 280), `280px minmax(0, 1fr) ${shown}px`);
+        assert.equal(await drag("pointermove", 304), `304px minmax(0, 1fr) ${shown}px`);
+        assert.equal(await drag("pointerup", 304), `304px minmax(0, 1fr) ${shown}px`);
+      },
+      { storage },
+    );
+    assert.deepEqual([readFrame(storage, WS).width, readPane(storage, WS).paneWidth], [304, shown]);
   });
-  // A list as wide as it gets leaves the pane no room. A drag that brings the
-  // pane back can still go to where it began.
+}
+
+test("a press on the list's edge that doesn't move it, and a drag that's called off, leave the pane the width that was chosen", async () => {
+  const storage = memory();
+  await withSession(
+    1040,
+    async (page) => {
+      const drag = listEdge(page);
+      await drag("pointerdown", 304);
+      await drag("pointerup", 304);
+      await drag("pointerdown", 304);
+      await drag("pointermove", 280);
+      await drag("pointermove", 304);
+      await drag("pointerup", 304);
+      await drag("pointerdown", 304);
+      assert.equal(await drag("pointermove", 280), "280px minmax(0, 1fr) 336px");
+      assert.equal(await drag("pointercancel", 280), "304px minmax(0, 1fr) 336px");
+      // The list is as wide as it can be, so these two keys move nothing either.
+      await key(named(page, EDGE), page, "ArrowRight");
+      await key(named(page, EDGE), page, "End");
+      await page.resize(1600);
+      assert.equal(columns(page), "304px minmax(0, 1fr) 352px");
+    },
+    { storage },
+  );
+  assert.equal(storage.getItem(FRAME_KEY), null, "nothing was chosen, so nothing is stored");
+});
+
+test("the keys on the list's edge leave the pane its width too, so each way can be gone back", async () => {
+  const storage = memory();
+  await withSession(
+    1040,
+    async (page) => {
+      for (const [name, list] of [
+        ["ArrowLeft", 296],
+        ["ArrowRight", 304],
+        ["Home", 240],
+        ["End", 304],
+      ] as const) {
+        await key(named(page, EDGE), page, name);
+        assert.equal(columns(page), `${list}px minmax(0, 1fr) 336px`, name);
+      }
+    },
+    { storage },
+  );
+  assert.equal(readPane(storage, WS).paneWidth, 336);
+});
+
+test("one drag of the list's edge that brings the pane back can go to where it began", async () => {
+  // A list as wide as it gets leaves the pane no room.
   const storage = memory();
   writeFrame(storage, WS, { ...USUAL, width: 400 });
   await withSession(
@@ -418,6 +502,8 @@ test("the list's edge narrows the pane to 320 and stops there, and a drag back g
       const edge = named(page, EDGE);
       Reflect.set(edge, "setPointerCapture", () => {});
       await page.send(edge, new FakeEvent("pointerdown", { clientX: 400 }));
+      await page.send(edge, new FakeEvent("pointermove", { clientX: 330 }));
+      assert.deepEqual([look(page), columns(page)], ["beside", "330px minmax(0, 1fr) 326px"]);
       await page.send(edge, new FakeEvent("pointermove", { clientX: 304 }));
       assert.deepEqual([look(page), columns(page)], ["beside", "304px minmax(0, 1fr) 352px"]);
       await page.send(edge, new FakeEvent("pointermove", { clientX: 400 }));
@@ -545,4 +631,13 @@ test("the stylesheet: the covered conversation is hidden and keeps its size, and
   assert.equal(value(".main.paned", "margin-right"), "0");
   assert.deepEqual([value(".pane-button", "width"), value(".pane-button", "height")], ["32px", "32px"]);
   assert.equal(value('.pane-button[aria-pressed="true"]', "color"), "var(--rail-working)");
+});
+
+test("the stylesheet: the list's edge and the pane's share one line in the accent, there under the pointer and through a drag", () => {
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
+  const drawn = rules.flatMap((rule) => (rule.type === "rule" && rule.selectors.some((s) => /-edge.*::after$/.test(s)) ? [{ selectors: rule.selectors, look: rule.declarations.map((d) => `${d.property}: ${d.value}`) }] : []));
+  assert.deepEqual(drawn, [
+    { selectors: [".list-edge::after", ".pane-edge::after"], look: ['content: ""', "position: absolute", "top: var(--s-3)", "bottom: var(--s-3)", "left: 4px", "width: 2px", "border-radius: var(--r-1)"] },
+    { selectors: [".list-edge:hover::after", ".list-edge:active::after", ".pane-edge:hover::after", ".pane-edge:active::after"], look: ["background: var(--accent)"] },
+  ]);
 });

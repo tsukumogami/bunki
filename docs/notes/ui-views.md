@@ -965,8 +965,18 @@ A change of what the main area shows ends the covering too.
 
 After a press on the pane's own button a square of the clear layer stays where it was,
 as after a pick in the laid-over list. A pane that gave the place back by itself, once the
-window had room, leaves the whole layer. The list's edge narrows the pane to 320 before
-it stops, or the keys couldn't widen a list again beside a pane that has narrowed.
+window had room, leaves the whole layer.
+
+The pane keeps the width it's shown at while the person moves the list's edge, which
+stops where the conversation has its 400 pixels. A pane that the window had narrowed is
+shown at less than its chosen width, and would take what a narrower list leaves, so the
+list couldn't have it back. So a move of the list's edge makes the shown width the
+chosen one there. A press that moves nothing and a drag that's called off don't. One
+case is left: in a window 960 to 1023 pixels wide a narrower list can bring the pane
+back, and then only folding the pane lets the list be 304 wide again. The drag that
+brought the pane back can still go to where it began.
+
+Both edges show one line, drawn by one rule, under the pointer and through a drag.
 
 Beside the conversation the pane is part of the panel and has its colours. In the
 conversation's place it's the sheet, with the text at a conversation's size, so a

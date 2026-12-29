@@ -258,7 +258,7 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "user-select" && d.value !== "text") {
-        assert.ok([".topbar", ".list-edge", ".pane-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
+        assert.ok([".topbar", ".list-edge, .pane-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
       }
     }
   }

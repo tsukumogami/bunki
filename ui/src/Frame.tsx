@@ -99,10 +99,11 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const choice: Choice = kept.choice ?? { ...USUAL, ...USUAL_PANE };
   // asked is the person's wish to see the list where it has no room.
   const [asked, setAsked] = useState(false);
-  // drag is the list's width while its edge is being dragged.
-  const [drag, setDrag] = useState<number | null>(null);
+  // drag is the list's width while its edge is being dragged, and the width the
+  // pane beside the conversation was shown at as that began.
+  const [drag, setDrag] = useState<{ list: number; pane: number | undefined } | null>(null);
   const [paneDrag, setPaneDrag] = useState<number | null>(null);
-  const now: Choice = { ...choice, width: drag ?? choice.width, paneWidth: paneDrag ?? choice.paneWidth };
+  const now: Choice = { ...choice, width: drag?.list ?? choice.width, paneWidth: paneDrag ?? drag?.pane ?? choice.paneWidth };
   const frame = frameOf(width, now, asked);
   if (asked && frame.room) {
     setAsked(false);
@@ -121,22 +122,22 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const beside = paneShown === "beside";
 
   const change = useCallback(
-    (next: Partial<FrameChoice>) => {
+    (next: Partial<Choice>) => {
       setKept({ root, choice: { ...choice, ...next } });
       // Only what changed is written: another window on the workspace may have
       // written the rest since this one read it.
-      if (storage !== undefined) {
+      if (storage === undefined) {
+        return;
+      }
+      if (next.folded !== undefined || next.width !== undefined) {
         writeFrame(storage, root, { ...readFrame(storage, root), ...next });
+      }
+      if (next.paneOpen !== undefined || next.paneWidth !== undefined) {
+        writePane(storage, root, { ...readPane(storage, root), ...next });
       }
     },
     [choice, root, storage],
   );
-  const changePane = (next: Partial<PaneChoice>) => {
-    setKept({ root, choice: { ...choice, ...next } });
-    if (storage !== undefined) {
-      writePane(storage, root, { ...readPane(storage, root), ...next });
-    }
-  };
 
   const side = useRef<HTMLElement>(null);
   const fold = useRef<HTMLButtonElement>(null);
@@ -417,12 +418,21 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     const next = pressPane(width, choice, covering);
     setCovering(next.covering);
     if (next.paneOpen !== choice.paneOpen) {
-      changePane({ paneOpen: next.paneOpen });
+      change({ paneOpen: next.paneOpen });
     }
   };
-  // The list's edge stops where the pane beside the conversation would have to
-  // fold. Until then the pane narrows.
-  const mostList = Math.min(LIST.max, width - (beside ? PANE.least : GUTTER) - MAIN_LEAST);
+  // The pane beside the conversation keeps the width it's shown at while the
+  // person moves the list's edge, which stops where the conversation has its
+  // least. A window that narrowed the pane would otherwise give it what a
+  // narrower list leaves, and the list couldn't have that back.
+  const mostList = Math.min(LIST.max, width - (beside ? pane.width : GUTTER) - MAIN_LEAST);
+  const shownPane = drag !== null ? drag.pane : beside ? pane.width : undefined;
+  const paneNow = useRef(shownPane);
+  useLayoutEffect(() => {
+    paneNow.current = shownPane;
+  });
+  const dragList = useCallback((list: number | null) => setDrag(list === null ? null : { list, pane: paneNow.current }), []);
+  const moveList = (to: number) => change({ width: to, ...(shownPane !== undefined && shownPane < choice.paneWidth ? { paneWidth: shownPane } : {}) });
 
   return (
     <div className="layout" ref={layout} onClickCapture={notePress}>
@@ -454,7 +464,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
             <IconBar items={places} />
           </div>
         )}
-        {frame.left === "list" && <Edge name={EDGE} look="list-edge" width={frame.list} least={LIST.min} most={mostList} grows={1} onDrag={setDrag} onSet={(to) => change({ width: to })} />}
+        {frame.left === "list" && <Edge name={EDGE} look="list-edge" width={frame.list} least={LIST.min} most={mostList} grows={1} onDrag={dragList} onSet={moveList} />}
       </aside>
       {band(over)}
       {/* What the list or the pane covers can't be reached by the keyboard either. */}
@@ -471,7 +481,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
           onFocusGone={() => {
             paneFocused.current = true;
           }}
-          edge={<Edge name={PANE_EDGE} look="pane-edge" width={pane.width} least={PANE.least} most={pane.most} grows={-1} onDrag={setPaneDrag} onSet={(to) => changePane({ paneWidth: to })} />}
+          edge={<Edge name={PANE_EDGE} look="pane-edge" width={pane.width} least={PANE.least} most={pane.most} grows={-1} onDrag={setPaneDrag} onSet={(to) => change({ paneWidth: to })} />}
         />
       )}
       {veiled && <div className={spot === null ? "veil" : "veil spot"} key={spot === null ? "all" : "spot"} ref={veil} />}
@@ -495,7 +505,7 @@ interface EdgeProps {
 // Edge is the list's right edge or the pane's left one, which a drag or the
 // arrow keys move. It stops where the main area would get too narrow, so moving
 // it never folds what it belongs to. onDrag follows a drag, and onSet has the
-// width it ended at.
+// width it ended at, when that's another one.
 function Edge({ name, look, width, least, most, grows, onDrag, onSet }: EdgeProps) {
   // from is where a drag began: the pointer's place, the width, and the most it
   // could be then. A narrower list can make room for the pane, and the same drag
@@ -523,7 +533,9 @@ function Edge({ name, look, width, least, most, grows, onDrag, onSet }: EdgeProp
     const to = event.key === "ArrowLeft" ? width - grows * EDGE_STEP : event.key === "ArrowRight" ? width + grows * EDGE_STEP : event.key === "Home" ? least : event.key === "End" ? most : undefined;
     if (to !== undefined) {
       event.preventDefault();
-      onSet(within(to));
+      if (within(to) !== width) {
+        onSet(within(to));
+      }
     }
   };
   return (

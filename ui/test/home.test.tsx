@@ -19,6 +19,7 @@ import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { FIND } from "../src/FindField";
+import { PANE_EDGE } from "../src/Frame";
 import { closingLine, CLOSING_TICKS, NEW_SESSION, NO_SESSIONS } from "../src/Overview";
 import { age } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
@@ -1578,11 +1579,14 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
         const index = e.getAttribute("tabindex");
         // A conversation's column is a stop, so the keys can scroll it.
         const column = index === "0" && what === "a conversation" && e.hasClass("conversation-column");
-        // So are the pane's edge, its tabs and its steps.
-        const inPane = what === "a conversation" && byClass(root, "pane").some((pane) => pane.contains(e));
+        // So are the pane's edge and its steps, and of its tabs the picked one.
+        const inPane =
+          what === "a conversation" &&
+          byClass(root, "pane").some((pane) => pane.contains(e)) &&
+          ((index === "0" && (e.getAttribute("aria-label") === PANE_EDGE || e.hasClass("step-row"))) || (e.hasClass("pane-tab") && index === (e.hasClass("current") ? "0" : "-1")));
         assert.ok(
           index === null || (index === "-1" && e === main(root)) || e === edge || column || inPane,
-          `${what}: only the main area, which is no Tab stop, the list's edge, a conversation's column and what's in its pane carry a tab index`,
+          `${what}: only the main area, which is no Tab stop, the list's edge, a conversation's column and its pane's edge, tabs and steps carry a tab index`,
         );
       }
     };

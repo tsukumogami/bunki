@@ -447,18 +447,41 @@ code,
   padding: 0 var(--s-2) var(--s-1);
 }
 
-/* The list's edge, for a drag or the arrow keys. It lies clear of the rows and
- * of all but a pixel of the scrollbar. */
-.list-edge {
+/* The list's edge and the pane's, for a drag or the arrow keys. A line in the
+ * middle shows under the pointer and through a drag. */
+.list-edge,
+.pane-edge {
   position: absolute;
   z-index: 1;
   top: 0;
-  right: -8px;
   bottom: 0;
   width: 9px;
   cursor: col-resize;
   user-select: none;
   touch-action: none;
+}
+
+.list-edge::after,
+.pane-edge::after {
+  content: "";
+  position: absolute;
+  top: var(--s-3);
+  bottom: var(--s-3);
+  left: 4px;
+  width: 2px;
+  border-radius: var(--r-1);
+}
+
+.list-edge:hover::after,
+.list-edge:active::after,
+.pane-edge:hover::after,
+.pane-edge:active::after {
+  background: var(--accent);
+}
+
+/* Clear of the rows and of all but a pixel of the scrollbar. */
+.list-edge {
+  right: -8px;
 }
 
 .menu-item {
@@ -3573,18 +3596,10 @@ code,
   visibility: hidden;
 }
 
-/* The pane's edge, for a drag or the arrow keys, as the list's: clear of what
- * the pane shows and of all but a pixel of the conversation's scrollbar. */
+/* Clear of what the pane shows and of all but a pixel of the conversation's
+ * scrollbar. The list's edge has the rest. */
 .pane-edge {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  bottom: 0;
   left: -1px;
-  width: 9px;
-  cursor: col-resize;
-  user-select: none;
-  touch-action: none;
 }
 
 /* The title bar's button for the pane, blue while the pane is there. */
