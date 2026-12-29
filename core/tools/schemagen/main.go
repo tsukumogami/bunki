@@ -161,6 +161,11 @@ var overrides = map[string]map[string]any{
 	"NeedAnswered.result": {"enum": pagedata.AnswerResults, "type": "string"},
 	"NeedAnswered.reason": {"enum": pagedata.AnswerReasons, "type": "string"},
 
+	"Needs.settled": {"items": map[string]any{"pattern": pagedata.NeedIdentityPattern, "type": "string"}, "type": "array"},
+
+	"Elsewhere.identity": {"pattern": pagedata.NeedIdentityPattern, "type": "string"},
+	"Addressee.kind":     {"enum": pagedata.AddresseeKinds, "type": "string"},
+
 	"NeedContent.status": {"enum": pagedata.ContentStatuses, "type": "string"},
 
 	"WaitDoc.status":           {"enum": pagedata.WaitStatuses, "type": "string"},
