@@ -802,6 +802,31 @@ test("the keys that open and fold the list hold up no entry they move, and the s
   }
 });
 
+for (const opened of [false, true]) {
+  test(`rows that late links between sessions move wait ${SETTLED} ms${opened ? ", also when the person has just opened the list" : ""}`, async (t) => {
+    await withPage(t, async (page) => {
+      if (opened) {
+        await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+        await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+      }
+      // Session three goes under session one, and two moves down a row.
+      page.links = [{ id: "three", parent: "one" }];
+      await page.refresh();
+      const moved = page.now;
+      assert.equal(page.at(MIDDLE).getAttribute("data-settles"), "row:three");
+      for (const later of [0, SETTLED - 1]) {
+        page.now = moved + later;
+        await page.clickAt(MIDDLE);
+        await page.clickAt(MIDDLE + ROW);
+        assert.equal(page.opened(), undefined, `${later} ms after`);
+      }
+      page.now = moved + SETTLED;
+      await page.clickAt(MIDDLE);
+      assert.equal(page.opened(), "three");
+    });
+  });
+}
+
 test(`a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went`, async (t) => {
   await withPage(
     t,
