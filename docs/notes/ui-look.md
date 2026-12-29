@@ -42,16 +42,20 @@ off the machine values and the wordmark.
 One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
 fill turns to `--hover`, then `--press`, and nothing else changes, but for
-controls with a rule of their own, such as the three dots in a conversation's
-header and Tree and Flat in the list. The dots (`.head-button`), drawn in
-`--ink-2`, turn to `--ink` too, by a rule beside the shared one. They're grey so
-that they stay behind the session's name, and take the text's ink once a person
-reaches for them. Of Tree and Flat (`.rail-view-part`), the one that isn't
-chosen keeps its fill under the pointer, and its word turns to `--rail-ink`. The
-button that removes a session has `--danger-hover` and
-`--danger-press`: `--danger` 8% lighter under the pointer and 8% darker while
-pressed, in light and dark alike, so
-that a press never looks like more of the same. A link in
+controls with a rule of their own. The three dots in a conversation's header
+(`.head-button`), drawn in `--ink-2`, turn to `--ink` too, by a rule beside the
+shared one. They're grey so that they stay behind the session's name, and take
+the text's ink once a person reaches for them. A grey icon around the
+sheet (the fold button, the icon bar with its words, Refresh and New window) does
+the same with the rail's inks. The workspace's name in the title bar has the fill
+alone. New session's edge turns to the accent under the pointer while its fill
+stays, and a press changes the fill. `TURNS_TO_INK`, `TO_INK` and their tests
+in `answers.test.tsx` hold which controls may. Of Tree and Flat
+(`.rail-view-part`), the one that isn't chosen keeps its fill under the pointer,
+and its word turns to `--rail-ink`. The button that removes a session has
+`--danger-hover` and `--danger-press`: `--danger` 8% lighter under the pointer
+and 8% darker while pressed, in light and dark alike, so that a press never
+looks like more of the same. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and

@@ -1,6 +1,8 @@
 // Every button and row answers the pointer and a press: its fill changes
 // under the pointer and again while it's pressed, in light and in dark, and
-// nothing else about it does, so nothing moves or resizes. The views of
+// nothing else about it does, so nothing moves or resizes. Only the
+// controls named below, each with its reason, change a colour or a part of
+// theirs as well, and none of that takes room. The views of
 // views.tsx are rendered, every control on them is found, and the stylesheet
 // is worked out on each at rest, under the pointer and pressed (cascade.ts).
 // The colours a control then shows together have to be pairs of
@@ -124,8 +126,9 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // What an answer may change: the fill, and the parts of a mark that are cut
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
-// The controls drawn in grey that turn to the text's ink as well. No other
-// control may.
+// The controls on the sheet drawn in grey that turn to the text's ink as well.
+// Those around the sheet are in TO_INK; a branch's toggle and Tree and Flat have
+// lists of their own below.
 const TURNS_TO_INK = ["head-button"];
 
 function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
@@ -133,6 +136,16 @@ function inked(e: El, property: string, from: string | undefined, to: string | u
 }
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
+// The two looks around the sheet that go with the fill, each from and to the one
+// colour. The workspace's name has only the fill.
+const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "new-window"]);
+function goesWithFill(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
+  const has = (classes: Set<string>) => [...classes].some((c) => e.classes.has(c));
+  return (
+    (property === "color" && has(TO_INK) && from === "var(--rail-ink-2)" && to === "var(--rail-ink)") ||
+    (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)")
+  );
+}
 // A tree node's toggle appears under the pointer, and its arrow is then larger,
 // in the middle of its button and in full ink, which takes no room either.
 const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity", "--arrow", "justify-items", "color"]);
@@ -175,7 +188,9 @@ function problems(on: Sheet, e: El): string[] {
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
         const stuck = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck");
         const may = stuck && STUCK_MAY_CHANGE.has(property) ? STUCK_MAY_CHANGE : isCovered(part) ? COVERED_MAY_CHANGE : mayChange;
-        if (rest.get(property) !== now.get(property) && (isOff(e) || !(may.has(property) || inked(part, property, rest.get(property), now.get(property))))) {
+        const [from, to] = [rest.get(property), now.get(property)];
+        const allowed = may.has(property) || inked(part, property, from, to) || (part === e && goesWithFill(e, property, from, to));
+        if (from !== to && (isOff(e) || !allowed)) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
       }
@@ -184,9 +199,18 @@ function problems(on: Sheet, e: El): string[] {
   if (isOff(e)) {
     return out;
   }
-  // look is what answers: the fill, or a link's colour and its underline.
+  // look is what answers: the fill, or a link's colour and its underline. New
+  // session's edge answers with its fill, which only a press changes.
+  const edge = e.classes.has("rail-new");
   const look = (state: State | null) => (link ? token(on, e, on.inherited(e, "color", state) ?? "", state) : fill(on, e, state));
-  const line = (state: State | null) => (isView(e) ? (on.inherited(e, "color", state) ?? "") : link ? (on.style(e, state).get("text-decoration-thickness") ?? "auto") : "");
+  const line = (state: State | null) =>
+    isView(e)
+      ? (on.inherited(e, "color", state) ?? "")
+      : link
+        ? (on.style(e, state).get("text-decoration-thickness") ?? "auto")
+        : edge
+          ? (on.style(e, state).get("border-color") ?? "")
+          : "";
   const states = [null, looks[0]![1], looks[1]![1]] as const;
   const [rest, hover, press] = [look(states[0]), look(states[1]), look(states[2])];
   const [restLine, hoverLine, pressLine] = [line(states[0]), line(states[1]), line(states[2])];
@@ -199,7 +223,7 @@ function problems(on: Sheet, e: El): string[] {
       out.push(`in ${mode}, it has no pressed look`);
     }
   }
-  if (!link && !isView(e) && (hover === rest || press === rest || press === hover)) {
+  if (!link && !edge && !isView(e) && (hover === rest || press === rest || press === hover)) {
     return out;
   }
   for (const [when, state] of looks) {
@@ -255,8 +279,10 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.task", "--rail-hover --rail-press"],
     ["button.task.selected", "--rail-selected-hover --rail-selected-press"],
     ["button.tree-toggle", "--rail-hover --rail-press"],
-    ["button.rail-new", "--rail-hover --rail-press"],
+    ["button.rail-new", "--accent-tint --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
+    ["button.new-window", "--rail-hover --rail-press"],
+    ["button.topbar-workspace", "--rail-hover --rail-press"],
     ["button.wordmark", "--rail-hover --rail-press"],
     ["button.setup-check", "--main-hover --main-press"],
     ["button.overview-entry", "--sheet-hover --sheet-press"],
@@ -273,7 +299,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -294,6 +320,8 @@ test("one rule paints the pointer's look and one the press, and only a tree node
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
+    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
+    ":root .rail-new:enabled:hover { border-color: var(--accent); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
   ]);
@@ -320,6 +348,32 @@ test("a link in running text takes no fill: its underline thickens under the poi
   // press looks like the pointer alone.
   assert.match(problems(without(":root .markdown a:hover"), links[0]!).join("\n"), /under the pointer, its background goes from none to var\(--hover\)/);
   assert.match(problems(without(":root .markdown a:active"), links[0]!).join("\n"), /in light, it has no pressed look\nin dark, it has no pressed look/);
+});
+
+test("a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may", () => {
+  const seen = new Set<string>();
+  for (const [, page] of pages) {
+    for (const e of controls(page).filter((c) => !isOff(c) && !c.classes.has("current"))) {
+      const at = (property: string) => [null, { on: e, pressed: false }, { on: e, pressed: true }].map((state) => sheet.style(e, state).get(property));
+      const kind = [...TO_INK].find((c) => e.classes.has(c));
+      if (kind !== undefined) {
+        seen.add(kind);
+        assert.deepEqual(at("color"), ["var(--rail-ink-2)", "var(--rail-ink)", "var(--rail-ink)"], describe(e));
+      }
+      if (e.classes.has("rail-new")) {
+        seen.add("rail-new");
+        assert.deepEqual(at("border-color"), [undefined, "var(--accent)", "var(--accent)"]);
+        assert.equal(fill(sheet, e, null), "--accent-tint", "its own fill, which the pointer leaves as it is");
+        // Without its edge nothing would answer the pointer.
+        assert.match(problems(without(":root .rail-new:enabled:hover"), e).join("\n"), /in light, it looks the same under the pointer\nin dark, it looks the same under the pointer/);
+      }
+    }
+  }
+  assert.deepEqual([...seen].sort(), ["rail-new", ...TO_INK].sort());
+  const row = controls(drawn(<button className="task">a</button>, "rail"))[0]!;
+  const planted = (rule: string) => problems(readSheet(css + rule, "plant.css"), row).join("\n");
+  assert.match(planted(".task:hover {\n color: var(--rail-ink);\n}"), /under the pointer, its color goes from/);
+  assert.match(planted(".task:hover {\n border-color: var(--accent);\n}"), /under the pointer, its border-color goes from/);
 });
 
 // steps is how far two colours are apart, over the three channels.
