@@ -129,7 +129,7 @@ waits: `WaitingCards`
 cards are as many as the number says, but for a session that isn't counted. A
 card has the session's name, how long it has waited (its oldest question, or its
 permission request; "4 min" from `waitedWords` in `ui/src/waits.ts`, whose full
-words a screen reader hears), "under" and its top session's name when it has one, its
+words a screen reader hears), "under" and its top session's name when it has one and another card has the same name, its
 workspace when the list holds several, then its items. A permission request is
 answered in the card itself, with no card of its own inside. A card with anything
 else ends in "Open the session", since a question is answered there. A question

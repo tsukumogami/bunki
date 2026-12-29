@@ -162,7 +162,10 @@ class Page {
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
     const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
-      const top = TOP + (entry + (this.under ? 1 : 0)) * ROW;
+      // What a card's session is under is a line between the name and the rest.
+      const card = this.find((e) => e.hasClass("waiting-card") && elements(e).some((x) => (x as unknown) === el))[0];
+      const line = onCard > 0 && card !== undefined && elements(card).some((e) => e.hasClass("waiting-under"));
+      const top = TOP + (entry + (this.under || line ? 1 : 0)) * ROW;
       return { top, bottom: top + ROW, left: this.under ? 0 : this.main, right: 800 };
     }
     const rows = this.rows();
@@ -463,6 +466,37 @@ for (const [what, { key, done }] of Object.entries(ON_A_CARD)) {
     }
   });
 }
+
+test(`a second card of the same name adds a line to the first, whose button takes no press for ${SETTLED} ms after it moved`, async (t) => {
+  const waits = (id: string, minute: number): TaskEntry => ({ ...task(id, minute), name: "fix", mark: "waiting", wait: { kind: "question", card: false } });
+  for (const how of STRIKES) {
+    await withPage(
+      t,
+      async (page) => {
+        await page.send(page.find((e) => e.hasClass("rail-waiting"))[0] as FakeElement, ["click"]);
+        page.now += 5000;
+        const button = () => page.find((e) => e.getAttribute("data-settles") === "open:one")[0] as FakeElement;
+        const lines = () => page.find((e) => e.hasClass("waiting-under")).map((e) => e.textContent);
+        const before = page.rect(button()).top;
+        assert.deepEqual(lines(), []);
+        page.tasks = [...page.tasks, waits("second", 4)];
+        await page.refresh();
+        assert.deepEqual(lines(), ["under two"]);
+        assert.equal(page.rect(button()).top, before + ROW, "the line moved the button");
+        page.now += SETTLED - 1;
+        await page.press(button(), how);
+        assert.equal(page.opened(), undefined, `${how}, too soon`);
+        page.now += 1;
+        await page.press(button(), how);
+        assert.equal(page.opened(), "one", how);
+      },
+      (page) => {
+        page.tasks = [waits("one", 3), task("two", 2)];
+        page.links = [{ id: "one", parent: "two" }];
+      },
+    );
+  }
+});
 
 test("a row that was gone for a moment takes a press at once in the place it had", async (t) => {
   await withPage(t, async (page) => {

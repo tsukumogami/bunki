@@ -281,7 +281,7 @@ test("three sessions that wait show three cards and the count 3, each named; nee
     const b = screen(root);
     assert.equal(lines(b), "3 sessions wait on you.");
     assert.deepEqual(cards(b), ["perm 1", "deep 1", "ender 1"], "the one that's answered here first, then the longest wait");
-    assert.deepEqual(byClass(b, "waiting-under").map((e) => e.textContent), ["under lead", "under second"], "each says whose it is, unless it's a top session");
+    assert.equal(byClass(b, "waiting-under").length, 0, "no two have one name, so none says what it's under");
     assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["now", "2 min", "1 min"], "how long each has waited");
     // The rows say it of the same three.
     const saying = byClass(root, "task").filter((row) => part(row, "state-word") === "Waiting on you");
@@ -293,8 +293,8 @@ test("three sessions that wait show three cards and the count 3, each named; nee
     // Closed, a card says its session's name, its age and what it asks, each once.
     assert.equal(first.textContent, "Question lead/1?");
     assert.deepEqual(byClass(b, "waiting-card").slice(1).map((c) => c.textContent), [
-      " Waiting on you deep 2 min2 minutesunder leadQuestion lead/1?Open the session",
-      " Waiting on you ender 1 min1 minuteunder secondQuestion second/1?Open the session",
+      " Waiting on you deep 2 min2 minutesQuestion lead/1?Open the session",
+      " Waiting on you ender 1 min1 minuteQuestion second/1?Open the session",
     ]);
     // The fake core reads no raiser (404), so neither need can tell whether
     // its raiser is stopped on it, and each says so. The card names the raiser.
@@ -324,6 +324,21 @@ test("three sessions that wait show three cards and the count 3, each named; nee
     await click(allow);
     assert.ok(core.calls.includes("POST /api/tasks/perm/requests/r1"), core.calls.join("\n"));
   });
+});
+
+test("cards of one name say what each is under, unless it's a top session, and a card whose name is its own says nothing", async () => {
+  const waiting = { mark: "waiting" as const, wait: { kind: "permission" as const, card: true } };
+  const under = async (names: Record<string, string>) => {
+    const list = doc([task("lead"), ...["one", "two", "three"].map((id) => task(id, { ...waiting, name: names[id] }))]);
+    let read: [string, string | null][] = [];
+    await mounted(views(list, answered([WS], [{ id: "one", parent: "lead" }, { id: "two", parent: "lead" }]), new Map()), async (root) => {
+      read = byClass(screen(root), "waiting-card").map((c) => [part(c, "home-name") ?? "", part(c, "waiting-under")]);
+    });
+    return read.sort(([a, b], [c, d]) => `${a} ${b}`.localeCompare(`${c} ${d}`));
+  };
+  assert.deepEqual(await under({ one: "fix", two: "check", three: "write" }), [["check", null], ["fix", null], ["write", null]]);
+  assert.deepEqual(await under({ one: "fix", two: "fix", three: "write" }), [["fix", "under lead"], ["fix", "under lead"], ["write", null]]);
+  assert.deepEqual(await under({ one: "fix", two: "check", three: "fix" }), [["check", null], ["fix", null], ["fix", "under lead"]], "the top session is under none");
 });
 
 test("a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices", async () => {

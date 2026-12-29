@@ -2956,7 +2956,7 @@ code,
 }
 
 .waiting-title {
-  margin: 0 0 var(--s-1);
+  margin: 0 0 2px;
   font-size: var(--t-title);
   line-height: var(--lh-title);
   font-weight: 600;
@@ -2979,12 +2979,16 @@ code,
   box-shadow: 0 1px 2px var(--sheet-card-shade);
 }
 
+/* A little wider than its words on both sides, as the question under it is, for
+ * the sake of its fill. */
 .waiting-card-heading {
   display: flex;
   align-items: baseline;
   gap: var(--s-2);
-  width: 100%;
-  padding: 0;
+  width: calc(100% + 2 * var(--s-1));
+  margin-right: calc(-1 * var(--s-1));
+  margin-left: calc(-1 * var(--s-1));
+  padding: 0 var(--s-1);
   border: 0;
   background: none;
   color: var(--ink);
@@ -2995,6 +2999,15 @@ code,
 
 .waiting-card-heading .home-name {
   font-weight: 600;
+}
+
+.waiting-card-heading .home-age {
+  line-height: var(--lh-row);
+}
+
+/* The heading's own gap stands between the mark and the name. */
+.waiting-card-heading .mark-shape {
+  margin-right: 0;
 }
 
 .waiting-word {
@@ -3042,8 +3055,8 @@ code,
   box-shadow: none;
 }
 
-/* In a narrow window the buttons go under each other, and the card gives up
-   its side padding, so no button leaves the window. */
+/* In a narrow window the buttons go under each other, so none leaves the
+   window. */
 .waiting-card .permission-card .actions {
   flex-wrap: wrap;
 }
@@ -3057,8 +3070,13 @@ code,
   margin: var(--s-2) 0 0;
 }
 
+/* The button's own margin is all the room under the last question. */
+.waiting-item:last-child .ask-toggle:last-child {
+  margin-bottom: 0;
+}
+
 .waiting-open {
-  margin-top: var(--s-3);
+  margin-top: 10px;
   padding: 5px 14px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
@@ -3067,13 +3085,6 @@ code,
   font-size: var(--t-row);
   line-height: var(--lh-row);
   font-weight: 600;
-}
-
-@media (max-width: 600px) {
-  .waiting-card {
-    padding-right: var(--s-1);
-    padding-left: var(--s-1);
-  }
 }
 
 /*

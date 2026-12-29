@@ -36,7 +36,8 @@ interface Props {
 
 // WaitingCards draws the Waiting screen's cards, one for each session that
 // waits on the person: its name and how long it has waited, the session it's
-// under, then all it asks. A permission request is answered in the card itself.
+// under where another card has the same name, then all it asks. A permission
+// request is answered in the card itself.
 // A question is answered in the session, so a card with anything but a
 // permission request ends with a button that opens it.
 export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
@@ -52,7 +53,8 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const word = markWord(session.task, lost, wait);
         const seconds = waitedFor(card, inPlace.conversations, now);
         const waited = waitedWords(seconds);
-        const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
+        const named = cards.filter((c) => c.session.task.name === name).length;
+        const where = [workspaces ? session.workspace : "", named === 1 || top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
         // A session stopped on a question, or on nobody knows what, that also
         // recorded one may be stopped on that one or on another: a dialog that names
