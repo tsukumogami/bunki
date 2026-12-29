@@ -387,6 +387,7 @@ test("page: Start over an empty box sends nothing, leads to the box, and says so
     };
     fresh();
     assert.equal(start()?.hasAttribute("disabled"), false, "Start is on with only the text missing");
+    assert.equal(start()?.getAttribute("data-settles"), "start", "a notice that moves Start holds off a press on it (settle.tsx)");
     const before = above();
 
     for (const empty of ["", "  \n"]) {
