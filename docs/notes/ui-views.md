@@ -116,7 +116,8 @@ waits: `WaitingCards`
 (`ui/src/WaitingCards.tsx`) gives each its own card with a gold top edge, so the
 cards are as many as the number says, but for a session that isn't counted. A
 card has the session's name, how long it has waited (its oldest question, or its
-permission request), "under" and its top session's name when it has one, its
+permission request; "4 min" from `waitedWords` in `ui/src/waits.ts`, whose full
+words a screen reader hears), "under" and its top session's name when it has one, its
 workspace when the list holds several, then its items. A permission request is
 answered in the card itself, with no card of its own inside. A card with anything
 else ends in "Open the session", since a question is answered there. A question
@@ -152,7 +153,9 @@ pointer.
 A row, a toggle, an entry of Overview or a workspace's line (`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
 press there may be meant for that one. Only buttons count, no link or text field, and
-none under the list laid over a narrow window (`inert`). Anywhere else it takes a
+none under the list laid over a narrow window (`inert`). A message's Copy
+(`message-copy`) doesn't count either: there's one for each message, and measuring
+them all on every scroll costs more the longer the conversation. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`. The second click of
@@ -646,6 +649,21 @@ calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
+What was sent to a session stands at the right on a shade of its own, as typed,
+and what the session wrote at the left with no shape. No name of a message's kind shows: a
+hidden line (`.message-by`) says "Request", "Sent to the session" or "The session".
+The record doesn't say who sent a message, and another session can, so it never says
+"you". The day line over a day's first message is a list element with no
+`data-item`, so the reading place is kept by the message and not by the day, which
+goes to an earlier message once that loads. Only messages begin a day. The row under
+a message with its time and Copy (`ui/src/MessageTools.tsx`) always takes its room
+and only its opacity changes, so nothing moves under the pointer; its Copy is a
+Tab stop on each message. Every time of day in the page comes from `ui/src/times.ts`, and
+`useToday` there draws the days anew past midnight; `ui/test/times.test.ts` fails on
+another way of writing one. `ui/test/messagelook.test.tsx` covers the rest.
+The messages, the cards and Earlier messages stand in a column at most 700 pixels
+wide, centred in the part that scrolls, which itself runs to the sheet's edges: the main
+area has no padding while a conversation shows, and each part brings its own.
 A conversation reads oldest first, as a chat does, with no setting and no other
 order. The header, its notices and the tool-call control stay at the top and the
 message box at the bottom. The notice a refused or unclear removal leaves is one
@@ -933,7 +951,8 @@ yet. `drafts.ts` is still the one the page uses.
 A question of the session that bunki-core holds
 ([how](core-permission-requests.md)) shows as `ui/src/QuestionCard.tsx`, in the
 conversation only, after the items and any permission card, with the
-session's words in one shaded block per question and bunki's outside them. Words
+session's words in one shaded block per question and bunki's outside them, under "The
+session asks, in its own words:". Words
 typed for a question that goes away before they're sent, and the sentence that
 says a reply failed, stay there until the person closes them or leaves the
 conversation. What came of an answer or a Dismiss stays until the next question.

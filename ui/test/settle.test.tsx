@@ -79,6 +79,8 @@ class Page {
   // asks says that session one asks a question of its own and one for another
   // session, and has a command to copy.
   asks = false;
+  // said is what session one's conversation holds.
+  said: { id: string; kind: string; text: string }[] = [];
   // listed is when bunki-core has the list.
   listed: Promise<void> = Promise.resolve();
   // rest is how long the first list has stood there when a test begins.
@@ -121,7 +123,7 @@ class Page {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -1030,4 +1032,28 @@ test("a window resized moves its rows too", async (t) => {
     await page.clickAt(MIDDLE);
     assert.equal(page.opened(), undefined);
   });
+});
+
+test("a message's Copy isn't measured, however many messages there are", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      await page.clickAt(TOP + ROW / 2);
+      assert.equal(page.opened(), "one");
+      const copies = page.find((e) => e.localName === "button" && e.textContent === "Copy");
+      assert.equal(copies.length, 3, "every message has its Copy");
+      const measured = new Set<unknown>();
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        measured.add(el);
+        return rect(el);
+      };
+      await page.send(page.list(), ["scroll"]);
+      assert.ok(measured.has(page.row("one")), "the guard looked");
+      assert.equal(copies.filter((copy) => measured.has(copy)).length, 0);
+    },
+    (page) => {
+      page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
+    },
+  );
 });
