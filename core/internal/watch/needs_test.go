@@ -895,12 +895,18 @@ func TestOlderAnswerNeverReplaces(t *testing.T) {
 
 	c.take("s-a", forever)
 	c.goes(8 * time.Second)
+	// An answer told by hand has the reads that are due start, the new session's too.
+	c.take("s-again", forever)
+	c.tell("s-again", asks(need("report-check", 14, "its own", 0)))
 	c.niwa.set(func() { c.niwa.result.Sessions[0].SessionID = "s-again" })
 	c.List(context.Background())
 	c.settleHeld()
 	c.wantNeeds("with another harness session in the entry", "d-a", "reading:")
 	tell(13, "of the one before")
 	c.wantNeeds("told of the harness session before", "d-a", "reading:")
+	c.settleHeld()
+	c.ends(func(*needsRun) bool { return true })
+	c.wantNeeds("once its own read answered", "d-a", "ok: its own")
 }
 
 // settleHeld waits for all but the needs reads held up.

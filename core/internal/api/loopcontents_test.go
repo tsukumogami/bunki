@@ -14,6 +14,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // countedAsks is an askList that counts koto's runs. With once set, every run but
@@ -66,7 +67,7 @@ func newSaidByLoop(t *testing.T, koto *contentKoto, second time.Duration, before
 		}
 	})
 	t.Cleanup(func() { w.srv.StopRuns(0) })
-	w.srv.watch.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
+	w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
 	return w
 }
 
@@ -92,7 +93,7 @@ func (w *saidByLoop) cycles(n int) {
 		before := w.needs.runs.Load()
 		w.set.Add(int64(time.Hour)) // A clock that's set has a cycle begin.
 		w.until("another needs read of the loop's", func() bool { return w.needs.runs.Load() > before })
-		w.srv.watch.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}, {Workspace: "/ws", Open: "d1"}}})
+		w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}, {Workspace: "/ws", Open: "d1"}}})
 		for range 3 {
 			w.route()
 		}
@@ -224,6 +225,61 @@ func TestTheLoopKeepsTheContentRules(t *testing.T) {
 			t.Errorf("koto ran %d times in all, want twice", n)
 		}
 	})
+}
+
+// Once the last window has left, the contents in line and the second look still owed
+// are read, and nothing beyond them: no needs answer comes any more, so a content
+// that can't be read isn't tried again.
+func TestContentsOwedAsTheLastWindowLeaves(t *testing.T) {
+	const second, third = "anchor-s1/000000000002", "anchor-s1/000000000003"
+	koto := &contentKoto{answers: []any{saysNothing, saysSomething, errors.New("cut"), saysSomething}, hold: make(chan struct{})}
+	w := newSaidByLoop(t, koto, 50*time.Millisecond, func(w *saidByLoop) { w.needs.ids = []string{loopsAsk, second, third} })
+	w.until("the first content read", func() bool { return koto.ran(loopsAsk) == 1 })
+	w.srv.watch.SetFeed("f", store.Interest{})
+	needs := w.needs.runs.Load()
+	close(koto.hold)
+	c := w.srv.contents
+	for id, want := range map[string]string{loopsAsk: pagedata.ContentRead, second: pagedata.ContentRead, third: pagedata.ContentUnreadable} {
+		w.until("the content of "+id+" to be "+want, func() bool {
+			content, _ := c.of(id)
+			return content.Status == want
+		})
+	}
+	w.content.Add(int64(ContentRetry))
+	w.set.Add(int64(time.Hour)) // A clock that's set has a cycle begin.
+	time.Sleep(4 * watch.Tick)  // With a window, it would have read the needs by now.
+	if n := w.needs.runs.Load(); n != needs {
+		t.Errorf("koto read the needs %d times after the last window left, want none", n-needs)
+	}
+	for id, want := range map[string]int{loopsAsk: 2, second: 1, third: 1} {
+		if n := koto.ran(id); n != want {
+			t.Errorf("koto ran %d times for the content of %s, want %d", n, id, want)
+		}
+	}
+}
+
+// A content that's read after the last feed has ended is put in the entry with no feed
+// there, and is in the first commit of the next one. No second needs answer comes.
+func TestTheNextFeedHasAContentReadWithoutOne(t *testing.T) {
+	koto := &contentKoto{answers: []any{saysSomething}, hold: make(chan struct{})}
+	var f *feeding
+	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) {
+		w.needs.once = true
+		f = newFeeding(t, w.srv, nil) // It sets what the loop's reads run under.
+	})
+	w.saysOf(pagedata.ContentReading)
+	w.srv.watch.EndFeed("f")
+	close(koto.hold)
+	w.saysOf(pagedata.ContentRead)
+
+	var e store.Needs
+	first := f.feed(`[{"workspace":"/ws"}]`).commit("the first commit")
+	if err := json.Unmarshal(first.Put[string(store.NeedsKey("d1"))], &e); err != nil || !first.Whole {
+		t.Fatalf("the next feed begins with %+v: %v", first, err)
+	}
+	if len(e.Needs) != 1 || e.Needs[0].Content.Status != pagedata.ContentRead || e.Needs[0].Content.Needed == nil || e.Needs[0].Content.Needed.Text != "Merge it" {
+		t.Errorf("the next feed begins with the needs %+v, want the content read in between", e)
+	}
 }
 
 // The end of bunki-core waits until the loop has been told of a content just read,

@@ -159,9 +159,9 @@ first-open prompts are recorded in the section's setup notes.
   push creating the branch. On the walk machine, the bare repository lists
   the new branch.
 
-## J3a: Reply at Your turn
+## J3a: Reply at Replied
 
-- **Setup:** a session whose mark reads "Your turn".
+- **Setup:** a session whose mark reads "Replied".
 - **Do:** Write a reply in the Message box and press Send.
 - **Expect:** "Sent: <your text>", and the session's next turn answers it.
 
@@ -190,17 +190,17 @@ first-open prompts are recorded in the section's setup notes.
 
 - **Do:** Return to bunki right after answering.
 - **Expect:** within 30 seconds of the answer, the notice is gone and the
-  session's mark reads "Working" or "Your turn".
+  session's mark reads "Working" or "Replied".
 
 ## J3e: A reply to a session niwa reads as busy
 
-- **Setup:** J2b's session, in a niwa worktree, with its mark reading "Your
-  turn". When niwa hasn't moved it into one after its git command, send it,
+- **Setup:** J2b's session, in a niwa worktree, with its mark reading
+  "Replied". When niwa hasn't moved it into one after its git command, send it,
   from the Message box, a request to use its EnterWorktree tool to move into
   a new worktree of the walk repository, and wait for its answer; the result
   line says which route was taken.
 - **Do:** Write a first reply in the Message box and press Send. Let the
-  turn it starts end, until the mark reads "Your turn" again. Then write a
+  turn it starts end, until the mark reads "Replied" again. Then write a
   second reply, press Send, and time it from that send.
 - **Expect:** within 90 seconds of the second send (90 included), one of
   two outcomes: the session's next turn answers the reply, or the reply's
@@ -636,9 +636,9 @@ niwa and links a niwa issue instead of a bunki one.
 
 ### J7b: The states in greyscale
 
-- **Do:** Bring about each state: Working (a session kept running), Your
-  turn (a session whose turn ended), Not running (a session stopped with
-  `niwa stop`), Unknown (bunki-core can't be read, for example paused with
+- **Do:** Bring about each state: Working (a session kept running),
+  Replied (a session whose turn ended), Not running (a session stopped with
+  `niwa stop`), Can't tell (bunki-core can't be read, for example paused with
   `SIGSTOP` for half a minute and resumed) and a session niwa refuses a
   message to (move its instance folder aside, send it a message from its
   conversation, and put the folder back). Open each one's conversation and
@@ -655,8 +655,8 @@ niwa and links a niwa issue instead of a bunki one.
   form and the flat list, search the page's visible text plus `title`,
   `aria-label`, `aria-description`, `placeholder` and `alt`, the buttons'
   and fields' values and the document title for `tasks?` as a whole word in any
-  case. With a permission request waiting and a session at its turn
-  listed, so both gold marks are on the page, sweep every visible element's
+  case. With a permission request waiting, so its gold mark is on the
+  page, and a session at its turn listed, whose mark isn't gold, sweep every visible element's
   computed colours (text, background, border, fill, stroke, outline)
   against the gold tokens, on the conversation and on the home view.
 - **Readings:** the lines found; where the band sat in the rail; the
@@ -664,9 +664,9 @@ niwa and links a niwa issue instead of a bunki one.
   computed to a gold token.
 - **Expect:** no "task", the band at the top of the list, the card's edge a
   gold the band uses, and gold only on the band, the permission card's
-  edge and the Your turn and Waiting on you marks. The design draws those
-  two marks in gold as the same "waits on you" signal shown on one session,
-  so FV11's "gold used nowhere else" means nowhere but those four places
+  edge and the Waiting on you mark and its word. The design draws the mark
+  in gold as the same "waits on you" signal shown on one session,
+  so FV11's "gold used nowhere else" means nowhere but those places
   (settled in [bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
 - **Result line:** `- J7c, Ubuntu: <value>. <search and result>; <band>; <card edge and band>; <each place gold showed, marks named>.`
 

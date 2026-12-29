@@ -1,6 +1,6 @@
 // Covers rule 5 of what a stopped session's wait says (src/waits.ts): a stop
 // with nothing armed is decided by the mode read. An interactive session is
-// the person's turn, one that isn't is the Unarmed fault with its reason's
+// the person's turn, one that isn't is the Stuck fault with its reason's
 // line, a mode read that can't tell (or a koto with no mode read at all) is
 // can't tell, and before the first mode answer the stop stays pending. It
 // covers too which sessions get a mode read and the collapsed node's count.
@@ -53,7 +53,7 @@ const NOT_INTERACTIVE: ModeRead = { state: "read", doc: { status: "not_interacti
 const UNREADABLE: ModeRead = { state: "read", doc: { status: "unreadable" } };
 const FAILED: ModeRead = { state: "failed" };
 
-test("an interactive stop with nothing armed is the person's turn: Your turn, Turn ended", () => {
+test("an interactive stop with nothing armed is the person's turn: Replied, Turn ended", () => {
   for (const read of [unarmed("none-declared"), unarmed("no-signal"), unarmed("all-met", [{ ...CHECKS, met: true }])]) {
     const w = sessionWait(task("a"), read, ctx, INTERACTIVE);
     assert.equal(w.kind, "owner_turn");
@@ -63,7 +63,7 @@ test("an interactive stop with nothing armed is the person's turn: Your turn, Tu
   }
 });
 
-test("a stop that isn't interactive is Unarmed, with its reason's line", () => {
+test("a stop that isn't interactive is Stuck, with its reason's line", () => {
   const cases: [string, WaitRead, string][] = [
     ["none-declared", unarmed("none-declared"), "Stopped with nothing declared"],
     ["no-signal", unarmed("no-signal"), "Waiting on checks: build, lint, but nothing will wake it"],
@@ -98,7 +98,7 @@ test("a mode read that can't tell, or failed, reads can't tell and keeps the har
   }
 });
 
-test("a koto with the wait read but no mode read makes every unarmed stop can't tell, never Unarmed", () => {
+test("a koto with the wait read but no mode read makes every unarmed stop can't tell, never Stuck", () => {
   // The mode run exits 2 on such a koto, which the core maps to unreadable.
   for (const read of [unarmed("none-declared"), unarmed("no-signal"), unarmed("all-met", [{ ...CHECKS, met: true }]), unarmed("no-signal", [], { wait: null })]) {
     const w = sessionWait(task("a"), read, ctx, UNREADABLE);
@@ -156,7 +156,7 @@ test("only a session at its turn with no hold whose wait answer is ok with nothi
   assert.deepEqual(modeIds(tasks, waits), ["unarmed", "ended", "none"]);
 });
 
-test("unarmedHidden counts the hidden sessions whose wait reads Unarmed", () => {
+test("unarmedHidden counts the hidden sessions whose wait reads Stuck", () => {
   const tasks = [task("a"), task("b"), task("c"), task("d")];
   const waits = sessionWaits(
     tasks,

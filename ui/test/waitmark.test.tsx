@@ -1,6 +1,6 @@
 // A session waiting on the person is drawn as the visual design's gold
-// diamond, the shape the Your turn mark is built on, and not as an icon of its
-// own: in the rail's rows and in the conversation's header alike.
+// diamond, with an exclamation mark, and not as an icon of its own: in the
+// rail's rows and in the conversation's header alike.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";

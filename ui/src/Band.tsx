@@ -47,7 +47,7 @@ export const TURN_ENDED = "Turn ended";
 // waitWords name what a harness wait is stopped on.
 export const waitWords: Record<string, string> = holdWords;
 
-// waitWord names a harness wait; a Waiting session whose kind isn't known
+// waitWord names a harness wait; a Waiting on you session whose kind isn't known
 // reads as its mark does.
 export function waitWord(task: TaskEntry): string {
   const kind = task.wait?.kind;
@@ -109,7 +109,7 @@ export function itemKey(item: BandItem): string {
 
 // bandLead is an entry's second line before its age: its state's word, or
 // for a harness wait what it's stopped on, and who started it, for example
-// "Your turn · started by you" or "Question · started by manager". Who
+// "Replied · started by you" or "Question · started by manager". Who
 // started it is left out while its workspace's lineage can't say.
 function bandLead({ starter }: Placed, word: string): string {
   if (starter === undefined) {
@@ -119,7 +119,7 @@ function bandLead({ starter }: Placed, word: string): string {
 }
 
 // BandLine draws an entry's second line: lead, then the age in a span of
-// its own as a row's is, so a long lead is cut before the age is. The age
+// its own, so a long lead is cut before the age is. The age
 // is left out when the session has no readable creation time.
 function BandLine({ lead, created, now }: { lead: string; created: string | null; now: number }) {
   const ago = age(created, now);

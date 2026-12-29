@@ -178,7 +178,7 @@ to koto has to send koto's label, not the one shown.
 `GET /api/tasks/{id}/wait` answers
 the `bunki.wait/v1` document of a listed task, what koto says a stopped
 session waits for (`core/internal/waits`). Only a session bunki-core marks
-Your turn or Waiting is read; any other answers `{"status":"not_stopped"}`
+`your_turn` or `waiting` is read; any other answers `{"status":"not_stopped"}`
 without koto. bunki-core runs `koto wait show --harness-session <id>
 --format v1` from `/`, through `kotorun`'s `WaitByHarness`, with the
 listing's environment rule, 3-second `Timeout`, kill and 1 MiB cap
@@ -239,7 +239,7 @@ map's expiry on an injected clock.
 
 `GET /api/tasks/{id}/mode` answers the `bunki.mode/v1` document,
 whether koto counts a stopped session as interactive, which decides a stop
-with nothing armed. Only a session bunki-core marks Your turn (stopped, no
+with nothing armed. Only a session bunki-core marks `your_turn` (stopped, no
 harness hold) is read; any other answers `{"status":"not_asked"}` without
 koto. bunki-core runs `koto session mode get <id>` from `/`, through
 `kotorun`'s `Mode`, with the same `HarnessID`, environment rule, timeout,
@@ -257,17 +257,18 @@ at most one mode read at a time, shared the same way, and at most two start
 koto at once (`ModeSlots` in `core/internal/api/mode.go`), counted apart
 from every other route's slots. The page asks for it only for a session
 whose wait answer is `ok` with nothing armed (`armed` false, or a wait
-that's null or ended): interactive reads Your turn, "Turn ended"; not
-interactive is the Unarmed fault, the danger triangle, with its reason's
+that's null or ended): interactive reads Replied, "Turn ended"; not
+interactive is the Stuck fault, the danger triangle, with its reason's
 line; unreadable or a failed read is can't tell.
 
 ## Waits and modes in the watch loop
 
 `core/internal/watch/koto.go` reads the wait of each stopped session some window
-shows (`Loop.Show`), and its mode when the wait's answer leaves the stop's
-meaning to it: Your turn, `ok` and nothing armed. The answers go into the
-session's entry in the store. Nothing calls `Show` outside tests yet, so in the
-app the loop runs no koto and the routes above are all there is.
+shows, and its mode when the wait's answer leaves the stop's meaning to it: marked
+`your_turn`, `ok` and nothing armed. The answers go into the session's entry in the
+store. What windows show comes from the feeds (`Loop.SetFeed` in `open.go`). The
+page opens none yet, so in the app the loop runs no koto and the routes above are
+all there is.
 
 A read is run only on a sign that its answer may have changed. For a wait
 that's: a new stop, or one a window comes to show; the session's status record
@@ -295,8 +296,9 @@ of a path only in koto's own form (`waits.Answer.Session`).
   presence loop therefore takes its leases through `Loop.Leases`, which compares
   koto's answer to a renewal with the mode the loop holds. When only that
   lease's end differs (`waits.Mode.Renews`), the answer takes the held one's
-  place and the file as it is then counts as seen. Anything else is left for the
-  next look to find, which is a sign.
+  place and the file as it is then counts as seen, so nothing is read. Anything else
+  is left for the next look to find, which is a sign. So is a renewal while a read of
+  the mode is under way, and that read is run again.
 - While the mode's read is failing the loop may hold no mode, so koto's answer
   is compared with its answer to the lease before (`kotoState.leased`). A renewal
   is no sign then either: it starts no tries over, and one that got no answer
@@ -319,25 +321,41 @@ of a path only in koto's own form (`waits.Answer.Session`).
 - Two of niwa's entries can name one session. A renewal is settled for each.
 - A failed read says `unreadable` at once and is tried again 5, 10, 30 and 60
   seconds after each failure in a row, then every 5 minutes until it succeeds
-  (`retries`). A sign starts it over from 5 seconds. What another read does
-  changes none of that: a good answer may be from before koto broke, so it can't
-  tell that koto is back. One lasting failure costs four reads in about two
-  minutes, then 12 an hour. `koto_failures_test.go` counts that.
+  (`retries`). A sign starts it over from 5 seconds. Opening the session doesn't:
+  it only puts a read that's due already before the others, or a page that connects
+  again and again would have koto tried each time. Refresh does start it over
+  (`reading.refresh`), and no second read runs beside one under way. What another
+  read does changes none of that: a good answer may be from before koto broke, so
+  it can't tell that koto is back. One lasting failure costs four reads in about
+  two minutes, then 12 an hour. `koto_failures_test.go` counts that.
 - An `update_koto` answer isn't a failure. While it holds, no wait is asked and
   no failed mode is tried again, until the program on the search path is another
-  file. It's shown for a wait that failed before it too.
+  file. It's shown for a wait that failed before it too. The program is looked at
+  while any read is failing as well, a raiser's wait included (`wantsProgram`), and
+  another file there has the failed ones tried again: a koto that gained the waits
+  may still lack the mode read, and the one after it have that.
+- A look at the harness's folder that fails marks every session Can't tell. That says
+  nothing of a stop, so its answers stay. They go when a look says the session works
+  again, or it leaves niwa's list. The wait of a listed session that raised a need
+  stays too. No read of it starts meanwhile: what a sign asks for is run once a look
+  says how the session is.
 - The loop takes its slots from the routes' own (`WaitSlots`, `ModeSlots`) and
   never waits for one: what finds none free stays owed. Reads that only fill in
   what a window newly shows, and retries, take two wait slots and one mode slot
   at most (`maxFilling`), so a round of retries leaves slots for the routes and
   for a new stop. What a session is owed as a person opens it goes before both.
   Retries come last, in the order they fell due, so each gets its turn however
-  many there are.
+  many there are. The rest goes newest stop first, but any read that has waited 10
+  seconds (`turnAfter`) goes before all others, the longest wait first, and one let
+  go of for a sign goes on waiting from when it first did. Otherwise
+  a few sessions whose logs move every second would keep a slow koto to themselves.
   A read given up on keeps its slot until koto is gone.
 - What a window showed is kept 30 seconds after it left (`lingers`), so a reload
   asks nothing. Meanwhile signs are noted and no read is run.
 
-`core/internal/watch/koto_test.go` covers these on a clock the test moves, and
+`core/internal/watch/koto_test.go` covers these on a clock the test moves, with failed
+reads, renewals, the ends of leases and the turns reads take in the `koto_failures`,
+`koto_renewals`, `koto_lapses` and `koto_turns` test files beside it, and
 `core/internal/api/koto_slots_test.go` counts the reads that run at once, on a
 stand-in for koto, with the loop and the routes both asking.
 
@@ -347,8 +365,8 @@ For the workspaces a window shows, the loop also reads the needs of each session
 tree (`core/internal/watch/needs.go`) and the waits of the sessions that raised
 them (`raisers.go`), and for the sessions a window has open their workflow steps
 (`steps.go`). They're the store's `needs/<top>`, `raiser/<top>/<name>` and
-`steps/<id>`. With no window's word none of it runs, which is how the app is
-today.
+`steps/<id>`. With no feed none of it is started by the clock, but for what an ended
+feed leaves behind (below), and the page opens none yet.
 
 Which tree a session is in, and which tree owns a need that two list, is worked
 out by `core/internal/lineage`'s `Trees` and `Owners`, by the page's rules. The
@@ -440,8 +458,9 @@ trees there are.
   needs that stayed, so what changed meanwhile counts.
 - A raiser is read by koto's name for it, by the rule the page has (`byName`, and
   `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
-  Unknown or Gone, nor when it's stopped in the same tree and its own wait is of
-  that very koto session. It's read again when its koto log moves, when a need
+  Can't tell or Session gone, nor when it's stopped in the same tree and its own
+  wait is of that very koto session. One that was read already keeps its answer
+  while it's Can't tell. It's read again when its koto log moves, when a need
   that names it changes, and when a session its answer names stops, starts or ends
   or a time in it comes. It fails and is tried again as a stop is, and takes only
   the slots that reads which fill in may take, after the stops. A koto too old to
@@ -453,9 +472,18 @@ trees there are.
   `unreadable`; no other is sent for that session until it's back. With both slots
   taken the read waits for the next tick.
 - As the last window leaves, needs reads still in line are taken back and nothing
-  more is read, but for the contents of asks an answer has listed already: those in
-  line and a second look still owed. The entries go 30 seconds later, as the waits'
-  do.
+  more is read, but for two things. The steps of what an ended feed had open are read
+  for the 15 seconds in which it still counts as open (`endedFor`). And the contents
+  of asks an answer has listed already are read: those in line and a second look still
+  owed. A needs read that runs by then goes on to its end, and the asks it's the first
+  to list have their contents read too, as do those whose content couldn't be read 5
+  minutes before or earlier. The entries go 30 seconds later, as the waits' do.
+- A new feed that finds those entries has nothing read by coming: the needs wait for
+  the next cycle (`passNeeds`) and the steps for their next turn (`passSteps`). A
+  session of the tree that stopped in between still brings a read of its needs. A
+  window that comes back in the same feed has them read at once.
+- Refresh tries a raiser's failed wait again, in the window's workspace. Needs and
+  steps come by their cycle whatever happened, so it doesn't touch them.
 
 A slow needs read holds up no tick, no wait, no mode and no steps, and one alone no
 other tree. Two at once have both of the needs reads' slots, for up to 30 seconds,
@@ -471,6 +499,9 @@ The task list,
 conversation, lineage, steps, needs, wait and mode documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
 `schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json`,
-`schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, are
+`schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, and the feed's lines',
+`schema/bunki.feed.v1.json`, are
 generated from the Go types by
-`core/tools/schemagen`; rerun it after changing them.
+`core/tools/schemagen`; rerun it after changing them. The feed's comes from the
+store's types, with what they can't say (each kind of line, each kind of key) in
+`core/tools/schemagen/feed.go`.
