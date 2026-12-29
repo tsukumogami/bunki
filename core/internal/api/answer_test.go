@@ -665,6 +665,7 @@ func (treesKoto) Content(context.Context, kotorun.NeedID) (kotorun.Result, error
 // no answer anywhere, and the page is told so. The one opened on the local store
 // gets it there, and the shared store gets a copy. Both are what koto 0.65.0 does.
 func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
+	EmptyEnvironment(t)
 	const local = `{"env": {"KOTO_SESSION_BACKEND": "local"}}`
 	home, bin := realFolder(t), t.TempDir()
 	for _, d := range []string{"local", "shared"} {
@@ -834,9 +835,9 @@ func masking(text string, values []string) string {
 	return text[:min(len(text), 8000)]
 }
 
-// emptyEnvironment leaves this process no environment but a PATH until the test
+// EmptyEnvironment leaves this process no environment but a PATH until the test
 // ends. A line that prints all of it then shows nothing of whoever runs the tests.
-func emptyEnvironment(t *testing.T) {
+func EmptyEnvironment(t *testing.T) {
 	t.Helper()
 	old := os.Environ()
 	t.Cleanup(func() {
@@ -866,7 +867,7 @@ const (
 // all stay empty.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
 	show := os.Getenv(showEnvironment) != ""
-	emptyEnvironment(t)
+	EmptyEnvironment(t)
 	const (
 		unread   = `{"code":"session_place_unread","reason":"$KOTO_SESSION_CLOUD_SECRET_KEY","error":"$KOTO_SESSION_CLOUD_ACCESS_KEY"}`
 		recorded = `{"schema":"bunki.need-answered/v1","result":"recorded"`
