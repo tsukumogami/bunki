@@ -19,7 +19,7 @@ import { STUCK_ADVICE } from "../src/rowSentences";
 import { TaskList } from "../src/TaskList";
 import type { Elsewhere, Need, Needs, TaskEntry, TaskList as TaskListDoc, WaitDoc, WaitItem } from "../src/types";
 import { cardsOf } from "../src/waitingCount";
-import { LINE_MAX, sessionWaits, type ModeRead, type SessionWait, type WaitRead } from "../src/waits";
+import { LINE_MAX, sessionWaits, STALE_TITLE, type ModeRead, type SessionWait, type WaitRead } from "../src/waits";
 import { answered } from "./answered";
 import { railFor } from "./railfor";
 
@@ -66,7 +66,7 @@ const asks = (...needs: string[]): WaitItem => ({ kind: "need", needs, met: fals
 type State = "armed" | "ended" | "no signal" | "all met";
 const STATES: readonly State[] = ["armed", "ended", "no signal", "all met"];
 
-function waitOf(items: WaitItem[], state: State): WaitRead {
+function waitOf(items: WaitItem[], state: State): Exclude<WaitRead, { state: "failed" }> {
   const doc: WaitDoc = {
     status: "ok",
     armed: state === "armed",
@@ -94,9 +94,10 @@ function plain(html: string): string {
 }
 
 // drawn is the page's three places for asker, its wait being of items.
-function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", interactive = false, keeper = "port-keeper"): Drawn {
+function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", interactive = false, keeper = "port-keeper", stale = false): Drawn {
   const needs = needsOf(over);
-  const reads = new Map([["asker", waitOf(items, state)]]);
+  const read = waitOf(items, state);
+  const reads = new Map<string, WaitRead>([["asker", stale ? { state: "failed", last: read } : read]]);
   const modes = new Map<string, ModeRead>([["asker", { state: "read", doc: { status: interactive ? "interactive" : "not_interactive" } }]]);
   const names = new Map(list.tasks.map((t) => [t.id, t.id === "keeper" ? keeper : t.name]));
   const waits = sessionWaits(list.tasks, reads, { needs, names, now: NOW, timeZone: "UTC" }, modes);
@@ -152,6 +153,13 @@ test("the row of a session that stopped with nothing armed names the session its
 test("the row of a session that stopped with nothing armed says so of an addressee that isn't listed", () => {
   const page = drawn([asks(PORT)], elsewhere({ kind: "session", name: RUN }), "no signal");
   assert.match(page.row, /^Waiting on another session, but nothing will wake it\. Write to it to get it going\. /);
+});
+
+test("the row's sentence of a Stuck session counts what else it waits for, and stays when the latest read failed", () => {
+  const more = drawn([asks(PORT), { kind: "checks", checks: ["build"], met: false }], elsewhere(toKeeper), "no signal");
+  assert.match(more.row, /^Waiting on port-keeper \+1 more, but nothing will wake it\. Write to it to get it going\. /);
+  const stale = drawn([asks(PORT)], elsewhere(toKeeper), "no signal", false, "port-keeper", true);
+  assert.ok(stale.row.startsWith(`Waiting on port-keeper, but nothing will wake it. Write to it to get it going. ${STALE_TITLE}. `), stale.row);
 });
 
 test("the row of a session that stopped with nothing armed says when nobody can say whom its question waits on", () => {
