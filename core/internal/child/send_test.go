@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,32 +12,51 @@ import (
 	"time"
 )
 
-// deaf is a program that never reads its input, so a message longer than a pipe
-// holds is never written whole.
-func deaf(t *testing.T) Program {
+// deaf launches a process that never reads its input, so a message longer than a
+// pipe holds is never written whole.
+func deaf(t *testing.T) Launch {
 	t.Helper()
 	return shell(t, "exec sleep 600")
 }
 
-// shell is a program that runs a shell script.
-func shell(t *testing.T, script string) Program {
+// shell launches the scripted program as a shell script. The script is a plain
+// file, not the program that's started: the program's description says why.
+func shell(t *testing.T, script string) Launch {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // a program has to be executable
+	path := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(path, []byte(script+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, err := NewProgram(path)
-	if err != nil {
-		t.Fatal(err)
+	return testLaunch(t, "--fake-script", path)
+}
+
+// A script that isn't there ends the scripted program with a status of its own
+// and a sentence, so a mistyped name doesn't look like a process with nothing to say.
+func TestAMissingScriptIsRefused(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	flags := []string{flagPrint, flagInputFormat, formatStream, flagOutputFormat, formatStream, flagVerbose, flagPromptTool, promptToolStream, "--fake-script"}
+	for _, tc := range []struct {
+		script []string
+		says   string
+	}{
+		{[]string{filepath.Join(folder, "mistyped")}, "no such file"},
+		{[]string{folder}, "isn't a file"},
+		{nil, "names no file"},
+	} {
+		out, err := exec.Command(filepath.Join(scripted.folder, "claude"), slices.Concat(flags, tc.script)...).CombinedOutput()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 6 || !strings.Contains(string(out), "--fake-script") || !strings.Contains(string(out), tc.says) {
+			t.Errorf("with the script %q it ended with %v and said %q, want status 6 and %q", tc.script, err, out, tc.says)
+		}
 	}
-	return p
 }
 
 // With no turn running, Send returns only once the message is written, and with
 // an error as soon as the process is being ended.
 func TestSendWaitsForTheWrite(t *testing.T) {
 	t.Parallel()
-	c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(deaf(t)))
+	c, err := Start(deaf(t), sessionID(t), testOwn(t), nil, withProgram(scripted))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,9 +179,9 @@ func TestExitRightAfterAWaitingMessagesStart(t *testing.T) {
 			queued := filepath.Join(t.TempDir(), "queued")
 			// It reads nothing, so a first message longer than a pipe holds keeps
 			// the next one's write from beginning.
-			program := shell(t, "until [ -e '"+queued+"' ]; do sleep 0.05; done\n"+
+			l := shell(t, "until [ -e '"+queued+"' ]; do sleep 0.05; done\n"+
 				`echo '{"type":"result","subtype":"success"}'`+"\n"+tc.then+"\nexec sleep 600")
-			c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(program))
+			c, err := Start(l, sessionID(t), testOwn(t), nil, withProgram(scripted))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -203,17 +223,17 @@ func TestExitRightAfterASentMessage(t *testing.T) {
 	t.Parallel()
 	const long = 4 << 20 // more than a pipe holds
 	// The process can otherwise be gone before Send knows that its write is done.
-	const waits = `until [ -e "$0.answered" ]; do sleep 0.01; done` + "\n"
-	for _, tc := range []struct{ name, program, message, unsure string }{
+	const waits = `until [ -e answered ]; do sleep 0.01; done` + "\n"
+	for _, tc := range []struct{ name, script, message, unsure string }{
 		{"nothing heard", "read -r line\n" + waits, "hello", "hello"},
 		{"it went to work", "read -r line\n" + waits + `echo '{"type":"assistant"}'`, "hello", ""},
 		{"Send failed", "read -r line </dev/null", strings.Repeat("x", long), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			program := shell(t, tc.program)
-			answered := filepath.Join(program.folder, "claude.answered")
-			c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(program))
+			l := shell(t, tc.script)
+			answered := filepath.Join(l.Folder, "answered")
+			c, err := Start(l, sessionID(t), testOwn(t), nil, withProgram(scripted))
 			if err != nil {
 				t.Fatal(err)
 			}

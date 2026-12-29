@@ -549,6 +549,23 @@ test("a hand-off notice's Copy takes no press for 700 ms after its card moved", 
   }
 });
 
+test("a conversation with no answer yet is read before those that have one", async (t) => {
+  await withPage(
+    t,
+    (page) => {
+      three(page);
+      page.failing.add("three");
+    },
+    async (page) => {
+      assert.deepEqual(page.asked, ["one", "two", "three"]);
+      page.asked = [];
+      page.failing.clear();
+      await page.pass(5000);
+      assert.deepEqual(page.asked, ["three", "one", "two"]);
+    },
+  );
+});
+
 for (const from of ["the Waiting screen", "the home view"]) {
   test(`${from} reads one conversation at a time, a slow one too, so a session opened meanwhile shows at once, and leaving ends the read`, async (t) => {
     await withPage(
