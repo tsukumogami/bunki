@@ -33,6 +33,11 @@
   --press: var(--rail-selected-press);
 }
 
+.tasks .current {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+}
+
 /* A held message's button keeps the main surfaces' white fill on the rail. */
 .held-task button {
   --hover: var(--main-hover);
@@ -218,6 +223,17 @@ time,
   padding: var(--s-1) var(--s-2) var(--s-4);
 }
 
+/* The bar is narrow, and its words need the width. */
+.tasks.bar .rail-scroll {
+  padding-inline: var(--s-1);
+}
+
+/* The menu stays where it is while the sessions under it scroll. */
+.menu {
+  flex: none;
+  padding: 0 var(--s-2) var(--s-1);
+}
+
 /* The list's edge, for a drag or the arrow keys. */
 .list-edge {
   position: absolute;
@@ -227,6 +243,7 @@ time,
   bottom: 0;
   width: 9px;
   cursor: col-resize;
+  user-select: none;
   touch-action: none;
 }
 
@@ -280,6 +297,7 @@ time,
   font-weight: 600;
 }
 
+.menu-item:disabled,
 .icon-item:disabled {
   color: var(--rail-off);
 }
@@ -301,8 +319,8 @@ time,
 }
 
 .menu-badge.replies {
-  background: var(--rail-ink);
-  color: var(--rail);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .icon-item .menu-badge {
@@ -2055,7 +2073,8 @@ time,
   margin-bottom: var(--s-3);
 }
 
-/* As high as the fold button beside it, which keeps its place in the bar. */
+/* As high as the fold button beside it, which keeps its place in the bar. It
+ * has a fill of its own, so it doesn't look like the row that's selected. */
 .rail-new {
   display: flex;
   align-items: center;
@@ -2066,8 +2085,8 @@ time,
   padding: 0 var(--s-3);
   border-radius: var(--r-2);
   border: 1px solid var(--rail-line);
-  background: var(--rail-selected);
-  color: var(--rail-ink);
+  background: var(--accent-tint);
+  color: var(--ink);
   font-weight: 700;
 }
 
