@@ -92,8 +92,8 @@ export function notifyBody(kind: NeedKind, text: string): string {
 // or a raiser that can't be read) is left out, so it reaches the main
 // process as silence. It reads the band only: the stopped-on rule stays in
 // stopRead. A need no wait in effect names is moved_past even while its mark
-// says holding: its raiser was given something else since it stopped on the
-// need, and the end of each such turn would notify again. The title is the
+// says holding: its raiser made a tool call or recorded another wait since,
+// and the end of each later turn would notify again. The title is the
 // raiser's listed name, else koto's name; select is the raiser's task when
 // it's listed, else the tree's top session.
 export function notifyBatch(band: NeedsBand): Batch {

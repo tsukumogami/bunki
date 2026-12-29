@@ -90,8 +90,9 @@ test("a question is stopped_on only while a wait in effect names it, while the p
   const HOST: WaitRecord = { ...NAMES, activity_hook: "host", items: [{ kind: "next-instruction", met: "unknown" }] };
   const { items: _, ...itemless } = NAMES;
   // drawn is the page's mark on r-turn's question and what the app is told
-  // of it, when koto marks the question blocking and gives this wait.
-  const drawn = (mark: Mark, wait: WaitRecord | null | undefined) => {
+  // of it, when koto marks the question blocking and gives this wait. An
+  // unlisted raiser has no mark of its own.
+  const drawn = (mark: Mark, wait: WaitRecord | null | undefined, listed = true) => {
     const read = answer("anchor-r-turn", [N1], 1_000_000) as Extract<WaitRead, { state: "read" }>;
     const doc: WaitDoc = { ...read.doc };
     if (wait === undefined) {
@@ -102,7 +103,7 @@ test("a question is stopped_on only while a wait in effect names it, while the p
     const told: WaitRead = { ...read, doc };
     const arranged = arrange([task("r-turn", mark)], lineage([]), undefined, false, railOrder);
     const needs = new Map<string, TreeRead>([
-      ["r-turn", { state: "ok", needs: [need(N1, "anchor-r-turn", "ask", "Ship the report?", 60, "r-turn")], unread: false, familyUnread: false }],
+      ["r-turn", { state: "ok", needs: [need(N1, "anchor-r-turn", "ask", "Ship the report?", 60, listed ? "r-turn" : undefined)], unread: false, familyUnread: false }],
     ]);
     const raisers = new Map([[raiserKey("r-turn", "anchor-r-turn"), told]]);
     const b = needsBand(arranged, needs, { reads: new Map([["r-turn", told]]), raisers, now: 1_000_000 });
@@ -122,6 +123,9 @@ test("a question is stopped_on only while a wait in effect names it, while the p
   assert.deepEqual(drawn("your_turn", itemless as WaitRecord), ["holding", "moved_past"], "a wait without items");
   assert.deepEqual(drawn("working", NAMES), ["not_holding", "moved_past"], "at work, a new wait that names it recorded");
   assert.deepEqual(drawn("your_turn", NAMES), ["holding", "stopped_on"], "stopped on the new wait");
+  assert.deepEqual(drawn("working", NAMES, false), ["holding", "stopped_on"], "unlisted, a wait that names it");
+  assert.deepEqual(drawn("working", STATE, false), ["holding", "moved_past"], "unlisted, a workflow state's wait, which doesn't name it");
+  assert.deepEqual(drawn("working", HOST, false), ["holding", "moved_past"], "unlisted, a host program's wait, which doesn't name it");
 });
 
 test("the band carries the read each stop was told from: its arrival, whether it was the harness read or a read by name, and whether a wait in effect named it", () => {
