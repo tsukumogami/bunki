@@ -6,7 +6,6 @@ import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./co
 import { Mark } from "./Mark";
 import { MessageTools } from "./MessageTools";
 import { PRESENCE_FAILED } from "./presence";
-import { StepLine, type StepLineState } from "./StepLine";
 import { dayWords, sameDay, timeWords, useToday } from "./times";
 import { endedWords } from "./toolWords";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
@@ -36,9 +35,6 @@ interface Props {
   card?: ReactNode;
   // footer holds the message box, which stays under the column that scrolls.
   footer?: ReactNode;
-  // steps is the task's workflow step, shown under the header; none shows
-  // nothing.
-  steps?: StepLineState | undefined;
   // toolsAtOpen shows tool calls from the start; they open hidden.
   toolsAtOpen?: boolean;
   // scroller is the main area, which the conversation fills. A key that
@@ -467,7 +463,6 @@ export function Conversation({
   state,
   card,
   footer,
-  steps,
   toolsAtOpen = false,
   scroller,
   removal,
@@ -537,7 +532,6 @@ export function Conversation({
             </ul>
           )}
         </header>
-        {steps !== undefined && <StepLine state={steps} />}
         {presenceFailed && (
           <p className="notice" role="status">
             {PRESENCE_FAILED}

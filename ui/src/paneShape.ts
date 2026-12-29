@@ -18,12 +18,12 @@ export function readPane(storage: Pick<Storage, "getItem">, root: string | null)
   const width = mine?.["paneWidth"];
   return {
     paneOpen: typeof mine?.["paneOpen"] === "boolean" ? mine["paneOpen"] : USUAL_PANE.paneOpen,
-    paneWidth: typeof width === "number" ? paneWidth(width) : USUAL_PANE.paneWidth,
+    paneWidth: typeof width === "number" ? wideEnough(width) : USUAL_PANE.paneWidth,
   };
 }
 
 export function writePane(storage: Pick<Storage, "getItem" | "setItem">, root: string | null, choice: PaneChoice): void {
-  keep(storage, root, { paneOpen: choice.paneOpen, paneWidth: paneWidth(choice.paneWidth) });
+  keep(storage, root, { paneOpen: choice.paneOpen, paneWidth: wideEnough(choice.paneWidth) });
 }
 
 // Covering is why the pane takes the conversation's place, if it does: the
@@ -44,7 +44,9 @@ export interface Pane {
 
 type Choice = FrameChoice & PaneChoice;
 
-export function paneWidth(width: number): number {
+// wideEnough keeps a width to the least the pane can have. How wide it can get
+// depends on the window, so paneOf sees to that.
+function wideEnough(width: number): number {
   return Number.isFinite(width) ? Math.max(PANE.least, Math.round(width)) : PANE.usual;
 }
 
@@ -58,7 +60,7 @@ export function paneOf(width: number, choice: Choice, covering: Covering): Pane 
   const most = width - left - MAIN_LEAST;
   const fits = most >= PANE.least;
   const shown = covering === "enlarged" ? "over" : !choice.paneOpen ? "folded" : fits ? "beside" : covering === "opened" ? "over" : "folded";
-  return { shown, width: Math.max(PANE.least, Math.min(paneWidth(choice.paneWidth), most)), most, fits };
+  return { shown, width: Math.max(PANE.least, Math.min(wideEnough(choice.paneWidth), most)), most, fits };
 }
 
 // Next is what a press changes: the choice that's kept, and what covers.

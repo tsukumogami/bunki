@@ -71,7 +71,9 @@ var origins = []origin{
 	{"CallFact", fromHarness, []string{"kind", "about", "files", "file_count", "state", "at", "ended_at", "size"}},
 	{"Sent", fromBunki, []string{"id", "text", "state", "sentence", "sent_at"}},
 
-	{"Needs", fromKoto, []string{"status", "unread", "family_unread", "needs"}},
+	{"Needs", fromKoto, []string{"status", "unread", "family_unread", "needs", "elsewhere", "settled"}},
+	{"Elsewhere", fromKoto, []string{"identity", "waiting_on"}},
+	{"Addressee", fromKoto, []string{"kind", "name", "id"}},
 	{"Needs", fromBunki, []string{"read_failed", "slow"}},
 	{"Need", fromKoto, []string{"identity", "need_kind", "text", "shortened", "full_text", "notify_text", "choices", "raised_by", "raised_at", "content"}},
 	{"NeedRaiser", fromKoto, []string{"name", "id"}},

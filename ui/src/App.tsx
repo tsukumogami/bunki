@@ -618,9 +618,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // loadSteps reads the selected task's step. listRead, when given, ends
   // once the same poll's list read has: the list read itself, or the whole
   // refresh in flight when the poll joined one. A step read that fails waits
-  // for it before it's shown, so a failure that comes first can't show the sentence on a
-  // line that was empty when the page is about to show it lost its
-  // connection. Only the step line waits; the list and the conversation
+  // for it before it's shown, so a failure that comes first can't put its sentence
+  // in the Steps tab when the page is about to show it lost its
+  // connection. Only the steps wait; the list and the conversation
   // never wait on the step read.
   const loadSteps = useCallback(
     async (id: string, generation: number, listRead?: Promise<unknown>) => {
@@ -638,7 +638,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         }
         if (r.ok) {
           // An answer is newer than any list failure: the core answered for
-          // this task, so the line follows it even while the list read
+          // this task, so the state follows it even while the list read
           // fails, until a later list failure turns runs into the sentence.
           setSteps(stepLineState(r.value.status, r.value.runs));
         } else if (r.reason === "refused") {
@@ -853,6 +853,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const show = useCallback((id: string) => go({ name: "conversation", id }), [go]);
   // The ways to the form are handed out only while a session can start.
   const offerForm = withheld ? undefined : openForm;
+  // The Workspaces screen's Make a workspace leads to the form's own, which is
+  // under More options: each press has the form open that part.
+  const [toMake, setToMake] = useState(0);
+  const openToMake = useCallback(() => {
+    setToMake((n) => n + 1);
+    openForm();
+  }, [openForm]);
 
   // select is a click on a row or a band entry: on the selected session it
   // goes home, on any other it shows that session.
@@ -1202,7 +1209,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {/* Overview shows only while nothing is selected, so an entry
           always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
-        <Chooser workspaces={workspaces} notRead={notRead} current={root} from={workspace?.from} gone={gone} none={none} onChoose={choose} onMake={offerForm} />
+        <Chooser workspaces={workspaces} notRead={notRead} current={root} from={workspace?.from} gone={gone} none={none} onChoose={choose} onMake={withheld ? undefined : openToMake} />
       )}
       {screen.name === "waiting" && (
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
@@ -1220,7 +1227,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           conversation={shownConversation}
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
-          steps={steps}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
@@ -1280,6 +1286,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           workspace={root}
           none={none}
           problems={fullList?.problems}
+          toMake={toMake}
           setupReads={setupReads}
           keepsForm={keepsForm}
           onSetupRead={gotSetup}

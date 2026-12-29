@@ -8,21 +8,18 @@ Read this before changing the steps, needs, wait, raiser or mode routes, `core/i
 `bunki.steps/v1` document of a listed task: the running root workflows koto
 lists for its instance folder, each with its id, state and last activity,
 latest first (`core/internal/steps`), `none` when there's nothing to show and
-`unreadable` when the read fails, which the page's step line
-(`ui/src/StepLine.tsx`, under the conversation header) shows as "The workflow
-step can't be read." Each run may also carry `history`, every state koto
+`unreadable` when the read fails, which the pane's Steps tab
+(`ui/src/StepsTab.tsx`) shows as "The workflow step can't be read." Each run may also carry `history`, every state koto
 recorded it entering with koto's `entered_at`, oldest first and repeats
 kept, as koto's `steps.entries` give them; it's written only when the row's
 `steps` has `complete: true` and 1 to 1,000 entries, each state passing the
 name check ids and states pass, each `entered_at` at most 40 bytes and an
 RFC 3339 time, and the last entry's state the row's state. Otherwise it's
 left out, which means the run's history can't be read; that costs only that
-run's history, never the read. Under each run's line the step line shows an
-open "Step history" fold listing every entry oldest first as "<state> entered
-<time>", in a scrolling list of capped height, or, when the run has no
-`history`, "The step history can't be read." and no list; a failed read, a
-switch and a lost connection leave no list, and `ui/test/steps.test.tsx`
-covers each. bunki-core reads it by running `koto session
+run's history, never the read. The tab lists each run's entries oldest first, or, when the run has no
+`history`, "The step history can't be read." over the one step that's known; a
+failed read, a switch and a lost connection leave no list, and
+`ui/test/steps.test.tsx` covers each. bunki-core reads it by running `koto session
 list --steps --execution-dir <folder>` from that folder, through
 `core/internal/kotorun`, and, only when that run exits 2 (koto 0.51.0 and
 older refuse `--steps` so) or prints more than 1 MiB
@@ -87,6 +84,21 @@ that took under 3 seconds isn't kept, unless it waited in line (below). At most 
 `core/internal/api/needs.go`), counted apart from `StepSlots`, the two
 routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
 finds both taken answers 503 at once.
+
+koto's answer also lists open questions that wait on somebody other than the
+person, and those are never needs: nothing counts them, reads what they say or
+notifies for them. The document names them in `elsewhere`, left out when empty,
+each with its identity and `waiting_on`, so the page can say whom a session
+waits on. `session:<name>` and `anchor:<name>` are both of kind `session`,
+`person:<handle>` is `person` and anything else `unknown`. `name` is koto's,
+left out when it fails `shown.Plain`, which doesn't make the answer
+`unreadable`; `task_id` is the listed session's, by its anchor as a raiser's is,
+never by a display name. `settled`, also left out when empty, is the identities
+of the questions koto lists with the kind `settled`, `settled-on-intent`,
+`withdrawn` or `moot`: they wait on nobody. No koto up to 0.65.0 lists a
+question that waits on a person other than the owner here, so the page can't
+tell whom that one waits on. An item with no `waiting_on` makes the answer
+`unreadable`; koto 0.56.0, the oldest bunki works with, writes it.
 
 koto goes through its whole store for this read, so with a large one it takes
 longer than the page's 4-second request (bunki#358). A read that has run for
@@ -442,7 +454,9 @@ trees there are.
   hangs. A missing entry draws as one that's being read, never as no needs.
 - A read that failed keeps the needs of the last good one, with `read_failed`.
   One koto left part of the tree out of keeps those of the last whole one, with
-  `unread`. `slow` is set when the answer is over 20 seconds old and the next is
+  `unread`, but for the ones it names in `elsewhere` or `settled` (`needs.Moved`).
+  One that was in either and that it names as the person's is a need again.
+  `slow` is set when the answer is over 20 seconds old and the next is
   over 3 seconds late. There are no tries between cycles.
 - The entry holds when a need was raised, not its age: the read's end less koto's
   age, worked out as the need is first seen, so an answer in which only ages moved

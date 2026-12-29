@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
-import { StepLine, type StepLineState } from "./StepLine";
+import type { StepLineState } from "./StepLine";
 import { latestRun, stepWords } from "./stepWords";
 import type { Mark as MarkValue } from "./types";
 import { STALE_TITLE, type SessionWait } from "./waits";
@@ -19,7 +19,7 @@ interface Props {
   // with when it was recorded.
   wait?: SessionWait | undefined;
   // steps is where the session's workflows stand. The header names the step of
-  // the one active last; the lines under it have them all, with their history.
+  // the one active last; the pane's Steps tab has them all, with their history.
   steps?: StepLineState | undefined;
   // menu is the three dots and what they open.
   menu?: ReactNode;
@@ -49,8 +49,7 @@ export function ConversationHeader({ name, mark, gone, wait, steps, menu, presen
   const stepTip = useTip();
   const named = [title, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
   const stale = wait?.stale === true;
-  const hasSteps = steps !== undefined && steps.status !== "none";
-  const hasLines = wait?.line !== undefined || wait?.items !== undefined || hasSteps || presenceFailed || unlisted || loading || (notice ?? null) !== null;
+  const hasLines = wait?.line !== undefined || wait?.items !== undefined || presenceFailed || unlisted || loading || (notice ?? null) !== null;
   return (
     <>
       <header className="conversation-head" role="group" aria-labelledby={named}>
@@ -106,7 +105,6 @@ export function ConversationHeader({ name, mark, gone, wait, steps, menu, presen
             </ul>
           )}
           {notice}
-          {steps !== undefined && <StepLine state={steps} />}
           {presenceFailed && (
             <p className="notice" role="status">
               {PRESENCE_FAILED}
