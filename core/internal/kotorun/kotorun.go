@@ -319,7 +319,15 @@ type Result struct {
 	// Unwritten is set, for an answer alone, when koto said on either output
 	// that it wrote nothing.
 	Unwritten bool
+	// holds is set for an answer alone: whether a text holds one of the store
+	// settings koto was given.
+	holds func(string) bool
 }
+
+// HoldsSetting reports whether text holds one of the store settings the run was
+// given, which an answer's alone is. koto's output can repeat what it was given,
+// so a caller asks before it passes any of that on.
+func (r Result) HoldsSetting(text string) bool { return r.holds != nil && r.holds(text) }
 
 // Runner runs koto from its search path.
 type Runner struct {
@@ -620,15 +628,22 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	if out.over {
 		return Result{}, ErrAnswerTooLarge
 	}
+	// Either phrase counts on either output: koto writes "nothing was recorded"
+	// in a refusal, on standard output, and "nothing was written" in a refusal or
+	// a plain error, which goes to standard error.
 	unwritten := inv.store != nil && (saysUnwritten(out.buf) || saysUnwritten(said.buf))
+	var holds func(string) bool
+	if inv.store != nil {
+		holds = holdsAny(inv.store)
+	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return Result{Stdout: out.buf, ExitCode: exitErr.ExitCode(), Unwritten: unwritten}, nil
+		return Result{Stdout: out.buf, ExitCode: exitErr.ExitCode(), Unwritten: unwritten, holds: holds}, nil
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Stdout: out.buf}, nil
+	return Result{Stdout: out.buf, holds: holds}, nil
 }
 
 // find returns the first executable regular file named koto in an absolute

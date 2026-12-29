@@ -128,6 +128,10 @@ type Historian interface {
 type Standing struct {
 	Read bool
 	Open bool
+	// Owner is set when the need waits on the owner, and Checked when this koto
+	// is one that checks where the asking session runs before it takes an answer.
+	Owner   bool
+	Checked bool
 	// Answered is set when an answer stands. Option is its option's label and
 	// Text what the page may show of it.
 	Answered bool
@@ -137,12 +141,29 @@ type Standing struct {
 	Ours bool
 }
 
+// Answerable reports whether the owner's answer to the need may be sent.
+func (s Standing) Answerable() bool { return s.Read && s.Open && s.Owner && s.Checked }
+
+// outcomeWithdrawn is the outcome of the answer koto shows for a need its asker
+// took back. Nobody answered it.
+const outcomeWithdrawn = "withdrawn"
+
 // history is the part of koto's answer the rules read.
 type history struct {
 	V        *int   `json:"v"`
 	Identity string `json:"identity"`
 	Open     *bool  `json:"open"`
-	Answer   *struct {
+	// Addressee is who the need waits on now. Only a person has a handle.
+	Addressee *struct {
+		Kind   string `json:"kind"`
+		Handle string `json:"handle"`
+	} `json:"addressee"`
+	// Unread is in every history from koto 0.64.0 on, empty or not, and in none
+	// before it. That release is also the first that refuses an answer given
+	// where the asking session doesn't run. An older one records it here, where
+	// that session never sees it, so without this member nothing is sent.
+	Unread *[]json.RawMessage `json:"unread"`
+	Answer *struct {
 		Option    *string `json:"option"`
 		Text      *string `json:"text"`
 		Outcome   *string `json:"outcome"`
@@ -163,8 +184,9 @@ func Stands(ctx context.Context, koto Historian, id kotorun.NeedID) Standing {
 	if json.Unmarshal(res.Stdout, &h) != nil || h.V == nil || *h.V != formatVersion || h.Identity != id.Arg() || h.Open == nil {
 		return Standing{}
 	}
-	s := Standing{Read: true, Open: *h.Open}
-	if a := h.Answer; a != nil && !s.Open {
+	s := Standing{Read: true, Open: *h.Open, Checked: h.Unread != nil}
+	s.Owner = h.Addressee != nil && h.Addressee.Kind+":"+h.Addressee.Handle == owner
+	if a := h.Answer; a != nil && !s.Open && (a.Outcome == nil || *a.Outcome != outcomeWithdrawn) {
 		s.Answered = true
 		for _, t := range []*string{a.Option, a.Text, a.Outcome} {
 			if s.Text = shownText(t); s.Text != nil {
@@ -194,6 +216,7 @@ type refusedPress struct {
 // koto's refusal codes, field and reason for an answer that the page tells
 // apart, and its exit code for a write that failed or may have.
 const (
+	codeMismatch  = "store_mismatch"
 	codeElsewhere = "session_elsewhere"
 	codeUnread    = "session_place_unread"
 	codePushOwed  = "push_owed"
@@ -221,6 +244,9 @@ var retryable = map[string]string{
 // answer and not have shown it here yet, so with the need still open nothing is
 // known of it. A press is only offered again for a store that may answer later,
 // and only while the need is known to be open.
+//
+// Of koto's own texts only a machine's name and a command are passed on, and
+// neither when it holds one of the settings koto was given.
 func Settle(label string, res kotorun.Result, err error, again func() Standing) pagedata.NeedAnswered {
 	if err == nil && res.ExitCode == 0 {
 		return Answered(pagedata.AnswerRecorded, "")
@@ -235,11 +261,10 @@ func Settle(label string, res kotorun.Result, err error, again func() Standing) 
 	switch {
 	case now.Answered && now.Ours && now.Option == label:
 		out := Answered(pagedata.AnswerRecorded, "")
-		if applied && (says.Code == codePushOwed || says.Code == codeConflict) {
-			out.NotUploaded = true
-			if says.Code == codePushOwed && says.PushCommand != nil {
-				out.Command = kotoCommand(*says.PushCommand)
-			}
+		out.NotUploaded = applied && (says.Code == codePushOwed || says.Code == codeConflict)
+		out.UploadUnknown = !out.NotUploaded
+		if out.NotUploaded {
+			out.Command = pushCommand(says, res)
 		}
 		return out
 	case now.Answered:
@@ -250,21 +275,38 @@ func Settle(label string, res kotorun.Result, err error, again func() Standing) 
 		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerClosed)
 	case applied, !refused && !res.Unwritten:
 		return Answered(pagedata.AnswerNotKnown, "")
-	case !now.Read && res.ExitCode == exitWrite && !res.Unwritten && says.Code != codeUnread:
+	case !now.Read && res.ExitCode == exitWrite && !res.Unwritten && says.Code != codeUnread && says.Applied == nil:
 		return Answered(pagedata.AnswerNotKnown, "")
 	}
-	return refusedWith(says, now.Open)
+	return refusedWith(says, res, now.Open)
+}
+
+// pushCommand is the command koto gives for an upload it owes, or empty. A
+// session_conflict has a resolve_command instead, which bunki leaves out: it
+// holds a choice between two copies of the session, one of which is lost, so it
+// can't be run as it stands and koto's guide has to be read first.
+func pushCommand(says refusedPress, res kotorun.Result) string {
+	if says.Code != codePushOwed || says.PushCommand == nil {
+		return ""
+	}
+	return kotoCommand(*says.PushCommand, res)
 }
 
 // refusedWith is what a refusal that recorded nothing says. open is whether the
 // need is known to be open still.
-func refusedWith(says refusedPress, open bool) pagedata.NeedAnswered {
+func refusedWith(says refusedPress, res kotorun.Result, open bool) pagedata.NeedAnswered {
 	switch says.Code {
 	case codeElsewhere:
 		out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerElsewhere)
-		if says.Machine != nil && shownName(*says.Machine) {
+		if says.Machine != nil && shownName(*says.Machine) && !res.HoldsSetting(*says.Machine) {
 			out.Machine = *says.Machine
 		}
+		return out
+	case codeMismatch:
+		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerStoreMismatch)
+	case codePushOwed:
+		out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerUploadOwed)
+		out.Command = pushCommand(says, res)
 		return out
 	case codeUnread:
 		if reason, ok := retryable[says.Reason]; ok {
@@ -277,15 +319,16 @@ func refusedWith(says refusedPress, open bool) pagedata.NeedAnswered {
 			return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerDenied)
 		case reasonCopied:
 			out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerCopiedHome)
-			out.Command = quotedCommand(says.Error)
+			out.Command = quotedCommand(says.Error, res)
 			return out
 		}
 		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerUnreadable)
 	case codeInvalid:
-		// koto found the need closed where the session is kept, and this
-		// machine's own store hasn't heard.
+		// koto found that the need takes no answer where the session is kept, and
+		// this machine's own store hasn't heard. It may be answered, withdrawn or
+		// settled there.
 		if says.Field == fieldID {
-			return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerOther)
+			return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerNotTaken)
 		}
 	}
 	return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerRefused)
@@ -300,9 +343,10 @@ func Answered(result, reason string) pagedata.NeedAnswered {
 // it's shown: nothing in it means anything to a shell.
 var plainCommand = regexp.MustCompile(`^koto( [A-Za-z0-9_.,/:=@+-]+)+$`)
 
-// kotoCommand is s when it's a plain koto command, or empty.
-func kotoCommand(s string) string {
-	if len(s) > maxCommand || !plainCommand.MatchString(s) {
+// kotoCommand is s when it's a plain koto command that holds none of the settings
+// res's run was given, or empty.
+func kotoCommand(s string, res kotorun.Result) string {
+	if len(s) > maxCommand || !plainCommand.MatchString(s) || res.HoldsSetting(s) {
 		return ""
 	}
 	return s
@@ -310,10 +354,10 @@ func kotoCommand(s string) string {
 
 // quotedCommand is the first koto command a message of koto's gives between
 // backquotes, or empty.
-func quotedCommand(message string) string {
+func quotedCommand(message string, res kotorun.Result) string {
 	parts := strings.Split(message, "`")
 	for i := 1; i < len(parts)-1; i += 2 {
-		if c := kotoCommand(parts[i]); c != "" {
+		if c := kotoCommand(parts[i], res); c != "" {
 			return c
 		}
 	}

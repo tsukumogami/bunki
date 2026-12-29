@@ -254,7 +254,7 @@ func ContentArgs(identity string) []string {
 // HistoryOpen is koto's answer to `decisions history` for the fixture's open need,
 // and AnswerTaken its answer to `decisions answer` once an answer is recorded.
 const (
-	HistoryOpen = `{"v":1,"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","status":"open","open":true,"answer":null}`
+	HistoryOpen = `{"v":1,"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","status":"open","open":true,"addressee":{"typed":true,"kind":"person","handle":"owner"},"answer":null,"unread":[]}`
 	AnswerTaken = `{"v":1,"question":"` + NeedIdentity + `","status":"in-effect","settled_by":"person-program","program":"bunki"}`
 )
 

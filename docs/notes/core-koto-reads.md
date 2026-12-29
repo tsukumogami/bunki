@@ -180,7 +180,9 @@ koto a person's answer to one question, `{"schema":"bunki.need-answer/v1",
 "buttons":true}`, and a `POST` there with `{"choice":"<key>"}` hands it over. `{id}`
 is the session whose tree lists the question, and the last two parts are its
 identity. Both routes compare the path with the last needs answer for that tree and
-answer 404 when it isn't there. What koto is given always comes from koto's own
+answer 404 when it isn't there. Whatever a press gets but a 200 (404, a 400 for a
+key the question doesn't have, 409, or 503 while bunki-core shuts down) means that
+nothing was sent, so the page reads the questions again. What koto is given always comes from koto's own
 answer. The code is `core/internal/api/answer.go` and `core/internal/needs/answer.go`.
 
 A page needs two things before it shows a button: the look's yes, and a `key` on the
@@ -204,14 +206,24 @@ niwa lists is known by the session id in its anchor's name. Any other asker is a
 workflow: koto's plain listing of the tree's own instance has to name it exactly
 once, in a folder that lies in one listed instance only, which a worktree below the
 instance's folder does. If the listing fails, or two instances could be meant, the
-look says no. Two looks run at once at most (`AnswerLookSlots`).
+look says no. It then reads the question (`koto decisions history`, on the local
+store), and says yes only if a press could send its answer now. Two looks run at
+once at most (`AnswerLookSlots`).
 
-A press reads the question first (`koto decisions history`, on the local store) and
-sends nothing when it's closed or can't be read. It then reads the settings again,
+Three things have to hold in that read, for the look and again right before a press
+(`Standing.Answerable`): the question is open, it waits on the owner (`addressee`),
+and the history has an `unread` member. koto writes that member, empty or not, from
+0.64.0 on. The same release is the first that refuses an answer given where the
+asking session doesn't run; koto 0.56.0 to 0.63.0 take the same command, record the
+answer on this machine and exit 0, and the session never sees it. bunki works with
+those versions otherwise, so the member is what keeps an answer from them.
+
+A press sends nothing unless they hold. It then reads the settings again,
 and runs `koto decisions answer` from the instance's folder with them. One press runs
 at a time for a question; a second gets 409. The run goes on when the page goes away.
-koto has 45 seconds for the answer (`kotorun.AnswerTimeout`) and 20 for each read of
-the question, so the page waits about 90.
+koto has 45 seconds for the answer (`kotorun.AnswerTimeout`), 20 for each of the two
+reads of the question and 3 for the listing, so a press can take 88 seconds and the
+page waits for about 90.
 
 The answer is `bunki.need-answered/v1`. Only two things make it `recorded`: koto
 exited 0, or the question read again shows this very answer, given through bunki.
@@ -220,21 +232,42 @@ After any other end bunki reads the question again before it says anything
 
 - `not_recorded`, with a `reason`. `try_again` comes only with `unreachable`,
   `timeout` and `throttled`, while the question is still open, and with
-  `not_checked`, when the read before the press failed. `elsewhere` may name the
-  `machine`. `copied_home` carries the `command` koto's message gives, for the
-  person to run. `other_answer` says that koto was called and another answer stands.
+  `not_checked`, when the read before the press failed. Nobody knows then whether
+  the question is open, but nothing was sent and the next press reads it first.
+  - `update_koto` and `passed_on`: the read before the press found an older koto, or
+    a question that waits on somebody else now. Nothing was sent.
+  - `elsewhere`: the asking session runs on another machine, which `machine` names
+    when koto does.
+  - `store_mismatch`: that session belongs to another store than its instance's
+    settings name. koto's own message names both, so none of it is passed on.
+  - `copied_home` carries the `command` koto's message gives, for the person to run.
+  - `upload_owed`: koto has to upload something it recorded earlier before it takes
+    an answer, with the `command` for that.
+  - `other_answer`: koto was called and another answer stands. `not_taken`: koto
+    takes no answer to the question any more, and this machine's own store doesn't
+    show why.
 - `answered`: the question was no longer open before the press, so nothing was sent.
+  With an `answer` that's what stands. With the reason `closed` nobody answered it:
+  its asker took it back, or it was settled without an answer.
 - `not_known`: koto was stopped at its limit, or ended without a word, or says it
   applied the answer and the question doesn't show it. bunki never calls that not
   recorded.
 
 A `recorded` answer with `not_uploaded` is on this machine alone. Its `command` is
-the one koto printed, and is missing when koto named none. A command is passed on only
-when it's plain words; bunki runs none of them. koto's standard error is looked
-through for its "nothing was written" and is never logged or sent.
+the one koto printed, and is missing when koto named none. With `upload_unknown`
+bunki knows of the answer only from reading the question again, as after a koto that
+was stopped, so nothing says whether it was uploaded. koto's `session_conflict`
+comes with a `resolve_command`, which bunki leaves out: it holds a choice between
+two copies of the session, one of which is lost.
 
-koto 0.64.0 is the first that takes the answer. An older one refuses the arguments,
-which reads as `refused`. koto reads a config file in the folder it runs from only
+Of koto's own texts only the machine's name and a command are passed on, the command
+only when it's plain words, and neither when it holds one of the settings that koto
+run was given (`kotorun.Result.HoldsSetting`). A setting of 8 characters or more
+counts anywhere in the text, a shorter one, such as a region, only as a word of its
+own. bunki runs none of the commands. koto's standard error is looked through for
+its "nothing was written" and is never logged or sent.
+
+koto reads a config file in the folder it runs from only
 after a person has trusted that file's exact bytes, so running the answer from the
 instance's folder doesn't let a repository's file choose the store. The fake koto has
 no such file, so no test here shows it.

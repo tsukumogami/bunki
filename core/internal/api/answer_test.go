@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,12 +24,13 @@ import (
 )
 
 // The values of the made-up settings files these tests write.
-var madeUpValues = []string{"store.invalid", "made-up-bucket", "made-up-region", "made-up-access", "made-up-secret"}
+var madeUpValues = []string{"store.invalid", "made-up-bucket", "made-up-region", "made-up-access", "made-up-secret", "made-up-style"}
 
 const madeUpSettings = `{"env": {
 	"KOTO_SESSION_BACKEND": "cloud", "KOTO_SESSION_CLOUD_ENDPOINT": "https://store.invalid",
 	"KOTO_SESSION_CLOUD_BUCKET": "made-up-bucket", "KOTO_SESSION_CLOUD_REGION": "made-up-region",
-	"KOTO_SESSION_CLOUD_ACCESS_KEY": "made-up-access", "KOTO_SESSION_CLOUD_SECRET_KEY": "made-up-secret"}}`
+	"KOTO_SESSION_CLOUD_ACCESS_KEY": "made-up-access", "KOTO_SESSION_CLOUD_SECRET_KEY": "made-up-secret",
+	"KOTO_SESSION_CLOUD_PATH_STYLE": "made-up-style"}}`
 
 // instanceSource lists one session per id, each in a folder of the test's, whose
 // harness session id is the id itself.
@@ -49,6 +51,7 @@ type answerKoto struct {
 	raiser  string
 	listing string
 	listErr error
+	onList  func()
 	content kotorun.Result
 	answer  func(ctx context.Context) (kotorun.Result, error)
 
@@ -72,6 +75,9 @@ func (k *answerKoto) Content(context.Context, kotorun.NeedID) (kotorun.Result, e
 }
 
 func (k *answerKoto) List(_ context.Context, dir kotorun.Dir) (kotorun.Result, error) {
+	if k.onList != nil {
+		k.onList()
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.listed = append(k.listed, dir.Arg())
@@ -106,10 +112,13 @@ func (k *answerKoto) sentCount() int {
 }
 
 const (
-	openNow      = `{"v":1,"identity":"IDENTITY","open":true,"answer":null}`
+	openNow      = `{"v":1,"identity":"IDENTITY","open":true,"addressee":{"typed":true,"kind":"person","handle":"owner"},"answer":null,"unread":[]}`
+	openOldKoto  = `{"v":1,"identity":"IDENTITY","open":true,"addressee":{"typed":true,"kind":"person","handle":"owner"},"answer":null}`
+	passedOn     = `{"v":1,"identity":"IDENTITY","open":true,"addressee":{"typed":true,"kind":"session","name":"manager"},"answer":null,"unread":[]}`
 	answeredNo   = `{"v":1,"identity":"IDENTITY","open":false,"answer":{"option":"No","settled_by":"person"}}`
 	answeredOurs = `{"v":1,"identity":"IDENTITY","open":false,"answer":{"option":"Yes","settled_by":"person-program","program":"bunki"}}`
-	withdrawn    = `{"v":1,"identity":"IDENTITY","open":false,"answer":null,"closed_by":{"kind":"withdrawn"}}`
+	withdrawn    = `{"v":1,"identity":"IDENTITY","open":false,"answer":{"outcome":"withdrawn","text":null},"closed_by":null,"unread":[]}`
+	moot         = `{"v":1,"identity":"IDENTITY","open":false,"answer":null,"closed_by":{"kind":"moot"},"unread":[]}`
 )
 
 // realFolder is a new folder, named with every link followed.
@@ -307,13 +316,18 @@ func TestSettingsThatWentAwaySendNothing(t *testing.T) {
 	}
 }
 
+// The read before a press decides, whatever the list the page drew from said. The
+// look reads the question the same way, so none of these has buttons.
 func TestNothingIsSentUnlessTheQuestionIsOpen(t *testing.T) {
 	for _, c := range []struct {
 		name, history string
 		want          pagedata.NeedAnswered
 	}{
 		{"answered elsewhere", answeredNo, pagedata.NeedAnswered{Result: pagedata.AnswerAnswered, Answer: &pagedata.ShownText{Text: "No"}}},
-		{"closed", withdrawn, pagedata.NeedAnswered{Result: pagedata.AnswerAnswered, Reason: pagedata.AnswerClosed}},
+		{"withdrawn", withdrawn, pagedata.NeedAnswered{Result: pagedata.AnswerAnswered, Reason: pagedata.AnswerClosed}},
+		{"moot", moot, pagedata.NeedAnswered{Result: pagedata.AnswerAnswered, Reason: pagedata.AnswerClosed}},
+		{"waiting on somebody else", passedOn, pagedata.NeedAnswered{Result: pagedata.AnswerNotRecorded, Reason: pagedata.AnswerPassedOn}},
+		{"a koto that doesn't check where the session runs", openOldKoto, pagedata.NeedAnswered{Result: pagedata.AnswerNotRecorded, Reason: pagedata.AnswerUpdateKoto}},
 		{"unread", "", pagedata.NeedAnswered{Result: pagedata.AnswerNotRecorded, Reason: pagedata.AnswerNotChecked, TryAgain: true}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -325,6 +339,9 @@ func TestNothingIsSentUnlessTheQuestionIsOpen(t *testing.T) {
 			}
 			if r.koto.sentCount() != 0 {
 				t.Error("an answer was sent")
+			}
+			if r.buttons() {
+				t.Error("the question has buttons")
 			}
 		})
 	}
@@ -344,6 +361,32 @@ func TestAStoppedAnswerIsReadAgain(t *testing.T) {
 		}
 		if koto.read != 2 {
 			t.Errorf("the question was read %d times, want before and after", koto.read)
+		}
+	}
+}
+
+// Two looks run at once at most, and one that finds both taken waits.
+func TestLooksWaitForASlot(t *testing.T) {
+	top := instanceWith(t, madeUpSettings)
+	began, hold := make(chan struct{}, 3), make(chan struct{})
+	koto := &answerKoto{raiser: "flow", listing: `{"sessions":[` + row("flow", top) + `]}`, onList: func() { began <- struct{}{}; <-hold }}
+	r := newAnswerRig(t, koto, map[string]string{"top": top})
+	done := make(chan int, AnswerLookSlots+1)
+	for range AnswerLookSlots + 1 {
+		go func() { done <- get(t, r.h, "GET", r.path(), nil).Code }()
+	}
+	for range AnswerLookSlots {
+		<-began
+	}
+	select {
+	case <-began:
+		t.Error("a look started koto with every slot taken")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(hold)
+	for range AnswerLookSlots + 1 {
+		if code := <-done; code != 200 {
+			t.Errorf("a look got %d, want 200", code)
 		}
 	}
 }
@@ -452,28 +495,247 @@ func TestNoAnswererNoQuestion(t *testing.T) {
 	}
 }
 
+// These are what koto 0.64.0 prints when it refuses an answer for where the asking
+// session belongs, with made-up names (src/cli/answer_place.rs, elsewhere, and
+// src/session/store_context.rs, StoreMismatch::to_json).
+const (
+	runsElsewhere = `{"error":"'anchor-top' runs in another koto home (on machine 'desk'), and a person's answer is recorded where the asking session runs. Nothing was recorded. Give the answer there",` +
+		`"code":"session_elsewhere","command":"decisions answer","session":"anchor-top","machine":"desk"}`
+	runsNowhereKnown = `{"error":"'anchor-top' runs in another koto home (machine not known), and a person's answer is recorded where the asking session runs. Nothing was recorded. Give the answer there",` +
+		`"code":"session_elsewhere","command":"decisions answer","session":"anchor-top","machine":null}`
+	otherStore = `{"error":"store_mismatch: session 'anchor-top' belongs to the cloud store on bucket other-bucket, but this process resolved the cloud store on bucket made-up-bucket; nothing was written. Run the command with the session's backend settings",` +
+		`"code":"store_mismatch","applied":false,"session":"anchor-top","recorded":{"kind":"cloud","bucket":"other-bucket"},"resolved":{"kind":"cloud","bucket":"made-up-bucket"}}`
+)
+
+// A run on another machine and a run of another store each reach the page as a
+// case of their own. The whole answer is compared, so nothing in it can read as
+// answered.
+func TestWhereARunBelongsReachesThePage(t *testing.T) {
+	const not = `{"schema":"bunki.need-answered/v1","result":"not_recorded","reason":`
+	for _, c := range []struct {
+		name, says string
+		exit       int
+		want       string
+	}{
+		{"on another machine", runsElsewhere, 2, not + `"elsewhere","machine":"desk"}`},
+		{"on a machine koto can't name", runsNowhereKnown, 2, not + `"elsewhere"}`},
+		{"of another store", otherStore, 3, not + `"store_mismatch"}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			koto := &answerKoto{answer: func(context.Context) (kotorun.Result, error) {
+				return kotorun.Result{Stdout: []byte(c.says), ExitCode: c.exit, Unwritten: true}, nil
+			}}
+			r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
+			rec := r.press()
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != 200 || got != c.want {
+				t.Errorf("the press got %d %s, want 200 %s", rec.Code, got, c.want)
+			}
+			if koto.sentCount() != 1 {
+				t.Errorf("koto got the answer %d times, want once", koto.sentCount())
+			}
+			if doc := needsDoc(t, get(t, r.h, "GET", "/api/tasks/top/needs", nil)); len(doc.Needs) != 1 {
+				t.Errorf("the question is gone from the page's list: %+v", doc)
+			}
+		})
+	}
+}
+
+// storesKoto is a script that stands in for koto and for the stores it writes to:
+// a folder for the local store and one for the shared one, under a made-up home.
+// Beside each session it keeps the settings the session was opened with. An answer
+// that comes with any others is refused as koto refuses another store, and one that
+// comes with the same is written into the folder of the store they name.
+const storesKoto = `#!/bin/sh
+home=HOME
+given() { env | grep '^KOTO_SESSION_' | sort; }
+case "$1 $2" in
+"session list") printf '{"sessions":[]}' ;;
+"decisions history")
+	raiser=${4%%/*}
+	open=true
+	if [ -e "$home/local/$raiser.answer" ] || [ -e "$home/shared/$raiser.answer" ]; then open=false; fi
+	printf '{"v":1,"identity":"%s","open":%s,"addressee":{"kind":"person","handle":"owner"},"answer":null,"unread":[]}' "$4" "$open" ;;
+"decisions answer")
+	raiser=$9
+	if [ "$(given)" != "$(cat "$home/$raiser.opened")" ]; then
+		printf '{"error":"nothing was written","code":"store_mismatch","applied":false}'
+		exit 3
+	fi
+	case "$KOTO_SESSION_BACKEND" in cloud) store=shared ;; *) store=local ;; esac
+	printf '%s %s' "$7" "$KOTO_SESSION_CLOUD_BUCKET" > "$home/$store/$raiser.answer" ;;
+esac
+`
+
+// treesKoto gives each tree one question, raised by the tree's own session.
+type treesKoto struct{}
+
+func (treesKoto) Needs(ctx context.Context, a kotorun.Anchor) (kotorun.Result, error) {
+	return (&answerKoto{raiser: a.Arg()}).Needs(ctx, a)
+}
+
+func (treesKoto) Content(context.Context, kotorun.NeedID) (kotorun.Result, error) {
+	return saysSomething, nil
+}
+
+// One session was opened on a shared store and one on the local store. Each is
+// answered through the page's own requests and the real runner, and each answer has
+// to come to the store its session was opened with. A third session's instance has
+// other settings than it was opened with: its answer comes to no store, and the page
+// is told so.
+func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
+	const local = `{"env": {"KOTO_SESSION_BACKEND": "local"}}`
+	home, bin := realFolder(t), t.TempDir()
+	for _, d := range []string{"local", "shared"} {
+		if err := os.Mkdir(filepath.Join(home, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "koto"), []byte(strings.Replace(storesKoto, "HOME", home, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	openedWith := func(session, settings string) {
+		var file struct{ Env map[string]string }
+		if err := json.Unmarshal([]byte(settings), &file); err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for name, v := range file.Env {
+			lines = append(lines, name+"="+v)
+		}
+		slices.Sort(lines)
+		if err := os.WriteFile(filepath.Join(home, "anchor-"+session+".opened"), []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	openedWith("onshared", madeUpSettings)
+	openedWith("onlocal", local)
+	openedWith("moved", madeUpSettings)
+
+	folders := map[string]string{"onshared": instanceWith(t, madeUpSettings), "onlocal": instanceWith(t, local), "moved": instanceWith(t, local)}
+	srv := testServer(nil, instanceSource{folders}, &conversations{}, nil)
+	srv.SetNeeds(treesKoto{})
+	srv.SetContents(treesKoto{})
+	srv.SetAnswers(kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}})
+	t.Cleanup(srv.contents.stop)
+	h := srv.Handler()
+	for _, c := range []struct{ session, want string }{
+		{"onshared", `{"schema":"bunki.need-answered/v1","result":"recorded"}`},
+		{"onlocal", `{"schema":"bunki.need-answered/v1","result":"recorded"}`},
+		{"moved", `{"schema":"bunki.need-answered/v1","result":"not_recorded","reason":"store_mismatch"}`},
+	} {
+		var need pagedata.Need
+		eventually(t, "the content of the question of "+c.session, func() bool {
+			doc := needsDoc(t, get(t, h, "GET", "/api/tasks/"+c.session+"/needs", nil))
+			if len(doc.Needs) != 1 {
+				t.Fatalf("needs = %+v, want one", doc)
+			}
+			need = doc.Needs[0]
+			return need.Content.Status != pagedata.ContentReading
+		})
+		path := "/api/tasks/" + c.session + "/needs/anchor-" + c.session + "/000000000007/answer"
+		if look := get(t, h, "GET", path, nil); !strings.Contains(look.Body.String(), `"buttons":true`) {
+			t.Fatalf("%s: the look got %d %s, want buttons", c.session, look.Code, look.Body.String())
+		}
+		press := send(t, h, "POST", path, `{"choice":"`+need.Choices[0].Key+`"}`, acting)
+		if got := strings.TrimSpace(press.Body.String()); press.Code != 200 || got != c.want {
+			t.Errorf("%s: the press got %d %s, want 200 %s", c.session, press.Code, got, c.want)
+		}
+	}
+
+	kept := map[string]string{}
+	for _, d := range []string{"local", "shared"} {
+		files, err := os.ReadDir(filepath.Join(home, d))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(filepath.Join(home, d, f.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept[d+"/"+f.Name()] = string(b)
+		}
+	}
+	if want := map[string]string{"shared/anchor-onshared.answer": "--option=Yes made-up-bucket", "local/anchor-onlocal.answer": "--option=Yes "}; !reflect.DeepEqual(kept, want) {
+		t.Errorf("the stores hold %q, want %q", kept, want)
+	}
+}
+
+// stoppedSoon is the real runner whose answer is stopped long before its own
+// limit, the way the limit stops it.
+type stoppedSoon struct{ kotorun.Runner }
+
+func (k stoppedSoon) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	return k.Runner.AnswerNeed(ctx, s, dir, o, n, d)
+}
+
 // TestSettingsReachNobodyButKoto presses through the real runner, with a koto
-// that gives its environment back in every way it can fail, and looks for the
-// made-up values in all that bunki-core logs and answers.
+// that prints all seven settings on both outputs, in every way it can end and in
+// every field of its answer that bunki passes on, and looks for the made-up values
+// in all that bunki-core logs and answers.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
-	for name, end := range map[string]string{"recorded": "exit 0", "exit 1": "exit 1", "refused": "exit 2", "not written": "exit 3", "killed": "kill -9 $$"} {
-		t.Run(name, func(t *testing.T) {
+	const (
+		unread   = `{"code":"session_place_unread","reason":"$KOTO_SESSION_CLOUD_SECRET_KEY","error":"$KOTO_SESSION_CLOUD_ACCESS_KEY"}`
+		recorded = `{"schema":"bunki.need-answered/v1","result":"recorded"`
+		not      = `{"schema":"bunki.need-answered/v1","result":"not_recorded","reason":`
+		notKnown = `{"schema":"bunki.need-answered/v1","result":"not_known"}`
+	)
+	type end struct {
+		name, prints, end string
+		stopped, stands   bool
+		want              string
+	}
+	ends := []end{
+		{name: "recorded", prints: unread, end: "exit 0", want: recorded + `}`},
+		{name: "exit 1", prints: unread, end: "exit 1", want: not + `"unreadable"}`},
+		{name: "refused", prints: unread, end: "exit 2", want: not + `"unreadable"}`},
+		{name: "not written", prints: unread, end: "exit 3", want: not + `"unreadable"}`},
+		{name: "killed", prints: unread, end: "kill -9 $$", want: not + `"unreadable"}`},
+		{name: "stopped at its limit", prints: unread, end: "sleep 30", stopped: true, want: notKnown},
+		{name: "stopped at its limit, recorded", prints: unread, end: "sleep 30", stopped: true, stands: true, want: recorded + `,"upload_unknown":true}`},
+		{name: "another store", prints: `{"code":"store_mismatch","applied":false,"error":"$KOTO_SESSION_CLOUD_BUCKET","resolved":{"bucket":"$KOTO_SESSION_CLOUD_BUCKET"}}`, end: "exit 3", want: not + `"store_mismatch"}`},
+	}
+	for _, name := range []string{"BACKEND", "CLOUD_ENDPOINT", "CLOUD_BUCKET", "CLOUD_REGION", "CLOUD_ACCESS_KEY", "CLOUD_SECRET_KEY", "CLOUD_PATH_STYLE"} {
+		v := "$KOTO_SESSION_" + name
+		ends = append(ends,
+			end{name: name + " as the machine", prints: `{"code":"session_elsewhere","machine":"` + v + `"}`, end: "exit 2", want: not + `"elsewhere"}`},
+			end{name: name + " in a quoted command", prints: `{"code":"session_place_unread","reason":"copied_home","error":"Run \` + "`" + `koto x ` + v + `\` + "`" + `"}`, end: "exit 3", want: not + `"copied_home"}`},
+			end{name: name + " in the command for a late upload", prints: `{"code":"push_owed","applied":true,"push_command":"koto session flush ` + v + `"}`, end: "exit 3", stands: true, want: recorded + `,"not_uploaded":true}`},
+			end{name: name + " in the command for an earlier upload", prints: `{"code":"push_owed","applied":false,"push_command":"koto session flush ` + v + `"}`, end: "exit 3", want: not + `"upload_owed"}`},
+		)
+	}
+	for _, c := range ends {
+		t.Run(c.name, func(t *testing.T) {
 			dir := instanceWith(t, madeUpSettings)
 			bin, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
+			after := openNow
+			if c.stands {
+				after = answeredOurs
+			}
+			identity := func(s string) string { return strings.ReplaceAll(s, "IDENTITY", "anchor-top/000000000007") }
 			script := "#!/bin/sh\ncase \"$2\" in\n" +
-				"history) printf '{\"v\":1,\"identity\":\"anchor-top/000000000007\",\"open\":true}'; env >> " + seen + ".history;;\n" +
-				"answer) env > " + seen + "; echo \"$*\" > " + seen + ".args; printf '{\"code\":\"session_place_unread\",\"reason\":\"%s\",\"error\":\"%s\"}' \"$KOTO_SESSION_CLOUD_SECRET_KEY\" \"$KOTO_SESSION_CLOUD_ACCESS_KEY\"; env >&2; " + end + ";;\nesac\n"
+				"history) env >> " + seen + ".history; if [ -e " + seen + " ]; then echo '" + identity(after) + "'; else echo '" + identity(openNow) + "'; fi;;\n" +
+				"answer) env > " + seen + "; echo \"$*\" > " + seen + ".args; env >&2\ncat <<EOF\n" + c.prints + "\nEOF\n" + c.end + ";;\nesac\n"
 			if err := os.WriteFile(filepath.Join(bin, "koto"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			r := newAnswerRig(t, &answerKoto{}, map[string]string{"top": dir})
 			var log bytes.Buffer
 			r.srv.SetLog(&log)
-			r.srv.SetAnswers(kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}})
+			runner := kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}
+			if r.srv.SetAnswers(runner); c.stopped {
+				r.srv.SetAnswers(stoppedSoon{runner})
+			}
 			look := get(t, r.h, "GET", r.path(), nil)
 			press := r.press()
 			if look.Code != 200 || press.Code != 200 {
 				t.Fatalf("the look got %d and the press %d", look.Code, press.Code)
+			}
+			// The two are compared, not printed: a slip would print a setting.
+			if strings.TrimSpace(press.Body.String()) != c.want {
+				t.Errorf("the press didn't get %s", c.want)
 			}
 			read := func(name string) string {
 				b, err := os.ReadFile(name)
@@ -482,16 +744,19 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				}
 				return string(b)
 			}
-			got := read(seen)
-			for _, v := range madeUpValues {
-				if !strings.Contains(got, v) {
-					t.Errorf("koto's answer didn't get %s", v)
+			got, history := read(seen), read(seen+".history")
+			said := map[string]string{
+				"the log": log.String(), "the look": look.Body.String(), "the press": press.Body.String(),
+				"koto's arguments": read(seen + ".args"), "the headers": fmt.Sprint(look.Header(), press.Header()),
+			}
+			if !strings.Contains(got, "KOTO_SESSION_BACKEND=cloud\n") || strings.Contains(history, "KOTO_SESSION_BACKEND=cloud") {
+				t.Error("the answer didn't get the file's backend, or the read of the question did")
+			}
+			for _, v := range append([]string{"cloud"}, madeUpValues...) {
+				if v != "cloud" && (!strings.Contains(got, v) || strings.Contains(history, v)) {
+					t.Errorf("koto's answer didn't get %s, or its read of the question did", v)
 				}
-				for where, text := range map[string]string{
-					"the log": log.String(), "the look": look.Body.String(), "the press": press.Body.String(),
-					"koto's arguments": read(seen + ".args"), "the read of the question": read(seen + ".history"),
-					"the headers": fmt.Sprint(look.Header(), press.Header()),
-				} {
+				for where, text := range said {
 					if strings.Contains(text, v) {
 						t.Errorf("%s holds %s", where, v)
 					}

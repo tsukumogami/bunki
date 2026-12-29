@@ -3,6 +3,7 @@ package kotorun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,13 +134,52 @@ func TestAnswerNeedSaysWhetherKotoRan(t *testing.T) {
 }
 
 // A koto stopped at the limit may have recorded the answer, so its error is none
-// of those that say it did nothing.
+// of those that say it did nothing. The error's text is the limit alone, whatever
+// koto printed of what it was given.
 func TestAnswerNeedStoppedAtItsLimitIsUnclear(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	_, _, err := answer(ctx, t, "trap '' TERM\necho 'nothing was written' >&2\nsleep 30\n", "Yes")
+	_, _, err := answer(ctx, t, "trap '' TERM\necho 'nothing was written' >&2\nenv\nenv >&2\nsleep 30\n", "Yes")
 	if err == nil || errors.Is(err, ErrNotStarted) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrNoAnswer) {
 		t.Errorf("%v, want an error that doesn't say koto did nothing", err)
+	}
+	for _, form := range []string{fmt.Sprintf("%v", err), fmt.Sprintf("%+v", err), fmt.Sprintf("%s", err)} {
+		if form != "koto didn't finish within 45s" {
+			t.Error("the error of a stopped answer isn't its limit alone")
+		}
+	}
+	id, _ := NewNeedID(testNeed)
+	stopped, end := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer end()
+	r := Runner{SearchPath: []string{fakeKoto(t, "sleep 30\n"), "/usr/bin", "/bin"}}
+	if _, err := r.History(stopped, id); err == nil || err.Error() != "koto didn't finish within 20s" {
+		t.Errorf("a stopped read of what stands: %v, want its 20-second limit", err)
+	}
+}
+
+// What koto prints can hold what it was given, so a result knows its run's
+// values, and nothing that prints a result shows them.
+func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
+	res, _, err := answer(context.Background(), t, "exit 3\n", "Yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]bool{
+		"made-up-secret": true, "xMADE-UP-SECRETx": true, "koto session flush made-up-bucket": true,
+		"https://store.invalid": true, "at store.invalid:443": true,
+		"cloud": true, "a cloud, b": true, "cloudy-desk": false, "mycloud": false, "desk": false, "": false,
+	} {
+		if got := res.HoldsSetting(text); got != want {
+			t.Errorf("%q: %v, want %v", text, got, want)
+		}
+	}
+	if (Result{}).HoldsSetting("made-up-secret") {
+		t.Error("a result of no answer knows a setting")
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+		if text := fmt.Sprintf(verb, res); strings.Contains(text, "made-up") || strings.Contains(text, "store.invalid") {
+			t.Errorf("%s of a result shows a setting", verb)
+		}
 	}
 }
 

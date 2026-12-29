@@ -202,7 +202,9 @@ can't reach. `core/internal/kotostore` reads them from `.claude/settings.json` i
 that session's own instance folder, only when a person presses an answer or a
 card asks once whether it can have buttons, and keeps nothing. It refuses a file
 that lies outside the instance once links are followed, one other users can read,
-and one that lacks a name koto needs. It never fills a missing one in.
+and one that lacks a name koto needs. It never fills a missing one in. The path style
+is the one name koto can do without: left out it isn't passed, and given blank or not
+as text it makes the file one that lacks a name.
 
 `readonlycheck` holds this to one narrow way (rules `koto-backend`,
 `store-settings`, `runner-shape`, `perm-answer`):
@@ -218,6 +220,10 @@ and one that lacks a name koto needs. It never fills a missing one in.
   `core/internal/needs`, on the labels koto keeps for the question.
 - Only `pressAnswer` in `core/internal/api`, the handler of a person's press, may
   call `AnswerNeed`.
+
+koto is handed the values, so its own output can repeat them. What of it bunki passes
+on, and the check it goes through first, is in
+[core-koto-reads.md](core-koto-reads.md), "Answering a question".
 
 `Settings` prints as a fixed word in every `fmt` form and in JSON, and its
 errors say only which kind of thing was wrong. Two limits stand: another program

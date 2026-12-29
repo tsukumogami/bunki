@@ -209,7 +209,8 @@ remove one: a niwa older than that can remove a folder that a koto session still
 needs. It reads niwa's version again before each removal, and also refuses when
 it can't read a version number there, as with a development build of niwa. It needs koto 0.56.0 or
 later, the first with `wait show` and `session mode get`. Handing over an answer
-needs koto 0.64.0.
+needs koto 0.64.0, the first that refuses one given on a machine where the asking
+session doesn't run; with an older koto bunki sends none.
 
 ## Build and run it from a clone
 

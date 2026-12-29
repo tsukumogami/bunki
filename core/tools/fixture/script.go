@@ -512,9 +512,9 @@ const ScriptNeedsReads = 5
 // ScriptAnswer is the option the script answers the open need with.
 const ScriptAnswer = "Ship"
 
-// answerNeed answers the open need as the page does: a look, which runs no koto
-// for a need the listed session raised itself, and a press of ScriptAnswer, which
-// reads what stands on the need, open, and has koto record the answer.
+// answerNeed answers the open need as the page does: a look, which reads
+// what stands on the need, open, and a press of ScriptAnswer, which reads it again
+// and has koto record the answer.
 func (c Client) answerNeed(l Layout, id string, logf func(format string, args ...any)) error {
 	path := "api/tasks/" + id + "/needs/" + NeedIdentity + "/answer"
 	var look pagedata.NeedAnswer

@@ -34,8 +34,12 @@
     "reason": {
       "enum": [
         "not_checked",
+        "update_koto",
+        "passed_on",
         "settings",
         "elsewhere",
+        "store_mismatch",
+        "upload_owed",
         "unreachable",
         "timeout",
         "throttled",
@@ -44,6 +48,7 @@
         "copied_home",
         "other_answer",
         "closed",
+        "not_taken",
         "refused"
       ],
       "type": "string"
@@ -62,6 +67,9 @@
       "type": "string"
     },
     "try_again": {
+      "type": "boolean"
+    },
+    "upload_unknown": {
       "type": "boolean"
     }
   },

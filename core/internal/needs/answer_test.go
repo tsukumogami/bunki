@@ -143,14 +143,21 @@ func TestStandsReadsOnlyAnAnswerAboutTheNeed(t *testing.T) {
 		err  error
 		want Standing
 	}{
-		{"open", `{"v":1,"identity":"a/000000000001","open":true,"answer":null}`, 0, nil, Standing{Read: true, Open: true}},
+		{"open", `{"v":1,"identity":"a/000000000001","open":true,"answer":null,"addressee":{"typed":true,"kind":"person","handle":"owner"},"unread":[]}`, 0, nil, Standing{Read: true, Open: true, Owner: true, Checked: true}},
+		{"open, with parts koto couldn't read", `{"v":1,"identity":"a/000000000001","open":true,"addressee":{"kind":"person","handle":"owner"},"unread":[{"part":"x"}]}`, 0, nil,
+			Standing{Read: true, Open: true, Owner: true, Checked: true}},
+		{"open on a koto before 0.64.0", `{"v":1,"identity":"a/000000000001","open":true,"addressee":{"kind":"person","handle":"owner"}}`, 0, nil, Standing{Read: true, Open: true, Owner: true}},
+		{"waiting on another person", `{"v":1,"identity":"a/000000000001","open":true,"addressee":{"kind":"person","handle":"dana"},"unread":[]}`, 0, nil, Standing{Read: true, Open: true, Checked: true}},
+		{"waiting on a session named owner", `{"v":1,"identity":"a/000000000001","open":true,"addressee":{"kind":"session","name":"owner"},"unread":[]}`, 0, nil, Standing{Read: true, Open: true, Checked: true}},
+		{"waiting on nobody koto names", `{"v":1,"identity":"a/000000000001","open":true,"addressee":null,"unread":[]}`, 0, nil, Standing{Read: true, Open: true, Checked: true}},
 		{"answered from the page", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"option":"Yes","settled_by":"person-program","program":"bunki"}}`, 0, nil,
 			Standing{Read: true, Answered: true, Option: "Yes", Text: shownAs("Yes"), Ours: true}},
 		{"answered by another program", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"option":"Yes","settled_by":"person-program","program":"other"}}`, 0, nil,
 			Standing{Read: true, Answered: true, Option: "Yes", Text: shownAs("Yes")}},
 		{"answered in words", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"option":null,"text":"Not yet","outcome":"settled"}}`, 0, nil,
 			Standing{Read: true, Answered: true, Text: shownAs("Not yet")}},
-		{"closed", `{"v":1,"identity":"a/000000000001","open":false,"answer":null,"closed_by":{"kind":"withdrawn"}}`, 0, nil, Standing{Read: true}},
+		{"withdrawn", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"outcome":"withdrawn","text":null},"closed_by":null}`, 0, nil, Standing{Read: true}},
+		{"moot", `{"v":1,"identity":"a/000000000001","open":false,"answer":null,"closed_by":{"kind":"moot"}}`, 0, nil, Standing{Read: true}},
 		{"another need", `{"v":1,"identity":"a/000000000002","open":true}`, 0, nil, Standing{}},
 		{"another version", `{"v":2,"identity":"a/000000000001","open":true}`, 0, nil, Standing{}},
 		{"no word on open", `{"v":1,"identity":"a/000000000001"}`, 0, nil, Standing{}},
@@ -185,6 +192,13 @@ func TestSettle(t *testing.T) {
 		return w
 	}
 	recorded, notKnown := want{Result: pagedata.AnswerRecorded}, want{Result: pagedata.AnswerNotKnown}
+	seen := recorded
+	seen.UploadUnknown = true
+	uploadOwed := func(command string) want { w := no(pagedata.AnswerUploadOwed); w.Command = command; return w }
+	mismatch := func(applied string) string {
+		return `{"error":"store_mismatch: session 'a' belongs to the cloud store on bucket b, but this process resolved the local store; nothing was written.",` +
+			`"code":"store_mismatch","applied":` + applied + `,"session":"a","recorded":{"kind":"cloud","bucket":"b"},"resolved":{"kind":"local"}}`
+	}
 	owed := func(command string) want { w := recorded; w.NotUploaded, w.Command = true, command; return w }
 	copied := no(pagedata.AnswerCopiedHome)
 	copied.Command = "koto session new-home-id"
@@ -207,7 +221,7 @@ func TestSettle(t *testing.T) {
 
 		{"stopped, still open", ``, 0, false, stopped, open, notKnown},
 		{"stopped, nothing read", ``, 0, false, stopped, unread, notKnown},
-		{"stopped, recorded", ``, 0, false, stopped, ours, recorded},
+		{"stopped, recorded", ``, 0, false, stopped, ours, seen},
 		{"stopped, another answer", ``, 0, false, stopped, other, stands("No")},
 		{"stopped, the same answer by hand", ``, 0, false, stopped, sameByHand, stands("Yes")},
 		{"stopped, closed", ``, 0, false, stopped, closed, no(pagedata.AnswerClosed)},
@@ -234,9 +248,16 @@ func TestSettle(t *testing.T) {
 		{"recorded, the stores differ", `{"code":"session_conflict","applied":true,"resolve_command":"koto session resolve a"}`, 3, false, nil, ours, owed("")},
 		{"applied, not seen here", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, open, notKnown},
 		{"applied, another answer stands", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, other, stands("No")},
-		{"an earlier upload owed", `{"code":"push_owed","applied":false,"push_command":"koto session push a"}`, 3, false, nil, open, no(pagedata.AnswerRefused)},
+		{"an earlier upload owed", `{"code":"push_owed","applied":false,"push_command":"koto session flush a"}`, 3, false, nil, open, uploadOwed("koto session flush a")},
+		{"an earlier upload owed, nothing read", `{"code":"push_owed","applied":false,"push_command":null}`, 3, false, nil, unread, uploadOwed("")},
+		{"earlier copies that differ", `{"code":"session_conflict","applied":false,"resolve_command":"koto session resolve a"}`, 3, false, nil, open, no(pagedata.AnswerRefused)},
 
-		{"closed where the session is", `{"code":"invalid_decision","field":"id"}`, 2, false, nil, open, no(pagedata.AnswerOther)},
+		{"another store", mismatch("false"), 3, true, nil, open, no(pagedata.AnswerStoreMismatch)},
+		{"another store, nothing read", mismatch("false"), 3, false, nil, unread, no(pagedata.AnswerStoreMismatch)},
+		{"another store, answered meanwhile", mismatch("false"), 3, true, nil, other, stands("No")},
+		{"another store, and koto says it applied it", mismatch("true"), 3, false, nil, open, notKnown},
+
+		{"closed where the session is", `{"code":"invalid_decision","field":"id"}`, 2, false, nil, open, no(pagedata.AnswerNotTaken)},
 		{"an option koto doesn't have", `{"code":"invalid_decision","field":"option"}`, 2, false, nil, open, no(pagedata.AnswerRefused)},
 		{"a failed write, still open", `{"code":"decision_write_failed"}`, 3, false, nil, open, no(pagedata.AnswerRefused)},
 		{"a failed write, nothing read", `{"code":"decision_write_failed"}`, 3, false, nil, unread, notKnown},

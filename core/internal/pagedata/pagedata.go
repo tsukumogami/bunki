@@ -957,11 +957,23 @@ const (
 	// AnswerNotChecked: bunki couldn't read whether the need is still open, so
 	// it sent nothing.
 	AnswerNotChecked = "not_checked"
+	// AnswerUpdateKoto: this koto would take the answer without checking that
+	// the asking session runs here, so nothing was sent.
+	AnswerUpdateKoto = "update_koto"
+	// AnswerPassedOn: the need waits on somebody other than the owner now, so
+	// nothing was sent.
+	AnswerPassedOn = "passed_on"
 	// AnswerSettings: the asking session's settings can't be used any more, so
 	// nothing was sent.
 	AnswerSettings = "settings"
 	// AnswerElsewhere: the asking session lives on another machine (Machine).
 	AnswerElsewhere = "elsewhere"
+	// AnswerStoreMismatch: the asking session belongs to another store than the
+	// one its instance's settings name.
+	AnswerStoreMismatch = "store_mismatch"
+	// AnswerUploadOwed: something koto recorded earlier has to be uploaded
+	// first. Command is what koto says to run.
+	AnswerUploadOwed = "upload_owed"
 	// AnswerUnreachable, AnswerTimeout and AnswerThrottled: koto couldn't read
 	// where the session is kept, for now.
 	AnswerUnreachable = "unreachable"
@@ -979,6 +991,9 @@ const (
 	// without one.
 	AnswerOther  = "other_answer"
 	AnswerClosed = "closed"
+	// AnswerNotTaken: koto takes no answer to the need any more, and the need
+	// read again doesn't show why.
+	AnswerNotTaken = "not_taken"
 	// AnswerRefused: koto refused the answer for any other reason, or couldn't
 	// be started.
 	AnswerRefused = "refused"
@@ -986,8 +1001,9 @@ const (
 
 // AnswerReasons lists every reason a press may carry.
 var AnswerReasons = []string{
-	AnswerNotChecked, AnswerSettings, AnswerElsewhere, AnswerUnreachable, AnswerTimeout, AnswerThrottled,
-	AnswerDenied, AnswerUnreadable, AnswerCopiedHome, AnswerOther, AnswerClosed, AnswerRefused,
+	AnswerNotChecked, AnswerUpdateKoto, AnswerPassedOn, AnswerSettings, AnswerElsewhere, AnswerStoreMismatch,
+	AnswerUploadOwed, AnswerUnreachable, AnswerTimeout, AnswerThrottled, AnswerDenied, AnswerUnreadable,
+	AnswerCopiedHome, AnswerOther, AnswerClosed, AnswerNotTaken, AnswerRefused,
 }
 
 // NeedAnswered is what came of one press. TryAgain says the same press may be
@@ -995,7 +1011,8 @@ var AnswerReasons = []string{
 // name koto gave of the machine to answer on, and Command a command of koto's
 // for the person to run; bunki never runs it. NotUploaded says the recorded
 // answer is on this machine alone until it's pushed, by Command when there is
-// one.
+// one. UploadUnknown says that bunki knows of the recorded answer only from the
+// need read again, so nothing says whether it was uploaded.
 type NeedAnswered struct {
 	Schema      string     `json:"schema"`
 	Result      string     `json:"result"`
@@ -1005,4 +1022,6 @@ type NeedAnswered struct {
 	Machine     string     `json:"machine,omitempty"`
 	Command     string     `json:"command,omitempty"`
 	NotUploaded bool       `json:"not_uploaded,omitempty"`
+
+	UploadUnknown bool `json:"upload_unknown,omitempty"`
 }

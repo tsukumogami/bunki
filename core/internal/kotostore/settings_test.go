@@ -115,6 +115,11 @@ func TestPathStyleIsPassedOnlyWhenGiven(t *testing.T) {
 	if slices.Contains(names(s.StoreEnv()), namePathStyle) {
 		t.Error("a path style the file doesn't give is passed")
 	}
+	for _, bad := range []string{"", "  ", "tr\nue"} {
+		if _, err := Read(instance(t, fileOf(t, with(map[string]string{namePathStyle: bad})), 0o600)); !errors.Is(err, ErrIncomplete) {
+			t.Errorf("a path style of %q: %v, want ErrIncomplete", bad, err)
+		}
+	}
 }
 
 func TestLocalBackendNeedsNothingElse(t *testing.T) {
@@ -222,13 +227,18 @@ func TestNoFileAndBadFile(t *testing.T) {
 	}
 }
 
-// TestValuesNeverPrint prints a Settings and every error in the ways a log line,
-// an error text or an answer to the page could.
+// TestValuesNeverPrint prints a Settings that holds all seven, as a value, as a
+// pointer and inside other values, and every error, in the ways a log line, an
+// error text or an answer to the page could.
 func TestValuesNeverPrint(t *testing.T) {
-	dir := instance(t, fileOf(t, madeUp), 0o600)
+	seven := with(map[string]string{namePathStyle: "made-up-style"})
+	dir := instance(t, fileOf(t, seven), 0o600)
 	s, err := Read(dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(s.StoreEnv()) != 7 {
+		t.Fatalf("the settings hold %d values, want all seven", len(s.StoreEnv()))
 	}
 	type holder struct {
 		S Settings
@@ -259,6 +269,11 @@ func TestValuesNeverPrint(t *testing.T) {
 		out = append(out, fmt.Sprintf("%v %+v %#v", err, err, err))
 	}
 	for _, text := range out {
+		for name, v := range seven {
+			if strings.Contains(text, v) {
+				t.Errorf("a printed form holds the value of %s", name)
+			}
+		}
 		if strings.Contains(text, "made-up") || strings.Contains(text, "store.invalid") || strings.Contains(text, "KOTO_") || strings.Contains(text, dir) {
 			t.Errorf("a printed form holds something of the file: %s", text)
 		}

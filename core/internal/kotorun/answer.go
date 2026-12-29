@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/kotostore"
@@ -18,8 +19,9 @@ import (
 const AnswerTimeout = 45 * time.Second
 
 // HistoryTimeout is the longest a read of what stands on a question may take.
-// One runs before an answer and one after an unclear end, so a press takes the
-// answer's limit and twice this at most, which the page waits for.
+// One runs before an answer and one after an unclear end. With the listing that
+// finds a workflow's instance (Timeout), a press takes 88 seconds at most, which
+// the page waits for.
 const HistoryTimeout = 20 * time.Second
 
 // HistoryMaxAnswer is the most standard output the core keeps from a read of a
@@ -111,6 +113,54 @@ func (r Runner) History(ctx context.Context, id NeedID) (Result, error) {
 		return Result{}, ErrNoNeedID
 	}
 	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, endOfFlags, id.Arg()}, dir: RootDir, max: HistoryMaxAnswer, cut: HistoryTimeout})
+}
+
+// minPart is the length from which a setting is looked for inside a longer word.
+// A shorter one, such as a region or the backend's own name, counts only as a
+// word of its own, since it can be part of any machine's or session's name.
+const minPart = 8
+
+// holdsAny reports, for a text, whether it holds the value of one of env's
+// NAME=value entries, or an address's without its scheme.
+func holdsAny(env []string) func(string) bool {
+	return func(text string) bool {
+		text = strings.ToLower(text)
+		for _, kv := range env {
+			_, value, _ := strings.Cut(strings.ToLower(kv), "=")
+			_, host, _ := strings.Cut(value, "://")
+			for _, v := range []string{strings.TrimSpace(value), strings.Trim(host, "/ ")} {
+				if holdsWord(text, v) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+}
+
+// holdsWord reports whether text holds v, as a word of its own when v is short.
+func holdsWord(text, v string) bool {
+	if v == "" {
+		return false
+	}
+	if len(v) >= minPart {
+		return strings.Contains(text, v)
+	}
+	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for from := 0; ; {
+		i := strings.Index(text[from:], v)
+		if i < 0 {
+			return false
+		}
+		at := from + i
+		before, _ := utf8.DecodeLastRuneInString(text[:at])
+		after, _ := utf8.DecodeRuneInString(text[at+len(v):])
+		if (at == 0 || !inWord(before)) && (at+len(v) == len(text) || !inWord(after)) {
+			return true
+		}
+		_, size := utf8.DecodeRuneInString(text[at:])
+		from = at + size
+	}
 }
 
 // saysUnwritten reports whether koto's output says that it wrote nothing.

@@ -40,7 +40,8 @@ const (
 // neededForCloud are the names koto needs beside the backend itself for the
 // cloud one. The path style is passed when the file gives it and left out when
 // it doesn't: koto then uses its own default, and a person who set it in koto's
-// config keeps what they set.
+// config keeps what they set. One given blank or not as text makes the file
+// incomplete, since passing it on or leaving it out would both be a guess.
 var neededForCloud = []string{nameEndpoint, nameBucket, nameRegion, nameAccessKey, nameSecretKey}
 
 // maxFile is the most of a settings file that's read.

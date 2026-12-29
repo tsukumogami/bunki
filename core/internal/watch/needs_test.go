@@ -382,6 +382,8 @@ func TestNeedsOfTwentyTreesShowInTime(t *testing.T) {
 func TestNeedsEntry(t *testing.T) {
 	c := newSaying(t, "/ws:a", "/ws:b")
 	c.hold("anchor-s-b/000000000001", contentWith("Merge it"))
+	// Long enough to be cut when it's shown, and under the 4,096 bytes koto takes
+	// an option's label in, so the option still gets its key.
 	long := strings.Repeat("a long text ", 200)
 	c.tell("s-a", fmt.Sprintf(`{"v":1,"unread":["x"],"items":[{"identity":"anchor-s-b/000000000001","question":%q,"need_kind":"review",`+
 		`"options":[{"label":%q,"meaning":%q},{"label":"Do it another way","meaning":"m"}],"raised_by":"anchor-s-b","waiting_on":"person:owner","kind":"open","age_seconds":90}]}`, long, long, long))

@@ -69,9 +69,10 @@ func (s *Server) findNeed(w http.ResponseWriter, r *http.Request) (askedNeed, bo
 }
 
 // lookAnswer answers whether bunki can hand koto an answer to a need: whether it
-// finds the asking session's instance and, in it, the settings koto needs. The
-// settings are dropped at once, and the page keeps only the yes or no. A press
-// looks again.
+// finds the asking session's instance and, in it, the settings koto needs, and
+// whether koto says that the need waits on the owner and is one that checks where
+// an answer belongs. The settings are dropped at once, and the page keeps only the
+// yes or no. A press looks again.
 func (s *Server) lookAnswer(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.findNeed(w, r)
 	if !ok {
@@ -83,7 +84,9 @@ func (s *Server) lookAnswer(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	_, _, ok = s.answerSettings(r.Context(), a)
+	if _, _, ok = s.answerSettings(r.Context(), a); ok {
+		ok = needs.Stands(r.Context(), s.answers, a.id).Answerable()
+	}
 	writeJSON(w, pagedata.NeedAnswer{Schema: pagedata.NeedAnswerSchema, Buttons: ok})
 }
 
@@ -92,7 +95,9 @@ func (s *Server) lookAnswer(w http.ResponseWriter, r *http.Request) {
 // longer open or its settings can't be used. The run goes on when the page goes
 // away, since koto may be writing. 400 is a body out of shape, 404 a need or an
 // option that isn't there, and 409 another press under way for the same need;
-// everything after that is a 200 whose document says what came of it.
+// everything after that is a 200 whose document says what came of it, but for the
+// 503 of a bunki-core that is shutting down, which starts no run. None of these
+// but the 200 comes after anything was sent.
 //
 // This is the one function that may answer a need (core/tools/readonlycheck).
 func (s *Server) pressAnswer(w http.ResponseWriter, r *http.Request) {
@@ -137,16 +142,22 @@ func (s *Server) pressAnswer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, needs.Settle(label, res, err, func() needs.Standing { return needs.Stands(ctx, s.answers, a.id) }))
 }
 
-// notOpen is what a press says when the read before it doesn't find the need
-// open, and whether it does. Nothing was sent then.
+// notOpen is what a press says when the read before it doesn't find a need the
+// owner may answer, and whether it does. Nothing was sent then, so a press may be
+// made again after a read that failed, though nobody knows then whether the need
+// is still open: the next press reads it first too.
 func notOpen(before needs.Standing) (out pagedata.NeedAnswered, open bool) {
 	switch {
 	case !before.Read:
 		out = needs.Answered(pagedata.AnswerNotRecorded, pagedata.AnswerNotChecked)
 		out.TryAgain = true
 		return out, false
-	case before.Open:
+	case before.Answerable():
 		return pagedata.NeedAnswered{}, true
+	case before.Open && !before.Owner:
+		return needs.Answered(pagedata.AnswerNotRecorded, pagedata.AnswerPassedOn), false
+	case before.Open:
+		return needs.Answered(pagedata.AnswerNotRecorded, pagedata.AnswerUpdateKoto), false
 	case before.Answered:
 		out = needs.Answered(pagedata.AnswerAnswered, "")
 		out.Answer = before.Text
