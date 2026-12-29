@@ -473,7 +473,7 @@ it's stopped on first. When bunki can't tell which it is, it says so.
 - test: `core/cmd/bunki-core/raisers_test.go` "TestRaiserRoute" 783a90c29d8d
 - test: `ui/test/needstop.test.ts` "needStop: holding, not holding, or none, as the raiser's answer and mark say" aa282003734e
 - test: `ui/test/band.test.tsx` "a tree's needs come after its harness waits, holding up first, then not holding up, each oldest first, with their marks" 4635f46259b5
-- test: `ui/test/home.test.tsx` "the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell" c8cc05647a1f
+- test: `ui/test/home.test.tsx` "the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell" 5675ac4d577c
 - test: `ui/test/raisers.test.tsx` "the page reads each need's raiser by name under its tree, skipping a Not running one and one its harness read covers, 4 wait reads in flight at most" 3ee52ccdbf59
 
 ### get-notified

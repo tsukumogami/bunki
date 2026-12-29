@@ -155,6 +155,19 @@ export interface StopRead {
   told: boolean;
 }
 
+// waitInEffect says a session's wait is on: it recorded one, and that one
+// hasn't ended.
+export function waitInEffect(doc: WaitDoc): boolean {
+  return doc.wait !== null && doc.wait !== undefined && doc.wait.ended_at === null;
+}
+
+// waitNames says a session's wait is on and names the need. koto's blocking
+// says less: it stays on an open need once a wait has named it, after that
+// wait has ended and beside a later one that doesn't name it.
+export function waitNames(doc: WaitDoc, identity: string): boolean {
+  return waitInEffect(doc) && (doc.wait?.items ?? []).some((i) => i.kind === "need" && (i.needs ?? []).includes(identity));
+}
+
 // stopRead is needStop with whether it could tell. raiser is the need's
 // listed raiser, when koto's raiser is a listed session; answer the raiser's
 // wait read from the tree that owns the need (its harness read, or its read
@@ -170,19 +183,23 @@ export function stopRead(need: Need, raiser: TaskEntry | undefined, answer: Wait
     return { stop: "none", told: false };
   }
   const blocking = (answer.doc.needs ?? []).some((n) => n.identity === need.identity && n.blocking === true);
-  // A listed raiser that's stopped (your_turn or waiting) is stopped on what
-  // its wait says; a Working one has moved past whatever its last wait said.
-  // An unlisted raiser has no mark, so its read alone tells.
-  const stoppedNow = raiser === undefined || stopped(raiser);
+  // A listed raiser goes by its mark, whether or not its wait is in effect: a
+  // stopped one (your_turn or waiting) is stopped on its open blocking need, a
+  // Working one has moved past it. An unlisted raiser has no mark, so its read
+  // alone tells: it's stopped while its wait is in effect. blocking can't say
+  // that, since koto may keep it on an open need after the wait has ended and
+  // the raiser works again.
+  const stoppedNow = raiser === undefined ? waitInEffect(answer.doc) : stopped(raiser);
   return { stop: blocking && stoppedNow ? "holding" : "not_holding", told: true };
 }
 
 // needStop says whether a need's raiser is stopped on it: none when the
 // answer isn't ok, is older than RAISER_STALE_MS, the listed raiser is not
 // running, unknown or gone, or the connection is lost; holding when the
-// answer marks the need's identity blocking and the listed raiser, if any,
-// is stopped; not_holding when it isn't blocking, isn't in the answer's
-// needs, or the listed raiser is Working.
+// answer marks the need's identity blocking and the raiser is stopped (a
+// listed one by its mark, an unlisted one while its wait is in effect);
+// not_holding when it isn't blocking, isn't in the answer's needs, or the
+// raiser isn't stopped.
 export function needStop(need: Need, raiser: TaskEntry | undefined, answer: WaitRead | undefined, now: number, lost = false): Stop {
   return stopRead(need, raiser, answer, now, lost).stop;
 }

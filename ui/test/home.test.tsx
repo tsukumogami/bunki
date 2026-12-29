@@ -2125,7 +2125,12 @@ test("the home view draws each need as a labelled group Tab reaches, with its st
   const needs: NeedsByTop = new Map([["top", { state: "ok", needs: [need("free", "anchor-f"), need("held", "anchor-h"), need("blind", "anchor-b")], unread: false, familyUnread: false }]]);
   const read = (blocking: boolean, identity: string): WaitRead => ({
     state: "read",
-    doc: { status: "ok", armed: true, needs: [{ identity, need_kind: "review", blocking }] },
+    doc: {
+      status: "ok",
+      armed: true,
+      wait: { recorded_at: "2026-12-18T09:55:00Z", activity_hook: "seen", items: [], ended_at: null },
+      needs: [{ identity, need_kind: "review", blocking }],
+    },
     at: Date.now(),
   });
   const raisers = new Map<string, WaitRead>([
