@@ -42,7 +42,8 @@ that stands on its own, its look under the pointer and while pressed: the
 fill turns to `--hover`, then `--press`, and nothing else changes. Two rules after it
 are the only exceptions: a grey icon or word around the sheet (the fold button, the icon bar and the
 title bar's workspace, Refresh and New window) turns to ink under the pointer, and New session's edge to the
-accent. `TO_INK` and its test in `answers.test.tsx` hold that list. A link in
+accent. New session keeps its own fill then, so its edge alone answers the pointer, and
+a press changes the fill. `TO_INK` and its test in `answers.test.tsx` hold that list. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and

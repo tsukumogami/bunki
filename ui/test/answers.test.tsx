@@ -173,9 +173,11 @@ function problems(on: Sheet, e: El): string[] {
   if (isOff(e)) {
     return out;
   }
-  // look is what answers: the fill, or a link's colour and its underline.
+  // look is what answers: the fill, or a link's colour and its underline. New
+  // session's edge answers with its fill, which only a press changes.
+  const edge = e.classes.has("rail-new");
   const look = (state: State | null) => (link ? token(on, e, on.inherited(e, "color", state) ?? "", state) : fill(on, e, state));
-  const line = (state: State | null) => (link ? (on.style(e, state).get("text-decoration-thickness") ?? "auto") : "");
+  const line = (state: State | null) => (link ? (on.style(e, state).get("text-decoration-thickness") ?? "auto") : edge ? (on.style(e, state).get("border-color") ?? "") : "");
   const states = [null, looks[0]![1], looks[1]![1]] as const;
   const [rest, hover, press] = [look(states[0]), look(states[1]), look(states[2])];
   const [restLine, hoverLine, pressLine] = [line(states[0]), line(states[1]), line(states[2])];
@@ -188,7 +190,7 @@ function problems(on: Sheet, e: El): string[] {
       out.push(`in ${mode}, it has no pressed look`);
     }
   }
-  if (!link && (hover === rest || press === rest || press === hover)) {
+  if (!link && !edge && (hover === rest || press === rest || press === hover)) {
     return out;
   }
   for (const [when, state] of looks) {
@@ -244,7 +246,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.task", "--rail-hover --rail-press"],
     ["button.task.selected", "--rail-selected-hover --rail-selected-press"],
     ["button.tree-toggle", "--rail-hover --rail-press"],
-    ["button.rail-new", "--rail-hover --rail-press"],
+    ["button.rail-new", "--accent-tint --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
     ["button.new-window", "--rail-hover --rail-press"],
     ["button.topbar-workspace", "--rail-hover --rail-press"],
@@ -314,6 +316,9 @@ test("a grey icon or word around the sheet turns to ink under the pointer and Ne
       if (e.classes.has("rail-new")) {
         seen.add("rail-new");
         assert.deepEqual(at("border-color"), [undefined, "var(--accent)", "var(--accent)"]);
+        assert.equal(fill(sheet, e, null), "--accent-tint", "its own fill, which the pointer leaves as it is");
+        // Without its edge nothing would answer the pointer.
+        assert.match(problems(without(":root .rail-new:enabled:hover"), e).join("\n"), /in light, it looks the same under the pointer\nin dark, it looks the same under the pointer/);
       }
     }
   }

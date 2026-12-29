@@ -454,6 +454,7 @@ test("the stylesheet: the title bar's icons are 32 by 32 with their word outside
   assert.deepEqual(["overflow", "text-overflow", "white-space"].map((p) => value(".topbar-name", p)), ["hidden", "ellipsis", "nowrap"]);
   assert.equal(value(".topbar-workspace", "min-width"), "0");
   assert.equal(value(".topbar .icon", "flex"), "none");
+  assert.equal(value(".icon-bar", "grid-template-columns"), "minmax(0, 1fr)", "the icon bar's longest word, Workspaces in bold, would widen its item");
 });
 
 // ---- What outlives a change of workspace, and what ends with it

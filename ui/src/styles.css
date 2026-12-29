@@ -38,6 +38,11 @@
   --press: var(--rail-selected-press);
 }
 
+/* It keeps its fill under the pointer: its edge answers there. */
+.rail-new {
+  --hover: var(--accent-tint);
+}
+
 /*
  * The sheet has grounds of its own. What's drawn on it asks for a surface, a
  * line or a sunken field as anywhere else, and gets the sheet's here.
@@ -363,15 +368,18 @@ time,
   outline-offset: -1px;
 }
 
+/* The column keeps the bar's width: "Workspaces" in bold is as wide as its
+ * item, and would widen the whole bar's items otherwise. */
 .icon-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-1);
 }
 
 .icon-item {
   position: relative;
   display: grid;
-  align-content: center;
+  place-content: center;
   justify-items: center;
   width: 100%;
   height: 52px;
