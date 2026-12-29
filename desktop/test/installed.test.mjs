@@ -3237,8 +3237,9 @@ test("the window opens on Overview, the keyboard reaches every control with its 
       assert.ok(at.byKeyboard, `${where}, doesn't match :focus-visible`);
       assert.equal(at.style, "solid", `${where}, has no solid outline`);
       assert.ok(at.width >= 2, `${where}, has an outline ${at.width} pixels wide`);
-      assert.equal(at.colour, at.onRail ? at.tokens.railInk : at.tokens.accent, `${where}, has an outline of the wrong token`);
+      assert.equal(at.colour, at.tokens.accent, `${where}, has an outline of the wrong token`);
     }
+    // So an outline in the rail's ink fails above.
     assert.notEqual(stops[0].tokens.accent, stops[0].tokens.railInk, `${colorScheme}: the two outline tokens are one colour`);
   }
   await win.emulateMedia({ colorScheme: "light" });

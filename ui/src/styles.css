@@ -2517,7 +2517,6 @@ code,
   outline: none;
 }
 
-/* The top bar is the rail's colour, so its controls take the rail's outline. */
 /*
  * The window has no system title bar: the top bar drags it and maximizes it
  * on a double-click, and its controls take clicks (app-region no-drag).

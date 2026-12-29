@@ -50,8 +50,8 @@ rest and just after a scroll, since a scrollbar or the list's edge over the arro
 would take the press and the page's own tests lay nothing out; Overview
 on opening, with the main
 area's right edge 8 pixels from the window's, Tab reaching the wordmark, the rail's
-controls and rows and Overview's entry with a 2 pixel outline of `--rail-ink`
-on the rail and `--accent` in the main area, the wordmark, Esc and a second
+controls and rows and Overview's entry with a 2 pixel outline of `--accent`,
+on the rail as in the main area, the wordmark, Esc and a second
 click going home, and the form in the main area; the type scale's sizes and
 the wordmark drawn in Shippori Mincho B1 alone), then the windows (the
 first start on the chooser and the next on the picked workspace, two windows

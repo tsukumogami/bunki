@@ -100,7 +100,7 @@ class Page {
   }
 
   // shown is Overview from top to bottom: each heading, then its sessions with
-  // the word each has for a screen reader.
+  // the word or the line each has, whole.
   shown(): string[] {
     return this.find("overview")
       .flatMap((view) => elements(view))
@@ -108,7 +108,7 @@ class Page {
         if (e.localName === "h3") {
           return [`# ${e.textContent}`];
         }
-        return e.hasClass("overview-entry") ? [`${this.id(e)}: ${elements(e).find((w) => (w.hasClass("mark-word") || w.hasClass("overview-line")) && w.textContent !== "")?.textContent.split(/\.(?: |$)/)[0]}`] : [];
+        return e.hasClass("overview-entry") ? [`${this.id(e)}: ${elements(e).find((w) => (w.hasClass("mark-word") || w.hasClass("overview-line")) && w.textContent !== "")?.textContent}`] : [];
       });
   }
 
@@ -188,10 +188,10 @@ async function withPage(t: TestContext, tasks: TaskEntry[], body: (page: Page) =
 for (const how of ["a click", "Enter", "Space"] as const) {
   test(`a session that changes state is in its new group after one refresh, and ${how} opens it only ${SETTLED} ms later`, async (t) => {
     await withPage(t, [task("one", 1), task("two", 2), task("three", 3)], async (page) => {
-      assert.deepEqual(page.shown(), ["# In progress", "three: Working", "two: Working", "one: Working"]);
+      assert.deepEqual(page.shown(), ["# In progress", "three: Working.", "two: Working.", "one: Working."]);
       page.tasks = [task("one", 1, { mark: "your_turn" }), task("two", 2), task("three", 3)];
       await page.refresh();
-      assert.deepEqual(page.shown(), ["# In progress", "three: Working", "two: Working", "# Replied", "one: Replied"]);
+      assert.deepEqual(page.shown(), ["# In progress", "three: Working.", "two: Working.", "# Replied", "one: Replied"]);
       const moved = page.now;
       for (const later of [0, SETTLED - 1]) {
         page.now = moved + later;
@@ -211,7 +211,7 @@ test("a session that arrives where another was opens only after it has stood the
   await withPage(t, [task("one", 1), task("two", 2)], async (page) => {
     page.tasks = [task("one", 1), task("two", 2), task("new", 3)];
     await page.refresh();
-    assert.deepEqual(page.shown(), ["# In progress", "new: Working", "two: Working", "one: Working"]);
+    assert.deepEqual(page.shown(), ["# In progress", "new: Working.", "two: Working.", "one: Working."]);
     const came = page.now;
     page.now = came + SETTLED - 1;
     await page.press(page.entry("new"), "a click");
@@ -225,7 +225,7 @@ test("a session that arrives where another was opens only after it has stood the
 test("an Overview opened after the connection was lost has the groups from before it", async (t) => {
   const tasks = [task("asks", 1, { mark: "waiting", wait: { kind: "permission", card: true } }), task("ended", 2, { mark: "not_running" }), task("works", 3)];
   await withPage(t, tasks, async (page) => {
-    const before = ["# Waiting on you", "asks: Waiting on you", "# In progress", "works: Working", "# Not running", "ended: Not running"];
+    const before = ["# Waiting on you", "asks: Waiting on you", "# In progress", "works: Working.", "# Not running", "ended: Not running"];
     assert.deepEqual(page.shown(), before);
     await page.press(page.entry("works"), "a click");
     assert.deepEqual(page.shown(), [], "the conversation shows");
@@ -250,7 +250,7 @@ test("once the connection is back, a session reads Can't tell on Overview and in
     await page.refresh();
     page.down = false;
     await page.refresh();
-    assert.deepEqual(page.shown(), ["# In progress", "works: Working", "later: Will resume"]);
+    assert.deepEqual(page.shown(), ["# In progress", "works: Working.", "later: Will resume"]);
     assert.match(row(), /Will resume/);
     page.down = true;
     await page.refresh();
@@ -258,11 +258,11 @@ test("once the connection is back, a session reads Can't tell on Overview and in
     page.waits = new Promise<void>((resolve) => (answer = resolve));
     page.down = false;
     await page.refresh();
-    assert.deepEqual(page.shown(), ["# In progress", "works: Working", "later: Can't tell"]);
+    assert.deepEqual(page.shown(), ["# In progress", "works: Working.", "later: Can't tell"]);
     assert.match(row(), /Can't tell/);
     answer();
     await page.settle();
-    assert.deepEqual(page.shown(), ["# In progress", "works: Working", "later: Will resume"]);
+    assert.deepEqual(page.shown(), ["# In progress", "works: Working.", "later: Will resume"]);
     assert.match(row(), /Will resume/);
   });
 });

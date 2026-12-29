@@ -1331,6 +1331,18 @@ test("a toggle is its row's last 24 pixels, as tall as the row, with its ring in
     ["1px solid transparent", "0", "0 var(--r-2) var(--r-2) 0", "linear-gradient(var(--rail-ink) 0 0) padding-box"],
     "a dashed line is the row's own, with the fill inside it, and a ring is whole",
   );
+  // The toggle's own ring is round on every row, a selected one too: the toggle
+  // is round, and only the two rules above give it a straight side, neither of
+  // them while it has the focus itself.
+  assert.equal(declared(".tree-toggle", "border-radius"), "var(--r-2)");
+  const corners = (readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n) => n.type === "rule") as StyleRule[]).filter(
+    (r) => r.selectors.some((s) => /\.tree-toggle[^ >~+]*$/.test(s)) && r.declarations.some((d) => /^border-.*radius$/.test(d.property)),
+  );
+  assert.deepEqual(
+    corners.flatMap((r) => r.selectors),
+    [".tree-toggle", ".task:focus-visible ~ .tree-toggle", ".task.holds-selected:not(:focus-visible) ~ .tree-toggle:not(:focus-visible)"],
+    "nothing else gives a toggle corners, so its own ring is round on a selected row",
+  );
   // No rule, for a finger or not, takes a part of the toggle from a press, on a
   // dashed row or any other. A mask doesn't.
   const lessened = ["pointer-events", "clip-path", "clip", "visibility", "transform", "scale"];
@@ -1812,9 +1824,31 @@ test("with lineage unreadable every session is at the top level, still grouped b
 });
 
 // How every control answers the pointer is answers.test.tsx's.
-test("the rail's Tree and Flat switch has the page's focus ring, outside the button, and its frame doesn't cut it off", () => {
+test("the rail's Tree and Flat switch has the page's focus ring, outside the button, and nothing around it cuts it off", async () => {
   assert.equal(declared(".rail-view-part:focus-visible", "outline-offset"), undefined);
-  for (const frame of [".rail-view", ".rail-header"]) {
-    assert.equal(declared(frame, "overflow"), undefined, frame);
-  }
+  // What the switch lies in, up to the list's own part of the window. Frame.tsx
+  // draws the last two.
+  const around = ["rail-view", "rail-header", "task-list", "rail-list", "tasks"];
+  await mounted(listOf(doc([task("one")])), async (root) => {
+    const list = one(byClass(root, "task-list"), "list");
+    const seen: string[] = [];
+    for (let e = control(root, "tree").parentNode as FakeElement; ; e = e.parentNode as FakeElement) {
+      seen.push(e.getAttribute("class") ?? e.localName);
+      if (e === list) {
+        break;
+      }
+    }
+    assert.deepEqual(seen, around.slice(0, 3), "the elements around the switch");
+  });
+  // Under any condition, and on the element itself, not on what's drawn in it.
+  const cuts = (readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n) => n.type === "rule") as StyleRule[]).flatMap((r) =>
+    r.selectors
+      .filter((s) => new RegExp(`\\.(${around.join("|")})(?![-\\w])[^ >~+]*$`).test(s) && !s.includes("::"))
+      .flatMap((s) => r.declarations.filter((d) => /^(overflow(-[xy])?|clip-path|clip|contain|mask)$/.test(d.property)).map((d) => `${s} ${d.property}: ${d.value}`)),
+  );
+  assert.deepEqual(cuts, [".tasks overflow: visible"]);
+  // The list's part of the window is a .column too, which scrolls, so the rule
+  // that lets it show what sticks out comes later.
+  const at = (selector: string, property: string) => RAIL_RULES.findIndex((r) => r.selectors.includes(selector) && r.declarations.some((d) => d.property === property));
+  assert.ok(at(".column", "overflow-y") >= 0 && at(".tasks", "overflow") > at(".column", "overflow-y"));
 });

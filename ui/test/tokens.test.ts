@@ -102,6 +102,10 @@ test("contrast.json holds the focus outline on the rail and on each main surface
   }
 });
 
+test("contrast.json holds the list's search hint on the rail", () => {
+  assert.ok(has({ fg: "--ink-3", bg: "--rail", kind: "text" }), "contrast.json lacks the text pair --ink-3 on --rail");
+});
+
 test("the committed tokens pass every pair, and a colour taken out of every pair is reported", () => {
   assert.deepEqual(checkContrast(css, config, TOKENS).failures, []);
   const without: ContrastConfig = { ...config, pairs: config.pairs.filter((p) => p.fg !== "--rail-off") };
