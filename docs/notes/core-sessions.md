@@ -669,7 +669,8 @@ agent's. `{call}` is the id the conversation has for it.
   aren't used.
 - The harness's records have `api-request-blob` lines too, which repeat results without
   the fields. They aren't lines of the conversation, so don't count them.
-- An input is given in parts, `removed` and `added` for each edit in turn. In one over
+- An input is given in parts, `removed` and `added` for each edit in turn, in this order
+  also when the call has them the other way round. In one over
   256 KiB a part in the middle can be missing, counted in `left_out` of the part
   before, so a page pairs two neighbours only when that's 0. An input of over 2000
   parts is given as its JSON, in one.

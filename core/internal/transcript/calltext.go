@@ -408,7 +408,8 @@ func readKept(own, name string, size int64) (head, tail []byte, held int64, err 
 }
 
 // partsOf is a call's input with all its text: a part for each field, in the order
-// they were given. With more than maxParts it's one part, the input as it is.
+// they were given, but the text an edit removed before the one it added. So two that
+// follow each other are of one edit. With more than maxParts it's one part, the input as it is.
 func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	var parts []pagedata.CallPart
 	add := func(label string, value json.RawMessage) {
@@ -429,7 +430,8 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	}
 	var fields func(object json.RawMessage, top bool) bool
 	fields = func(object json.RawMessage, top bool) bool {
-		return eachField(object, func(name string, value json.RawMessage) bool {
+		removed, added := -1, -1
+		whole := eachField(object, func(name string, value json.RawMessage) bool {
 			// Only the call's own list of edits is one. A list in an edit is given as
 			// it is: each level more would have all the text below it read again.
 			if top && change && name == "edits" && firstByte(value) == '[' {
@@ -446,12 +448,22 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 				}
 				return len(parts) <= maxParts
 			}
+			switch name {
+			case "old_string":
+				removed = len(parts)
+			case "new_string":
+				added = len(parts)
+			}
 			if label, ok := names[name]; ok {
 				name = label
 			}
 			add(name, value)
 			return len(parts) <= maxParts
 		})
+		if change && added >= 0 && added < removed {
+			parts[added], parts[removed] = parts[removed], parts[added]
+		}
+		return whole
 	}
 	if !fields(input, true) || len(parts) > maxParts {
 		parts = nil
