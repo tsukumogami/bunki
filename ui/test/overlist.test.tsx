@@ -403,7 +403,7 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const of = (selector: string) =>
     Object.fromEntries(rules.flatMap((r) => (r.type === "rule" && r.selectors.includes(selector) ? r.declarations.map((d) => [d.property, d.value]) : [])));
-  assert.equal(of(".veil")["grid-column"], "2");
+  assert.equal(of(".veil")["grid-column"], "2 / -1", "the layer covers the main area, and the pane where there is one");
   assert.equal(of(".veil")["grid-row"], "2 / -1");
   // What's left of it is placed in the window, where the person pressed.
   assert.equal(of(".veil.spot")["position"], "fixed");

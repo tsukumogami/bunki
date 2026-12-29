@@ -10,6 +10,7 @@ import { App, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { Conversation } from "../src/Conversation";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP } from "../src/StepLine";
+import { NO_STEPS } from "../src/StepsTab";
 import type { Conversation as ConversationDoc, Item, StepEntry, Steps, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { timeWords } from "../src/times";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -212,7 +213,7 @@ test("running workflows show one line each, in the order the route gives", async
 test("a task with no running workflow shows no step line", async () => {
   await selected(core({ schema: "bunki.steps/v1", task_id: TASK, status: "none" }), (children, text) => {
     assert.equal(children.filter((c) => c.hasClass("step-line")).length, 0);
-    assert.ok(!text.includes("workflow"), text);
+    assert.ok(!text.replace(NO_STEPS, "").includes("workflow"), `more than the pane says so: ${text}`);
   });
 });
 
