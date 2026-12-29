@@ -59,9 +59,9 @@ const onEdge = (target: EventTarget | null) => (target as Partial<Element> | nul
 
 // AT_ONCE are the buttons that take a press as soon as they arrive, but for one
 // that arrives where another button was at the last look or just before: a
-// list's rows, a branch's toggles and Overview's entries. Any other button waits
-// wherever it arrives.
-const AT_ONCE = /^(row|toggle|overview):/;
+// list's rows, a branch's toggles, Overview's entries and the workspaces' lines.
+// Any other button waits wherever it arrives.
+const AT_ONCE = /^(row|toggle|overview|workspace):/;
 
 // Name tells a button from the others: what it's for when it's guarded, and
 // the button itself when it isn't.
