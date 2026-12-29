@@ -60,6 +60,7 @@ type answerKoto struct {
 	read      int
 	listed    []string
 	sent      []string
+	stores    []string
 }
 
 func (k *answerKoto) identity() string { return k.raiser + "/000000000007" }
@@ -98,6 +99,7 @@ func (k *answerKoto) History(_ context.Context, id kotorun.NeedID) (kotorun.Resu
 func (k *answerKoto) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
 	k.mu.Lock()
 	k.sent = append(k.sent, fmt.Sprintf("%s %s %s %s %v", dir.Arg(), o.Arg(), n.Arg(), d.Arg(), s.Known()))
+	k.stores = append(k.stores, strings.Join(s.StoreEnv(), "\n"))
 	k.mu.Unlock()
 	if k.answer == nil {
 		return kotorun.Result{}, nil
@@ -227,6 +229,26 @@ func TestAPressRecordsTheChosenOptionFromTheAskersInstance(t *testing.T) {
 	}
 	if other := r.need.Choices[1]; other.Key != "" || !other.OwnWords {
 		t.Errorf("the option that needs the person's own words = %+v, want no key and the mark", other)
+	}
+}
+
+// A tree can show a question that another listed session raised. Its answer goes out
+// from that session's instance with that instance's settings, not the tree's.
+func TestAnotherSessionsQuestionIsAnsweredWithItsOwnSettings(t *testing.T) {
+	top := instanceWith(t, madeUpSettings)
+	other := instanceWith(t, strings.ReplaceAll(madeUpSettings, "made-up-", "the-askers-"))
+	r := newAnswerRig(t, &answerKoto{raiser: "anchor-other"}, map[string]string{"top": top, "other": other})
+	if !r.buttons() {
+		t.Fatal("another session's question has no buttons")
+	}
+	if got := r.pressed(); got.Result != pagedata.AnswerRecorded {
+		t.Fatalf("the press = %+v, want recorded", got)
+	}
+	if want := other + " --option=Yes anchor-other 000000000007 true"; r.koto.sentCount() != 1 || r.koto.sent[0] != want {
+		t.Fatalf("koto got %q, want %q once", r.koto.sent, want)
+	}
+	if store := r.koto.stores[0]; !strings.Contains(store, "the-askers-bucket") || strings.Contains(store, "made-up-") {
+		t.Errorf("koto got the settings %q, want the asker's own", store)
 	}
 }
 
@@ -431,6 +453,54 @@ func TestAPressGoesOnWithoutItsPage(t *testing.T) {
 	r.srv.pressAnswer(httptest.NewRecorder(), withPath(req, "top", koto.raiser))
 	if koto.sentCount() != 1 || ended != nil {
 		t.Fatalf("%d answers were sent, and the run's context ended with %v", koto.sentCount(), ended)
+	}
+}
+
+// A bunki-core that stops ends the answer's run and waits for it, and nobody can say
+// then what koto had written.
+func TestStopRunsEndsAPress(t *testing.T) {
+	began, cut, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	koto := &answerKoto{answer: func(ctx context.Context) (kotorun.Result, error) {
+		close(began)
+		select {
+		case <-ctx.Done():
+			close(cut)
+		case <-time.After(ShutdownLimit):
+		}
+		<-release
+		return kotorun.Result{}, errors.New("koto was stopped")
+	}}
+	r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
+	pressed, stopped := make(chan *httptest.ResponseRecorder, 1), make(chan struct{})
+	go func() { pressed <- r.press() }()
+	<-began
+	go func() {
+		r.srv.StopRuns(0)
+		close(stopped)
+	}()
+	select {
+	case <-cut:
+	case <-time.After(ShutdownLimit):
+		t.Error("StopRuns didn't end the answer's run")
+	}
+	select {
+	case <-stopped:
+		t.Error("StopRuns returned with an answer still in flight")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	rec := <-pressed
+	<-stopped
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != 200 || got != `{"schema":"bunki.need-answered/v1","result":"not_known"}` {
+		t.Errorf("the press got %d %s, want 200 and not_known", rec.Code, got)
+	}
+}
+
+func TestAPressAfterStopRunsSendsNothing(t *testing.T) {
+	r := newAnswerRig(t, &answerKoto{}, map[string]string{"top": instanceWith(t, madeUpSettings)})
+	r.srv.StopRuns(0)
+	if rec := r.press(); rec.Code != http.StatusServiceUnavailable || r.koto.sentCount() != 0 {
+		t.Errorf("a press got %d with %d answers sent, want 503 and none", rec.Code, r.koto.sentCount())
 	}
 }
 
@@ -781,6 +851,10 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 					t.Fatal(err)
 				}
 				return string(b)
+			}
+			// Nothing at all is logged, so no other form of a setting is either.
+			if log.Len() != 0 {
+				t.Errorf("a look and a press logged %d bytes, want none", log.Len())
 			}
 			got, history := read(seen), read(seen+".history")
 			said := map[string]string{

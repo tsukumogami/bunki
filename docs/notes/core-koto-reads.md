@@ -239,6 +239,8 @@ After any other end bunki reads the question again before it says anything
   the question is open, but nothing was sent and the next press reads it first.
   - `update_koto` and `passed_on`: the read before the press found an older koto, or
     a question that waits on somebody else now. Nothing was sent.
+  - `settings`: the asking session's instance, or its store settings, can't be used
+    any more. Nothing was sent.
   - `elsewhere`: the asking session runs on another machine, which `machine` names
     when koto does.
   - `store_mismatch`: that session belongs to another store than its instance's
@@ -249,6 +251,11 @@ After any other end bunki reads the question again before it says anything
   - `copied_home` carries the `command` koto's message gives, for the person to run.
   - `upload_owed`: koto has to upload something it recorded earlier before it takes
     an answer, with the `command` for that.
+  - `denied`: the store refused this machine. `unreadable`: koto couldn't make out
+    where the session is kept, for a reason that trying again doesn't change or that
+    bunki doesn't know.
+  - `refused`: koto refused the answer for any other reason, a `session_conflict` it
+    didn't apply among them, or couldn't be started.
   - `other_answer`: koto was called and another answer stands. `not_taken`: koto
     takes no answer to the question any more, and this machine's own store doesn't
     show why. `closed`: koto was called, didn't say it applied the answer, and the
@@ -277,7 +284,9 @@ Of koto's own texts only the machine's name and a command are passed on, the com
 only when it's plain words, and neither when it holds one of the settings that koto
 run was given (`kotorun.Result.HoldsSetting`). A setting of 8 characters or more
 counts anywhere in the text, a shorter one, such as a region, only as a word of its
-own. The backend's name is one of the settings, so a machine called `cloud-1` loses
+own. Of an address the host, the name and password, and every other part of 8
+characters or more count too; a shorter part, such as a two-letter folder of its path,
+doesn't. The backend's name is one of the settings, so a machine called `cloud-1` loses
 its name and `koto session flush cloud-sync` isn't shown. That's the price of a rule
 without exceptions, and the page can't tell it from a koto that named none: its
 sentences have to be true of both. bunki runs none of the commands. koto's standard error is looked through for

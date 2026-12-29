@@ -995,8 +995,8 @@ const (
 	// AnswerNotTaken: koto takes no answer to the need any more, and the need
 	// read again doesn't show why.
 	AnswerNotTaken = "not_taken"
-	// AnswerRefused: koto refused the answer for any other reason, or couldn't
-	// be started.
+	// AnswerRefused: koto refused the answer for any other reason, a conflict
+	// between two copies of the session among them, or couldn't be started.
 	AnswerRefused = "refused"
 )
 
