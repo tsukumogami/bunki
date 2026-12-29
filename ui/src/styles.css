@@ -305,23 +305,12 @@ code,
   width: 260px;
   padding: 10px var(--s-3);
   border: 1px solid var(--sheet-line);
-  border-radius: var(--r-3);
+  border-radius: 10px;
   background: var(--sheet);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
   overflow-wrap: anywhere;
-}
-
-.row-card::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: 0 2px 5px var(--card-shade), 0 12px 32px var(--card-shade);
-  content: "";
-  opacity: 0.5;
-  pointer-events: none;
 }
 
 .row-card p {
@@ -337,10 +326,15 @@ code,
 
 .row-card .row-card-state {
   display: flex;
-  column-gap: var(--s-1);
+  column-gap: 6px;
   align-items: center;
   color: var(--ink);
   font-weight: 600;
+}
+
+/* The sentences under the state. */
+.row-card p:not(.row-card-name):not(.row-card-state) {
+  margin-top: 2px;
 }
 
 .row-card .mark-knock {
@@ -3580,9 +3574,10 @@ code,
 
 /*
  * What floats over the conversation: the menu, the words in full beside the
- * name or the step, and the card of the removal's question. Each has two
- * shadows with an opacity, which a colour of tokens.css has none of, so they're
- * boxes of their own that draw nothing else.
+ * name or the step, and the card of the removal's question. The card beside a row
+ * of the list has the same shadow. Each has two shadows with an opacity, which a
+ * colour of tokens.css has none of, so they're boxes of their own that draw nothing
+ * else.
  */
 .more-menu,
 .head-tip,
@@ -3595,9 +3590,11 @@ code,
 .more-menu::before,
 .head-tip::before,
 .remove-card::before,
+.row-card::before,
 .more-menu::after,
 .head-tip::after,
-.remove-card::after {
+.remove-card::after,
+.row-card::after {
   position: absolute;
   z-index: -1;
   inset: -1px;
@@ -3608,14 +3605,16 @@ code,
 
 .more-menu::before,
 .head-tip::before,
-.remove-card::before {
+.remove-card::before,
+.row-card::before {
   box-shadow: 0 1px 3px var(--shadow);
   opacity: 0.14;
 }
 
 .more-menu::after,
 .head-tip::after,
-.remove-card::after {
+.remove-card::after,
+.row-card::after {
   box-shadow: 0 10px 26px var(--shadow);
   opacity: 0.16;
 }
@@ -3623,14 +3622,16 @@ code,
 @media (prefers-color-scheme: dark) {
   .more-menu::before,
   .head-tip::before,
-  .remove-card::before {
+  .remove-card::before,
+  .row-card::before {
     box-shadow: 0 2px 6px var(--shadow);
     opacity: 0.45;
   }
 
   .more-menu::after,
   .head-tip::after,
-  .remove-card::after {
+  .remove-card::after,
+  .row-card::after {
     box-shadow: 0 14px 36px var(--shadow);
     opacity: 0.55;
   }
