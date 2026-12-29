@@ -880,7 +880,7 @@ at that place that something is left out.
 - test: `ui/test/runas.test.tsx` "a session that stopped on an unknown command says so instead of showing nothing" 9ece452012af
 - test: `core/internal/transcript/unknowncommand_test.go` "TestConversationShowsAnUnknownCommand" a55800304766
 - test: `ui/test/refresh.test.tsx` "a selected task that drops out of the list keeps its conversation until another is selected" df7e930cb834
-- test: `core/internal/api/api_test.go` "TestGuard" 56c3987bc074
+- test: `core/internal/api/api_test.go` "TestGuard" 222a3e60a814
 
 ### stay-up-to-date
 

@@ -154,7 +154,9 @@ export interface Item {
 }
 
 // CallFact is what a burst's list tells of one tool call. The page doesn't use
-// it yet.
+// it yet. All the call was given and answered is at /api/tasks/<id>/calls/<call's
+// id>, with ?agent=<agent's id> for an agent's (schema/bunki.call.v1.json), while a
+// window has the conversation open.
 export interface CallFact {
   // id is a hash of the harness's id for the call.
   id: string;
