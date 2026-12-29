@@ -260,6 +260,60 @@ time,
   grid-column: 2;
 }
 
+/*
+ * The card beside a session's row (RowCard.tsx) lies over everything, the list
+ * laid over the main area included. It's drawn outside the list, on a sheet of
+ * its own. Its place is set as it's drawn.
+ */
+.row-card {
+  position: fixed;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 260px;
+  padding: 10px var(--s-3);
+  border: 1px solid var(--sheet-line);
+  border-radius: var(--r-3);
+  background: var(--sheet);
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  overflow-wrap: anywhere;
+}
+
+.row-card::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 2px 5px var(--card-shade), 0 12px 32px var(--card-shade);
+  content: "";
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.row-card p {
+  margin: 0;
+}
+
+.row-card .row-card-name {
+  color: var(--ink);
+  font-size: var(--t-row);
+  font-weight: 600;
+  line-height: var(--lh-row);
+}
+
+.row-card .row-card-state {
+  display: flex;
+  column-gap: var(--s-1);
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.row-card .mark-knock {
+  fill: var(--sheet);
+}
+
 /* The row with the fold button is at the same place over the list and over
  * the bar, and doesn't scroll. */
 .fold-row {
@@ -561,8 +615,7 @@ time,
   outline-offset: -2px;
 }
 
-.task > .mark,
-.task > .task-folded {
+.task > .mark {
   flex: none;
 }
 
@@ -587,12 +640,15 @@ time,
 /*
  * From the third level down a name has little room beside the longest word,
  * Waiting on you, so its last two words are hidden from sight there, and in a
- * narrow list on a collapsed row that counts Stuck sessions. The gold
- * sign says the same, assistive technology still hears the whole of it, and
- * the row's title says it in full.
+ * narrow list on every collapsed row. A collapsed row there that is a child or
+ * counts Stuck sessions hides its whole word. The state's sign says the same,
+ * assistive technology still hears all of it, and the row's card says it in
+ * full.
  */
 .task-children .task-children .word-rest,
-.narrow .tree-stuck ~ .state-word .word-rest {
+.narrow .task-folded ~ .state-word .word-rest,
+.narrow .tree-stuck ~ .state-word,
+.narrow .task-children .task-folded ~ .state-word {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -605,6 +661,50 @@ time,
  * 8px more. */
 .task-children .task-children .task {
   column-gap: var(--s-1);
+}
+
+/*
+ * A collapsed row has the most to say, and its name keeps room for six
+ * letters. In a narrow list the state's word gives way first, as above, then
+ * the count of hidden sessions. The state's shape and the count of Stuck
+ * sessions stay.
+ *
+ * The count of hidden sessions goes whole, never cut: with too little room
+ * beside the empty part before it, it wraps to a second line, which is cut off.
+ */
+.task > .task-folded {
+  display: flex;
+  flex: 0 1000000 auto;
+  flex-wrap: wrap;
+  overflow: hidden;
+  height: 20px;
+  min-width: 0;
+}
+
+.task > .task-folded::before {
+  width: 0;
+  height: 20px;
+  content: "";
+}
+
+.task.closed > .task-name {
+  min-width: 60px;
+}
+
+.narrow .task.closed > .task-name {
+  min-width: 68px;
+}
+
+/* 4 pixels of air before the small arrow at the row's end. */
+.task.closed {
+  padding-right: 11px;
+}
+
+/* With its word hidden the row ends in a count, which stays in sight under the
+ * pointer, so the large arrow has room of its own after it. */
+.narrow .task.closed:has(.tree-stuck),
+.narrow .task-children .task.closed {
+  padding-right: var(--s-5);
 }
 
 /* The two states that need someone stand out by their words too. */
@@ -677,29 +777,51 @@ time,
 }
 
 /*
- * The toggle is the row's last 8 pixels, after its words: any wider, it would
- * hide the end of the state's word and take its presses. An open node's shows
- * under the pointer and with the focus alone; the keyboard and a screen reader
- * reach it all the same. A collapsed node's always shows, since it hides
- * something, and so does every one where nothing can hover, or a tap meant for
- * the row would land on an arrow nobody sees.
+ * The toggle is the row's last 24 pixels, as tall as the row. With the pointer
+ * or the keyboard's focus on the row or the toggle, its arrow stands in their
+ * middle and the state's word gives way to it, from sight alone. At rest the
+ * word is whole, and a collapsed node, which hides something, has a small arrow
+ * in the 8 pixels after it. An open node has none then; the keyboard and a
+ * screen reader reach it all the same.
  */
 .tree-toggle {
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
+  --arrow: 8px;
+
   position: absolute;
-  top: 1px;
+  top: 0;
   right: 0;
   display: grid;
-  justify-items: center;
+  justify-items: end;
   align-items: center;
-  width: 8px;
-  height: 28px;
+  width: 24px;
+  height: 30px;
   opacity: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--r-1);
+  border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink-2);
   cursor: pointer;
+}
+
+/* It draws the selected row's line again where its fill lies over it. The row
+ * goes on to its left, where a round corner would bend that line into it. */
+.task.selected ~ .tree-toggle {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+
+  border: 1px solid var(--rail-selected-line);
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+
+/* And the ring of a row that has the focus, over any fill. */
+.task:focus-visible ~ .tree-toggle {
+  border: 2px solid var(--rail-ink);
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
 }
 
 .tree-node:hover > .tree-toggle,
@@ -709,10 +831,18 @@ time,
   opacity: 1;
 }
 
-@media (hover: none) {
-  .tree-toggle {
-    opacity: 1;
-  }
+.tree-node:hover > .tree-toggle,
+.task:focus-visible ~ .tree-toggle,
+.tree-toggle:focus-visible {
+  --arrow: 14px;
+
+  justify-items: center;
+  color: var(--rail-ink);
+}
+
+.branch:hover .state-word,
+.branch:has(:focus-visible) .state-word {
+  opacity: 0;
 }
 
 /* The ring lies inside the button: outside it the part that scrolls would cut
@@ -721,14 +851,54 @@ time,
   outline-offset: -2px;
 }
 
+/* It's round on the selected row too, and covers the line drawn there. */
+.task.selected ~ .tree-toggle:focus-visible {
+  border-radius: var(--r-2);
+}
+
 .tree-toggle svg {
+  width: var(--arrow);
+  height: var(--arrow);
   transition: transform 120ms;
 }
 
-/* Turned, the arrow is wider, so it's drawn smaller and a little to the right:
- * as far from the row's word as when it's closed. */
 .tree-toggle[aria-expanded="true"] svg {
-  transform: translateX(0.6px) rotate(90deg) scale(0.8);
+  transform: rotate(90deg);
+}
+
+/* A finger can't rest on a row, so there the arrow always shows, and has room of
+ * its own after the word. */
+@media (hover: none), (any-pointer: coarse) {
+  .tree-toggle {
+    --arrow: 14px;
+
+    justify-items: center;
+    opacity: 1;
+  }
+
+  .branch > .task,
+  .branch > .task.closed {
+    padding-right: var(--s-5);
+  }
+
+  /* That leaves a row 13 pixels less, so what a narrow list hides goes from
+   * just under the usual width, and Waiting on you beside a child's count of
+   * Stuck sessions is short in any list. */
+  .task-children .tree-stuck ~ .state-word .word-rest,
+  .snug .task-folded ~ .state-word .word-rest,
+  .snug .tree-stuck ~ .state-word,
+  .snug .task-children .task-folded ~ .state-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .branch:hover .state-word,
+  .branch:has(:focus-visible) .state-word {
+    opacity: 1;
+  }
 }
 
 .task.selected {
@@ -748,6 +918,15 @@ time,
 
 .task.holds-selected .task-folded {
   color: var(--rail-ink);
+}
+
+/* Dashes drawn twice wouldn't meet, so here the arrow's fill stays inside the
+ * row's line. A mask, unlike a clip, leaves the whole button to press. */
+.task.holds-selected:not(:focus-visible) ~ .tree-toggle:not(:focus-visible) {
+  border: 1px solid transparent;
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  mask: linear-gradient(var(--rail-ink) 0 0) padding-box;
 }
 
 /*
@@ -1955,6 +2134,12 @@ time,
   letter-spacing: 0.06em;
 }
 
+.need-stop-unknown {
+  margin-left: var(--s-1);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
 .need-text {
   margin: 0 0 var(--s-1);
   white-space: pre-wrap;
@@ -1966,34 +2151,23 @@ time,
 }
 
 /*
- * The ask in a need (OpenAsk.tsx). Closed, its first line is one line cut
- * with an ellipsis whatever it says, so the entry is as tall before its
- * content arrives as after. Everything else wraps, so it fits any width.
+ * The ask in a need (OpenAsk.tsx). Closed, it's the question alone, the button
+ * that opens it, which is a little wider than its text on both sides for the
+ * sake of its fill. Everything wraps, so it fits any width.
  */
 .ask-toggle {
   display: block;
-  width: 100%;
-  padding: 0;
+  width: calc(100% + 2 * var(--s-1));
+  margin-right: calc(-1 * var(--s-1));
+  margin-left: calc(-1 * var(--s-1));
+  padding: 0 var(--s-1);
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
-  font-weight: 700;
   text-align: left;
-  cursor: pointer;
-}
-
-.ask-needed {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ask-open .ask-needed {
-  overflow: visible;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  cursor: pointer;
 }
 
 .ask-part h4 {
@@ -2003,6 +2177,7 @@ time,
   line-height: var(--lh-word);
 }
 
+.ask-missing,
 .ask-unchecked,
 .ask-where {
   margin: var(--s-2) 0 var(--s-1);
@@ -2473,6 +2648,7 @@ time,
 }
 
 .home-need .ask-part h4,
+.home-need .ask-missing,
 .home-need .ask-unchecked,
 .home-need .ask-where,
 .home-need .ask-copied,

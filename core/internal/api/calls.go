@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -22,7 +23,13 @@ const callTextLimit = 10 * time.Second
 // it. An agent's id is one of the session's agents', or no file is opened.
 func (s *Server) callText(w http.ResponseWriter, r *http.Request) {
 	id, call := r.PathValue("id"), r.PathValue("call")
-	agent, ofAgent := r.URL.Query().Get("agent"), r.URL.Query().Has("agent")
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		// What couldn't be read may have named an agent.
+		http.Error(w, "not a query", http.StatusBadRequest)
+		return
+	}
+	agent, ofAgent := query.Get("agent"), query.Has("agent")
 	if ofAgent && (agent == "" || s.agents == nil) {
 		// Read as the session's own, the answer could be another call's.
 		http.Error(w, noSuchAgent, http.StatusNotFound)

@@ -87,6 +87,8 @@ func TestTheInputOfACall(t *testing.T) {
 			parts("file", "/ws/a.go", "removed", "a", "added", "b", "removed", "c", "added", "d", "replace_all", "true")},
 		"edits that aren't objects": {"MultiEdit", `{"edits":["a",{"old_string":"c"}]}`,
 			parts("edits", "a", "removed", "c")},
+		"a list of edits in an edit": {"MultiEdit", `{"edits":[{"old_string":"a","edits":[{"old_string":"b"}]}]}`,
+			parts("removed", "a", "edits", `[{"old_string":"b"}]`)},
 		"a write":     {"Write", `{"file_path":"/ws/a.go","content":"package a\n"}`, parts("file", "/ws/a.go", "added", "package a\n")},
 		"a notebook":  {"NotebookEdit", `{"notebook_path":"/ws/a.ipynb","new_source":"1"}`, parts("file", "/ws/a.ipynb", "added", "1")},
 		"an agent":    {"Agent", `{"description":"Look","prompt":"Look around."}`, parts("description", "Look", "prompt", "Look around.")},
@@ -264,6 +266,18 @@ func TestALongInputOfSeveralParts(t *testing.T) {
 			t.Errorf("%d edits are given in %d parts, the first one %.80q", edits, len(got), got[0].Text)
 		}
 	}
+	// And none of it is taken apart past that.
+	allocs := func(input string) float64 {
+		return testing.AllocsPerRun(1, func() { partsOf("MultiEdit", json.RawMessage(input)) })
+	}
+	for name, of := range map[string]func(n int) string{
+		"edits":  func(n int) string { return `{"edits":[` + strings.Repeat(`0,`, n) + `0]}` },
+		"fields": func(n int) string { return `{` + strings.Repeat(`"a":0,`, n) + `"a":0}` },
+	} {
+		if few, many := allocs(of(2*maxParts)), allocs(of(20*maxParts)); many > 1.5*few {
+			t.Errorf("ten times the %s take %.0f allocations, not %.0f", name, many, few)
+		}
+	}
 }
 
 // What's told once the record has changed since the call's place was noted is never
@@ -317,6 +331,20 @@ func TestARecordThatChanged(t *testing.T) {
 	for _, p := range []CallPlace{p, {}} {
 		doc, _ := src.CallText(t.Context(), task, p)
 		wantStatus(t, doc, pagedata.CallTextRecordGone)
+	}
+}
+
+// No result can name a call without an id, so nothing after its line is read for one.
+func TestACallWithNoIDEndsTheRead(t *testing.T) {
+	call := recordLine("assistant", "l1", 1, `[{"type":"tool_use","name":"Bash","input":{"command":"none"}}]`, "")
+	src, task, path := setupLines(t, promptAt("p1", 0), call)
+	p := placed(t, src, task, "")
+	capsOf(t, fsread.Caps{MaxBytes: 2000, MaxLine: 1000})
+	for name, before := range map[string]string{"at its place": promptAt("p1", 0), "at another place": textAt("t", 1)} {
+		writes(t, path, before, call, strings.Repeat(textAt("t", 1), 20))
+		if doc, _ := src.CallText(t.Context(), task, p); doc.Status != pagedata.CallTextNoResult {
+			t.Errorf("%s, the status is %q, want %q", name, doc.Status, pagedata.CallTextNoResult)
+		}
 	}
 }
 
@@ -412,7 +440,11 @@ func TestAResultInAFileOfItsOwn(t *testing.T) {
 			write(k, filepath.Join(k.dir, name), whole)
 			k.name = "/planted/../" + name
 		}, true},
-		"removed":         {func(*kept) {}, false},
+		"removed": {func(*kept) {}, false},
+		"of a size no file has": {func(k *kept) {
+			write(k, filepath.Join(k.dir, name), whole)
+			k.size = anySize
+		}, false},
 		"of another size": {func(k *kept) { write(k, filepath.Join(k.dir, name), whole+"x") }, false},
 		"a link": {func(k *kept) {
 			write(k, filepath.Join(k.dir, "..", name), whole)

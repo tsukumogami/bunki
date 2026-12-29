@@ -178,6 +178,11 @@ type finding struct {
 	short, lost bool
 }
 
+// done says whether there's nothing left to find: no result names a call without an id.
+func (f *finding) done() bool {
+	return f.result != nil || f.input != nil && f.place.use == ""
+}
+
 // find looks for the call and its result at their places in the record at path, and
 // searches for what isn't there: for a result from its call's line on, since it
 // can't come before, and for a call from the record's start.
@@ -195,6 +200,9 @@ func (f *finding) find(ctx context.Context, path string) error {
 	start := f.place.call
 	if err := at(start); err != nil {
 		return err
+	}
+	if f.done() {
+		return nil
 	}
 	if f.input == nil {
 		start = 0
@@ -222,7 +230,7 @@ func (f *finding) search(ctx context.Context, path string, start int64) error {
 		if bytes.Contains(raw, id) {
 			f.take(raw, at)
 		}
-		return f.result == nil
+		return !f.done()
 	}, func(int64) bool {
 		f.lost = f.lost || f.input != nil
 		return ctx.Err() == nil
@@ -234,7 +242,7 @@ func (f *finding) search(ctx context.Context, path string, start int64) error {
 		return nil
 	case err != nil || ctx.Err() != nil:
 		return errors.Join(err, ctx.Err())
-	case f.result != nil:
+	case f.done():
 		return nil
 	}
 	// After the read, so that a record that grew past the limit during it counts.
@@ -345,6 +353,8 @@ func keptFile(beside json.RawMessage) (name string, size int64, ok bool) {
 		Size int64  `json:"persistedOutputSize"`
 	}
 	_ = json.Unmarshal(beside, &fields)
+	// No file has a size under 0, and anySize is one: it can't come from a record.
+	fields.Size = max(fields.Size, 0)
 	return fields.Path[strings.LastIndexByte(fields.Path, '/')+1:], fields.Size, fields.Path != "" || fields.Size > 0
 }
 
@@ -392,7 +402,7 @@ func readKept(own, name string, size int64) (head, tail []byte, held int64, err 
 }
 
 // partsOf is a call's input with all its text: a part for each field, in the order
-// they were given.
+// they were given. With more than maxParts it's one part, the input as it is.
 func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	var parts []pagedata.CallPart
 	add := func(label string, value json.RawMessage) {
@@ -411,34 +421,42 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 		names["old_string"], names["new_string"] = "removed", "added"
 		names["content"], names["new_source"] = "added", "added"
 	}
-	var fields func(object json.RawMessage) bool
-	fields = func(object json.RawMessage) bool {
-		return eachField(object, func(name string, value json.RawMessage) {
-			var edits []json.RawMessage
-			if change && name == "edits" && json.Unmarshal(value, &edits) == nil {
-				for _, edit := range edits {
-					if !fields(edit) {
+	var fields func(object json.RawMessage, top bool) bool
+	fields = func(object json.RawMessage, top bool) bool {
+		return eachField(object, func(name string, value json.RawMessage) bool {
+			// Only the call's own list of edits is one. A list in an edit is given as
+			// it is: each level more would have all the text below it read again.
+			if top && change && name == "edits" && firstByte(value) == '[' {
+				d := json.NewDecoder(bytes.NewReader(value))
+				_, _ = d.Token()
+				for d.More() && len(parts) <= maxParts {
+					var edit json.RawMessage
+					if d.Decode(&edit) != nil {
+						break
+					}
+					if !fields(edit, false) {
 						add(name, edit)
 					}
 				}
-				return
+				return len(parts) <= maxParts
 			}
 			if label, ok := names[name]; ok {
 				name = label
 			}
 			add(name, value)
+			return len(parts) <= maxParts
 		})
 	}
-	if !fields(input) || len(parts) > maxParts {
+	if !fields(input, true) || len(parts) > maxParts {
 		parts = nil
 		add("input", input)
 	}
 	return parts
 }
 
-// eachField calls fn with each field of the JSON object raw, in their order. It
-// returns false, having called nothing, when raw isn't one.
-func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage)) bool {
+// eachField calls fn with each field of the JSON object raw, in their order, until
+// it returns false. eachField returns false itself, having called nothing, when raw isn't one.
+func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage) bool) bool {
 	if firstByte(raw) != '{' || !json.Valid(raw) {
 		return false
 	}
@@ -451,7 +469,9 @@ func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage))
 			break
 		}
 		label, _ := name.(string)
-		fn(label, value)
+		if !fn(label, value) {
+			break
+		}
 	}
 	return true
 }

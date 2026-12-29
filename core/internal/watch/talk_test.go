@@ -637,6 +637,39 @@ func TestItemsOfAnotherHarnessSessionGo(t *testing.T) {
 	c.wantCall("for another harness session", "d-a", call, false)
 }
 
+// What was kept of a record that's gone is there for as long as a window has the
+// conversation open, off the list too.
+func TestKeptItemsLastAsLongAsTheWindows(t *testing.T) {
+	c := newTalking(t, "/ws:a", "/ws:b")
+	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+calls("s-a", "one"))
+	c.open("d-a", "d-a")
+	c.run(time.Second)
+	before := c.talk("d-a").Items
+	if err := os.Remove(transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a")); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(when string) {
+		t.Helper()
+		if got := c.talk("d-a"); got.Status == pagedata.StatusOK || len(before) == 0 || !reflect.DeepEqual(got.Items, before) {
+			t.Errorf("%s, the status is %q with the items %+v, want those before", when, got.Status, got.Items)
+		}
+	}
+	c.run(2 * time.Second)
+	kept("with the record gone")
+	c.open("d-a")
+	c.run(lingers + time.Second)
+	kept("with one window of two closed")
+	c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
+	c.Sent()
+	c.run(70 * time.Second)
+	kept("off the list")
+	c.open()
+	c.run(lingers + time.Second)
+	if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
+		t.Error("the entry is there with no window")
+	}
+}
+
 // The places of a conversation's calls are there while a window has it open.
 func TestWhereCallsAreLastsAsLongAsTheWindows(t *testing.T) {
 	c := newTalking(t, "/ws:a", "/ws:b")

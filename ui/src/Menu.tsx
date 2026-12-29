@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, type RefObject } from "react";
 import { Icon, type IconName } from "./Icon";
+import { keyName } from "./keys";
 
 // The words of the button that folds the list and brings it back.
 export const FOLD = "Fold the list into icons";
@@ -61,7 +62,7 @@ export function FoldButton({ folded, onToggle, button }: { folded: boolean; onTo
       className="rail-fold"
       ref={button}
       aria-label={label}
-      title={label}
+      title={`${label} (${keyName("B")})`}
       onClick={onToggle}
       onKeyDown={(event) => {
         if (event.repeat && (event.key === "Enter" || event.key === " ")) {

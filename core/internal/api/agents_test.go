@@ -122,6 +122,8 @@ func TestAgentCallRoute(t *testing.T) {
 	asks.texts = nil
 	for path, want := range map[string]int{
 		"a/calls/0123456789abcdef?agent=":           http.StatusNotFound,
+		"a/calls/0123456789abcdef?agent=%zz":        http.StatusBadRequest,
+		"a/calls/0123456789abcdef?agent=one;two":    http.StatusBadRequest,
 		"a/calls/planted?agent=one":                 http.StatusBadRequest,
 		"unlisted/calls/0123456789abcdef?agent=one": http.StatusNotFound,
 	} {
