@@ -8,10 +8,11 @@ import type { Fetch } from "../src/api";
 import { App, listRest, POLL_MS } from "../src/App";
 import type { TaskList } from "../src/types";
 import { withNeeds } from "./needsfake";
-import { installDom } from "./dom";
+import { elements, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
+Reflect.set(dom.document, "oninput", null);
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
@@ -32,6 +33,8 @@ interface Page {
   seq: number;
   // pass moves the clock and the timers on by ms.
   pass(ms: number): Promise<void>;
+  // start starts a session with the form, whose core answers at once.
+  start(text: string): Promise<void>;
 }
 
 // withPage renders the page over a core whose every task list takes tookMs.
@@ -43,7 +46,13 @@ async function withPage(t: TestContext, tookMs: number, body: (page: Page) => Pr
   const recent: number[] = [];
   const json = (doc: unknown) => new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
   const list: TaskList = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [] };
-  const fetchFn: Fetch = async (input) => {
+  const fetchFn: Fetch = async (input, init) => {
+    if (init?.method === "POST" && input === "/api/tasks") {
+      return json({ result: "started", id: "started-1" });
+    }
+    if (input === "/api/workspaces") {
+      return json({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "heron", root: "/work/heron", skills: true }] });
+    }
     if (input === "/api/changes") {
       return json({ schema: "bunki.changes/v1", seq: page.seq });
     }
@@ -71,6 +80,22 @@ async function withPage(t: TestContext, tookMs: number, body: (page: Page) => Pr
         });
         await settle();
       }
+    },
+    async start(text) {
+      const send = async (which: (e: ReturnType<typeof elements>[number]) => boolean, event: string, value?: string) => {
+        const el = elements(container).find(which);
+        assert.ok(el, `nothing takes the ${event}`);
+        if (value !== undefined) {
+          Reflect.set(el, "value", value);
+        }
+        await act(async () => {
+          el.dispatchEvent(new FakeEvent(event));
+        });
+        await settle();
+      };
+      await send((e) => e.hasClass("rail-new"), "click");
+      await send((e) => e.getAttribute("id") === "new-task-text", "input", text);
+      await send((e) => e.hasClass("new-task-form"), "submit");
     },
   };
   const container = dom.document.createElement("div");
@@ -127,5 +152,14 @@ test("a change of the change count is read during the timer's rest", async (t) =
     assert.deepEqual(page.lists, [0], "and the rest isn't over yet");
     await page.pass(1000);
     assert.deepEqual(page.lists, [0, 6800], "the timer's own read comes after it");
+  });
+});
+
+test("the list is read at once after a session was started, also during the timer's rest", async (t) => {
+  await withPage(t, 4500, async (page) => {
+    await page.pass(5500);
+    assert.deepEqual(page.lists, [0], "the tick at 5 seconds waits out the rest");
+    await page.start("a long job");
+    assert.deepEqual(page.lists, [0, 5500]);
   });
 });
