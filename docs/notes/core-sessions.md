@@ -895,3 +895,27 @@ How it reads:
 - With more than 200 agents, ones that aren't at work are left out first. An agent
   counts as at work while one it started is, so a list never holds an agent without
   the listed one that started it.
+
+`GET /api/tasks/{id}/agents/{agent}/conversation` (`bunki.agent/v1`) gives one
+agent's conversation, with `limit`, `from` and `before` as a session's takes them.
+It's the session's reader with another rule for which lines count (`whose` in
+`agenttalk.go`), so its items, its calls' facts and its cursors are the same. What
+the records hold, and what the rule makes of it:
+
+- Every line of an agent's record is marked `isSidechain` and has the agent's
+  `agentId`. A line that names another agent, or none, isn't shown.
+- The first prompt is a plain `user` line. A later one is a `user` line marked
+  `isMeta` whose `origin.kind` is `coordinator` (whoever started the agent) or
+  `peer` (another agent), or an `attachment` line of type `queued_command` with the
+  same `origin` inside the attachment. Each is an item of kind `asked`, and no item
+  is a `prompt`: nobody typed any of them.
+- For a `peer` the text is `origin.body`, without the harness's words around it.
+  For a `coordinator` the harness's first and last line are taken off when both are
+  there; in any other wording the whole text is shown.
+- A turn that ends because the agent was given more has no closing words to miss, so
+  only the record's end can say `no_closing`.
+- An agent's id becomes part of a path only once it's one of a file in the session's
+  folder. Any other is a 404 that doesn't repeat it.
+- Two such reads run at once, in places of their own, so they never take one from a
+  session's conversation. Neither the list nor an agent's conversation is on the
+  feed.

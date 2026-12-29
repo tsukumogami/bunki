@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -228,7 +227,7 @@ func (a *Agents) marksOf(path string) *agentMarks {
 // readThrough reads the starters' records in the background, once the place is
 // free. However it ends, the session is no longer reading.
 func (a *Agents) readThrough(life context.Context, m *agentMarks, starters []starter, session string) {
-	err := life.Err()
+	var err error
 	select {
 	case a.place <- struct{}{}:
 		err = m.ends.readAll(life, starters, session)
@@ -526,7 +525,7 @@ func (e *agentEnds) takeNotice(l endLine, at time.Time) {
 	switch l.Type {
 	case "queue-operation":
 		if l.Operation == "enqueue" {
-			text = plainString(l.Content)
+			text = stringOf(l.Content)
 		}
 	case "attachment":
 		var a struct {
@@ -534,27 +533,27 @@ func (e *agentEnds) takeNotice(l endLine, at time.Time) {
 			Prompt json.RawMessage `json:"prompt"`
 		}
 		if json.Unmarshal(l.Attachment, &a) == nil && a.Mode == "task-notification" {
-			text = plainString(a.Prompt)
+			text = stringOf(a.Prompt)
 		}
 	case "user":
 		var o origin
 		if json.Unmarshal(l.Origin, &o) != nil || o.Kind != "task-notification" {
 			return
 		}
-		text = plainString(l.Message.Content)
+		text = stringOf(l.Message.Content)
 		// In an agent's record the harness's own words stand ahead of it.
 		if i := strings.Index(text, "<task-notification>"); i > 0 {
 			text = text[i:]
 		}
 	}
-	text, ok := strings.CutPrefix(text, "<task-notification>")
+	text, ok := strings.CutPrefix(strings.TrimSpace(text), "<task-notification>")
 	if !ok {
 		return
 	}
 	head, _, _ := strings.Cut(text, "<summary>")
-	id := tagged(head, "task-id")
+	id := element(head, "task-id")
 	var state string
-	switch tagged(head, "status") {
+	switch element(head, "status") {
 	case "completed":
 		state = pagedata.AgentFinished
 	case "failed":
@@ -622,32 +621,18 @@ func (e *agentEnds) newest(id string) (agentEnd, bool) {
 	return last, last.state != ""
 }
 
-func plainString(raw json.RawMessage) string {
-	var s string
-	if firstByte(raw) != '"' || json.Unmarshal(raw, &s) != nil {
-		return ""
-	}
-	return strings.TrimSpace(s)
-}
-
-// tagged is what stands in text between the first <name> and its end.
-func tagged(text, name string) string {
-	_, rest, _ := strings.Cut(text, "<"+name+">")
-	value, _, ok := strings.Cut(rest, "</"+name+">")
-	if !ok {
-		return ""
-	}
-	return strings.TrimSpace(value)
-}
-
 // facts are what the page is told of each agent, in no order yet.
 func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.AgentFact {
 	out := make([]pagedata.AgentFact, 0, len(ids))
 	for _, id := range ids {
 		f := m.small[id].fields
+		call := ""
+		if f.Call != "" {
+			call = callID(f.Call, "")
+		}
 		fact := pagedata.AgentFact{
 			ID: id, Name: cutTo(f.Description, agentNameLength), Kind: cutTo(f.AgentType, agentNameLength),
-			Parent: f.Parent, Call: pageCallID(f.Call), At: m.began[id],
+			Parent: f.Parent, Call: call, At: m.began[id],
 		}
 		if fact.Name == "" {
 			fact.Name = id
@@ -683,15 +668,6 @@ func (m *agentMarks) state(id string, f fields, live bool) (state, ended string)
 		return pagedata.AgentUnknown, ""
 	}
 	return atWork, ""
-}
-
-// pageCallID is the id the page has for the call the harness gave the id use.
-func pageCallID(use string) string {
-	if use == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(use))
-	return hex.EncodeToString(sum[:])[:16]
 }
 
 func cutTo(s string, most int) string {

@@ -8,15 +8,29 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
-// AgentLister lists the agents a session started. live says the session is
-// working or waiting on the person, and what it reads in the background ends
-// with life. transcript.Agents is the real one.
-type AgentLister interface {
+// agentReads is how many reads of an agent's conversation may run at once. They
+// take none of the session conversations' places.
+const agentReads = 2
+
+// noSuchAgent answers for an agent the session has no file of. It doesn't repeat
+// the id it was asked for.
+const noSuchAgent = "that session has no such agent"
+
+// AgentReader reads what's known of the agents a session started.
+// transcript.Agents is the real one.
+//
+// List lists them. live says the session is working or waiting on the person,
+// and what it reads in the background ends with life. Conversation reads a window
+// of the conversation of agent id, false when the session has no such agent.
+type AgentReader interface {
 	List(life context.Context, t tasks.Task, live bool) pagedata.Agents
+	Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, bool)
 }
 
-// SetAgents has the server list each session's agents through l.
-func (s *Server) SetAgents(l AgentLister) { s.agents = l }
+// SetAgents has the server read the sessions' agents through a.
+func (s *Server) SetAgents(a AgentReader) {
+	s.agents, s.agentSlots = a, make(chan struct{}, agentReads)
+}
 
 // taskAgents answers the bunki.agents/v1 document of a listed session: the
 // agents it started. Nothing but this request reads the agents' files. When
@@ -41,4 +55,36 @@ func (s *Server) taskAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	mark := s.markOf(t)
 	writeJSON(w, s.agents.List(life, t, mark == pagedata.MarkWorking || mark == pagedata.MarkWaiting))
+}
+
+// agentConversation answers a bunki.agent/v1 document: a window of the
+// conversation of one agent of a listed session, picked as the session's own is.
+func (s *Server) agentConversation(w http.ResponseWriter, r *http.Request) {
+	window, ok := conversationWindow(r.URL.Query())
+	if !ok {
+		http.Error(w, "limit must be 1 to 500, and from or before, not both, a byte offset", http.StatusBadRequest)
+		return
+	}
+	t, _, ok := s.findListed(w, r)
+	if !ok {
+		return
+	}
+	if s.agents == nil {
+		http.Error(w, noSuchAgent, http.StatusNotFound)
+		return
+	}
+	if !take(s.agentSlots) {
+		busy(w)
+		return
+	}
+	doc, ok := func() (pagedata.AgentConversation, bool) {
+		// The place is for the read, not for as long as the answer takes.
+		defer release(s.agentSlots)
+		return s.agents.Conversation(t, r.PathValue("agent"), window)
+	}()
+	if !ok {
+		http.Error(w, noSuchAgent, http.StatusNotFound)
+		return
+	}
+	writeJSON(w, doc)
 }

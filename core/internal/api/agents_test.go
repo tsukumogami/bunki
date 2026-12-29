@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -12,15 +14,80 @@ import (
 
 // agentAsks notes what the lister was asked.
 type agentAsks struct {
-	life  context.Context
-	asked []string
-	live  []bool
+	opened []string
+	window pagedata.ConversationWindow
+	during func()
+	life   context.Context
+	asked  []string
+	live   []bool
 }
 
 func (a *agentAsks) List(life context.Context, t tasks.Task, live bool) pagedata.Agents {
 	a.life = life
 	a.asked, a.live = append(a.asked, t.Entry.ID), append(a.live, live)
 	return pagedata.Agents{Schema: pagedata.AgentsSchema, Status: pagedata.AgentsNone}
+}
+
+func (a *agentAsks) Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, bool) {
+	a.opened, a.window = append(a.opened, t.Entry.ID+" "+id), w
+	if a.during != nil {
+		a.during()
+	}
+	return pagedata.AgentConversation{Schema: pagedata.AgentConversationSchema, Agent: id}, id == "one"
+}
+
+func TestAgentConversationRoute(t *testing.T) {
+	srv, h, _ := stepsServer(map[string]string{"a": "/ws/a"}, newHeldKoto())
+	get := func(path string) (int, string) {
+		t.Helper()
+		rec := <-serve(context.Background(), h, "/api/tasks/"+path)
+		return rec.Code, rec.Body.String()
+	}
+	if code, _ := get("a/agents/one/conversation"); code != http.StatusNotFound {
+		t.Errorf("with nothing to read them the answer is %d", code)
+	}
+	asks := &agentAsks{}
+	srv.SetAgents(asks)
+	code, body := get("a/agents/one/conversation?before=70&limit=3")
+	if code != http.StatusOK || !strings.Contains(body, `"agent":"one"`) || !slices.Equal(asks.opened, []string{"a one"}) ||
+		asks.window != (pagedata.ConversationWindow{Limit: 3, Mode: pagedata.WindowBefore, At: 70}) {
+		t.Errorf("the answer is %d %s, asked for %v %+v", code, body, asks.opened, asks.window)
+	}
+	// An id can hold anything once it's decoded. The reader refuses it, and the
+	// answer doesn't repeat it.
+	if code, body := get("a/agents/..%2Fplanted/conversation"); code != http.StatusNotFound || strings.Contains(body, "planted") {
+		t.Errorf("an id with a slash gives %d %s", code, body)
+	}
+	asks.opened = nil
+	// Nothing but these routes looks at an agent.
+	get("a/conversation")
+	<-serve(context.Background(), h, "/api/tasks")
+	if code, _ := get("a/agents/one/conversation?limit=0"); code != http.StatusBadRequest {
+		t.Errorf("a limit of 0 gives %d", code)
+	}
+	if code, _ := get("unlisted/agents/one/conversation"); code != http.StatusNotFound {
+		t.Errorf("a session that isn't listed gives %d", code)
+	}
+	if len(asks.opened) != 0 {
+		t.Errorf("read %v", asks.opened)
+	}
+
+	// It takes its own places, and gives each back.
+	asks.during = func() {
+		if len(srv.agentSlots) != 1 || len(srv.convSlots) != 0 {
+			t.Errorf("a read holds %d of its places and %d of the conversations'", len(srv.agentSlots), len(srv.convSlots))
+		}
+	}
+	get("a/agents/one/conversation")
+	get("a/agents/two/conversation")
+	for range agentReads {
+		if !take(srv.agentSlots) {
+			t.Fatal("a place wasn't given back")
+		}
+	}
+	if code, _ := get("a/agents/one/conversation"); code != http.StatusServiceUnavailable {
+		t.Errorf("with its places taken a read gives %d", code)
+	}
 }
 
 func TestAgentsRoute(t *testing.T) {

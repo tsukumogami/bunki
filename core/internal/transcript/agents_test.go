@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -77,6 +78,11 @@ func (h *agentsHome) add(path string, lines ...map[string]any) {
 	for _, l := range lines {
 		out += jsonLine(h.t, l)
 	}
+	if _, err := os.Lstat(path); err != nil {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			h.t.Fatal(err)
+		}
+	}
 	appendTo(h.t, path, []byte(out))
 }
 
@@ -105,7 +111,7 @@ func (h *agentsHome) small(id string, small map[string]any) {
 	}
 }
 
-func about(id string) map[string]any {
+func aboutAgent(id string) map[string]any {
 	return map[string]any{"agentType": "helper", "description": "job of " + id, "toolUseId": "toolu_" + id}
 }
 
@@ -203,12 +209,12 @@ func listedIDs(doc pagedata.Agents) (out []string) {
 func TestAgentsStates(t *testing.T) {
 	h := newAgentsHome(t)
 	for _, id := range []string{"queued", "user", "attached", "failed", "stopped", "killed", "waited", "working", "nostatus"} {
-		h.agent(id, 1, 9, about(id))
+		h.agent(id, 1, 9, aboutAgent(id))
 	}
 	h.agent("bare", 1, 9, nil)
-	h.agent("marked", 1, 9, with(about("marked"), "finished", true))
-	h.agent("byhand", 1, 9, with(about("byhand"), "stoppedByUser", true))
-	h.agent("errored", 1, 9, about("errored"))
+	h.agent("marked", 1, 9, with(aboutAgent("marked"), "finished", true))
+	h.agent("byhand", 1, 9, with(aboutAgent("byhand"), "stoppedByUser", true))
+	h.agent("errored", 1, 9, aboutAgent("errored"))
 	errored := launch(10, "errored", false)
 	delete(errored, "toolUseResult")
 	errored["toolUseResult"] = "Error"
@@ -238,7 +244,7 @@ func TestAgentsStates(t *testing.T) {
 			}
 			continue
 		}
-		if a.Name != "job of "+a.ID || a.Kind != "helper" || a.Call != pageCallID("toolu_"+a.ID) || a.At != at(1) || a.Parent != "" {
+		if a.Name != "job of "+a.ID || a.Kind != "helper" || a.Call != callID("toolu_"+a.ID, "") || a.At != at(1) || a.Parent != "" {
 			t.Errorf("listed %+v", a)
 		}
 		if a.ID == "failed" && a.EndedAt != at(10) || a.ID == "working" && a.EndedAt != "" {
@@ -258,16 +264,16 @@ func TestAgentsOddSmallFile(t *testing.T) {
 
 func TestAgentsTheNoticeDecides(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("one", 1, 9, with(about("one"), "finished", true))
+	h.agent("one", 1, 9, with(aboutAgent("one"), "finished", true))
 	h.add(h.record, queuedNotice(10, "one", "failed"))
 	h.want(true, map[string]string{"one": "failed"})
 }
 
 func TestAgentsWorkAgain(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("late", 1, 16, about("late"))
-	h.agent("soon", 1, 15, about("soon"))
-	h.agent("again", 1, 30, about("again"))
+	h.agent("late", 1, 16, aboutAgent("late"))
+	h.agent("soon", 1, 15, aboutAgent("soon"))
+	h.agent("again", 1, 30, aboutAgent("again"))
 	// The second copy, as the notice is delivered, isn't another end.
 	h.add(h.record, queuedNotice(10, "late", "completed"), queuedNotice(10, "soon", "completed"), userNotice(20, "late", "completed"),
 		queuedNotice(10, "again", "failed"), sessionLine("queue-operation", 31, map[string]any{
@@ -286,10 +292,10 @@ func TestAgentsWorkAgain(t *testing.T) {
 
 func TestAgentsOfAgents(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("top", 1, 9, about("top"))
-	h.agent("inner", 2, 5, with(about("inner"), "parentAgentId", "top"))
-	h.agent("viasession", 3, 5, with(about("viasession"), "parentAgentId", "top"))
-	h.agent("other", 4, 9, about("other"))
+	h.agent("top", 1, 9, aboutAgent("top"))
+	h.agent("inner", 2, 5, with(aboutAgent("inner"), "parentAgentId", "top"))
+	h.agent("viasession", 3, 5, with(aboutAgent("viasession"), "parentAgentId", "top"))
+	h.agent("other", 4, 9, aboutAgent("other"))
 	h.add(filepath.Join(h.dir, "agent-top.jsonl"), noticeToAgent("top", 6, "inner", "failed"),
 		noticeToAgent("another", 7, "other", "failed"))
 	h.add(h.record, queuedNotice(6, "viasession", "completed"), queuedNotice(10, "top", "completed"))
@@ -305,7 +311,7 @@ func TestAgentsOfAgents(t *testing.T) {
 
 func TestAgentsTakeOnlyWhatTheHarnessSays(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("one", 1, 9, about("one"))
+	h.agent("one", 1, 9, aboutAgent("one"))
 	typed := userNotice(10, "one", "failed")
 	typed["origin"] = map[string]any{"kind": "human"}
 	elsewhere := queuedNotice(10, "one", "failed")
@@ -394,7 +400,7 @@ func TestAgentsFollowNoLink(t *testing.T) {
 
 	h := newAgentsHome(t)
 	h.agent("one", 1, 9, nil)
-	h.agent("two", 1, 9, about("two"))
+	h.agent("two", 1, 9, aboutAgent("two"))
 	link(h, filepath.Join(outside, "small"), filepath.Join(h.dir, "agent-one.meta.json"))
 	link(h, filepath.Join(h.dir, "agent-two.jsonl"), filepath.Join(h.dir, "agent-linked.jsonl"))
 	for _, name := range []string{"agent-a.b.jsonl", "agent-.jsonl", "agent-a_b.jsonl", "agent-..jsonl", "one.jsonl"} {
@@ -409,7 +415,7 @@ func TestAgentsFollowNoLink(t *testing.T) {
 
 	for _, folder := range []string{"subagents", ""} {
 		h := newAgentsHome(t)
-		h.agent("one", 1, 9, about("one"))
+		h.agent("one", 1, 9, aboutAgent("one"))
 		from := filepath.Join(strings.TrimSuffix(h.record, ".jsonl"), folder)
 		to := filepath.Join(t.TempDir(), "moved")
 		if err := os.Rename(from, to); err != nil {
@@ -424,14 +430,14 @@ func TestAgentsFollowNoLink(t *testing.T) {
 
 func TestAgentsOneUnreadableFile(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("big", 1, 9, with(about("big"), "more", strings.Repeat("x", smallLimit)))
+	h.agent("big", 1, 9, with(aboutAgent("big"), "more", strings.Repeat("x", smallLimit)))
 	h.agent("torn", 1, 9, nil)
 	if err := os.WriteFile(filepath.Join(h.dir, "agent-torn.meta.json"), []byte(`{"description":"to`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h.agent("fine", 1, 9, about("fine"))
-	h.agent("starter", 1, 9, about("starter"))
-	h.agent("under", 1, 9, with(about("under"), "parentAgentId", "starter"))
+	h.agent("fine", 1, 9, aboutAgent("fine"))
+	h.agent("starter", 1, 9, aboutAgent("starter"))
+	h.agent("under", 1, 9, with(aboutAgent("under"), "parentAgentId", "starter"))
 	h.add(h.record, queuedNotice(10, "big", "completed"))
 	if os.Getuid() != 0 {
 		if err := os.Chmod(filepath.Join(h.dir, "agent-starter.jsonl"), 0); err != nil {
@@ -449,7 +455,7 @@ func TestAgentsOneUnreadableFile(t *testing.T) {
 
 func TestAgentsReadInTheBackground(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("one", 1, 9, about("one"))
+	h.agent("one", 1, 9, aboutAgent("one"))
 	filler := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 1<<20)}})
 	h.add(h.record, filler, filler, filler, filler, filler, queuedNotice(10, "one", "failed"))
 
@@ -486,24 +492,30 @@ func TestAgentsReadInTheBackground(t *testing.T) {
 // However many requests come while a session's records are read, one read runs.
 func TestAgentsReadASessionOnceAtATime(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("one", 1, 9, about("one"))
+	h.agent("one", 1, 9, aboutAgent("one"))
 	filler := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 1<<20)}})
 	h.add(h.record, filler, filler, filler, filler, filler)
-	h.r.place = make(chan struct{}) // a read starts, and ends, when the test takes part
+	life := &countedLife{Context: context.Background()}
+	h.r.place <- struct{}{} // another session's read
 	for range 20 {
-		h.list(true)
+		h.r.List(life, h.task, true)
 	}
 	<-h.r.place
-	for range 20 {
-		h.list(true)
-	}
-	h.r.place <- struct{}{}
 	h.settled()
-	select {
-	case <-h.r.place:
-		t.Error("a second read of the session was waiting")
-	default:
+	if n := life.reads.Load(); n != 1 {
+		t.Errorf("%d reads of the session ran", n)
 	}
+}
+
+// countedLife counts the background reads: each asks once when to stop.
+type countedLife struct {
+	context.Context
+	reads atomic.Int32
+}
+
+func (l *countedLife) Done() <-chan struct{} {
+	l.reads.Add(1)
+	return l.Context.Done()
 }
 
 func TestAgentsStopInTheMiddleOfARead(t *testing.T) {
@@ -522,8 +534,8 @@ func TestAgentsRecordLongerThanOneRead(t *testing.T) {
 	defer func() { agentCaps = was }()
 	agentCaps = fsread.Caps{MaxBytes: 2 << 10, MaxLine: 1 << 20}
 	h := newAgentsHome(t)
-	h.agent("one", 1, 9, about("one"))
-	h.agent("two", 1, 9, about("two"))
+	h.agent("one", 1, 9, aboutAgent("one"))
+	h.agent("two", 1, 9, aboutAgent("two"))
 	long := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 9<<10)}})
 	h.add(h.record, launch(2, "one", false), long, queuedNotice(10, "one", "completed"), long, queuedNotice(10, "two", "failed"))
 	h.want(true, map[string]string{"one": "finished", "two": "failed"})
@@ -533,7 +545,7 @@ func TestAgentsRecordLongerThanOneRead(t *testing.T) {
 // before isn't read again.
 func TestAgentsReadWhatWasAdded(t *testing.T) {
 	h := newAgentsHome(t)
-	h.agent("one", 1, 9, about("one"))
+	h.agent("one", 1, 9, aboutAgent("one"))
 	h.want(true, map[string]string{"one": "working"})
 	line := jsonLine(t, queuedNotice(10, "one", "completed"))
 	appendTo(t, h.record, []byte(line[:len(line)/2]))
@@ -550,8 +562,8 @@ func TestAgentsReadWhatWasAdded(t *testing.T) {
 		t.Errorf("read to %d of %d", r.next, info.Size())
 	}
 
-	h.agent("new", 11, 12, about("new"))
-	h.small("one", with(about("one"), "description", "another job"))
+	h.agent("new", 11, 12, aboutAgent("new"))
+	h.small("one", with(aboutAgent("one"), "description", "another job"))
 	doc := h.list(true)
 	if got := listedIDs(doc); !slices.Equal(got, []string{"new", "one"}) || doc.Agents[1].Name != "another job" {
 		t.Errorf("listed %+v", doc.Agents)

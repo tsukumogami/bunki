@@ -60,3 +60,26 @@ type AgentFact struct {
 	At      string `json:"at,omitempty"`
 	EndedAt string `json:"ended_at,omitempty"`
 }
+
+// AgentConversationSchema names the document of one agent's conversation.
+const AgentConversationSchema = "bunki.agent/v1"
+
+// KindAsked is a prompt an agent was given, its first or a later one, by whoever
+// started it or by another agent. Only an agent's conversation has it, and has no
+// KindPrompt.
+const KindAsked = "asked"
+
+// AgentConversation is a window of the conversation of one agent of a session.
+// Status, Items, Start, End and Earlier are as in a Conversation. Error, for an
+// unreadable one, is fixed words.
+type AgentConversation struct {
+	Schema  string           `json:"schema"`
+	Task    ConversationTask `json:"task"`
+	Agent   string           `json:"agent"`
+	Status  string           `json:"status"`
+	Error   string           `json:"error,omitempty"`
+	Items   []Item           `json:"items"`
+	Start   string           `json:"start,omitempty"`
+	End     string           `json:"end,omitempty"`
+	Earlier bool             `json:"earlier,omitempty"`
+}
