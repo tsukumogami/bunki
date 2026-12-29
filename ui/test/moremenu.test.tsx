@@ -7,7 +7,7 @@ import { useRef, type ReactElement } from "react";
 import { ASK_REMOVE, HIDE_TOOLS, MORE, MoreMenu, SHOW_TOOLS } from "../src/MoreMenu";
 import type { SessionWait } from "../src/waits";
 import { all, readMarkup, readSheet } from "./cascade";
-import { FakeElement } from "./dom";
+import { elements, FakeElement } from "./dom";
 import { Asked, focused, Whole, withView, type View } from "./headerpage";
 
 function Menu(props: { tools?: boolean; shown?: boolean; onTools?: () => void; onRemove?: (() => void) | undefined; removing?: boolean }): ReactElement {
@@ -101,6 +101,26 @@ test("opened with the mouse the menu itself has the focus, and the first arrow g
     assert.equal((await view.key("Escape")).defaultPrevented, true);
     closed(view, "Escape");
     assert.ok(focused() === view.button(MORE));
+  });
+});
+
+test("Tab never reaches the menu itself, and with the menu open it closes it and goes on from the dots", async () => {
+  await withView(<Menu onRemove={noop} />, async (view) => {
+    // The fake DOM moves no focus by Tab, so what Tab stops on is worked out.
+    const stops = () => {
+      const reached = elements(view.root).filter((e) => !e.hasAttribute("disabled") && (e.getAttribute("tabindex") ?? (["button", "textarea"].includes(e.localName) ? "0" : "-1")) !== "-1");
+      return reached.map((e) => e.getAttribute("aria-label") ?? e.localName);
+    };
+    const before = stops();
+    assert.ok(before.includes(MORE));
+    await view.send(view.button(MORE), "click", { detail: 1 });
+    assert.ok(focused() !== undefined && focused() === view.role("menu"), "the page puts the focus there");
+    assert.equal(view.role("menu")?.getAttribute("tabindex"), "-1");
+    assert.deepEqual(stops(), before, "neither the menu nor an item is a stop");
+    const event = await view.key("Tab");
+    closed(view, "Tab");
+    assert.ok(focused() === view.button(MORE));
+    assert.equal(event.defaultPrevented, false, "the browser goes on from the dots");
   });
 });
 

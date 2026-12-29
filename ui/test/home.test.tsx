@@ -1730,15 +1730,18 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "outline" || d.property === "outline-width" || d.property === "outline-style") {
-        // The main area takes focus only from the page, to hand it on.
+        // The main area takes focus only from the page, to hand it on. The
+        // header's menu itself is no control and only takes the focus for the
+        // arrows; Tab never reaches it (moremenu.test.tsx).
         assert.ok(
-          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus"),
+          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus" || s === ".more-menu:focus"),
           `${r.selectors.join(", ")} takes the outline away`,
         );
       }
     }
   }
   assert.equal(value(".main:focus", "outline"), "none");
+  assert.equal(value(".more-menu:focus", "outline"), "none");
   assert.equal(value(".main:focus-visible", "outline"), undefined);
 
   // Two columns. Frame.tsx sets a third for the pane beside a conversation.
