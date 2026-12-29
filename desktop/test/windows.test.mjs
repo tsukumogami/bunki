@@ -319,15 +319,46 @@ test("a window that shows a workspace stays where it is when its page loads anot
   assert.equal(w.shows(1, "/b", true), false, "the same workspace again");
 });
 
-test("a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked", () => {
-  const w = runWith(["/b", at(2, 2)]);
+test("a window that had a workspace, listed or not, stays where it is when another is picked in it, and that one's kept place stands until the window is moved", () => {
+  // The app can't tell a workspace niwa no longer lists from any other.
+  const w = runWith(["/b", at(2, 2)], ["/c", at(3, 3)]);
   w.opened(1, "/gone");
   w.placed(1, at(1, 1));
-  assert.equal(w.shows(1, "/b", true), true);
+  assert.equal(w.shows(1, "/b", true), false, "it moved under the person's hands");
+  assert.equal(w.arrives(1), undefined);
+  // The app tells the place at once after the pick, and again as it closes.
+  w.placed(1, at(1, 1));
   w.placed(1, at(1, 1));
   assert.deepEqual(w.placeOn("/b"), at(2, 2), "the window's place replaced the kept one");
-  assert.deepEqual(w.arrives(1), at(2, 2));
   assert.deepEqual(w.placeOn("/gone"), at(1, 1), "the place of the workspace it left is lost");
+  // On to a third, still where it was.
+  assert.equal(w.shows(1, "/c", true), false);
+  w.placed(1, at(1, 1));
+  assert.deepEqual([w.placeOn("/b"), w.placeOn("/c")], [at(2, 2), at(3, 3)]);
+  // Moved, its place is /c's, and stays that when it's moved back.
+  w.placed(1, at(5, 5));
+  assert.deepEqual(w.placeOn("/c"), at(5, 5));
+  w.placed(1, at(1, 1));
+  assert.deepEqual(w.placeOn("/c"), at(1, 1));
+  assert.deepEqual(w.placeOn("/b"), at(2, 2));
+});
+
+test("a window that had a workspace gives its place to a picked one that has none", () => {
+  const w = runWith();
+  w.opened(1, "/a");
+  w.placed(1, at(1, 1));
+  assert.equal(w.shows(1, "/b", true), false);
+  w.placed(1, at(1, 1));
+  assert.deepEqual(w.placeOn("/b"), at(1, 1));
+});
+
+test("a window that has gone to its workspace's place stays there at the next pick", () => {
+  const w = runWith(["/a", at(1, 1)], ["/b", at(2, 2)]);
+  w.opened(1, null);
+  assert.equal(w.shows(1, "/b", true), true);
+  assert.deepEqual(w.arrives(1), at(2, 2));
+  assert.equal(w.shows(1, "/a", true), false);
+  assert.equal(w.arrives(1), undefined);
 });
 
 test("a second window on a workspace stays put and never writes its place while the first is open", () => {
