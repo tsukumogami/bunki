@@ -2016,7 +2016,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 1000, deviceScaleFactor: 1, mobile: false });
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
-  await task.click();
+  await pressWhenStill(task);
   const dataDir = coreDataDir(home);
   assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
   const shown = win.locator(".conversation ol.items > li");

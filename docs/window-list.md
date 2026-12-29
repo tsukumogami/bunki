@@ -645,7 +645,7 @@ box scroll as one, and what arrives while someone types there leaves the field w
 - test: `ui/test/boxplace.test.tsx` "scrolled up in a message that fills the view, another width leaves the line at the upper edge there" 3fb091687de2
 - test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end, where it shows; a refused one leaves the view" 4f1e633a65f9
 - test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
-- test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" 8edc32404f43
+- test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" 36c70693d1f8
 
 ### read-formatted-messages
 

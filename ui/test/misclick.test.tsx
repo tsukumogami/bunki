@@ -155,6 +155,9 @@ class Layout {
   view = VIEW_HEIGHT;
   readonly taller = new Map<FakeElement, number>();
   private readonly at = new Map<FakeElement, number>();
+  // worked is what one question about a place has worked out so far. A height is
+  // asked for many times on the way, by what's in the box and by what's around it.
+  private worked: { heights: Map<FakeElement, number>; rects: Map<FakeElement, Rect> } | null = null;
 
   constructor(readonly main: FakeElement) {
     const layout = this;
@@ -269,7 +272,30 @@ class Layout {
     return el.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && BLOCKS.has(c.localName));
   }
 
+  // once works out what's asked of an element, or gives what the same question has
+  // worked out already. Nothing is kept for the next question, before which the
+  // page or a test can have changed anything.
+  private once<K extends "heights" | "rects", V>(kind: K, el: FakeElement, work: () => V): V {
+    const first = this.worked === null;
+    this.worked ??= { heights: new Map(), rects: new Map() };
+    const known = this.worked[kind] as Map<FakeElement, unknown>;
+    try {
+      if (!known.has(el)) {
+        known.set(el, work());
+      }
+      return known.get(el) as V;
+    } finally {
+      if (first) {
+        this.worked = null;
+      }
+    }
+  }
+
   height(el: FakeElement): number {
+    return this.once("heights", el, () => this.heightOf(el));
+  }
+
+  private heightOf(el: FakeElement): number {
     if (el.hasAttribute("hidden")) {
       return 0;
     }
@@ -319,6 +345,10 @@ class Layout {
   }
 
   rect(el: FakeElement): Rect {
+    return this.once("rects", el, () => this.rectOf(el));
+  }
+
+  private rectOf(el: FakeElement): Rect {
     if (el === this.main) {
       return { top: this.over(), bottom: this.view, left: 0, right: 800 };
     }
