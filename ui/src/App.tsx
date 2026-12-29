@@ -48,7 +48,7 @@ import { waitingItem, WaitingScreen } from "./WaitingScreen";
 import { rowWaits, waitingOf } from "./waitingCount";
 import type { WindowWorkspace } from "./windowWorkspace";
 import { WorkspaceMenu } from "./WorkspaceMenu";
-import { useWorkspaceReads } from "./workspaceReads";
+import { useReadOnceEmptied, useWorkspaceReads } from "./workspaceReads";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
@@ -349,6 +349,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const own = listedState(workspaces, root ?? "");
   const amiss = notRead || (workspaces !== null && (own === "unknown" || (own === "gone" && typeof root === "string")));
   useWorkspaceReads(presence, menuShown || screen.name === "workspaces" || formOpen || amiss, reading, readByItself);
+  useReadOnceEmptied(presence, list, root, reading, readByItself);
   const readingNow = useRef(reading);
   readingNow.current = reading;
   const showMenu = useCallback(

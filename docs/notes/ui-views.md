@@ -504,7 +504,11 @@ so a minimized one counts as in sight, and it's the five minutes that end its re
 times the workspaces are read once as the window gets the focus or comes back into sight, if the last
 read is 5 seconds old, and on no timer: a window with nothing wrong has no niwa process started for it.
 So a workspace renamed while its window keeps the focus has its old name there until the next of these
-reads. One that nobody asked for and that finds niwa not ready leaves an open form as it is
+reads. One more comes when the window's last session leaves the list (`useReadOnceEmptied`), since the
+session list doesn't say that niwa no longer lists the workspace: once per change, not for an empty
+list with a problem, and in a hidden page only once it's in sight. A window whose workspace had no
+sessions hears of it with the next of the other reads.
+A read that nobody asked for and that finds niwa not ready leaves an open form as it is
 (`keepsForm` in NewTask.tsx). These reads say nothing by themselves: an answer equal to the last
 changes nothing on the page, and one that misses no workspace the last one had doesn't ask for a new
 session list (`hear` in `ui/src/unread.ts`), or "niwa no longer lists the workspace" would go and come

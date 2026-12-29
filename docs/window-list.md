@@ -171,9 +171,19 @@ the list by itself. The list is read as it opens and again every few seconds whi
 workspace made elsewhere comes by itself, also in the choice of the new-session form. If it couldn't
 be read, or lacks the window's own workspace, it's read again every few seconds on any screen until
 it's right. Coming back to the window reads it once, so a workspace renamed in a terminal has its new
-name in the title bar. A page that's hidden, or has had no input and no focus for five minutes, stops
-reading and starts again at once when a person is back.
+name in the title bar. When the window's last session leaves the list, it's read once too, so a window
+whose workspace has gone says so by itself; one that had no sessions says so on coming back to it, or
+once the menu, the form or this screen opens. A page that's hidden, or has had no input and no focus
+for five minutes, stops reading and starts again at once when a person is back.
 
+- test: `ui/test/workspacereads.test.tsx` "a window says without a press that niwa no longer lists its workspace, once the sessions have left the list" 891c9491a013
+- test: `ui/test/workspacereads.test.tsx` "the last session of a workspace that's still listed has the workspaces read once, and nothing on the screen changes" 90234bd7cb8a
+- test: `ui/test/workspacereads.test.tsx` "an empty list that came with a problem doesn't have the workspaces read, and the first good one after it does" e2eff47f0a08
+- test: `ui/test/workspacereads.test.tsx` "when the read after the last session fails, the page tries again by itself" 2239508d505f
+- test: `ui/test/workspacereads.test.tsx` "a hidden window whose sessions have gone reads the workspaces only once it's in sight, and once" e52e755dc00c
+- test: `ui/test/workspacereads.test.tsx` "a read that was out when the last session went is followed by another" 1a0d3afd0e90
+- test: `ui/test/workspacereads.test.tsx` "a window that changes to a workspace with no sessions reads nothing for that" e802a8afcfbf
+- test: `ui/test/window.test.tsx` "a window whose workspace has gone says to choose another only while niwa lists one" 83c0ae5e8964
 - test: `ui/test/workspacereads.test.tsx` "the open form reads the workspaces every few seconds, and at once as it opens after a while, and one made elsewhere can be chosen" 6ad19bb24303
 - test: `ui/test/workspacereads.test.tsx` "a read nobody asked for that finds niwa not ready leaves the open form as it is, and is made again" 86a649736477
 - test: `ui/test/workspacereads.test.tsx` "after a read that brought no list the workspaces are read every few seconds on any screen, until one does" b91883bfe613

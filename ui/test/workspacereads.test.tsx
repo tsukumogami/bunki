@@ -376,6 +376,139 @@ test("while niwa doesn't list the window's workspace they're read on any screen,
   });
 });
 
+// withSessions opens the page on Overview with sessions listed, a minute after
+// its first read of the workspaces.
+async function withSessions(body: (page: Page, core: Counting, host: Host) => Promise<void>): Promise<void> {
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    await host.pass(60_000);
+    core.reads = 0;
+    await page.poll();
+    assert.equal(core.reads, 0, "with sessions listed");
+    await body(page, core, host);
+  });
+}
+
+test("a window says without a press that niwa no longer lists its workspace, once the sessions have left the list", async () => {
+  await withSessions(async (page, core) => {
+    core.tasks = [];
+    core.workspaces = core.workspaces.filter((w) => w.root !== WS);
+    await page.poll();
+    assert.ok(page.root.textContent.includes(goneSentence(WS)), page.root.textContent);
+    assert.equal(core.reads, 1);
+  });
+});
+
+test("the last session of a workspace that's still listed has the workspaces read once, and nothing on the screen changes", async () => {
+  await withSessions(async (page, core) => {
+    const tasks = core.tasks;
+    let come = () => {};
+    core.late = new Promise((resolve) => (come = resolve));
+    core.tasks = [];
+    await page.poll();
+    assert.equal(core.reads, 1);
+    const [text, view] = [page.root.textContent, page.view];
+    core.late = null;
+    await act(async () => come());
+    await settle();
+    assert.equal(page.root.textContent, text);
+    assert.equal(page.view, view);
+    for (let i = 0; i < 3; i++) {
+      await page.poll();
+    }
+    assert.equal(core.reads, 1, "the empty lists after it");
+    core.tasks = tasks;
+    await page.poll();
+    assert.equal(core.reads, 1, "with sessions again");
+    core.tasks = [];
+    await page.poll();
+    assert.equal(core.reads, 2, "and with none again");
+  });
+});
+
+test("an empty list that came with a problem doesn't have the workspaces read, and the first good one after it does", async () => {
+  for (const subject of [WS, "niwa"]) {
+    await withSessions(async (page, core) => {
+      core.tasks = [];
+      core.problems = [{ subject, error: "couldn't read it" }];
+      await page.poll();
+      await page.poll();
+      assert.equal(core.reads, 0, subject);
+      core.problems = [];
+      await page.poll();
+      assert.equal(core.reads, 1, subject);
+    });
+  }
+});
+
+test("when the read after the last session fails, the page tries again by itself", async () => {
+  await withSessions(async (page, core, host) => {
+    core.failing = true;
+    core.tasks = [];
+    core.workspaces = core.workspaces.filter((w) => w.root !== WS);
+    await page.poll();
+    assert.equal(core.reads, 1);
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 2);
+    assert.ok(!page.root.textContent.includes(goneSentence(WS)));
+    core.failing = false;
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 3);
+    assert.ok(page.root.textContent.includes(goneSentence(WS)), page.root.textContent);
+  });
+});
+
+test("a hidden window whose sessions have gone reads the workspaces only once it's in sight, and once", async () => {
+  // The last read is old as the window comes back, or it's from just before.
+  for (const since of [60_000, 1000]) {
+    await withSessions(async (page, core, host) => {
+      await host.event("focus");
+      core.reads = 0;
+      await host.hide(true);
+      core.tasks = [];
+      await page.poll();
+      await page.poll();
+      await host.pass(since);
+      assert.equal(core.reads, 0, "hidden");
+      await host.hide(false);
+      await page.poll();
+      assert.equal(core.reads, 1, "in sight");
+      await page.poll();
+      await host.pass(60_000);
+      assert.equal(core.reads, 1, "and no more");
+    });
+  }
+});
+
+test("a read that was out when the last session went is followed by another", async () => {
+  await withSessions(async (page, core, host) => {
+    let come = () => {};
+    core.late = new Promise((resolve) => (come = resolve));
+    await host.event("focus");
+    core.tasks = [];
+    await page.poll();
+    assert.equal(core.reads, 1, "one is out at a time");
+    core.late = null;
+    await act(async () => come());
+    await settle();
+    assert.equal(core.reads, 2);
+    await page.poll();
+    assert.equal(core.reads, 2);
+  });
+});
+
+test("a window that changes to a workspace with no sessions reads nothing for that", async () => {
+  await withSessions(async (page, core) => {
+    await page.click(name(page));
+    core.reads = 0;
+    await page.click(entry(page, "wren"));
+    assert.equal(name(page).textContent, "wren");
+    await page.poll();
+    await page.poll();
+    assert.equal(core.reads, 0);
+  });
+});
+
 test("coming back to the window reads the workspaces once, unless they were read just now, and a rename shows", async () => {
   const [core, host] = [new Counting(), new Host()];
   await withPage({ width: 1280, core, presence: host }, async (page) => {

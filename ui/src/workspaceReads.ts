@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { IDLE_MS, type InputEvent, type PresenceHost } from "./presence";
+import type { TaskList } from "./types";
 
 // The list of workspaces is read again by itself, again and again while the page
 // shows it or something is wrong with it, and otherwise once as the person comes
-// back to the window. App.tsx says when. Each read has bunki-core run
+// back to the window, and once when the window's sessions have all gone
+// (useReadOnceEmptied). App.tsx says when. Each read has bunki-core run
 // `niwa workspace list` once, so with nothing wrong and nobody coming a window
 // starts none.
 
@@ -153,4 +155,40 @@ export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean
   useEffect(() => {
     reads.current?.out(reading);
   }, [host, often, reading]);
+}
+
+// useReadOnceEmptied calls read once when list, the sessions of the workspace at
+// root, holds none and the one before held some: niwa may no longer list the
+// workspace, which the session list doesn't say. An empty list with a problem
+// says nothing, since the sessions may still be there. While another read is out,
+// which may have begun before, it waits for that one's end. In a hidden page it
+// waits for the first list once the page is in sight, unless coming back has had
+// the workspaces read by then.
+export function useReadOnceEmptied(host: PresenceHost | undefined, list: TaskList | null, root: string | null | undefined, reading: boolean, read: () => void): void {
+  const held = useRef({ root, some: false, owed: false });
+  const wasReading = useRef(reading);
+  useEffect(() => {
+    if (held.current.root !== root) {
+      held.current = { root, some: false, owed: false };
+    }
+    const now = held.current;
+    if (reading && !wasReading.current) {
+      now.owed = false;
+    }
+    wasReading.current = reading;
+    if (typeof root !== "string" || list === null) {
+      return;
+    }
+    if (list.tasks.length > 0) {
+      now.some = true;
+      now.owed = false;
+    } else if (now.some && list.problems.length === 0) {
+      now.some = false;
+      now.owed = true;
+    }
+    if (now.owed && !reading && host?.hidden() !== true) {
+      now.owed = false;
+      read();
+    }
+  }, [host, list, root, reading, read]);
 }
