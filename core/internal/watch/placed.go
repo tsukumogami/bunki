@@ -46,11 +46,14 @@ func (p *placedTalk) add(agent string, calls []transcript.CallPlace) {
 }
 
 // note takes in a read of task's conversation, or with agent set of that agent's, that
-// found calls. Past a bound the conversation read longest ago goes first. One that's
+// found calls. One that found none takes no place of its own. Past a bound the conversation read longest ago goes first. One that's
 // past it alone keeps what this read found, the newest calls of that.
 func (p *placed) note(now time.Time, task tasks.Task, agent string, calls []transcript.CallPlace) {
 	id := task.Entry.ID
 	t := p.by[id]
+	if t == nil && len(calls) == 0 {
+		return
+	}
 	if t == nil || !sameRecord(t.task, task) {
 		t = p.start(task)
 	}
@@ -112,7 +115,11 @@ func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallP
 	defer l.mu.Unlock()
 	now := l.now()
 	l.placed.forget(now)
-	l.placed.note(now, task, agent, calls)
+	// An answer that took long can be of the harness session before the one niwa lists.
+	// It doesn't take the place of what's known of the listed one.
+	if p := l.placed.by[task.Entry.ID]; p == nil || sameRecord(p.task, task) || !sameRecord(p.task, l.known.byID[task.Entry.ID]) {
+		l.placed.note(now, task, agent, calls)
+	}
 	if t := l.reading(task); t != nil {
 		t.notes(agent, calls)
 	}

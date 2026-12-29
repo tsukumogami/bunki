@@ -97,7 +97,8 @@ func (s Source) CallText(ctx context.Context, t tasks.Task, p CallPlace) (pageda
 // at. That folder can be a link itself, and so can the home and what's above it: where
 // they are is the user's own choice, and locate follows them there. Below it no link
 // is accepted: not at the folder of a workspace, and not at the record. The session's
-// own folder and what's in it are checked apart, by recordOf for an agent and by readKept for a result.
+// own folder and what's in it are checked apart, by recordOf for an agent and by
+// readKept for a result.
 func (s Source) linked(t tasks.Task, path string) bool {
 	projects, err := fsread.Resolve(filepath.Join(s.Home, "projects"))
 	return err != nil || path != recordIn(projects, t.Session.InstancePath, t.Session.SessionID)
@@ -408,8 +409,8 @@ func readKept(own, name string, size int64) (head, tail []byte, held int64, err 
 }
 
 // partsOf is a call's input with all its text: a part for each field, in the order
-// they were given, but the text an edit removed before the one it added. So two that
-// follow each other are of one edit. With more than maxParts it's one part, the input as it is.
+// they were given, but the text an edit removed before the one it added. With more
+// than maxParts it's one part, the input as it is.
 func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	var parts []pagedata.CallPart
 	add := func(label string, value json.RawMessage) {

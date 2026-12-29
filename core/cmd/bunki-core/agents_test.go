@@ -171,7 +171,8 @@ func TestAgentsWordsStayWhereTheyBelong(t *testing.T) {
 	}
 	_, conv := h.get("/conversation")
 	only("the session's conversation", string(conv), "PLANTED-request")
-	// The agent's calls are known of while a window has the conversation open.
+	// The agent's calls are known of while a window has the conversation open, and for
+	// a while after a route read them.
 	feed := h.open(t)
 	h.talk(t, "one")
 	call := talk.Items[1].List[0].ID

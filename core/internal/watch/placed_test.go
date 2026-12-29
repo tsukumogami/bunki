@@ -82,10 +82,11 @@ func TestCallsOfARouteAreKnownForAWhile(t *testing.T) {
 	c.MovedCall(task, "", placesOf("c", 1)[0])
 	c.wantCall("moved without being known", id, placesOf("c", 1)[0].ID, false)
 	c.run(6 * time.Second)
-	c.wantCall("lingers after the last read", id, own[0].ID, false)
+	// The loop lets go of them by itself, before anybody asks.
 	if n, places := c.placedNow(); n != 0 || places != 0 {
 		t.Errorf("lingers after the last read %d conversations with %d calls are held", n, places)
 	}
+	c.wantCall("lingers after the last read", id, own[0].ID, false)
 	c.wantReads("with routes alone", "talk "+id, 0)
 }
 
@@ -104,12 +105,111 @@ func TestCallsOfARouteGoWithTheSession(t *testing.T) {
 	}
 	c.wantCall("of the one still listed", ts[1].Entry.ID, own[0].ID, true)
 
-	other := ts[1]
-	other.Session.SessionID = "another"
-	c.NoteCalls(other, "", placesOf("b", 1))
-	c.wantCall("of the harness session before", ts[1].Entry.ID, own[0].ID, false)
-	c.wantCall("of one niwa doesn't name yet", ts[1].Entry.ID, placesOf("b", 1)[0].ID, false)
+	// An answer that comes late is of the harness session before.
+	before, late := ts[1], placesOf("b", 1)
+	before.Session.SessionID = "before"
+	c.NoteCalls(before, "", late)
+	c.wantCall("of the listed one, after a late answer", ts[1].Entry.ID, own[0].ID, true)
+	c.wantCall("of the late answer", ts[1].Entry.ID, late[0].ID, false)
 	c.placedNow()
+
+	// What was noted of one that's gone gives way to the listed one's.
+	c.jump(lingers)
+	c.NoteCalls(before, "", late)
+	c.wantCall("of one that isn't listed", ts[1].Entry.ID, late[0].ID, false)
+	c.NoteCalls(ts[1], "", own)
+	c.wantCall("of the listed one, after another's", ts[1].Entry.ID, own[0].ID, true)
+	c.placedNow()
+}
+
+// A read that finds no call takes no conversation's place.
+func TestReadsWithoutCalls(t *testing.T) {
+	c, ts := listing(t, maxPlaced+1)
+	own := placesOf("a", 1)
+	c.NoteCalls(ts[0], "", own)
+	for _, task := range ts[1:] {
+		c.jump(100 * time.Millisecond)
+		c.NoteCalls(task, "", nil)
+	}
+	c.wantCall("read before the others", ts[0].Entry.ID, own[0].ID, true)
+	if n, _ := c.placedNow(); n != 1 {
+		t.Errorf("%d conversations are held, want 1", n)
+	}
+}
+
+// A clock that's set back ends what was read later than it says now.
+func TestCallsWithTheClockSetBack(t *testing.T) {
+	var p placed
+	var task tasks.Task
+	now := time.Now()
+	p.note(now, task, "", placesOf("a", 1))
+	p.forget(now)
+	if len(p.by) != 1 {
+		t.Fatal("the read just now is forgotten")
+	}
+	p.forget(now.Add(-time.Second))
+	if len(p.by) != 0 || p.n != 0 {
+		t.Errorf("%d conversations with %d calls are held", len(p.by), p.n)
+	}
+}
+
+// An earlier part that was read before the window opened is known once it has.
+func TestCallsOfARouteBeforeTheFeed(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+calls("s-a", "one"))
+	c.run(time.Second)
+	ts, _ := c.Tasks(t.Context())
+	routed := placesOf("c", 1)
+	c.NoteCalls(ts[0], "", routed)
+	c.open("d-a")
+	c.run(time.Second)
+	c.wantCall("found by the loop", "d-a", c.callID("d-a", 0), true)
+	c.wantCall("found by a route before", "d-a", routed[0].ID, true)
+}
+
+// placeAfter is where a record has the call "one" when it begins with before.
+func placeAfter(t *testing.T, before string) transcript.CallPlace {
+	t.Helper()
+	var task tasks.Task
+	task.Session.SessionID, task.Session.InstancePath = "s", "/ws/inst"
+	src := transcript.Source{Home: t.TempDir()}
+	file(t, transcript.RecordPath(src.Home, "/ws/inst", "s"), before+calls("s", "one"), time.Now())
+	_, found := src.ConversationWithCalls(t.Context(), task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, Limit: pagedata.MaxWindow})
+	places := transcript.Places(found)
+	if len(places) != 1 {
+		t.Fatalf("the record has %d calls, want 1", len(places))
+	}
+	return places[0]
+}
+
+// A call that's found elsewhere is looked for there the next time, in both tables,
+// and in neither when it was another harness session's.
+func TestACallFoundElsewhere(t *testing.T) {
+	was := placeAfter(t, asked("s", "p1", "Tidy up."))
+	now := placeAfter(t, asked("s", "p1", "Tidy up everything there is."))
+	if was.ID != now.ID || was == now {
+		t.Fatalf("the places are %+v and %+v, want one call at two places", was, now)
+	}
+	c := newTalking(t, "/ws:a", "/ws:b")
+	c.writes("s-a", asked("s-a", "p1", "Tidy up."))
+	c.open("d-a")
+	c.run(time.Second)
+	ts, _ := c.Tasks(t.Context())
+	for _, task := range ts {
+		at := func(when string, want transcript.CallPlace) {
+			t.Helper()
+			if _, place, _ := c.Call(task.Entry.ID, "", was.ID); place != want {
+				t.Errorf("%s, %s: the call is at %+v, want %+v", task.Entry.ID, when, place, want)
+			}
+		}
+		c.NoteCalls(task, "", []transcript.CallPlace{was})
+		other := task
+		other.Session.SessionID = "before"
+		c.MovedCall(other, "", now)
+		at("moved for another harness session", was)
+		c.MovedCall(task, "", now)
+		at("moved", now)
+	}
 }
 
 // A conversation on the feed too has the calls of both, each for its own time.

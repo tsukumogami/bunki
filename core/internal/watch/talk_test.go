@@ -684,7 +684,7 @@ func TestWhereCallsAreLastsAsLongAsTheWindows(t *testing.T) {
 	c.wantCall("with two windows", "d-a", call, true)
 	c.wantCall("for a call nobody made", "d-a", "0123456789abcdef", false)
 
-	// What a page read of an earlier part is noted for an open conversation alone.
+	// What a page read of an earlier part is noted for its own conversation alone.
 	earlier := []transcript.CallPlace{{ID: "0123456789abcdef"}}
 	c.NoteCalls(task, "", earlier)
 	c.wantCall("once it's noted", "d-a", "0123456789abcdef", true)

@@ -16,11 +16,12 @@ import (
 const callTextLimit = 10 * time.Second
 
 // callText answers with what one call of a conversation that's open, or that a route
-// read a moment ago, was given and answered, read from the record now: of the session's own, or with agent in the
-// query of that agent's. Nothing of it is kept or logged. The request names the
-// session and the call by bunki's own ids, and only the watch loop's tables
-// say where in the record a call is, so no request can say what is looked for in
-// it. An agent's id is one of the session's agents', or no file is opened.
+// read a moment ago, was given and answered, read from the record now: of the
+// session's own, or with agent in the query of that agent's. Nothing of it is kept or
+// logged. The request names the session and the call by bunki's own ids, and only the
+// watch loop's tables say where in the record a call is, so no request can say what is
+// looked for in it. An agent's id is one of the session's agents', or no file is
+// opened.
 func (s *Server) callText(w http.ResponseWriter, r *http.Request) {
 	id, call := r.PathValue("id"), r.PathValue("call")
 	query, err := url.ParseQuery(r.URL.RawQuery)
