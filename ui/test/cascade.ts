@@ -246,16 +246,22 @@ const SAME: Record<string, RegExp> = {
 // SIZES are the properties that say how big an element is and where it stands.
 const SIZES = /^(gap|padding(-\w+)?|margin(-\w+)?|(min-|max-)?(width|height)|position|overflow|clip-path)$/;
 
+// LOW are the low windows' conditions, for the message box and for what scrolls,
+// and SCROLLS the properties that say the latter.
+const LOW = ["(max-height: 30rem)", "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)"];
+const SCROLLS = /^(display|flex|overflow-y|scroll-padding-bottom|content)$/;
+
 export function readSheet(css: string, file: string): Sheet {
   const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion, or how big anything is in a low window. Any
+    // Nothing here asks about motion, or how big anything is in a low window and
+    // what scrolls there. Any
     // other condition, and any other property in a low window, could change what
     // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {
-      const sizes = node.media === "(max-height: 30rem)" && node.declarations.every((d) => SIZES.test(d.property));
+      const sizes = LOW.includes(node.media) && node.declarations.every((d) => SIZES.test(d.property) || SCROLLS.test(d.property));
       if (!sizes && node.media !== "(prefers-reduced-motion: reduce)") {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }

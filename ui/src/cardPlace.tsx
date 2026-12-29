@@ -75,8 +75,9 @@ export function usePointer(): void {
   }, []);
 }
 
-// CardView is the scrolling column a card stands in, a conversation's
-// (conversationOrder.ts). hold has it put the view back where it belongs after
+// CardView is what a card stands in and is scrolled by, a conversation's column or
+// on a low window all of the conversation (conversationOrder.ts). hold has it put
+// the view back where it belongs after
 // a change, which a card does before it looks where its buttons are. following
 // says it keeps to the end; if not, only the person scrolls it. note has
 // it take the view as it is, once the card has moved its own buttons, or its
@@ -85,9 +86,13 @@ export function usePointer(): void {
 // lid is the button that lies over the column's lower edge, and over a card's
 // buttons in a narrow window. drawn is what that button shows, a new object each
 // time it comes, goes or says something else, and byItself is false when a press
-// on it or the person's own scroll did that.
+// on it or the person's own scroll did that. On a low window the lid is a strip as
+// wide as the view, strip pixels high, and 0 says there's none. inBox says the person
+// is at the message box there, which then stays where it is.
 export interface CardView {
-  column: RefObject<HTMLElement | null>;
+  scroller: () => HTMLElement | null;
+  strip: () => number;
+  inBox: () => boolean;
   lid: RefObject<HTMLElement | null>;
   drawn: () => { byItself: boolean };
   following: () => boolean;
@@ -387,17 +392,23 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     };
 
     const edgesNow = (): Edges => {
-      const column = view.current?.column.current;
-      if (column === null || column === undefined || typeof column.getBoundingClientRect !== "function") {
+      const scroller = view.current?.scroller();
+      if (scroller === null || scroller === undefined || typeof scroller.getBoundingClientRect !== "function") {
         return NO_EDGES;
       }
-      const { top, bottom } = column.getBoundingClientRect();
+      const { top, bottom } = scroller.getBoundingClientRect();
       return { top, bottom };
     };
 
     const lidNow = (): Spot | null => {
       const lid = view.current?.lid.current;
-      return lid === null || lid === undefined ? null : (spots([lid])[0] ?? null);
+      if (lid === null || lid === undefined) {
+        return null;
+      }
+      const strip = view.current?.strip() ?? 0;
+      const scroller = view.current?.scroller();
+      const [whole] = strip === 0 || scroller === null || scroller === undefined ? [] : spots([scroller]);
+      return whole === undefined ? (spots([lid])[0] ?? null) : { ...whole, top: whole.bottom - strip };
     };
 
     // lower leaves room above the card, so the buttons start below the pointer,
@@ -424,13 +435,14 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // clear moves the buttons off the pointer.
     const clear = (edges: Edges) => {
       const p = pointer;
-      const column = view.current?.column.current;
+      const scroller = view.current?.scroller();
+      const inBox = view.current?.inBox() === true;
       if (below !== null && roomBelow > 0) {
         roomBelow = 0;
         below.style.height = "0px";
       }
       let now = spots(find.current(place));
-      if (p === null || below === null || column === null || column === undefined || edges === NO_EDGES) {
+      if (p === null || below === null || scroller === null || scroller === undefined || edges === NO_EDGES) {
         lower(now, edges);
         return;
       }
@@ -440,7 +452,9 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       const fitsAbove = p.y - p.clear - 1 - tall >= edges.top;
       // Scrolled up, the column stays where it is, and so does the line being read.
       const follows = view.current?.following() === true;
-      if (fitsBelow || !fitsAbove || !follows || under(now, edges, room).length === 0) {
+      // At the message box the buttons go up, over the upper edge if need be: room
+      // above the card would push the field down as the person types.
+      if (!inBox && (fitsBelow || !fitsAbove || !follows || under(now, edges, room).length === 0)) {
         lower(now, edges);
         now = spots(find.current(place));
         if (!follows || under(now, edges).length === 0) {
@@ -453,7 +467,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       below.style.height = `${roomBelow}px`;
       const left = over(spots(find.current(place)));
       if (left > 0) {
-        column.scrollTop += left;
+        scroller.scrollTop += left;
       }
     };
 

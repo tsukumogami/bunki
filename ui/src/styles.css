@@ -356,23 +356,30 @@ time,
 /*
  * A conversation fills the main area: its top, the column that scrolls, and
  * the message box under it. The column takes the height the other two leave.
- * They scroll in themselves on a window too low for all three, so some of the
- * conversation and the message field always show. What stands over the
- * conversation, a notice about a start, keeps its height, and the main area
- * scrolls when there's no room left.
+ * They scroll in themselves when they'd take too much of it. On a low window,
+ * at the end of this part, all three scroll as one instead. The main area never
+ * scrolls while a conversation shows: what stands over that, a notice about a
+ * start, scrolls in itself when it's long.
  */
-.main:has(> .conversation) {
+.main:has(.conversation) {
   display: flex;
   flex-direction: column;
+  overflow-y: hidden;
 }
 
-.main:has(> .conversation) > * {
+.main:has(.conversation) > * {
   flex: none;
 }
 
-.main:has(> .conversation) > .conversation {
+.main:has(.conversation) > .notice,
+.main:has(.conversation) > .remove-notice {
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.main:has(.conversation) > .conversation {
   flex: 1 1 0;
-  min-height: 12rem;
+  min-height: 0;
 }
 
 .conversation {
@@ -383,7 +390,8 @@ time,
 .conversation-top {
   position: relative;
   flex: 0 1 auto;
-  max-height: 35%;
+  max-height: 30%;
+  box-sizing: border-box;
   overflow-y: auto;
 }
 
@@ -405,8 +413,7 @@ time,
   overflow-anchor: none;
 }
 
-/* The same for the main area, which scrolls when no room is left for the
- * column. */
+/* The same for the conversation, which scrolls on a low window. */
 .conversation {
   overflow-anchor: none;
 }
@@ -426,7 +433,8 @@ time,
   display: flex;
   flex: none;
   flex-direction: column;
-  max-height: 60%;
+  max-height: 50%;
+  box-sizing: border-box;
   overflow-y: auto;
 }
 
@@ -462,6 +470,67 @@ time,
 .conversation-cards .actions,
 .conversation-cards .question-actions {
   flex-wrap: wrap;
+}
+
+/*
+ * On a low window the header, the column and the message box scroll as one, or
+ * too few lines of the conversation would show. A narrow window is low sooner,
+ * since its header and box break into more lines. This is the one place that says
+ * which windows are low, and how high the strip with the button is:
+ * conversationOrder.ts reads both from here, by the column's overflow and the
+ * conversation's scroll padding. That padding also keeps what has the focus clear
+ * of the strip.
+ */
+@media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
+  .main:has(.conversation) > .conversation {
+    display: block;
+    overflow-y: auto;
+    scroll-padding-bottom: 2.5rem;
+  }
+
+  .conversation-top,
+  .conversation-column,
+  .conversation-foot {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .conversation-view {
+    display: block;
+    min-height: 0;
+  }
+
+  .conversation-flow {
+    min-height: 0;
+  }
+
+  /* Send can be scrolled clear of the strip. */
+  .conversation-foot::after {
+    flex: none;
+    height: 2.5rem;
+    content: "";
+  }
+}
+
+/* The strip. The button stands right in the conversation only on a low window. */
+.conversation > .to-newest {
+  bottom: 0;
+}
+
+.conversation > .to-newest::before {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2.5rem;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+  box-sizing: border-box;
+  content: "";
+}
+
+.conversation > .to-newest button {
+  bottom: var(--s-1);
 }
 
 .conversation h2 {

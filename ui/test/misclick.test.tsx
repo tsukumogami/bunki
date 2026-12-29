@@ -87,6 +87,8 @@ for (const how of ["addEventListener", "removeEventListener"] as const) {
 
 const WS = "/work/ws";
 const VIEW_HEIGHT = 900;
+// STRIP is the height of the strip over a low window's lower edge.
+const STRIP = 40;
 const MEANT = "takes nothing that was meant for what was there before";
 // AT_ONCE is a click or a key press already on its way as the page changes,
 // and LATER one the person makes after seeing it.
@@ -135,7 +137,10 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 // permission card: without it the column's end is right under the last card's
 // buttons, and no scroll leaves them in view. What stands under the column gets
 // a line shorter for each line a text takes more, so the lower edge the buttons
-// keep to moves as far as buttons do on a page that keeps to its top.
+// keep to moves as far as buttons do on a page that keeps to its top. low is a
+// low window, view pixels high, where the conversation scrolls as one, the message
+// box included, and the button to the newest end stands on a strip over the whole
+// lower edge.
 class Layout {
   under = 0;
   below = 16;
@@ -146,12 +151,18 @@ class Layout {
   // lidEnd is the right end of the button to the newest end, which stands over the
   // column's lower edge, clear of a card's buttons unless a test moves it.
   lidEnd = 800;
+  low = false;
+  view = VIEW_HEIGHT;
   readonly taller = new Map<FakeElement, number>();
   private readonly at = new Map<FakeElement, number>();
 
   constructor(readonly main: FakeElement) {
     const layout = this;
     this.scrolls(main);
+    Reflect.set(globalThis, "getComputedStyle", (el: FakeElement) => ({
+      overflowY: layout.low && !el.hasClass("conversation") ? "visible" : "auto",
+      scrollPaddingBottom: layout.low ? `${STRIP}px` : "auto",
+    }));
     const measured = (get: (el: FakeElement) => unknown) => ({
       configurable: true,
       get(this: FakeElement) {
@@ -176,6 +187,7 @@ class Layout {
   }
 
   remove(): void {
+    Reflect.deleteProperty(globalThis, "getComputedStyle");
     for (const name of ["getBoundingClientRect", "clientHeight", "clientWidth", "scrollHeight"]) {
       Reflect.deleteProperty(FakeElement.prototype, name);
     }
@@ -187,10 +199,18 @@ class Layout {
     if (column === undefined) {
       return this.main;
     }
-    if (!this.at.has(column)) {
-      this.scrolls(column);
+    const whole = elements(this.main).find((e) => e.hasClass("conversation")) as FakeElement;
+    for (const el of [column, whole]) {
+      if (!this.at.has(el)) {
+        this.scrolls(el);
+      }
     }
-    return column;
+    return this.low ? whole : column;
+  }
+
+  // seen is where what can be seen of the region ends.
+  get seen(): number {
+    return this.rect(this.region).bottom - (this.low ? STRIP : 0);
   }
 
   // newest is how far the region is scrolled with its newest end in view: the
@@ -198,6 +218,10 @@ class Layout {
   // lower edge.
   get newest(): number {
     const { region } = this;
+    if (this.low && region !== this.main) {
+      const foot = this.blocks(region).find((e) => e.hasClass("conversation-foot")) as FakeElement;
+      return Math.max(0, this.held(region) - this.height(foot) - this.shown(region) - this.under);
+    }
     return region === this.main ? 0 : Math.max(0, this.held(region) - this.shown(region) - this.under);
   }
 
@@ -225,7 +249,9 @@ class Layout {
   }
 
   private held(el: FakeElement): number {
-    return this.blocks(el).reduce((sum, c) => sum + this.height(c), 0);
+    // A low window's conversation has room for the strip after the box.
+    const strip = this.low && el.hasClass("conversation") ? STRIP : 0;
+    return this.blocks(el).reduce((sum, c) => sum + this.height(c), strip);
   }
 
   // left is the height a box of a set height has left for one of its blocks.
@@ -252,7 +278,10 @@ class Layout {
       return leaf;
     }
     if (el.hasClass("conversation") && el.parentNode === this.main) {
-      return this.left(this.main, VIEW_HEIGHT - this.over(), el);
+      return this.left(this.main, this.view - this.over(), el);
+    }
+    if (this.low && (el.hasClass("conversation-view") || el.hasClass("conversation-column"))) {
+      return this.held(el);
     }
     if (el.hasClass("conversation-view")) {
       const box = el.parentNode as FakeElement;
@@ -287,7 +316,7 @@ class Layout {
 
   rect(el: FakeElement): Rect {
     if (el === this.main) {
-      return { top: this.over(), bottom: VIEW_HEIGHT, left: 0, right: 800 };
+      return { top: this.over(), bottom: this.view, left: 0, right: 800 };
     }
     const parent = el.parentNode;
     if (!(parent instanceof FakeElement) || !this.main.contains(el)) {
@@ -298,11 +327,12 @@ class Layout {
       return outer;
     }
     if (el.hasClass("to-newest")) {
-      return { ...outer, top: outer.bottom - 8, bottom: outer.bottom - 8 };
+      return this.low ? { ...outer, top: outer.bottom - STRIP } : { ...outer, top: outer.bottom - 8, bottom: outer.bottom - 8 };
     }
     if (parent.hasClass("to-newest")) {
       const width = el.textContent === "Newest messages" ? 130 : 110;
-      return { top: outer.top - 30, bottom: outer.top, left: this.lidEnd - width, right: this.lidEnd };
+      const top = this.low ? outer.top + 5 : outer.top - 30;
+      return { top, bottom: top + 30, left: this.lidEnd - width, right: this.lidEnd };
     }
     const siblings = this.blocks(parent);
     if (parent.hasClass("actions") || parent.hasClass("question-actions")) {
@@ -326,8 +356,13 @@ class Layout {
   hit(x: number, y: number): FakeElement {
     let found = this.main;
     for (;;) {
-      // The button to the newest end lies over all else in the column.
-      const lid = found.hasClass("conversation-column") ? elements(found).find((e) => e.localName === "button" && (e.parentNode as FakeElement).hasClass("to-newest")) : undefined;
+      // The button to the newest end lies over all else in the region, and on a low
+      // window its strip does.
+      const strip = this.low && found.hasClass("conversation") ? this.blocks(found).find((e) => e.hasClass("to-newest")) : undefined;
+      if (strip !== undefined && y >= this.rect(strip).top) {
+        found = strip;
+      }
+      const lid = found.hasClass("conversation-column") || found === strip ? elements(found).find((e) => e.localName === "button" && (e.parentNode as FakeElement).hasClass("to-newest")) : undefined;
       const over = lid === undefined ? undefined : this.rect(lid);
       if (lid !== undefined && over !== undefined && x >= over.left && x < over.right && y >= over.top && y < over.bottom) {
         return lid;
@@ -452,7 +487,7 @@ class Page {
   middle(el: FakeElement, x: number): Point {
     const r = this.layout.rect(el);
     const y = (r.top + r.bottom) / 2;
-    assert.ok(y > 0 && y < VIEW_HEIGHT, `${el.localName} is in view, not at ${y}`);
+    assert.ok(y > 0 && y < this.layout.view, `${el.localName} is in view, not at ${y}`);
     return { x, y };
   }
 
@@ -3799,3 +3834,138 @@ test("a key that scrolls, pressed on the main area, goes to the conversation's c
     assert.ok(dom.document.activeElement === field, "a key in the message box stays there");
   });
 });
+
+// On a low window the conversation scrolls as one. LOW_VIEW is such a window's height.
+const LOW_VIEW = 320;
+
+// low opens a conversation in a low window, by pixels further down than its newest
+// end, or at the message box.
+async function low(page: Page, by: number | "box"): Promise<void> {
+  Object.assign(page.layout, { low: true, view: LOW_VIEW });
+  await page.select("alpha");
+  await (by === "box" ? page.turned(9999) : page.scrollTo(by));
+  page.now += LATER;
+}
+
+const messageField = (page: Page) => page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+
+// Each thing that can move a waiting card there, by itself.
+const CHANGES: [string, (core: FakeCore) => void, (core: FakeCore, page: Page) => void | Promise<void>][] = [
+  ["a request coming", (core) => core.cards.clear(), (core) => void core.cards.set("alpha", card("r2", 3))],
+  ["a request's text getting longer", () => {}, (core) => void core.cards.set("alpha", card("r1", 7))],
+  ["messages coming", () => {}, (core) => void core.items.set("alpha", messages(15))],
+  ["a question under the request going", (core) => void core.questions.set("alpha", question(5)), (core) => void core.questions.delete("alpha")],
+  ["the window no longer low", () => {}, (_, page) => void Object.assign(page.layout, { low: false, view: VIEW_HEIGHT })],
+];
+
+for (const [what, before, change] of CHANGES) {
+  for (const by of [0, -30, "box"] as const) {
+    const where = by === "box" ? "at the message box" : by === 0 ? "at the end" : "scrolled up";
+    test(`on a low window ${where}, ${what} with the pointer anywhere: a press without moving it answers only a button it was on already`, async (t) => {
+      let shown = 0;
+      for (const [i, name] of BUTTONS.entries()) {
+        for (let y = 6 + 23 * i; y < LOW_VIEW; y += 46) {
+          const core = twoWait();
+          core.questions.clear();
+          core.cards.set("alpha", card("r1", 3));
+          before(core);
+          await withPage(t, core, async (page) => {
+            await low(page, by);
+            const at = { x: ACROSS[name], y };
+            await page.point(at);
+            const on = page.layout.hit(at.x, at.y);
+            const box = () => page.layout.rect(page.all((e) => e.hasClass("conversation-foot"), "the message box")).top;
+            const stood = box();
+            await change(core, page);
+            await page.refresh();
+            await page.frame();
+            const says = `${name}, the pointer at ${y}`;
+            if (by === "box" && page.layout.low) {
+              assert.equal(box(), stood, `the box stays: ${says}`);
+            }
+            const card = page.button(name);
+            const inView = page.layout.rect(card);
+            shown += inView.bottom > 0 && inView.top < page.layout.seen ? 1 : 0;
+            for (const later of [AT_ONCE, LATER]) {
+              page.now += later;
+              await page.clickAt(at);
+              if (on.localName !== "button") {
+                assert.deepEqual(core.answers, [], `${later} ms later: ${says}`);
+              }
+            }
+          });
+        }
+      }
+      // One that comes while the person is scrolled up, or at the box, may be out of view.
+      if (by === 0) {
+        assert.ok(shown > 0, "the card shows");
+      }
+    });
+  }
+}
+
+for (const name of BUTTONS) {
+  test(`on a low window a request that comes while the person types, with the pointer where ${name} would come: the field stays, a press there answers nothing, and one on the button does`, async (t) => {
+    withFocus(t);
+    const core = twoWait();
+    core.questions.clear();
+    const request = core.cards.get("alpha") as Card;
+    // Where the button comes with the pointer out of the way.
+    let at: Point = { x: ACROSS[name], y: 0 };
+    for (const pointed of [false, true]) {
+      core.cards.clear();
+      await withPage(t, core, async (page) => {
+        await low(page, "box");
+        messageField(page).focus();
+        const top = page.layout.rect(messageField(page)).top;
+        if (pointed) {
+          await page.point(at);
+        }
+        core.cards.set("alpha", request);
+        await page.refresh();
+        assert.equal(page.layout.rect(messageField(page)).top, top, "the field stays");
+        assert.ok(dom.document.activeElement === messageField(page), "and keeps the focus");
+        const r = page.layout.rect(page.button(name));
+        if (!pointed) {
+          at = { x: ACROSS[name], y: (r.top + r.bottom) / 2 };
+          assert.ok(at.y > 0, `${name} comes into view, at ${at.y}`);
+          return;
+        }
+        assert.ok(roomLeft(page) > 0 && r.bottom < at.y, "the button went up, clear of the pointer");
+        for (const later of [AT_ONCE, LATER]) {
+          page.now += later;
+          await page.clickAt(at);
+        }
+        assert.deepEqual(core.answers, []);
+        await page.scrollTo(0);
+        page.now += LATER;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 1, "a press on the button answers");
+      });
+    }
+  });
+
+  test(`on a low window with ${name} under the strip, a question under the request going: the strip stays, and a press on it answers nothing`, async (t) => {
+    const core = twoWait();
+    await withPage(t, core, async (page) => {
+      // Something under the cards, so the request stays where it is as the question goes.
+      page.layout.under = 60;
+      await low(page, 0);
+      await page.turned(page.layout.rect(page.button(name)).bottom - (LOW_VIEW - 2));
+      page.now += LATER;
+      const at = { x: ACROSS[name], y: LOW_VIEW - 15 };
+      assert.ok(page.layout.hit(at.x, at.y).hasClass("to-newest"), "the pointer rests on the strip");
+      await page.point(at);
+      const stood = page.layout.rect(page.button(name)).top;
+      core.questions.delete("alpha");
+      await page.refresh();
+      assert.ok(page.layout.hit(at.x, at.y).hasClass("to-newest"), "it's still there");
+      assert.equal(page.layout.rect(page.button(name)).top, stood, "and the button stays under it");
+      page.now += AT_ONCE;
+      await page.clickAt(at);
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+}

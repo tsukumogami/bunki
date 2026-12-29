@@ -137,6 +137,25 @@ const AT_END = 4;
 // beside a card in view: three lines of the card and the button.
 const LOW = 128;
 
+// scrollerOf is what scrolls a part of the conversation: the part itself, or on a
+// low window the whole conversation. The stylesheet alone says which windows are
+// low: there the parts don't scroll by themselves.
+export function scrollerOf(part: HTMLElement): HTMLElement {
+  if (typeof getComputedStyle !== "function" || getComputedStyle(part).overflowY !== "visible") {
+    return part;
+  }
+  return part.closest<HTMLElement>(".conversation") ?? part;
+}
+
+// stripOf is how high the strip with the button to the newest end is, which on a
+// low window lies over the conversation's whole lower edge. What's under it
+// counts as out of view whether the button shows or not: it would come and go
+// otherwise. The stylesheet keeps what has the focus clear of it by the same
+// height.
+function stripOf(scroller: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
+}
+
 // NewestButton is what the button over the column's lower edge says: nothing,
 // that newer messages are below, or that what waits on the person is.
 export type NewestButton = "newest" | "waiting" | null;
@@ -144,7 +163,19 @@ export type NewestButton = "newest" | "waiting" | null;
 // Seen is what the column showed when last looked at. card is the first card
 // in view, less the line an answered question left, and reached how far down
 // its buttons go. kept is only noted while the view doesn't follow the end.
+//
+// low says the whole conversation scrolls. top and bottom are the edges of what
+// can be seen of the column, end is how far to scroll for its end to meet the
+// lower one, and most how far it scrolls at all: on a low window the message box
+// comes after the end. foot is where that box starts, field what has the focus in
+// it and where that stands, and inBox says the person scrolled on to the box.
 interface Seen {
+  low: boolean;
+  end: number;
+  most: number;
+  foot: number;
+  field: Box | undefined;
+  inBox: boolean;
   width: number;
   scrollTop: number;
   scrollHeight: number;
@@ -184,7 +215,14 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     const r = el.getBoundingClientRect();
     return { key, top: r.top, bottom: r.bottom };
   };
-  const { top, bottom } = box("", column);
+  const el = scrollerOf(column);
+  const low = el !== column;
+  const { top, bottom: edge } = box("", el);
+  const bottom = low ? edge - stripOf(el) : edge;
+  const foot = box("", column).bottom;
+  const focused = low ? document.activeElement : null;
+  const most = endOf(el);
+  const end = low ? Math.max(0, Math.min(most, el.scrollTop + foot - bottom)) : most;
   const items = Array.from(column.querySelectorAll("li")).flatMap((el) => {
     const id = el.getAttribute(ITEM_ATTRIBUTE);
     return id === null ? [] : [box(id, el)];
@@ -194,9 +232,15 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     .filter((b) => b.bottom > b.top);
   const card = shown.find((b) => b.bottom > top && b.top < bottom && !leftOver(b.key as Element));
   return {
+    low,
+    end,
+    most,
+    foot,
+    field: focused === null || !el.contains(focused) || focused.closest(".conversation-foot") === null ? undefined : box(focused, focused),
+    inBox: low && el.scrollTop > end + AT_END,
     width: column.clientWidth,
-    scrollTop: column.scrollTop,
-    scrollHeight: column.scrollHeight,
+    scrollTop: el.scrollTop,
+    scrollHeight: el.scrollHeight,
     top,
     bottom,
     boxes: [...items, ...shown],
@@ -221,6 +265,9 @@ export const Left = createContext<() => void>(() => {});
 
 export interface ReadingPlace {
   button: NewestButton;
+  // low says the whole conversation scrolls, so the button stands over its lower
+  // edge rather than the column's.
+  low: boolean;
   // lid is for that button's element.
   lid: RefObject<HTMLButtonElement | null>;
   toNewest: () => void;
@@ -246,6 +293,13 @@ export interface ReadingPlace {
 // A box that grows or shrinks changes the column's height. At the end the view
 // goes with its lower edge; scrolled up, the line being read stays.
 //
+// On a low window the header, the column and the box scroll as one (scrollerOf).
+// The end is where the column's end meets the lower edge, and the box comes
+// after it. Once the person has scrolled on to the box, the field they type in
+// stays where it is, or else the box, and what arrives goes up from there. As a
+// window gets low or stops being low, a view at the end stays there, and else
+// what's being read keeps its distance from the upper edge.
+//
 // It looks after every commit, and when the column or what's in it changes
 // size with no commit, both before they're drawn. The page does this itself
 // rather than leave it to the browser's own scroll anchoring (switched off
@@ -255,7 +309,7 @@ export function useReadingPlace(
   column: RefObject<HTMLElement | null>,
   cards: RefObject<HTMLElement | null>,
 ): ReadingPlace {
-  const [drawn, setDrawn] = useState<{ button: NewestButton; byItself: boolean }>({ button: null, byItself: true });
+  const [drawn, setDrawn] = useState<{ button: NewestButton; low: boolean; byItself: boolean }>({ button: null, low: false, byItself: true });
   const lid = useRef<HTMLButtonElement | null>(null);
   const shown = useRef(drawn);
   shown.current = drawn;
@@ -264,29 +318,35 @@ export function useReadingPlace(
 
   // byItself is false when the person scrolled or pressed the button.
   const note = useCallback((byItself = true) => {
-    const setButton = (button: NewestButton) => setDrawn((was) => (was.button === button ? was : { button, byItself }));
     const el = column.current;
     const now = look(el, cards.current);
-    const was = seen.current?.kept;
+    const was = seen.current;
     seen.current = now;
     if (el === null || now === null) {
       return;
     }
-    now.kept = following.current ? undefined : keep(el, now, was);
-    const edge = el.getBoundingClientRect().bottom + 1;
+    const { low } = now;
+    const setButton = (button: NewestButton) => setDrawn((was) => (was.button === button && was.low === low ? was : { button, low, byItself }));
+    now.kept = following.current ? undefined : keep(el, now, was?.kept);
+    const edge = now.bottom + 1;
     const all = Array.from(cards.current?.querySelectorAll("section") ?? []);
     const last = all.at(-1);
     // In a low column the button would lie over the words of the card it leads
     // to. One whose start only shows at the lower edge still gets the button.
     // A waiting card can also stand wholly over the view: one that came above a
-    // card whose buttons kept their place.
-    const over = now.boxes.some((b) => b.bottom <= now.top + 1 && now.cards.includes(b.key as Element) && waits(b.key as Element));
+    // card whose buttons kept their place. On a low window it's over the view once
+    // its buttons are: the end of its words may still show above the box.
+    const over = now.boxes.some((b) => {
+      const card = b.key as Element;
+      return now.cards.includes(card) && (low ? reach(card) : b.bottom) <= now.top + 1 && waits(card);
+    });
     const covers =
+      !low &&
       now.bottom - now.top < LOW &&
       now.card !== undefined &&
       now.card.top < (now.top + now.bottom) / 2 &&
       waits(now.card.key as Element);
-    if (covers || (!over && (last === undefined ? endOf(el) - now.scrollTop <= AT_END : reach(last) <= edge))) {
+    if (covers || (!over && (last === undefined ? now.end - now.scrollTop <= AT_END : reach(last) <= edge))) {
       setButton(null);
     } else {
       setButton(over || all.some((card) => waits(card) && reach(card) > edge) ? "waiting" : "newest");
@@ -295,11 +355,12 @@ export function useReadingPlace(
 
   // goToEnd shows the end, or the first card's start when the cards don't fit.
   const goToEnd = useCallback(() => {
-    const el = column.current;
-    if (el === null) {
+    const now = look(column.current, cards.current);
+    if (column.current === null || now === null) {
       return;
     }
-    const end = endOf(el);
+    const el = scrollerOf(column.current);
+    const { end } = now;
     const first = Array.from(cards.current?.querySelectorAll("section") ?? []).find((card) => {
       const r = card.getBoundingClientRect();
       return r.bottom > r.top && !leftOver(card);
@@ -307,19 +368,49 @@ export function useReadingPlace(
     el.scrollTop = first === undefined ? end : Math.min(end, startOf(el, first));
   }, [column, cards]);
 
+  // cross has the view stand in what scrolls now, as the window got low or
+  // stopped being low, where it stood in what scrolled before.
+  const cross = useCallback((el: HTMLElement, was: Seen, now: Seen) => {
+    following.current ||= now.end === 0;
+    if (!following.current) {
+      const first = was.kept;
+      const at = first === undefined ? undefined : placeOf(first, now);
+      if (first === undefined || at === undefined) {
+        el.scrollTop += shiftOf(inView(was.boxes, was.top), now.boxes) - (now.top - was.top);
+        return;
+      }
+      // A line's place is counted from the upper edge already.
+      const edge = "key" in first ? now.top - was.top : 0;
+      first.top += edge;
+      el.scrollTop += at - first.top;
+      return;
+    }
+    goToEnd();
+    // The field the person types in stays in view.
+    const field = look(column.current, cards.current)?.field;
+    if (field !== undefined) {
+      el.scrollTop += Math.max(0, Math.min(field.bottom - now.bottom, field.top - now.top));
+    }
+  }, [column, cards, goToEnd]);
+
   // hold puts the view back where it belongs after something changed. With
   // nothing changed it does nothing, so it can't cut a smooth scroll short.
   const hold = useCallback(() => {
-    const el = column.current;
-    const now = look(el, cards.current);
-    if (el === null || now === null) {
+    const now = look(column.current, cards.current);
+    if (column.current === null || now === null) {
       return;
     }
+    const el = scrollerOf(column.current);
     const was = seen.current;
+    if (was !== null && was.low !== now.low) {
+      cross(el, was, now);
+      note();
+      return;
+    }
     // The browser itself scrolls back a column that got too short. That isn't
     // the person's doing: it neither takes them to the end nor away from it, and
     // from is where it left them.
-    const from = was === null ? 0 : Math.min(was.scrollTop, endOf(el));
+    const from = was === null ? 0 : Math.min(was.scrollTop, now.most);
     const cut = was !== null && from < was.scrollTop - 1;
     // However little the person scrolls up, it stands. What's under a pixel can
     // be the browser's rounding where the column's size changed, or at the end:
@@ -327,9 +418,10 @@ export function useReadingPlace(
     const sized = was !== null && (now.scrollHeight !== was.scrollHeight || now.bottom - now.top !== was.bottom - was.top);
     const left = was !== null && !sized ? was.scrollTop : from;
     const up = was === null ? 0 : left - now.scrollTop;
-    if (sized ? up > 1 : up > 0.4 && (up > 0.99 || endOf(el) - now.scrollTop >= 1)) {
+    const beyond = now.low && now.scrollTop >= now.end;
+    if (!beyond && (sized ? up > 1 : up > 0.4 && (up > 0.99 || now.end - now.scrollTop >= 1))) {
       following.current = false;
-    } else if (endOf(el) === 0 || (!cut && now.scrollTop > from && endOf(el) - now.scrollTop <= AT_END)) {
+    } else if (now.end === 0 || (!cut && now.scrollTop > from && now.end - now.scrollTop <= AT_END)) {
       following.current = true;
     }
     if (was === null) {
@@ -339,6 +431,13 @@ export function useReadingPlace(
       const kept = now.width === was.width ? undefined : was.kept;
       const at = kept === undefined ? undefined : placeOf(kept, now);
       const shift = kept === undefined || at === undefined ? shiftOf(inView(was.boxes, was.top), now.boxes, scrolled) : at - kept.top + scrolled;
+      if (Math.abs(shift) >= 1) {
+        el.scrollTop += shift;
+      }
+    } else if (was.inBox || (now.inBox && now.scrollTop > from)) {
+      // The field keeps its place too when a line comes over it in the box.
+      const by = was.field !== undefined && was.field.key === now.field?.key ? now.field.top - was.field.top : now.foot - was.foot;
+      const shift = by + (now.scrollTop - from);
       if (Math.abs(shift) >= 1) {
         el.scrollTop += shift;
       }
@@ -368,7 +467,7 @@ export function useReadingPlace(
       }
     }
     note(was === null || Math.abs(now.scrollTop - left) < (sized ? 1 : 0.01));
-  }, [column, cards, note, goToEnd]);
+  }, [column, cards, note, goToEnd, cross]);
 
   // Runs after every commit: no dependency list.
   useLayoutEffect(hold);
@@ -385,46 +484,60 @@ export function useReadingPlace(
     };
     // The tests' DOM has no ResizeObserver of its own.
     const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(changed);
-    sizes?.observe(el);
-    for (const child of sizes === null ? [] : Array.from(el.children)) {
-      sizes?.observe(child);
+    // On a low window the conversation scrolls, and its other parts move the column.
+    const whole = el.closest(".conversation");
+    for (const each of sizes === null ? [] : [el, ...Array.from(el.children), ...(whole === null ? [] : [whole, ...Array.from(whole.children)])]) {
+      sizes?.observe(each);
     }
     el.addEventListener("scroll", hold);
+    whole?.addEventListener("scroll", hold);
     return () => {
       sizes?.disconnect();
       el.removeEventListener("scroll", hold);
+      whole?.removeEventListener("scroll", hold);
     };
   }, [column, hold]);
 
   const left = useCallback(() => {
     following.current = true;
-    goToEnd();
+    // A person at the box on a low window stays there: the message shows over it.
+    if (look(column.current, cards.current)?.inBox !== true) {
+      goToEnd();
+    }
     note();
     checkCards();
-  }, [goToEnd, note]);
+  }, [column, cards, goToEnd, note]);
 
   const toNewest = useCallback(() => {
-    const el = column.current;
-    if (el === null) {
+    const now = look(column.current, cards.current);
+    if (column.current === null || now === null) {
       return;
     }
+    const el = scrollerOf(column.current);
     // A card the person hasn't seen shows from its start, so they read what they
-    // answer before they reach its buttons.
-    const edges = el.getBoundingClientRect();
+    // answer before they reach its buttons. On a low window that's also one whose
+    // last words show over the box.
     const unseen = Array.from(cards.current?.querySelectorAll("section") ?? []).find((card) => {
       const r = card.getBoundingClientRect();
-      return waits(card) && r.bottom > r.top && (r.top >= edges.bottom - 1 || r.bottom <= edges.top + 1);
+      return waits(card) && r.bottom > r.top && (r.top >= now.bottom - 1 || (now.low ? reach(card) : r.bottom) <= now.top + 1);
     });
     following.current = true;
-    el.scrollTop = unseen === undefined ? endOf(el) : Math.min(endOf(el), startOf(el, unseen));
+    el.scrollTop = unseen === undefined ? now.end : Math.min(now.end, startOf(el, unseen));
     note(false);
     checkCards();
     // The button goes, and the focus with it.
-    el.focus({ preventScroll: true });
+    column.current.focus({ preventScroll: true });
   }, [column, cards, note]);
 
-  const view = useMemo(() => ({ column, lid, drawn: () => shown.current, following: () => following.current, hold, note }), [column, hold, note]);
-  return { button: drawn.button, lid, toNewest, left, view };
+  const view = useMemo((): CardView => {
+    const scroller = () => (column.current === null ? null : scrollerOf(column.current));
+    const strip = () => {
+      const el = scroller();
+      return el === null || el === column.current ? 0 : stripOf(el);
+    };
+    return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, inBox: () => seen.current?.inBox === true, hold, note };
+  }, [column, hold, note]);
+  return { button: drawn.button, low: drawn.low, lid, toNewest, left, view };
 }
 
 // SCROLLING are the keys that scroll.

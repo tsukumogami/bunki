@@ -3,8 +3,10 @@
 // layout (column.ts). order.test.tsx covers the order, refresh.test.tsx the
 // reading position in older items.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
@@ -12,7 +14,7 @@ import { ANSWER_ABOVE } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
 import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
 import { NEWEST_MESSAGES, WAITING_ON_YOU } from "../src/Conversation";
-import { columnOf, layOut, VIEW, type Heights, type LaidOut } from "./column";
+import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut } from "./column";
 import { elements, FakeElement, FakeEvent, type FakeNode, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -213,6 +215,23 @@ class Page {
 
   column(): FakeElement {
     return columnOf(this.container);
+  }
+
+  // whole is what scrolls on a low window.
+  whole(): FakeElement {
+    return this.shown("conversation");
+  }
+
+  async wholeTo(top: number): Promise<void> {
+    this.whole().scrollTop = top;
+    await this.fire(this.whole(), "scroll");
+  }
+
+  // sized makes the window low or not, and view pixels high. What watches sizes
+  // in a browser looks on a scroll event here.
+  async sized(low: boolean, view: number): Promise<void> {
+    Object.assign(this.layout, { low, view });
+    await this.fire(this.column(), "scroll");
   }
 
   // fromEnd is how much of what the column holds is under its lower edge.
@@ -958,3 +977,189 @@ for (const [what, lost, says] of [
     });
   });
 }
+
+// LOW_VIEW is a low window's height, and SEEN where what can be seen of it ends:
+// the strip lies under that.
+const LOW_VIEW = 320;
+const SEEN = LOW_VIEW - STRIP;
+
+// withLow opens a conversation in a low window, where the header, the column and
+// the box scroll as one.
+async function withLow(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>): Promise<void> {
+  await withPage(t, start, async (page) => {
+    await page.sized(true, LOW_VIEW);
+    await body(page);
+  });
+}
+
+test("on a low window a conversation shows its end over the strip, follows it, and stays with the line being read", async (t) => {
+  await withLow(t, { items: items(20) }, async (page) => {
+    page.mark = "your_turn";
+    await page.poll({ items: items(20) });
+    const bottom = (id: string) => page.layout.rect(page.item(id)).bottom;
+    assert.equal(bottom("m19"), SEEN, "the newest message ends at the strip");
+    assert.ok(page.newest() === undefined, "the end is in view");
+    await page.poll({ items: items(22) });
+    assert.equal(bottom("m21"), SEEN, "what arrives shows");
+    await page.wholeTo(page.whole().scrollTop - 150);
+    const read = page.top(page.item("m19"));
+    await page.poll({ items: items(25) });
+    assert.equal(page.top(page.item("m19")), read, "scrolled up, nothing moves");
+    assert.equal(page.newest()?.textContent, NEWEST_MESSAGES);
+    assert.ok((page.newest()!.parentNode as FakeElement).parentNode === page.whole(), "the button stands in what scrolls");
+    await page.fire(page.newest()!, "click");
+    await settle();
+    assert.equal(bottom("m24"), SEEN, "the button goes to the end");
+    assert.equal(page.column().scrollTop, 0, "the column never scrolls by itself");
+  });
+});
+
+test("on a low window a waiting card taller than what can be seen shows from its start, and once scrolled to its end it stays there", async (t) => {
+  await withLow(t, { items: items(20) }, async (page) => {
+    await page.poll({ items: items(20), card });
+    const at = () => page.layout.rect(page.shown("permission-card"));
+    assert.equal(at().top, 0, "it shows from its start");
+    await page.wholeTo(page.whole().scrollTop + at().bottom - SEEN);
+    assert.equal(at().bottom, SEEN);
+    await page.poll({ items: items(23), card });
+    assert.equal(at().bottom, SEEN, "it stays as more arrives over it");
+  });
+});
+
+test("on a low window a card that arrives while the person types moves neither the field nor the view to itself, and no key in the field answers it", async (t) => {
+  await withLow(t, { items: items(20) }, async (page) => {
+    await page.wholeTo(Number.MAX_SAFE_INTEGER);
+    const field = page.field();
+    dom.document.activeElement = field;
+    await page.type("half a");
+    const at = page.top(field);
+    assert.ok(at >= 0 && page.layout.rect(field).bottom <= SEEN, "the field is in view");
+    await page.poll({ items: items(22) });
+    assert.equal(page.top(field), at, "messages go up from the box");
+    const lines = page.line();
+    await page.poll({ items: items(22), card });
+    assert.notEqual(page.line(), lines, "a line came over the field in the box");
+    assert.equal(page.top(field), at, "the field stays");
+    assert.ok(page.layout.rect(page.shown("permission-card")).bottom <= at, "the card is over the box");
+    assert.equal(page.newest()?.textContent, WAITING_ON_YOU);
+    for (const key of ["Enter", " "]) {
+      for (const type of ["keydown", "keyup"]) {
+        const event = new FakeEvent(type, { key });
+        await act(async () => {
+          field.dispatchEvent(event);
+        });
+      }
+      await settle();
+    }
+    assert.ok(dom.document.activeElement === field && page.field() === field, "the focus stays in the field");
+    assert.equal(page.typed(), "half a");
+    assert.deepEqual(page.posted, [], "nothing was answered or sent");
+    await page.fire(page.newest()!, "click");
+    await settle();
+    assert.equal(page.top(page.shown("permission-card")), 0, "the button leads to the card's start");
+    dom.document.activeElement = dom.document.body;
+  });
+});
+
+test("on a low window a person in the box who hasn't the focus in a field keeps the box where it is", async (t) => {
+  await withLow(t, { items: items(20) }, async (page) => {
+    await page.wholeTo(Number.MAX_SAFE_INTEGER);
+    const at = page.top(page.shown("conversation-foot"));
+    await page.poll({ items: items(22), card });
+    assert.equal(page.top(page.shown("conversation-foot")), at);
+  });
+});
+
+// Each way over the limit of a low window: its height, and the column's width.
+for (const [by, wide] of [
+  ["height", 800],
+  ["width", 400],
+] as const) {
+  test(`a window that gets low by its ${by} and stops being low again keeps the end, a waiting card and the line being read`, async (t) => {
+    const start = [...items(3), longPrompt("long", 4000), ...items(20).slice(4)];
+    await withWrapped(t, start, async (page, wrapped) => {
+      const cross = async (low: boolean) => {
+        wrapped.width = low ? wide : 800;
+        await page.sized(low, low && by === "height" ? LOW_VIEW : VIEW);
+      };
+      const seen = (low: boolean) => (low ? page.layout.view - STRIP : page.layout.rect(page.column()).bottom);
+      const edge = (low: boolean) => (low ? 0 : page.layout.rect(page.column()).top);
+      const bottom = (el: FakeElement) => page.layout.rect(el).bottom;
+      for (const low of [true, false]) {
+        await cross(low);
+        assert.equal(bottom(page.item("m19")), seen(low), `low ${low}: the end stays the end`);
+      }
+
+      await page.scrollTo(page.column().scrollTop - 400);
+      const first = page.item("m9");
+      const over = page.top(first) - edge(false);
+      const scrolled = page.column().scrollTop;
+      assert.ok(over >= 0 && over < 100, `m9 is the first message whose start shows, ${over} down`);
+      for (const low of [true, false, true, false]) {
+        await cross(low);
+        assert.equal(page.top(first) - edge(low), over, `low ${low}: the line being read keeps its distance from the upper edge`);
+        await page.poll({ items: start });
+        assert.equal(page.top(first) - edge(low), over, `low ${low}: a refresh with nothing new moves nothing`);
+      }
+      assert.equal(page.column().scrollTop, scrolled);
+
+      page.mark = "waiting";
+      await page.scrollTo(Number.MAX_SAFE_INTEGER);
+      await page.poll({ items: start, card });
+      const request = () => page.shown("permission-card");
+      assert.equal(bottom(request()), seen(false));
+      for (const low of [true, false]) {
+        await cross(low);
+        const { top, bottom: end } = page.layout.rect(request());
+        assert.ok(top === edge(low) || (top > edge(low) && end === seen(low)), `low ${low}: the card shows from its start, or whole: ${top} to ${end}`);
+      }
+    });
+  });
+}
+
+test("a window that gets low while the person types keeps the field in view", async (t) => {
+  await withPage(t, { items: items(20) }, async (page) => {
+    dom.document.activeElement = page.field();
+    await page.type("half a");
+    await page.sized(true, LOW_VIEW);
+    const { top, bottom } = page.layout.rect(page.field());
+    assert.ok(top >= 0 && bottom <= SEEN, `the field is at ${top} to ${bottom}`);
+    dom.document.activeElement = dom.document.body;
+  });
+});
+
+// The limits, the strip and the caps, as the stylesheet has them. A browser keeps
+// what Tab reaches, and the line being typed, clear of the lower edge by the
+// scroll padding, so that has to be as high as the strip.
+const STYLES = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css") as CssNode[];
+function valueOf(selector: string, property: string, media: string | null): string | undefined {
+  return STYLES.flatMap((node) => (node.type === "rule" && node.media === media && node.selectors.includes(selector) ? node.declarations : []))
+    .filter((d) => d.property === property)
+    .at(-1)?.value;
+}
+const LOW_WINDOW = "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)";
+
+test("the strip on a low window is as high as what the browser keeps clear of it, and as the room after Send", () => {
+  const strip = valueOf(".conversation > .to-newest::before", "height", null);
+  assert.equal(strip, `${STRIP / 16}rem`);
+  assert.equal(valueOf(".main:has(.conversation) > .conversation", "scroll-padding-bottom", LOW_WINDOW), strip);
+  assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
+});
+
+test("the header takes at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
+  for (const [part, most] of [
+    [".conversation-top", "30%"],
+    [".conversation-foot", "50%"],
+    [".main:has(.conversation) > .notice", "40%"],
+    [".main:has(.conversation) > .remove-notice", "40%"],
+  ] as const) {
+    assert.equal(valueOf(part, "max-height", null), most, part);
+    assert.equal(valueOf(part, "overflow-y", null), "auto", part);
+  }
+  for (const part of [".conversation-top", ".conversation-column", ".conversation-foot"]) {
+    assert.equal(valueOf(part, "max-height", LOW_WINDOW), "none", part);
+    assert.equal(valueOf(part, "overflow-y", LOW_WINDOW), "visible", part);
+  }
+  assert.equal(valueOf(".main:has(.conversation) > .conversation", "overflow-y", LOW_WINDOW), "auto");
+  assert.equal(valueOf(".main:has(.conversation)", "overflow-y", null), "hidden");
+});

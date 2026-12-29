@@ -202,7 +202,8 @@ The window is a top bar over two regions, the rail and the main area, which
 takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
 column is still in the markup, with `display: none`. The window itself never
 scrolls: each region scrolls on its own, but for the main area while a
-conversation shows, whose own column scrolls then, as long as there's room for it. Each is positioned (`.column`
+conversation shows, whose own column scrolls then, or on a low window the whole
+conversation. Each is positioned (`.column`
 in `ui/src/styles.css`), so a box drawn out of the flow in it, such as the
 rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
@@ -361,8 +362,10 @@ notice when that comes (`showNotice` in `ui/src/Conversation.tsx`). Between them
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
 draws itself (`.conversation-own`), then the permission card, the question card
-or the hand-off notice. The main region scrolls while a conversation
-shows only when no room is left for the column. A conversation shorter than the column stands at its lower end, over the
+or the hand-off notice. The main region never scrolls while a conversation
+shows: the header takes at most 30 percent of the conversation's height, the box 50,
+and a notice of a start over it 40 percent of the main area, and each scrolls when it
+needs more. A conversation shorter than the column stands at its lower end, over the
 box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
@@ -386,7 +389,21 @@ While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from
 its start.
-In a narrow window its two buttons stand one over the other, the first on top, so
+On a low window there's no room for three parts, so the header, the column and the box
+scroll as one, `section.conversation`, and the box doesn't stay in place. A window is
+low under 640 pixels high when it's narrower than 900, and under 560 otherwise. One
+media query in `ui/src/styles.css` says so and nothing else does: `scrollerOf` in
+`ui/src/conversationOrder.ts` asks the column's style what scrolls. All of the above
+holds there too, with the end where the column's end meets the lower edge and the box
+after it. Once the person has scrolled on to the box, the field with the focus stays
+where it is, or else the box, and what arrives goes up from there: a card that comes
+isn't scrolled to, and "Waiting on you" shows. That button stands on a strip over the
+whole lower edge, 2.5rem high. What's under the strip counts as out of view whether
+the strip shows or not, and `scroll-padding-bottom` keeps what Tab reaches and the line
+being typed clear of it, so the two heights go together. As a window gets low or stops
+being low, the end stays the end, and else the first item whose start is in view keeps
+its distance from the upper edge.
+In a narrow window a card's two buttons stand one over the other, the first on top, so
 that they don't stick out and scroll the column sideways.
 In the message box everything that comes and goes stands over the field: the line
 that says to answer above, the held message, the warnings, what came of the last
@@ -412,14 +429,16 @@ and the column scrolls by as much, which lifts them over the pointer. It does so
 only while the view follows the end: scrolled up, the room goes above, as elsewhere,
 and the line being read stays. The room
 stays, though a later move that brings a button to the pointer takes it away if
-the buttons would be clear without it. The room above a question also goes once the question is
+the buttons would be clear without it. On a low window with the person at the message
+box, the room always goes under the card and the buttons go up, over the upper edge if
+they must, since room above would push the field down as they type. The room above a question also goes once the question is
 answered and gone. For 700
 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's
 moves the card, it drops every click on the card, one a key makes included,
 judged by the time the press was made. A mouse press or a tap it drops doesn't
 move the focus either, or the next space typed would press the button.
 The button to the newest end lies over the column's lower edge, and in a narrow
-window over a card's buttons. When it goes, moves or gets narrower and so leaves
+window over a card's buttons; on a low window its strip does. When it goes, moves or gets narrower and so leaves
 free a part of one it lay over or stood close beside, that counts as a move of the card too, and what the
 button lay over counts as not having been under the pointer. When it went by itself,
 as when a question ends elsewhere, and the pointer was on it, the card makes room as above. After a press on it,

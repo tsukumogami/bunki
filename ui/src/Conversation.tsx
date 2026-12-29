@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
-import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
+import { Left, scrollerOf, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
 import { StepLine, type StepLineState } from "./StepLine";
@@ -296,18 +296,20 @@ function useCover(promptRef: RefObject<HTMLDivElement | null>): { shown: ReactNo
 // showNotice scrolls the header's part of the conversation as far as the notice
 // an answer left needs: to all of it, or to its start when it's taller than
 // that part. A small window would otherwise show nothing of it. Only that part
-// scrolls, which scrollIntoView wouldn't promise.
+// scrolls, or on a low window the conversation, which scrollIntoView wouldn't
+// promise.
 function showNotice(notice: HTMLElement | null): void {
   const part = notice?.closest<HTMLElement>(".conversation-top") ?? null;
   // Most of the tests' pages lay nothing out.
   if (notice === null || part === null || typeof notice.getBoundingClientRect !== "function") {
     return;
   }
-  const [its, edges] = [notice.getBoundingClientRect(), part.getBoundingClientRect()];
+  const scroller = scrollerOf(part);
+  const [its, edges] = [notice.getBoundingClientRect(), scroller.getBoundingClientRect()];
   if (its.top < edges.top) {
-    part.scrollTop += its.top - edges.top;
+    scroller.scrollTop += its.top - edges.top;
   } else if (its.bottom > edges.bottom) {
-    part.scrollTop += Math.min(its.top - edges.top, its.bottom - edges.bottom);
+    scroller.scrollTop += Math.min(its.top - edges.top, its.bottom - edges.bottom);
   }
 }
 
@@ -509,13 +511,20 @@ export function Conversation({
   }, []);
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
-  const { button, lid, toNewest, left, view } = useReadingPlace(column, cards);
+  const { button, low, lid, toNewest, left, view } = useReadingPlace(column, cards);
   useScrollingKeys(scroller, column);
   const id = useId();
   const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
   const bursts = conversation?.status === "ok" ? conversation.items.filter((item) => item.kind === "burst").length : 0;
+  const newest = button !== null && (
+    <div className="to-newest">
+      <ToNewest shown={button} onPress={toNewest} button={lid} column={column} />
+    </div>
+  );
   // The header and the message box stay in view; the column between them
-  // scrolls. It reads oldest first and ends with what waits on the person.
+  // scrolls. It reads oldest first and ends with what waits on the person. On a
+  // low window all three scroll as one, and the button comes last so it stands at
+  // the lower edge wherever that is.
   return (
     <section className="conversation" aria-label="Conversation">
       <div className="conversation-top">
@@ -568,16 +577,13 @@ export function Conversation({
               <InColumn value={view}>{card}</InColumn>
             </div>
           </div>
-          {button !== null && (
-            <div className="to-newest">
-              <ToNewest shown={button} onPress={toNewest} button={lid} column={column} />
-            </div>
-          )}
+          {!low && newest}
         </div>
       </div>
       <div className="conversation-foot">
         <Left value={left}>{footer}</Left>
       </div>
+      {low && newest}
     </section>
   );
 }

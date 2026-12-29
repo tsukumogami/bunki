@@ -1,7 +1,8 @@
 // A made-up layout of a conversation, for tests under the DOM in dom.ts,
 // which lays nothing out: the conversation's top, the column that scrolls and
 // the message box under it. The box takes the height of what's in it, and the
-// column what's left, as the page's styles have it.
+// column what's left, as the page's styles have it. On a low window the three
+// scroll as one, each as tall as what's in it.
 import { elements, FakeElement } from "./dom";
 
 // VIEW is the window's height when a test names none.
@@ -27,8 +28,15 @@ export interface Rect {
 export interface LaidOut {
   // rect is where an element is on the screen.
   rect(el: FakeElement): Rect;
+  // low says the window is a low one. A test may change it, and the height.
+  low: boolean;
+  view: number;
   remove(): void;
 }
+
+// STRIP is the height of the strip with the button to the newest end, which
+// lies over a low window's lower edge.
+export const STRIP = 40;
 
 const NAMES = ["getBoundingClientRect", "clientHeight", "scrollHeight"] as const;
 
@@ -37,11 +45,13 @@ const NAMES = ["getBoundingClientRect", "clientHeight", "scrollHeight"] as const
 export interface Window {
   view?: number;
   over?: number;
+  low?: boolean;
 }
 
 // layOut gives every element a box until remove is called. What's inside an
 // element of a set height is 20 pixels tall, each 10 under the one before.
-export function layOut(heights: Heights = HEIGHTS, { view = VIEW, over = 0 }: Window = {}): LaidOut {
+export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0, low = false }: Window = {}): LaidOut {
+  const at = { low, view: tall };
   const kids = (el: FakeElement) => el.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
   const height = (el: FakeElement): number =>
     el.hasAttribute("hidden") || el.hasClass("to-newest")
@@ -66,11 +76,18 @@ export function layOut(heights: Heights = HEIGHTS, { view = VIEW, over = 0 }: Wi
       const el = part(section, name);
       return el === undefined ? 0 : height(el);
     };
-    return { top: topOf(section) + of("conversation-top"), bottom: view - of("conversation-foot") };
+    return { top: topOf(section) + of("conversation-top"), bottom: at.view - of("conversation-foot") };
   };
-  const endOf = (column: FakeElement) => {
-    const { top, bottom } = shown(sectionOf(column) as FakeElement);
-    return Math.max(0, height(column) - (bottom - top));
+  // held is how much what scrolls holds: a low window's conversation has room for
+  // the strip after the box.
+  const held = (el: FakeElement) => height(el) + (at.low && el.hasClass("conversation") ? STRIP : 0);
+  const endOf = (el: FakeElement) => {
+    const section = sectionOf(el) as FakeElement;
+    if ((el === section) !== at.low) {
+      return 0;
+    }
+    const { top, bottom } = at.low ? { top: topOf(section), bottom: at.view } : shown(section);
+    return Math.max(0, held(el) - (bottom - top));
   };
   // A browser keeps scrollTop between 0 and the end of what the column holds.
   const scrolls = (column: FakeElement) => {
@@ -91,30 +108,41 @@ export function layOut(heights: Heights = HEIGHTS, { view = VIEW, over = 0 }: Wi
       return { top: 0, bottom: 0 };
     }
     if (el === section) {
-      return { top: topOf(section), bottom: view };
+      return { top: topOf(section), bottom: at.view };
     }
     const column = part(section, "conversation-column");
+    scrolls(section);
     if (column !== undefined) {
       scrolls(column);
     }
     const area = shown(section);
-    if (el === column) {
+    if (el === column && !at.low) {
       return area;
     }
     const found = new Map<FakeElement, Rect>();
-    const place = (at: FakeElement, y: number) => {
-      const h = height(at);
-      found.set(at, { top: y, bottom: y + h });
-      if (heights(at) !== undefined) {
-        elements(at).forEach((inner, i) => inner !== at && found.set(inner, { top: y + Math.min(10 * i, h - 20), bottom: y + Math.min(10 * i, h - 20) + 20 }));
+    const place = (part: FakeElement, y: number) => {
+      const h = height(part);
+      found.set(part, { top: y, bottom: y + h });
+      if (heights(part) !== undefined) {
+        elements(part).forEach((inner, i) => inner !== part && found.set(inner, { top: y + Math.min(10 * i, h - 20), bottom: y + Math.min(10 * i, h - 20) + 20 }));
         return;
       }
-      for (const c of kids(at)) {
+      for (const c of kids(part)) {
         place(c, y);
         y += height(c);
       }
     };
     const [head, foot] = [part(section, "conversation-top"), part(section, "conversation-foot")];
+    if (at.low) {
+      let y = topOf(section) - section.scrollTop;
+      for (const el of [head, column, foot]) {
+        if (el !== undefined) {
+          place(el, y);
+          y += height(el);
+        }
+      }
+      return found.get(el) ?? { top: 0, bottom: 0 };
+    }
     if (head !== undefined) {
       place(head, topOf(section));
     }
@@ -144,16 +172,22 @@ export function layOut(heights: Heights = HEIGHTS, { view = VIEW, over = 0 }: Wi
     },
     // A browser gives these two in whole pixels, though a box can end between them.
     clientHeight: measured((el) => Math.round(clientHeight(el))),
-    scrollHeight: measured((el) => Math.round(Math.max(clientHeight(el), height(el)))),
+    scrollHeight: measured((el) => Math.round(Math.max(clientHeight(el), held(el)))),
   });
-  return {
+  const styles = (el: FakeElement) => ({
+    overflowY: at.low && !el.hasClass("conversation") ? "visible" : "auto",
+    scrollPaddingBottom: at.low ? `${STRIP}px` : "auto",
+  });
+  Reflect.set(globalThis, "getComputedStyle", styles);
+  return Object.assign(at, {
     rect,
     remove() {
+      Reflect.deleteProperty(globalThis, "getComputedStyle");
       for (const name of NAMES) {
         Reflect.deleteProperty(FakeElement.prototype, name);
       }
     },
-  };
+  });
 }
 
 // columnOf is the one column that scrolls under root.
