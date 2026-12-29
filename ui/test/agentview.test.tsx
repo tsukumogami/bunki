@@ -1,6 +1,7 @@
 // Covers one agent opened: what stands in its head, who asked it for what, its
 // conversation, the line at the end, and the person's way there and back.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,6 +13,8 @@ import type { Talk } from "../src/agentTalk";
 import { AgentView, troubleWords } from "../src/AgentView";
 import type { Fetch } from "../src/api";
 import type { AgentFact, AgentState, CallFact, Item } from "../src/types";
+import { SidePane } from "../src/SidePane";
+import { all, readMarkup, readSheet } from "./cascade";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -288,4 +291,38 @@ test("while the list is being read an opened agent has its name and starter, and
   assert.match(plain(reading), /Run the import tests Running/, "a call at work isn't said to have ended");
   assert.match(reading, /Reading this session&#x27;s agents\./);
   assert.match(draw({ kind: "unreadable" }), /Can&#x27;t tell/);
+});
+
+test("what an agent was asked is 14 pixels beside the conversation and 15 in its place, and another size is found in both", () => {
+  const css = readFileSync("src/styles.css", "utf8");
+  const later = talk({ items: [...items, { id: "i3", kind: "asked", text: "And the others." }] });
+  const opened = <AgentView opened={{ id: "a" }} session="fix-report" read={list(agent("a"))} talk={reads(later)} onBack={() => {}} />;
+  // sizes are those of the first ask and of a later one, and of every part of them.
+  const sizes = (over: boolean, planted = "") => {
+    const sheet = readSheet(css + planted, "src/styles.css");
+    const page = readMarkup(
+      renderToStaticMarkup(
+        <body>
+          <div className="layout">
+            <SidePane tabs={[{ name: "agents", label: "Agents", draw: () => opened }]} session="one" over={over} onSize={() => {}} />
+          </div>
+        </body>,
+      ),
+    );
+    const asked = all(page).filter((e) => {
+      let p: typeof e | null = e;
+      while (p !== null && !p.classes.has("asked-text")) {
+        p = p.parent;
+      }
+      return p !== null;
+    });
+    assert.ok(asked.filter((e) => e.classes.has("asked-text")).length === 2);
+    return [...new Set(asked.map((e) => `${sheet.inherited(e, "font-size")} ${sheet.inherited(e, "line-height")}`))];
+  };
+  const size = (name: string) => `var(--t-${name}) var(--lh-${name})`;
+  assert.deepEqual(sizes(false), [size("row")]);
+  assert.deepEqual(sizes(true), [size("talk")]);
+  const plant = (selector: string, name: string) => `\n${selector} {\n  font-size: var(--t-${name});\n  line-height: var(--lh-${name});\n}`;
+  assert.notDeepEqual(sizes(false, plant(".asked-text", "talk")), [size("row")]);
+  assert.notDeepEqual(sizes(true, plant(".pane.over .asked-text", "row")), [size("talk")]);
 });
