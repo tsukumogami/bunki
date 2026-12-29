@@ -76,6 +76,10 @@ function topOf(el: Element | undefined): number | undefined {
   return typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect().top : undefined;
 }
 
+function inPane(el: Element | null): boolean {
+  return el !== null && el.closest(".pane") !== null;
+}
+
 function windowWidth(): number {
   return typeof window === "undefined" || typeof window.innerWidth !== "number" ? Number.POSITIVE_INFINITY : window.innerWidth;
 }
@@ -144,12 +148,13 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
 
   const side = useRef<HTMLElement>(null);
   const fold = useRef<HTMLButtonElement>(null);
-  // focused says that the focus was on the left side as its shape began to
-  // change. What had it may be gone or hidden once the change is drawn.
+  // focused says that the focus was on the left side, or in the pane, as the left
+  // side's shape began to change. What had it may be gone or hidden once the
+  // change is drawn, or under a list laid over it.
   const focused = useRef(false);
   const gone = useRef<Gone>("away");
   const noteFocus = useCallback(() => {
-    focused.current = side.current?.contains(document.activeElement) ?? false;
+    focused.current = side.current?.contains(document.activeElement) === true || inPane(document.activeElement);
   }, []);
 
   const putAway = useCallback(
@@ -203,7 +208,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const paneButton = useRef<HTMLButtonElement>(null);
   const notePress = (event: MouseEvent) => {
     const on = [topbar, fold].find((part) => part.current?.contains(event.target as Node))?.current ?? undefined;
-    mine(event.detail === 0 ? "free" : { x: event.clientX, y: event.clientY, on, top: topOf(on), pane: (event.target as Element).closest(".pane") !== null });
+    mine(event.detail === 0 ? "free" : { x: event.clientX, y: event.clientY, on, top: topOf(on), pane: inPane(event.target as Element) });
   };
 
   // The clear layer lies over the main area as long as the list does. rest is
@@ -285,7 +290,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     }
     focused.current = false;
     const active = document.activeElement;
-    if (active === null || active === document.body || inHidden(active)) {
+    // What the list is laid over is inert, and the browser takes the focus from
+    // it a little later.
+    if (active === null || active === document.body || inHidden(active) || (frame.left === "over" && inPane(active))) {
       (wasOver && gone.current === "picked" ? main : fold).current?.focus();
     }
   }, [frame.left, main]);

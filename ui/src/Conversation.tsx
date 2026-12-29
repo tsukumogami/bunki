@@ -10,7 +10,7 @@ import { MessageTools } from "./MessageTools";
 import { HIDE_TOOLS, SHOW_TOOLS } from "./MoreMenu";
 import { PRESENCE_FAILED } from "./presence";
 import { useRedrawCount } from "./redraws";
-import { Rows } from "./Rows";
+import { Rows, type Pressed } from "./Rows";
 import { StepLine, type StepLineState } from "./StepLine";
 import { dayOf, dayWords, sameDay, timeWords, useToday } from "./times";
 import { endedWords } from "./toolWords";
@@ -51,6 +51,11 @@ interface Props {
   // onToolsShown hears whether what the session ran shows, at first and after
   // each change.
   onToolsShown?: ((shown: boolean) => void) | undefined;
+  // open is the id of the call that's open beside the conversation, and onOpen
+  // a press on a row that can be opened; without it none can. It has to stay one
+  // function, or every item is drawn again.
+  open?: string | undefined;
+  onOpen?: ((row: Pressed) => void) | undefined;
   // scroller is the main area, which the conversation fills. A key that
   // scrolls, pressed there, scrolls the conversation's column.
   scroller?: RefObject<HTMLElement | null> | undefined;
@@ -481,6 +486,8 @@ export function Conversation({
   steps,
   toolsAtOpen = true,
   onToolsShown,
+  open,
+  onOpen,
   scroller,
   removal,
   earlier,
@@ -581,7 +588,7 @@ export function Conversation({
       <div className="conversation-view">
         <div className="conversation-column" ref={column} role="group" aria-labelledby={`${id}title`} tabIndex={0}>
           <div className="conversation-flow">
-            {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} live={live} working={working} earlier={earlier} onFold={folding} />}
+            {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} live={live} working={working} earlier={earlier} open={open} onOpen={onOpen} onFold={folding} />}
             {/* The page's own messages go here, after the last item and before
                 the cards. It's empty as yet. */}
             <div className="conversation-own" />
@@ -617,13 +624,17 @@ interface BodyProps {
   // items.
   working: boolean;
   earlier?: Earlier | undefined;
+  // open is the id of the call that's open, and onOpen a press on a row that can
+  // be opened. Without onOpen no row can.
+  open?: string | undefined;
+  onOpen?: ((row: Pressed) => void) | undefined;
   onFold: () => void;
 }
 
 // Body shows the record's items, oldest first, with Earlier messages over
 // them. What the session ran shows only while toolsShown. Items the page keeps
 // of a record that went stay, with the sentence for that under them.
-function Body({ conversation, toolsShown, live, working, earlier, onFold }: BodyProps) {
+function Body({ conversation, toolsShown, live, working, earlier, open, onOpen, onFold }: BodyProps) {
   const lost = isLost(conversation);
   if (conversation.items.length === 0 && conversation.status !== "ok") {
     return <Without conversation={conversation} />;
@@ -631,7 +642,7 @@ function Body({ conversation, toolsShown, live, working, earlier, onFold }: Body
   return (
     <>
       {earlier !== undefined && !lost && conversation.earlier === true && <EarlierControl earlier={earlier} />}
-      <Items items={conversation.items} toolsShown={toolsShown} live={live} working={working} onFold={onFold} />
+      <Items items={conversation.items} toolsShown={toolsShown} live={live} working={working} open={open} onOpen={onOpen} onFold={onFold} />
       {conversation.status === "nothing_recorded" ? <p className="notice">{RECORD_GONE}</p> : <Without conversation={conversation} />}
     </>
   );
@@ -652,9 +663,10 @@ function Without({ conversation }: { conversation: ConversationDoc }) {
 }
 
 // Items draws the items. The line of a turn without a closing message gives way
-// to the one that says what the session is doing now. ofAgent says that an agent
-// of the session wrote the messages, not the session.
-export function Items({ items, toolsShown, live, working, ofAgent = false, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[]; ofAgent?: boolean }) {
+// to the one that says what the session is doing now. Only the item that holds
+// the open call is told of it, so a press doesn't draw the others again. ofAgent
+// says that an agent of the session wrote the messages, not the session.
+export function Items({ items, toolsShown, live, working, ofAgent = false, open, onOpen, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "open" | "onOpen" | "onFold"> & { items: Item[]; ofAgent?: boolean }) {
   // An item can come after midnight before useToday has looked for the new day.
   // The last item may have no time, so every item's counts. Only a new day
   // draws the items anew.
@@ -666,11 +678,16 @@ export function Items({ items, toolsShown, live, working, ofAgent = false, onFol
       {shown.map((item) => (
         <Fragment key={item.id}>
           {days.has(item) && <DayLine time={item.time ?? ""} today={today} />}
-          <ItemView item={item} today={today} live={live && hasRunning(item)} ofAgent={ofAgent} onFold={onFold} />
+          <ItemView item={item} today={today} live={live && hasRunning(item)} ofAgent={ofAgent} open={open !== undefined && holds(item, open) ? open : undefined} onOpen={onOpen} onFold={onFold} />
         </Fragment>
       ))}
     </ol>
   );
+}
+
+// holds says that an item lists the call.
+function holds(item: Item, call: string): boolean {
+  return item.list?.some((c) => c.id === call) === true;
 }
 
 // isMessage says that an item is something a person, another session or the
@@ -724,7 +741,7 @@ export const THE_SESSION = "The session";
 // It's drawn again only when something in it changes: the page keeps an item
 // that a read didn't change (conversationParts.ts), and live is true only for a
 // run with a call at work.
-const ItemView = memo(function ItemView({ item, today, live, ofAgent, onFold }: { item: Item; today: number; live: boolean; ofAgent: boolean; onFold: () => void }) {
+const ItemView = memo(function ItemView({ item, today, live, ofAgent, open, onOpen, onFold }: { item: Item; today: number; live: boolean; ofAgent: boolean } & Pick<BodyProps, "open" | "onOpen" | "onFold">) {
   useRedrawCount("item", item.id);
   switch (item.kind) {
     case "asked":
@@ -740,7 +757,7 @@ const ItemView = memo(function ItemView({ item, today, live, ofAgent, onFold }: 
     case "burst":
       return (
         <li data-item={item.id} className="burst">
-          <Rows list={item.list ?? NO_CALLS} more={item.list === undefined ? item.calls : item.more} live={live} onFold={onFold} />
+          <Rows list={item.list ?? NO_CALLS} more={item.list === undefined ? item.calls : item.more} live={live} open={open} onOpen={onOpen} onFold={onFold} />
         </li>
       );
     // A message is text the session wrote before something else in the same

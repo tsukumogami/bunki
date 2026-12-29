@@ -3832,15 +3832,12 @@ code,
   outline-offset: -2px;
 }
 
-/* The mark is as tall as a line of the words, so it's centred on the first. */
-.step-row .mark {
+/* As tall as a line of the words, so the compact mark in it is centred on the
+ * first. */
+.step-mark {
   display: flex;
   align-items: center;
   height: var(--lh-row);
-}
-
-.step-row .mark-shape {
-  margin: 0;
 }
 
 .step-done {
@@ -3878,7 +3875,7 @@ code,
   line-height: var(--lh-talk);
 }
 
-.pane.over .step-row .mark {
+.pane.over .step-mark {
   height: var(--lh-talk);
 }
 
