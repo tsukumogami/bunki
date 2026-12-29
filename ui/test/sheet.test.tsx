@@ -112,6 +112,8 @@ test("no other rule gives a region of the window an edge, corners, a shadow or a
     ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`]),
     ".column overflow-y",
     ".main:focus outline",
+    // A conversation's own parts scroll, and the sheet still cuts them off at its corners.
+    ".main:has(.conversation) overflow-y",
     ".sheet border-radius",
     ".sheet box-shadow",
     ".tasks overflow",
