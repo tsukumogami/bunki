@@ -240,8 +240,9 @@ var retryable = map[string]string{
 //
 // A run that was stopped or ended in no way koto has may have recorded the
 // answer and not have shown it here yet, so with the need still open nothing is
-// known of it. A press is only offered again for a store that may answer later,
-// and only while the need is known to be open.
+// known of it. Nor is it when koto says it applied the answer and the need
+// closed without one. A press is only offered again for a store that may answer
+// later, and only while the need is known to be open.
 //
 // Of koto's own texts only a machine's name and a command are passed on, and
 // neither when it holds one of the settings koto was given.
@@ -269,7 +270,7 @@ func Settle(label string, res kotorun.Result, err error, again func() Standing) 
 		out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerOther)
 		out.Answer = now.Text
 		return out
-	case now.Read && !now.Open:
+	case now.Read && !now.Open && !applied:
 		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerClosed)
 	case applied, !refused && !res.Unwritten:
 		return Answered(pagedata.AnswerNotKnown, "")
