@@ -140,9 +140,12 @@
 
     { "fg": "--ink", "bg": "--sheet", "kind": "text" },
     { "fg": "--ink", "bg": "--sheet-sunken", "kind": "text" },
+    { "fg": "--ink", "bg": "--sheet-bubble", "kind": "text" },
     { "fg": "--ink-2", "bg": "--sheet", "kind": "text" },
     { "fg": "--ink-2", "bg": "--sheet-sunken", "kind": "text" },
     { "fg": "--ink-3", "bg": "--sheet", "kind": "text" },
+    { "fg": "--ink-3", "bg": "--sheet-hover", "kind": "text" },
+    { "fg": "--ink-3", "bg": "--sheet-press", "kind": "text" },
     { "fg": "--accent", "bg": "--sheet", "kind": "text" },
     { "fg": "--working", "bg": "--sheet", "kind": "text" },
     { "fg": "--waiting", "bg": "--sheet", "kind": "text" },
@@ -189,5 +192,5 @@
     { "fg": "--on-danger", "bg": "--danger-hover", "kind": "text" },
     { "fg": "--on-danger", "bg": "--danger-press", "kind": "text" }
   ],
-  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--card-shade", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--dim"]
+  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--card-shade", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-card-shade", "--dim"]
 }
