@@ -247,7 +247,7 @@ where it was.
 
 - test: `desktop/test/installed.test.mjs` "outside links open in the default browser and the window stays on bunki-core" 1305bcb71672
 - test: `ui/test/markdown.test.tsx` "a web link opens in a new window, which the app hands to the browser" b2a1a22e4f80
-- test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
+- test: `ui/test/misclick.test.tsx` "a card whose buttons would come under the pointer on ${place.name}: ${name} ${MEANT}" 0931675acf91
 
 ## The session list
 
@@ -694,7 +694,7 @@ the session list, where it can be cleared once it was sent.
 - test: `ui/test/held.test.tsx` "the held strip shows a waiting message with a withdraw control, and a sending one without" 9d42ccfec04b
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" a8a09e7ee57c
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
-- test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
+- test: `ui/test/misclick.test.tsx` "a card arriving at the end with the pointer on ${place.name}: ${name} doesn't come there and ${MEANT}" 51e80baa80a3
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request" c2ba43fab060
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
@@ -713,7 +713,7 @@ Stop what a working session is doing and give it a message to act on instead.
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
 - test: `ui/test/held.test.tsx` "while the task works the box offers holding, the default, and interrupting" 05a532ad9269
 - test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" 379ba086e055
-- test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
+- test: `ui/test/misclick.test.tsx` "a card arriving at the end with the pointer on ${place.name}: ${name} doesn't come there and ${MEANT}" 51e80baa80a3
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes
   when the session replies to the message and the command was never let finish. Hosted tests
   can't show it: whether a turn really stops is up to niwa and Claude Code.
@@ -851,9 +851,9 @@ A click or a key press meant for something else never allows or denies a permiss
 when the request turns up or moves under the pointer just then. A person can still answer it a
 moment later.
 
+- test: `ui/test/misclick.test.tsx` "a card whose buttons would come under the pointer on ${place.name}: ${name} ${MEANT}" 0931675acf91
 - test: `ui/test/misclick.test.tsx` "${says} going away by itself from over ${name}: a press meant for it answers nothing" 09cf74653d7f
 - test: `ui/test/misclick.test.tsx` "Waiting on you ${how} from over ${name}: the card takes no press for 700 ms and stays where that put it" fe75c316ec9e
-- test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
 - test: `ui/test/misclick.test.tsx` "a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later" e36eea20ddb4
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}" fb3121294006
 - test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 2f63ce2f7ae4

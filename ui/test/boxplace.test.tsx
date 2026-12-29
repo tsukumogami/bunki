@@ -936,3 +936,25 @@ test("scrolled up, something opened in a message cut by the upper edge opens dow
     assert.equal(page.top(page.item("m4")), after + 120, "what's under it made room");
   });
 });
+
+for (const [what, lost, says] of [
+  ["deleted", { status: "nothing_recorded" }, "Nothing recorded yet."],
+  ["unreadable", { status: "unreadable", error: "it isn't JSON" }, "Couldn't read this session's record: it isn't JSON"],
+] as const) {
+  test(`a record that's ${what} while its conversation is open: the sentence shows over the box, what was typed stays, and the end shows once it's back`, async (t) => {
+    await withPage(t, { items: items(30) }, async (page) => {
+      await page.type("half a thought");
+      await page.scrollTo(100);
+      const field = page.field();
+      const box = page.top(field);
+      await page.poll(lost);
+      const notice = elements(page.column()).find((e) => e.localName === "p" && e.textContent === says);
+      assert.ok(notice !== undefined && page.within(notice), page.text());
+      assert.ok(page.field() === field && page.typed() === "half a thought" && page.top(field) === box, "the box, its place and its text stay");
+      assert.ok(page.newest() === undefined, "nothing is further down");
+      await page.poll({ items: items(30) });
+      assert.equal(page.fromEnd(), 0);
+      assert.ok(page.within(page.item("m29")), "the newest message shows");
+    });
+  });
+}

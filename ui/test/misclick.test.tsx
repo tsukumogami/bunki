@@ -167,12 +167,16 @@ class Layout {
         },
       },
       clientHeight: measured((el) => layout.shown(el)),
+      // A narrower window stacks a card's buttons. Lines that wrap don't change
+      // the width here: the page would keep the item being read, or a card, in
+      // its place then, and the cases that wrap lines are about a card that moves.
+      clientWidth: measured(() => (layout.stacked ? 600 : 800)),
       scrollHeight: measured((el) => Math.max(layout.shown(el), layout.held(el))),
     });
   }
 
   remove(): void {
-    for (const name of ["getBoundingClientRect", "clientHeight", "scrollHeight"]) {
+    for (const name of ["getBoundingClientRect", "clientHeight", "clientWidth", "scrollHeight"]) {
       Reflect.deleteProperty(FakeElement.prototype, name);
     }
   }
@@ -789,49 +793,68 @@ const NEWEST_LINK = linkFrom(0);
 const SHORT_CARDS = range(1, 8, 1).map((lines) => ({ lines, below: 16 }));
 const ROOM_BELOW = range(0, 240, 20).map((below) => ({ lines: 4, below }));
 
+// A card arrives at the conversation's end here, where its buttons stand at the
+// column's lower edge whatever its height: none of them comes under the pointer
+// in these places, with or without the guard. IN_THE_WAY has the places where
+// one does.
 const PLACES: Place[] = [
   { name: "a link in the newest message, short conversation", mark: {}, items: 1, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
   { name: "a link in the newest message, long conversation", mark: {}, items: 12, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
-  { name: "Send when the turn ends, scrolled", mark: {}, items: 12, scroll: 60, target: optionNamed("Send when the turn ends"), tries: ROOM_BELOW },
-  { name: "Interrupt and send, scrolled", mark: {}, items: 12, scroll: 60, target: optionNamed("Interrupt and send"), tries: ROOM_BELOW },
+  { name: "Send when the turn ends", mark: {}, items: 12, scroll: 0, target: optionNamed("Send when the turn ends"), tries: ROOM_BELOW },
+  { name: "Interrupt and send", mark: {}, items: 12, scroll: 0, target: optionNamed("Interrupt and send"), tries: ROOM_BELOW },
   {
-    name: "the message text field, scrolled, with the session waiting for the person",
+    name: "the message text field, with the session waiting for the person",
     mark: { mark: "waiting", wait: { kind: "permission", card: false } },
     items: 12,
-    scroll: 60,
+    scroll: 0,
     target: (page) => page.all((e) => e.getAttribute("id") === "message-text", "message text field"),
     tries: ROOM_BELOW,
   },
 ];
 
+// Here the room under a card's buttons brings them up to the pointer.
+const IN_THE_WAY: Place[] = [1, 2].map((n) => ({ name: `the link in message ${n + 1} from the newest`, mark: {}, items: 12, scroll: 0, target: linkFrom(n), tries: ROOM_BELOW }));
+
 for (const place of PLACES) {
   for (const name of BUTTONS) {
-    test(`a card arriving with the pointer on ${place.name}: ${name} ${MEANT}`, async (t) => {
-      for (const { lines, below } of place.tries) {
-        const core = new FakeCore();
-        core.tasks = [task("alpha", 0, place.mark)];
-        core.items.set("alpha", messages(place.items));
-        await withPage(t, core, async (page) => {
-          page.layout.below = below;
-          await page.select("alpha");
-          await page.scrollTo(place.scroll);
-          const at = page.middle(place.target(page), ACROSS[name]);
-          await page.point(at);
+    test(`a card arriving at the end with the pointer on ${place.name}: ${name} doesn't come there and ${MEANT}`, async (t) => {
+      await arrives(t, place, name);
+    });
+  }
+}
 
-          core.tasks = [task("alpha", 0, PERMISSION)];
-          core.cards.set("alpha", card("r1", lines));
-          await page.refresh();
-          page.button(name);
-          const where = `a card of ${lines} lines with ${below} pixels under its buttons ${MEANT}`;
-          page.now += AT_ONCE;
-          await page.clickAt(at);
-          assert.deepEqual(core.answers, [], `${where}, clicked at once`);
-          page.now += LATER;
-          if (page.find((e) => e.hasClass("permission-card")).length === 1) {
-            await page.clickAt(at);
-            assert.deepEqual(core.answers, [], `${where}, clicked later without moving the pointer`);
-          }
-        });
+for (const place of IN_THE_WAY) {
+  for (const name of BUTTONS) {
+    test(`a card whose buttons would come under the pointer on ${place.name}: ${name} ${MEANT}`, async (t) => {
+      await arrives(t, place, name);
+    });
+  }
+}
+
+async function arrives(t: TestContext, place: Place, name: ButtonName): Promise<void> {
+  for (const { lines, below } of place.tries) {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, place.mark)];
+    core.items.set("alpha", messages(place.items));
+    await withPage(t, core, async (page) => {
+      page.layout.below = below;
+      await page.select("alpha");
+      await page.scrollTo(place.scroll);
+      const at = page.middle(place.target(page), ACROSS[name]);
+      await page.point(at);
+
+      core.tasks = [task("alpha", 0, PERMISSION)];
+      core.cards.set("alpha", card("r1", lines));
+      await page.refresh();
+      page.button(name);
+      const where = `a card of ${lines} lines with ${below} pixels under its buttons ${MEANT}`;
+      page.now += AT_ONCE;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], `${where}, clicked at once`);
+      page.now += LATER;
+      if (page.find((e) => e.hasClass("permission-card")).length === 1) {
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `${where}, clicked later without moving the pointer`);
       }
     });
   }
@@ -1086,7 +1109,7 @@ for (const name of BUTTONS) {
   });
 }
 
-for (const past of ["the message box in view", "the message box scrolled past"]) {
+for (const past of ["the card whole in view", "the view at the conversation's end"]) {
   test(`a refresh after Show all leaves the card's buttons where they are, with ${past}`, async (t) => {
     const core = new FakeCore();
     core.tasks = [task("alpha", 0, PERMISSION)];
@@ -1095,7 +1118,7 @@ for (const past of ["the message box in view", "the message box scrolled past"])
     await withPage(t, core, async (page) => {
       await page.select("alpha");
       const top = page.layout.rect(page.all((e) => e.hasClass("permission-card"), "card")).top;
-      await page.scrollTo(past === "the message box in view" ? 40 : top + 10);
+      await page.scrollTo(past === "the card whole in view" ? 40 : top + 10);
       await page.clickAt(page.middle(page.button("Show all"), ACROSS.Deny));
       const opened = page.layout.rect(page.button("Deny")).top;
       for (let i = 0; i < 2; i++) {
@@ -1110,18 +1133,14 @@ for (const [size, lines] of [
   ["short", 2],
   ["tall", 60],
 ] as const) {
-  for (const scroll of [0, 60, 150]) {
-    test(`the message box keeps its place, text and focus as a ${size} card arrives and leaves, scrolled ${scroll}`, async (t) => {
+  for (const up of [0, 60, 150]) {
+    test(`the message box keeps its place, text and focus as a ${size} card arrives and leaves, scrolled up by ${up}`, async (t) => {
       const core = new FakeCore();
-      // At the top nothing can make up for the line a session's header gains
-      // as the session stops, which moves the box with or without a card, so
-      // there the session has stopped before its card arrives.
-      const before = scroll === 0 ? PERMISSION : {};
-      core.tasks = [task("alpha", 0, before)];
+      core.tasks = [task("alpha", 0)];
       core.items.set("alpha", messages(12));
       await withPage(t, core, async (page) => {
         await page.select("alpha");
-        await page.scrollTo(scroll);
+        await page.scrollTo(-up);
         const box = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
         Reflect.set(box, "value", "half a sentence");
         await act(async () => {
@@ -1141,7 +1160,7 @@ for (const [size, lines] of [
         await page.refresh();
         page.button("Deny");
         holds("once the card is there");
-        core.tasks = [task("alpha", 0, before)];
+        core.tasks = [task("alpha", 0)];
         core.cards.delete("alpha");
         await page.refresh();
         assert.equal(page.find((e) => e.hasClass("permission-card")).length, 0);
