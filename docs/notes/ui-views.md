@@ -453,9 +453,9 @@ reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
 rail in both views, the Waiting screen, Overview, and a conversation with its
 tool calls hidden and shown. The top bar also has
-the window's workspace, a button that leads to the Workspaces screen, and two icons: Refresh
-and, in the app, New window, which opens a window without a workspace. An icon's word is in the
-button, drawn past its edge and cut off, so it's read out and found by its text. While the window
+the window's workspace, a button that opens the menu under it (below), and one icon, Refresh. An
+icon's word is in the button, drawn past its edge and cut off, so it's read out and found by its
+text. While the window
 chooses its workspace the main area
 shows the Workspaces screen instead of Overview or a conversation. The main area
 otherwise shows
@@ -484,6 +484,28 @@ again while the screen shows. A read that fails before the page has had any is s
 (`notRead`); one that fails later leaves the last lines. Make a workspace isn't drawn while the page
 has no list and one is being read: the lines come where it would stand, so each would drop a press
 for 700 ms (`settle.tsx`). After a failed read, Refresh takes it away again until that read ends.
+
+`ui/src/WorkspaceMenu.tsx` is the workspace's name in the title bar and the menu under it: the
+workspaces, a line, and the ways after it, New window (only where the page can open one) and All
+workspaces, which opens the screen. A further way is one more line in `ways`. How it opens, closes and
+is moved in is `ui/src/openMenu.ts`, which the menu in a conversation's header uses too. Its
+workspaces' entries wait the 700 ms wherever a new list puts them, as `settle.tsx` does for every key
+but those it names. The bar lies over the page while the menu is open (`.topbar:has(.workspace-menu)`),
+and can't be dragged then, since a drag region takes the press that would close the menu.
+
+While the menu or the screen shows, `ui/src/workspaceReads.ts` has the workspaces read again 5 seconds
+after each read has ended. Each read runs `niwa workspace list` once. The reads go on in a window
+without the focus. They rest while the page is hidden, and from `IDLE_MS` (`presence.ts`) after the
+last input or focus. The next one, or the page coming back into sight, reads at once. Chromium doesn't
+call every minimized window's page hidden, so one left with the menu or the screen open may read
+for up to those five minutes more. These reads say nothing by themselves: an answer equal to the last
+changes nothing on the page, and one that misses no workspace the last one had doesn't ask for a new
+session list (`hear` in `ui/src/unread.ts`), or "niwa no longer lists the workspace" would go and come
+back with each of them.
+
+New window leaves this window's workspace in the page's storage (`OPENER_KEY` in
+`ui/src/windowWorkspace.ts`). A window that opens without a workspace takes it out as its page loads,
+and marks that workspace's line until it has one of its own. It counts for 20 seconds.
 
 `choose` in App.tsx changes the workspace without loading the page again, so what a session or a
 start left behind outlives it. An answer that comes late must look at what the window shows by

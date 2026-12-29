@@ -27,7 +27,8 @@ interface OpenMenu {
 // closes the menu alone and a press elsewhere closes it too; opening it, moving
 // in it and choosing work by key. The focus goes back to the button. What
 // changes on the page while it's open, its entries included, leaves it open.
-export function useOpenMenu(button: RefObject<HTMLButtonElement | null>, entries: MenuEntry[]): OpenMenu {
+// With closesWithWindow it closes too when the window loses the focus.
+export function useOpenMenu(button: RefObject<HTMLButtonElement | null>, entries: MenuEntry[], { closesWithWindow = false }: { closesWithWindow?: boolean } = {}): OpenMenu {
   // open is what takes the focus as the menu opens: the entry at one of its
   // ends, or, after a press with the mouse, the menu itself.
   const [open, setOpen] = useState<"first" | "last" | "menu" | null>(null);
@@ -83,6 +84,19 @@ export function useOpenMenu(button: RefObject<HTMLButtonElement | null>, entries
     document.addEventListener("pointerdown", onPress, true);
     return () => document.removeEventListener("pointerdown", onPress, true);
   }, [isOpen, button]);
+
+  useEffect(() => {
+    if (!isOpen || !closesWithWindow) {
+      return;
+    }
+    // The button has the focus when the window gets it back.
+    const onBlur = () => {
+      setOpen(null);
+      button.current?.focus();
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [isOpen, closesWithWindow, button]);
 
   const onMenuKey = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.altKey || event.metaKey) {

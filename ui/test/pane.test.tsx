@@ -580,8 +580,8 @@ test("a window that changes its workspace takes that one's pane, and leaves noth
       assert.equal(look(page), "over");
       const change = async (root: string) => {
         await page.click(one(page.root, "topbar-workspace"));
+        await page.click(byClass(one(page.root, "workspace-menu"), "more-item").find((e) => e.getAttribute("title") === root) as FakeElement);
         assert.equal(look(page), "none");
-        await page.click(byClass(page.root, "chooser-choice").find((e) => e.getAttribute("title") === root) as FakeElement);
       };
       await change(OTHER);
       await page.click(page.row("three"));

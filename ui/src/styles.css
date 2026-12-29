@@ -57,9 +57,11 @@
 
 /*
  * The sheet has grounds of its own. What's drawn on it asks for a surface, a
- * line or a sunken field as anywhere else, and gets the sheet's here.
+ * line or a sunken field as anywhere else, and gets the sheet's here. The menu
+ * that opens from the title bar has them too.
  */
-.sheet {
+.sheet,
+.workspace-menu {
   --canvas: var(--sheet);
   --surface: var(--sheet);
   --knock: var(--sheet);
@@ -634,8 +636,7 @@ code,
 
 /* An icon in the middle of a square. The button's word comes after it, past the
  * square's edge, where only a screen reader finds it. */
-.refresh,
-.new-window {
+.refresh {
   display: flex;
   flex: none;
   align-items: center;
@@ -2655,6 +2656,13 @@ code,
   -webkit-app-region: no-drag;
 }
 
+/* The same goes for the workspace's menu, which hangs out of the bar over all
+ * that's below it, the list laid over the main area included. */
+.topbar:has(.workspace-menu) {
+  z-index: 11;
+  -webkit-app-region: no-drag;
+}
+
 /*
  * The setup band (SetupBand.tsx): over the main area, under the top bar, what
  * the setup check found failing or couldn't tell about. It's a standing
@@ -2722,8 +2730,14 @@ code,
   color: var(--ink-2);
 }
 
-/* The workspace's name, which leads to the workspaces. A long one is cut, never
- * the arrow after it. */
+/* The workspace's name, which opens the menu of the workspaces under it. A long
+ * one is cut, never the arrow after it. */
+.topbar-place {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
 .topbar-workspace {
   display: flex;
   align-items: center;
@@ -3589,6 +3603,72 @@ code,
   color: var(--danger);
 }
 
+/*
+ * The menu under the workspace's name (WorkspaceMenu.tsx): the header's menu,
+ * under the start of the name. A long name takes more lines. In a low window
+ * the workspaces scroll, and what's under the line stays in sight.
+ */
+.workspace-menu {
+  top: calc(100% + 3px);
+  right: auto;
+  left: 0;
+  width: max-content;
+  max-width: min(340px, calc(100vw - 120px));
+}
+
+.menu-workspaces {
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+}
+
+.workspace-menu .more-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+}
+
+.workspace-menu .more-item:focus-visible {
+  outline-color: var(--accent);
+  outline-offset: -2px;
+}
+
+/* The mark's room is there in every line, so the words stand under each other. */
+.menu-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: var(--lh-row);
+}
+
+.menu-check .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.menu-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.menu-root {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.menu-sentence {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  color: var(--ink-2);
+}
+
+.menu-line {
+  margin: var(--s-1) 0;
+  border-top: 1px solid var(--line);
+}
+
 .head-tip {
   position: absolute;
   z-index: 5;
@@ -3940,7 +4020,6 @@ code,
 :root .rail-fold:enabled:hover,
 :root .icon-item:enabled:hover,
 :root .refresh:enabled:hover,
-:root .new-window:enabled:hover,
 :root .pane-button[aria-pressed="false"]:enabled:hover {
   color: var(--rail-ink);
 }

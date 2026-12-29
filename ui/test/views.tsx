@@ -5,12 +5,13 @@
 import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
 import { App } from "../src/App";
-import { Chooser } from "../src/Chooser";
+import { Chooser, READING_WORKSPACES, WORKSPACES_HEADING } from "../src/Chooser";
 import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
 import { ConversationHeader } from "../src/ConversationHeader";
 import { FIND } from "../src/FindField";
 import { Folded } from "../src/folded";
 import { HandOffNotice } from "../src/HandOffNotice";
+import { Icon } from "../src/Icon";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
@@ -30,6 +31,7 @@ import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
+import { NEW_WINDOW } from "../src/WorkspaceMenu";
 import type {
   Card,
   Conversation as ConversationDoc,
@@ -446,6 +448,36 @@ export const views: [string, ReactElement, Place?][] = [
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],
+  // Written out like the header's menu above.
+  [
+    "the workspace's name and its open menu, written out",
+    <div className="topbar-place">
+      <button type="button" className="topbar-workspace">
+        <span className="topbar-name">heron</span>
+      </button>
+      <div className="more-menu workspace-menu" role="menu" aria-label={WORKSPACES_HEADING}>
+        <p className="menu-sentence" role="status">
+          {READING_WORKSPACES}
+        </p>
+        <div className="menu-workspaces" role="group" aria-label={WORKSPACES_HEADING}>
+          <button type="button" role="menuitemradio" aria-checked className="more-item">
+            <span className="menu-check">
+              <Icon name="check" />
+            </span>
+            <span className="menu-text">
+              heron <span className="menu-root">/work/heron</span>
+            </span>
+          </button>
+        </div>
+        <div className="menu-line" role="separator" />
+        <button type="button" role="menuitem" className="more-item">
+          <span className="menu-check" />
+          <span className="menu-text">{NEW_WINDOW}</span>
+        </button>
+      </div>
+    </div>,
+    "rail",
+  ],
   ["the Waiting screen, sessions waiting", <WaitingScreen rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} />],
   ["the Waiting screen, nothing waiting", <WaitingScreen rail={railFor(working)} onSelect={noop} />],
   ["the Waiting screen, connection lost", <WaitingScreen rail={railFor(list, { lost: true })} onSelect={noop} />],

@@ -138,7 +138,7 @@ function inked(e: El, property: string, from: string | undefined, to: string | u
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
 // The two looks around the sheet that go with the fill, each from and to the one
 // colour. The workspace's name has only the fill.
-const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "new-window", "pane-button"]);
+const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "pane-button"]);
 function goesWithFill(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   const has = (classes: Set<string>) => [...classes].some((c) => e.classes.has(c));
   return (
@@ -281,7 +281,6 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.tree-toggle", "--rail-hover --rail-press"],
     ["button.rail-new", "--accent-tint --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
-    ["button.new-window", "--rail-hover --rail-press"],
     ["button.pane-button", "--rail-hover --rail-press"],
     ["button.topbar-workspace", "--rail-hover --rail-press"],
     ["button.wordmark", "--rail-hover --rail-press"],
@@ -324,7 +323,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
-    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
+    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",

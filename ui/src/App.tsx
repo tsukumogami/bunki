@@ -48,6 +48,8 @@ import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWai
 import { waitingItem, WaitingScreen } from "./WaitingScreen";
 import { rowWaits, waitingOf } from "./waitingCount";
 import type { WindowWorkspace } from "./windowWorkspace";
+import { WorkspaceMenu } from "./WorkspaceMenu";
+import { useWorkspaceReads } from "./workspaceReads";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
@@ -94,10 +96,8 @@ export const WAIT_CLOCK_MS = 30_000;
 export const WORDMARK = "分岐 bunki";
 export const WORDMARK_NAME = "bunki, home";
 
-// The top bar's controls that read the list again and open another window, on
-// the chooser.
+// The top bar's control that reads the list again.
 export const REFRESH = "Refresh";
-export const NEW_WINDOW = "New window";
 
 // nameless is what a start whose answer named no session is kept under: the
 // workspace the window showed as it was sent. No session's id begins so.
@@ -269,7 +269,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // doesn't name, the rail shows the last element of the root's path.
   const [names, setNames] = useState<WorkspaceNames>(new Map());
   const gotWorkspaces = useCallback((doc: Workspaces) => {
-    setNames(workspaceNames(doc));
+    const named = workspaceNames(doc);
+    setNames((old) => (old.size === named.size && [...named].every(([at, name]) => old.get(at) === name) ? old : named));
     tell({ workspaces: doc, at: ++order.current });
   }, []);
   // What the page may say of a workspace that document doesn't hold: niwa may
@@ -299,6 +300,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // app refused or failed the check, or the read got no document. Only that
   // read settles it (gotSetup), not another one that was under way.
   const [setupReads, setSetupReads] = useState(0);
+  // setupOut says that read is out.
+  const [setupOut, setSetupOut] = useState(false);
+  const askSetup = useCallback(() => {
+    setSetupOut(true);
+    setSetupReads((n) => n + 1);
+  }, []);
   const awaitingSetup = useRef<((items: SetupItem[] | null) => void)[]>([]);
   // askedAgainOver is the document a workspace that reads again has had the
   // form read once more for. A read that got none is asked for again with the
@@ -307,18 +314,19 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   useEffect(() => {
     if (askWorkspaces && askedAgainOver.current !== workspaces) {
       askedAgainOver.current = workspaces;
-      setSetupReads((n) => n + 1);
+      askSetup();
     }
-  }, [askWorkspaces, workspaces, fullList]);
+  }, [askWorkspaces, workspaces, fullList, askSetup]);
   // notRead says the last read of the workspaces got no document. The
   // Workspaces screen says so while the page has none at all.
   const [notRead, setNotRead] = useState(false);
   const gotNoWorkspaces = useCallback(() => setNotRead(true), []);
   const readWorkspaces = useCallback(() => {
     setNotRead(false);
-    setSetupReads((n) => n + 1);
-  }, []);
+    askSetup();
+  }, [askSetup]);
   const gotSetup = useCallback((doc: Workspaces | null) => {
+    setSetupOut(false);
     setNotRead(doc === null);
     if (doc === null) {
       askedAgainOver.current = null;
@@ -335,11 +343,28 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
               () => false,
             );
             const read = new Promise<SetupItem[] | null>((resolve) => awaitingSetup.current.push(resolve));
-            setSetupReads((n) => n + 1);
+            askSetup();
             const items = await read;
             return finished ? items : null;
           },
-    [bridge],
+    [bridge, askSetup],
+  );
+  // While the title bar's menu or the Workspaces screen shows the workspaces,
+  // they're read again by themselves (workspaceReads.ts), which says nothing
+  // unless the answer does. The page's first read is out until it has one.
+  const [menuShown, setMenuShown] = useState(false);
+  const reading = setupOut || (workspaces === null && !notRead);
+  useWorkspaceReads(presence, menuShown || screen.name === "workspaces", reading, askSetup);
+  const readingNow = useRef(reading);
+  readingNow.current = reading;
+  const showMenu = useCallback(
+    (shown: boolean) => {
+      setMenuShown(shown);
+      if (shown && !readingNow.current) {
+        askSetup();
+      }
+    },
+    [askSetup],
   );
   const askedOnOpen = useRef(false);
   useEffect(() => {
@@ -1139,24 +1164,25 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
               {WORDMARK}
             </button>
           </h1>
-          {rootName !== null && (
-            <button type="button" className="topbar-workspace" title={`${rootName}, ${root ?? ""}`} aria-label={`${rootName}, ${WORKSPACES_HEADING}`} onClick={openWorkspaces}>
-              <span className="topbar-name">{rootName}</span>
-              <Icon name="down" />
-            </button>
+          {rootName !== null && typeof root === "string" && (
+            <WorkspaceMenu
+              name={rootName}
+              root={root}
+              workspaces={workspaces}
+              notRead={notRead}
+              none={none}
+              onShown={showMenu}
+              onChoose={choose}
+              onNewWindow={workspace === undefined ? undefined : () => workspace.open(null)}
+              onAll={openWorkspaces}
+            />
           )}
           <span className="topbar-fill" />
-          {/* Each word is the button's name, and its CSS keeps it out of sight. */}
+          {/* The word is the button's name, and its CSS keeps it out of sight. */}
           <button type="button" className="refresh" title={REFRESH} onClick={pressRefresh}>
             <Icon name="refresh" />
             {REFRESH}
           </button>
-          {workspace !== undefined && (
-            <button type="button" className="new-window" title={NEW_WINDOW} onClick={() => workspace.open(null)}>
-              <Icon name="new-window" />
-              {NEW_WINDOW}
-            </button>
-          )}
         </>
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
@@ -1195,7 +1221,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {/* Overview shows only while nothing is selected, so an entry
           always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
-        <Chooser workspaces={workspaces} notRead={notRead} current={root} gone={gone} none={none} onChoose={choose} onMake={offerForm} />
+        <Chooser workspaces={workspaces} notRead={notRead} current={root} from={workspace?.from} gone={gone} none={none} onChoose={choose} onMake={offerForm} />
       )}
       {screen.name === "waiting" && (
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />

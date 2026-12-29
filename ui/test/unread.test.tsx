@@ -591,8 +591,13 @@ test("a listing that runs past the timer's next turn doesn't have the workspaces
   const core = new Core();
   await withPage(t, core, WS, async (root) => {
     await dispatch(button(root, "New session"), new FakeEvent("click"));
-    core.state.set(WS, "mid-refresh");
     for (let i = 0; i < 2; i++) {
+      // Each round starts with the workspace listed: only a document that newly
+      // lacks it has a list asked for.
+      core.state.delete(WS);
+      await poll(t);
+      await poll(t);
+      core.state.set(WS, "mid-refresh");
       const reads = core.reads["/api/workspaces"];
       const lists = core.reads["/api/tasks"];
       const first = core.hold("/api/tasks");

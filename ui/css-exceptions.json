@@ -62,7 +62,7 @@
     { "file": "src/styles.css", "selector": ".ask-toggle", "property": "margin-right", "value": "calc(-1 * var(--s-1))" },
     { "file": "src/styles.css", "selector": ".ask-toggle", "property": "margin-left", "value": "calc(-1 * var(--s-1))" },
     { "file": "src/styles.css", "selector": ".permission-card .text-line.tabbed", "property": "padding-left", "value": "8ch" },
-    { "file": "src/styles.css", "selector": ".refresh, .new-window", "property": "padding", "value": "0 0 0 6px" },
+    { "file": "src/styles.css", "selector": ".refresh", "property": "padding", "value": "0 0 0 6px" },
     { "file": "src/styles.css", "selector": ".topbar", "property": "gap", "value": "6px" },
     { "file": "src/styles.css", "selector": ".topbar-workspace", "property": "gap", "value": "6px" },
     { "file": "src/styles.css", "selector": ".topbar-workspace", "property": "padding", "value": "5px var(--s-2)" },
