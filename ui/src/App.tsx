@@ -12,13 +12,14 @@ import {
   type QuestionReply,
   type StartWarnings,
 } from "./api";
+import { flushSync } from "react-dom";
 import { useAskStates, useShownTrees } from "./askStates";
 import { Chooser, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
-import { FindField, useFind } from "./FindField";
+import { FIND, FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
 import { inHidden } from "./hidden";
@@ -203,6 +204,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // The screen last asked for (screen.ts), which `go` alone sets. A
   // window opens on Overview.
   const [asked, setAsked] = useState<Screen>(OVERVIEW);
+  // What's typed in Overview's search field. The list's is another (useFind).
+  const [sought, setSought] = useState("");
   const selected = openedSession(asked);
   // Each session's unsent text, kept while another view shows.
   const [drafts] = useState(() => new Drafts());
@@ -796,10 +799,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Leaving a conversation unmounts it: the text typed and not sent in its
   // message box stays in drafts, and a late read of it is dropped by the
   // generation. Going to the conversation that's open reads nothing again.
+  // Overview's search ends with any of them, one that leads to Overview itself
+  // included.
   const go: Go = useCallback(
     (to) => {
       movedOn.current = to.name !== "new-session";
       setStartedNotice(null);
+      setSought("");
       setAsked((was) => (sameScreen(was, to) ? was : to));
       const id = openedSession(to);
       if (id === selection.current.id) {
@@ -820,6 +826,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     [loadConversation, loadSteps, forget],
   );
   const goHome = useCallback(() => go(OVERVIEW), [go]);
+  // findSession is the bar's Find: Overview, with the focus in its search field.
+  // Overview is drawn first, so the field is there to take it.
+  const overviewField = useRef<HTMLInputElement>(null);
+  const findSession = () => {
+    flushSync(goHome);
+    overviewField.current?.focus();
+  };
   const openForm = useCallback(() => go(NEW_SESSION_FORM), [go]);
   const show = useCallback((id: string) => go({ name: "conversation", id }), [go]);
   // The ways to the form are handed out only while a session can start.
@@ -990,7 +1003,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Esc goes home from anywhere but a field: in a text box or a select it's
   // the person's way out of typing or of an open list, not of the view. Held
   // down after it closed something else, it does nothing more. It's asked after
-  // the search field, which comes with the workspace, so then it listens anew.
+  // the search fields, so it listens anew once one may have come: the list's
+  // comes with the workspace, and Overview's is there before anything is typed
+  // in it.
+  const seekingHere = sought !== "";
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || event.defaultPrevented) {
@@ -1004,7 +1020,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [goHome, root]);
+  }, [goHome, root, seekingHere]);
 
   // A change of view can take the focused control with it (a home entry, a
   // card's button, the form's Start). Focus then goes to the main area, so
@@ -1046,6 +1062,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     ...(workspace === undefined
       ? []
       : [{ name: "workspaces", label: WORKSPACES_HEADING, short: WORKSPACES_HEADING, tip: WORKSPACES_HEADING, onSelect: openWorkspaces, current: screen.name === "workspaces" } as const]),
+    // The open list has a search field of its own.
+    { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: findSession, disabled: choosing, barOnly: true },
   ];
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
@@ -1132,7 +1150,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
       place={`${screen.name} ${selected ?? ""}`}
-      find={root === null ? undefined : <FindField text={find.text} onText={find.onText} />}
+      find={root === null ? undefined : <FindField text={find.text} onText={find.onText} byKey />}
       list={(picked) => (
         <TaskList
           list={list}
@@ -1172,7 +1190,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
       )}
       {screen.name === "overview" && (
-        <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} />
+        <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} find={{ text: sought, onText: setSought, input: overviewField }} />
       )}
       {!choosing && selected !== null && (
         <Conversation

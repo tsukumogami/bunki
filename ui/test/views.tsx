@@ -9,6 +9,8 @@ import { Chooser } from "../src/Chooser";
 import { ContextPanel } from "../src/ContextPanel";
 import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
 import { ConversationHeader } from "../src/ConversationHeader";
+import { FIND } from "../src/FindField";
+import { Folded } from "../src/folded";
 import { HandOffNotice } from "../src/HandOffNotice";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
@@ -351,6 +353,7 @@ const menuItems: MenuItem[] = [
   { name: "chat", label: "Chat", short: "Chat", tip: "Back to the conversation", onSelect: noop, badge: { text: "1", says: "1 new reply", kind: "replies" } },
   { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: noop, current: true },
   { name: "workspaces", label: "Workspaces", short: "Workspaces", tip: "Workspaces", onSelect: noop, disabled: true },
+  { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: noop, barOnly: true },
 ];
 
 // headers has the conversation's new header, its menu and the question before a
@@ -404,6 +407,12 @@ export const views: [string, ReactElement, Place?][] = [
   ["Overview, sessions waiting", <Overview list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["Overview, nothing waiting", <Overview list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
   ["Overview, connection lost", <Overview list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
+  ...["", "dispatch", "no such name"].map((text): [string, ReactElement] => [
+    `Overview beside a folded list, "${text}" sought`,
+    <Folded value={true}>
+      <Overview list={list} rail={railFor(list)} onSelect={noop} find={{ text, onText: noop }} />
+    </Folded>,
+  ]),
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],

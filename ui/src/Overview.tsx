@@ -1,5 +1,9 @@
+import { useContext, type RefObject } from "react";
 import type { Fetch } from "./api";
 import { useConversations } from "./conversations";
+import { foundIn, seeks } from "./find";
+import { FindField, FOUND_NONE } from "./FindField";
+import { Folded } from "./folded";
 import { groupHeadings, type GroupName, type OverviewGroup } from "./groups";
 import { age, type Rail, type TreeNode } from "./lineage";
 import { lastLineText } from "./markdown";
@@ -143,6 +147,9 @@ interface Props {
   // tick is the page's refresh count.
   tick?: number | undefined;
   onRefused?: (() => void) | undefined;
+  // find is what's typed in the search field, which only shows while the list,
+  // with a field of its own, is folded.
+  find?: { text: string; onText: (text: string) => void; input?: RefObject<HTMLInputElement | null> } | undefined;
 }
 
 // troubles are what's wrong with the list, in the session list's own words.
@@ -179,10 +186,17 @@ function troubles(list: TaskListDoc | null, rail: Rail, notificationsOff: boolea
 //
 // The headings and the entries are one run of siblings, so an entry that goes
 // to another group is the same element there and keeps the focus.
-export function Overview({ list, rail, groups, untold: held, onSelect, onNew, notificationsOff = false, now, fetchFn, tick = 0, onRefused }: Props) {
+//
+// While something is sought here, the sessions that have the name stand in that
+// run instead, with no heading, and each says its state's word alone. The field
+// stays in the markup while the list is open, hidden: a text typed in it is
+// there again when the list is folded.
+export function Overview({ list, rail, groups, untold: held, onSelect, onNew, notificationsOff = false, now, fetchFn, tick = 0, onRefused, find }: Props) {
   const at = now ?? Date.now();
   const { arranged, waits, waiting } = rail;
   const { lost } = arranged;
+  const folded = useContext(Folded);
+  const hits = folded && find !== undefined && seeks(find.text) ? foundIn(arranged.flat, find.text) : null;
   const replied = groups.find((g) => g.name === "replied")?.ids ?? [];
   const conversations = useConversations(lost ? undefined : fetchFn, replied, Math.floor(tick / CLOSING_TICKS), onRefused);
   const none = list !== null && !lost && list.tasks.length === 0 && !rail.band.listShort;
@@ -197,7 +211,8 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
         ? NO_SESSIONS
         : countsLine(working, waiting.text, waiting.why);
   const children = childrenOf(rail);
-  const entry = (id: string, group: GroupName) => {
+  // entry draws a session in its group, or as one that was found.
+  const entry = (id: string, group: GroupName | "found") => {
     const placed = arranged.placed.get(id);
     if (placed === undefined) {
       return null;
@@ -207,8 +222,8 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
     const ago = age(task.created, at);
     const untold = lost || held.has(id);
     const word = markWord(task, untold, wait?.mark);
-    const { shown, rest } = untold
-      ? { shown: true, rest: "" }
+    const { shown, rest } = untold || group === "found"
+      ?{ shown: true, rest: "" }
       : secondLine(word, wait, group === "replied" ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits, held));
     const line = !shown ? rest : rest === "" ? word : `${word}. ${rest}`;
     return (
@@ -229,16 +244,28 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
     <section className="overview" aria-label={OVERVIEW_HEADING}>
       <h2>{OVERVIEW_HEADING}</h2>
       <p className="overview-lead">{lead}</p>
+      {find !== undefined && (
+        <div className="overview-find" hidden={!folded}>
+          <FindField text={find.text} onText={find.onText} input={find.input} />
+        </div>
+      )}
       {[...new Set(troubles(list, rail, notificationsOff))].map((line) => (
         <p key={line} className="problem">
           {line}
         </p>
       ))}
+      {hits?.length === 0 && arranged.flat.length > 0 && (
+        <p className="overview-lead" role="status">
+          {FOUND_NONE}
+        </p>
+      )}
       <div className="overview-groups">
-        {groups.flatMap(({ name, ids }) => [
-          <h3 key={`group:${name}`}>{groupHeadings[name]}</h3>,
-          ...ids.map((id) => entry(id, name)),
-        ])}
+        {hits !== null
+          ? hits.map(({ task }) => entry(task.id, "found"))
+          : groups.flatMap(({ name, ids }) => [
+              <h3 key={`group:${name}`}>{groupHeadings[name]}</h3>,
+              ...ids.map((id) => entry(id, name)),
+            ])}
       </div>
       {none && onNew !== undefined && (
         <button type="button" className="primary" onClick={onNew}>

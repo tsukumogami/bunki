@@ -8,6 +8,7 @@ import { App } from "../src/App";
 import type { FrameStorage } from "../src/Frame";
 import type { Bridge } from "../src/notify";
 import type { Mark, TaskEntry } from "../src/types";
+import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -183,9 +184,11 @@ interface Options {
   storage?: FrameStorage;
   root?: string | null;
   bridge?: Bridge;
+  // started hands the page the starts of other windows.
+  started?: WindowWorkspace["started"];
 }
 
-export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge }: Options, body: (page: Page) => Promise<void>): Promise<void> {
+export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge, started }: Options, body: (page: Page) => Promise<void>): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const drawn = createRoot(container as unknown as Element);
@@ -194,7 +197,7 @@ export async function withPage({ width, core = new Core(), storage = memory(), r
   Reflect.set(window, "innerWidth", width);
   Reflect.set(window, "addEventListener", (type: string, fn: () => void) => void (type === "resize" && listeners.add(fn)));
   Reflect.set(window, "removeEventListener", (_: string, fn: () => void) => void listeners.delete(fn));
-  const workspace = { root, choose: () => {}, open: () => {} };
+  const workspace = { root, choose: () => {}, open: () => {}, ...(started === undefined ? {} : { started }) };
   try {
     await act(async () => drawn.render(<App fetchFn={core.fetch} frameStorage={storage} workspace={workspace} bridge={bridge} />));
     await settle();

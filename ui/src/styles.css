@@ -2749,6 +2749,43 @@ time,
   line-height: var(--lh-row);
 }
 
+/* Overview's own search field, while the list is folded: the list's, higher and
+ * in the sheet's colours. With the focus its edge and a ring round it stand for
+ * the outline. */
+.overview-find {
+  margin: 0 0 14px;
+}
+
+.overview-find .find {
+  color: var(--ink-3);
+}
+
+.overview-find .find .icon {
+  top: 10px;
+  left: 11px;
+}
+
+.overview-find .find input {
+  height: 36px;
+  padding: 0 10px 0 34px;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.overview-find .find input::placeholder {
+  color: var(--ink-3);
+}
+
+.overview-find .find input:hover {
+  border-color: var(--ink-3);
+}
+
+.overview-find .find input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+
 .overview h3 {
   margin: 18px 0 6px;
   font-size: var(--t-row);

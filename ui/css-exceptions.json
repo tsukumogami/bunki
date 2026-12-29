@@ -2,6 +2,8 @@
   "exceptions": [
     { "file": "src/styles.css", "selector": ".overview h2, .chooser h2", "property": "margin", "value": "0 0 2px" },
     { "file": "src/styles.css", "selector": ".overview-lead, .chooser-lead", "property": "margin", "value": "0 0 18px" },
+    { "file": "src/styles.css", "selector": ".overview-find", "property": "margin", "value": "0 0 14px" },
+    { "file": "src/styles.css", "selector": ".overview-find .find input", "property": "padding", "value": "0 10px 0 34px" },
     { "file": "src/styles.css", "selector": ".overview h3", "property": "margin", "value": "18px 0 6px" },
     { "file": "src/styles.css", "selector": ".overview-entry, .chooser-choice", "property": "gap", "value": "10px" },
     { "file": "src/styles.css", "selector": ".chooser-make", "property": "padding", "value": "5px 14px" },

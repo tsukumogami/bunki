@@ -36,7 +36,7 @@ function family(): Core {
   });
 }
 
-const box = (page: Page) => inputs(one(page.root, "find"))[0] as Input;
+const box = (page: Page) => inputs(one(page.side, "find"))[0] as Input;
 const names = (page: Page) => byClass(page.side, "task-name").map((e) => e.textContent);
 const scroller = (page: Page) => one(one(page.side, "task-list"), "rail-scroll");
 const isTree = (page: Page) => byClass(page.side, "tree").length > 0;

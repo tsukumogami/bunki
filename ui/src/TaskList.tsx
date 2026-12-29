@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { withdrawHeld, type Fetch } from "./api";
-import { nameHolds, seeks } from "./find";
+import { foundIn, seeks } from "./find";
 import { FOUND_NONE, type Find } from "./FindField";
 import type { Rail } from "./lineage";
 import { Mark, StateWord } from "./Mark";
@@ -169,7 +169,7 @@ export function TaskList({
   const at = now ?? Date.now();
   const { arranged, band } = rail;
   const seeking = find !== undefined && seeks(find.text);
-  const found = seeking ? arranged.flat.filter(({ task }) => nameHolds(task.name, find.text)) : arranged.flat;
+  const found = seeking ? foundIn(arranged.flat, find.text) : arranged.flat;
 
   // row is one session's button, the same wherever it's drawn: the mark's
   // shape, the name and the state's word, on one line of one height, whatever
