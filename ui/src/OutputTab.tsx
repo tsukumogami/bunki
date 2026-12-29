@@ -35,6 +35,10 @@ export const BACK = "All calls of this row";
 // ReadCall reads one call's text, and ends when signal does.
 export type ReadCall = (session: string, call: string, agent: string | undefined, signal: AbortSignal) => Promise<CallAnswer>;
 
+// Refresh reads again the part of the conversation, or of the agent's, that holds
+// the call. It says whether that part was read and still holds it.
+export type Refresh = (call: string) => Promise<boolean>;
+
 function WordsOf({ words }: { words: OutputWords }) {
   return (
     <bdi>
@@ -117,7 +121,7 @@ interface CallViewProps {
   live: boolean;
   connected: boolean;
   read: ReadCall;
-  refresh: (() => Promise<void>) | undefined;
+  refresh: Refresh | undefined;
 }
 
 // CallView reads one call's text and shows it. Each call has a view of its own
@@ -141,12 +145,14 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
     setReading(true);
     void (async () => {
       let answer = await ask();
-      if (!ending.signal.aborted && answer.ok && answer.doc.status === "not_in_record" && latest.current.refresh !== undefined) {
+      if (!ending.signal.aborted && answer.ok && answer.doc.status === "not_in_record") {
         // bunki-core knows a call for a while after a read of its part of the
-        // conversation, so that part is read again and the call asked for once more.
-        await latest.current.refresh();
+        // conversation, so that part is read again and the call asked for once
+        // more. Only then does the same answer say that the record lost the call.
+        // Without that read it may only mean that bunki-core doesn't know it.
+        const known = (await latest.current.refresh?.(call.id)) === true;
         if (!ending.signal.aborted) {
-          answer = await ask();
+          answer = known ? await ask() : { ok: false, reason: "lost" };
         }
       }
       if (!ending.signal.aborted) {
@@ -211,7 +217,7 @@ export function OutputTab({
   live: boolean;
   connected: boolean;
   read: ReadCall;
-  refresh?: (() => Promise<void>) | undefined;
+  refresh?: Refresh | undefined;
   onPick: (call: string | undefined) => void;
 }) {
   const back = useRef<HTMLButtonElement | null>(null);

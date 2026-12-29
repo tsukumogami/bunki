@@ -57,7 +57,7 @@ interface Shown {
   open?: OpenOutput | undefined;
   live?: boolean;
   connected?: boolean;
-  refresh?: () => Promise<void>;
+  refresh?: (call: string) => Promise<boolean>;
   onPick?: (id: string | undefined) => void;
 }
 const tab = (core: Core, { open = row(), live = true, connected = true, refresh, onPick = noop }: Shown = {}) => (
@@ -167,7 +167,7 @@ test("a read that failed can be tried again, and other reasons can't", async () 
       assert.deepEqual(boxes(view), ["there", "run c1"]);
     });
   }
-  const said: [string, string][] = [["record_gone", SENTENCES.recordGone], ["not_in_record", SENTENCES.notInRecord], ["a_later_word", SENTENCES.unknown]];
+  const said: [string, string][] = [["record_gone", SENTENCES.recordGone], ["a_later_word", SENTENCES.unknown]];
   for (const [word, sentence] of said) {
     const core = new Core();
     await withView(tab(core), async (view) => {
@@ -180,26 +180,60 @@ test("a read that failed can be tried again, and other reasons can't", async () 
 
 test("a call bunki-core doesn't know yet is asked for again once its conversation is read", async () => {
   const core = new Core();
-  let refreshed = 0;
-  const refresh = () => {
-    refreshed++;
-    return Promise.resolve();
+  const refreshed: string[] = [];
+  const refresh = (call: string) => {
+    refreshed.push(call);
+    return Promise.resolve(true);
   };
   await withView(tab(core, { open: row({ agent: "a1" }), refresh }), async (view) => {
     await core.answer(0, without("c1", "not_in_record"));
-    assert.equal(refreshed, 1);
+    assert.deepEqual(refreshed, ["c1"]);
     assert.deepEqual(core.asked.map((a) => a.agent), ["a1", "a1"]);
     assert.equal(status(view), SENTENCES.reading);
     await core.answer(1, without("c1", "not_in_record"));
-    assert.equal(status(view), SENTENCES.notInRecord);
-    assert.equal(refreshed, 1, "once, not over and over");
+    assert.equal(status(view), SENTENCES.notInRecord, "the record lost it since its part was read");
+    assert.equal(view.has(TRY_AGAIN), false);
+    assert.deepEqual(refreshed, ["c1"], "once, not over and over");
   });
+});
+
+test("a call that's still not known isn't said to have left the record, and its part can be read again", async () => {
+  const unread: [string, (() => Promise<boolean>) | undefined][] = [
+    ["the part wasn't read, or doesn't hold it", () => Promise.resolve(false)],
+    ["the read broke off", () => Promise.reject(new Error("broke off"))],
+    ["there's no way to read it", undefined],
+  ];
+  for (const [why, first] of unread) {
+    const core = new Core();
+    let read = first;
+    let times = 0;
+    const refresh = () => {
+      times++;
+      return read?.() ?? Promise.resolve(false);
+    };
+    await withView(tab(core, first === undefined ? {} : { refresh }), async (view) => {
+      await core.answer(0, without("c1", "not_in_record"));
+      await settle();
+      assert.equal(status(view), SENTENCES.unreadable, why);
+      assert.equal(core.asked.length, 1, "nothing new to ask for");
+      assert.equal(view.has(TRY_AGAIN), true, why);
+      if (first === undefined) {
+        return;
+      }
+      read = () => Promise.resolve(true);
+      await view.press(TRY_AGAIN);
+      await core.answer(1, without("c1", "not_in_record"));
+      assert.equal(times, 2, "the part is read again");
+      await core.answer(2, gave("c1", "there"));
+      assert.deepEqual(boxes(view), ["there", "run c1"]);
+    });
+  }
 });
 
 test("a call opened long after its conversation was read shows its text once that's read again", async () => {
   const core = new Core();
   let read = noop;
-  const refresh = () => new Promise<void>((resolve) => (read = resolve));
+  const refresh = () => new Promise<boolean>((resolve) => (read = () => resolve(true)));
   await withView(tab(core, { refresh }), async (view) => {
     await core.answer(0, without("c1", "not_in_record"));
     assert.equal(core.asked.length, 1, "the call waits for the conversation");

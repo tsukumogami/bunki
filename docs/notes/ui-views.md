@@ -1010,6 +1010,9 @@ has its words. Nothing opens the tab yet.
 - bunki-core finds a call only in a conversation it has read since it started. On
   `not_in_record` the tab runs `refresh` once, which has to read the part of the
   conversation, or the agent's conversation, that holds the call, and then asks again.
+  `refresh` says whether that part was read and holds the call. Only then does a second
+  `not_in_record` say that the record lost the call. Otherwise the tab says that the
+  output couldn't be read, and "Try again" reads the part again.
 - "Try again" is there only when another try can help: for `unreadable`, and when no answer
   came. A status the page doesn't know gets a sentence too.
 - The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
