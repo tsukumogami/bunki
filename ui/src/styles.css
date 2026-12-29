@@ -2653,7 +2653,7 @@ time,
 .more-menu {
   position: absolute;
   z-index: 4;
-  top: 50px;
+  top: calc(50% + 19px);
   right: 10px;
   min-width: 200px;
   padding: var(--s-1);

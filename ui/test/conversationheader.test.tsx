@@ -157,6 +157,8 @@ test("the name is one line that ends in an ellipsis, and the header closes with 
   assert.equal(of(".conversation-head").get("border-bottom"), "1px solid var(--line)");
   assert.equal(of(".head-step-words:focus-visible").get("outline-offset"), "0", "the step's ring stays off the dot before it");
   assert.equal(of(".more-menu:focus").get("outline"), "none", "a menu opened with the mouse shows no ring");
+  assert.equal(of(".conversation-head").get("align-items"), "center");
+  assert.equal(of(".more-menu").get("top"), "calc(50% + 19px)", "under the dots, which stand in the middle however many lines the step takes");
   const lines = of(".head-lines");
   for (const property of ["height", "max-height", "overflow", "overflow-y"]) {
     assert.equal(lines.get(property), undefined, `the lines get no ${property} of their own`);
