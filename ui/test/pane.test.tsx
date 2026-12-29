@@ -653,5 +653,7 @@ test("the stylesheet: the list's edge and the pane's share one line in the accen
   assert.deepEqual(drawn, [
     { selectors: [".list-edge::after", ".pane-edge::after"], look: ['content: ""', "position: absolute", "top: var(--s-3)", "bottom: var(--s-3)", "left: 4px", "width: 2px", "border-radius: var(--r-1)"] },
     { selectors: [".list-edge:hover::after", ".list-edge:active::after", ".pane-edge:hover::after", ".pane-edge:active::after"], look: ["background: var(--accent)"] },
+    // The list's strip begins further right, clear of its scrollbar, so its line is nearer the strip's side.
+    { selectors: [".list-edge::after"], look: ["left: 1px"] },
   ]);
 });
