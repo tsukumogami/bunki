@@ -1,0 +1,93 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.agents.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "agents": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "call": {
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "working",
+              "finished",
+              "failed",
+              "stopped",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "maxItems": 200,
+      "type": "array"
+    },
+    "more": {
+      "type": "integer"
+    },
+    "schema": {
+      "const": "bunki.agents/v1",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "reading",
+        "read",
+        "none",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "task": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema",
+    "status",
+    "task"
+  ],
+  "title": "bunki.agents/v1",
+  "type": "object"
+}
