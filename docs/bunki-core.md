@@ -196,9 +196,9 @@ step a session's workflow is at, what a session needs from you, what a stopped
 session is waiting for and whether a session is interactive. It also tells koto you're
 there while a session is open in the window you're using, and stops once you
 move to another window or touch nothing for five minutes. When koto can't be
-run, the step line reads "The workflow step can't be read." When koto gives a
-run's step but not the steps before it, its history reads "The step history
-can't be read."
+run, the Steps tab in the pane beside the conversation reads "The workflow step
+can't be read." When koto gives a run's step but not the steps before it, the
+tab reads "The step history can't be read." over the step it's at.
 
 koto lists the questions waiting on you by going through its whole store, so
 that read slows down as the store grows. bunki-core lets it run for up to 30

@@ -38,6 +38,7 @@ import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, WORKSPACES, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
+import { StepsTab } from "./StepsTab";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
@@ -241,8 +242,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
-  // steps is the selected task's workflow step; none until a read answers.
-  const [steps, setSteps] = useState<StepLineState>({ status: "none" });
+  // steps is the selected task's workflow step, undefined until a read answers.
+  const [steps, setSteps] = useState<StepLineState | undefined>(undefined);
   // listFailedNow is listFailed as the step read sees it when its answer
   // arrives, which may be before React has rendered the list's answer.
   const listFailedNow = useRef(false);
@@ -492,7 +493,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       listFailedNow.current = true;
       tell({ failed: true, at });
       setListFailed(true);
-      setSteps(lostLine);
+      setSteps((was) => was && lostLine(was));
     }
   }, [fetchFn, onRefused]);
 
@@ -597,9 +598,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // loadSteps reads the selected task's step. listRead, when given, ends
   // once the same poll's list read has: the list read itself, or the whole
   // refresh in flight when the poll joined one. A step read that fails waits
-  // for it before it's shown, so a failure that comes first can't show the sentence on a
-  // line that was empty when the page is about to show it lost its
-  // connection. Only the step line waits; the list and the conversation
+  // for it before it's shown, so a failure that comes first can't put its sentence
+  // in the Steps tab when the page is about to show it lost its
+  // connection. Only the steps wait; the list and the conversation
   // never wait on the step read.
   const loadSteps = useCallback(
     async (id: string, generation: number, listRead?: Promise<unknown>) => {
@@ -617,7 +618,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         }
         if (r.ok) {
           // An answer is newer than any list failure: the core answered for
-          // this task, so the line follows it even while the list read
+          // this task, so the state follows it even while the list read
           // fails, until a later list failure turns runs into the sentence.
           setSteps(stepLineState(r.value.status, r.value.runs));
         } else if (r.reason === "refused") {
@@ -627,7 +628,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         } else if (listFailedNow.current) {
           // With the connection lost, a failed read says no more than the
           // list's does: runs give way to the sentence, nothing stays nothing.
-          setSteps(lostLine);
+          setSteps((was) => was && lostLine(was));
         } else {
           setSteps({ status: "unreadable" });
         }
@@ -810,7 +811,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       setConversation(null);
       forget(generation);
       setConversationFailed(false);
-      setSteps({ status: "none" });
+      setSteps(undefined);
       if (id !== null) {
         setConversationState("loading");
         void loadConversation(id, generation);
@@ -1109,6 +1110,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       root={root ?? null}
       storage={frameStorage}
       main={region}
+      // The pane beside the open conversation, which other views don't have.
+      pane={
+        choosing || selected === null
+          ? undefined
+          : { session: selected, tabs: [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+      }
       items={items}
       top={
         <>
@@ -1191,7 +1198,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           conversation={shownConversation}
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
-          steps={steps}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}

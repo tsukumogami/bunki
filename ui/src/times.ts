@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 // Every time the page shows goes through clock, so an hour reads the same
 // wherever it stands. dayWords names the day for a line of its own and for
 // "since when" under the pointer; timeWords and dateWords are for a time inside
-// a sentence, with the month in short. All are in the computer's own time zone
-// unless a caller names one.
+// a sentence, with the month in short; fullWords is a time with nothing left
+// out. All are in the computer's own time zone unless a caller names one.
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -15,6 +15,7 @@ interface Parts {
   day: number;
   hour: number;
   minute: number;
+  second: number;
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -29,6 +30,7 @@ function formatOf(timeZone: string): Intl.DateTimeFormat {
       day: "numeric",
       hour: "numeric",
       minute: "numeric",
+      second: "numeric",
       hourCycle: "h23",
     });
     formats.set(timeZone, format);
@@ -41,11 +43,11 @@ function partsOf(ms: number, timeZone: string | undefined): Parts {
     // A Date follows the computer's zone when that changes; a kept format
     // would go on in the old one.
     const at = new Date(ms);
-    return { year: at.getFullYear(), month: at.getMonth(), day: at.getDate(), hour: at.getHours(), minute: at.getMinutes() };
+    return { year: at.getFullYear(), month: at.getMonth(), day: at.getDate(), hour: at.getHours(), minute: at.getMinutes(), second: at.getSeconds() };
   }
   const parts = formatOf(timeZone).formatToParts(ms);
   const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");
-  return { year: part("year"), month: part("month") - 1, day: part("day"), hour: part("hour"), minute: part("minute") };
+  return { year: part("year"), month: part("month") - 1, day: part("day"), hour: part("hour"), minute: part("minute"), second: part("second") };
 }
 
 // dayNumber counts days, so that yesterday is one less than today whatever the
@@ -103,6 +105,17 @@ export function timeWords(at: string, now: number, timeZone?: string): string {
     return clockOf(then);
   }
   return `${dateOf(then)} ${clockOf(then)}`;
+}
+
+// fullWords is a time in full, "16 December 2026, 9:12:00". A time the page can't
+// read shows as it came.
+export function fullWords(at: string, timeZone?: string): string {
+  const ms = Date.parse(at);
+  if (Number.isNaN(ms)) {
+    return at;
+  }
+  const then = partsOf(ms, timeZone);
+  return `${then.day} ${MONTHS[then.month] ?? ""} ${then.year}, ${clockOf(then)}:${String(then.second).padStart(2, "0")}`;
 }
 
 // DAY_CHECK_MS is how often a view looks whether a new day has begun. It looks
