@@ -244,29 +244,46 @@ const SAME: Record<string, RegExp> = {
   border: /^border-(?!radius|collapse)/,
 };
 
-// SIZES are the properties that say how big an element is and where it stands.
-const SIZES = /^(gap|padding(-\w+)?|margin(-\w+)?|(min-|max-)?(width|height)|position|overflow|clip-path)$/;
-
-// LOW are the low windows' conditions, for the message box and for what scrolls,
-// and SCROLLS the properties that say the latter. Of display only flex is read,
-// since another value could hide a part.
-const LOW = ["(max-height: 30rem)", "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)"];
-const SCROLLS = /^(display|flex|flex-direction|overflow-y|scroll-padding-bottom|content)$/;
+// LOW_RULES are the page's own rules for a low window, whole, by condition and
+// selector. readSheet skips them, so what they set isn't seen here: a rule is
+// listed once it's sure that it hides no part and changes no colour, with the
+// reason. Any other rule, property or value in such a window fails.
+const LOW_RULES: Record<string, Record<string, string>> = {
+  "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)": {
+    // The conversation scrolls as one, and what gets the focus stops above the strip.
+    ".main:has(.conversation) > .conversation": "overflow-y: auto; scroll-padding-bottom: 2.5rem",
+    // So its parts stand at their full height, with nothing cut off.
+    ".conversation-top, .conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
+    // The messages take up the empty room, and never less than they need.
+    ".conversation-view": "flex: 1 0 auto; min-height: 0",
+    ".conversation-column": "display: flex; flex-direction: column",
+    ".conversation-flow": "flex: 1 0 auto; min-height: 0",
+    // Empty room after Send, which holds no words.
+    ".conversation-foot::after": 'flex: none; height: 2.5rem; content: ""',
+  },
+  "(max-height: 30rem)": {
+    // Less room around the field, and one line of text in it, which scrolls.
+    ".message-box": "gap: var(--s-1); padding-top: var(--s-1)",
+    ".message-box textarea": "height: 2.25rem",
+    // The one part that does leave the view: the field's caption, while the
+    // choice of how to send shows. It still names the field.
+    ".message-box:has(.send-mode) > .label": "position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)",
+  },
+};
 
 export function readSheet(css: string, file: string): Sheet {
   const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion, how big anything is in a low window and
-    // what scrolls there, or the room and the sheet's corners in a narrow or a
-    // low one. Any other condition, and any other property in such a window,
-    // could change what an element looks like, so it's added here before the
-    // page uses it.
+    // Nothing here asks about motion, what LOW_RULES lists, or the room and the
+    // sheet's corners in a narrow or a low window. Any other condition, and any
+    // other property in such a window, could change what an element looks like,
+    // so it's added here before the page uses it.
     if (node.media !== null) {
-      const sizes = LOW.includes(node.media) && node.declarations.every((d) => (d.property === "display" ? d.value === "flex" : SIZES.test(d.property) || SCROLLS.test(d.property)));
+      const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
-      if (!sizes && !room && node.media !== "(prefers-reduced-motion: reduce)") {
+      if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)") {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
       return [];
