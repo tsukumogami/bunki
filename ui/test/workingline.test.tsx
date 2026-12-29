@@ -162,9 +162,14 @@ test("the line's words are cut where there's no room, and its time stays whole",
     assert.ok(e !== undefined, name);
     return sheet.style(e);
   };
-  assert.equal(style("call-text").get("text-overflow"), "ellipsis");
+  assert.equal(style("call-text").get("text-overflow"), '"\\2026,"');
   assert.equal(style("working-says").get("min-width"), "0");
   assert.equal(style("working-time").get("flex"), "none");
   assert.equal(style("working-line").get("font-size"), "var(--t-row)");
+  // With nothing after the words, dots that cut them have no comma.
+  const bare = readMarkup(renderToStaticMarkup(<WorkingLine calls={[call("command", "Run the import tests", "running")]} working clock={clock} />));
+  const words = all(bare).find((x) => x.classes.has("call-text"));
+  assert.ok(words !== undefined);
+  assert.equal(sheet.style(words).get("text-overflow"), "ellipsis");
   assert.match(renderToStaticMarkup(<WorkingLine calls={[running("Run the import tests")]} working clock={clock} />), /title="Run the import tests"/);
 });

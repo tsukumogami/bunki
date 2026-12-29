@@ -12,16 +12,24 @@ export interface Pressed {
 }
 
 // WordsView draws words that end in an ellipsis where there's no room, with
-// all of them in the title.
-export function WordsView({ words }: { words: Words }) {
+// all of them in the title. comma puts one after the words, which stays when
+// they're cut.
+export function WordsView({ words, comma = false }: { words: Words; comma?: boolean }) {
   const { text, file } = words;
+  const end = comma && <span className="call-comma">,</span>;
   return (
-    <span className={file === undefined ? "call-what" : "call-what call-named"} title={file === undefined ? text : `${text} ${file}`}>
-      <span className="call-text">{text}</span>
+    <span className={["call-what", file !== undefined && "call-named", comma && "call-goes-on"].filter(Boolean).join(" ")} title={file === undefined ? text : `${text} ${file}`}>
+      <span className="call-text">
+        {text}
+        {file === undefined && end}
+      </span>
       {file !== undefined && (
         <>
           {" "}
-          <code>{file}</code>
+          <code>
+            {file}
+            {end}
+          </code>
         </>
       )}
     </span>
@@ -97,7 +105,10 @@ export function Rows({
       {more > 0 && <p className="call-left-out">{more === 1 ? "1 earlier call isn't shown" : `${more} earlier calls aren't shown`}</p>}
       {earlier > 0 && (
         <button type="button" className="call-row call-earlier" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "Hide" : "Show"} {earlier} earlier
+          <Icon name={all ? "up" : "down"} small />
+          <span>
+            {all ? "Hide" : "Show"} {earlier} earlier
+          </span>
         </button>
       )}
       <ul>

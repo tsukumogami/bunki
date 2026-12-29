@@ -2621,6 +2621,19 @@ time,
   flex: none;
 }
 
+/*
+ * Words with more after them keep their comma when they're cut: it's part of
+ * the dots. A browser that takes no text here shows the dots alone.
+ */
+.call-goes-on .call-text,
+.call-goes-on code {
+  text-overflow: "\2026,";
+}
+
+.call-comma {
+  font-family: var(--f-ui);
+}
+
 .call-state {
   display: flex;
   flex: none;
@@ -2646,7 +2659,7 @@ time,
 
 .working-time {
   flex: none;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 /*

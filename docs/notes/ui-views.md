@@ -652,6 +652,10 @@ and it can't tell a description that reads the same ("Ran tests") from those.
 Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
 row that can be opened is a button, and gives its kind and all its calls' ids.
 
+In the working line the comma after the words belongs to the dots that cut them
+(`text-overflow` with a text of its own), so it stands right after them. A browser
+that doesn't take a text there shows the dots without it.
+
 The working line's clock is its own and draws nothing else again. It wakes when
 its words change: each second for a minute, then each minute. It has
 `aria-live="off"`, so that no screen reader speaks the seconds; a view that puts it

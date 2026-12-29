@@ -31,18 +31,14 @@ function Line({ calls, clock }: { calls: readonly CallFact[]; clock: LineClock }
   }, [at, clock, tick]);
   const time = soFar(at, clock.now());
   const others = running.length - 1;
+  const more = [time, others > 0 ? `and ${others} more` : ""].filter((s) => s !== "").join(", ");
   // Never read out by itself: its seconds would be spoken one after the other.
   return (
     <p className="working-line" aria-live="off">
       <Mark task={{ mark: "working" }} compact wordless />
       <span className="working-says">
-        <WordsView words={call === undefined ? { text: "Working" } : nowWords(call)} />
-        {(time !== "" || others > 0) && (
-          <span className="working-time">
-            {time !== "" && `, ${time}`}
-            {others > 0 && `, and ${others} more`}
-          </span>
-        )}
+        <WordsView words={call === undefined ? { text: "Working" } : nowWords(call)} comma={more !== ""} />
+        {more !== "" && <span className="working-time">{` ${more}`}</span>}
       </span>
     </p>
   );

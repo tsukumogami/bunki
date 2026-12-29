@@ -65,6 +65,14 @@ test("the button opens the earlier rows in place, keeps the rest, and then hides
   assert.equal(page.found("li").length, 5);
 });
 
+test("the button's chevron points down to show the earlier rows and up to hide them", async (t) => {
+  const page = await draw(t, <Rows list={npm(7)} live />);
+  const drawn = () => page.found("button").flatMap((b) => elements(b)).filter((e) => e.localName === "path").map((e) => e.getAttribute("d"));
+  assert.deepEqual(drawn(), ["m5 8 5 5 5-5"]);
+  await page.press(page.found("button")[0]);
+  assert.deepEqual(drawn(), ["m5 12 5-5 5 5"]);
+});
+
 test("six rows have no button", async (t) => {
   const page = await draw(t, <Rows list={npm(6)} live />);
   assert.equal(page.found("li").length, 6);
