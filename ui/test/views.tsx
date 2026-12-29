@@ -300,7 +300,6 @@ function askView(className: "home-need", state: Partial<AskState>): ReactElement
       stop="none"
       raiser={undefined}
       onSelect={noop}
-      selected={false}
       className={className}
     />
   );

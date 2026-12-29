@@ -1416,10 +1416,6 @@ time,
   cursor: pointer;
 }
 
-.need-raiser.selected {
-  text-decoration: underline;
-}
-
 .task-workspace {
   color: var(--rail-ink-2);
   font-size: var(--t-word);

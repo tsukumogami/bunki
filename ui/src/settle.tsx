@@ -170,7 +170,7 @@ export function useSettle(): void {
       clearTimeout(clear);
       clear = setTimeout(() => {
         own = null;
-      });
+      }, 0);
     };
 
     look();

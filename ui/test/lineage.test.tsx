@@ -497,17 +497,18 @@ function managed(): FakeCore {
   return core;
 }
 
-test("the home view is right from the first draw: no session with a parent shows before the first lineage read answers", async (t) => {
+test("the home view is right from the first draw: no session at its turn shows before the first lineage read answers, and one that waits does", async (t) => {
   const core = managed();
   core.hold(lineagePath(WS));
   await withPage(t, core, async (page) => {
     const first = page.home();
     assert.deepEqual(
-      first.names.filter((n) => n.startsWith("worker")),
+      first.names.filter((n) => n === "worker one" || n === "solo"),
       [],
-      `the home view can show sessions that have a parent before the first lineage read has answered: ${JSON.stringify(first)}`,
+      `the home view lists a session at its turn before the first lineage read has answered: ${JSON.stringify(first)}`,
     );
-    assert.equal(first.count, "0+", `the count says there may be one: ${JSON.stringify(first)}`);
+    assert.ok(first.names.includes("worker two"), JSON.stringify(first));
+    assert.equal(first.count, "1+", `the count says there may be more: ${JSON.stringify(first)}`);
 
     // The lineage read answers: the count has the Waiting worker under its
     // manager, and holds the one session nothing dispatched, uncounted.

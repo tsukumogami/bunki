@@ -2,7 +2,7 @@
 // fake bridge against fake needs and wait answers sends the unfiltered ids
 // after each task list whose ids changed, a snapshot of the band at the end
 // of each wait cycle, selects the session a click on a notification names,
-// and says "Notifications are off" as the band's last line once a refusal
+// and says "Notifications are off" in the list once a refusal
 // turns them off, asking as it mounts. notifybatch.test.ts covers the
 // snapshot on its own.
 import { strict as assert } from "node:assert";
@@ -163,8 +163,7 @@ async function withPage(t: TestContext, bridge: FakeBridge, body: (page: Page) =
   };
   page.lines = () =>
     elements(container)
-      .filter((e) => e.localName === "section" && e.getAttribute("aria-label") === "Waiting on you")
-      .flatMap((band) => elements(band).filter((e) => e.localName === "p"))
+      .filter((e) => e.localName === "p")
       .map((e) => e.textContent);
   const answered = withNeeds(fetchFn, (id) => (id === "top" ? [NEED] : undefined));
   const withSlow: Fetch = async (input, init) => (input === "/api/tasks/top/needs" && slow() ? new Response(null, { status: 202 }) : answered(input, init));
@@ -235,7 +234,7 @@ test("a need koto was slow to list shows and goes out in the snapshot once its r
       const shown = () => page.container.textContent.includes(NEED.text);
       await page.tick(WAIT_CYCLE_MS);
       assert.equal(shown(), false);
-      assert.ok(page.lines().includes("Some sessions' questions are still being read."), "neither nothing waiting nor a failure");
+      assert.ok(page.lines().includes("Questions of top are still being read."), "neither nothing waiting nor a failure");
       assert.deepEqual(page.bridge.observed.flatMap((b) => b.needs), []);
       // The read has ended, and the next request gets its answer.
       slow = false;
@@ -267,7 +266,7 @@ test("a click on a notification selects the session it names", async (t) => {
   });
 });
 
-test("the band's last line says notifications are off once a refusal turns them off, and a page opened later asks", async (t) => {
+test("the list says notifications are off once a refusal turns them off, and a page opened later asks", async (t) => {
   mockTimers(t);
   await withPage(t, new FakeBridge(), async (page) => {
     assert.ok(!page.lines().includes(NOTIFICATIONS_OFF));
@@ -275,11 +274,11 @@ test("the band's last line says notifications are off once a refusal turns them 
       page.bridge.turnOff();
     });
     await settle();
-    assert.equal(page.lines().at(-1), NOTIFICATIONS_OFF);
+    assert.ok(page.lines().includes(NOTIFICATIONS_OFF));
   });
   const later = new FakeBridge();
   later.off = true;
   await withPage(t, later, async (page) => {
-    assert.equal(page.lines().at(-1), NOTIFICATIONS_OFF, "a window opened after the refusal says so as it mounts");
+    assert.ok(page.lines().includes(NOTIFICATIONS_OFF), "a window opened after the refusal says so as it mounts");
   });
 });

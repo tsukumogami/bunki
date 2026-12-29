@@ -42,8 +42,6 @@ interface Props {
   // onSelect selects the raiser, or the top session when the raiser isn't
   // listed.
   onSelect: () => void;
-  // selected says the session onSelect selects is the selected one.
-  selected: boolean;
   // className is the item's own class where it's drawn: the band's or the
   // home view's.
   className: string;
@@ -63,7 +61,7 @@ interface Props {
 // and its question, and Tab stops on it, so a screen reader moving through
 // the band or the home view hears what the need is and whether its raiser is
 // stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, stop, raiser, onSelect, selected, className }: Props) {
+export function NeedItem({ need, unchecked, lost, states, stop, raiser, onSelect, className }: Props) {
   const id = useId();
   const kindId = `${id}-kind`;
   const stopId = `${id}-stop`;
@@ -97,8 +95,7 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, onSelect
       />
       <button
         type="button"
-        className={selected ? "need-raiser selected" : "need-raiser"}
-        aria-current={selected ? "true" : undefined}
+        className="need-raiser"
         onClick={onSelect}
       >
         <span className="need-raiser-name">{raiser === undefined ? need.raised_by.name : raiser.name}</span>
