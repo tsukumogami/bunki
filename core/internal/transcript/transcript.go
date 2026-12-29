@@ -89,13 +89,18 @@ func NewSource() Source {
 // instancePath: <home>/projects/<instance path, each character other than a
 // letter or digit replaced by "-">/<session id>.jsonl.
 func RecordPath(home, instancePath, sessionID string) string {
+	return recordIn(filepath.Join(home, "projects"), instancePath, sessionID)
+}
+
+// recordIn is RecordPath from the folder of all records.
+func recordIn(projects, instancePath, sessionID string) string {
 	dir := strings.Map(func(r rune) rune {
 		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
 			return r
 		}
 		return '-'
 	}, instancePath)
-	return filepath.Join(home, "projects", dir, sessionID+".jsonl")
+	return filepath.Join(projects, dir, sessionID+".jsonl")
 }
 
 // Conversation reads window w of the record of the session t points at. It

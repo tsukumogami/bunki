@@ -92,12 +92,15 @@ func (s Source) CallText(ctx context.Context, t tasks.Task, p CallPlace) (pageda
 	return readCallText(ctx, doc, path, own, whose{session: t.Session.SessionID}, p)
 }
 
-// linked says whether a link below the harness's home led to path, where locate found
-// the record of the session t points at. The home itself can be one, or be under one:
-// that's the user's own choice of where it is.
+// linked says whether a link below the folder of all records, projects in the
+// harness's home, led to path, where locate found the record of the session t points
+// at. That folder can be a link itself, and so can the home and what's above it: where
+// they are is the user's own choice, and locate follows them there. Below it no link
+// is: not the folder of a workspace, and not the record. What's in the session's own
+// folder is checked where it's opened, from the path this passed.
 func (s Source) linked(t tasks.Task, path string) bool {
-	home, err := fsread.Resolve(s.Home)
-	return err != nil || path != RecordPath(home, t.Session.InstancePath, t.Session.SessionID)
+	projects, err := fsread.Resolve(filepath.Join(s.Home, "projects"))
+	return err != nil || path != recordIn(projects, t.Session.InstancePath, t.Session.SessionID)
 }
 
 // CallText is Source.CallText for a call of agent id of the session t points at. It's
