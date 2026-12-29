@@ -43,7 +43,9 @@ function drawn(view: ReactElement, place: Place = "main"): El {
     place === "page" ? (
       view
     ) : place === "rail" ? (
-      <aside className="column tasks">{view}</aside>
+      <div className="layout">
+        <aside className="column tasks">{view}</aside>
+      </div>
     ) : place === "panel" ? (
       <div className="layout">{view}</div>
     ) : (
@@ -135,6 +137,13 @@ function goesWithFill(e: El, property: string, from: string | undefined, to: str
     (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)")
   );
 }
+// A tree node's toggle appears under the pointer, which takes no room either.
+const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity"]);
+// The word Stuck gets a lighter red on a selected row's fills, to stay readable.
+const STUCK_MAY_CHANGE = new Set([...MAY_CHANGE, "color"]);
+// Tree or Flat, whichever isn't chosen, answers the pointer with its word's ink.
+const isView = (e: El) => e.classes.has("rail-view-part");
+const VIEW_MAY_CHANGE = new Set([...MAY_CHANGE, "color"]);
 
 function inRunningText(e: El): boolean {
   let p = e.parent;
@@ -157,13 +166,14 @@ function problems(on: Sheet, e: El): string[] {
   ];
   const parts = [e, ...all(e)];
   const link = inRunningText(e);
-  const mayChange = link ? LINK_MAY_CHANGE : MAY_CHANGE;
+  const mayChange = link ? LINK_MAY_CHANGE : e.classes.has("tree-toggle") ? TOGGLE_MAY_CHANGE : isView(e) ? VIEW_MAY_CHANGE : MAY_CHANGE;
   for (const [when, state] of looks) {
     for (const part of parts) {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        const allowed = mayChange.has(property) || (part === e && goesWithFill(e, property, rest.get(property), now.get(property)));
+        const may = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck") ? STUCK_MAY_CHANGE : mayChange;
+        const allowed = may.has(property) || (part === e && goesWithFill(e, property, rest.get(property), now.get(property)));
         if (rest.get(property) !== now.get(property) && (isOff(e) || !allowed)) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
@@ -177,7 +187,14 @@ function problems(on: Sheet, e: El): string[] {
   // session's edge answers with its fill, which only a press changes.
   const edge = e.classes.has("rail-new");
   const look = (state: State | null) => (link ? token(on, e, on.inherited(e, "color", state) ?? "", state) : fill(on, e, state));
-  const line = (state: State | null) => (link ? (on.style(e, state).get("text-decoration-thickness") ?? "auto") : edge ? (on.style(e, state).get("border-color") ?? "") : "");
+  const line = (state: State | null) =>
+    isView(e)
+      ? (on.inherited(e, "color", state) ?? "")
+      : link
+        ? (on.style(e, state).get("text-decoration-thickness") ?? "auto")
+        : edge
+          ? (on.style(e, state).get("border-color") ?? "")
+          : "";
   const states = [null, looks[0]![1], looks[1]![1]] as const;
   const [rest, hover, press] = [look(states[0]), look(states[1]), look(states[2])];
   const [restLine, hoverLine, pressLine] = [line(states[0]), line(states[1]), line(states[2])];
@@ -190,7 +207,7 @@ function problems(on: Sheet, e: El): string[] {
       out.push(`in ${mode}, it has no pressed look`);
     }
   }
-  if (!link && !edge && (hover === rest || press === rest || press === hover)) {
+  if (!link && !edge && !isView(e) && (hover === rest || press === rest || press === hover)) {
     return out;
   }
   for (const [when, state] of looks) {
@@ -214,7 +231,7 @@ function problems(on: Sheet, e: El): string[] {
   return out;
 }
 
-test("every button, row and link on every view changes its fill under the pointer and again while pressed, and nothing else", () => {
+test("every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else", () => {
   let on = 0;
   let off = 0;
   const wrong = new Set<string>();
@@ -266,11 +283,15 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a link in running text has rules of its own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
+    ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb { background: var(--rail-line); }",
+    ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
+    '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
+    ".rail-view-part:hover { color: var(--rail-ink); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .topbar-workspace:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
@@ -336,15 +357,28 @@ function steps(mode: "light" | "dark", a: string, b: string): number {
   return x.reduce((sum, v, i) => sum + Math.abs(v - (y[i] ?? 0)), 0);
 }
 
+// lined says whether a selected row's line stands clearly around the fill it
+// has. No other row has one.
+function lined(on: Sheet, e: El, mode: "light" | "dark", state: State, own: string): boolean {
+  const line = on.style(e, state).get("border-color");
+  return line !== undefined && line !== "transparent" && steps(mode, token(on, e, line, state), own) >= 60;
+}
+
 // unlike is every way a selected row under the pointer or pressed could be
-// taken for a row that isn't selected, or for itself at rest.
+// taken for a row that isn't selected, or for itself at rest. Its fill alone
+// tells it from itself at rest. It tells it from the others too, and where its
+// line helps with that it may be nearer to theirs, but never the same.
 function unlike(on: Sheet, e: El): string[] {
   const plain: El = { ...e, classes: new Set([...e.classes].filter((c) => c !== "selected")) };
   const fills = (row: El) => [null, { on: row, pressed: false }, { on: row, pressed: true }].map((state) => fill(on, row, state));
   const [rest, ...mine] = fills(e);
-  const others = [...fills(plain), rest ?? ""];
+  const others = fills(plain);
   return (["light", "dark"] as const).flatMap((mode) =>
-    mine.flatMap((a, i) => others.filter((b) => steps(mode, a, b) < 30).map((b) => `in ${mode}, ${i === 0 ? "hovered" : "pressed"} it's ${a}, too close to ${b}`)),
+    mine.flatMap((a, i) => {
+      const least = lined(on, e, mode, { on: e, pressed: i === 1 }, a) ? 12 : 30;
+      const close = [...others.filter((b) => steps(mode, a, b) < least), ...(steps(mode, a, rest ?? "") < 30 ? [rest] : [])];
+      return close.map((b) => `in ${mode}, ${i === 0 ? "hovered" : "pressed"} it's ${a}, too close to ${b}`);
+    }),
   );
 }
 
@@ -500,6 +534,40 @@ function notDrawn(found: Written[]): string[] {
     })
     .map((w) => `${w.where}: no view draws this ${w.tag}${w.classes.length > 0 ? ` (${w.classes.map((way) => way.join(" ")).join(", ")})` : ""}`);
 }
+
+test("in a low window only the page's own listed rules are let through: any other rule, property or value is refused", () => {
+  const low = "(max-height: 30rem)";
+  const scrolls = "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)";
+  const read = (media: string, selector: string, declarations: string): Sheet =>
+    readSheet(`${css}\n@media ${media} {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
+  const refused = (media: string, selector: string, declarations: string): void => {
+    assert.throws(() => read(media, selector, declarations), /is outside what this reads/, `${selector} { ${declarations} }`);
+  };
+  const hides = [
+    "display: none", "display: contents", "visibility: hidden", "opacity: 0",
+    "position: absolute", "left: -9999px", "transform: scale(0)", "z-index: -1", "margin-left: -200vw",
+    "width: 0", "width: 1px", "max-width: 0", "height: 0", "height: 1px", "max-height: 0", "flex: 0 1 0",
+    "overflow: hidden", "overflow-y: hidden", "overflow-x: hidden", "clip-path: inset(50%)",
+    "font-size: 0", "line-height: 0", "text-indent: -9999px", "color: transparent", "some-new-property: 1",
+  ];
+  for (const media of [low, scrolls]) {
+    for (const hide of hides) {
+      for (const selector of [".permission-deny", ".conversation-foot", ".message-box"]) {
+        refused(media, selector, hide);
+      }
+    }
+  }
+  // A listed rule passes whole, under its own condition and selector, and no other way.
+  const caption = ".message-box:has(.send-mode) > .label";
+  const away = "position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset(50%)";
+  assert.doesNotThrow(() => read(low, caption, away));
+  refused(scrolls, caption, away);
+  refused(low, ".message-box > .label", away);
+  refused(low, `${caption},\n  .permission-deny`, away);
+  refused(low, caption, `${away};\n    color: transparent`);
+  assert.doesNotThrow(() => read(low, ".message-box textarea", "height: 2.25rem"));
+  refused(low, ".message-box textarea", "height: 0.25rem");
+});
 
 test("every control written in src/ is a button, a link or a summary, and some view draws it", () => {
   const found = readdirSync("src")

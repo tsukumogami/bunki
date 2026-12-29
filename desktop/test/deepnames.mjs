@@ -23,7 +23,9 @@ export function mustShow(name) {
 
 // answerWithTree makes the page's reads of the list and of who started whom
 // answer with a tree of names' sessions, under two others, in the workspace of
-// the list's first session. Every other read goes to bunki-core as before.
+// the list's first session. One of names with top set has no other over it.
+// minutes is how long ago one started, and otherwise they're under 70, the first
+// the oldest. Every other read goes to bunki-core as before.
 export function answerWithTree(names) {
   const real = window.fetch.bind(window);
   const created = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -48,11 +50,11 @@ export function answerWithTree(names) {
       doc.tasks = [
         session("deep-lead", "harbor_lead", "working", 90),
         session("deep-manager", "harbor_quality_lead", "working", 80),
-        ...names.map(({ name, mark }, i) => session(`deep-${i}`, name, mark, 70 - i)),
+        ...names.map(({ name, mark, minutes }, i) => session(`deep-${i}`, name, mark, minutes ?? 70 - i)),
       ];
     } else {
       doc.status = "ok";
-      doc.links = [{ id: "deep-manager", parent: "deep-lead" }, ...names.map((_, i) => ({ id: `deep-${i}`, parent: "deep-manager" }))];
+      doc.links = [{ id: "deep-manager", parent: "deep-lead" }, ...names.flatMap(({ top }, i) => (top ? [] : [{ id: `deep-${i}`, parent: "deep-manager" }]))];
     }
     return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
   };
