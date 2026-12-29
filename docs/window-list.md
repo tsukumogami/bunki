@@ -323,7 +323,7 @@ While bunki asks whether to remove a session, Escape cancels that, Tab keeps to 
 the two keys do nothing.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 0909b487ae5f
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" c95155686ff3
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
@@ -399,7 +399,7 @@ many are below it, how many of those are stuck, and whether the one being read i
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Stuck mark and the number of Stuck sessions it hides; one hiding none shows nothing" eab1bbd54001
 - test: `desktop/test/installed.test.mjs` "a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll, and one beside it opens the session" efc653785cb7
 - test: `ui/test/rail.test.tsx` "a toggle and its large arrow show at all times where a finger can press, after the state's word" ea80fbf754cf
-- test: `ui/test/rail.test.tsx` "a toggle is its row's last 24 pixels, as tall as the row, with its ring inside, and at rest a collapsed row's word keeps 4 pixels off the small arrow" 9497bb8ba878
+- test: `ui/test/rail.test.tsx` "a toggle is its row's last 24 pixels, as tall as the row, with its ring inside, and at rest a collapsed row's word keeps 4 pixels off the small arrow" 89fd1783df27
 - test: `ui/test/rail.test.tsx` "a press on a toggle folds and opens no session, and one anywhere else on the row opens it and folds nothing" f813a95c6143
 - test: `ui/test/rail.test.tsx` "an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row" cd59b0654325
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
@@ -614,12 +614,12 @@ shown or answered there. In a workspace with no session it offers to start one.
 - test: `ui/test/groups.test.ts` "a session in each of the eight states is in its group, in the design's order" 135b91d98de9
 - test: `ui/test/groups.test.ts` "every session is in one group, a child too, newest first, and an empty group is left out" e41f171dd85f
 - test: `ui/test/overview.test.tsx` "the second line is a reply's closing line, the wait's sentence, or the state's word with the wait's line, then the children" 8acb8ce91556
-- test: `ui/test/overviewpage.test.tsx` "a session that changes state is in its new group after one refresh, and ${how} opens it only ${SETTLED} ms later" 7a41420352c9
-- test: `ui/test/overviewpage.test.tsx` "a session that arrives where another was opens only after it has stood there a moment" d5731480aa20
+- test: `ui/test/overviewpage.test.tsx` "a session that changes state is in its new group after one refresh, and ${how} opens it only ${SETTLED} ms later" 7e6b64e259e0
+- test: `ui/test/overviewpage.test.tsx` "a session that arrives where another was opens only after it has stood there a moment" 78d5dfb6b5c5
 - test: `ui/test/overview.test.tsx` "what's wrong with the list stands above the groups, with the line that notifications are off" 707b762efea6
 - test: `ui/test/overview.test.tsx` "a workspace with no sessions says so and offers a new one, and a short list never says it" db1f2f4be82a
 - test: `ui/test/overviewpage.test.tsx` "after a change of workspace while the connection is lost, nothing of the one before is on Overview" a2da82e15a91
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 0909b487ae5f
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
@@ -987,8 +987,8 @@ and it sends no message and starts no session until the list is back.
 - test: `ui/test/home.test.tsx` "with the connection lost and ${what}, the list and Overview give no number and say so, until it's back" 5845a2a7de95
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 26285eeb4760
 - test: `ui/test/lost.test.tsx` "while the connection is lost Start is disabled and a start is refused before it's asked for" 6ea829f945c7
-- test: `ui/test/overviewpage.test.tsx` "an Overview opened after the connection was lost has the groups from before it" a091fceef63a
-- test: `ui/test/overviewpage.test.tsx` "once the connection is back, a session reads Can't tell on Overview and in the list until its wait is read again" c01a2789b7d9
+- test: `ui/test/overviewpage.test.tsx` "an Overview opened after the connection was lost has the groups from before it" 28900813b14f
+- test: `ui/test/overviewpage.test.tsx` "once the connection is back, a session reads Can't tell on Overview and in the list until its wait is read again" ea9e0b1b546d
 - test: `ui/test/refresh.test.tsx` "a failed refresh keeps what the page shows and says bunki isn't responding once, until both answer" 5aed9dd9cfea
 - test: `ui/test/handedon.test.tsx` "Start goes off in an open form once the list is lost, and comes back with it" e83fbe23caec
 
@@ -1102,7 +1102,7 @@ then, and while a message is on its way its text can't be sent a second time.
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
 - test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 28b43068be82
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 0909b487ae5f
 - test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 58de0c15f3bc
 - test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" f13da9419813
 - test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" e1b7e3b37c7e
