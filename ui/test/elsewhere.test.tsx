@@ -81,7 +81,7 @@ function waitOf(items: WaitItem[], state: State): WaitRead {
 interface Drawn {
   wait: SessionWait;
   rail: Rail;
-  // row is what the row's card and description say, header the header's list, overview
+  // row is the row's description, which its card shows with shorter times, header the header's list, overview
   // the session's entry on Overview.
   row: string;
   header: string[];
