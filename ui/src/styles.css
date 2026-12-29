@@ -3067,9 +3067,24 @@ code,
 
 .new-task button {
   justify-self: start;
-  padding: 5px 14px;
   border-radius: var(--r-6);
   font-weight: 600;
+}
+
+/* Each button is named, so a new one doesn't take this padding unasked. Start, Make,
+   Back and the two that answer whether to forget a workspace have no class of their
+   own, so they're reached by their place. */
+.new-task-acts .primary,
+.make-open,
+.make-retry,
+.make-record-open,
+.make-buttons .primary,
+.make-buttons .primary + button,
+.make-go-on,
+.make-dismiss-open,
+.make-dismiss p + button,
+.make-dismiss p + button + button {
+  padding: 5px 14px;
 }
 
 /* Start, and beside it what a press over an empty box says, so neither Start nor
