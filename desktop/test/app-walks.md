@@ -143,19 +143,19 @@ first-open prompts are recorded in the section's setup notes.
 - **Setup:** a session in J1b's workspace.
 - **Do:** Send a request that runs two commands in turn, each as its own
   Bash call: first a harmless one (for example `touch <file>`), then
-  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks to use Bash" with the
+  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks permission to run a command:" with the
   harmless command, press Deny.
-- **Expect:** the card goes, the conversation shows "Denied Bash: <the
+- **Expect:** the card goes, the conversation shows "Denied a command: <the
   command>", and the session's next action isn't the denied command.
 
 ## J2b: Allow once on an action that needs a credential
 
 - **Setup:** J2a's session, and the walk repository from setup step 6.
-- **Do:** On the next card, "Asks to use Bash", check its full command text
+- **Do:** On the next card, "Asks permission to run a command:", check its full command text
   is exactly the push. Press Allow
   once only then; a card with any other command, a different remote, a
   chained command or extra arguments is denied and noted.
-- **Expect:** "Allowed Bash: <the command>", and the conversation shows the
+- **Expect:** "Allowed a command: <the command>", and the conversation shows the
   push creating the branch. On the walk machine, the bare repository lists
   the new branch.
 
@@ -184,7 +184,7 @@ first-open prompts are recorded in the section's setup notes.
   can't answer it.", "Answer it in a terminal attached to the session:" and
   the `claude attach <id>` command with Copy. Press Copy, run the command in
   a terminal, answer the question there, and detach. A permission card
-  reading "Asks to use AskUserQuestion" instead is a defect (it was #70).
+  reading "Asks permission to use ask user question" instead is a defect (it was #70).
 
 ## J3d: Back in the app
 
@@ -224,10 +224,11 @@ numbered list under the section's result lines:
 
 J4 reads held only when the list's single entry is the terminal J3c names.
 
-## J5: A long conversation, newest first (FV15 clause 1)
+## J5: A long conversation, newest last (FV15 clause 1)
 
-J5a to J5e walk FV15 clause 1 as it stands since #157: a conversation reads
-newest first, with no order control in its header, and the three ways a
+J5a to J5e walk FV15 clause 1 as it stands since #552: a conversation reads
+oldest first and opens at its newest message, with no order control in its
+header, and the three ways a
 long conversation reads: every agent message shows (J5c), agent messages
 render as Markdown (J5d) and Earlier messages loads the window before the
 one shown (J5e). Each gets a result line, as above, in the results file's
@@ -284,33 +285,34 @@ section for the system.
 Before each check, open the conversation afresh: select another session,
 then this one again, so it starts on the latest window.
 
-### J5a: Newest first, with no order control
+### J5a: Newest last, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, the Message box and Send,
-  then any permission card or hand-off notice, then Show tool calls, then
-  the items with the newest at the top, and Earlier messages below them.
+- **Expect:** from the top under the header, Show tool calls, then Earlier
+  messages, then the items with the newest at the bottom, then any
+  permission card or hand-off notice, and the Message box and Send under them
+  all. Earlier messages is out of view until the items are scrolled up.
   The header holds no Oldest first / Newest first control. The line gives
   the order from the top, names the first and last note in the window and
   says whether a card or notice showed. It reads held only when the Message
-  box comes first, the items run newest to oldest downward, Earlier
-  messages is below them and the header has no order control.
+  box comes last, the items run oldest to newest downward, Earlier
+  messages is above them and the header has no order control.
 
-### J5b: A conversation opens at the top
+### J5b: A conversation opens at its end
 
-- **Do:** In the DevTools run, open another session, scroll the main region
-  (the column the conversation sits in) one wheel step, select the long
-  conversation, and read that region's `scrollTop` over the DevTools
-  protocol right after the switch and again a second later. The visual
-  reading comes from the launcher's window.
-- **Expect:** `scrollTop` reads 0 both times, with the Message box and the
-  newest note in view. The line gives both readings. It reads held only
-  when both are 0.
+- **Do:** In the DevTools run, open another session, scroll its
+  conversation (`.conversation-column`) one wheel step up, select the long
+  conversation, and read that element's `scrollTop`, `scrollHeight` and
+  `clientHeight` over the DevTools protocol right after the switch and
+  again a second later. The visual reading comes from the launcher's window.
+- **Expect:** `scrollHeight - clientHeight - scrollTop` is 4 or less both
+  times, with the Message box and the newest note in view. The line gives
+  both readings. It reads held only when both are 4 or less.
 
 ### J5c: Every agent message shows
 
-- **Do:** Press Earlier messages until it's gone and the record's first
-  request shows at the bottom.
+- **Do:** Scroll up and press Earlier messages until it's gone and the
+  record's first request shows at the top.
 - **Expect:** every numbered note from 1 to the last written, in order,
   the one written between two tool calls included. The line gives how many
   notes were written (from the record), how many showed and which, if any,
@@ -334,20 +336,21 @@ then this one again, so it starts on the latest window.
 
 - **Do:** Open the conversation afresh and press Earlier messages until
   it's gone. Note the numbers on either side of each seam, where the loaded
-  items meet the ones already shown. In the DevTools run, read the main
-  region's `scrollTop` right before and right after one press.
+  items meet the ones already shown. In the DevTools run, read how far the
+  first note in view is from the window's top (`getBoundingClientRect().top`)
+  right before and right after one press.
 - **Expect:** each press loads the window before the one shown, at the old
-  end below the items, and the numbers across each seam run on with no gap
-  or repeat. The view doesn't move: `scrollTop` reads the same before and
-  after the press. The line gives where the loaded items went, the numbers
-  either side of the seam and both `scrollTop` readings. It reads held only
-  if the loaded items went below, no seam has a gap or repeat and the view
+  end above the items, and the numbers across each seam run on with no gap
+  or repeat. The view doesn't move: that note is as far from the top before
+  and after the press. The line gives where the loaded items went, the numbers
+  either side of the seam and both readings. It reads held only
+  if the loaded items went above, no seam has a gap or repeat and the view
   didn't move.
 
 The FV15 clause 1 line under the results file's clause quote reads held
 when J5a and J5b both held, not walked when either was not walked and
 neither was not held, and not held otherwise, naming the sub-clause. FV15
-clause 1 asked for a setting; since #157 the clause is read as newest first
+clause 1 asked for a setting; since #552 the clause is read as newest last
 being the only order, which J5a checks. Under
 it go one line each for #140, #141 and #142, from J5c, J5d and J5e.
 

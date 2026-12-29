@@ -55,13 +55,19 @@ and counts once. A koto identity in two trees' answers is drawn once, under
 the tree that holds its listed raiser, else the first newest first.
 The Waiting screen draws the items as cards (`WaitingCards`, below), and says
 over them, by the top session's name, whose needs couldn't be read; a failed or
-unread needs read never draws a card or takes one out. A wait item is an entry that says what it waits on ("Permission
-prompt", "Question", "Dialog") and its age, with its permission card or hand-off
-notice under it. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
-Action, Check or Review) with its stop mark ("Session is stopped on this" or
-"Session isn't stopped on this"), the ask itself (see "An ask, closed and
-open"), and one button naming the raiser, its mark word when it's listed, and
-its age.
+unread needs read never draws a card or takes one out. A wait item is an entry with its permission card or hand-off
+notice, or, only where neither is there to say it, one sentence of what it waits on
+("Asks you a question."), the one the row's card has too. A question wait beside a
+question the same session recorded comes last and says "The session is stopped on a
+question in its conversation.": its dialog named no question, so it may be the recorded
+one or another. A wait whose kind isn't known says "on something" there. Once the
+conversation is read, its notice says it instead, over the recorded question.
+A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): the ask itself (see "An ask,
+closed and open"), and one button naming the raiser, its mark word when it's listed, and
+its age when the card holds more than one. Its kind (Ask,
+Action, Check or Review) and its stop mark ("Session is stopped on this",
+"Session isn't stopped on this", or "Can't tell if the session is stopped on this") are
+in the ask's hover text and the item's name, and in sight once the ask is open.
 A card's name and its button select its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 
@@ -110,7 +116,8 @@ waits: `WaitingCards`
 (`ui/src/WaitingCards.tsx`) gives each its own card with a gold top edge, so the
 cards are as many as the number says, but for a session that isn't counted. A
 card has the session's name, how long it has waited (its oldest question, or its
-permission request), "under" and its top session's name when it has one, its
+permission request; "4 min" from `waitedWords` in `ui/src/waits.ts`, whose full
+words a screen reader hears), "under" and its top session's name when it has one, its
 workspace when the list holds several, then its items. A permission request is
 answered in the card itself, with no card of its own inside. A card with anything
 else ends in "Open the session", since a question is answered there. A question
@@ -138,16 +145,41 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
 carries `settles("...")`: the rows, a branch's toggle and the entries. Give a new
-list's buttons that attribute and they're covered. A button that arrived or moved
-on the screen takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
-when the press began. That holds for the first list too, which comes when it's
-read and not when the window opens, so the second click of a double-click on a
-workspace opens nothing. A list that was read while the person chose comes with
-their pick, as their own doing, and only the row under the pointer waits. It covers any such button, not just the one under the
-pointer. The person's own scrolling and what their own press moved, Esc
-included, don't count, but for a button that their click brought under the
-pointer, which a double-click would hit, and for rows the browser scrolls back
-because the list got shorter. A scrollbar's thumb sends no pointer move while it's
+list's buttons that attribute and they're covered. A button that moved on the
+screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
+when the press began. It covers any such button, not just the one under the
+pointer.
+
+A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
+another button stood until less than 700 ms before, or stood already and stays, since a
+press there may be meant for that one. Only buttons count, no link or text field, and
+none under the list laid over a narrow window (`inert`). A message's Copy
+(`message-copy`) doesn't count either: there's one for each message, and measuring
+them all on every scroll costs more the longer the conversation. Anywhere else it takes a
+press at once: in the first list after
+the window opens, and in one that's back after it couldn't be read. The other
+button needs no `settles`: a workspace to choose has none, and the second click of
+a double-click on it opens no session. A list that was read while the person chose comes with
+their pick, as their own doing, and there too the entry under the pointer waits.
+
+A button that stays where it is and gets wider or taller over a place another one
+left, or whose neighbour goes from over it, takes no press by pointer in that place
+until 700 ms after the other one went. A row does that when its branch's arrow goes
+with the last session under it. The rest of the button takes a press at once, and so
+do Enter, Space and a screen reader's click, which press no place. One that only
+gets wider where none stood takes a press at once.
+
+A toggle
+lies over its row's last 24 pixels, so one that comes to a row already there waits, as
+it does once the first list's links are read. One that comes with its row doesn't. The names on the
+Waiting screen's cards wait wherever they arrive.
+
+The person's own scrolling and what their own press moved don't count, but for a
+button that their click brought under the pointer, which a double-click would hit,
+and for rows the browser scrolls back because the list got shorter. Esc, Command or
+Control with K or B, and the keys that move the list's edge are such presses, and so
+is what goes sideways while the edge is dragged. What a drag also moves up or down
+still waits. Frame holds clicks off the list's rows for a moment as it opens. A scrollbar's thumb sends no pointer move while it's
 dragged, so the scrolls of what the pointer is held down on count as the
 person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
@@ -155,8 +187,34 @@ covers it.
 
 ### The tree
 
+One line stands over the rows and stays while they scroll: the heading
+"Sessions" and the Tree and Flat control (`TaskListHeader`). The rows, and any
+notice about the list, are in `.rail-scroll` under it. A list of one workspace has no
+line that names it, since the top bar does; with several, each has its line.
 Every tree node with children has
-a toggle that collapses and expands its whole subtree; a collapsed row shows
+a toggle that collapses and expands its whole subtree. It's the row's own last
+24 pixels and as tall as the row. Under the pointer or with the focus its arrow takes the
+place of the state's word, which goes out of sight (`opacity`) and stays for a screen
+reader. At rest an open node's doesn't show, and a collapsed one's is a small arrow at the
+row's edge with 4 pixels of air before it, which the name gives up. Where a finger can
+press (`hover: none` or `any-pointer: coarse`) every arrow shows, large, in 24 pixels of
+its own after the word. The keyboard and a screen reader reach
+all of them. A press on the toggle folds, and one anywhere else on the row opens the
+session, never both.
+
+A collapsed row's name keeps room for six letters down to the narrowest list, 240 pixels.
+What gives way first in a narrow list, one after the other: " on you", the state's whole
+word, then "+N". The shape and the count of Stuck sessions stay. A row whose whole word is
+hidden ends in a count, so it has 24 pixels after it for the large arrow. That begins under 288
+pixels (`NARROW`), and where a finger can press, just under the usual 304 (`snug`), since
+the arrow takes room there.
+
+Nothing may lie over the arrow, or a part of it that's drawn doesn't fold:
+the list's scrollbar has the 8 pixels beside the rows, there whether it scrolls or not
+(`scrollbar-gutter`), and the list's edge (`.list-edge`) begins a pixel inside the
+list's right side. The list hides what's over sideways, since Chrome lays
+out a sideways bar for a moment as a branch opens, which `useSettle` takes for a
+shorter list. A collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
 selected session is marked (`holds-selected`, a dashed edge, and its count's
 title says so), and the collapsed set is kept while
@@ -168,10 +226,38 @@ nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
 list with their true `aria-level`. A generation steps in by 14px on `.task-children`
 and 8px on its items; from the third nested list on only by the 8px, and from
 the fifth not at all, so a deep name keeps its room. The test fails if another
-rule adds to them. The
+rule adds to them. A child's row steps back out by its indents, so its fill runs the
+list's whole width, and its words in again; the branch lines lie over the fill and
+take no press. The
 Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
+
+### The card beside a row
+
+A row has no title. `useRowCards` (`ui/src/RowCard.tsx`), which `TaskList` calls, opens a
+card beside it with what it leaves out: 500 ms (`REST_MS`) after the pointer came to rest on it, a
+finger never, and at once when it gets the focus from the keyboard. The card holds the
+whole name, the state's shape and word, and the sentences of `rowSentences`
+(`ui/src/rowSentences.ts`): what the session waits for or how long ago it stopped, what to do
+about a Stuck one, why it takes no messages, who started it and when, its workspace in a
+list of several, and what's under it. A fact the page doesn't have is left out, and the
+time of a state only stands there where a recorded wait gives it. The row's button has the
+same sentences as its `aria-description`, so a screen reader hears them once, and the card
+is hidden from it.
+
+The card is drawn in the page's body, since the list would cut it off, and moves
+nothing. `cardPlace` puts it 10 pixels right of the row and keeps it in the window, also
+at 480 with the list laid over the page, where it lies over the rows' ends. It goes with
+the pointer or the focus, on any press, on Escape, and with its row.
+
+A press on the card does nothing, and one elsewhere closes it and still does what it's
+for. For `SETTLE_MS` after the card goes, moves or gets smaller under the pointer, or is
+pressed, the place it covered takes no press. A card that goes because the pointer left its
+row leaves no wait, wherever the pointer lands: a fast mouse is in the card's place before
+the card is gone, and means what lies there. That's a listener on the document and not a layer as Frame's, so that the rows
+in that place still show the pointer. The keyboard's own clicks pass.
+`ui/test/rowcard.test.tsx` covers all of this.
 
 ## An ask, closed and open
 
@@ -181,17 +267,17 @@ answer, and reads no list, selection or timer. Nothing calls `onAnswer` yet:
 answering is bunki#186, and until then the open ask has no control that answers
 or looks like it does.
 
-Closed, it's two lines: what the ask needs, a button that opens it, and koto's
-question. The first line is there from the first draw, one line high and cut
-with an ellipsis, so nothing below moves when the content arrives. Until then,
-or when there's none, it says so: "Reading the details", "No details came with
-this ask", "The details couldn't be read" or "bunki can't show the details of
-this ask". A content that doesn't say what's needed leads with its label, and
-one without that with "Details". It opens in every case. The question is always
-koto's own text, for the same reason; the content's shows in the open ask, as
-"Question in full", only when it differs.
+Closed, it's koto's question alone, on the button that opens it, so nothing below
+moves when the content arrives. The button's hover text, which is its description too,
+says what the ask needs and the lines its caller gives (`hint`): on the Waiting screen its
+kind and whether the session is stopped on it. The content's own question shows in the
+open ask, as "Question in full", only when it differs.
 
-Open, it adds the background, the problem, the command with a Copy button, the
+Open, it says those lines first, in sight, since a finger has no hover text; the
+hover text goes then. A content that isn't there says why: "Reading the details", "No
+details came with this ask", "The details couldn't be read" or "bunki can't show the
+details of this ask". It opens in every case. Then come what's needed, or the content's
+label when it doesn't say, the background, the problem, the command with a Copy button, the
 possible answers with their reasons, what waits on the answer, and
 `/shirabe:pending` with a Copy button, which is what to type in the session
 that asked. All of it is koto's text as bunki-core escaped and cut it, put in
@@ -236,7 +322,9 @@ of three shapes, and `frameOf` in `ui/src/frameShape.ts` alone says which, from 
 window's width, what the person chose and whether they asked to see the list:
 
 - The list, beside the main area, 304 pixels wide until its edge is moved, and
-  288 to 400 after that.
+  240 to 400 after that. Under 304 it's marked `snug` and under 288 (`NARROW`)
+  `narrow`, for what a collapsed row gives up (see "The tree"); a screen reader still hears
+  it all.
 - The bar, 80 pixels wide, with an icon and a word for each place. It's there when
   the person folded the list, and when the main area would get less than 400 pixels
   beside the list. Nothing is written in the second case, so a wider window has the
@@ -271,20 +359,31 @@ counts the replies its session has given since the person left it (`ui/src/chat.
 the turns that ended while this page looked, so a reload starts from none, and a
 session that stops to ask has given none.
 
-A main area of another width wraps its text anew. In a conversation, when the list is
-folded, unfolded or dragged, Frame puts one thing back where it was in the same draw
-(`readingIn`): the first item whose top is in view, or, when one item fills the view,
-the line at the upper edge. What stands above the kept item moves, the end of an item
-the upper edge cuts among it. Until the person scrolls, later changes keep the same
-thing, so a drag doesn't creep and unfolding undoes a fold. A list laid over the main
-area changes no width and moves nothing. A resized window has wrapped the text before
-Frame measures it, and the place on Overview and the Waiting screen isn't kept.
+A main area of another width wraps its text anew. A conversation keeps its own
+reading place then (`useReadingPlace`), whatever changed the width: the list folded,
+unfolded or dragged, or the window resized. Frame only sets the widths. A list laid
+over the main area changes no width. The place on Overview and the Waiting screen
+isn't kept.
 
 The choice is in the window's `localStorage` under `bunki.frame`, by workspace, for
 the 20 used last (`readFrame` and `writeFrame`). A drag writes once, at its end. The
 page's policy allows no style attribute, so Frame sets the widths through the
 elements' style objects before the browser draws. `ui/test/frameShape.test.ts`,
 `fold.test.tsx`, `overlist.test.tsx` and `chat.test.ts` cover all of this.
+
+Two keys work from anywhere in the window, with Control, or with Command on a Mac
+(`ui/src/keys.ts`; Frame hears them). K puts the focus in the search field and opens the
+list first if it's folded; B is the fold button. On a Mac, Control with either works too,
+but in a text field it's the system's own editing key and is left alone. The browser's
+meaning is stopped only where the page's applies, so K does nothing here while a window has
+no field. In a prompt with `aria-modal`, which has to be answered first, neither does. The field and the fold button name their key in their hover text (`keyName`).
+
+One press of Escape closes one thing, in this order: the card beside a row, the list laid
+over the main area, what's typed in the search, then what the view does with it. Each
+listener that used the press calls `preventDefault`, and the next one leaves a press with
+`defaultPrevented` alone. One that's held down does nothing more. The listeners are all on
+the document, so they're asked in the order they were added. The search field comes only once
+the window has a workspace, so App adds its own anew then, after the field's.
 
 A test that compares two elements says so with `assert.ok(a === b)`: a failed
 `assert.equal` prints both, and through them the whole page, which takes gigabytes.
@@ -301,10 +400,13 @@ While something is sought, `TaskList` draws the sessions that have it with `Flat
 and the usual rows, whatever the stored view, and leaves the view and the folded
 branches alone. So there's nothing to put back but the scroll. `useFind` reads that
 before the found rows are drawn, since a browser moves a list that got shorter at once.
-It takes the scrolling element to be the parent of `TaskList`'s own element.
+Its `list` goes on the element that scrolls, `.rail-scroll` in `TaskList`. When Tree or Flat
+turns the list into the other layout during a search, that one stands at its top once the
+field is empty, since the place that was kept is the first one's.
 
-Escape in the field empties it and stops there. Frame hears the key first, so a list laid
-over the page goes away and the text stays.
+Escape empties the field from anywhere but another text field, and stops there. When the
+focus was in the list it goes to the field, since the row may be drawn anew. Frame hears
+the key first, so a list laid over the page goes away and the text stays.
 
 The found rows are under the guard in `ui/src/settle.tsx` as any row is: typing moves
 them, and typing isn't the person's own scrolling, a space included. An
@@ -317,14 +419,16 @@ and `findfield.test.tsx` cover this.
 The window is a top bar over two regions, the rail and the main area, which
 takes the width the rail leaves, but for 8 pixels; the empty third
 column is still in the markup, with `display: none`. The window itself never
-scrolls: each region scrolls on its own and is positioned (`.rail-scroll` and
-`.column` in `ui/src/styles.css`), so a box drawn out of the flow in it, such as the
+scrolls: each region scrolls on its own, but for the main area while a
+conversation shows, whose own column scrolls then, or on a low window the whole
+conversation. Each is positioned (`.rail-scroll` and `.column` in
+`ui/src/styles.css`), so a box drawn out of the flow in it, such as the
 rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
-rail in both views, the Waiting screen, Overview, and a conversation in both
-orders with its tool calls hidden and shown. The top bar also names
+rail in both views, the Waiting screen, Overview, and a conversation with its
+tool calls hidden and shown. The top bar also names
 the window's workspace and, in the app, has "New window", which opens a
 window on the chooser. While the window chooses its workspace the main area
 shows the chooser instead of Overview or a conversation. The main area
@@ -509,37 +613,123 @@ calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
-A conversation reads newest first, with no setting and no other order: the
-message box, then the permission card, question card or hand-off notice, then
-the tool-call control under the header, with the items latest first below them and
-Earlier messages under the items. The page keeps the reading position itself
-(`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:
-none` on the conversation): at the top of the main region new items show
-under the controls and the view stays at the top, and scrolled down into
-older items, the first item reaching below the region's top stays where it
-was as items arrive above it. When a card or a notice arrives, changes or
-leaves while the message box is in view, the box stays where it was instead,
-since only one of the two can; at the very top nothing can make up for the
-line the header gains when a session stops, so the box moves by it. An Earlier messages load
-puts the older window under the items, below that item, so it moves nothing.
-A newly shown view starts from the top, and a move the page didn't make on a
-refresh (the window resized, or the page's own reset to the top) is taken as
-it is, never undone by the next refresh. `ui/test/order.test.tsx`,
-`ui/test/refresh.test.tsx` and the reading-position cases in
-`ui/test/earlier.test.tsx` cover it.
+What was sent to a session stands at the right on a shade of its own, as typed,
+and what the session wrote at the left with no shape. No name of a message's kind shows: a
+hidden line (`.message-by`) says "Request", "Sent to the session" or "The session".
+The record doesn't say who sent a message, and another session can, so it never says
+"you". The day line over a day's first message is a list element with no
+`data-item`, so the reading place is kept by the message and not by the day, which
+goes to an earlier message once that loads. Only messages begin a day. The row under
+a message with its time and Copy (`ui/src/MessageTools.tsx`) always takes its room
+and only its opacity changes, so nothing moves under the pointer; its Copy is a
+Tab stop on each message. Every time of day in the page comes from `ui/src/times.ts`, and
+`useToday` there draws the days anew past midnight; `ui/test/times.test.ts` fails on
+another way of writing one. `ui/test/messagelook.test.tsx` covers the rest.
+The messages, the cards and Earlier messages stand in a column at most 700 pixels
+wide, centred in the part that scrolls, which itself runs to the sheet's edges: the main
+area has no padding while a conversation shows, and each part brings its own.
+A conversation reads oldest first, as a chat does, with no setting and no other
+order. The header, its notices and the tool-call control stay at the top and the
+message box at the bottom. The notice a refused or unclear removal leaves is one
+of them: the top part scrolls when it's too tall, and the page scrolls it to the
+notice when that comes (`show` in `useReadingPlace`, below). Between them a column scrolls by itself
+(`.conversation-column`, a Tab stop named by the session's name, so the keys that
+scroll reach it): Earlier
+messages, the items with the latest last, an empty place for messages the page
+draws itself (`.conversation-own`), then the permission card, the question card
+or the hand-off notice. The main region never scrolls while a conversation
+shows: the header takes at most 30 percent of the conversation's height, the box 50,
+and a notice of a start over it 40 percent of the main area, and each scrolls when it
+needs more. A conversation shorter than the column stands at its lower end, over the
+box.
+The page decides itself what the column shows (`useReadingPlace` in
+`ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
+every commit and whenever the column or what it holds changes size. A
+conversation opens at its end and follows it: new items show there. A scroll up,
+of half a pixel or more, stops that, and the first item in view then stays where it is, whatever arrives,
+loads or goes above or below it. When the column's width changes, a long item cut by
+the upper edge breaks its lines anew over the edge too. So then the first item or
+card whose top is in view stays instead, or, when one item fills the view, the line
+at the upper edge does. Where the scroll's own end or start keeps it from its place,
+it's back there once another width leaves room. At the same width the cut item stays, so what's opened in it
+opens downward from what was pressed. A scroll back to the end starts it again, and so
+do a message that leaves the box and the button that shows over the column's lower
+edge while the end is out of view. That button says "Newest messages", or
+"Waiting on you" while a card out of view waits for an answer, and then goes to
+the start of a card the person hasn't seen yet. It says that at the end too, when a
+request came above a question whose buttons kept their place. In a column too low for both, it
+doesn't show once a waiting card stands in the upper half, whose words it would
+cover. A column the browser itself scrolled back, since what it holds got shorter,
+counts as neither.
+While the view follows the end, a card in it keeps its buttons where they are on
+the screen as items arrive above it or its own text grows. One whose buttons
+aren't in view keeps its start instead, and one taller than the column shows from
+its start.
+On a low window there's no room for three parts, so the header, the column and the box
+scroll as one, `section.conversation`, and the box doesn't stay in place. A window is
+low under 640 pixels high when it's narrower than 900, and under 560 otherwise. One
+media query in `ui/src/styles.css` says so and nothing else does: `scrollerOf` in
+`ui/src/conversationOrder.ts` asks the column's style what scrolls. The above
+holds there too, with the end where the column's end meets the lower edge and the box
+after it, but for two things: a message sent by a person who has scrolled on to the box
+leaves the view there, and the button also shows over a waiting card in the upper half. The field with the focus stays where it is as long as it's in view, and what
+arrives goes up from there: a card that comes isn't scrolled to, and "Waiting on you"
+shows once its buttons are out of view. Without the focus in a field, the box stays
+once the person has scrolled on to it. As the window gets lower or higher, either goes
+with its lower edge. A short conversation still fills the window, so
+what arrives takes up its empty room first. When a removal's notice comes, the view
+goes to it from anywhere and stays there as more arrives, a short conversation's too,
+until the person scrolls or presses the button. `show` has to run after the hold that
+follows every commit, which would otherwise move the view on by the notice's height.
+That button stands on a strip over the
+whole lower edge, 2.5rem high. What's under the strip counts as out of view whether
+the strip shows or not, and `scroll-padding-bottom` keeps what Tab reaches and the line
+being typed clear of it, so the two heights go together. As a window gets low or stops
+being low, the end stays the end, and else the first item whose start is in view keeps
+its distance from the upper edge.
+In a narrow window a card's two buttons stand one over the other, the first on top, so
+that they don't stick out and scroll the column sideways.
+In the message box everything that comes and goes stands over the field: the line
+that says to answer above, the held message, the warnings, what came of the last
+send and the choice of how to send. So the box grows upward, and the field and
+Send keep their places. In a window up to 30rem high the field is one line high, and
+while the choice shows, its "Message" caption stays for screen readers only, so more
+of the conversation shows. Tab goes
+from the choice to the field to Send, whose description names the chosen way.
+A switched session opens at its end. `ui/test/order.test.tsx`,
+`ui/test/refresh.test.tsx`, `ui/test/boxplace.test.tsx` and the reading-position
+cases in `ui/test/earlier.test.tsx` cover it, over the made-up layout in
+`ui/test/column.ts`.
 A permission card or a question never takes a click or a key press meant for
 what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
 permission card in the conversation and on the Waiting screen alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
 When the card appears, or anything but a scroll moves it, so that Allow once or
 Deny, or one of a question's controls, would sit under the resting pointer, it
-leaves room above the card before the page is drawn, which stays, though a later
-move that brings a button to the pointer takes it away if the buttons would be
-clear without it; a question's goes once it's answered and gone. For 700
+leaves room above the card before the page is drawn. In a conversation the card
+stands at the end of a column that shows its end. When the buttons have no place
+left below the pointer there, the room goes under the card instead (`card-room-below`)
+and the column scrolls by as much, which lifts them over the pointer. It does so
+only while the view follows the end: scrolled up, the room goes above, as elsewhere,
+and the line being read stays. The room
+stays, though a later move that brings a button to the pointer takes it away if
+the buttons would be clear without it. On a low window with the person at the message
+box, the room always goes under the card and the buttons go up, over the upper edge if
+they must, since room above would push the field down as they type. The room above a question also goes once the question is
+answered and gone. For 700
 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's
 moves the card, it drops every click on the card, one a key makes included,
 judged by the time the press was made. A mouse press or a tap it drops doesn't
 move the focus either, or the next space typed would press the button.
+The button to the newest end lies over the column's lower edge, and in a narrow
+window over a card's buttons; on a low window its strip does. When it goes, moves or gets narrower and so leaves
+free a part of one it lay over or stood close beside, that counts as a move of the card too, and what the
+button lay over counts as not having been under the pointer. When it went by itself,
+as when a question ends elsewhere, and the pointer was on it, the card makes room as above. After a press on it,
+or the person's own scroll, no room is made: the card stays where that put it, and
+only takes no press for the 700 milliseconds. The button takes none itself for as
+long after it comes. If it has the focus as it goes, the column gets it, where the
+keys go on scrolling and Enter answers nothing.
 It looks for a move when the page's elements change, when the window is resized,
 when the card or anything around it changes size (a font that arrives), once all
 the fonts are there, when the page is scrolled, and as each press begins. A
@@ -552,14 +742,15 @@ which is below zero when Enter, a space or a script made it, so whatever else is
 pressed meanwhile doesn't let a held press through. A space is the exception:
 when a click that may have been its own is dropped while it's held, as a
 script's may be, or any press's in an old browser, letting go of it may answer.
-A click that doesn't say where it came from is dropped if any press was too
-early. A press ends when it's let go of, or, if it's a mouse's and the page
-didn't hear the release, when the mouse moves with no button down. It stays
-known after that, since its click comes later, and one on a choice's label makes
-a second, on the choice. So that a key that made no click doesn't cost a later
-press its answer once it's up, a space let go of is forgotten at the next press,
-Enter and an arrow key as they're let go of, and Enter and a space typed in the
-answer field, which click nothing, aren't remembered at all. The space bar
+A click that doesn't say where it came from is dropped if any press the card
+still knows of was too early. A press ends when it's let go of, or, if it's a
+mouse's and the page didn't hear the release, when the mouse moves with no button
+down. A pointer's press and a space stay known after that, until the card next
+moves, since their click comes later, and one on a choice's label makes a second,
+on the choice. A space let go of is also forgotten at the next press on the card,
+and Enter and an arrow key as they're let go of. Enter and a space typed in the
+answer field click nothing, so they aren't remembered at all. Otherwise a key
+that made no click could cost a later press its answer. The space bar
 counts as a space even where Option makes it type another one. Once Tab is
 pressed, without Ctrl, Alt or Meta, the focus isn't the press's doing, so the
 card leaves it where Tab brings it.
@@ -703,6 +894,38 @@ finish" wait for what `core-sessions.md` lists as not known about them. And a
 run that grows moves its oldest shown row behind the button, also when that row has the
 keyboard's focus or is the open one.
 
+### The conversation's new header
+
+`ConversationHeader.tsx`, `MoreMenu.tsx` and `RemoveQuestion.tsx` are the header,
+its menu and the question before a removal. No view draws them yet: the
+conversation still has its earlier header and `RemoveView`, and the tests draw the
+new parts through `ui/test/headerpage.tsx`.
+
+The step is the last active workflow's state with its separators read as spaces
+(`stepWords.ts`), never a title made up for it. The state's own name shows beside
+it under the pointer and on focus, and so does a session name that's cut off,
+which takes a Tab only then. A state that can't be read leaves no dot and no gap,
+and the line under the header says so.
+
+The menu and the question take Escape on the way down, before the page's own
+Escape would go home, and keep taking it while the key stays down
+(`escapeKey.ts`), so one press closes one thing. An Escape that ends the
+composing of a letter is the keyboard's and closes neither. A line that changes under the
+header closes neither and moves no focus. Opened by key the menu puts the focus on
+an item; opened with the mouse it takes the focus itself, and the first arrow goes
+to the first item. The browser then draws the page's ring around the menu only when
+the keyboard was used last, and no rule takes it away. The question covers the main area only, so the
+list stays usable; what draws it has to make everything under it `inert` while
+`open` is true, and to put it in a box that doesn't scroll itself, or the dimming
+scrolls away. After a press on an item or a button, `pressCover.tsx` keeps an
+empty box in the same place for a moment, so a double click's second click reaches
+nothing. The box is drawn at the end of the page's body, since the header turns
+`inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.
+
+A refusal, or an answer that can't be read, closes the question and is said under
+the header, after the wait's lines and before the step history, so a long history
+doesn't push it out of a low window. The menu offers the removal again.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
@@ -734,8 +957,9 @@ yet. `drafts.ts` is still the one the page uses.
 
 A question of the session that bunki-core holds
 ([how](core-permission-requests.md)) shows as `ui/src/QuestionCard.tsx`, in the
-conversation only, below the message box and any permission card, with the
-session's words in one shaded block per question and bunki's outside them. Words
+conversation only, after the items and any permission card, with the
+session's words in one shaded block per question and bunki's outside them, under "The
+session asks, in its own words:". Words
 typed for a question that goes away before they're sent, and the sentence that
 says a reply failed, stay there until the person closes them or leaves the
 conversation. What came of an answer or a Dismiss stays until the next question.
@@ -749,7 +973,7 @@ bunki can't tell yet. Once the conversation has the question's line, whose id is
 sent and why, with the typed words back. A reply dropped that late brings its card back
 even under a newer question.
 While a question the page can answer shows, the message box says to answer it in
-the card below, as it does for a permission card, and while the session is
+the card above, as it does for a permission card, and while the session is
 Waiting on you also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
 `ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

@@ -17,7 +17,7 @@ const ids = (html: string) => [...html.matchAll(/data-item="([^"]*)"/g)].map((m)
 
 test("a part left out shows as a notice at its place", () => {
   const html = page([prompt, { id: "line@120", kind: "omitted" }, closing]);
-  assert.deepEqual(ids(html), ["c1", "line@120", "p1"], "newest first");
+  assert.deepEqual(ids(html), ["p1", "line@120", "c1"], "oldest first");
   const sentence = "Something is left out here: this part of the session&#x27;s record is too long for bunki to show.";
   assert.ok(html.includes(`<li data-item="line@120" class="notice">${sentence}</li>`), html);
 });
@@ -25,6 +25,6 @@ test("a part left out shows as a notice at its place", () => {
 test("an item of a kind the page doesn't know shows nothing and breaks nothing", () => {
   const later = { id: "x1", kind: "some_later_kind", text: "from a newer bunki-core" } as unknown as Item;
   const html = page([prompt, later, closing]);
-  assert.deepEqual(ids(html), ["c1", "p1"]);
+  assert.deepEqual(ids(html), ["p1", "c1"]);
   assert.ok(!html.includes("from a newer bunki-core"));
 });

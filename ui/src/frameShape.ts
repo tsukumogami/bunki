@@ -1,7 +1,9 @@
-// The sizes of the window's parts, in pixels. A narrower list cuts Waiting on
-// you in a folded row that counts over a hundred stuck sessions, beside a
-// scrollbar that takes room.
-export const LIST = { min: 288, usual: 304, max: 400 };
+// The sizes of the window's parts, in pixels.
+export const LIST = { min: 240, usual: 304, max: 400 };
+// NARROW is the width under which a collapsed row has no room for all it says:
+// styles.css has what gives way there. For a finger, whose arrow takes room of its
+// own, that begins just under the usual width (the class snug).
+export const NARROW = 288;
 export const BAR = 80;
 // The gutter at the window's right edge, and the least the main area has
 // while the list is open beside it.

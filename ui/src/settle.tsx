@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { SETTLE_MS } from "./cardPlace";
+import { pressed } from "./keys";
 
 // A row of the session list, or an entry of another list, can move under a
 // resting pointer: a session starts or ends, the setup band comes, the page
@@ -29,8 +30,8 @@ const TEXT_FIELDS = new Set(["input", "textarea"]);
 // LET_GO_MS is how long after a press is let go of its click may still come.
 const LET_GO_MS = 1000;
 
-// Place is where a guarded button is on the screen, and how far everything
-// around it was scrolled then.
+// Place is where a button is on the screen, and how far everything around it was
+// scrolled then. Every button's is kept, guarded or not, but a message's Copy's.
 interface Place {
   top: number;
   bottom: number;
@@ -40,27 +41,71 @@ interface Place {
   across: number;
   // room is how far everything around it can be scrolled.
   room: number;
+  // covered says that nobody could press it, as under the list laid over a
+  // narrow window.
+  covered: boolean;
 }
 
 const differ = (a: number, b: number) => Math.abs(a - b) >= 1;
+
+const overlap = (a: Place, b: Place) =>
+  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) >= 1;
+
+const inside = (place: Place, { x, y }: { x: number; y: number }) => x >= place.left && x < place.right && y >= place.top && y < place.bottom;
+
+// onEdge says whether something is the list's edge, which the person drags or
+// moves with a key.
+const onEdge = (target: EventTarget | null) => (target as Partial<Element> | null)?.getAttribute?.("role") === "separator";
+
+// AT_ONCE are the buttons that take a press as soon as they arrive, but for one
+// that arrives where another button was at the last look or just before: a
+// list's rows, a branch's toggles and Overview's entries. Any other button waits
+// wherever it arrives.
+const AT_ONCE = /^(row|toggle|overview):/;
+
+// Name tells a button from the others: what it's for when it's guarded, and
+// the button itself when it isn't.
+type Name = string | Element;
 
 // useSettle guards every button that `settles` marks, wherever on the page it
 // is. App calls it once.
 //
 // After each change to the page, before it's drawn, and after each scroll and
-// resize, it looks at where the guarded buttons are. One that wasn't there
-// before, or that moved on the screen, takes no press for SETTLE_MS: no click,
-// Enter or Space. A press is judged by when it began, so one already on its way
-// as the button moved, or held since before, is dropped too.
+// resize, it looks at where the buttons are. A guarded one that moved on the
+// screen, or that arrived, takes no press for SETTLE_MS: no click, Enter or
+// Space. A press is judged by when it began, so one already on its way as the
+// button moved, or held since before, is dropped too.
+//
+// A row, a toggle or an entry that arrives waits only where another button,
+// guarded or not, stood until less than SETTLE_MS ago, or stood already and
+// stays, as a row does under a toggle that comes to it. A press there may be
+// meant for that one. So the first list takes a press at once, but not the
+// second click of a double-click on a button that stood in its place. Only
+// buttons count, no link or text field, and none under the list laid over a
+// narrow window, where nobody could press it. A message's Copy doesn't count
+// either: there is one for each message, and measuring them all would make every
+// scroll dearer as a conversation grows. So a row that comes where a Copy just
+// was takes a press at once.
+//
+// A guarded button that stays where it is can still take over another's place:
+// it gets wider or taller over it, or what lay over it goes, as a branch's arrow
+// does with the last session under it. Then only that place on it takes no press
+// by pointer, until SETTLE_MS after the other one went. The rest of it does, and
+// so do a key and a screen reader.
 //
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
-// what their own press did at once, as folding a branch does, or Esc going to
-// Overview, but for a button that a click brought under the pointer, which
-// a double-click would hit.
+// what they did at once themselves: with a press, as in folding a branch, but for
+// a button that a click brought under the pointer, which a double-click would
+// hit; with Esc or one of the keys in keys.ts; or by moving the list's edge.
 export function useSettle(): void {
   useEffect(() => {
-    let last = new Map<string, Place>();
+    let last = new Map<Name, Place>();
+    // left is where buttons were until they moved or went, and when that was.
+    let left: { name: Name; place: Place; at: number }[] = [];
+    // parts are the places of others that a button took over where it stands, and
+    // when each of those went.
+    let parts: { key: string; place: Place; at: number }[] = [];
     // since is when each button last moved or arrived.
     const since = new Map<string, number>();
     let scrolledAt = -Infinity;
@@ -74,31 +119,36 @@ export function useSettle(): void {
     // held is what the pointer is pressed on.
     let held: EventTarget | null = null;
 
-    // places finds the guarded buttons that are laid out. The tests' DOM lays
+    // places finds the buttons that are laid out. The tests' DOM lays
     // nothing out, unless a test gives it a layout.
     const places = () => {
-      const found = new Map<string, Place>();
-      const scrolls = new Map<Element, { down: number; across: number; room: number }>();
-      const scrolled = (el: Element | null): { down: number; across: number; room: number } => {
+      const found = new Map<Name, Place>();
+      type Around = Pick<Place, "down" | "across" | "room" | "covered">;
+      const seen = new Map<Element, Around>();
+      const around = (el: Element | null): Around => {
         if (el === null) {
-          return { down: 0, across: 0, room: 0 };
+          return { down: 0, across: 0, room: 0, covered: false };
         }
-        let sum = scrolls.get(el);
+        let sum = seen.get(el);
         if (sum === undefined) {
-          const outer = scrolled(el.parentElement ?? null);
-          sum = { down: outer.down + el.scrollTop, across: outer.across + el.scrollLeft, room: outer.room + el.scrollHeight - el.clientHeight };
-          scrolls.set(el, sum);
+          const outer = around(el.parentElement ?? null);
+          sum = {
+            down: outer.down + el.scrollTop,
+            across: outer.across + el.scrollLeft,
+            room: outer.room + el.scrollHeight - el.clientHeight,
+            covered: outer.covered || el.hasAttribute("inert"),
+          };
+          seen.set(el, sum);
         }
         return sum;
       };
       for (const button of Array.from(document.querySelectorAll("button"))) {
-        const key = button.getAttribute(SETTLES);
-        if (key === null || typeof button.getBoundingClientRect !== "function") {
+        if (button.getAttribute("class") === "message-copy" || typeof button.getBoundingClientRect !== "function") {
           continue;
         }
         const { top, bottom, left, right } = button.getBoundingClientRect();
         if (bottom > top) {
-          found.set(key, { top, bottom, left, right, ...scrolled(button.parentElement ?? null) });
+          found.set(button.getAttribute(SETTLES) ?? button, { top, bottom, left, right, ...around(button.parentElement ?? null) });
         }
       }
       return found;
@@ -108,20 +158,47 @@ export function useSettle(): void {
       const now = performance.now();
       const at = places();
       const byPerson = now - scrolledAt < SCROLLED_MS;
+      left = left.filter((gone) => now - gone.at < SETTLE_MS);
+      parts = parts.filter((part) => now - part.at < SETTLE_MS);
+      for (const [name, place] of last) {
+        const is = at.get(name);
+        if (is === undefined || differ(is.top, place.top) || differ(is.bottom, place.bottom) || differ(is.left, place.left) || differ(is.right, place.right)) {
+          left.push({ name, place, at: now });
+        }
+      }
+      // The last look's buttons count too, those that stay among them, but not
+      // this look's: a toggle that comes with its row lies over it from the start.
+      const stood = [...left, ...Array.from(last, ([name, place]) => ({ name, place }))];
+      const taken = (key: string, place: Place) => stood.some((other) => other.name !== key && !other.place.covered && overlap(other.place, place));
       for (const [key, place] of at) {
+        if (typeof key !== "string") {
+          continue;
+        }
         const was = last.get(key);
+        // What goes sideways while the person drags the list's edge is theirs.
+        const by = own ?? (was !== undefined && !differ(place.top, was.top) && onEdge(held) ? "key" : null);
         if (was !== undefined) {
           const down = place.top - was.top;
           const across = place.left - was.left;
           if (!differ(down, 0) && !differ(across, 0)) {
+            const reached = left.filter(
+              (gone) => gone.name !== key && !gone.place.covered && overlap(gone.place, place) && (!overlap(gone.place, was) || (gone.at === now && !at.has(gone.name))),
+            );
+            for (const gone of reached) {
+              if (by === null || (by !== "key" && inside(gone.place, by))) {
+                parts.push({ key, place: gone.place, at: gone.at });
+              }
+            }
             continue;
           }
           const shorter = place.room <= was.room - 1;
           if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
             continue;
           }
+        } else if (AT_ONCE.test(key) && !taken(key, place)) {
+          continue;
         }
-        if (own !== null && !(own !== "key" && own.x >= place.left && own.x < place.right && own.y >= place.top && own.y < place.bottom)) {
+        if (by !== null && (by === "key" || !inside(place, by))) {
           continue;
         }
         since.set(key, now);
@@ -170,7 +247,8 @@ export function useSettle(): void {
       if (key !== undefined && SCROLL_KEYS.has(key) && !typed) {
         scrolledAt = e.timeStamp;
       }
-      if (key === "Escape") {
+      // So do the keys that open the list or move its edge.
+      if (key === "Escape" || (key !== undefined && (onEdge(e.target) || /^[BK]$/.test(pressed(e as KeyboardEvent) ?? "")))) {
         mine("key");
       }
       if (key === undefined || key === "Enter" || key === " ") {
@@ -182,6 +260,9 @@ export function useSettle(): void {
     };
     const ended = (e: Event) => {
       if (e.type !== "keyup") {
+        if (onEdge(held)) {
+          mine("key");
+        }
         held = null;
       }
       if (began !== null && began.byKey === (e.type === "keyup")) {
@@ -197,7 +278,9 @@ export function useSettle(): void {
         el = el.parentNode as Element | null;
       }
       const key = el === null ? null : el.getAttribute(SETTLES);
-      if (key !== null && at < (since.get(key) ?? -Infinity) + SETTLE_MS) {
+      // A key and a screen reader press the button, not a place on it.
+      const onPart = made !== null && !made.byKey && parts.some((part) => part.key === key && at < part.at + SETTLE_MS && inside(part.place, { x: e.clientX, y: e.clientY }));
+      if (key !== null && (onPart || at < (since.get(key) ?? -Infinity) + SETTLE_MS)) {
         e.preventDefault();
         e.stopPropagation();
         return;

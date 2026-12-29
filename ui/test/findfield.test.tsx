@@ -38,7 +38,7 @@ function family(): Core {
 
 const box = (page: Page) => inputs(one(page.root, "find"))[0] as Input;
 const names = (page: Page) => byClass(page.side, "task-name").map((e) => e.textContent);
-const scroller = (page: Page) => one(page.side, "task-list").parentNode as FakeElement;
+const scroller = (page: Page) => one(one(page.side, "task-list"), "rail-scroll");
 const isTree = (page: Page) => byClass(page.side, "tree").length > 0;
 const chosen = (page: Page) => one(page.side, "chosen").textContent;
 
@@ -138,6 +138,36 @@ test("a search leaves the choice of tree or flat as it was", async () => {
   });
 });
 
+test("a layout turned to during a search stands at its top once the field is empty, and turned back at its old place", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    const press = (word: string) => page.click(byClass(page.side, "rail-view-part").find((e) => e.textContent === word) as FakeElement);
+    scroller(page).scrollTop = 240;
+    await type(page, "u");
+    scroller(page).scrollTop = 30;
+    await press("Flat");
+    await type(page, "");
+    assert.equal(scroller(page).scrollTop, 0, "the flat run was never at the tree's place");
+    scroller(page).scrollTop = 80;
+    await type(page, "u");
+    await press("Flat");
+    await type(page, "");
+    assert.equal(scroller(page).scrollTop, 80, "the one that's chosen already turns nothing");
+    await type(page, "u");
+    await press("Tree");
+    await type(page, "up");
+    await press("Flat");
+    await type(page, "");
+    assert.equal(scroller(page).scrollTop, 80, "there and back");
+    await type(page, "u");
+    await press("Tree");
+    await type(page, "");
+    scroller(page).scrollTop = 60;
+    await type(page, "u");
+    await type(page, "");
+    assert.equal(scroller(page).scrollTop, 60, "the next search starts anew");
+  });
+});
+
 test("the list goes back to its place though a shorter one can't be scrolled that far", async (t) => {
   await laidOut(t, async (page) => {
     // As in a browser: the place is cut to what the rows drawn leave room for.
@@ -184,8 +214,6 @@ test("a name no session has is answered in words", async () => {
 
 test("the list goes back to its place once the field is empty, and what's found is read from its top", async () => {
   await withPage({ width: 1200, core: family() }, async (page) => {
-    // The fake document knows no parentElement, which the page reads here.
-    Reflect.set(one(page.side, "task-list"), "parentElement", scroller(page));
     scroller(page).scrollTop = 240;
     await type(page, "u");
     assert.equal(scroller(page).scrollTop, 0);
@@ -334,7 +362,6 @@ test("with no session at all, a search doesn't say that none has the name", asyn
 
 test("a blank after what was typed leaves the results where they are", async () => {
   await withPage({ width: 1200, core: family() }, async (page) => {
-    Reflect.set(one(page.side, "task-list"), "parentElement", scroller(page));
     await type(page, "upload");
     scroller(page).scrollTop = 30;
     await type(page, "upload ");
@@ -351,7 +378,7 @@ for (const [strike, events] of Object.entries(STRIKES)) {
     }
   };
 
-  test(`${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does`, async (t) => {
+  test(`${strike} on a result that came where another was as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does`, async (t) => {
     for (const [after, opens] of [
       [0, false],
       [SETTLE_MS - 1, false],

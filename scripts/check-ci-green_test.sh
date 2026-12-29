@@ -41,7 +41,7 @@ if [ "$#" -ne 4 ] || [ "$1" != api ] || [ "$3" != --jq ]; then
   exit 64
 fi
 case "$2" in
-  "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&branch=main&event=push&per_page=100") file=runs ;;
+  "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=push&per_page=100") file=runs ;;
   "repos/o/r/actions/runs/"*"/jobs?filter=latest&per_page=100")
     file=${2#repos/o/r/actions/runs/}
     file=${file%%/*} ;;
@@ -55,10 +55,13 @@ exec jq -r "$4" "$GH_DATA/$file.json"
 EOF
 chmod +x "$work/bin/gh"
 
-# runs <id>...: the runs of ci.yml on the commit, in the order given.
+# runs <id>[=<branch>]...: ci.yml's push runs on the commit, in the order given,
+# each for main when no branch is named.
 runs() {
   rm -f "$work/data"/*.json
-  printf '%s\n' "$@" | jq -s '{workflow_runs: map({id: .})}' >"$work/data/runs.json"
+  printf '%s\n' "$@" |
+    jq -R 'split("=") | {id: (.[0] | tonumber), head_branch: (.[1] // "main")}' |
+    jq -s '{workflow_runs: .}' >"$work/data/runs.json"
 }
 # jobs <run> <name>=<conclusion, or a state with no conclusion yet>...
 jobs() {
@@ -116,7 +119,51 @@ jobs 11 ui=success 'core (ubuntu-latest)=success'
 expect "the newest run counts, green after red" 0 "is green on $head$"
 
 echo '{"workflow_runs": []}' >"$work/data/runs.json"
-expect "a commit ci.yml never ran on for main" 1 "ci\.yml never ran on $head for a push to main.*another branch is always refused"
+never="ci\.yml never ran on $head for a push to main or to a maintenance branch.*any other branch is always refused"
+expect "a commit ci.yml never ran on" 1 "$never"
+
+# A maintenance branch counts as main does, and only under exactly such a name.
+for branch in release/0.16 release/1.0 release/10.203; do
+  runs "20=$branch"
+  jobs 20 ui=success 'core (ubuntu-latest)=success'
+  expect "a green run on $branch" 0 "is green on $head$"
+done
+runs 20=release/0.16
+for result in failure cancelled skipped queued in_progress; do
+  jobs 20 ui=success "core (ubuntu-latest)=$result"
+  expect "a job that's $result on release/0.16" 1 "core \(ubuntu-latest\) isn't green on $head: $result$"
+done
+for branch in release/next release/0.16-try release/0.16.1 release/0 release/0. release/.16 \
+  release/0x16 release/v0.16 release/00.16 release/0.016 release/0.16/try try/release/0.16 \
+  Release/0.16 release-0.16 0.16 feat/x mainx main/x x/main ''; do
+  runs "20=$branch"
+  jobs 20 ui=success 'core (ubuntu-latest)=success'
+  expect "a green run on the branch '$branch'" 1 "$never"
+done
+runs 21 22=feat/x 20=release/0.16
+jobs 20 ui=failure 'core (ubuntu-latest)=failure'
+jobs 21 ui=success 'core (ubuntu-latest)=success'
+jobs 22 ui=failure 'core (ubuntu-latest)=failure'
+expect "a feature branch's newer red run changes nothing" 0 "is green on $head$"
+jobs 21 ui=failure 'core (ubuntu-latest)=failure'
+jobs 22 ui=success 'core (ubuntu-latest)=success'
+expect "a feature branch's newer green run changes nothing" 1 "actions/runs/21;"
+runs 20 21=release/0.16
+jobs 20 ui=success 'core (ubuntu-latest)=success'
+jobs 21 ui=success 'core (ubuntu-latest)=failure'
+expect "the newest run counts, main's or a maintenance branch's" 1 "actions/runs/21;"
+
+# ci.yml has to make those runs, and a pull request into either kind of branch has
+# to run the release's own tests.
+branches='["main","release/[0-9]+.[0-9]+"]'
+got=$(yq -o=json -I=0 '.on.push' "$root/.github/workflows/ci.yml")
+if [ "$got" = "{\"branches\":$branches}" ]; then pass "ci.yml runs on every push to main or a maintenance branch"
+else fail "ci.yml runs on a push of $got, want $branches and no other filter"; fi
+got=$(yq -o=json -I=0 '.on.pull_request.branches' "$root/.github/workflows/release-required-checks.yml")
+if [ "$got" = "$branches" ]; then pass "release-required-checks.yml runs for a pull request into either"
+else fail "release-required-checks.yml runs for pull requests into $got, want $branches"; fi
+
+runs 12
 rm "$work/data/runs.json"
 expect "runs that can't be read" 1 "couldn't read ci\.yml's runs"
 runs 12

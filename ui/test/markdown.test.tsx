@@ -203,9 +203,9 @@ test("a message the agent writes mid-turn renders as Markdown, as the closing me
     ],
   };
   const out = renderToStaticMarkup(<Conversation name="s" conversation={doc} state="shown" />);
-  // Newest first: the closing message, then the message, then the request.
-  const message = out.slice(out.indexOf('<li data-item="m1" class="message">'), out.indexOf('<li data-item="p1"'));
-  assert.ok(message.includes(">Message<"), message);
+  // Oldest first: the request, then the message, then the closing message.
+  const message = out.slice(out.indexOf('<li data-item="m1" class="message">'), out.indexOf('<li data-item="c1"'));
+  assert.ok(message.includes(">The session<"), message);
   assert.ok(message.includes('<div class="text markdown"><p>Checking <strong>two</strong> things:</p>'), message);
   assert.ok(message.includes('<li class="md-item"><code>a</code></li>'), message);
   assert.ok(message.includes(`<a href="${link}" target="_blank" rel="noopener noreferrer">docs</a>`), message);

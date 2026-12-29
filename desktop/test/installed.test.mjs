@@ -59,7 +59,10 @@
 // was, every permission is denied but bunki-core's page writing to the
 // clipboard, ELECTRON_RUN_AS_NODE doesn't turn the app into Node, and a
 // 500-item conversation, loaded back to its start through Earlier messages,
-// scrolls from its first item to its last with every item drawn.
+// scrolls from its first item to its last with every item drawn. One of 25
+// turns opens on its last message, over a message box that stays put wherever
+// the conversation is scrolled and whatever arrives; scrolled up, the line being
+// read doesn't move as items, a request and a question arrive.
 //
 // Then the windows, one per workspace (each case writes its own windows.json
 // or none): the first start asks which workspace and the next doesn't; two
@@ -106,6 +109,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
+  appendFileSync,
   chmodSync,
   constants,
   copyFileSync,
@@ -403,7 +407,7 @@ function driver(browser) {
 async function waitFor(check, ms) {
   const deadline = Date.now() + ms;
   for (;;) {
-    if (check()) {
+    if (await check()) {
       return true;
     }
     if (Date.now() >= deadline) {
@@ -1656,12 +1660,12 @@ test("a 500-item conversation scrolls from its first item to its last with every
   await task.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
   await pressWhenStill(task);
-  const shown = win.locator(".conversation ol.items > li");
-  // The conversation reads newest first: it opens on its latest window, the
-  // record's last items with the latest at the top, and Earlier messages
-  // under them. Each press loads the window before the earliest one shown,
-  // below it, until the record's start, where the control goes.
-  await shown.first().filter({ hasText: `Item ${String(items).padStart(4, "0")} of ${String(items).padStart(4, "0")}` }).waitFor({ state: "attached", timeout: 15_000 });
+  const shown = win.locator(".conversation ol.items > li[data-item]");
+  // The conversation reads oldest first: it opens on its latest window, the
+  // record's last items with the latest at the bottom, and Earlier messages
+  // over them. Each press loads the window before the earliest one shown,
+  // above it, until the record's start, where the control goes.
+  await shown.last().filter({ hasText: `Item ${String(items).padStart(4, "0")} of ${String(items).padStart(4, "0")}` }).waitFor({ state: "attached", timeout: 15_000 });
   const opened = await shown.count();
   assert.ok(opened < items, `the page opened on all ${opened} items, not a recent window`);
   const earlier = win.locator(".conversation .earlier-control button");
@@ -1686,11 +1690,11 @@ test("a 500-item conversation scrolls from its first item to its last with every
           resolve();
         });
       });
-    const lis = [...document.querySelectorAll(".conversation ol.items > li")];
+    const lis = [...document.querySelectorAll(".conversation ol.items > li[data-item]")];
     const found = [];
     for (let i = 0; i < lis.length; i++) {
       const li = lis[i];
-      const want = `Item ${pad(n - i)} of ${pad(n)}`;
+      const want = `Item ${pad(i + 1)} of ${pad(n)}`;
       li.scrollIntoView({ block: "nearest" });
       await nextFrame();
       const box = li.getBoundingClientRect();
@@ -1737,20 +1741,25 @@ function hookCommand(dataDir) {
   return hook.command;
 }
 
+/** Raises a permission request for a Bash call in session (raiseCall). */
+function raiseRequest(t, dataDir, dir, session, command) {
+  return raiseCall(t, dataDir, dir, session, "Bash", { command });
+}
+
 /**
- * Raises a permission request for a Bash call in session, as the harness
+ * Raises a permission request for a call of tool in session, as the harness
  * does: the exact command from hooks.json, run through sh -c from dir with
  * the request on its standard input. Returns what it has printed so far and
  * a promise of how it ended.
  */
-function raiseRequest(t, dataDir, dir, session, command) {
+function raiseCall(t, dataDir, dir, session, tool, toolInput) {
   const input = JSON.stringify({
     session_id: session,
     transcript_path: "/somewhere/transcript.jsonl",
     cwd: "/somewhere",
     hook_event_name: "PermissionRequest",
-    tool_name: "Bash",
-    tool_input: { command },
+    tool_name: tool,
+    tool_input: toolInput,
   });
   const child = spawn("sh", ["-c", hookCommand(dataDir)], { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
   let out = "";
@@ -1770,15 +1779,17 @@ function raiseRequest(t, dataDir, dir, session, command) {
 }
 
 // STILL_MS is how long a permission card, a row or an entry has to have stayed
-// in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which
-// they drop clicks after they appear or move, and a margin. Raise it with that.
+// in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which a
+// card drops clicks after it appears or moves, and a row or an entry after it
+// moves or appears where another button just was, and a margin. Raise it with that.
 const STILL_MS = 700 + 200;
 
 /**
  * Presses a button as a person would, once it has been in place long enough to
- * take a click. It's for one that came or moved by itself, as every row of the
- * first list after the app opens does. What the person's own press or key brings
- * takes a click at once, so the tests click there without this. Fails if the
+ * take a click. It's for one that may have come or moved by itself. A row that has
+ * just appeared takes a click at once, unless another button stood there less
+ * than 700 ms before, and a test can't tell whether one did. What the person's
+ * own press or key brings takes a click at once, so the tests click there without this. Fails if the
  * button keeps moving for 10 seconds.
  */
 async function pressWhenStill(button) {
@@ -1900,13 +1911,13 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   assert.equal(counted.rows, 1, "the Waiting session isn't the one row that says so");
   assert.equal(counted.count, "1", "the count isn't the number of sessions that wait");
   assert.equal(counted.headings, 0, "a heading in the list counts what waits again");
-  assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
+  assert.equal((await card.locator(".label").textContent()).trim(), "Asks permission to run a command:");
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
   await pressOnCard(card, "Allow once");
   let how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Allowed Bash: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Allowed a command: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Deny: the deny line, and a denied line.
@@ -1918,7 +1929,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Denied Bash: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Denied a command: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Decline and send: niwa retasks without --interrupt, the card goes
@@ -1946,7 +1957,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   });
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
-  await lines.filter({ hasText: "Bash request declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Request to run a command declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
   const retasks = niwaCalls(layout).filter((c) => c.args[0] === "retask");
   assert.deepEqual(
     retasks.map((c) => c.args),
@@ -1967,6 +1978,237 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   t.diagnostic(`the held request's hook ended ${Date.now() - closedAt} ms after the window closed`);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the held request's hook didn't exit 0 with no output on quit");
   assert.ok(!existsSync(join(dataDir, "hook.sock")), "hook.sock outlived bunki-core");
+});
+
+/**
+ * Adds count items to the record that setUp's items wrote, from item from on,
+ * each reading "Item 0051, just written": a prompt and a closing message in
+ * turn, as the first ones. after is what stands behind the number instead.
+ */
+function appendItems(layout, from, count, after = ", just written") {
+  const projects = join(layout.ClaudeHome, "projects");
+  const name = readdirSync(projects, { recursive: true }).find((f) => String(f).endsWith(`${layout.SessionID}.jsonl`));
+  assert.ok(name !== undefined, "the fixture session has no record");
+  const uuid = (i) => `b0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  let lines = "";
+  for (let i = from; i < from + count; i++) {
+    const text = `Item ${String(i).padStart(4, "0")}${after}`;
+    const prompt = i % 2 === 1;
+    lines += `${JSON.stringify({
+      type: prompt ? "user" : "assistant",
+      uuid: uuid(i),
+      parentUuid: uuid(i - 1),
+      sessionId: layout.SessionID,
+      timestamp: new Date(Date.UTC(2026, 10, 30, 10, 0, i)).toISOString(),
+      isSidechain: false,
+      ...(prompt ? { origin: { kind: "human" } } : {}),
+      message: prompt ? { role: "user", content: text } : { role: "assistant", content: [{ type: "text", text }] },
+    })}\n`;
+  }
+  appendFileSync(join(projects, String(name)), lines);
+}
+
+test("a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read", async (t) => {
+  const items = 50;
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const cdp = await win.context().newCDPSession(win);
+  // High enough for a request and a question to show whole, one over the other.
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 1000, deviceScaleFactor: 1, mobile: false });
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await pressWhenStill(task);
+  const dataDir = coreDataDir(home);
+  assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
+  const shown = win.locator(".conversation ol.items > li[data-item]");
+  const item = (text) => shown.filter({ hasText: text });
+  await item("Item 0050 of 0050").waitFor({ state: "visible", timeout: 15_000 });
+
+  // Where the column, its first and last item and the box's field and Send
+  // stand, and how far the column is from its end.
+  const places = () =>
+    win.evaluate(() => {
+      const at = (el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        return { top, bottom };
+      };
+      const column = document.querySelector(".conversation-column");
+      const lis = document.querySelectorAll(".conversation ol.items > li[data-item]");
+      const form = document.querySelector("form.message-box");
+      return {
+        column: at(column),
+        first: at(lis[0]),
+        last: at(lis[lis.length - 1]),
+        box: at(form),
+        field: at(form.querySelector("textarea")),
+        send: at(form.querySelector("button[type=submit]")),
+        toEnd: column.scrollHeight - column.clientHeight - column.scrollTop,
+      };
+    });
+  const opened = await places();
+  // Directly over it: less than an item's height lies between the two.
+  const gap = opened.box.top - opened.last.bottom;
+  assert.ok(gap >= 0 && gap < opened.last.bottom - opened.last.top, `the last message ends ${gap} pixels over the box: ${JSON.stringify(opened)}`);
+  const boxStays = async (when) => {
+    const now = await places();
+    for (const part of ["field", "send"]) {
+      assert.ok(
+        Math.abs(now[part].top - opened[part].top) < 1 && Math.abs(now[part].bottom - opened[part].bottom) < 1,
+        `the box's ${part} moved ${when}: ${JSON.stringify(opened[part])}, then ${JSON.stringify(now[part])}`,
+      );
+    }
+    return now;
+  };
+
+  const earlier = win.locator(".conversation .earlier-control button");
+  for (let reads = 0; (await earlier.count()) > 0; reads++) {
+    assert.ok(reads < items, "Earlier messages never reached the record's start");
+    const before = await shown.count();
+    await earlier.click();
+    await shown.nth(before).waitFor({ state: "attached", timeout: 15_000 });
+  }
+  assert.equal(await shown.count(), items, "the page doesn't hold every item");
+  const scrollTo = (part) =>
+    win.evaluate(async (share) => {
+      const column = document.querySelector(".conversation-column");
+      column.scrollTop = (column.scrollHeight - column.clientHeight) * share;
+      // Two frames: the scroll's event, then what the page draws for it.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, part);
+  for (const part of [0.75, 0.5, 0.25, 0, 1]) {
+    await scrollTo(part);
+    const now = await boxStays(`with the conversation scrolled to ${part * 100}%`);
+    if (part === 0) {
+      const over = now.first.top - now.column.top;
+      assert.ok(over >= 0 && over < now.first.bottom - now.first.top, `the first message isn't at the top once scrolled there: ${JSON.stringify(now)}`);
+    }
+  }
+
+  // At the end the view follows what arrives.
+  const card = win.locator(".permission-card");
+  const question = win.locator(".question-card:not(.question-done)");
+  const asked = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "The first" }, { label: "The second" }], multiSelect: false }] };
+  const inView = async (what, when) => {
+    const at = await what.boundingBox();
+    const now = await boxStays(when);
+    assert.ok(at !== null && at.y >= now.column.top - 1 && at.y + at.height <= now.column.bottom + 1, `it isn't in view ${when}: ${JSON.stringify(at)} in ${JSON.stringify(now.column)}`);
+  };
+  appendItems(layout, 51, 2);
+  await item("Item 0052, just written").waitFor({ state: "visible", timeout: 15_000 });
+  await inView(item("Item 0052, just written"), "as items arrived");
+  processRecord(layout, "waiting", "permission prompt");
+  let request = raiseRequest(t, dataDir, work, layout.SessionID, "make lint");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  await inView(card, "as a permission request arrived");
+  await pressOnCard(card, "Deny");
+  assert.deepEqual(await hookEnded(request, 5_000), { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
+  await card.waitFor({ state: "detached", timeout: 10_000 });
+  processRecord(layout, "waiting", "input needed");
+  let asks = raiseCall(t, dataDir, work, layout.SessionID, "AskUserQuestion", asked);
+  await question.waitFor({ state: "visible", timeout: 10_000 });
+  await inView(question, "as a question arrived");
+  await pressOnCard(question, "Dismiss");
+  assert.deepEqual(await hookEnded(asks, 5_000), { code: 0, signal: null, out: "" }, "Dismiss didn't end the question's hook with no output");
+  await question.waitFor({ state: "detached", timeout: 10_000 });
+  // The question then stands in the session, which the hand-off notice says.
+  const notice = win.locator("section.hand-off");
+  await notice.waitFor({ state: "visible", timeout: 10_000 });
+  await inView(notice, "as a notice arrived");
+  processRecord(layout, "idle", null);
+  await notice.waitFor({ state: "detached", timeout: 10_000 });
+
+  // Scrolled up, the first item wholly in view is the line being read. Its
+  // place is read on every frame while ten items, a request and a question
+  // arrive.
+  await scrollTo(0.5);
+  const newest = win.locator(".to-newest button");
+  await newest.filter({ hasText: "Newest messages" }).waitFor({ state: "visible", timeout: 5_000 });
+  await win.evaluate(() => {
+    const top = document.querySelector(".conversation-column").getBoundingClientRect().top;
+    const line = [...document.querySelectorAll(".conversation ol.items > li[data-item]")].find((li) => li.getBoundingClientRect().top >= top);
+    const from = line.getBoundingClientRect().top;
+    const id = line.getAttribute("data-item");
+    window.readSeen = { moved: 0, frames: 0 };
+    const look = () => {
+      const now = document.querySelector(`.conversation li[data-item="${id}"]`);
+      const moved = now === null ? Infinity : Math.abs(now.getBoundingClientRect().top - from);
+      window.readSeen.moved = Math.max(window.readSeen.moved, moved);
+      window.readSeen.frames += 1;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const lineStays = async (when) => {
+    const before = await win.evaluate(() => window.readSeen.frames);
+    assert.ok(await waitFor(async () => (await win.evaluate(() => window.readSeen.frames)) > before + 1, 5_000), "the window drew no frames");
+    const { moved } = await win.evaluate(() => window.readSeen);
+    assert.ok(moved < 1, `the line being read moved ${moved} pixels ${when}`);
+    await boxStays(`${when}, scrolled up`);
+  };
+  for (let i = 53; i < 63; i++) {
+    appendItems(layout, i, 1);
+    await item(`Item ${String(i).padStart(4, "0")}, just written`).waitFor({ state: "attached", timeout: 15_000 });
+  }
+  await lineStays("as ten items arrived");
+  assert.equal((await newest.innerText()).trim(), "Newest messages");
+  processRecord(layout, "waiting", "permission prompt");
+  request = raiseRequest(t, dataDir, work, layout.SessionID, "make deploy");
+  await card.waitFor({ state: "attached", timeout: 10_000 });
+  await newest.filter({ hasText: "Waiting on you" }).waitFor({ state: "visible", timeout: 5_000 });
+  await lineStays("as a request arrived");
+  asks = raiseCall(t, dataDir, work, layout.SessionID, "AskUserQuestion", asked);
+  await question.waitFor({ state: "attached", timeout: 10_000 });
+  await lineStays("as a question arrived");
+  assert.equal((await newest.innerText()).trim(), "Waiting on you");
+
+  // The button drops presses until it has been there as long as a card has to.
+  await sleep(STILL_MS);
+  await newest.click();
+  const requestShows = () => win.evaluate(() => {
+    const { top, bottom } = document.querySelector(".conversation-column").getBoundingClientRect();
+    const start = document.querySelector(".permission-card").getBoundingClientRect().top;
+    return start >= top - 1 && start < bottom;
+  });
+  assert.ok(await waitFor(requestShows, 5_000), "the button didn't bring the request into view");
+  await boxStays("as the button was pressed");
+  // Neither card has been seen. When everything from the request's start on
+  // fits, the end shows. Otherwise the request shows from its start, so that
+  // it's read before its buttons are reached.
+  const went = await win.evaluate(() => {
+    const column = document.querySelector(".conversation-column");
+    const { top, bottom } = column.getBoundingClientRect();
+    const last = (name) => {
+      const buttons = document.querySelectorAll(`${name} button`);
+      const at = buttons[buttons.length - 1].getBoundingClientRect();
+      return { top: at.top - top, under: bottom - at.bottom };
+    };
+    const start = document.querySelector(".permission-card").getBoundingClientRect().top - top;
+    return {
+      height: column.clientHeight,
+      needs: column.scrollHeight - column.scrollTop - start,
+      start,
+      toEnd: column.scrollHeight - column.clientHeight - column.scrollTop,
+      request: last(".permission-card"),
+      question: last(".question-card:not(.question-done)"),
+      button: document.querySelector(".to-newest button")?.textContent.trim() ?? null,
+    };
+  });
+  const saw = JSON.stringify(went);
+  if (went.needs <= went.height) {
+    assert.ok(went.toEnd <= 1, `both cards fit, and the button left the conversation short of its end: ${saw}`);
+  } else {
+    assert.ok(Math.abs(went.start) <= 1, `the cards don't fit, and the button didn't show the request from its start: ${saw}`);
+  }
+  // The button stays while a card's last button is still under the column's
+  // edge, and goes with the last of them. How tall the cards are, and so which
+  // of the two it is, depends on the fonts here.
+  assert.ok(went.request.top >= -1 && went.request.under >= -1, `the request's last button isn't in view after the button was pressed: ${saw}`);
+  assert.ok(went.question.top >= -1, `the question's last button is over the view after the button was pressed: ${saw}`);
+  assert.equal(went.button, went.question.under >= -1 ? null : "Waiting on you", `the button doesn't say whether a card's last button is out of view: ${saw}`);
+  assert.equal(request.output() + asks.output(), "", "going to the end answered something");
+
+  await closeAndCheckGone(t, app, exited);
 });
 
 /** The characters a card shows of a request's text before Show all. */
@@ -2129,6 +2371,8 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  // A piece of code in a message is what the page's code font is read from.
+  appendItems(layout, 5, 2, " in `reader/rows`");
   // The rule covers address literals too, so bunki-core's own is left out.
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -2179,8 +2423,8 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await field.waitFor({ state: "visible", timeout: 10_000 });
   await field.focus();
   await pressWhenStill(task);
-  await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
-  const machine = win.locator(".conversation time, .conversation .burst").first();
+  await win.locator(".conversation ol.items > li[data-item]").first().waitFor({ state: "attached", timeout: 15_000 });
+  const machine = win.locator(".conversation .markdown code").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
 
   // Typefaces: each of the four faces loads and is ready, the page declares
@@ -2214,7 +2458,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
       declared,
       ui: getComputedStyle(document.querySelector(".task-list .task-name")).fontFamily,
-      machine: getComputedStyle(document.querySelector(".conversation time, .conversation .burst")).fontFamily,
+      machine: getComputedStyle(document.querySelector(".conversation .markdown code")).fontFamily,
     };
   }, faces);
   assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
@@ -2305,7 +2549,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await cdp.send("CSS.enable");
   const { root } = await cdp.send("DOM.getDocument");
   for (const [selector, family] of [
-    [".conversation time, .conversation .burst", "M PLUS 1 Code"],
+    [".conversation .markdown code", "M PLUS 1 Code"],
     [".topbar button.wordmark", "Shippori Mincho B1"],
   ]) {
     const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
@@ -2495,7 +2739,7 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 // Sessions often have long names that begin alike, and the ones that wait are
 // often deep in the tree. The page's reads of the list and of who started whom
 // get a made-up tree for an answer; the row drawn is the page's own.
-test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it", async (t) => {
+test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and the card beside it all of it", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2512,16 +2756,121 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   }
   const rows = await win.evaluate(deepRows);
   assert.deepEqual(rows.map((r) => r.name).sort(), DEEP_NAMES.map((n) => n.name).sort(), "the third level's rows");
-  for (const { name, shown, wordWhole, word, title, height, list } of rows) {
+  for (const { name, shown, wordWhole, word, height, list } of rows) {
     assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}, in a list ${list} pixels wide inside`);
     assert.ok(wordWhole, `${name}: its state's word is cut`);
     assert.equal(height, 30, `${name}: the row's height`);
-    assert.equal(title[0], name, `${name}: the title's first line`);
+    // The card comes once the pointer has rested on the row, and holds the name
+    // and the state in full.
+    const row = win.locator('.task-list li[aria-level="3"] button.task').filter({ has: win.getByText(name, { exact: true }) });
+    await row.hover();
+    const card = win.locator(".row-card").filter({ has: win.getByText(name, { exact: true }) });
+    await card.waitFor({ state: "visible", timeout: 5_000 });
+    const [whole, state] = await card.evaluate((el) => {
+      const said = el.querySelector(".row-card-name");
+      return [said.scrollWidth <= said.clientWidth && said.scrollHeight <= said.clientHeight, el.querySelector(".row-card-state").textContent];
+    });
+    assert.ok(whole, `${name}: the card cuts the name`);
     if (DEEP_NAMES.find((n) => n.name === name).mark === "waiting") {
       assert.equal(word, "Waiting on you", `${name}: the word in the row's text`);
-      assert.ok(title.some((line) => line.startsWith("Waiting on you")), `${name}: the title doesn't say Waiting on you`);
+      assert.equal(state, "Waiting on you", `${name}: the state in the card`);
     }
   }
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The arrow of a branch lies over the row's end, before the list's scrollbar and
+// edge. What's drawn of it must fold the branch, so both its outer pixels are
+// pressed, as it's drawn with the pointer on the row. macOS can draw a scrollbar
+// over a list that was just scrolled, so they're pressed again right after a turn
+// of the wheel, in a list that's too long. A press just before the arrow's button
+// is the row's: it opens the session and folds nothing.
+test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll, and one beside it opens the session", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  // They're under the branch in the list, so it scrolls with the branch closed too.
+  const more = Array.from({ length: 40 }, (_, i) => ({ name: `harbor_page_${i}`, mark: "working", top: true, minutes: 100 + i }));
+  await win.evaluate(answerWithTree, [...DEEP_NAMES, ...more]);
+  await win.locator('.task-list li[aria-level="3"] button.task').first().waitFor({ state: "visible", timeout: 20_000 });
+  const toggle = win.locator('.task-list li[aria-level="2"] .tree-toggle').first();
+  // arrow is the sides of the arrow as drawn, its line's own width included.
+  const arrow = () =>
+    toggle.evaluate((button) => {
+      const path = button.querySelector("path");
+      const { left, right, top, bottom } = path.getBoundingClientRect();
+      const half = (Number.parseFloat(getComputedStyle(path).strokeWidth) * button.querySelector("svg").getBoundingClientRect().width) / button.querySelector("svg").viewBox.baseVal.width / 2;
+      return { left: left - half, right: right + half, y: (top + bottom) / 2 };
+    });
+  const open = () => toggle.getAttribute("aria-expanded");
+  // The arrow's button is the row's last 24 pixels, as tall as the row.
+  const sizes = await toggle.evaluate((button) => {
+    const row = button.parentElement.querySelector("button.task").getBoundingClientRect();
+    const { left, right, top, bottom, width } = button.getBoundingClientRect();
+    return { left, width, off: Math.max(Math.abs(right - row.right), Math.abs(top - row.top), Math.abs(bottom - row.bottom)) };
+  });
+  assert.ok(Math.abs(sizes.width - 24) < 0.1 && sizes.off < 0.1, `the arrow's button isn't the row's end: ${JSON.stringify(sizes)}`);
+  // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
+  const settled = () => win.waitForTimeout(900);
+  const scrollTop = () => toggle.evaluate((button) => button.closest(".rail-scroll").scrollTop);
+  // atRest waits until the list has scrolled away from a height and then stood
+  // still for four frames, so that the press comes while the scroll is fresh.
+  const atRest = (from) =>
+    toggle.evaluate(
+      (button, from) =>
+        new Promise((resolve, reject) => {
+          const list = button.closest(".rail-scroll");
+          const end = performance.now() + 10_000;
+          let at = list.scrollTop;
+          let still = 0;
+          const frame = () => {
+            still = list.scrollTop === at ? still + 1 : 0;
+            at = list.scrollTop;
+            if (at !== from && still >= 4) {
+              resolve();
+            } else if (performance.now() > end) {
+              reject(new Error(`the wheel didn't scroll the list, or it didn't come to rest: from ${from}, now ${at}`));
+            } else {
+              requestAnimationFrame(frame);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+      from,
+    );
+  let down = 1;
+  for (const scrolled of [false, true]) {
+    for (const side of ["left", "right"]) {
+      for (const from of ["true", "false"]) {
+        const when = `the ${side} pixel, ${from === "true" ? "open" : "closed"}${scrolled ? ", just after a scroll" : ""}`;
+        await settled();
+        assert.equal(await open(), from, when);
+        let at = await arrow();
+        await win.mouse.move(at.left - 100, at.y);
+        if (scrolled) {
+          const before = await scrollTop();
+          await win.mouse.wheel(0, 10 * down);
+          down = -down;
+          await atRest(before);
+        }
+        // With the pointer on the row a closed branch's arrow is larger.
+        at = await arrow();
+        await win.mouse.click(side === "left" ? at.left + 0.5 : at.right - 0.5, at.y);
+        await win.waitForTimeout(50);
+        assert.equal(await open(), from === "true" ? "false" : "true", when);
+      }
+    }
+  }
+  await settled();
+  const beside = await toggle.evaluate((button) => {
+    const { left, top, bottom } = button.getBoundingClientRect();
+    return { x: left - 1.5, y: (top + bottom) / 2 };
+  });
+  const stood = await open();
+  await win.mouse.click(beside.x, beside.y);
+  await win.locator('.task-list li[aria-level="2"] button.task[aria-current="true"]').first().waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await open(), stood, "a press beside the arrow folds nothing");
   await closeAndCheckGone(t, app, exited);
 });
 
@@ -2544,8 +2893,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   // computes to one of the gold tokens, as "where it is" strings: "mark"
   // for anything in a Waiting on you mark or a row's word for it,
   // "count" for the number over the list, "tree" for a session's card on the
-  // Waiting screen, "card" for the permission card itself, and otherwise the
-  // element's own tag and class. One on the Waiting screen or Overview
+  // Waiting screen, "card" for the permission card itself, "question" for the
+  // question card itself, and otherwise the element's own tag and class. One on the Waiting screen or Overview
   // says so first.
   const gold = () =>
     win.evaluate(() => {
@@ -2587,6 +2936,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
           where = "session";
         } else if (el.matches(".permission-card")) {
           where = "card";
+        } else if (el.matches(".question-card")) {
+          where = "question";
         }
         found.push(`${place}${where}`);
       }
@@ -2599,7 +2950,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
         nobody: document.querySelector(".waiting-screen .home-empty")?.textContent ?? "",
       };
     });
-  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card"].includes(where);
+  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card", "question"].includes(where);
   // Checks one view in light and in dark: the number over the list is count,
   // nothing is gold but what's allowed, and nothing at all with no number, and
   // each place in must is.

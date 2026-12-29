@@ -27,11 +27,15 @@ stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
 permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
 running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
--items 500`, scrolled item by item to its last; the Working mark, whose arc
+-items 500`, scrolled item by item to its last; one of 25 turns, opened on its
+last message with the box's field and Send at the same place at five scroll
+positions and as items, a request, a question and a notice arrive, then scrolled
+up, with the line being read measured on every frame while ten items, a request
+and a question arrive, and the button that goes to the end; the Working mark, whose arc
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on the permission request's Waiting on you mark, the count, the
-session's card on the Waiting screen and the permission card's edge, checked
+session's card on the Waiting screen and the edges of the permission and question cards, checked
 with a session at its turn (under Replied, with no number over the list) and
 again with a permission request open, on Overview, which shows no card, on the
 Waiting screen, where the card shows in place, and in the conversation; rail
@@ -40,7 +44,10 @@ session's included, the mark first and the state's word last and whole; a
 Waiting on you row at the tree's third level showing at least 12 characters
 of a long name, and the whole of one before an ending of a dash and eight
 characters, over made-up answers to the page's reads (`deepnames.mjs`; off
-macOS in the font bunki ships, since a runner's own can be far wider); Overview
+macOS in the font bunki ships, since a runner's own can be far wider); the
+outer pixel on both sides of a branch's arrow folding it and bringing it back, at
+rest and just after a scroll, since a scrollbar or the list's edge over the arrow
+would take the press and the page's own tests lay nothing out; Overview
 on opening, with the main
 area's right edge 8 pixels from the window's, Tab reaching the wordmark, the rail's
 controls and rows and Overview's entry with a 2 pixel outline of `--rail-ink`

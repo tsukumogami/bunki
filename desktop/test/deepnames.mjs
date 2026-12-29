@@ -23,7 +23,9 @@ export function mustShow(name) {
 
 // answerWithTree makes the page's reads of the list and of who started whom
 // answer with a tree of names' sessions, under two others, in the workspace of
-// the list's first session. Every other read goes to bunki-core as before.
+// the list's first session. One of names with top set has no other over it.
+// minutes is how long ago one started, and otherwise they're under 70, the first
+// the oldest. Every other read goes to bunki-core as before.
 export function answerWithTree(names) {
   const real = window.fetch.bind(window);
   const created = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -48,11 +50,11 @@ export function answerWithTree(names) {
       doc.tasks = [
         session("deep-lead", "harbor_lead", "working", 90),
         session("deep-manager", "harbor_quality_lead", "working", 80),
-        ...names.map(({ name, mark }, i) => session(`deep-${i}`, name, mark, 70 - i)),
+        ...names.map(({ name, mark, minutes }, i) => session(`deep-${i}`, name, mark, minutes ?? 70 - i)),
       ];
     } else {
       doc.status = "ok";
-      doc.links = [{ id: "deep-manager", parent: "deep-lead" }, ...names.map((_, i) => ({ id: `deep-${i}`, parent: "deep-manager" }))];
+      doc.links = [{ id: "deep-manager", parent: "deep-lead" }, ...names.flatMap(({ top }, i) => (top ? [] : [{ id: `deep-${i}`, parent: "deep-manager" }]))];
     }
     return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
   };
@@ -60,7 +62,7 @@ export function answerWithTree(names) {
 
 // deepRows is each third-level row as drawn: its name, how many of the name's
 // characters show in full beside the ellipsis, whether its state's word is
-// whole, its text and its title, and the list's width without a scrollbar.
+// whole, its text, and the list's width without a scrollbar.
 export function deepRows() {
   return [...document.querySelectorAll('.task-list li[aria-level="3"] button.task')].map((row) => {
     const el = row.querySelector(".task-name");
@@ -90,7 +92,6 @@ export function deepRows() {
       shown,
       wordWhole: word.scrollWidth <= word.clientWidth,
       word: word.textContent,
-      title: row.title.split("\n"),
       list: document.querySelector(".tasks").clientWidth,
       height: row.getBoundingClientRect().height,
     };

@@ -1,3 +1,4 @@
+import { timeWords } from "./times";
 import type { StepRun, StepsStatus } from "./types";
 
 // StepLineState is what the step line shows: nothing (no running workflow,
@@ -32,9 +33,8 @@ export function lostLine(state: StepLineState): StepLineState {
 export const UNREADABLE_HISTORY = "The step history can't be read.";
 
 // StepLine shows the selected task's running workflows, one line each: its
-// id, its state's raw name and "last activity" with the time as koto gave
-// it, then the run's step history, every state it entered with koto's time,
-// oldest first. Everything goes in as text children, which React escapes.
+// id, its state's raw name and "last activity" with the time of it, then
+// the run's step history, every state it entered and when, oldest first. Everything goes in as text children, which React escapes.
 export function StepLine({ state }: { state: StepLineState }) {
   switch (state.status) {
     case "none":
@@ -47,7 +47,7 @@ export function StepLine({ state }: { state: StepLineState }) {
           {state.runs.map((run) => (
             <li key={run.id}>
               <span className="step-run">
-                {run.id} {run.state} last activity <time dateTime={run.last_activity}>{run.last_activity}</time>
+                {run.id} {run.state} last activity <time dateTime={run.last_activity}>{timeWords(run.last_activity, Date.now())}</time>
               </span>
               <StepHistory run={run} />
             </li>
@@ -73,7 +73,7 @@ function StepHistory({ run }: { run: StepRun }) {
           {run.history.map((entry, i) => (
             // Entries repeat states and times, so the position is the key.
             <li key={i}>
-              {entry.state} entered <time dateTime={entry.entered_at}>{entry.entered_at}</time>
+              {entry.state} entered <time dateTime={entry.entered_at}>{timeWords(entry.entered_at, Date.now())}</time>
             </li>
           ))}
         </ol>

@@ -3,6 +3,7 @@ import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type Wait
 import { KeyedPoller, realClock, type Clock } from "./poller";
 import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
+import { clock, dateWords, sameDay, timeWords } from "./times";
 import type { ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
 
 // WAIT_CYCLE_MS is how often each stopped session's wait is read.
@@ -155,6 +156,19 @@ export interface StopRead {
   told: boolean;
 }
 
+// waitInEffect says a session's wait is on: it recorded one, and that one
+// hasn't ended.
+export function waitInEffect(doc: WaitDoc): boolean {
+  return doc.wait !== null && doc.wait !== undefined && doc.wait.ended_at === null;
+}
+
+// waitNames says a session's wait is on and names the need. koto's blocking
+// says less: it stays on an open need once a wait has named it, after that
+// wait has ended and beside a later one that doesn't name it.
+export function waitNames(doc: WaitDoc, identity: string): boolean {
+  return waitInEffect(doc) && (doc.wait?.items ?? []).some((i) => i.kind === "need" && (i.needs ?? []).includes(identity));
+}
+
 // stopRead is needStop with whether it could tell. raiser is the need's
 // listed raiser, when koto's raiser is a listed session; answer the raiser's
 // wait read from the tree that owns the need (its harness read, or its read
@@ -170,19 +184,23 @@ export function stopRead(need: Need, raiser: TaskEntry | undefined, answer: Wait
     return { stop: "none", told: false };
   }
   const blocking = (answer.doc.needs ?? []).some((n) => n.identity === need.identity && n.blocking === true);
-  // A listed raiser that's stopped (your_turn or waiting) is stopped on what
-  // its wait says; a Working one has moved past whatever its last wait said.
-  // An unlisted raiser has no mark, so its read alone tells.
-  const stoppedNow = raiser === undefined || stopped(raiser);
+  // A listed raiser goes by its mark, whether or not its wait is in effect: a
+  // stopped one (your_turn or waiting) is stopped on its open blocking need, a
+  // Working one has moved past it. An unlisted raiser has no mark, so its read
+  // alone tells: it's stopped while its wait is in effect. blocking can't say
+  // that, since koto may keep it on an open need after the wait has ended and
+  // the raiser works again.
+  const stoppedNow = raiser === undefined ? waitInEffect(answer.doc) : stopped(raiser);
   return { stop: blocking && stoppedNow ? "holding" : "not_holding", told: true };
 }
 
 // needStop says whether a need's raiser is stopped on it: none when the
 // answer isn't ok, is older than RAISER_STALE_MS, the listed raiser is not
 // running, unknown or gone, or the connection is lost; holding when the
-// answer marks the need's identity blocking and the listed raiser, if any,
-// is stopped; not_holding when it isn't blocking, isn't in the answer's
-// needs, or the listed raiser is Working.
+// answer marks the need's identity blocking and the raiser is stopped (a
+// listed one by its mark, an unlisted one while its wait is in effect);
+// not_holding when it isn't blocking, isn't in the answer's needs, or the
+// raiser isn't stopped.
 export function needStop(need: Need, raiser: TaskEntry | undefined, answer: WaitRead | undefined, now: number, lost = false): Stop {
   return stopRead(need, raiser, answer, now, lost).stop;
 }
@@ -321,6 +339,9 @@ export interface SessionWait {
   sentence?: string | undefined;
   items?: string[];
   recorded?: string;
+  // since is when a session that waits for the person's next message recorded
+  // that, which is when it replied.
+  since?: string;
   stale?: boolean;
 }
 
@@ -390,38 +411,33 @@ function openNeed(item: WaitItem, doc: WaitDoc, ctx: WaitContext): string | unde
   return named.find(open) ?? named[0];
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// timeWords is when a time item's wait ends, as every time in a line of text. It
+// lives in times.ts, which new code imports it from; it's exported here too only
+// for the files that already import it from this one.
+export { timeWords };
 
-// dayAndTime splits ms into its day and its HH:MM in the time zone.
-function dayAndTime(ms: number, timeZone: string | undefined): { day: string; date: string; time: string } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(ms);
-  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  const month = Number(part("month"));
-  return {
-    day: `${part("year")}-${part("month")}-${part("day")}`,
-    date: `${Number(part("day"))} ${MONTHS[month - 1] ?? ""}`,
-    time: `${part("hour").padStart(2, "0")}:${part("minute")}`,
-  };
+// Waited is how long something has waited: short as the page shows it, "4 min",
+// and full as a screen reader says it, "4 minutes".
+export interface Waited {
+  short: string;
+  full: string;
 }
 
-// timeWords is when a time item's wait ends: "14:30" today, "18 Dec 14:30"
-// on another day, in the viewer's time zone. A time the page can't read
-// shows as koto gave it.
-export function timeWords(at: string, now: number, timeZone?: string): string {
-  const ms = Date.parse(at);
-  if (Number.isNaN(ms)) {
-    return at;
+// waitedWords says a span counted in seconds in whole minutes, hours or days,
+// and "now" under a minute, a negative span included. It's undefined for a span
+// that isn't a number.
+export function waitedWords(seconds: number): Waited | undefined {
+  if (!Number.isFinite(seconds)) {
+    return undefined;
   }
-  const then = dayAndTime(ms, timeZone);
-  return then.day === dayAndTime(now, timeZone).day ? then.time : `${then.date} ${then.time}`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) {
+    return { short: "now", full: "now" };
+  }
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const [count, unit, word] = days > 0 ? [days, "d", "day"] : hours > 0 ? [hours, "h", "hour"] : [minutes, "min", "minute"];
+  return { short: `${count} ${unit}`, full: `${count} ${word}${count === 1 ? "" : "s"}` };
 }
 
 export const STUCK_SENTENCE = "Stopped, and nothing is set to wake it.";
@@ -434,7 +450,7 @@ const needSentences: Record<NeedKind, string> = {
   check: "Asks you to check something.",
   review: "Asks you for a review.",
 };
-const holdSentences: Record<string, string> = {
+export const holdSentences: Record<string, string> = {
   permission: "Asks for permission.",
   question: "Asks you a question.",
   dialog: "Shows a dialog that waits for your answer.",
@@ -469,8 +485,8 @@ function goesOnAfter(item: WaitItem, ctx: WaitContext): string | undefined {
       if (Number.isNaN(ms)) {
         return undefined;
       }
-      const then = dayAndTime(ms, ctx.timeZone);
-      return then.day === dayAndTime(ctx.now, ctx.timeZone).day ? `at ${then.time}` : `on ${then.date} at ${then.time}`;
+      const time = clock(ms, ctx.timeZone);
+      return sameDay(ms, ctx.now, ctx.timeZone) ? `at ${time}` : `on ${dateWords(ms, ctx.timeZone)} at ${time}`;
     }
   }
   return undefined;
@@ -707,7 +723,7 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
     return { kind: "need", mark: "waiting", line, sentence: id === undefined ? undefined : asksSentence(id, doc, ctx), ...header };
   }
   if (lead.kind === "next-instruction") {
-    return { kind: "next", mark: "your_turn", line, ...header };
+    return { kind: "next", mark: "your_turn", line, since: wait.recorded_at, ...header };
   }
   return { kind: "other", mark: "wait", line, sentence: goesOnSentence(open, ctx), ...header };
 }

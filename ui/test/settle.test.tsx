@@ -7,7 +7,9 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import type { TaskEntry } from "../src/types";
+import { COPY_FAILED } from "../src/HandOffNotice";
+import type { Need, TaskEntry } from "../src/types";
+import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -51,11 +53,46 @@ function reply(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 }
 
+const STRIKES = ["a click", "Enter", "Space"] as const;
+type Strike = (typeof STRIKES)[number];
+
+const NEED: Need = {
+  identity: "q1",
+  need_kind: "ask",
+  text: "Which one?",
+  shortened: false,
+  notify_text: "Which one?",
+  choices: [],
+  age_seconds: 60,
+  raised_by: { name: "elsewhere", task_id: "elsewhere" },
+};
+
 class Page {
   now = 10_000;
+  // tick is how far the clock goes on each time it's read.
+  tick = 0;
   tasks: TaskEntry[] = [task("one", 3), task("two", 2), task("three", 1)];
   links: { id: string; parent: string }[] = [];
   failing = false;
+  // unread says bunki-core can't read the list, and answers with none.
+  unread = false;
+  // asks says that session one asks a question of its own and one for another
+  // session, and has a command to copy.
+  asks = false;
+  // said is what session one's conversation holds.
+  said: { id: string; kind: string; text: string }[] = [];
+  // listed is when bunki-core has the list.
+  listed: Promise<void> = Promise.resolve();
+  // rest is how long the first list has stood there when a test begins.
+  rest = 5000;
+  // under lays Overview's entries under the rows, each a row lower.
+  under = false;
+  // beside gives a branch's toggle a place of its own after the row.
+  beside = false;
+  // width is a row's.
+  width = 304;
+  // main is where Overview's entries begin, right of the list.
+  main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
   checked: Promise<void> = Promise.resolve();
 
@@ -68,7 +105,9 @@ class Page {
     // An answer never comes in the same task as the press that asked for it.
     await new Promise((resolve) => setTimeout(resolve, 5));
     if (input === "/api/tasks") {
-      return reply({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
+      await this.listed;
+      const problems = this.unread ? [{ subject: "niwa", error: "the list can't be read" }] : [];
+      return reply({ schema: "bunki.task-list/v1", mode: "listing", problems, tasks: this.unread ? [] : this.tasks });
     }
     if (input === "/api/workspaces") {
       await this.checked;
@@ -80,7 +119,7 @@ class Page {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [] });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -105,12 +144,17 @@ class Page {
     return found;
   }
 
-  // rect is where a row is, or a branch's toggle beside it, or an entry of
-  // Overview's. Nothing else has a place.
+  // rect is where a row is, or a branch's toggle over its end, or an entry of
+  // Overview's, or what lies where an entry comes: a workspace to choose, or a
+  // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
-    const entry = (this.find((e) => e.hasClass("overview-entry")) as unknown[]).indexOf(el);
+    // Each kind on the card has a place of its own, so none moves as others come.
+    const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
+    const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
+    const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
-      return { top: TOP + entry * ROW, bottom: TOP + (entry + 1) * ROW, left: 400, right: 800 };
+      const top = TOP + (entry + (this.under ? 1 : 0)) * ROW;
+      return { top, bottom: top + ROW, left: this.under ? 0 : this.main, right: 800 };
     }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
@@ -120,7 +164,10 @@ class Page {
     }
     const band = this.find((e) => e.hasClass("setup-band")).length > 0 ? BAND : 0;
     const top = TOP + band + at * ROW - this.list().scrollTop;
-    return { top, bottom: top + ROW, left: toggle ? 280 : 0, right: toggle ? 304 : 280 };
+    // A toggle lies over its row's last 24 pixels, and the row keeps its width,
+    // but while beside is set the row ends where its toggle begins.
+    const branch = (rows[at]?.parentNode as FakeElement).childNodes.length > 1;
+    return { top, bottom: top + ROW, left: toggle ? 280 : 0, right: toggle ? 304 : this.beside && branch ? 280 : this.width };
   }
 
   // at is the row at a height.
@@ -141,6 +188,21 @@ class Page {
 
   async clickAt(y: number): Promise<void> {
     await this.send(this.at(y), ["pointerdown", "pointerup", "click"], { clientX: 50, clientY: y });
+  }
+
+  entry(id: string): FakeElement {
+    const found = this.find((e) => e.getAttribute("data-settles") === `overview:${id}`)[0];
+    assert.ok(found, `Overview shows ${id}`);
+    return found;
+  }
+
+  // press clicks in the middle of a button, or strikes a key on it.
+  async press(el: FakeElement, how: Strike): Promise<void> {
+    if (how !== "a click") {
+      return this.strike(el, how === "Enter" ? "Enter" : " ");
+    }
+    const { top, left, right } = this.rect(el);
+    await this.send(el, ["pointerdown", "pointerup", "click"], { clientX: (left + right) / 2, clientY: top + ROW / 2 });
   }
 
   async strike(el: FakeElement, key: "Enter" | " "): Promise<void> {
@@ -185,7 +247,7 @@ async function settle(): Promise<void> {
   }
 }
 
-async function withPage(t: TestContext, body: (page: Page) => Promise<void>, before: (page: Page) => void = () => {}): Promise<void> {
+async function withPage(t: TestContext, body: (page: Page) => Promise<void>, before: (page: Page) => void = () => {}, workspace?: WindowWorkspace): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const page = new Page(t, container);
@@ -195,15 +257,15 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
     return page.rect(this);
   };
   t.mock.timers.enable({ apis: ["setInterval"] });
-  t.mock.method(performance, "now", () => page.now);
+  t.mock.method(performance, "now", () => (page.now += page.tick));
   const root = createRoot(container as unknown as Element);
   try {
     await act(async () => {
-      root.render(<App fetchFn={withNeeds(page.fetch)} bridge={bridge} />);
+      root.render(<App fetchFn={withNeeds(page.fetch, (id) => (page.asks && id === "one" ? [NEED] : undefined))} bridge={bridge} workspace={workspace} />);
     });
     await settle();
-    assert.equal(page.rows().length, page.tasks.length, "every session has a row");
-    page.now += 5000;
+    assert.equal(page.rows().length, workspace === undefined ? page.tasks.length : 0, "every session has a row, once there's a workspace");
+    page.now += page.rest;
     await body(page);
   } finally {
     await act(async () => {
@@ -319,32 +381,200 @@ test("a press that began before its row moved opens nothing, however long it's h
   });
 });
 
-test(`a row that has just arrived takes no press for ${SETTLED} ms, though no other moved`, async (t) => {
+const FIRST: Record<string, { target: (page: Page) => FakeElement; done: (page: Page) => boolean }> = {
+  "a row": { target: (page) => page.row("three"), done: (page) => page.opened() === "three" },
+  "an entry of Overview": { target: (page) => page.entry("three"), done: (page) => page.opened() === "three" },
+};
+
+for (const [what, { target, done }] of Object.entries(FIRST)) {
+  for (const how of STRIKES) {
+    test(`${what} takes ${how} as soon as the first list shows, and as soon as one that couldn't be read is back`, async (t) => {
+      const atOnce = (page: Page) => {
+        page.rest = 0;
+      };
+      await withPage(
+        t,
+        async (page) => {
+          await page.press(target(page), how);
+          assert.ok(done(page), "the first list");
+        },
+        atOnce,
+      );
+      await withPage(
+        t,
+        async (page) => {
+          page.unread = true;
+          await page.refresh();
+          assert.equal(page.rows().length, 0, "no list");
+          page.unread = false;
+          await page.refresh();
+          await page.press(target(page), how);
+          assert.ok(done(page), "a list that's back");
+        },
+        atOnce,
+      );
+    });
+  }
+}
+
+const ON_A_CARD: Record<string, { key: string; done: (page: Page) => boolean }> = {
+  "the name": { key: "card:one", done: (page) => page.opened() === "one" },
+  "Open the session": { key: "open:one", done: (page) => page.opened() === "one" },
+  "who asks": { key: "need:q1:one", done: (page) => page.opened() === "one" },
+  // The tests' page has no clipboard, and the notice says so.
+  Copy: { key: "copy:one", done: (page) => page.find((e) => e.hasClass("hand-off")).some((e) => e.textContent.includes(COPY_FAILED)) },
+};
+
+for (const [what, { key, done }] of Object.entries(ON_A_CARD)) {
+  test(`on a Waiting screen's card, ${what} waits ${SETTLED} ms though nothing stood there`, async (t) => {
+    for (const how of STRIKES) {
+      await withPage(t, async (page) => {
+        await page.send(page.find((e) => e.hasClass("rail-waiting"))[0] as FakeElement, ["click"]);
+        const others = page.tasks.slice(1);
+        page.tasks = others;
+        await page.refresh();
+        page.now += 5000;
+        // Its questions are read as soon as it's in the list.
+        page.asks = true;
+        page.tasks = [{ ...task("one", 3), mark: "waiting", wait: { kind: "question", card: false } }, ...others];
+        await page.refresh();
+        const there = () => page.find((e) => e.getAttribute("data-settles") === key)[0];
+        const button = () => {
+          const found = there();
+          assert.ok(found, `the card has ${what}`);
+          return found;
+        };
+        page.now += SETTLED - 1;
+        await page.press(button(), how);
+        assert.ok(!done(page), `${how}, too soon`);
+        page.now += 1;
+        await page.press(button(), how);
+        assert.ok(done(page), how);
+      });
+    }
+  });
+}
+
+test("a row that was gone for a moment takes a press at once in the place it had", async (t) => {
   await withPage(t, async (page) => {
-    page.tasks = [...page.tasks, task("older", 0)];
+    const listed = page.tasks;
+    page.tasks = listed.slice(0, 2);
+    await page.refresh();
+    page.tasks = listed;
+    page.now += 100 - POLL_MS;
+    await page.refresh();
+    await page.press(page.row("three"), "a click");
+    assert.equal(page.opened(), "three");
+  });
+});
+
+for (const how of STRIKES) {
+  test(`a branch's toggle that comes with its row takes ${how} at once`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        page.tasks = [...page.tasks, task("older", 0), task("child", 0)];
+        await page.refresh();
+        assert.equal(page.rows().length, 5);
+        await page.press(page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement, how);
+        assert.equal(page.rows().length, 4, "the branch is folded");
+      },
+      (page) => {
+        page.links = [{ id: "child", parent: "older" }];
+      },
+    );
+  });
+}
+
+test(`a new row waits ${SETTLED} ms where another row was, and takes a press at once where none was`, async (t) => {
+  await withPage(t, async (page) => {
+    page.tasks = [task("new", 9), ...page.tasks, task("older", 0)];
     await page.refresh();
     const arrived = page.now;
     for (const later of [0, SETTLED - 1]) {
       page.now = arrived + later;
-      await page.clickAt(TOP + 3 * ROW + 5);
-      // Checked between the two: a second press would close what the first opened.
-      assert.equal(page.opened(), undefined, `a click, ${later} ms after`);
-      await page.strike(page.row("older"), "Enter");
-      assert.equal(page.opened(), undefined, `Enter, ${later} ms after`);
+      for (const how of STRIKES) {
+        await page.press(page.row("new"), how);
+        // Checked each time: a second press would close what the first opened.
+        assert.equal(page.opened(), undefined, `${how}, ${later} ms after`);
+      }
     }
-    page.now = arrived + SETTLED + 1;
-    await page.clickAt(TOP + 3 * ROW + 5);
-    assert.equal(page.opened(), "older");
+    page.now = arrived + SETTLED;
+    await page.press(page.row("new"), "a click");
+    assert.equal(page.opened(), "new");
+  });
+  await withPage(t, async (page) => {
+    page.tasks = [task("new", 9), ...page.tasks, task("older", 0)];
+    await page.refresh();
+    await page.press(page.row("older"), "a click");
+    assert.equal(page.opened(), "older", "at once");
   });
 });
 
-test("a branch's toggle that has just arrived folds nothing until it has settled", async (t) => {
+test(`a new row waits where another row was until less than ${SETTLED} ms ago, and no longer`, async (t) => {
+  for (const [since, opens] of [
+    [SETTLED - 1, false],
+    [SETTLED, true],
+  ] as const) {
+    await withPage(t, async (page) => {
+      page.tasks = page.tasks.slice(0, 2);
+      await page.refresh();
+      page.now += since - POLL_MS;
+      page.tasks = [...page.tasks, task("older", 0)];
+      await page.refresh();
+      await page.press(page.row("older"), "a click");
+      assert.equal(page.opened() === "older", opens, `${since} ms after`);
+    });
+  }
+});
+
+for (const [when, late] of [
+  ["read while the person chose", false],
+  ["that comes after the choice", true],
+] as const) {
+  test(`the second click of a double-click on a workspace opens no session of a list ${when}`, async (t) => {
+    for (const [on, after, opened] of [
+      ["one", 0, undefined],
+      ["one", SETTLED - 1, undefined],
+      ["one", SETTLED, "one"],
+      // No workspace stood where the second entry is.
+      ["two", 0, "two"],
+    ] as const) {
+      let list = () => {};
+      await withPage(
+        t,
+        async (page) => {
+          const choices = () => page.find((e) => e.hasClass("chooser-choice"));
+          await page.press(choices()[0] as FakeElement, "a click");
+          assert.equal(choices().length, 0, "the workspace is chosen");
+          if (late) {
+            page.now += 200;
+            list();
+            await settle();
+          }
+          assert.equal(page.rows().length, 3, "its list shows");
+          page.now += after;
+          await page.press(page.entry(on), "a click");
+          assert.equal(page.opened(), opened, `on ${on}, ${after} ms after the list`);
+        },
+        (page) => {
+          if (late) {
+            page.listed = new Promise((resolve) => (list = resolve));
+          }
+        },
+        { root: null, choose: () => {}, open: () => {} },
+      );
+    }
+  });
+}
+
+test("a branch's toggle that comes where its row reached folds nothing until it has settled", async (t) => {
   await withPage(t, async (page) => {
     page.links = [{ id: "two", parent: "one" }];
     await page.refresh();
     const press = async () => {
       const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
-      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 300, clientY: TOP + 5 });
       return page.rows().length;
     };
     assert.equal(await press(), 3, "at once");
@@ -352,6 +582,249 @@ test("a branch's toggle that has just arrived folds nothing until it has settled
     assert.equal(await press(), 2, "later");
   });
 });
+
+for (const beside of [false, true]) {
+  const pressRow = (page: Page, x: number) => page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: x, clientY: TOP + 5 });
+  // went runs body just after session one's toggle went with the last session
+  // under it.
+  const went = (t: TestContext, body: (page: Page) => Promise<void>) =>
+    withPage(
+      t,
+      async (page) => {
+        assert.equal(page.find((e) => e.hasClass("tree-toggle")).length, 1);
+        page.tasks = page.tasks.filter((one) => one.id !== "two");
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("tree-toggle")).length, 0, "the toggle went");
+        assert.equal(page.rect(page.row("one")).top, TOP, "its row stays where it was");
+        await body(page);
+      },
+      (page) => {
+        page.links = [{ id: "two", parent: "one" }];
+        page.beside = beside;
+      },
+    );
+
+  test(`where a toggle ${beside ? "beside" : "over"} its row went with the last session under it, the row takes no press for ${SETTLED} ms`, async (t) => {
+    await went(t, async (page) => {
+      const at = page.now;
+      for (const [later, opened] of [
+        [0, undefined],
+        [SETTLED - 1, undefined],
+        [SETTLED, "one"],
+      ] as const) {
+        page.now = at + later;
+        await pressRow(page, 281);
+        assert.equal(page.opened(), opened, `${later} ms after`);
+      }
+    });
+  });
+
+  test(`a row whose toggle ${beside ? "beside" : "over"} it went takes a press at once anywhere else, and by a key or a screen reader`, async (t) => {
+    const ways: Record<string, (page: Page) => Promise<void>> = {
+      "a click on its name": (page) => pressRow(page, 50),
+      "a click just before where the toggle was": (page) => pressRow(page, 279),
+      Enter: (page) => page.press(page.row("one"), "Enter"),
+      Space: (page) => page.press(page.row("one"), "Space"),
+      "a screen reader's click": (page) => page.send(page.row("one"), ["click"], { clientX: 290, clientY: TOP + 5, detail: 0 }),
+    };
+    for (const [way, press] of Object.entries(ways)) {
+      await went(t, async (page) => {
+        await press(page);
+        assert.equal(page.opened(), "one", way);
+      });
+    }
+  });
+}
+
+// WIDER is how far the rows reach once the list is wider, over a part of where
+// Overview's entries began.
+const WIDER = 420;
+
+// widen lays the page out with the wider list, which the next look sees.
+function widen(page: Page): void {
+  page.width = WIDER;
+  page.main = WIDER + 20;
+}
+
+const listEdge = (page: Page) => page.find((e) => e.getAttribute("role") === "separator")[0] as FakeElement;
+
+test("a list that gets wider by itself over the entries' place waits there alone", async (t) => {
+  for (const [x, opened] of [
+    [410, undefined],
+    [390, "one"],
+  ] as const) {
+    await withPage(t, async (page) => {
+      widen(page);
+      await act(async () => void resizes.dispatchEvent(new Event("resize")));
+      await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: x, clientY: TOP + 5 });
+      assert.equal(page.opened(), opened, `at ${x}`);
+    });
+  }
+});
+
+const WIDENS: Record<string, (page: Page) => Promise<void>> = {
+  "a drag of the list's edge, seen as it goes": async (page) => {
+    const edge = listEdge(page);
+    Reflect.set(edge, "setPointerCapture", () => {});
+    await page.send(edge, ["pointerdown"], { clientX: 304, buttons: 1 });
+    widen(page);
+    await page.send(edge, ["pointermove"], { clientX: 390, buttons: 1 });
+    await page.send(edge, ["pointerup"], { clientX: 390 });
+  },
+  "a drag of the list's edge, seen as it ends": async (page) => {
+    const edge = listEdge(page);
+    Reflect.set(edge, "setPointerCapture", () => {});
+    await page.send(edge, ["pointerdown"], { clientX: 304, buttons: 1 });
+    await page.send(edge, ["pointermove"], { clientX: 380, buttons: 1 });
+    widen(page);
+    await page.send(edge, ["pointerup"], { clientX: 390 });
+  },
+  "an arrow key on the list's edge": async (page) => {
+    widen(page);
+    await page.send(listEdge(page), ["keydown", "keyup"], { key: "ArrowRight" });
+  },
+};
+for (const [what, wider] of Object.entries(WIDENS)) {
+  test(`${what}, holds up neither a row nor an entry`, async (t) => {
+    await withPage(t, async (page) => {
+      await wider(page);
+      assert.equal(page.rect(page.row("one")).right, WIDER);
+      await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: 410, clientY: TOP + 5 });
+      assert.equal(page.opened(), "one", "a row, where an entry was");
+    });
+    await withPage(t, async (page) => {
+      await wider(page);
+      await page.press(page.entry("two"), "a click");
+      assert.equal(page.opened(), "two", "an entry");
+    });
+  });
+}
+
+test("a row that a new session pushes down while the list's edge is dragged waits", async (t) => {
+  await withPage(t, async (page) => {
+    const edge = listEdge(page);
+    Reflect.set(edge, "setPointerCapture", () => {});
+    await page.send(edge, ["pointerdown"], { clientX: 304, buttons: 1 });
+    page.tasks = [task("new", 9), ...page.tasks];
+    await page.refresh();
+    assert.equal(page.rect(page.row("one")).top, TOP + ROW, "it moved down");
+    await page.send(edge, ["pointerup"], { clientX: 304 });
+    await page.press(page.row("one"), "a click");
+    assert.equal(page.opened(), undefined);
+    page.now += SETTLED;
+    await page.press(page.row("one"), "a click");
+    assert.equal(page.opened(), "one");
+  });
+});
+
+test("the second click of a double-click on an entry opens no row that lay under it", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 50, clientY: MIDDLE };
+      page.tick = 0.01; // Only the look that finds the entry gone may count.
+      assert.equal(page.rect(page.entry("one")).top, page.rect(page.row("two")).top, "the entry lies over the row");
+      await page.send(page.entry("one"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one");
+      page.now += 200;
+      await page.send(page.row("two"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one", "the second click");
+      page.now += SETTLED;
+      await page.send(page.row("two"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "two");
+    },
+    (page) => {
+      page.under = true;
+    },
+  );
+});
+
+test("the keys that open and fold the list hold up no entry they move, and the same move by itself does", async (t) => {
+  for (const key of ["b", "k", undefined]) {
+    await withPage(t, async (page) => {
+      const field = page.find((e) => e.localName === "input" && e.getAttribute("type") === "search")[0] ?? page.find((e) => e.localName === "input")[0];
+      Reflect.set(field as FakeElement, "select", () => {});
+      await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+      assert.ok(page.find((e) => e.hasClass("icon-bar")).length === 1, "the list is folded");
+      page.now += 5000;
+      page.main = 500;
+      if (key === undefined) {
+        await act(async () => void resizes.dispatchEvent(new Event("resize")));
+      } else {
+        await page.send(page.root, ["keydown", "keyup"], { key, ctrlKey: true });
+        assert.equal(page.find((e) => e.hasClass("icon-bar")).length, 0, "and open again");
+      }
+      await page.press(page.entry("one"), "a click");
+      assert.equal(page.opened(), key === undefined ? undefined : "one", key ?? "by itself");
+    });
+  }
+});
+
+test(`a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went`, async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      page.width = 280;
+      page.tasks = page.tasks.filter((one) => one.id !== "two");
+      await page.refresh();
+      assert.equal(page.rect(page.row("one")).right, 280, "the row ends where its toggle began");
+      const went = page.now;
+      page.now = went + 400;
+      page.width = 304;
+      await act(async () => void resizes.dispatchEvent(new Event("resize")));
+      for (const [later, opened] of [
+        [SETTLED - 1, undefined],
+        [SETTLED, "one"],
+      ] as const) {
+        page.now = went + later;
+        await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+        assert.equal(page.opened(), opened, `${later} ms after`);
+      }
+    },
+    (page) => {
+      page.links = [{ id: "two", parent: "one" }];
+      page.beside = true;
+    },
+  );
+});
+
+for (const how of STRIKES) {
+  test(`a row that only gets wider or narrower, where no other button stood, takes ${how} at once`, async (t) => {
+    for (const width of [340, 280]) {
+      await withPage(t, async (page) => {
+        page.width = width;
+        await act(async () => void resizes.dispatchEvent(new Event("resize")));
+        await page.press(page.row("one"), how);
+        assert.equal(page.opened(), "one", `${width} wide`);
+      });
+    }
+  });
+}
+
+for (const covered of [true, false]) {
+  test(`a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        const main = page.find((e) => e.hasClass("main"))[0] as FakeElement;
+        if (covered) {
+          main.setAttribute("inert", "");
+        }
+        // This look sees that it's covered.
+        await page.refresh();
+        page.tasks = [...page.tasks, task("older", 0)];
+        await page.refresh();
+        const row = page.row("older");
+        assert.equal(page.rect(page.entry("three")).top, page.rect(row).top, "an entry stands there, and stays");
+        await page.clickAt(page.rect(row).top + ROW / 2);
+        assert.equal(page.opened(), covered ? "older" : undefined);
+      },
+      (page) => {
+        page.under = true;
+      },
+    );
+  });
+}
 
 test("a row that stayed where it was takes a press at once", async (t) => {
   await withPage(t, async (page) => {
@@ -427,7 +900,7 @@ test("a row the browser scrolls under the pointer as the list got shorter takes 
   });
 });
 
-test("Overview that Esc brings takes a press at once, and one that comes by itself doesn't", async (t) => {
+test("Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't", async (t) => {
   const replied = (page: Page) => {
     page.tasks = [{ ...task("one", 3), mark: "your_turn" }, task("two", 2)];
   };
@@ -517,4 +990,28 @@ test("a window resized moves its rows too", async (t) => {
     await page.clickAt(MIDDLE);
     assert.equal(page.opened(), undefined);
   });
+});
+
+test("a message's Copy isn't measured, however many messages there are", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      await page.clickAt(TOP + ROW / 2);
+      assert.equal(page.opened(), "one");
+      const copies = page.find((e) => e.localName === "button" && e.textContent === "Copy");
+      assert.equal(copies.length, 3, "every message has its Copy");
+      const measured = new Set<unknown>();
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        measured.add(el);
+        return rect(el);
+      };
+      await page.send(page.list(), ["scroll"]);
+      assert.ok(measured.has(page.row("one")), "the guard looked");
+      assert.equal(copies.filter((copy) => measured.has(copy)).length, 0);
+    },
+    (page) => {
+      page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
+    },
+  );
 });

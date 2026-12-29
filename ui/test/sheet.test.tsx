@@ -44,11 +44,16 @@ test("Overview, Waiting, a conversation and the new-session form all lie on one 
   });
 });
 
-test("nothing but the sheet has its ground, its edge or its shadow, and the form has no frame of its own", () => {
+test("nothing but the sheet has its ground, its edge or its shadow, but for the card beside a row, and the form has no frame of its own", () => {
   const users = (name: string) => rules.filter((r) => r.declarations.some((d) => d.value.includes(`var(${name})`))).flatMap((r) => r.selectors);
+  // The card beside a row lies on the page as a small sheet: it has the sheet's
+  // ground, which its state's shape is knocked out in too, and its edge.
+  const card: Record<string, string[]> = { "--sheet": [".row-card", ".row-card .mark-knock"], "--sheet-line": [".row-card"] };
   for (const name of ["--sheet", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-sunken", "--sheet-hover", "--sheet-press"]) {
-    assert.deepEqual([...new Set(users(name))], [".sheet"], name);
+    assert.deepEqual([...new Set(users(name))], [".sheet", ...(card[name] ?? [])], name);
   }
+  // The one ground that lies on the sheet is under what was sent to a session.
+  assert.deepEqual(users("--sheet-bubble"), [".prompt > .text"]);
   assert.deepEqual(
     ["border", "border-radius", "background", "box-shadow", "padding"].filter((p) => of(".main .new-task")[p] !== undefined),
     [],
@@ -97,7 +102,14 @@ test("a scrollbar that takes room has no track, which would cover the sheet's co
   assert.equal(of(".layout")["scrollbar-color"], "var(--line-strong) transparent");
   assert.equal(of(".column")["overflow-y"], "auto");
   const others = rules.filter((r) => r.declarations.some((d) => d.property.startsWith("scrollbar"))).flatMap((r) => r.selectors);
-  assert.deepEqual(others, [".layout"]);
+  // The list's own bar lies beside its rows, on the left side's ground.
+  assert.deepEqual(others, [".layout", ".rail-scroll", ".task-list .rail-scroll"]);
+  assert.equal(of(".rail-scroll")["scrollbar-color"], "var(--rail-line) transparent");
+  assert.deepEqual(rules.flatMap((r) => r.selectors.filter((s) => s.includes("::-webkit-scrollbar"))), [
+    ".task-list .rail-scroll::-webkit-scrollbar",
+    ".task-list .rail-scroll::-webkit-scrollbar-thumb",
+    ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb",
+  ], "nothing draws a track");
 });
 
 // An edge or a corner that some other rule gives one of the window's regions, in
@@ -112,6 +124,8 @@ test("no other rule gives a region of the window an edge, corners, a shadow or a
     ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`]),
     ".column overflow-y",
     ".main:focus outline",
+    // A conversation's own parts scroll, and the sheet still cuts them off at its corners.
+    ".main:has(.conversation) overflow-y",
     ".sheet border-radius",
     ".sheet box-shadow",
     ".tasks overflow",

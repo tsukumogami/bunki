@@ -29,6 +29,23 @@ when the README names the same major and minor version with a lower patch
 number and no suffix, so it needs no README change; a README naming a newer
 version never passes.
 
+While main collects changes for the next minor version, a patch of the last one is
+released from a maintenance branch, named `release/<major>.<minor>` and nothing
+more: `release/0.16`, made from the tag `v0.16.0`. Nobody pushes to a maintenance
+branch except through a pull request: each fix goes in through one with that branch as
+its base, and the push of its merge runs `ci.yml` as on main. The README needs no
+change there. The hand-run record has to be current on that branch, so a new one is
+merged into it. Cut the release with the checkout on the branch, and name in the
+dispatch the branch, twice, and the commit:
+`gh workflow run prepare-release.yml -R tsukumogami/bunki --ref release/0.16 -f version=0.16.1 -f tag=v0.16.1 -f ref=release/0.16 -f commit=<full sha>`.
+`/shirabe:release` writes `ref=main`, which is wrong for a patch: with no commit
+named, it could tag main's newest commit as 0.16.1, since main's README still names
+0.16.0 until the next minor version's feature is merged. With the commit named, the
+shared release workflow refuses one that isn't on the branch in `ref`, so a wrong
+branch stops the release. Release a patch before the next minor version is out.
+GitHub calls the release published last the latest, whatever its number, so new
+installs would go back to the patch.
+
 The `release` job also needs `window-record`, which runs
 `scripts/check-window-record.sh` on the same commit with a read-only token. It
 reads `docs/window-hand-run.md`, the record of the last hand run, and refuses
@@ -145,8 +162,9 @@ already cut from a later commit is something only `prepare-release.yml` asks.
 
 `check-ci-green.sh` takes the job names from `prepare-release.yml`'s
 `required-checks`, so there's one list, and their results from `ci.yml`'s own
-newest run for the push of that commit to main; a pull request's run doesn't
-count, since it tests a merge with main. It doesn't look them up by name among all
+newest run for a push of that commit to main or a maintenance branch, whose name the
+script checks itself; a pull request's run doesn't
+count, since it tests a merge with its base. It doesn't look them up by name among all
 the commit's checks: `release.yml` had a job named `ui` too until after v0.14.0.
 `check-release-required-checks.sh` now refuses such a name in a pull request, and
 reading `ci.yml`'s own run doesn't depend on that. It doesn't wait: a release
@@ -165,8 +183,8 @@ A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
 on a branch cut before these checks, isn't held to them all. The commits up to
 v0.9.9 check none of the three, and those from v0.10.0 to v0.14.0 only the README.
 None of those looks again at which commit the tag names before it publishes, as
-described below. Where the three checks are there, a tag on any branch but main is
-refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
+described below. Where the three checks are there, a tag on any branch but main
+or a maintenance branch is refused, since only `ci.yml`'s runs for those count.
 
 `.claude/shirabe-extensions/release.md` has the commands that push a prerelease's
 tag and delete a refused one.

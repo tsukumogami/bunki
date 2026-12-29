@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-// IconName is an icon of the session list's menu and the icon bar, or of a row
-// for what a session ran.
-export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | RowIcon;
+// IconName is an icon of the session list's menu and the icon bar, the three
+// dots of a conversation's header, or an icon of a row for what a session ran.
+export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | "more" | RowIcon;
 type RowIcon = "file" | "run" | "on" | "down" | "up";
 
 // The icons' strokes, on a grid of 20 units. Each takes the colour of the
@@ -35,6 +35,7 @@ const shapes: Record<IconName, ReactNode> = {
       <path d="m13 13 4 4" />
     </>
   ),
+  more: <path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth="2.6" />,
   file: <path d="M5 2.5h6.5L15.5 6.5v11H5ZM11.5 2.5v4h4" />,
   run: <path d="m4 6 4 4-4 4M10 14.5h6" />,
   on: <path d="m8 5 5 5-5 5" />,

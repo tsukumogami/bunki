@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
+import { clock } from "../src/times";
 import { REQUESTS_IN_TERMINAL, TaskList } from "../src/TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "../src/types";
 import { railFor } from "./railfor";
@@ -83,10 +84,10 @@ test("a list with only problems names them and doesn't say there are no tasks", 
   assert.ok(!html.includes("No sessions yet."), html);
 });
 
-test("the records fallback says so above the list", () => {
+test("a list read from niwa's records is drawn like any other, with no word about it", () => {
   const records: TaskListDoc = { ...list, mode: "records" };
   const html = renderToStaticMarkup(<TaskList list={records} rail={railFor(records)} selected={null} failed={false} onSelect={noop} />);
-  assert.ok(html.includes("Reading niwa&#x27;s session records directly."), html);
+  assert.equal(html, renderToStaticMarkup(<TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} />));
   assert.ok(html.includes("fix-report-export"), html);
 });
 
@@ -113,10 +114,10 @@ test("the conversation names the task and shows its request as text", () => {
   assert.ok(!html.includes("<b>empty</b>"), "the request must be rendered as text, not HTML");
   const request = html.indexOf("Request");
   const prompt = html.indexOf("Also note the fix");
-  assert.ok(prompt >= 0 && request > prompt, "the request, the oldest item, comes last, marked as the request");
+  assert.ok(request >= 0 && prompt > request, "the request, the oldest item, comes first, marked as the request");
 });
 
-test("a conversation shows prompts, bursts, messages, closings and missing closings, newest first", () => {
+test("a conversation shows prompts, bursts, messages, closings and missing closings, oldest first", () => {
   const doc: ConversationDoc = {
     ...conversation,
     items: [
@@ -131,13 +132,13 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
   };
   const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
   const order = [
-    "No closing message yet.",
-    "3 tool calls: Grep, Edit",
-    "Note it in the changelog.",
-    "The export is fixed.",
-    "1 tool call: Read",
-    "Reading the export code first.",
     "Fix the export.",
+    "Reading the export code first.",
+    "1 tool call: Read",
+    "The export is fixed.",
+    "Note it in the changelog.",
+    "3 tool calls: Grep, Edit",
+    "No closing message yet.",
   ];
   let at = -1;
   for (const text of order) {
@@ -146,10 +147,11 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
     at = next;
   }
   assert.match(html, /<li data-item="b1" class="burst">1 tool call: Read<\/li>/);
-  assert.match(html, /<time datetime="2026-11-30T10:01:00Z">2026-11-30T10:01:00Z<\/time>/i);
+  assert.ok(html.toLowerCase().includes(`<time datetime="2026-11-30t10:01:00z">${clock(Date.parse("2026-11-30T10:01:00Z"))}</time>`), html);
   assert.match(html, /<time datetime="2026-11-30T10:00:05\.12Z">/i);
-  assert.ok(html.includes("Closing message"), html);
-  assert.match(html, /<li data-item="m1" class="message"><p class="label">Message <time datetime="2026-11-30T10:00:20Z">/i);
+  assert.match(html, /<li data-item="m1" class="message"><p class="message-by">The session<\/p>/);
+  assert.match(html, /<li data-item="c1" class="closing"><p class="message-by">The session<\/p>/);
+  assert.match(html, /<li data-item="p2" class="prompt"><p class="message-by">Sent to the session<\/p>/);
 });
 
 test("closings and tool names from the record are rendered as text", () => {

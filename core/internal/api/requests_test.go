@@ -376,9 +376,9 @@ func TestTaskListDialogNeedsField(t *testing.T) {
 	}
 }
 
-// "Decline and send" runs retask without --interrupt; so does an interrupt
-// for a task bunki-core marks Waiting or holds a request for, while one
-// for a Working task still interrupts. A delivered send declines the
+// "Decline and send" runs retask without --interrupt, while an interrupt for a
+// Working task still interrupts; TestInterruptNeverDeclines has the one for a
+// task that waits. A delivered send declines the
 // request held for the task when it began; a refused or unreadable one
 // leaves it held.
 func TestSendWhileWaiting(t *testing.T) {
@@ -395,8 +395,6 @@ func TestSendWhileWaiting(t *testing.T) {
 	}{
 		{"decline with a card, delivered", "decline", pagedata.MarkWaiting, true, niwarun.Answer{Outcome: niwarun.Delivered}, "/ws s1 heron", true, "delivered"},
 		{"decline with a notice, delivered", "decline", pagedata.MarkWaiting, false, niwarun.Answer{Outcome: niwarun.Delivered}, "/ws s1 heron", false, "delivered"},
-		{"interrupt for a Waiting task", "interrupt", pagedata.MarkWaiting, false, niwarun.Answer{Outcome: niwarun.Delivered}, "/ws s1 heron", false, "delivered"},
-		{"interrupt with a card the page read as Working", "interrupt", pagedata.MarkWorking, true, niwarun.Answer{Outcome: niwarun.Delivered}, "/ws s1 heron", true, "delivered"},
 		{"interrupt for a Working task", "interrupt", pagedata.MarkWorking, false, niwarun.Answer{Outcome: niwarun.Delivered}, "interrupt /ws s1 heron", false, "delivered"},
 		{"decline refused", "decline", pagedata.MarkWaiting, true, niwarun.Answer{Outcome: niwarun.Refused, Reason: "transcript-gone"}, "/ws s1 heron", false, "refused"},
 		{"decline unreadable", "decline", pagedata.MarkWaiting, true, niwarun.Answer{Outcome: niwarun.Unreadable}, "/ws s1 heron", false, "unreadable"},

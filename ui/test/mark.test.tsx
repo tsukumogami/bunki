@@ -136,10 +136,11 @@ function parts(shape: string): string[] {
 }
 
 // spoken is what assistive technology reads from html: its text outside
-// anything hidden from it, and each label put on an element.
+// anything hidden from it, and each label or description put on an element. A
+// word in two parts reads as one.
 function spoken(html: string): string {
-  const shown = html.replace(/<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>/g, " ");
-  const labels = [...shown.matchAll(/\s(?:aria-label|title|alt)="([^"]*)"/g)].map((m) => m[1] ?? "");
+  const shown = html.replace(/<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>/g, " ").replace(/<span class="word-rest">/g, "");
+  const labels = [...shown.matchAll(/\s(?:aria-label|aria-description|title|alt)="([^"]*)"/g)].map((m) => m[1] ?? "");
   return [shown.replace(/<title>.*?<\/title>/g, (t) => ` ${t.replace(/<[^>]*>/g, "")} `).replace(/<[^>]*>/g, " "), ...labels].join(" ").replace(/&#x27;/g, "'");
 }
 
@@ -333,6 +334,9 @@ test("each shape takes its state's token on the main area and the rail's variant
   assert.deepEqual(coloured.sort(), [".state-word.mark-asks", ".state-word.mark-stuck"]);
   assert.equal(value(".state-word.mark-asks", "color"), "var(--rail-waiting)");
   assert.equal(value(".state-word.mark-stuck", "color"), "var(--rail-danger)");
+  for (const state of [":hover", ":active"]) {
+    assert.equal(value(`.task.selected${state} .state-word.mark-stuck`, "color"), "var(--rail-danger-lit)");
+  }
 });
 
 test("only Waiting on you is gold: its diamond and sign keep one pair of colours on every surface", () => {

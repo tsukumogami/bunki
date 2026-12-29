@@ -10,7 +10,8 @@
 //   - a gold token only under the Waiting on you mark (mark-asks), a need's
 //     two stop marks (mark-holding, mark-not-holding), the band or the
 //     permission card, whose edge may take one; a danger token only under an
-//     error, a refusal, the button that removes a session (remove-danger) or
+//     error, a refusal, the button that removes a session (remove-danger), the
+//     menu item that asks first (more-remove) or
 //     the Stuck fault mark (mark-stuck). A selector naming a mark must name
 //     an allowed one: the band's class doesn't let gold onto another mark
 //     drawn inside it, and an error's class doesn't let danger onto one.
@@ -193,6 +194,11 @@ function selfTest() {
       name: "a gold token on the Will resume mark inside a card's heading",
       sheets: one(".waiting-card .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.waiting-card \.mark-wait \.mark-shape" is not/],
+    },
+    {
+      name: "a gold token on a question's words",
+      sheets: one(".question-words {\n  border-color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.question-words" is not/],
     },
     {
       name: "a gold token on the Will resume mark inside a need",
