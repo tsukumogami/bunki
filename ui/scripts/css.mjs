@@ -782,13 +782,12 @@ export function lintSheets(sheets, options) {
 const SMALLEST = 12;
 const BAR_WORDS = [".icon-word", ".menu-badge", ".rail-count"];
 
-// The selectors that draw in a bundled typeface: machine values (times,
-// folders, repositories, counts, tool lines and a command's text) in the
+// The selectors that draw in a bundled typeface: machine values
+// (folders, repositories, counts, tool lines and a command's text) in the
 // code face, and the wordmark in the display face. All other text is the
 // system's typeface.
 export const MACHINE = new Set([
   "code",
-  "time",
   ".burst",
   ".make-folder",
   ".make-repo-name",

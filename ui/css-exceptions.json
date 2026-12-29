@@ -27,6 +27,7 @@
     { "file": "src/styles.css", "selector": ".question-card", "property": "padding", "value": "var(--s-3) 14px" },
     { "file": "src/styles.css", "selector": ".question-words", "property": "padding", "value": "10px var(--s-3)" },
     { "file": "src/styles.css", "selector": ".question-words", "property": "border-radius", "value": "10px" },
+    { "file": "src/styles.css", "selector": ".question-option input", "property": "margin", "value": "0 3px 0 0" },
     { "file": "src/styles.css", "selector": ".question-actions button", "property": "padding", "value": "5px 14px" },
     { "file": "src/styles.css", "selector": ".question-actions button", "property": "border-radius", "value": "9px" },
     { "file": "src/styles.css", "selector": ".waiting-card", "property": "margin-bottom", "value": "10px" },

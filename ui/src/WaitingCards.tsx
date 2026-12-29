@@ -92,6 +92,7 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
                       named={raiser?.task.id === id ? { aged: items.length > 1 } : undefined}
                       target={raiser?.task.id ?? id}
                       onSelect={onSelect}
+                      now={now}
                       className="home-need"
                     />
                     {below}

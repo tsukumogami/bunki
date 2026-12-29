@@ -302,6 +302,7 @@ function askView(className: "home-need", state: Partial<AskState>): ReactElement
       raiser={undefined}
       target="top"
       onSelect={noop}
+      now={Date.now()}
       className={className}
     />
   );

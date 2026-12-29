@@ -141,6 +141,8 @@ test("one session's questions share a card, and it says how long it has waited a
     assert.equal(text(cards[0] as FakeElement, "only-heard").includes("2 hours"), true, "a screen reader hears it in full");
     assert.deepEqual(text(root, "home-empty"), ["2 sessions wait on you."]);
     assert.deepEqual(text(cards[0] as FakeElement, "need-age").sort(), ["1 min", "2 h"], "with two, each has its own age");
+    const since = byClass(cards[0] as FakeElement, "need-age").map((e) => e.getAttribute("title")).sort();
+    assert.deepEqual(since, [dayWords(NOW - 7_200_000, NOW), dayWords(NOW - 60_000, NOW)].sort(), "and since when, under the pointer");
     assert.equal(byClass(root, "waiting-under").length, 0);
   });
 });

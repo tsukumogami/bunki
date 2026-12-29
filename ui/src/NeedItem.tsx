@@ -4,6 +4,7 @@ import { markWord, StopMark, type StopValue, type WaitMarkValue } from "./Mark";
 import { OpenAsk } from "./OpenAsk";
 import { settles } from "./settle";
 import type { Need, NeedKind, TaskEntry } from "./types";
+import { dayWords } from "./times";
 import { WaitedAge } from "./WaitedAge";
 import { waitedWords } from "./waits";
 
@@ -52,6 +53,8 @@ interface Props {
   // session the need counts for when the raiser isn't listed.
   target: string;
   onSelect: (id: string) => void;
+  // now is the time the ages are counted back from, for since when.
+  now: number;
   // className is the item's own class where it's drawn.
   className: string;
 }
@@ -70,14 +73,14 @@ interface Props {
 // and its question, and Tab stops on it, so a screen reader moving through
 // the Waiting screen hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, named, target, onSelect, className }: Props) {
+export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, named, target, onSelect, now, className }: Props) {
   const id = useId();
   const kindId = `${id}-kind`;
   const stopId = `${id}-stop`;
   const textId = `${id}-text`;
   const neededId = `${id}-needed`;
   const waited = waitedWords(need.age_seconds);
-  const age = waited !== undefined && <WaitedAge waited={waited} className="need-age" />;
+  const age = waited !== undefined && <WaitedAge waited={waited} className="need-age" title={dayWords(now - need.age_seconds * 1000, now)} />;
   // What's needed is part of the name once it's known; a line that only says
   // how the read went is heard on its button instead.
   const labelledBy = [kindId, stop !== "none" && stopId, need.content?.status === "read" && neededId, textId].filter(Boolean).join(" ");

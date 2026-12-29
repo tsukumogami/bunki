@@ -595,7 +595,8 @@ export function Conversation({
 // them. Tool-call lines show only while toolsShown.
 function Body({ conversation, toolsShown, earlier }: { conversation: ConversationDoc; toolsShown: boolean; earlier?: Earlier | undefined }) {
   // An item can come after midnight before useToday has looked for the new day.
-  const today = Math.max(useToday(), ...conversation.items.slice(-1).map((i) => Date.parse(i.time ?? "") || 0));
+  // The last item may have no time, so every item's counts.
+  const today = conversation.items.reduce((latest, i) => Math.max(latest, Date.parse(i.time ?? "") || 0), useToday());
   switch (conversation.status) {
     case "nothing_recorded":
       return <p className="notice">Nothing recorded yet.</p>;

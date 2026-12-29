@@ -127,6 +127,14 @@ test("a message right after midnight is today's before the page has looked for t
   });
 });
 
+test("a message right after midnight is today's though what comes after it has no time", async (t) => {
+  await drawn(t, new Date(2026, 5, 10, 23, 59, 50), show(TALK), async ({ root, draw, tick }) => {
+    await tick(15_000);
+    await draw(show([...TALK, { id: "p3", kind: "prompt", time: at(11, 0, 0), text: "Still there?" }, { id: "n3", kind: "no_closing" }]));
+    assert.deepEqual(byClass(root, "day-line").map((e) => e.textContent), ["9 June, 9:12", "Yesterday, 8:05", "Today, 0:00"]);
+  });
+});
+
 test("when earlier messages of a day load, the day goes to the first of them and the message keeps its element", async (t) => {
   await drawn(t, new Date(2026, 5, 10, 12, 0), show(TALK.slice(1, 4)), async ({ root, draw }) => {
     const before = itemOf(root, "m1");

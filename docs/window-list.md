@@ -526,7 +526,7 @@ counted and has no card.
 - test: `ui/test/waitingcount.test.tsx` "a session with two questions counts once, beside another with one: 2, and those two rows read Waiting on you" 678b7d45808b
 - test: `ui/test/waitingcount.test.tsx` "whatever can't be read puts a plus beside the number and a sentence with the session's name beside its words" f25854106747
 - test: `ui/test/waitingcount.test.tsx` "a session whose row can't read Waiting on you isn't counted: the screens still show what it asked, and a sentence says so" b4ac59c8e564
-- test: `ui/test/waitingcount.test.tsx` "one session's questions share a card, and it says how long it has waited and how old each is" a4d98e6d66f7
+- test: `ui/test/waitingcount.test.tsx` "one session's questions share a card, and it says how long it has waited and how old each is" 312142a40350
 - test: `ui/test/waitingcount.test.tsx` "on the open Waiting screen entries keep their order, one that's settled goes, and a new one comes last" c28614e10e2b
 - test: `ui/test/cardorder.test.tsx` "the cards that can be answered on the screen come first, then the rest, in both the longest wait first across every top session" 1221517e4200
 - test: `ui/test/cardorder.test.tsx` "a new card goes to the end of the open screen, whatever it is, and opening the screen again sorts anew" ff9b2b23c719

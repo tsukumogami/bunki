@@ -1633,6 +1633,8 @@ code,
 
 .question-option input {
   flex: none;
+  /* So that a choice's name starts where the line under it does. */
+  margin: 0 3px 0 0;
 }
 
 .question-label {
