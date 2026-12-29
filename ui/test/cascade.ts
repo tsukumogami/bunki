@@ -286,15 +286,23 @@ export function readSheet(css: string, file: string): Sheet {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion, what LOW_RULES lists, or the room and the
-    // sheet's corners in a narrow or a low window. Any other condition, and any
-    // other property in such a window, could change what an element looks like,
-    // so it's added here before the page uses it. The tests ask with a pointer
-    // that hovers, so the rules for none are left out.
+    // Nothing here asks about these, so readSheet leaves them out:
+    // - what LOW_RULES lists;
+    // - the room and the sheet's corners in a narrow or a low window;
+    // - the shadows of what floats, in the dark setting, which are boxes before
+    //   and after it, and no element's;
+    // - motion, and a pointer that doesn't hover, since the tests ask with one
+    //   that does.
+    // Any other condition, and any other property under these, could change what
+    // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {
       const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
-      if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)") {
+      const shadows =
+        node.media === "(prefers-color-scheme: dark)" &&
+        node.selectors.every((text) => /::(before|after)$/.test(text) && readSelector(text) === null) &&
+        node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
+      if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
       }
       return [];
