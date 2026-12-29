@@ -238,12 +238,12 @@ export function readSheet(css: string, file: string): Sheet {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion. Any other condition could change what
-    // an element looks like, so it's added here before the page uses it.
-    // The narrow window's rules may set only room inside a box, which nothing
-    // here reads.
+    // Nothing here asks about motion, and the window here is a tall one. Any
+    // other condition could change what an element looks like, so it's added
+    // here before the page uses it. The narrow and the low window's rules may
+    // set only room and the sheet's corners, which nothing here reads.
     if (node.media !== null) {
-      const room = /^\(max-width: \d+px\)$/.test(node.media) && node.declarations.every((d) => /^padding-(left|right)$/.test(d.property));
+      const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       if (node.media !== "(prefers-reduced-motion: reduce)" && !room) {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
