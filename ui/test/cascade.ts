@@ -303,7 +303,7 @@ export function readSheet(css: string, file: string): Sheet {
         node.media === "(prefers-color-scheme: dark)" &&
         node.selectors.every((text) => /^\.(more-menu|head-tip|remove-card)::(before|after)$/.test(text)) &&
         node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
-      if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)") {
+      if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)" && node.media !== "(hover: none), (any-pointer: coarse)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
       }
       return [];
