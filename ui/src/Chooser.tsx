@@ -111,7 +111,9 @@ export function Chooser({ workspaces, notRead = false, current = null, gone = fa
         </p>
       )}
       {body}
-      {onMake !== undefined && (
+      {/* Not while the first list is being read: the lines come where the button
+          would stand, and one that comes over a button drops a press. */}
+      {onMake !== undefined && (workspaces !== null || notRead) && (
         <button type="button" className="chooser-make" onClick={onMake}>
           {MAKE_WORKSPACE}
         </button>

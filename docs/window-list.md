@@ -182,12 +182,15 @@ window shows goes to the summary of its sessions. The window stays where it is o
 was being written, to a session or for a new one, is still there on coming back to its workspace,
 and none of it is sent or moved; a message niwa refused meanwhile says so then. Nothing of one
 workspace shows under another's name, however late its answer comes. From the same list a new
-workspace can be made, unless something bunki needs is missing.
+workspace can be made once the list has been read or the read has failed, unless something bunki
+needs is missing.
 
 - test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" ba1b0eb30842
 - test: `ui/test/workspaces.test.tsx` "a line's tooltip and its name for a screen reader hold the folder, which shows only where two workspaces have one name" 8e9ffcdafef7
 - test: `ui/test/workspaces.test.tsx` "a press on another workspace's line shows that workspace, and one on the window's own leads to Overview" f82c7a271265
 - test: `ui/test/workspaces.test.tsx` "Make a workspace leads from the screen to its form, and isn't there while a setup item is failing" 36f44ba30255
+- test: `ui/test/workspaces.test.tsx` "Make a workspace isn't on the screen while the first list is being read, and is once it's read or the read has failed" b2043d6f2286
+- test: `ui/test/workspaces.test.tsx` "Make a workspace comes once a core that never answers has had its time" d76310c79785
 - test: `ui/test/workspaces.test.tsx` "a message being written stays in its session through a change of workspace, and is neither sent nor moved" 34f66e3efa40
 - test: `ui/test/workspaces.test.tsx` "a send refused after the workspace changed keeps its text, and says why once its session is opened again" 05b5ad5b81c4
 - test: `ui/test/workspaces.test.tsx` "the new-session form keeps what's written in it for each workspace apart" 4739e305a395
@@ -280,6 +283,7 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}" 3131c0de27d6
 - test: `ui/test/settle.test.tsx` "a new row waits ${SETTLED} ms where another row was, and takes a press at once where none was" fb3cfbc8f22c
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on a workspace opens no session of a list ${when}" d8c7f8f1cfea
+- test: `ui/test/settle.test.tsx` "a workspace's line takes ${how} as soon as ${held ? "the first list of workspaces is read" : "the window opens with its list"}" 9369307cd494
 - test: `ui/test/settle.test.tsx` "on a Waiting screen's card, ${what} waits ${SETTLED} ms though nothing stood there" 24d5384602df
 - test: `ui/test/settle.test.tsx` "a press that began before its row moved opens nothing, however long it's held" ffff71ad9052
 - test: `ui/test/settle.test.tsx` "the person's own scrolling holds nothing up" 84117fac18fd

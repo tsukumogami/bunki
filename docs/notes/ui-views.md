@@ -384,7 +384,9 @@ there. A start handed over from another window always opens its session.
 workspace is gone, shows it by itself (`choosing`), with "Which workspace should this window show?"
 or the sentence that says it's gone. The menu has Workspaces there too. Refresh reads the workspaces
 again while the screen shows. A read that fails before the page has had any is said on the screen
-(`notRead`); one that fails later leaves the last lines.
+(`notRead`); one that fails later leaves the last lines. Make a workspace isn't drawn while the page
+has no list and one is being read: the lines come where it would stand, so each would drop a press
+for 700 ms (`settle.tsx`). After a failed read, Refresh takes it away again until that read ends.
 
 `choose` in App.tsx changes the workspace without loading the page again, so what a session or a
 start left behind outlives it. An answer that comes late must look at what the window shows by

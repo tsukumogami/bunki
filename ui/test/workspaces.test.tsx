@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
-import type { Fetch } from "../src/api";
+import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, NEW_WINDOW, POLL_MS, REFRESH } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
 import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORKSPACES, TRY_AGAIN, WORKSPACES_HEADING, WORKSPACES_LEAD } from "../src/Chooser";
@@ -366,6 +366,58 @@ test("Make a workspace leads from the screen to its form, and isn't there while 
     await page.click(one(page.main, "chooser-make"));
     assert.equal(byClass(page.main, "chooser").length, 0);
     assert.equal(byClass(page.main, "new-task-form").length, 1);
+  });
+});
+
+test("Make a workspace isn't on the screen while the first list is being read, and is once it's read or the read has failed", async (t) => {
+  for (const gone of [false, true]) {
+    const core = new Core();
+    core.gone = gone;
+    const first = heldUp();
+    core.held.set("GET /api/workspaces", first.until);
+    await withPage(t, { core, root: null }, async (page) => {
+      const makes = () => byClass(page.main, "chooser-make").length;
+      assert.ok(one(page.main, "chooser").textContent.includes(READING_WORKSPACES));
+      assert.equal(makes(), 0, "while it's read");
+      await first.answer();
+      assert.equal(page.lines.length, gone ? 0 : 3);
+      assert.equal(makes(), 1, gone ? "once the read has failed" : "once it's read");
+    });
+  }
+});
+
+test("Make a workspace comes once a core that never answers has had its time", async (t) => {
+  const core = new Core();
+  core.held.set("GET /api/workspaces", new Promise(() => {}));
+  // The reads' time limits end when the test says so.
+  const limits: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms?: number) => real(ms === FETCH_TIMEOUT_MS ? () => void limits.push(fn) : fn, ms === FETCH_TIMEOUT_MS ? 0 : ms)) as typeof setTimeout);
+  await withPage(t, { core, root: null }, async (page) => {
+    assert.equal(byClass(page.main, "chooser-make").length, 0, "while it's read");
+    await act(async () => limits.splice(0).forEach((end) => end()));
+    await settle();
+    assert.ok(one(page.main, "chooser").textContent.includes(`${NOT_READ} ${TRY_AGAIN}`));
+    assert.equal(byClass(page.main, "chooser-make").length, 1);
+  });
+});
+
+test("Refresh after a failed read takes Make a workspace away until it ends, and the focus stays on Refresh", async (t) => {
+  const core = new Core();
+  core.gone = true;
+  await withPage(t, { core, root: null }, async (page) => {
+    one(page.main, "chooser-make").focus();
+    const second = heldUp();
+    core.held.set("GET /api/workspaces", second.until);
+    // The browser gives a button that's pressed the focus.
+    const refresh = one(page.root, "refresh");
+    refresh.focus();
+    await page.click(refresh);
+    assert.equal(byClass(page.main, "chooser-make").length, 0);
+    assert.ok(dom.document.activeElement === refresh, "while it's read");
+    await second.answer();
+    assert.equal(byClass(page.main, "chooser-make").length, 1);
+    assert.ok(dom.document.activeElement === refresh, "once the read has failed");
   });
 });
 
