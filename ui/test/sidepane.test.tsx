@@ -66,6 +66,15 @@ test("several workflows have a list each under their names, in the order they ca
   });
 });
 
+test("a workflow on its own whose history the core left out says so, over the step it's at", async () => {
+  await withView(steps(running(BARE)), async (view) => {
+    assert.deepEqual(notes(view), ["The step history can't be read."]);
+    assert.deepEqual(rows(view), [["now", "Review", ""]]);
+    await view.draw(steps(running({ ...BARE, history: [{ state: "review", entered_at: "2026-12-16T20:00:00Z" }] })));
+    assert.deepEqual(notes(view), [], "with a history there's nothing to say");
+  });
+});
+
 test("none, unreadable and a lost connection are each said in a sentence, and nothing is said before the first read", async () => {
   const cases: [StepLineState | undefined, boolean, string][] = [
     [undefined, false, "Loading..."],
