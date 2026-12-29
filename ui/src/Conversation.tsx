@@ -79,7 +79,7 @@ export const EARLIER_FAILED = "Earlier messages can't be read.";
 
 // EarlierControl loads the window before the items shown. It sits at the
 // conversation's old end, over the items.
-function EarlierControl({ earlier }: { earlier: Earlier }) {
+export function EarlierControl({ earlier }: { earlier: Earlier }) {
   const loading = earlier.state === "loading";
   return (
     <p className="earlier-control">
@@ -647,7 +647,7 @@ function Without({ conversation }: { conversation: ConversationDoc }) {
 
 // Items draws the items. The line of a turn without a closing message gives way
 // to the one that says what the session is doing now.
-function Items({ items, toolsShown, live, working, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[] }) {
+export function Items({ items, toolsShown, live, working, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[] }) {
   // An item can come after midnight before useToday has looked for the new day.
   // The last item may have no time, so every item's counts. Only a new day
   // draws the items anew.
