@@ -763,6 +763,38 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
+## The agents of a session
+
+`ui/src/AgentsTab.tsx` draws the agents a session started, from
+`GET /api/tasks/{id}/agents` ([what it answers](core-sessions.md)). No view of the
+page holds it yet. The sessions started through niwa aren't agents and never show
+there.
+
+`AgentReads` (`ui/src/agents.ts`) does the reading, outside the components.
+Whatever shows something of a session's agents calls `useAgents` with the session's
+id, and only those parts are drawn again when the answer changes. The page asks at
+once, then every 5 seconds, and gives a read up after 4, so a new agent or an
+agent's end shows within 10. It asks for nothing while nobody watches, or while the
+window is hidden. An answer that comes for a session left meanwhile is dropped, also
+when that session is chosen again.
+
+A failed read, two busy answers in a row or a lost connection put a sentence in the
+list's place at once, so an old Working never stands. When the core answers that it
+reads the records again, the list stays until 10 seconds after it was last read. A
+row that goes while it has the focus hands it to the list's box and gets it back
+when it returns, and the scroll place comes back too.
+
+An agent stands under the one that started it, 22 pixels further in for each level
+and no further after the third. Among those with one starter the agents at work come
+first, one with an agent at work below it included, then the one started last. The
+rows are one flat list in the markup, so a screen reader hears the starter in the
+row itself: only what the core says of it, and nothing when it doesn't know.
+
+`ui/src/AgentMark.tsx` has the shapes and words of the five states. Working, Can't
+tell and Stopped's hollow circle are the session marks' own; Failed is that circle
+with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
+`ui/test/agentstab.test.tsx` cover all of this.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the

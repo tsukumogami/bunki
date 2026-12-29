@@ -1,4 +1,4 @@
-import { MODE_STATUSES, WAIT_STATUSES, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type SetupItem, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
+import { MODE_STATUSES, WAIT_STATUSES, type Agents, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type SetupItem, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -230,6 +230,20 @@ export function raiserWaitPath(top: string, name: string): string {
 // holds as failed: can't tell.
 export function getRaiserWait(fetchFn: Fetch, top: string, name: string): Promise<WaitResult> {
   return readOrBusy<WaitDoc>(fetchFn, raiserWaitPath(top, name), isWaitDoc, FETCH_TIMEOUT_MS, true);
+}
+
+// AgentsResult is a read of a session's agents. busy means every one of the
+// core's slots for it was taken and it answered 503 at once; the read can be
+// asked again.
+export type AgentsResult = Result<Agents> | { ok: false; reason: "busy" };
+
+export function agentsPath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/agents`;
+}
+
+// getAgents reads the agents a session started.
+export function getAgents(fetchFn: Fetch, id: string): Promise<AgentsResult> {
+  return readOrBusy<Agents>(fetchFn, agentsPath(id), "bunki.agents/v1", FETCH_TIMEOUT_MS, true);
 }
 
 // ModeResult is a mode read's result. busy means both of the core's mode

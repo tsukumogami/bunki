@@ -2923,3 +2923,89 @@ time,
   background: none;
   color: var(--ink);
 }
+
+/*
+ * The agents a session started (AgentsTab.tsx). The list takes its ground and
+ * its --hover and --press from what it's put in. An agent another one started
+ * steps in 22px, its mark and the gap after it, so its line runs down from the
+ * middle of the mark above. The padding is the accepted design's.
+ */
+.agents-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.agent-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  text-align: left;
+}
+
+.agent-step {
+  position: relative;
+  flex: 0 0 14px;
+  align-self: stretch;
+}
+
+.agent-step::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  bottom: -7px;
+  left: 6px;
+  border-left: 1.5px solid var(--line);
+}
+
+.agent-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-state {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  white-space: nowrap;
+}
+
+/* Who started an agent shows by its place, and is heard. */
+.agent-starter {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.agent-finished .mark-shape {
+  color: var(--ink-2);
+}
+
+.agent-failed .mark-shape {
+  color: var(--off);
+}
+
+.agents-note {
+  margin: 0;
+  padding: var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}

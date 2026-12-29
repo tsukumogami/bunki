@@ -642,3 +642,33 @@ export interface Makes {
   last: MakeLast | null;
   records?: MakeRecord[];
 }
+
+// AgentState is how an agent stands (bunki.agents/v1). unknown means its record
+// doesn't say.
+export type AgentState = "working" | "finished" | "failed" | "stopped" | "unknown";
+
+// AgentFact is one agent of a session. name is what the call that started it
+// said it was for, or its id. parent is the agent that started it, absent for one
+// the session started and for one the core knows nothing of, and may name one that
+// isn't listed. call is the id of the call that started it. state is absent while
+// the core still reads the records.
+export interface AgentFact {
+  id: string;
+  name: string;
+  kind?: string;
+  parent?: string;
+  call?: string;
+  state?: AgentState;
+  at?: string;
+  ended_at?: string;
+}
+
+// Agents is the bunki.agents/v1 document: the agents a session started. more is
+// how many were left out.
+export interface Agents {
+  schema: string;
+  task: { id: string; name: string };
+  status: "reading" | "read" | "none" | "unreadable";
+  agents?: AgentFact[];
+  more?: number;
+}

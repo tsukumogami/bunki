@@ -4,6 +4,8 @@
 // page goes in the list here once, and both read it.
 import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
+import { AgentsList } from "../src/AgentsTab";
+import type { AgentsRead } from "../src/agents";
 import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
 import { ContextPanel } from "../src/ContextPanel";
@@ -340,6 +342,20 @@ const noAnswer = () => Promise.reject(new Error("no answer in this test"));
 // panel over both, or as the whole page. Each has colours of its own.
 export type Place = "rail" | "main" | "panel" | "page";
 
+const agentsView = (read: AgentsRead, lost = false) => <AgentsList read={read} session="fix-report" lost={lost} onOpen={noop} />;
+// agents has one in each state, and one that another started.
+const agents: AgentsRead = {
+  kind: "list",
+  more: 5,
+  agents: [
+    { id: "a1", name: "Read the notes", call: "c1", state: "working", at: "2026-12-17T20:05:00Z" },
+    { id: "a2", name: "Check the links", parent: "a1", call: "c2", state: "finished", at: "2026-12-17T20:06:00Z" },
+    { id: "a3", name: "Look for tests", call: "c3", state: "failed", at: "2026-12-17T20:04:00Z" },
+    { id: "a4", name: "Count the pages", call: "c4", state: "stopped", at: "2026-12-17T20:03:00Z" },
+    { id: "a5", name: "agent-5", state: "unknown" },
+  ],
+};
+
 // menuItems has an item in each state the menu and the bar can draw.
 const menuItems: MenuItem[] = [
   { name: "new", label: "New session", short: "New", tip: "New session", onSelect: noop },
@@ -546,6 +562,12 @@ export const views: [string, ReactElement, Place?][] = [
     <PermissionCard taskId="dispatch-0" card={{ ...card, shortened: true, full_text: "make test && make lint" }} fetchFn={noFetch} onAnswered={noop} />,
   ],
   ["a hand-off notice", <HandOffNotice notice={{ kind: "dialog", attach: "claude attach 1" }} />],
+  ["the agents of a session, one in each state", agentsView(agents)],
+  ["the agents of a session, one left out", agentsView({ ...agents, more: 1 })],
+  ["a session with no agents", agentsView({ kind: "none" })],
+  ["a session's agents, not read yet", agentsView({ kind: "reading" })],
+  ["a session's agents, unreadable", agentsView({ kind: "unreadable" })],
+  ["a session's agents, the connection lost", agentsView(agents, true)],
   ["the chooser", <Chooser workspaces={workspaces("ready")} gone="/ws/old" onChoose={noop} onMake={noop} />],
   [
     "the setup band",

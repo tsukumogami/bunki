@@ -248,6 +248,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.setup-check", "--main-hover --main-press"],
     ["button.overview-entry", "--sheet-hover --sheet-press"],
     ["button.chooser-choice", "--sheet-hover --sheet-press"],
+    ["button.agent-row", "--sheet-hover --sheet-press"],
     ["button.permission-deny", "--sheet-hover --sheet-press"],
     ["button.permission-allow", "--accent-hover --accent-press"],
     ["button.question-send", "--accent-hover --accent-press"],
