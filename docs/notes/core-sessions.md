@@ -915,7 +915,9 @@ the records hold, and what the rule makes of it:
 - A turn that ends because the agent was given more has no closing words to miss, so
   only the record's end can say `no_closing`.
 - An agent's id becomes part of a path only once it's one of a file in the session's
-  folder. Any other is a 404 that doesn't repeat it.
+  folder. Any other is a 404 that doesn't repeat it. `Agents.recordOf` checks that
+  and gives the record's path with the rule for its lines. Whatever else reads one
+  agent starts there, and reads the lines through `whose.classify`.
 - Two such reads run at once, in places of their own, so they never take one from a
   session's conversation. Neither the list nor an agent's conversation is on the
   feed.

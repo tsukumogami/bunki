@@ -98,10 +98,32 @@ func unwrapped(content json.RawMessage) json.RawMessage {
 	return asJSON(strings.TrimSpace(text[:last]))
 }
 
+// recordOf is the record of agent id of the session t points at and the rule for
+// its lines, false when that session has no such agent. Every read of one agent
+// starts here: the id becomes part of a path only once it's one of a file in the
+// session's own agents' folder, and no folder on the way there is a link. The
+// readers in fsread refuse a record that is one.
+func (a *Agents) recordOf(t tasks.Task, id string) (path string, who whose, ok bool) {
+	if !plainID(id) || a.src.HomeErr != nil || t.Session.Agent != "" && t.Session.Agent != claudeAgent {
+		return "", whose{}, false
+	}
+	record, status, _ := a.src.locate(t)
+	if status != pagedata.StatusOK {
+		return "", whose{}, false
+	}
+	dir, err := agentsFolder(record)
+	if err != nil {
+		return "", whose{}, false
+	}
+	if ids, err := agentIDs(dir); err != nil || !slices.Contains(ids, id) {
+		return "", whose{}, false
+	}
+	return agentRecord(dir, id), whose{t.Session.SessionID, id}, true
+}
+
 // Conversation reads window w of the conversation of agent id of the session t
-// points at, false when that session has no such agent. The id becomes part of a
-// path only once it's one of a file in the session's own agents' folder. What
-// went wrong is in the status, in words that say nothing of what a file held.
+// points at, false when that session has no such agent. What went wrong is in the
+// status, in words that say nothing of what a file held.
 func (a *Agents) Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, bool) {
 	doc := pagedata.AgentConversation{
 		Schema: pagedata.AgentConversationSchema,
@@ -110,22 +132,10 @@ func (a *Agents) Conversation(t tasks.Task, id string, w pagedata.ConversationWi
 		Status: pagedata.StatusOK,
 		Items:  []pagedata.Item{},
 	}
-	if !plainID(id) || a.src.HomeErr != nil || t.Session.Agent != "" && t.Session.Agent != claudeAgent {
+	path, who, ok := a.recordOf(t, id)
+	if !ok {
 		return doc, false
 	}
-	record, status, _ := a.src.locate(t)
-	if status != pagedata.StatusOK {
-		return doc, false
-	}
-	dir, err := agentsFolder(record)
-	if err != nil {
-		return doc, false
-	}
-	if ids, err := agentIDs(dir); err != nil || !slices.Contains(ids, id) {
-		return doc, false
-	}
-
-	path, who := agentRecord(dir, id), whose{t.Session.SessionID, id}
 	win, err := a.src.polls.readWindow(path, who, w)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) || err == nil && win.otherSession:
