@@ -134,19 +134,20 @@ const minPart = 8
 // NAME=value entries, or, of an address, what follows its scheme, its host, the
 // name and password in it, or any other part of it of minPart characters or more: a
 // label of its host, a folder of its path or a value of its query, since each can
-// name an account. A value with a colon and no scheme is read as an address too.
+// name an account, as it stands there and with its %-escapes undone. The endpoint and
+// any value with a colon are read as addresses, with a scheme or without.
 func holdsAny(env []string) func(string) bool {
 	return func(text string) bool {
 		text = strings.ToLower(text)
 		for _, kv := range env {
-			_, value, _ := strings.Cut(strings.ToLower(kv), "=")
+			name, value, _ := strings.Cut(strings.ToLower(kv), "=")
 			value = strings.TrimSpace(value)
 			_, address, _ := strings.Cut(value, "://")
 			looked := []string{value, strings.Trim(address, "/")}
 			if address == "" {
-				address = value
+				address = strings.TrimLeft(value, "/")
 			}
-			if strings.Contains(value, ":") {
+			if strings.HasSuffix(name, "_endpoint") || strings.Contains(value, ":") {
 				looked = append(looked, whereAndWho(address)...)
 				looked = append(looked, longParts(address)...)
 				if u, err := url.Parse("//" + address); err == nil {
@@ -156,7 +157,8 @@ func holdsAny(env []string) func(string) bool {
 				}
 			}
 			for _, v := range looked {
-				if holdsWord(text, v) {
+				plain, err := url.PathUnescape(v)
+				if holdsWord(text, v) || err == nil && holdsWord(text, plain) {
 					return true
 				}
 			}

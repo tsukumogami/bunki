@@ -353,12 +353,13 @@ const (
 // kotoCommand is s when it's a plain koto command that holds none of the settings
 // res's run was given, or empty. The two commands bunki knows, the upload only for
 // raiser, pass whatever the settings are: a bucket called session would hide them
-// otherwise, and they tell nothing the page doesn't have.
+// otherwise, and they tell nothing the page doesn't have. raiser is a name of
+// kotorun.SessionName's form, so nothing in it means anything to a shell either.
 func kotoCommand(s, raiser string, res kotorun.Result) string {
-	if len(s) > maxCommand || !plainCommand.MatchString(s) {
-		return ""
+	if s == newHomeCommand || raiser != "" && s == flushCommand+raiser {
+		return s
 	}
-	if known := s == newHomeCommand || raiser != "" && s == flushCommand+raiser; !known && res.HoldsSetting(s) {
+	if len(s) > maxCommand || !plainCommand.MatchString(s) || res.HoldsSetting(s) {
 		return ""
 	}
 	return s

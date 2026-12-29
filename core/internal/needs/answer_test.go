@@ -202,6 +202,8 @@ func TestSettle(t *testing.T) {
 	owed := func(command string) want { w := recorded; w.NotUploaded, w.Command = true, command; return w }
 	copied := no(pagedata.AnswerCopiedHome)
 	copied.Command = "koto session new-home-id"
+	longer := no(pagedata.AnswerCopiedHome)
+	longer.Command = "koto session new-home-id --x"
 	elsewhere := no(pagedata.AnswerElsewhere)
 	elsewhere.Machine = "desk"
 
@@ -240,6 +242,7 @@ func TestSettle(t *testing.T) {
 		{"unreadable", place("unreadable"), 3, true, nil, open, no(pagedata.AnswerUnreadable)},
 		{"a reason bunki doesn't know", place("eclipse"), 3, true, nil, open, no(pagedata.AnswerUnreadable)},
 		{"a copied home", "{\"error\":\"Run `koto session new-home-id` here\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, copied},
+		{"a copied home with a longer command", "{\"error\":\"Run `koto session new-home-id --x`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, longer},
 		{"a copied home with a second command", "{\"error\":\"In `this home` run `koto session new-home-id`, then `koto next a`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, copied},
 		{"a copied home whose first command isn't plain", "{\"error\":\"Run `koto x; rm y`, then `koto next a`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, no(pagedata.AnswerCopiedHome)},
 		{"a copied home with a command that isn't plain", "{\"error\":\"Run `koto x; rm y` here\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, no(pagedata.AnswerCopiedHome)},
@@ -295,6 +298,26 @@ func TestRanInTakesTheOneSessionByThatName(t *testing.T) {
 	} {
 		if got := RanIn([]byte(c.listing), "a"); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The upload of the asking session's own record is shown for every name koto can
+// give a session, one with a ~ in it included.
+func TestTheAskersOwnUploadIsShown(t *testing.T) {
+	const raiser = "anchor-top~2"
+	if _, err := kotorun.NewSessionName(raiser); err != nil {
+		t.Fatal("koto's name with a ~ isn't taken as a session's name")
+	}
+	for command, want := range map[string]string{
+		"koto session flush " + raiser:         "koto session flush " + raiser,
+		"koto session flush other~2":           "",
+		"koto session flush " + raiser + "; x": "",
+	} {
+		res := kotorun.Result{Stdout: []byte(`{"code":"push_owed","applied":false,"push_command":"` + command + `"}`), ExitCode: 3}
+		got := Settle("Yes", raiser, res, nil, func() Standing { return Standing{Read: true, Open: true} })
+		if got.Reason != pagedata.AnswerUploadOwed || got.Command != want {
+			t.Errorf("%q: %+v, want the command %q", command, got, want)
 		}
 	}
 }

@@ -212,8 +212,10 @@ new caller, a copied method, a log line, a renamed function, a second file. It i
 there to stop code written to get round it, and doesn't. It holds (rules
 `koto-backend`, `store-settings`, `runner-shape`, `perm-answer`):
 
-- Only `core/internal/kotostore/settings.go` may hold a string that names one of the
-  seven variables, and none may name another `KOTO_SESSION_` one. That package may not
+- Only `core/internal/kotostore/settings.go` may hold a string that begins with the
+  name of one of the seven variables, and no file one that begins with another
+  `KOTO_SESSION_` name. kotorun's own `KOTO_SESSION_BACKEND=local` is the one
+  exception. That package may not
   call `os`'s reads of the environment, and may import only `fsread` from this module.
 - That package is the one file `settings.go`, held byte for byte to a digest in the
   check's `pinned.go` (rule `pinned-file`), as `child`'s `command.go` is. Any change
@@ -243,8 +245,8 @@ values. These things it doesn't hold, and the person who reads a change has to:
 - Inside kotorun `Runner.run` holds the values to start koto, and no rule says what
   it does with them. The `Result` it returns keeps them behind `HoldsSetting`, which
   tells its caller only yes or no, for as long as the `Result` is kept.
-- The rule on names reads one string at a time. A name put together from pieces, or
-  code that passes on every variable of a file or of an environment, isn't seen.
+- The rule on names reads one string at a time, from its start. A name in the middle
+  of a string or put together from pieces, or code that passes on every variable of a file or of an environment, isn't seen.
 - `answerSettings` hands a `Settings` to its two callers. No rule says how long they
   keep it. It prints as a fixed word, and only `AnswerNeed` may take the values out.
 - `answerSettings` and `pressAnswer` are held by their name, their type and their

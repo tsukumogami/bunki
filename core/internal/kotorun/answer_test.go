@@ -223,10 +223,14 @@ func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
 		"https://account-0123.h.invalid":     {"for account-0123": true, "account": false},
 		"https://made%2Dup%2Duser@h.invalid": {"made%2Dup%2Duser": true, "made-up-user": true},
 		"https://h.invalid/made%2Dup%2Dbox":  {"made%2Dup%2Dbox": true, "in made-up-box": true},
+		"s.invalid/account-0123":             {"on s.invalid": true, "in account-0123": true, "desk": false},
+		"//s.invalid/x":                      {"on s.invalid": true, "desk": false},
+		"https://h.invalid/?t=made%2Dup%2Dt": {"with made-up-t": true, "desk": false},
 		// Addresses that url.Parse refuses.
-		"https://me:pw%@h.invalid/account-0123": {"with pw%": true, "me": true, "on h.invalid": true, "in account-0123": true, "desk": false},
-		"https://h.invalid:port/x":              {"on h.invalid": true, "on h.invalid:port": true, "desk": false},
-		"https://[::1]:port/x":                  {"on ::1": true, "desk": false},
+		"https://u:made%2Dup%2Dpass@h.invalid:port/": {"with made-up-pass": true, "desk": false},
+		"https://me:pw%@h.invalid/account-0123":      {"with pw%": true, "me": true, "on h.invalid": true, "in account-0123": true, "desk": false},
+		"https://h.invalid:port/x":                   {"on h.invalid": true, "on h.invalid:port": true, "desk": false},
+		"https://[::1]:port/x":                       {"on ::1": true, "desk": false},
 	} {
 		at := holdsAny([]string{"KOTO_SESSION_CLOUD_ENDPOINT=" + address})
 		for text, want := range texts {
