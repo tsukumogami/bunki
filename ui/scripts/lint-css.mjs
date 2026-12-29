@@ -80,10 +80,22 @@ function typePlants() {
     { name: "a typeface by name", sheets: face("code", "Georgia"), tokens, expect: /draws code in Georgia/ },
     { name: "a typeface by the font shorthand", sheets: add(".label {\n  font: 14px Georgia;\n}\n"), tokens, expect: /sets font: 14px Georgia/ },
     {
-      name: "an interface typeface other than the system's",
+      name: "the interface's typefaces with one missing",
       sheets,
-      tokens: swap(tokens, "--f-ui: system-ui, sans-serif;", '--f-ui: "Some Face", system-ui, sans-serif;'),
-      expect: /--f-ui is "Some Face",system-ui,sans-serif, not the system's typeface$/,
+      tokens: swap(tokens, "Ubuntu, Cantarell, ", "Ubuntu, "),
+      expect: /--f-ui is -apple-system,BlinkMacSystemFont,"Segoe UI",Ubuntu,"Noto Sans",system-ui,sans-serif, not the systems' typefaces, /,
+    },
+    {
+      name: "the interface's typefaces with one more",
+      sheets,
+      tokens: swap(tokens, "--f-ui: -apple-system,", '--f-ui: "Some Face", -apple-system,'),
+      expect: /--f-ui is "Some Face",-apple-system,.*, not the systems' typefaces, /,
+    },
+    {
+      name: "the interface's typefaces in another order",
+      sheets,
+      tokens: swap(tokens, "Ubuntu, Cantarell,", "Cantarell, Ubuntu,"),
+      expect: /--f-ui is .*"Segoe UI",Cantarell,Ubuntu,.*, not the systems' typefaces, /,
     },
     {
       name: "a third bundled typeface",

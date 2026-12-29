@@ -32,7 +32,9 @@ or bunki-core's sentences use a character a file lacks, so rebuild the
 subsets as the README says when that happens. The build copies them to
 `dist/assets` under hashed names and fetches nothing.
 
-The interface is set in the system's own typeface; the page brings only
+The interface is set in the system's own typeface: `--f-ui` names each system's,
+since a Linux browser's `system-ui` can be another face than the desktop's, and
+`npm run lint` holds the list and its order. The page brings only
 M PLUS 1 Code, for machine values, and Shippori Mincho B1, for the wordmark.
 `npm run lint` also fails on a type size under 12px, 12px anywhere, a
 session's name in the list that isn't 14px, conversation text that isn't

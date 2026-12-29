@@ -76,7 +76,7 @@
   --knock: var(--surface);
 
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
-  --f-ui: system-ui, sans-serif;
+  --f-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", system-ui, sans-serif;
   --f-mono: "M PLUS 1 Code", "SFMono-Regular", Menlo, Consolas, monospace;
 
   --s-1: 4px;
