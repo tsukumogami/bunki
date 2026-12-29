@@ -60,8 +60,9 @@ func callsIn(items []pagedata.Item) (ids []string) {
 	return ids
 }
 
-// A call's text is read for an open conversation, for its latest part and for an
-// earlier one a page read, as long as the record is there.
+// A call's text is read for a conversation a route read just now, and for an open one,
+// for its latest part and for an earlier one a page read, as long as the record is
+// there.
 func TestTheTextOfACall(t *testing.T) {
 	w, f := reading(t, nil)
 	text := prompted("s1", 0) + called("s1", "first", "echo 1", "one")
@@ -83,7 +84,8 @@ func TestTheTextOfACall(t *testing.T) {
 	if len(last) != 1 {
 		t.Fatalf("the latest part has the calls %q, want one", last)
 	}
-	f.wantCall("with no window on it", "d1", last[0], pagedata.CallTextNotInRecord, "")
+	f.wantCall("with no window on it", "d1", last[0], pagedata.CallTextOK, "two")
+	f.wantCall("no read has found", "d1", "0123456789abcdef", pagedata.CallTextNotInRecord, "")
 
 	s := f.feed(`[{"workspace":"/ws","open":"d1"}]`)
 	s.talkOf("the conversation", "d1")

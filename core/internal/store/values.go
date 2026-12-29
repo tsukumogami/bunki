@@ -128,7 +128,8 @@ type Closing struct {
 // from the earliest start a window asked for that can be used.
 type Talk struct {
 	// Status is one of the conversation statuses in pagedata, and Error
-	// what went wrong when the record can't be read.
+	// what went wrong when the record can't be read. Items read before the
+	// record went or couldn't be read stay beside a status other than ok.
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 

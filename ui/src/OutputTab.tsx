@@ -142,8 +142,8 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
     void (async () => {
       let answer = await ask();
       if (!ending.signal.aborted && answer.ok && answer.doc.status === "not_in_record" && latest.current.refresh !== undefined) {
-        // bunki-core finds a call only in a conversation it has read since it
-        // started, so the conversation is read first and the call asked for once more.
+        // bunki-core knows a call for a while after a read of its part of the
+        // conversation, so that part is read again and the call asked for once more.
         await latest.current.refresh();
         if (!ending.signal.aborted) {
           answer = await ask();
@@ -198,7 +198,7 @@ export function CallBody({ said, doc, call, onAgain }: { said: string | undefine
 // what came back. A row with several calls lists their files, and onPick opens one, or
 // with undefined goes back to the list. live says the session is at work and the
 // page hears from it, connected that the page hears from bunki at all. refresh
-// reads the conversation the calls are in.
+// reads the part of the conversation that the calls are in, or their agent's.
 export function OutputTab({
   open,
   live,

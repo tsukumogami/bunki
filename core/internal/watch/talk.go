@@ -757,31 +757,6 @@ func (t *talk) notes(agent string, calls []transcript.CallPlace) {
 	}
 }
 
-// NoteCalls notes where the record of task's session has calls, or with agent set
-// that agent's, for a conversation that's open or still kept: those of an earlier part or of an
-// agent, which the Loop doesn't read, or one that was found elsewhere than it was.
-func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallPlace) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t := l.talks.by[task.Entry.ID]; t != nil && t.read() && sameRecord(t.task, task) {
-		t.notes(agent, calls)
-	}
-}
-
-// Call says where the record has a call of session id's conversation, or with agent
-// set of that agent's, by the id the page has for it, and which task the session is,
-// or was when niwa last listed it. The place is empty for a call that isn't known of.
-// open is false when no window has the conversation open and it's no longer kept.
-func (l *Loop) Call(id, agent, call string) (task tasks.Task, place transcript.CallPlace, open bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	t := l.talks.by[id]
-	if t == nil || !t.read() {
-		return tasks.Task{}, transcript.CallPlace{}, false
-	}
-	return t.task, t.calls[agent][call], true
-}
-
 // replaced says whether the file a look found before isn't the one found after,
 // or has got shorter.
 func replaced(before, after fs.FileInfo) bool {

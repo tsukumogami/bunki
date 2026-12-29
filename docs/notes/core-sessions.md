@@ -611,14 +611,25 @@ agent's. `{call}` is the id the conversation has for it.
 
 - No request can say what to read. The open conversation has a table of where the
   record has each call (`watch.talk.calls`, one for the session and one for each of
-  its agents a page read), and an id that isn't in it reads no record. The loop fills
+  its agents a page read), and an id that isn't in it, or in the next one, reads no record. The loop fills
   it for what it reads, and the two conversation routes for the parts and agents they
   answered with. It goes when no window has the conversation open any more, 30 seconds
   after the last, or at once when a window opens the conversation again in those 30
-  seconds. The loop then fills it only for the window it reads itself. So a call asked
-  for later, or one of an earlier part or of an agent, can be `not_in_record`, or for
-  an agent that's gone a 404. Read that part or that agent's conversation again first.
-- The table has the harness's id for the call and two places, never any text.
+  seconds. The loop reads at most 32 open conversations and has no table for the others.
+- A page that reads without the feed has a second table (`watch.placed`), of what the
+  two conversation routes found. A conversation is in it for 30 seconds after a route's
+  last read of it or of one of its agents, open on the feed or not, and for no longer
+  than niwa lists it. It has the loop read nothing. It holds at most 32 conversations
+  and 50,000 calls in all, and the conversation read longest ago goes first. One with
+  more calls than that alone keeps the newest of its last read. A call takes about 190
+  bytes, so the table at most about 9 MiB (`TestWhatPlacesCost`).
+- The page reads the conversation it shows every 5 seconds, in a window behind another
+  too, but it waits for the session list's read to end first, and a computer sleeps. So
+  30 seconds can pass between two reads, and an earlier part or an agent is read once. A
+  call asked for later than that is `not_in_record`, or for an agent that's gone a 404.
+  The page then reads the part the call is in again and asks once more
+  (`OutputTab`'s `refresh`).
+- Both tables have the harness's id for the call and two places, never any text.
 - A place can hold something else by the time it's read. The line there has to have
   the harness's id, and a result has to name it. If it doesn't, the record is searched
   once from its start, or for a result from its call's line on. So a call is never
@@ -637,8 +648,9 @@ agent's. `{call}` is the id the conversation has for it.
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
   limit of one read (256 MiB), a result that could be in a line too long to read, and
   a read that took 10 seconds. A line before the call that couldn't be read isn't
-  counted: when the call isn't found either, it's `not_in_record`. An unlisted agent is a 404 that doesn't repeat its id,
-  but `record_gone` when a page had read the call: its record was there.
+  counted: when the call isn't found either, it's `not_in_record`.
+- An agent the session hasn't got is a 404, and the answer doesn't repeat its id. When a
+  page had read the call its record was there, so then it's `record_gone`.
 - A result longer than the record takes is in `<session>/tool-results/`, named by
   `persistedOutputPath` in the line's `toolUseResult`, with its size. Agents' are in
   the same folder, the session's. Only the last part of that path is used, in the
