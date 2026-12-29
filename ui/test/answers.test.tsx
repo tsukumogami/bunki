@@ -138,7 +138,7 @@ function inked(e: El, property: string, from: string | undefined, to: string | u
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
 // The two looks around the sheet that go with the fill, each from and to the one
 // colour. The workspace's name has only the fill.
-const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "new-window"]);
+const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "new-window", "pane-button"]);
 function goesWithFill(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   const has = (classes: Set<string>) => [...classes].some((c) => e.classes.has(c));
   return (
@@ -282,6 +282,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.rail-new", "--accent-tint --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
     ["button.new-window", "--rail-hover --rail-press"],
+    ["button.pane-button", "--rail-hover --rail-press"],
     ["button.topbar-workspace", "--rail-hover --rail-press"],
     ["button.wordmark", "--rail-hover --rail-press"],
     ["button.setup-check", "--main-hover --main-press"],
@@ -299,12 +300,14 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
     ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb { background: var(--rail-line); }",
+    // The line in the edge of the list or the pane, also while it's dragged.
+    ".list-edge:hover::after, .list-edge:active::after, .pane-edge:hover::after, .pane-edge:active::after { background: var(--accent); }",
     ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
     ".tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible { --arrow: 14px; justify-items: center; color: var(--rail-ink); }",
@@ -320,7 +323,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
-    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
+    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
@@ -356,7 +359,12 @@ test("a grey icon or word around the sheet turns to ink under the pointer and Ne
     for (const e of controls(page).filter((c) => !isOff(c) && !c.classes.has("current"))) {
       const at = (property: string) => [null, { on: e, pressed: false }, { on: e, pressed: true }].map((state) => sheet.style(e, state).get(property));
       const kind = [...TO_INK].find((c) => e.classes.has(c));
-      if (kind !== undefined) {
+      // The pane's button is accent blue only while the pane is open, and stays
+      // so then. The button of a folded pane is a grey icon like the others.
+      if (e.classes.has("pane-button") && e.attrs.get("aria-pressed") === "true") {
+        assert.deepEqual(at("color"), ["var(--rail-working)", "var(--rail-working)", "var(--rail-working)"]);
+        seen.add("pane-button, pressed");
+      } else if (kind !== undefined) {
         seen.add(kind);
         assert.deepEqual(at("color"), ["var(--rail-ink-2)", "var(--rail-ink)", "var(--rail-ink)"], describe(e));
       }
@@ -369,7 +377,7 @@ test("a grey icon or word around the sheet turns to ink under the pointer and Ne
       }
     }
   }
-  assert.deepEqual([...seen].sort(), ["rail-new", ...TO_INK].sort());
+  assert.deepEqual([...seen].sort(), ["rail-new", "pane-button, pressed", ...TO_INK].sort());
   const row = controls(drawn(<button className="task">a</button>, "rail"))[0]!;
   const planted = (rule: string) => problems(readSheet(css + rule, "plant.css"), row).join("\n");
   assert.match(planted(".task:hover {\n color: var(--rail-ink);\n}"), /under the pointer, its color goes from/);
