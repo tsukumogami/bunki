@@ -1605,11 +1605,14 @@ code,
 }
 
 /* The line under the field, and the button that sends at once. It's one row
- * high at every width, so the field stays where it is as the button comes. */
+ * high at every width, so the field stays where it is as the button comes. It
+ * keeps that row with nothing to say too: nothing under the pointer may move as
+ * a turn starts or ends. */
 .message-line {
   display: flex;
   align-items: flex-start;
   gap: var(--s-2);
+  min-height: var(--lh-word);
   margin: 6px 2px 0;
   color: var(--ink-3);
   font-size: var(--t-word);
@@ -1641,8 +1644,8 @@ code,
   white-space: nowrap;
 }
 
-.message-at-once {
-  flex: none;
+.message-at-once,
+.held-when button {
   padding: 0 var(--s-1);
   border: 0;
   border-radius: var(--r-1);
@@ -1650,13 +1653,19 @@ code,
   color: var(--accent);
   font-size: var(--t-word);
   line-height: var(--lh-word);
+}
+
+.message-at-once {
+  flex: none;
   white-space: nowrap;
 }
 
 /* On a low window the field grows less, two lines in one 320 pixels high, so the
  * conversation, the arrow and the line stay in view. The condition is the one
  * that has the conversation scroll as one. Where it ends the field can have its
- * eight lines: a narrow window comes to them by then, a wide one goes there from six. */
+ * eight lines: a narrow window comes to them by then, a wide one goes there from six.
+ * With lines of 24px and 8px of padding, the height is two lines (56px) at 320px and
+ * eight (200px) at 640px, and grows evenly between. */
 @media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
   .message-field textarea {
     max-height: calc(45vh - 88px);
@@ -1714,16 +1723,6 @@ code,
 
 .held-when p {
   margin: 0;
-}
-
-.held-when button {
-  padding: 0 var(--s-1);
-  border: 0;
-  border-radius: var(--r-1);
-  background: none;
-  color: var(--accent);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
 }
 
 /* Why it's held stands under it, at the same side. */

@@ -26,8 +26,8 @@ const { createRoot } = await import("react-dom/client");
 Reflect.set(globalThis, "requestAnimationFrame", () => 1);
 Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
-// LINE_UNDER is the height of the line under the message field, which goes when a
-// message would go at once.
+// LINE_UNDER is the height of the line under the message field, which keeps it when a
+// message would go at once and the line has no words.
 const LINE_UNDER = 20;
 
 // HEIGHTS is each part's height, by class.
@@ -406,10 +406,9 @@ for (const { way, doc, mark, says, stillAsked } of ENDS) {
       assert.ok(!page.all().some((e) => e.textContent === "Send answer"), "no way to answer it here");
       assert.ok(page.text().includes("MariaDB, please"), "the words typed in the card");
       assert.equal(page.typed(), "half a thought", "the words typed in the message box");
-      // A message to one that isn't running goes at once and a gone one takes none, so there the line goes.
-      const line = page.all().some((e) => e.hasClass("message-line"));
-      assert.equal(line, mark !== "not_running" && mark !== "gone");
-      assert.equal(page.top(page.field()), box + (line ? 0 : LINE_UNDER), "the message box hasn't moved but for its line");
+      // A message to one that isn't running goes at once and a gone one takes none, so there the line says nothing.
+      assert.equal(page.shown("message-line").textContent !== "", mark !== "not_running" && mark !== "gone");
+      assert.equal(page.top(page.field()), box, "the message box hasn't moved");
     });
   });
 }
@@ -1457,6 +1456,28 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(strip, `${STRIP / 16}rem`);
   assert.equal(valueOf(".main:has(.conversation) > .conversation", "scroll-padding-bottom", LOW_WINDOW), strip);
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
+});
+
+// Nothing is laid out here: this reads that the line stands under the field, and what
+// the styles give it. With them it's one row high, whatever it says.
+test("the line under the message field is there whatever the session does, with words or without, and the styles give it a row's height", async (t) => {
+  await withPage(t, { items: items(1) }, async (page) => {
+    // With a draft the box stays for a session that's gone too.
+    await page.type("half a thought");
+    for (const mark of ["working", "waiting", "your_turn", "not_running", "gone"] as const) {
+      page.mark = mark;
+      await page.poll({ items: items(1) });
+      const line = page.shown("message-line");
+      const beside = (line.parentNode as FakeElement).childNodes;
+      assert.ok(beside[beside.indexOf(line) - 1] === page.shown("message-field"), `${mark}: it isn't under the field`);
+      assert.equal(line.textContent !== "", mark === "working" || mark === "waiting", mark);
+    }
+  });
+  const row = "var(--lh-word)";
+  assert.equal(valueOf(".message-line", "min-height", null), row);
+  for (const part of [".message-line", ".message-at-once"]) {
+    assert.equal(valueOf(part, "line-height", null), row, part);
+  }
 });
 
 test("the header takes at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {

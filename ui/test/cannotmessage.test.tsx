@@ -126,7 +126,7 @@ for (const mark of ["not_running", "unknown"] as const) {
         await act(async () => {
           box.dispatchEvent(new FakeEvent("input"));
         });
-        assert.ok(!elements(container).some((e) => e.hasClass("message-line") || e.hasClass("message-at-once")), "nothing to wait for, and one way to send");
+        assert.ok(!elements(container).some((e) => e.hasClass("message-when") || e.hasClass("message-at-once")), "nothing to wait for, and one way to send");
         const form = elements(container).find((e) => e.hasClass("message-box"));
         assert.ok(form);
         await act(async () => {

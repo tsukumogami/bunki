@@ -735,8 +735,9 @@ the date. The time of any other message shows with the pointer on it or the keyb
 ### copy-a-message
 
 Copy one message, as it was written, and be told that it was copied or that it couldn't be. A
-press within 700 ms after the button came or moved does nothing, so the second click of a
-double-click on a session copies no message.
+press within 700 ms after the button came or moved by itself does nothing, nor does one just
+after a click that brought the button under the pointer, so the second click of a double-click
+on a session copies no message.
 
 - test: `ui/test/messagelook.test.tsx` "Copy gives the message as it was written, says so for a while, and says when it couldn't" 03eac9c61a09
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry copies no message that came under it" 441d75088268
@@ -773,7 +774,7 @@ box scroll as one, and what arrives while someone types there leaves the field w
 - test: `ui/test/boxplace.test.tsx` "scrolled up in a message that fills the view, another width leaves the line at the upper edge there" 3fb091687de2
 - test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end, where it shows; a refused one leaves the view" 4f1e633a65f9
 - test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
-- test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" af7eecd5e20d
+- test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" aee57deeaee5
 
 ### read-formatted-messages
 
@@ -875,7 +876,7 @@ holds when the arrow comes later than the session. Enter and Space on the arrow 
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 76a5a154ae4c
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 549733db5941
 - test: `core/cmd/bunki-core/send_test.go` "TestSendToASessionNotRunningOrUnknown" 6290e0c16119
-- test: `ui/test/cannotmessage.test.tsx` "a message to a session marked ${mark} goes out at once, with no choice to make, and shows as sent" dbec56ef047d
+- test: `ui/test/cannotmessage.test.tsx` "a message to a session marked ${mark} goes out at once, with no choice to make, and shows as sent" db3087928827
 - hand: Send a message once the session's turn has ended. Passes when the send answers
   delivered and the session replies to that text. Hosted tests can't show it: their niwa is a
   stand-in, and no session answers.
@@ -890,7 +891,9 @@ holds when the arrow comes later than the session. Enter and Space on the arrow 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then. The arrow does that whenever the session works or waits, and a line under
 the field says so. Right after the session opens, the arrow and the button that sends at once are
-held back from a double-click, as when sending a message. When bunki fails to take back a message it
+held back from a double-click, as when sending a message. That button also takes no press for a
+moment when "Interrupt and send" becomes "Decline and send". The field, the arrow and the button
+stay where they are as a turn starts or ends. When bunki fails to take back a message it
 still holds, the window says so. A second message left while the first still waits is added to it, and one sent at once to a
 session that turns out to be busy is held too. So is one sent, as an interrupt or not, to a session
 that has meanwhile stopped on a person: it declines nothing, and the window says why it waits. An
@@ -924,6 +927,8 @@ was sent.
 - test: `ui/test/held.test.tsx` "an interrupt that finds the session waiting on the person is held, and the window says that's why" 3ec1b2f36595
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - test: `ui/test/held.test.tsx` "why a message is held follows the session: one that worked and now waits says it waits" 9051794704d4
+- test: `ui/test/settle.test.tsx` "${wide} wide, a click meant for Interrupt and send declines nothing within ${SETTLED} ms of the button saying Decline and send" 61c630865d99
+- test: `ui/test/boxplace.test.tsx` "the line under the message field is there whatever the session does, with words or without, and the styles give it a row's height" 93ebaca12339
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
   tests can't show it: their niwa is a stand-in that decides itself when a session is busy.
@@ -967,7 +972,7 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" 0fe38d5e960d
 - test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" e3118d64f8fa
 - test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" af72b39ecf92
-- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" 19c06aae0897
+- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" b00ea9cddac4
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the text and both ways to send it, for a retry" 42c7dee33db0
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence over the field and no Send, and its held message can still be withdrawn" 98149563307f
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
@@ -1134,7 +1139,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/question.test.tsx` "page: a question answered in the terminal keeps the hand-off notice and its command" fff2c7d61fe0
 - test: `ui/test/question.test.tsx` "a question answered in the session's terminal shows in full with nothing to click and says why" 3f65a47ce9a8
 - test: `ui/test/question.test.tsx` "page: words typed for a question that ended elsewhere stay until the person leaves the conversation" 052997ba5252
-- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" 19c06aae0897
+- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" b00ea9cddac4
 - test: `ui/test/misclick.test.tsx` "a question arriving with the pointer on ${place.name}: it ${MEANT}" 235285c351d6
 - test: `ui/test/misclick.test.tsx` "a second click on ${name} as the question under the card moves up into its place: the question ${MEANT}" 2cda90ce30c7
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it" 4a93760cf365
@@ -1170,7 +1175,8 @@ When the window can't answer what a session waits on, read what kind of wait it 
 command that opens the session in a terminal, to answer it there or, after an answer from the window
 that didn't get through, to see whether a request is still open. When copying fails, the window says
 so and the command is there to select by hand. A press within 700 ms after the button came or moved
-does nothing, so the second click of a double-click on a session doesn't copy the command.
+by itself does nothing, nor does one just after a click that brought the button under the pointer,
+so the second click of a double-click on a session doesn't copy the command.
 
 - test: `core/internal/api/requests_test.go` "TestConversationNoticeReason" 9074c723361d
 - test: `ui/test/waiting.test.tsx` "the notice after an answer that didn't get through doesn't say a request is still open" 0569bbb54a16

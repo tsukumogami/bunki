@@ -2025,9 +2025,8 @@ test("a conversation opens on its last message over the box, which stays put, an
   const item = (text) => shown.filter({ hasText: text });
   await item("Item 0050 of 0050").waitFor({ state: "visible", timeout: 15_000 });
 
-  // Where the column, its first and last item, the box, its field and Send
-  // stand, how tall the line under the field is with its margin, 0 while there's
-  // none, and how far the column is from its end.
+  // Where the column, its first and last item and the box's field and Send
+  // stand, and how far the column is from its end.
   const places = () =>
     win.evaluate(() => {
       const at = (el) => {
@@ -2037,9 +2036,7 @@ test("a conversation opens on its last message over the box, which stays put, an
       const column = document.querySelector(".conversation-column");
       const lis = document.querySelectorAll(".conversation ol.items > li[data-item]");
       const form = document.querySelector("form.message-box");
-      const line = form.querySelector(".message-line");
       return {
-        line: line === null ? 0 : line.getBoundingClientRect().height + parseFloat(getComputedStyle(line).marginTop),
         column: at(column),
         first: at(lis[0]),
         last: at(lis[lis.length - 1]),
@@ -2053,16 +2050,12 @@ test("a conversation opens on its last message over the box, which stays put, an
   // Directly over it: less than an item's height lies between the two.
   const gap = opened.box.top - opened.last.bottom;
   assert.ok(gap >= 0 && gap < opened.last.bottom - opened.last.top, `the last message ends ${gap} pixels over the box: ${JSON.stringify(opened)}`);
-  // The line under the field comes and goes with the session's turn, and the field
-  // stands higher by just that while it's there. The box's lower edge stays.
   const boxStays = async (when) => {
     const now = await places();
-    const lower = opened.line - now.line;
-    assert.ok(Math.abs(now.box.bottom - opened.box.bottom) < 1, `the box's lower edge moved ${when}: ${JSON.stringify(opened.box)}, then ${JSON.stringify(now.box)}`);
     for (const part of ["field", "send"]) {
       assert.ok(
-        Math.abs(now[part].top - opened[part].top - lower) < 1 && Math.abs(now[part].bottom - opened[part].bottom - lower) < 1,
-        `the box's ${part} moved ${when}: ${JSON.stringify(opened[part])}, then ${JSON.stringify(now[part])}, with a line under it of ${opened.line} pixels, then ${now.line}`,
+        Math.abs(now[part].top - opened[part].top) < 1 && Math.abs(now[part].bottom - opened[part].bottom) < 1,
+        `the box's ${part} moved ${when}: ${JSON.stringify(opened[part])}, then ${JSON.stringify(now[part])}`,
       );
     }
     return now;

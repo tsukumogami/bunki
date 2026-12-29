@@ -130,7 +130,7 @@ export function withText(current: string, text: string): string {
 // text in another's place takes the old one out first, and a field that's one
 // line high for that moment has the browser scroll the conversation back from
 // its end, which reads as the person's own scrolling.
-export function steady(field: HTMLTextAreaElement | null): (() => void) | undefined {
+function steady(field: HTMLTextAreaElement | null): (() => void) | undefined {
   if (field === null) {
     return undefined;
   }
@@ -413,31 +413,33 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           </button>
         )}
       </div>
-      {!isBlocked && turn !== null && (
-        <div className="message-line">
-          {/* Both sentences are drawn, and the styles show the one that fits. */}
-          <p className="message-when">
-            <span className="message-when-short" aria-hidden="true">
-              {GOES_THEN}
-            </span>
-            <span className="message-when-long" id={`${id}when`}>
-              {turn === "waiting" ? WAITS : WORKS}
-            </span>
-          </p>
-          {atOnce !== null && (
-            <button
-              type="button"
-              className="message-at-once"
-              title={does}
-              disabled={!canSend(text, sending, lost)}
-              onClick={(e) => void sendAtOnce(atOnce, e.currentTarget)}
-              {...settles(`send:${atOnce}:${waits ?? ""}:${waitsId ?? ""}:${taskId}`)}
-            >
-              {atOnce === "decline" ? "Decline and send" : "Interrupt and send"}
-            </button>
-          )}
-        </div>
-      )}
+      <div className="message-line">
+        {!isBlocked && turn !== null && (
+          <>
+            {/* Both sentences are drawn, and the styles show the one that fits. */}
+            <p className="message-when">
+              <span className="message-when-short" aria-hidden="true">
+                {GOES_THEN}
+              </span>
+              <span className="message-when-long" id={`${id}when`}>
+                {turn === "waiting" ? WAITS : WORKS}
+              </span>
+            </p>
+            {atOnce !== null && (
+              <button
+                type="button"
+                className="message-at-once"
+                title={does}
+                disabled={!canSend(text, sending, lost)}
+                onClick={(e) => void sendAtOnce(atOnce, e.currentTarget)}
+                {...settles(`send:${atOnce}:${waits ?? ""}:${waitsId ?? ""}:${taskId}`)}
+              >
+                {atOnce === "decline" ? "Decline and send" : "Interrupt and send"}
+              </button>
+            )}
+          </>
+        )}
+      </div>
       <div className="only-heard" role="status">
         {sending ? "Sending" : ""}
       </div>

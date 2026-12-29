@@ -111,6 +111,8 @@ class Page {
   posts: string[] = [];
   // atOnce is where the button is that sends at once, undefined for nowhere.
   atOnce: number | undefined;
+  // across is from where to where it goes in the line, undefined for the whole width.
+  across: readonly [number, number] | undefined;
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -184,13 +186,14 @@ class Page {
       return { top: this.arrow, bottom: this.arrow + ROW, left: this.main, right: 800 };
     }
     if (this.atOnce !== undefined && el.hasClass("message-at-once")) {
-      return { top: this.atOnce, bottom: this.atOnce + ROW, left: this.main, right: 800 };
+      const [left, right] = this.across ?? [this.main, 800];
+      return { top: this.atOnce, bottom: this.atOnce + ROW, left, right };
     }
-    // Each kind on the card has a place of its own, so none moves as others come.
     if (this.spoken && el.hasClass("message-copy")) {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
       return { top, bottom: top + ROW, left: this.main, right: 800 };
     }
+    // Each kind on the card has a place of its own, so none moves as others come.
     // The hand-off notice's Copy has the place of its kind whether it's guarded or not.
     const kinds = ["card:", "need:", "copy:", "open:"];
     const onCard = (el.parentNode as FakeElement | null)?.hasClass("attach") ? kinds.indexOf("copy:") : kinds.findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
@@ -1332,6 +1335,44 @@ for (const [name, mark] of [["Decline and send", "waiting"], ["Interrupt and sen
   });
 }
 
+// The button is laid out by hand: ACROSS is from where to where Chrome drew it, first
+// as "Interrupt and send" and then as "Decline and send", in a window this wide.
+const ACROSS = [
+  [1200, [730, 850], [770, 882]],
+  [480, [330, 450], [338, 450]],
+] as const;
+
+for (const [wide, working, waiting] of ACROSS) {
+  test(`${wide} wide, a click meant for Interrupt and send declines nothing within ${SETTLED} ms of the button saying Decline and send`, async (t) => {
+    await withPage(t, async (page) => {
+      const to = async (mark: "working" | "waiting", across: readonly [number, number]) => {
+        page.across = across;
+        page.tasks = page.tasks.map((one) => ({ ...one, mark }));
+        await page.refresh();
+      };
+      await drafted(page);
+      page.atOnce = page.arrow;
+      page.arrow = undefined;
+      await to("working", working);
+      await page.press(page.row("one"), "a click");
+      page.now += 5000;
+      const button = () => page.find((e) => e.hasClass("message-at-once"))[0] as FakeElement;
+      assert.equal(button().textContent, "Interrupt and send");
+      await to("waiting", waiting);
+      assert.equal(button().textContent, "Decline and send");
+      for (const wait of [0, 180, SETTLED - 181]) {
+        page.now += wait;
+        await page.press(button(), "a click");
+        assert.deepEqual(page.posts, []);
+      }
+      assert.equal(page.text(), DRAFT, "the draft stays");
+      page.now += 1;
+      await page.press(button(), "a click");
+      assert.deepEqual(page.posts, [DRAFT]);
+    });
+  });
+}
+
 for (const how of ["Enter", "Space"] as const) {
   test(`the arrow takes ${how} at once in a session just opened`, async (t) => {
     await withPage(t, async (page) => {
@@ -1351,8 +1392,7 @@ const STAYS: Record<string, (page: Page) => Promise<void>> = {
     // Typing alone changes nothing the guard watches; anything else soon does.
     await act(async () => void resizes.dispatchEvent(new Event("resize")));
   },
-  "the session's turn ending, which moves the arrow": async (page) => {
-    page.arrow = (page.arrow ?? 0) + 24;
+  "the session's turn ending": async (page) => {
     page.tasks = page.tasks.map((one) => ({ ...one, mark: "your_turn" }));
     await page.refresh();
   },

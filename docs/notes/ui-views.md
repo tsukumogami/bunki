@@ -144,7 +144,8 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 ### A press after something moved
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
-carries `settles("...")`: the rows, a branch's toggle and the entries. Give a new
+carries `settles("...")`: the rows, a branch's toggle, the entries, both kinds of Copy,
+the message box's arrow and the button that sends at once. Give a new
 list's buttons that attribute and they're covered. A button that moved on the
 screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
 when the press began. It covers any such button, not just the one under the
@@ -173,8 +174,8 @@ given none.
 
 The message box's arrow (`arrow:` and the session's id) is guarded only as it arrives,
 since a session's draft is in the box as soon as the session opens, and the second click
-of a double-click would send it half written. It moves as the box grows and as a turn
-starts or ends, and it takes a press at once then: a send that did nothing would be
+of a double-click would send it half written. When it moves, as with a window
+that gets another size, it takes a press at once: a send that did nothing would be
 worse. When the person's own click brings it, as in opening a session, it waits only
 under the pointer or within 32 pixels of it (`BESIDE`), its own size: the second click can
 be a little off, and the arrow can move under it before then. Every guarded button but a
@@ -738,9 +739,10 @@ into the text that's being sent. The focus doesn't scroll the view to the field.
 Both sentences of the line are drawn, and the styles show the short one where the long
 one doesn't fit, with or without the button, so nothing wraps or passes the field's
 edges and the field stays where it is at 480 pixels too. For a session that can't take
-messages the line and the arrow go, and the sentence that says why stands over the
-field with the other notices. The line itself comes when a turn starts and goes when it ends, and
-the field moves by its height then.
+messages the arrow and the line's words go, and the sentence that says why stands over the
+field with the other notices. The words come and go with a turn too. The line keeps its
+row without them (`min-height` on `.message-line`), so the field, the arrow and the
+button stay where they are as a turn starts or ends.
 The field is one line high when empty and grows to eight, then scrolls in itself. On a
 low window it grows less, to two lines at 320 pixels high; that rule has the same
 condition as the one that makes the header, the messages and the box scroll as one.

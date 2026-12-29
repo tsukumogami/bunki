@@ -67,7 +67,8 @@ const onEdge = (target: EventTarget | null) => (target as Partial<Element> | nul
 // AT_ONCE are the buttons that take a press as soon as they arrive, but for one
 // that arrives where another button was at the last look or just before: a
 // list's rows, a branch's toggles and Overview's entries. Any other button waits
-// wherever it arrives.
+// wherever it arrives, unless the person's own click or key brings it away from
+// the pointer, or they scroll to it, if it's a message's Copy.
 const AT_ONCE = /^(row|toggle|overview):/;
 
 // COPY are the messages' Copy buttons, one under each message.
@@ -108,9 +109,9 @@ type Name = string | Element;
 // A Copy the person scrolled into view takes a press at once.
 //
 // The message box's arrow waits only when it arrives, as with a session just
-// opened, whose draft a double-click would send. It moves as the box grows and
-// as a turn starts or ends, and a send that did nothing then would be worse, so
-// a move never holds it. Nor is a key or a screen reader held back from it, and a
+// opened, whose draft a double-click would send. When it moves, as with a window
+// that gets another size, a send that did nothing would be worse, so a move never
+// holds it. Nor is a key or a screen reader held back from it, and a
 // press that is held back leaves the focus where it was.
 //
 // A guarded button that stays where it is can still take over another's place:
