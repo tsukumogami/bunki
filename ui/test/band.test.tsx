@@ -15,7 +15,7 @@ import { placementOf, type BandInputs, type LineageByRoot, type NeedsByTop, type
 import { STOP_UNKNOWN } from "../src/NeedItem";
 import { SHORTENED, SHOW_ALL } from "../src/OpenAsk";
 import { TaskList } from "../src/TaskList";
-import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, Workspaces } from "../src/types";
+import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, WaitRecord, Workspaces } from "../src/types";
 import { raiserKey, type SessionWait, type WaitRead } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -600,9 +600,12 @@ test("every heading, item and Turn ended entry is a plain button, in reading ord
   });
 });
 
+// IN_EFFECT is a wait that hasn't ended.
+const IN_EFFECT: WaitRecord = { recorded_at: "2026-12-18T09:55:00Z", activity_hook: "seen", items: [], ended_at: null };
+
 // raiserAnswer is an ok raiser read listing ids, each blocking or not.
 function raiserAnswer(needs: [string, boolean][], over: Partial<WaitDoc> = {}): WaitRead {
-  return { state: "read", doc: { status: "ok", armed: true, wait: null, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over }, at: Date.now() };
+  return { state: "read", doc: { status: "ok", armed: true, wait: IN_EFFECT, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over }, at: Date.now() };
 }
 
 // railView draws the rail and the home view from one Rail, as the page does.
