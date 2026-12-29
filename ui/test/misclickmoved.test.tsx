@@ -1,5 +1,6 @@
 // A settled card that something moves while the pointer rests: a window's new
-// size, a font, the page above it or its end.
+// size, a font, the page above it or its end. Then what a card that goes stops
+// watching, and the rules in styles.css that a card's place relies on.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

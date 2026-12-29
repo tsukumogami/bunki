@@ -5,7 +5,8 @@
 // lands on whatever the page has there by then.
 //
 // Each misclick test file holds the tests of one part of this; what they share
-// is here.
+// is here. Importing this file installs the fake DOM, with what the page needs
+// of it added.
 //
 // How tall the parts of a real page are depends on its text, its fonts and
 // the window's width, so each place is tried over a range of card heights, or

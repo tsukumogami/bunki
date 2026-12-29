@@ -42,18 +42,19 @@ test. A new misclick test goes in the file of its subject:
 - `misclick`: a card that arrives.
 - `misclickchanged`: the next card in an answered one's place; a card moved by a
   scroll, a longer text, a font or a refresh; the room left to a pointer close
-  by.
+  by; what a card that arrives does to an open one and to the message box.
 - `misclickmoved`: a settled card moved under a resting pointer by the window's
   size, a font, or the page above or below it; what a card stops watching when
-  it goes.
+  it goes; the rules in `styles.css` that a card's place relies on.
 - `misclickpress`: a card that moves during a press or just after one.
 - `misclickfocus`: a card that moves with a key or mouse button still down: the
   focus afterwards, and which later click answers.
 - `misclickscroll`: a permission card that the wheel or a key scrolls.
-- `misclickquestion`: a question that arrives or moves up into a card's place.
+- `misclickquestion`: a question that arrives or moves up into a card's place; a
+  window made narrower or wider with the pointer on a card's or question's button.
 - `misclickchoice`: keys and clicks on a question's choices and own answer.
 - `misclickquestionmoved`: a question that goes, or that a scroll or a request
-  above it moves.
+  above it moves; what a conversation keeps in place while neither shows.
 - `misclicknewest`: a card under the button to the newest end.
 - `misclicklow`: a card in a low window.
 

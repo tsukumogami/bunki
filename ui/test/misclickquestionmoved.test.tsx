@@ -1,4 +1,6 @@
-// A question that goes, or that a scroll or a request above it moves.
+// A question that goes, or that a scroll or a request above it moves; and what a
+// conversation keeps in place while neither a question nor a card shows. Only two
+// of the keys that scroll are tried here: misclickscroll.test.tsx tries them all.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { FakeElement } from "./dom";

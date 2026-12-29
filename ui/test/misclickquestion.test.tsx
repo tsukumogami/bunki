@@ -1,4 +1,6 @@
-// A question that arrives, or that moves up into the place of a card.
+// A question that arrives, or that moves up into the place of a card; and a
+// window made narrower or wider with the pointer on a card's or a question's
+// button.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act } from "react";

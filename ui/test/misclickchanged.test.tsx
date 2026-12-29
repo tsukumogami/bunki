@@ -1,5 +1,6 @@
 // A card whose place is taken by the next one, or that a scroll, a longer text,
-// a font or a refresh moves; and the room it leaves to a pointer close by.
+// a font or a refresh moves; the room it leaves to a pointer close by; and what
+// a card that arrives does to an open one and to the message box.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";

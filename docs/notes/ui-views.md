@@ -690,7 +690,7 @@ click, Enter and Space still wait; a card that comes or changes holds up all of
 them.
 When the card moves, the conversation notes its reading position again, so a
 refresh doesn't undo the move or scroll back past text Show all opened.
-The `ui/test/misclick*.test.tsx` files cover it with a small layout of their own, since the
+The `ui/test/misclick*.test.tsx` files cover it with a small layout, since the
 tests' DOM has none.
 The Remove prompt's cover relies on `CardPlace` dropping presses for the first
 700 milliseconds with no buttons inside, so it must hold no button whose class
