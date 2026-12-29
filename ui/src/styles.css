@@ -2983,11 +2983,13 @@ code,
 }
 
 /* A little wider than its words on both sides, as the question under it is, for
- * the sake of its fill. */
+ * the sake of its fill. Where the name would have next to no room, as in a narrow
+ * window zoomed in, the age goes under it. */
 .waiting-card-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--s-2);
+  gap: 0 var(--s-2);
   width: calc(100% + 2 * var(--s-1));
   margin-right: calc(-1 * var(--s-1));
   margin-left: calc(-1 * var(--s-1));
@@ -3001,6 +3003,7 @@ code,
 }
 
 .waiting-card-heading .home-name {
+  flex-basis: 4rem;
   font-weight: 600;
 }
 
@@ -3058,10 +3061,17 @@ code,
   box-shadow: none;
 }
 
-/* In a narrow window the buttons go under each other, so none leaves the
-   window. */
+/* In a narrow window the buttons go under each other, and in one zoomed in the
+   card gives up its side padding too, so no button leaves the card. */
 .waiting-card .permission-card .actions {
   flex-wrap: wrap;
+}
+
+@media (max-width: 320px) {
+  .waiting-card {
+    padding-right: var(--s-1);
+    padding-left: var(--s-1);
+  }
 }
 
 .waiting-card .need-text {
