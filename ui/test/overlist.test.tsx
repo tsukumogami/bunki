@@ -7,8 +7,10 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
 import { SETTLE_MS } from "../src/cardPlace";
-import { FakeEvent } from "./dom";
-import { byClass, memory, one, type Page, same, withPage } from "./framepage";
+import { elements, FakeEvent } from "./dom";
+import { byClass, Core, memory, one, type Page, same, withPage } from "./framepage";
+import { REMOVE_SESSION } from "../src/Conversation";
+import type { Bridge } from "../src/notify";
 
 const veiled = (page: Page) => byClass(page.root, "veil").length === 1;
 
@@ -84,6 +86,91 @@ test("Escape puts the list away first and leaves the view, and the next one does
   });
 });
 
+test("Escape held down puts the list away and does nothing more", async () => {
+  await withPage({ width: 600 }, async (page) => {
+    await open(page);
+    await page.click(page.row("one"));
+    await open(page);
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape", repeat: true }));
+    assert.equal(page.left, "bar");
+    assert.equal(page.view, "conversation", "the key's repeats left the conversation");
+  });
+});
+
+test("Escape puts the list away before it answers the question whether to remove a session", async () => {
+  await withPage({ width: 600 }, async (page) => {
+    await open(page);
+    await page.click(page.row("one"));
+    const main = one(page.root, "main");
+    await page.click(elements(main).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION) ?? main);
+    const asks = () => byClass(main, "remove-danger").length;
+    assert.equal(asks(), 1);
+    await open(page);
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(page.left, "bar");
+    assert.equal(asks(), 1, "one press put the list away and called the removal off");
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(asks(), 0);
+    assert.equal(page.view, "conversation");
+  });
+});
+
+test("the setup band under the list takes no focus while the list lies over it", async () => {
+  const core = new Core();
+  core.setup = [{ id: "niwa", state: "failing", sentence: "niwa isn't there.", fix: [] }];
+  await withPage({ width: 600, core }, async (page) => {
+    const band = one(page.root, "setup-band");
+    assert.ok(!band.hasAttribute("inert"));
+    await open(page);
+    assert.ok(band.hasAttribute("inert"));
+    await page.click(page.fold);
+    assert.ok(!band.hasAttribute("inert"));
+  });
+});
+
+test("a press beside the list leaves the focus where the keyboard can go on from", async () => {
+  await withPage({ width: 600 }, async (page) => {
+    await open(page);
+    page.row("one").focus();
+    const down = new FakeEvent("mousedown");
+    await page.send(one(page.root, "veil"), down);
+    assert.ok(down.defaultPrevented, "the browser takes the focus from the list");
+    await page.click(one(page.root, "veil"));
+    same(page.focused, page.fold, "the fold button has the focus");
+  });
+});
+
+test("the list goes when something else changes what it lies over, and with a press on the title bar", async () => {
+  let select: (id: string) => void = () => {};
+  const bridge: Bridge = {
+    onSelect: (fn: (id: string) => void) => {
+      select = fn;
+      return () => {};
+    },
+    onNotificationsOff: () => () => {},
+    observe: () => {},
+    listed: () => {},
+    notificationsOff: async () => false,
+    recheck: async () => {},
+    githubSignIn: async () => null,
+  };
+  await withPage({ width: 600, bridge }, async (page) => {
+    await open(page);
+    await act(async () => select("one"));
+    assert.equal(page.view, "conversation");
+    assert.equal(page.left, "bar", "a notification was pressed");
+    await open(page);
+    await page.click(one(page.root, "refresh"));
+    assert.equal(page.left, "bar", "Refresh was pressed");
+    assert.equal(page.view, "conversation");
+    await open(page);
+    await page.click(one(page.root, "wordmark"));
+    assert.equal(page.left, "bar", "the wordmark was pressed");
+    assert.equal(page.view, "home");
+  });
+});
+
 test("picking a session puts the list away and the focus on the main area, also when it's the open one", async () => {
   await withPage({ width: 600 }, async (page) => {
     for (const again of [false, true]) {
@@ -141,6 +228,7 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   // third column, and the layer is left with no width.
   assert.equal(of(".main")["grid-column"], "2");
   assert.ok(Number(of(".tasks.over")["z-index"]) > Number(of(".veil")["z-index"]));
+  assert.deepEqual([of(".veil")["pointer-events"], of(".veil")["display"]], [undefined, undefined], "the layer takes no press");
   // Nothing in the main area is drawn over the layer.
   const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => s === ".veil" || s === ".tasks.over") ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
   assert.ok(Math.max(...others) < Number(of(".veil")["z-index"]));

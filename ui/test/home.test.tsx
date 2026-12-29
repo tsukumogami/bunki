@@ -1672,10 +1672,11 @@ test("the rail has its workspace names on a first load, the form never opened", 
 });
 
 // focusable are the controls Tab stops at, in the order the page draws them,
-// which is the order Tab takes: nothing on the page sets a tab index.
+// which is the order Tab takes: only the list's edge, a separator, has a tab
+// index above -1, and it's 0.
 function focusable(root: FakeElement): FakeElement[] {
   return elements(root).filter(
-    (e) => ["button", "input", "select", "textarea", "a"].includes(e.localName) && !e.hasAttribute("disabled") && shown(e),
+    (e) => (["button", "input", "select", "textarea", "a"].includes(e.localName) || e.getAttribute("tabindex") === "0") && !e.hasAttribute("disabled") && shown(e),
   );
 }
 
@@ -1690,7 +1691,13 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
           order.filter((e) => e.textContent === text && !main(root).contains(e)),
           text,
         );
-      const expected = [wordmark(root), named(NEW_SESSION), named("Tree"), named("Flat"), ...bandButtons(root), ...rows(root)];
+      const edge = one(
+        elements(root).filter((e) => e.getAttribute("role") === "separator"),
+        "the list's edge",
+      );
+      assert.equal(edge.getAttribute("tabindex"), "0");
+      const buttons = [wordmark(root), one(byClass(root, "rail-fold"), "fold button"), named(NEW_SESSION), named("Tree"), named("Flat"), ...bandButtons(root), ...rows(root)];
+      const expected = [...buttons, edge];
       assert.equal(bandButtons(root).length, 2);
       assert.equal(rows(root).length, 3);
       const at = expected.map((e) => order.indexOf(e));
@@ -1707,7 +1714,7 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
         assert.ok(order.indexOf(e) > Math.max(...at), `${what}: ${e.textContent} comes after the rail`);
       }
       // Each is a plain button: Tab reaches it and Enter and Space press it.
-      for (const b of [...expected, ...byClass(main(root), "home-entry"), ...byClass(main(root), "primary")]) {
+      for (const b of [...buttons, ...byClass(main(root), "home-entry"), ...byClass(main(root), "primary")]) {
         assert.equal(b.localName, "button", b.textContent);
         assert.equal(b.getAttribute("type"), "button", b.textContent);
         assert.equal(b.hasAttribute("tabindex"), false, b.textContent);
@@ -1716,7 +1723,7 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
       for (const e of elements(root)) {
         const index = e.getAttribute("tabindex");
         assert.ok(
-          index === null || (index === "-1" && e === main(root)) || (index === "0" && e.getAttribute("role") === "separator"),
+          index === null || (index === "-1" && e === main(root)) || e === edge,
           `${what}: only the main area, which is no Tab stop, and the list's edge carry a tab index`,
         );
       }
@@ -1838,6 +1845,7 @@ test("in a window 480 pixels wide a session's name has the width it asks for and
   const basis = /^1 1 (\d+)rem$/.exec(value(".home-name", "flex") ?? "");
   assert.ok(basis !== null, `the name asks for a width: ${value(".home-name", "flex")}`);
   assert.ok(Number(basis[1]) * REM <= room, "the width it asks for is there");
+  assert.ok(Number(basis[1]) * REM >= 136, "it asks for enough that its neighbours go to the next line rather than narrow it");
   for (const line of [".home-entry", ".home-tree-heading"]) {
     assert.equal(value(line, "flex-wrap"), "wrap", line);
   }

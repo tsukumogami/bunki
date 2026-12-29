@@ -210,7 +210,8 @@ window's width, what the person chose and whether they asked to see the list:
   beside the list. Nothing is written in the second case, so a wider window has the
   list again.
 - The list laid over the main area, from the fold button in a window with no room
-  for it. A pick, the fold button, Escape or a press beside it puts it away.
+  for it. A pick, the fold button, Escape, a press beside it or on the title bar, and
+  anything that changes the view under it put it away.
 
 The list and the bar are never there together. The list stays mounted while it's
 folded, under the `hidden` attribute, so its open branches and its scroll are kept.
@@ -220,12 +221,17 @@ took away goes to the main area after a pick and to the fold button otherwise.
 A press never reaches what the change has just put under the pointer. The laid-over
 list has a clear layer beside it (`.veil`), which takes the press that puts the list
 away, and stays for `SETTLE_MS` after that; the left side takes no pointer press for
-as long after any change of shape. The main area is `inert` while the list covers it.
+as long after any change of shape. The main area and the setup band are `inert` while
+the list covers them.
 
 The menu's rows and the bar's icons draw one array of `MenuItem` (`ui/src/Menu.tsx`),
 so an icon does what its row does. Chat goes back to the conversation last open and
 counts the replies its session has given since the person left it (`ui/src/chat.ts`):
-those this page saw, so a reload starts from none.
+the turns that ended while this page looked, so a reload starts from none, and a
+session that stops to ask has given none.
+
+A main area of another width wraps its text anew. Frame puts the item being read back
+where it was in the same draw, with the measures of `ui/src/conversationOrder.ts`.
 
 The choice is in the window's `localStorage` under `bunki.frame`, by workspace, for
 the 20 used last (`readFrame` and `writeFrame`). A drag writes once, at its end. The

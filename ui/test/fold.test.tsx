@@ -45,23 +45,40 @@ test("the columns have the widths of the shape that's drawn", async () => {
   });
 });
 
-test("a double-click folds once, and two presses by key fold and unfold", async () => {
+test("a double-click folds once, and two presses by key fold and unfold", async (t) => {
+  t.mock.method(performance, "now", () => 5000);
   await withPage({ width: 1600 }, async (page) => {
+    const byKey = () => page.send(page.fold, new FakeEvent("click", { timeStamp: 5000, detail: 0 }));
     await page.click(page.fold);
-    await page.click(page.fold, performance.now());
+    await page.click(page.fold, 5000 + SETTLE_MS - 1);
     assert.equal(page.left, "bar", "the second click of a double-click unfolded the list");
-    await page.send(page.fold, new FakeEvent("click", { timeStamp: performance.now(), detail: 0 }));
+    await byKey();
     assert.equal(page.left, "list");
+    await byKey();
+    assert.equal(page.left, "bar");
   });
 });
 
-test("a press on the bar just after the list folded does nothing", async () => {
+test("a key held down on the fold button presses it once", async () => {
+  await withPage({ width: 1600 }, async (page) => {
+    for (const key of ["Enter", " "]) {
+      const first = new FakeEvent("keydown", { key });
+      await page.send(page.fold, first);
+      assert.ok(!first.defaultPrevented, "the first press does nothing");
+      const repeated = new FakeEvent("keydown", { key, repeat: true });
+      await page.send(page.fold, repeated);
+      assert.ok(repeated.defaultPrevented, "the browser presses the button again for each repeat");
+    }
+  });
+});
+
+test("a press on the bar just after the list folded does nothing", async (t) => {
+  t.mock.method(performance, "now", () => 5000);
   await withPage({ width: 1600 }, async (page) => {
     await page.click(page.fold);
-    const at = performance.now();
-    await page.click(page.icon("New"), at);
+    await page.click(page.icon("New"), 5000 + SETTLE_MS - 1);
     assert.equal(page.view, "home");
-    await page.click(page.icon("New"), at + SETTLE_MS);
+    await page.click(page.icon("New"), 5000 + SETTLE_MS);
     assert.equal(page.view, "new-task");
   });
 });
@@ -142,6 +159,64 @@ test("Chat goes back to the conversation left, says how many replies came meanwh
   });
 });
 
+test("Overview and Chat are off while the window has no workspace", async () => {
+  await withPage({ width: 480, root: null }, async (page) => {
+    assert.ok(page.icon("Overview").hasAttribute("disabled"));
+    assert.ok(page.icon("Chat").hasAttribute("disabled"));
+  });
+});
+
+test("each icon's name for a screen reader holds the word under it", async () => {
+  await withPage({ width: 480 }, async (page) => {
+    for (const word of ["New", "Chat", "Overview"]) {
+      assert.ok((page.icon(word).getAttribute("aria-label") ?? "").includes(word), word);
+    }
+  });
+});
+
+// The items are laid out as a browser would: narrower beside the list, where
+// their text takes more lines.
+test("what's being read stays in place as the list folds, comes back and gets wider", async () => {
+  const core = new Core();
+  core.items = [0, 1, 2, 3, 4, 5].map((i) => ({ id: `i${i}`, kind: "closing", text: `message ${i}`, time: "2026-12-01T10:00:00Z" }));
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("one"));
+    const main = one(page.root, "main");
+    const drawn = elements(main).filter((e) => e.localName === "li" && e.getAttribute("data-item") !== null);
+    assert.equal(drawn.length, 6);
+    const column = () => Number.parseInt(one(page.root, "layout").style["gridTemplateColumns"] ?? "", 10);
+    const place = (i: number) => (100 + column() / 4) * i - main.scrollTop;
+    Reflect.set(main, "getBoundingClientRect", () => ({ top: 0, bottom: 300 }));
+    drawn.forEach((e, i) => Reflect.set(e, "getBoundingClientRect", () => ({ top: place(i), bottom: place(i + 1) })));
+    // The message box stands over the items, scrolled out of view.
+    Reflect.set(one(main, "message-box"), "getBoundingClientRect", () => ({ top: -50 - main.scrollTop, bottom: -main.scrollTop }));
+    main.scrollTop = 240;
+    await page.send(main, new FakeEvent("scroll"));
+    const read = place(1);
+    assert.equal(read, -64);
+    const kept = async (what: string) => {
+      assert.equal(place(1), read, what);
+      // The browser says that the page scrolled, and the next read of the
+      // conversation leaves it there.
+      await page.send(main, new FakeEvent("scroll"));
+      await page.click(one(page.root, "refresh"));
+      assert.equal(place(1), read, `${what}, and the next read`);
+    };
+    await page.click(page.fold);
+    assert.equal(column(), 80);
+    await kept("folded");
+    await page.click(page.fold);
+    await kept("unfolded");
+    await page.send(edge(page) as FakeElement, new FakeEvent("keydown", { key: "End" }));
+    assert.equal(column(), 400);
+    await kept("wider");
+    main.scrollTop = 0;
+    await page.send(main, new FakeEvent("scroll"));
+    await page.click(page.fold);
+    assert.equal(main.scrollTop, 0, "at the top the page stays there");
+  });
+});
+
 test("the folded list stays there, hidden, so it's unfolded as it was", async () => {
   await withPage({ width: 1600 }, async (page) => {
     const row = page.row("one");
@@ -203,7 +278,8 @@ test("a drag moves the edge as it goes, is written once at its end, and leaves t
   const storage = memory();
   await withPage({ width: 1600, storage }, async (page) => {
     const grip = edge(page) as FakeElement;
-    Reflect.set(grip, "setPointerCapture", () => {});
+    const captured: unknown[] = [];
+    Reflect.set(grip, "setPointerCapture", (id: unknown) => captured.push(id));
     const send = async (type: string, clientX: number) => {
       await page.send(grip, new FakeEvent(type, { clientX }));
       return page.side.style["width"];
@@ -212,6 +288,7 @@ test("a drag moves the edge as it goes, is written once at its end, and leaves t
     assert.equal(await send("pointermove", 350), "350px");
     assert.equal(await send("pointermove", 900), "400px");
     assert.equal(storage.writes, 0);
+    assert.deepEqual(captured, [1], "without the capture a fast pointer leaves the edge behind");
     assert.equal(await send("pointerup", 330), "330px");
     await send("lostpointercapture", 0);
     assert.equal(storage.writes, 1);
@@ -221,6 +298,32 @@ test("a drag moves the edge as it goes, is written once at its end, and leaves t
     assert.equal(await send("pointermove", 100), "288px");
     assert.equal(await send("pointercancel", 0), "330px");
     assert.equal(storage.writes, 1);
+  });
+});
+
+test("a drag stops where the main area would get too narrow, and one the window cuts short leaves no width behind", async () => {
+  const storage = memory();
+  await withPage({ width: 720, storage }, async (page) => {
+    const grip = edge(page) as FakeElement;
+    Reflect.set(grip, "setPointerCapture", () => {});
+    await page.send(grip, new FakeEvent("pointerdown", { clientX: 304 }));
+    await page.send(grip, new FakeEvent("pointermove", { clientX: 390 }));
+    assert.equal(page.side.style["width"], "312px");
+    await page.resize(600);
+    assert.equal(page.left, "bar");
+    await page.resize(1600);
+    assert.equal(page.side.style["width"], "304px");
+    assert.equal(storage.writes, 0);
+  });
+});
+
+test("two windows on one workspace each write what was changed in them", async () => {
+  const storage = memory();
+  await withPage({ width: 1600, storage }, async (page) => {
+    // The other window makes its list wider while this one is open.
+    storage.setItem(FRAME_KEY, JSON.stringify({ v: 1, roots: { [WS]: { folded: false, width: 360 } } }));
+    await page.click(page.fold);
+    assert.deepEqual(readFrame(storage, WS), { folded: true, width: 360 });
   });
 });
 
@@ -266,21 +369,20 @@ test("a list folded for want of room is open again at the next start with room, 
 
 test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 high", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
-  const value = (selector: string, property: string) => {
-    for (const rule of rules) {
-      if (rule.type === "rule" && rule.media === null && rule.selectors.includes(selector)) {
-        for (const d of rule.declarations) {
-          if (d.property === property) {
-            return d.value;
-          }
-        }
-      }
-    }
-    return undefined;
-  };
+  // The last one counts, as in a browser.
+  const value = (selector: string, property: string) =>
+    rules
+      .flatMap((rule) => (rule.type === "rule" && rule.media === null && rule.selectors.includes(selector) ? rule.declarations : []))
+      .filter((d) => d.property === property)
+      .at(-1)?.value;
   assert.deepEqual([value(".rail-fold", "width"), value(".rail-fold", "height"), value(".icon-item", "height")], ["64px", "34px", "52px"]);
   // A taller button beside it would push the fold button down.
   assert.equal(value(".rail-new", "height"), "34px");
   // The row it's in has the same rule over the list and over the bar.
   assert.equal(value(".fold-row", "padding"), "var(--s-1) var(--s-2)");
+  const others = rules.flatMap((rule) => (rule.type === "rule" ? rule.selectors : [])).filter((s) => /\.(fold-row|rail-fold)/.test(s) && s !== ".fold-row" && s !== ".rail-fold");
+  assert.deepEqual(others, [], "a rule for one shape alone could move the button");
+  // The hidden attribute hides the folded list unless a rule gives it a display.
+  assert.equal(value(".rail-scroll", "display"), undefined);
+  assert.deepEqual([value(".menu-badge.replies", "background"), value(".menu-badge.replies", "color")], ["var(--accent)", "var(--on-accent)"]);
 });
