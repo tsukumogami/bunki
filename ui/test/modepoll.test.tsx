@@ -10,7 +10,7 @@ import { getMode, modePath, type Fetch, type ModeResult } from "../src/api";
 import { App } from "../src/App";
 import type { Clock } from "../src/poller";
 import type { TaskEntry, WaitDoc } from "../src/types";
-import { MODE_IN_FLIGHT, ModePoller, WAIT_CYCLE_MS, WAIT_RETRY_MS, type ModesBySession } from "../src/waits";
+import { MODE_IN_FLIGHT, ModePoller, STUCK_SENTENCE, WAIT_CYCLE_MS, WAIT_RETRY_MS, type ModesBySession } from "../src/waits";
 import { elements, FakeElement, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -275,17 +275,10 @@ test("the page asks for the mode of an unarmed stop only, and draws its answer",
     const title = unarmed.getAttribute("title") ?? "";
     assert.ok(title.includes("Stopped with nothing declared"), title);
     assert.ok(!elements(row("armed")).some((e) => e.hasClass("mark-stuck")), "an armed stop doesn't");
-    // The home view is given each session's wait: a stop that waits on
-    // something else isn't one that waits on the person, and one with nothing
-    // to wake it says so there too.
-    for (const list of ["home-turn-entries"]) {
-      const entries = elements(container)
-        .filter((e) => e.hasClass(list))
-        .flatMap((l) => l.childNodes.map((c) => c.textContent));
-      assert.ok(entries.some((e) => e.includes("unarmed") && e.includes("Stuck")), `${list}: ${entries.join(" | ")}`);
-      // An entry's mark can put its word before the name.
-      assert.ok(!entries.some((e) => /(?<!un)armed/i.test(e)), `${list} leaves out the armed stop: ${entries.join(" | ")}`);
-    }
+    // Overview is given each session's wait: each stop whose mode was asked, with
+    // nothing to wake it, says so there too, and no other does.
+    const stuck = elements(container).filter((e) => e.hasClass("overview-entry") && e.textContent.includes(STUCK_SENTENCE));
+    assert.deepEqual(stuck.map((e) => elements(e).find((n) => n.hasClass("overview-name"))?.textContent).sort(), ["ended", "nothing", "unarmed"]);
   } finally {
     await act(async () => {
       root.unmount();

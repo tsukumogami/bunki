@@ -27,7 +27,7 @@ import { MessageBox } from "../src/MessageBox";
 import { NewTaskView, PLAIN, StartNoticeView } from "../src/NewTask";
 import { TaskList } from "../src/TaskList";
 import { WAIT_TASK } from "../src/waits";
-import { Home } from "./homeview";
+import { Overview } from "./homeview";
 import { railFor } from "./railfor";
 import { empty, form, list, noFetch, noop, views, workspaces } from "./views";
 
@@ -91,16 +91,15 @@ test("the views say \"session\" where they name one", () => {
   assert.match(said(<StartNoticeView notice={{ kind: "started" }} />), /The session shows in the list/);
   const box = said(<NewTaskView workspaces={workspaces("ready")} runAs={[PLAIN]} form={form} starting={false} notice={null} onChange={noop} onSubmit={noop} />);
   assert.equal(box.split("New session").length - 1, 2, "the box's heading and its spoken name");
-  // The home view and the page around it: the counts' place, the button that
-  // opens the form, the line beside it, and the rail's button.
-  assert.match(said(<Home list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />), /No sessions yet\./);
-  const homeView = said(<Home list={list} rail={railFor(list)} onSelect={noop} onNew={noop} />);
-  assert.match(homeView, /New session/);
-  assert.match(homeView, /or pick a session on the left to read its conversation/);
-  // The page before its first read draws the top bar, the rail's button, the
-  // home view's and the form, hidden but in the markup: none says the word.
+  // Overview and the page around it: with no session it says so and offers one.
+  const none = said(<Overview list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />);
+  assert.match(none, /No sessions yet\./);
+  assert.match(none, /New session/);
+  assert.match(said(<Overview list={list} rail={railFor(list)} onSelect={noop} />), /In progress/);
+  // The page before its first read draws the top bar, the rail's button and the
+  // form, hidden but in the markup: none says the word.
   const page = said(<App fetchFn={noFetch} />);
-  assert.equal(page.split("New session").length - 1, 4, "the rail's button, the home view's, the form's heading and its spoken name");
+  assert.equal(page.split("New session").length - 1, 3, "the rail's button, the form's heading and its spoken name");
   assert.match(page, /bunki, home/);
 });
 

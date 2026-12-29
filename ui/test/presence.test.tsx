@@ -785,7 +785,7 @@ test("the page says present for the conversation the rail opens, left when anoth
   const core = new Core([task("t-a"), task("t-b")]);
   const host = new Host(true);
   await page(core, host, async (container) => {
-    assert.deepEqual(core.said(), [], "the home view opens no session");
+    assert.deepEqual(core.said(), [], "Overview opens no session");
     await click(row(container, "t-a"));
     assert.deepEqual(core.presence[0], { body: { workspace: "/ws", task: "t-a", state: "present" }, credential: "cred", keepalive: false });
     await click(row(container, "t-b"));
@@ -801,7 +801,7 @@ test("the page says present for the conversation the rail opens, left when anoth
       host.advance(3 * BEAT_MS);
     });
     await settle();
-    assert.equal(core.presence.length, 5, "nothing more from the home view");
+    assert.equal(core.presence.length, 5, "nothing more from Overview");
     await click(row(container, "t-a"));
     await act(async () => {
       host.fire("pagehide");

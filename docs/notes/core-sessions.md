@@ -345,7 +345,7 @@ is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
 Siblings, the flat run and what waits aren't grouped, and with a niwa that
 leaves the field out the tree is newest first as before. The Waiting
-screen and the home view show what has been read so far, and the count has a plus
+screen and Overview show what has been read so far, and the count has a plus
 ([ui-views.md](ui-views.md), "The rail and what waits"), until every listed
 root's lineage has answered once (`settled` in `arrange`) and every top session
 has had a needs answer.
