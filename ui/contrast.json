@@ -192,7 +192,7 @@
     { "fg": "--danger", "bg": "--sheet-press", "kind": "text" },
     { "fg": "--on-danger", "bg": "--danger", "kind": "text" },
     { "fg": "--on-danger", "bg": "--danger-hover", "kind": "text" },
-    { "fg": "--on-danger", "bg": "--danger-press", "kind": "text" }
+    { "fg": "--on-danger-press", "bg": "--danger-press", "kind": "text" }
   ],
   "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--card-shade", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-card-shade", "--dim"]
 }

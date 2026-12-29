@@ -3871,7 +3871,7 @@ code,
 /*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill changes, so nothing moves or resizes. The ink
- * of the header's grey dots goes with it, and two looks further down. Other
+ * of the header's grey dots goes with it, and three looks further down. Other
  * controls with a rule of their own, such as Tree and Flat in the list, have it
  * beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
@@ -3905,6 +3905,12 @@ code,
 
 :root .rail-new:enabled:hover {
   border-color: var(--accent);
+}
+
+/* The words of the button that removes a session darken with its fill while
+ * it's held down. */
+:root .remove-danger:enabled:active {
+  color: var(--on-danger-press);
 }
 
 /*

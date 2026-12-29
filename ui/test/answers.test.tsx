@@ -136,14 +136,16 @@ function inked(e: El, property: string, from: string | undefined, to: string | u
 }
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
-// The two looks around the sheet that go with the fill, each from and to the one
-// colour. The workspace's name has only the fill.
+// The looks that go with the fill, each from and to the one colour: two around the
+// sheet, and the words of the button that removes a session while it's held down.
+// The workspace's name has only the fill.
 const TO_INK = new Set(["rail-fold", "icon-item", "refresh", "new-window", "pane-button"]);
 function goesWithFill(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   const has = (classes: Set<string>) => [...classes].some((c) => e.classes.has(c));
   return (
     (property === "color" && has(TO_INK) && from === "var(--rail-ink-2)" && to === "var(--rail-ink)") ||
-    (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)")
+    (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)") ||
+    (property === "color" && has(new Set(["remove-danger"])) && from === "var(--on-danger)" && to === "var(--on-danger-press)")
   );
 }
 // A tree node's toggle appears under the pointer, and its arrow is then larger,
@@ -300,7 +302,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, Remove session's words one while pressed, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -325,6 +327,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
+    ":root .remove-danger:enabled:active { color: var(--on-danger-press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
   ]);

@@ -60,6 +60,7 @@
   --on-danger: #FFFFFF;
   --danger-hover: #B22D25;
   --danger-press: #98271F;
+  --on-danger-press: #EBEBEB;
   --dim: #050914;
   --shadow: #131F3A;
   --card-shade: #B8BCC4;
@@ -163,6 +164,7 @@
     --on-danger: #2A0906;
     --danger-hover: #FFA091;
     --danger-press: #EB887B;
+    --on-danger-press: #270806;
     --dim: #050914;
     --shadow: #000000;
     --card-shade: #000000;
