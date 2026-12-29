@@ -3750,11 +3750,6 @@ code,
   left: 30px;
 }
 
-.step-tip.up {
-  top: auto;
-  bottom: 100%;
-}
-
 .step-full {
   display: block;
 }

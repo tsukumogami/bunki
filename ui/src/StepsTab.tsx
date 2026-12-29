@@ -35,7 +35,7 @@ export function StepsTab({ steps, lost, onGone, now = Date.now(), timeZone }: Pr
   if (steps.status !== "running") {
     return <p className="pane-note">{steps.status === "none" ? NO_STEPS : UNREADABLE_STEP}</p>;
   }
-  return steps.runs.map((run, i) => <Run key={run.id} run={run} first={i === 0} several={steps.runs.length > 1} rows={{ pointed, setPointed, onGone, now, timeZone }} />);
+  return steps.runs.map((run) => <Run key={run.id} run={run} several={steps.runs.length > 1} rows={{ pointed, setPointed, onGone, now, timeZone }} />);
 }
 
 // Rows is what every row of the tab is given.
@@ -49,7 +49,7 @@ interface Rows {
 
 // Run is one workflow's list. Its name stands over it when there are several,
 // and a screen reader hears it with the list either way.
-function Run({ run, first, several, rows }: { run: StepRun; first: boolean; several: boolean; rows: Rows }) {
+function Run({ run, several, rows }: { run: StepRun; several: boolean; rows: Rows }) {
   // The last step entered is the current one. Without a history the current one
   // is known all the same, but not when it was entered.
   const entered = run.history ?? [];
@@ -61,7 +61,7 @@ function Run({ run, first, several, rows }: { run: StepRun; first: boolean; seve
       <ol className="step-rows" aria-label={`Steps of ${run.id}`}>
         {steps.map((step, i) => (
           // Steps repeat names and times, so the position is the key.
-          <Row key={i} state={step.state} at={step.at} current={i === steps.length - 1} up={!first || i > 1} rows={rows} />
+          <Row key={i} state={step.state} at={step.at} current={i === steps.length - 1} rows={rows} />
         ))}
       </ol>
     </section>
@@ -70,10 +70,8 @@ function Run({ run, first, several, rows }: { run: StepRun; first: boolean; seve
 
 // Row is one step: a tick, or the working mark for the current one, the step in
 // words and when it was entered. Its name as koto has it and the time in full
-// show by pointer and by key, over the row where they have room there, so they
-// never make the pane scroll, and else under it. Where neither side has room they
-// lie over the row, inside what the pane shows.
-function Row({ state, at, current, up, rows }: { state: string; at: string | undefined; current: boolean; up: boolean; rows: Rows }) {
+// show by pointer and by key, where put has them.
+function Row({ state, at, current, rows }: { state: string; at: string | undefined; current: boolean; rows: Rows }) {
   const { pointed, setPointed, onGone, now, timeZone } = rows;
   const id = useId();
   const [focused, setFocused] = useState(false);
@@ -93,39 +91,28 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
       setPointed((was) => (was === id ? null : was));
     };
   }, [id, setPointed]);
-  // The pane cuts off what stands out of its top, so the side is measured, as the
-  // words come and while the pane scrolls: a browser scrolls to a row by key only
-  // after it has the focus. Until then it's the side the row's number says.
+  // Where the words stand is measured: as they come, whenever the row is drawn
+  // again, since the list may have changed over it, and as the pane scrolls or
+  // gets another size. By key a row has the focus before it's scrolled to.
   const tip = useRef<HTMLSpanElement>(null);
-  const [side, setSide] = useState(up);
   useLayoutEffect(() => {
-    if (!told) {
+    if (told) {
+      put(row.current, tip.current);
+    }
+  });
+  useLayoutEffect(() => {
+    const pane = row.current?.closest(".pane-body");
+    if (!told || pane === null || pane === undefined) {
       return;
     }
-    const look = () => {
-      if (row.current === null || tip.current === null || typeof row.current.getBoundingClientRect !== "function") {
-        return;
-      }
-      const pane = row.current.closest(".pane-body");
-      if (pane !== null) {
-        const [at, room] = [row.current.getBoundingClientRect(), pane.getBoundingClientRect()];
-        const [over, under] = [at.top - room.top, room.bottom - at.bottom];
-        const { height } = tip.current.getBoundingClientRect();
-        setSide(over >= height || (under < height && over > under));
-        // The page's CSP takes no style attribute, so the place is set here.
-        const { style } = tip.current;
-        const neither = over < height && under < height;
-        const top = over > under ? room.top : Math.max(room.top, room.bottom - height);
-        style.top = neither ? `${top - at.top}px` : "";
-        style.bottom = neither ? "auto" : "";
-      }
-    };
-    look();
-    document.addEventListener("scroll", look, true);
-    window.addEventListener("resize", look);
+    const again = () => put(row.current, tip.current);
+    pane.addEventListener("scroll", again);
+    // The tests' DOM has no ResizeObserver of its own.
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
+    sizes?.observe(pane);
     return () => {
-      document.removeEventListener("scroll", look, true);
-      window.removeEventListener("resize", look);
+      pane.removeEventListener("scroll", again);
+      sizes?.disconnect();
     };
   }, [told]);
   const words = stepWords(state);
@@ -148,12 +135,30 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
           {timeWords(at, now, timeZone)}
         </time>
       )}
-      <span className={side ? "head-tip step-tip up" : "head-tip step-tip"} ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
+      <span className="head-tip step-tip" ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
         {state}
         {at !== undefined && <span className="step-full">{fullWords(at, timeZone)}</span>}
       </span>
     </li>
   );
+}
+
+// put places a row's words over it where the pane has room there, else under it,
+// and where neither side has room over the row itself, inside what the pane shows.
+// The pane would cut off what stands out of its top, and scroll for what stands
+// out below. The page's CSP takes no style attribute, so it's set here.
+function put(row: HTMLElement | null, tip: HTMLElement | null): void {
+  const pane = row?.closest(".pane-body");
+  if (row === null || tip === null || pane === null || pane === undefined || typeof row.getBoundingClientRect !== "function") {
+    return;
+  }
+  const [at, room, { height }] = [row.getBoundingClientRect(), pane.getBoundingClientRect(), tip.getBoundingClientRect()];
+  const [over, under] = [at.top - room.top, room.bottom - at.bottom];
+  const top = over >= height ? at.top - height : under >= height ? at.bottom : over > under ? room.top : Math.max(room.top, room.bottom - height);
+  const to = `${top - at.top}px`;
+  if (tip.style.top !== to) {
+    tip.style.top = to;
+  }
 }
 
 // Tick is drawn like a mark, for a step that's done.

@@ -1,7 +1,9 @@
 // The pane beside a conversation on its own: its tabs, the button that gives it
 // the conversation's place, and the Steps tab.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { Profiler } from "react";
 import { SETTLE_MS } from "../src/cardPlace";
 import { BACK, ENLARGE, SidePane, type PaneTab } from "../src/SidePane";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP, type StepLineState } from "../src/StepLine";
@@ -141,73 +143,162 @@ test("a step that goes from under the pointer leaves the words to the focus", as
   });
 });
 
-test("before anything is measured only the two rows at the top have their words under them", async () => {
-  await withView(steps(running(RUN, BARE)), async (view) => {
-    assert.deepEqual(view.all("step-tip").map((e) => e.hasClass("up")), [false, false, true, true]);
-  });
-});
+// Placed is the pane's scrolling part, 88 to bottom in the window, with the rows
+// one under the other from its top, scrolled by a test. The box is 58 high, as
+// two lines are.
+class Placed {
+  scrolled = 0;
+  resized = () => {};
 
-// placed draws the steps in the pane's scrolling part, from top to bottom in the
-// window, and runs the body with the last row at a place it sets. The box is 58
-// high, as two lines are.
-async function placed(top: number, bottom: number, rowHeight: number, body: (view: View, row: FakeElement, put: (at: number) => void) => Promise<void>): Promise<void> {
-  let at = 0;
-  Reflect.set(FakeElement.prototype, "getBoundingClientRect", function (this: FakeElement) {
-    const [from, height] = this.hasClass("pane-body") ? [top, bottom - top] : this.hasClass("step-tip") ? [0, 58] : [at, rowHeight];
-    return { top: from, bottom: from + height, height };
-  });
-  try {
-    await withView(<div className="pane-body">{steps(running(RUN))}</div>, async (view) => {
-      await body(view, view.all("step-row")[2]!, (to) => {
-        at = to;
-      });
-    });
-  } finally {
-    Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");
+  constructor(
+    readonly view: View,
+    readonly rowHeight: number,
+    public bottom: number,
+  ) {}
+
+  rect(el: FakeElement): { top: number; bottom: number; height: number } {
+    const at = 88 + this.view.all("step-row").indexOf(el) * this.rowHeight - this.scrolled;
+    const [top, height] = el.hasClass("pane-body") ? [88, this.bottom - 88] : el.hasClass("step-tip") ? [0, 58] : [at, this.rowHeight];
+    return { top, bottom: top + height, height };
+  }
+
+  // scroll brings a row's top to a place in the window.
+  async scroll(row: number, to: number): Promise<void> {
+    this.scrolled = 88 + row * this.rowHeight - to;
+    await this.view.send(this.view.all("pane-body")[0]!, "scroll");
+  }
+
+  // box is where the shown box stands in the window.
+  box(): [number, number] {
+    const row = this.view.all("step-row").find((r) => r.hasClass("told"))!;
+    const { top } = Reflect.get(within(row, "step-tip")!, "style") as { top: string };
+    const at = this.rect(row).top + Number.parseFloat(top);
+    return [at, at + 58];
   }
 }
 
-const boxOf = (row: FakeElement): FakeElement => within(row, "step-tip")!;
-const styleOf = (row: FakeElement) => Reflect.get(boxOf(row), "style") as { top?: string; bottom?: string };
+const inPane = (...runs: StepRun[]) => <div className="pane-body">{steps(running(...runs))}</div>;
+
+async function placed(bottom: number, rowHeight: number, body: (at: Placed) => Promise<void>): Promise<void> {
+  let at: Placed | undefined;
+  let watching = 0;
+  Reflect.set(FakeElement.prototype, "getBoundingClientRect", function (this: FakeElement) {
+    return at!.rect(this);
+  });
+  Reflect.set(
+    globalThis,
+    "ResizeObserver",
+    class {
+      constructor(private readonly call: () => void) {}
+      observe(el: FakeElement) {
+        assert.ok(el.hasClass("pane-body"));
+        watching++;
+        at!.resized = this.call;
+      }
+      disconnect() {
+        watching--;
+      }
+    },
+  );
+  try {
+    await withView(inPane(RUN, BARE), async (view) => {
+      at = new Placed(view, rowHeight, bottom);
+      await body(at);
+    });
+    assert.equal(watching, 0, "nothing watches the pane once the tab has gone");
+  } finally {
+    Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");
+    Reflect.deleteProperty(globalThis, "ResizeObserver");
+  }
+}
 
 for (const [size, bottom, height] of [["a window 500 high", 500, 34], ["480x320", 320, 38]] as const) {
   test(`in ${size} a step's words stand under a row at the top of the scrolled list, and over every row with room there`, async () => {
-    await placed(88, bottom, height, async (view, row, put) => {
-      const places = [[88, false], [88 - 10, false], [88 + 57, false], [88 + 58, true], [bottom - height, true]] as const;
+    await placed(bottom, height, async (at) => {
+      const row = at.view.all("step-row")[2]!;
       for (const [come, go] of [["pointerover", "pointerout"], ["focusin", "focusout"]] as const) {
-        for (const [at, over] of places) {
-          put(at);
-          await view.send(row, come);
-          assert.equal(boxOf(row).hasClass("up"), over, `${come} at ${at}`);
-          assert.equal(styleOf(row).top ?? "", "", "the side is enough");
-          await view.send(row, go);
+        for (const [top, box] of [[88, 88 + height], [78, 78 + height], [145, 145 + height], [146, 88], [bottom - height, bottom - height - 58]] as const) {
+          await at.scroll(2, top);
+          await at.view.send(row, come);
+          assert.deepEqual(at.box(), [box, box + 58], `${come} at ${top}`);
+          await at.view.send(row, go);
         }
       }
       // By key the row has the focus first and is scrolled to after.
-      put(bottom - height);
-      await view.send(row, "focusin");
-      put(88);
-      await view.send(view.all("pane-body")[0]!, "scroll");
-      assert.ok(!boxOf(row).hasClass("up"), "scrolled to the top");
-      put(bottom - height);
-      await view.send(view.all("pane-body")[0]!, "scroll");
-      assert.ok(boxOf(row).hasClass("up"), "and back down");
+      await at.view.send(row, "focusin");
+      await at.scroll(2, 88);
+      assert.equal(at.box()[0], 88 + height, "scrolled to the top");
+      await at.scroll(2, bottom - height);
+      assert.equal(at.box()[1], bottom - height, "and back down");
     });
   });
 }
 
 test("where neither side of a row has room, a step's words lie over the row, inside what the list shows", async () => {
-  await placed(100, 200, 34, async (view, row, put) => {
-    // The box is 100 to 158 in the first case and 142 to 200 in the second.
-    for (const [at, top] of [[140, "-40px"], [120, "22px"]] as const) {
-      put(at);
-      await view.send(row, "pointerover");
-      assert.deepEqual([styleOf(row).top, styleOf(row).bottom], [top, "auto"], `at ${at}`);
-      await view.send(row, "pointerout");
+  await placed(188, 34, async (at) => {
+    const row = at.view.all("step-row")[2]!;
+    for (const [top, box] of [[128, 88], [108, 130]] as const) {
+      await at.scroll(2, top);
+      await at.view.send(row, "pointerover");
+      assert.deepEqual(at.box(), [box, box + 58], `at ${top}`);
+      await at.view.send(row, "pointerout");
     }
-    put(166);
-    await view.send(row, "pointerover");
-    assert.deepEqual([styleOf(row).top, styleOf(row).bottom], ["", ""], "with room over it, it goes back there");
+  });
+  const css = readFileSync("src/styles.css", "utf8");
+  assert.match(/\n\.head-tip \{([^}]*)\}/.exec(css)?.[1] ?? "", /pointer-events: none;/, "the pointer goes through it to the row, so it doesn't come and go");
+});
+
+test("a step's words move with the list when another workflow comes on top, and with the pane's size", async () => {
+  await placed(500, 34, async (at) => {
+    // The other workflow's one row is the fourth, with room over it.
+    const row = at.view.all("step-row")[3]!;
+    await at.view.send(row, "focusin");
+    assert.deepEqual(at.box(), [132, 190]);
+    await at.view.draw(inPane(BARE, RUN));
+    assert.ok(at.view.all("step-row")[0] === row, "it's the first row now");
+    assert.deepEqual(at.box(), [122, 180]);
+    await at.view.draw(inPane(RUN, BARE));
+    assert.deepEqual(at.box(), [132, 190]);
+
+    await at.scroll(3, 100);
+    assert.deepEqual(at.box(), [134, 192]);
+    at.bottom = 160;
+    at.resized();
+    assert.deepEqual(at.box(), [102, 160], "in a pane made low there's no room under it either");
+  });
+});
+
+test("measuring where a step's words stand comes to rest: with nothing changed it sets nothing and draws nothing", async () => {
+  await placed(500, 34, async (at) => {
+    let drawn = 0;
+    const counted = () => (
+      <div className="pane-body">
+        <Profiler id="steps" onRender={() => void drawn++}>
+          {steps(running(RUN))}
+        </Profiler>
+      </div>
+    );
+    await at.view.draw(counted());
+    const row = at.view.all("step-row")[2]!;
+    const style = Reflect.get(within(row, "step-tip")!, "style") as { top?: string };
+    let top = style.top;
+    let sets = 0;
+    Object.defineProperty(style, "top", {
+      get: () => top,
+      set: (to: string) => {
+        sets++;
+        top = to;
+      },
+    });
+    drawn = 0;
+    await at.view.send(row, "focusin");
+    assert.deepEqual([drawn, sets], [1, 1], "drawn once with the words, which are placed once");
+    await at.scroll(2, at.rect(row).top);
+    at.resized();
+    await at.view.draw(counted());
+    assert.deepEqual([drawn, sets], [2, 1], "one drawing, which the test asked for");
+    await at.scroll(2, 88);
+    assert.deepEqual([drawn, sets], [2, 2], "another place is set without a drawing");
   });
 });
 

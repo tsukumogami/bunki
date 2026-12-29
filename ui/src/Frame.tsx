@@ -93,7 +93,7 @@ function windowWidth(): number {
 // The fold button is one element in every shape, which keeps its place on the
 // screen and the keyboard's focus. The main area stays mounted under a pane in its
 // place, so a conversation keeps where it was scrolled to and what's typed in it.
-export function Frame({ root, storage, top, band, place, items, find, list, main, pane: content, children }: Props) {
+export function Frame({ root, storage, top, band, place, items, find, list, main, pane: held, children }: Props) {
   const [width, setWidth] = useState(windowWidth);
   const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : read(storage, root) }));
   // A window that moves to another workspace takes that one's folds and widths.
@@ -121,7 +121,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   if (covering === "opened" && pane.fits) {
     setCovering("none");
   }
-  const paneShown = content === undefined ? "none" : pane.shown;
+  const paneShown = held === undefined ? "none" : pane.shown;
   const covered = paneShown === "over";
   const beside = paneShown === "beside";
 
@@ -445,7 +445,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     <div className="layout" ref={layout} onClickCapture={notePress}>
       <header className={over ? "topbar over" : "topbar"} ref={topbar} onClickCapture={() => void putAway("away")}>
         {top}
-        {content !== undefined && <PaneButton open={paneShown !== "folded"} onPress={onPaneButton} button={paneButton} />}
+        {held !== undefined && <PaneButton open={paneShown !== "folded"} onPress={onPaneButton} button={paneButton} />}
       </header>
       <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < LIST.usual ? " snug" : ""}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
@@ -478,10 +478,10 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
         {children}
       </main>
-      {content !== undefined && paneShown !== "folded" && (
+      {held !== undefined && paneShown !== "folded" && (
         <SidePane
-          tabs={content.tabs}
-          session={content.session}
+          tabs={held.tabs}
+          session={held.session}
           over={covered}
           covered={over}
           onSize={() => setCovering(covered ? "none" : "enlarged")}

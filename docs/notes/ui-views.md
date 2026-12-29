@@ -426,8 +426,9 @@ and `findfield.test.tsx` cover this.
 ## The window and the new-session form
 
 The window is a top bar over two regions, the rail and the main area, which
-takes the width the rail leaves, but for 8 pixels; the empty third
-column is still in the markup, with `display: none`. The window itself never
+takes the width the rail leaves, but for 8 pixels. A conversation's pane is a
+third region: beside the conversation it takes its width, and those 8 pixels,
+from the main area, and folded it isn't in the markup. The window itself never
 scrolls: each region scrolls on its own, but for the main area while a
 conversation shows, whose own column scrolls then, or on a low window the whole
 conversation. Each is positioned (`.rail-scroll` and `.column` in
@@ -994,10 +995,10 @@ The Steps tab (`ui/src/StepsTab.tsx`) reads what the step line reads and lists e
 workflow's steps, oldest first and the current one last. A state's name is put in
 words by `stepWords`, with koto's own name and the full time (`fullWords` in
 `times.ts`, in the computer's zone like the short one) in a box that shows by pointer and
-by key. That box opens upwards, so it never makes the pane scroll, but under the row
-where the scrolled pane would cut it off at its top. The side is measured as the box
-comes and while the pane scrolls. Where neither side has room, it lies over the row,
-wholly inside what the pane shows. A workflow without `history` says "The step history can't be
+by key. That box opens over its row, and under it where the scrolled pane would cut it
+off at its top. Where neither side has room, it lies over the row, wholly inside what the
+pane shows. `put` measures its place as it comes, at each new drawing, and as the pane
+scrolls or gets another size. A workflow without `history` says "The step history can't be
 read." over the one step that's known, its state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
 read and a lost connection each have a sentence, and no list.
