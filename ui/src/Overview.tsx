@@ -223,7 +223,7 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
     const untold = lost || held.has(id);
     const word = markWord(task, untold, wait?.mark);
     const { shown, rest } = untold || group === "found"
-      ?{ shown: true, rest: "" }
+      ? { shown: true, rest: "" }
       : secondLine(word, wait, group === "replied" ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits, held));
     const line = !shown ? rest : rest === "" ? word : `${word}. ${rest}`;
     return (

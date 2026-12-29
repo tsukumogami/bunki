@@ -362,7 +362,8 @@ above the list's scrolling part, and gives the bar the same number and name. Cha
 back to the conversation last open and
 counts the replies its session has given since the person left it (`ui/src/chat.ts`):
 the turns that ended while this page looked, so a reload starts from none, and a
-session that stops to ask has given none.
+session that stops to ask has given none. Find, the bar's last, is `barOnly`: the open
+list has its own field in its place.
 
 A main area of another width wraps its text anew. A conversation keeps its own
 reading place then (`useReadingPlace`), whatever changed the width: the list folded,
@@ -387,8 +388,9 @@ One press of Escape closes one thing, in this order: the card beside a row, the 
 over the main area, what's typed in the search, then what the view does with it. Each
 listener that used the press calls `preventDefault`, and the next one leaves a press with
 `defaultPrevented` alone. One that's held down does nothing more. The listeners are all on
-the document, so they're asked in the order they were added. The search field comes only once
-the window has a workspace, so App adds its own anew then, after the field's.
+the document, so they're asked in the order they were added. The list's field comes only once
+the window has a workspace, and Overview's with Overview, so App adds its own anew when either
+may have come, after the field's.
 
 A test that compares two elements says so with `assert.ok(a === b)`: a failed
 `assert.equal` prints both, and through them the whole page, which takes gigabytes.
@@ -396,8 +398,9 @@ A test that compares two elements says so with `assert.ok(a === b)`: a failed
 ## The search by name
 
 `nameHolds` in `ui/src/find.ts` is the one place that says whether a name holds what
-was typed. `FindField` (`ui/src/FindField.tsx`) is only the field and keeps nothing, so
-another view can use it with a list of its own. `useFind`, called by App, holds the text
+was typed. `FindField` (`ui/src/FindField.tsx`) is only the field and keeps nothing. There are
+two, above the list and on Overview, and both find with `foundIn`, so the same text finds
+the same sessions in the same order. `useFind`, called by App, holds the text
 and the list's place. Frame draws the field between the menu and the part that scrolls,
 and hides it with the list.
 
@@ -418,6 +421,15 @@ them, and typing isn't the person's own scrolling, a space included. An
 Escape that empties the field is the person's own press, so the rows it brings back open at
 once. A window with no workspace has no field. `ui/test/find.test.ts`
 and `findfield.test.tsx` cover this.
+
+Overview's field shows only while the list is folded, which `Folded` (`ui/src/folded.ts`,
+given by Frame) tells it, so one field at most isn't hidden. `FindField` leaves Escape alone while
+it's hidden, or one press would empty both. Control or Command with K goes to the list's
+field alone (`byKey`). Overview's text is App's (`sought`), apart from the list's, and `go`
+empties it: with a session opened, another screen or workspace, and Overview's own icon. Find in the bar does the
+same, then puts the focus in the field. While something is sought there, what's found takes the
+headings' place as entries whose second line is the state's word alone. They're under the
+guard as Overview's other entries are. `ui/test/overviewfind.test.tsx` covers this.
 
 ## The window and the new-session form
 
@@ -483,7 +495,7 @@ then, not at what it showed when it asked:
   to the workspace the window shows.
 - A notification's click for a session of another workspace asks for that workspace's window
   (`selectNotified`). The session itself isn't opened there.
-- The open conversation, Chat and the search text end with the change. The fold and the list's
+- The open conversation, Chat and both search texts end with the change. The fold and the list's
   width are each workspace's own.
 
 `ui/test/workspaces.test.tsx` covers all of it. Where the window goes on the screen is main's

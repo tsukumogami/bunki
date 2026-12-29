@@ -426,12 +426,36 @@ field is empty, the sessions that come back can be opened at once.
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
 - test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 9ec2589e0ab2
 
+### find-while-the-list-is-folded
+
+With the list folded into the bar of icons, press Find in the bar, or go to the summary of every
+session, and type part of a name in the field there. The sessions that have it take the place of
+the headings, the same ones in the same order as the field above the list finds, each with its
+state. Pressing one opens it. When none has the name, the page says so. Escape empties the field
+first, and only the next press does anything else. The text goes when a session is opened, on
+going to another screen and with another workspace, and it's never the list's own. A result that
+moved as the name was typed opens nothing for 700 ms. Once the field is empty, everything can be
+opened at once. While the list is open or lies over the page, its own field is there instead.
+
+- test: `ui/test/overviewfind.test.tsx` "Find is the bar's last icon and isn't in the open list's menu, beside the page or over it" 8b8cd59b3b46
+- test: `ui/test/overviewfind.test.tsx` "Find opens Overview with the focus in its empty field, from another screen, from a session and from Overview itself" 99b10e3df284
+- test: `ui/test/overviewfind.test.tsx` "the field is on Overview only while the list is folded, and the list's own is the one to use otherwise" 795d4879da0b
+- test: `ui/test/overviewfind.test.tsx` "Overview finds the sessions the list finds for the same text, in the same order, with no heading" bcb2170292cc
+- test: `ui/test/overviewfind.test.tsx` "a session that's found says its state's word alone, and pressing it opens it" c34db940e8de
+- test: `ui/test/overviewfind.test.tsx` "a name no session has is answered in words on Overview, but not in a workspace with no sessions" b58c2ec99e94
+- test: `ui/test/overviewfind.test.tsx` "the two searches are apart: the list's text stays, and Overview's goes with a session, another screen, Overview's own icon and another workspace" 9ae9a175d5b2
+- test: `ui/test/overviewfind.test.tsx` "Escape empties Overview's field first, and only the next press does what it did before" 752b5e4c6cc6
+- test: `ui/test/overviewfind.test.tsx` "with the list laid over Overview, Escape puts it away and leaves both texts, and the next one empties Overview's" 1ed7cf749a00
+- test: `ui/test/overviewfind.test.tsx` "Control or Command with K goes to the list's field from Overview's, and brings the list back first" ba6818c7cbdd
+- test: `ui/test/overviewfind.test.tsx` "${how} on an entry that typing a name moved opens nothing for ${SETTLE_MS} ms, and then it does" 8edd57a3006f
+- test: `ui/test/overviewfind.test.tsx` "once ${emptied} emptied Overview's field, ${how} on an entry that came back opens it at once" b4cc77b2e321
+
 ### fold-the-list
 
 Fold the session list into a narrow bar of icons and bring it back with the same button. The bar
 starts a session, says how many sessions wait on the person and shows them, goes back to the
-conversation last open, with the number of replies it has given since, and shows the summary of
-every session. In a window too narrow for both, the list folds by itself, and the button lays it
+conversation last open, with the number of replies it has given since, shows the summary of
+every session, shows the workspaces, and finds a session by its name. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
 is pressed. After each of these the next press works at once. Only the spot where the person picked
 something in the laid-over list, or pressed beside it, takes no second press within 700 ms, nor does

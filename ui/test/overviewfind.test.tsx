@@ -2,6 +2,7 @@
 // the list is folded, in the whole page (framepage.tsx).
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
+import { act } from "react";
 import { SETTLE_MS } from "../src/cardPlace";
 import { FIND, FOUND_NONE } from "../src/FindField";
 import { elements, FakeElement, FakeEvent } from "./dom";
@@ -18,7 +19,7 @@ class Family extends Core {
     task("plan", "working", { name: "Plan the release", created: "2026-12-01T13:00:00Z" }),
     task("fix", "your_turn", { name: "Fix the Upload", created: "2026-12-01T12:00:00Z" }),
     task("tests", "working", { name: "upload tests", created: "2026-12-01T14:00:00Z" }),
-    task("old", "off", { name: "old upload page", created: "2026-12-01T09:00:00Z" }),
+    task("old", "not_running", { name: "old upload page", created: "2026-12-01T09:00:00Z" }),
     task("docs", "gone", { name: "Upload guide", created: "2026-12-01T15:00:00Z" }),
     task("icons", "your_turn", { name: "Draw the icons", created: "2026-12-01T11:00:00Z" }),
   ];
@@ -250,8 +251,7 @@ test("Escape empties Overview's field first, and only the next press does what i
       async (page) => {
         await type(page, "icons", listField(page));
         // A start's notice goes when the page goes home, so it tells whether it did.
-        start("");
-        await page.resize(480);
+        await act(async () => start(""));
         const notice = () => byClass(main(page), "sent").length;
         assert.equal(notice(), 1);
         await type(page, "upload");
@@ -295,15 +295,22 @@ test("with the list laid over Overview, Escape puts it away and leaves both text
   });
 });
 
-test("Control with K goes to the list's field from Overview's, and brings the list back first", async () => {
-  for (const width of FOLDED_AT) {
-    await folded(width, async (page) => {
-      Reflect.set(listField(page), "select", () => {});
-      await type(page, "upload");
-      await page.send(field(page), new FakeEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true }));
-      assert.equal(page.left, width === 480 ? "over" : "list");
-      same(page.focused, listField(page), "the list's field has the focus");
-    });
+test("Control or Command with K goes to the list's field from Overview's, and brings the list back first", async (t) => {
+  for (const [platform, held] of [
+    ["Linux x86_64", { ctrlKey: true }],
+    ["MacIntel", { metaKey: true }],
+  ] as const) {
+    t.mock.getter(navigator, "platform", () => platform);
+    for (const width of FOLDED_AT) {
+      await folded(width, async (page) => {
+        Reflect.set(listField(page), "select", () => {});
+        await type(page, "upload");
+        await page.send(field(page), new FakeEvent("keydown", { key: "k", code: "KeyK", ...held }));
+        assert.equal(page.left, width === 480 ? "over" : "list", platform);
+        same(page.focused, listField(page), "the list's field has the focus");
+      });
+    }
+    t.mock.restoreAll();
   }
 });
 
