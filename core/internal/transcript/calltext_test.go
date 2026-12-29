@@ -173,6 +173,13 @@ func TestACallAmongOthers(t *testing.T) {
 	if doc.Input.Parts[0].Text != "none" {
 		t.Errorf("the call with no id is told as %+v", doc.Input.Parts)
 	}
+
+	// With no id on its line either, another call at its place can't be told from it.
+	src, task, path := setupLines(t, promptAt("p1", 0), recordLine("assistant", "", 1, `[{"type":"tool_use","name":"Bash","input":{"command":"one"}}]`, ""))
+	p := placed(t, src, task, "")
+	writes(t, path, promptAt("p1", 0), recordLine("assistant", "", 1, `[{"type":"tool_use","name":"Bash","input":{"command":"two"}}]`, ""))
+	doc, _ = src.CallText(t.Context(), task, p)
+	wantStatus(t, doc, pagedata.CallTextNotInRecord)
 }
 
 // 256 KiB are given whole, and of more the two ends, with no character cut.
@@ -249,11 +256,13 @@ func TestALongInputOfSeveralParts(t *testing.T) {
 		}
 	}
 
-	// More parts than are given: the first and the last of them are.
-	many := of(slices.Repeat([]int{1}, 1000)...)
-	got := cutParts(many)
-	if len(got) != maxParts || got[maxParts/2-1].LeftOut != 600 {
-		t.Errorf("of 1000 parts %d are given, with %+v", len(got), got[maxParts/2-1])
+	// An input of too many parts is given as it is, so none goes missing unseen.
+	for _, edits := range []int{(maxParts - 1) / 2, maxParts/2 + 1} {
+		input := `{"file_path":"/f","edits":[` + strings.Repeat(`{"old_string":"","new_string":"b"},`, edits-1) + `{"old_string":"","new_string":"b"}]}`
+		got := cutParts(partsOf("MultiEdit", json.RawMessage(input)))
+		if whole := len(got) == 1 && got[0] == (pagedata.CallPart{Label: "input", Text: input}); whole != (2*edits+1 > maxParts) || !whole && len(got) != 2*edits+1 {
+			t.Errorf("%d edits are given in %d parts, the first one %.80q", edits, len(got), got[0].Text)
+		}
 	}
 }
 
@@ -460,7 +469,109 @@ func TestAResultInAFileOfItsOwn(t *testing.T) {
 	}
 }
 
-// Links and ".." on the way to the record are never followed.
+// No file is read for what a result's text says of one, though it's the file of another
+// call of the session, and what the harness kept without saying where is marked so.
+func TestAResultThatNamesAnotherCallsFile(t *testing.T) {
+	src, task, path := setupLines(t)
+	other := filepath.Join(strings.TrimSuffix(path, ".jsonl"), keptResults, "b2.txt")
+	if err := os.MkdirAll(filepath.Dir(other), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("planted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fields := fmt.Sprintf(`,"toolUseResult":{"persistedOutputPath":%q,"persistedOutputSize":7}`, other)
+	for name, c := range map[string]struct {
+		text, beside string
+		several      bool // the line has another result
+		gone         bool
+	}{
+		"as a command printed it":     {"Saved to " + other, "", false, false},
+		"with a command's own output": {other, `,"toolUseResult":{"stdout":"` + other + `"}`, false, false},
+		"as the harness says it":      {keptMark + "\nFull output saved to: " + other, "", false, true},
+		"on a line of two results":    {keptMark + "\nFull output saved to: " + other, fields, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := answerAt("a", 2, strconv.Quote(c.text), c.beside)
+			if c.several {
+				one := answerAt("b", 2, `"of b"`, "")
+				one = one[strings.Index(one, `{"type":"tool_result"`):]
+				answer = strings.Replace(answer, `{"type":"tool_result"`, one[:strings.Index(one, "}")+1]+`,{"type":"tool_result"`, 1)
+			}
+			writes(t, path, promptAt("p1", 0), callAt("a", "Bash", 1, bash), answer)
+			doc, _ := src.CallText(t.Context(), task, placed(t, src, task, "a"))
+			wantStatus(t, doc, pagedata.CallTextOK)
+			if want := (pagedata.CallResult{Head: c.text, RestGone: c.gone}); *doc.Result != want {
+				t.Errorf("the result is %+v, want %+v", *doc.Result, want)
+			}
+		})
+	}
+}
+
+// Neither cut of a file the harness kept falls inside a character.
+func TestTheCutsOfAKeptFile(t *testing.T) {
+	src, task, path := setupLines(t)
+	whole := "x" + strings.Repeat("\u20ac", halfText) // three bytes each
+	kept := filepath.Join(strings.TrimSuffix(path, ".jsonl"), keptResults, "b1.txt")
+	if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kept, []byte(whole), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writes(t, path, promptAt("p1", 0), callAt("a", "Bash", 1, bash), answerAt("a", 2, `"x"`,
+		fmt.Sprintf(`,"toolUseResult":{"persistedOutputPath":%q,"persistedOutputSize":%d}`, kept, len(whole))))
+	doc, _ := src.CallText(t.Context(), task, placed(t, src, task, "a"))
+	wantStatus(t, doc, pagedata.CallTextOK)
+	r := *doc.Result
+	if !strings.HasPrefix(whole, r.Head) || !strings.HasSuffix(whole, r.Tail) || r.LeftOut != int64(len(whole)-len(r.Head)-len(r.Tail)) || r.RestGone {
+		t.Errorf("the result has %d and %d bytes with %d left out", len(r.Head), len(r.Tail), r.LeftOut)
+	}
+	for _, end := range []string{r.Head, r.Tail} {
+		if !utf8.ValidString(end) || len(end) <= halfText-utf8.UTFMax || len(end) == halfText {
+			t.Errorf("an end of %d bytes was cut inside a character, or not at all", len(end))
+		}
+	}
+}
+
+// A call that isn't known of has no record read for it.
+func TestAnUnknownCallReadsNothing(t *testing.T) {
+	src, task, path := setupLines(t, promptAt("p1", 0), callAt("a", "Bash", 1, bash))
+	p := placed(t, src, task, "a")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := src.CallText(t.Context(), task, p)
+	wantStatus(t, doc, pagedata.CallTextUnreadable)
+	doc, _ = src.CallText(t.Context(), task, CallPlace{})
+	wantStatus(t, doc, pagedata.CallTextNotInRecord)
+}
+
+// moveAndLink moves what's at from to to, and leaves a link to it in its place.
+func moveAndLink(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(to, from); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The harness's home can be a link: that's where the user has it.
+func TestACallUnderALinkedHome(t *testing.T) {
+	src, task, _ := setupLines(t, promptAt("p1", 0), callAt("a", "Bash", 1, bash), resultAt("a", 2, false, ""))
+	moveAndLink(t, src.Home, filepath.Join(t.TempDir(), "home"))
+	doc, _ := src.CallText(t.Context(), task, placed(t, src, task, "a"))
+	wantStatus(t, doc, pagedata.CallTextOK)
+
+	h := newAgentsHome(t)
+	h.add(h.agentPath("one"), asked("one", 0, "human", "Look.", ""), ran("one", 1, "a"), got("one", 2, "a", nil))
+	moveAndLink(t, h.r.src.Home, filepath.Join(t.TempDir(), "home"))
+	wantStatus(t, h.callText("one", h.agentPlace("one", "a")), pagedata.CallTextOK)
+}
+
+// Links below the harness's home and ".." on the way to the record are never followed.
 func TestACallOfARecordThatCantBeRead(t *testing.T) {
 	record := []string{promptAt("p1", 0), callAt("a", "Bash", 1, bash), resultAt("a", 2, false, "")}
 	for name, plant := range map[string]func(t *testing.T, src *Source, task *tasks.Task, path string){
@@ -480,6 +591,12 @@ func TestACallOfARecordThatCantBeRead(t *testing.T) {
 			if err := os.Symlink(real, filepath.Dir(path)); err != nil {
 				t.Fatal(err)
 			}
+		},
+		"its folder a link to one beside it": func(t *testing.T, _ *Source, _ *tasks.Task, path string) {
+			moveAndLink(t, filepath.Dir(path), filepath.Dir(path)+"-real")
+		},
+		"the folder of all records a link": func(t *testing.T, src *Source, _ *tasks.Task, _ string) {
+			moveAndLink(t, filepath.Join(src.Home, "projects"), filepath.Join(src.Home, "real"))
 		},
 		"a .. in the session's folder": func(_ *testing.T, _ *Source, task *tasks.Task, _ string) {
 			task.Session.InstancePath += "/x/.."
@@ -602,6 +719,17 @@ func TestAnAgentsCallOpensNothingElse(t *testing.T) {
 		}
 		if doc, _, _ := h.r.CallText(t.Context(), h.task, "one", p); doc.Input != nil || doc.Result != nil {
 			t.Errorf("with %s a link, the call is %+v", name, doc)
+		}
+	}
+	for _, up := range []int{1, 2} { // the records' folder, and the one of all records
+		h, p := plant(t)
+		at := h.record
+		for range up {
+			at = filepath.Dir(at)
+		}
+		moveAndLink(t, at, at+"-real")
+		if doc, _, _ := h.r.CallText(t.Context(), h.task, "one", p); doc.Status != pagedata.CallTextUnreadable || doc.Input != nil {
+			t.Errorf("with %s a link to a folder beside it, the call is %+v", at, doc)
 		}
 	}
 	h, p = plant(t)

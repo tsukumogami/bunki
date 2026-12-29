@@ -110,13 +110,14 @@ func TestTheTextOfACall(t *testing.T) {
 }
 
 // Nothing a call was given or answered is in a log line, an error, a file or a line
-// of the stream, however its read ends. A command's description is its row's text.
+// of the stream, however its read ends. A command's description is its row's text, so
+// the stream has that.
 func TestACallsTextGoesNowhereElse(t *testing.T) {
 	// All the test's files are here, those of bunki-core included.
 	files := t.TempDir()
 	t.Setenv("TMPDIR", files)
 	w, f := reading(t, nil)
-	w.appends("d1", "s1", prompted("s1", 0)+called("s1", "one", "echo planted", "planted"))
+	w.appends("d1", "s1", prompted("s1", 0)+strings.Replace(called("s1", "one", "echo planted", "planted"), "Say it", "described", 1))
 	record := transcript.RecordPath(w.home, "/ws/d1", "s1")
 	s := f.feed(`[{"workspace":"/ws","open":"d1"}]`)
 	call := s.talkOf("the conversation", "d1").Items[1].List[0].ID
@@ -171,10 +172,39 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 		_, body := f.do("GET", path, "")
 		answers += body
 	}
+
+	// Its result is in a file of its own, which can't be read.
+	kept := filepath.Join(strings.TrimSuffix(record, ".jsonl"), "tool-results", "one.txt")
+	if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kept, []byte("planted"), 0); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.RemoveAll(record); err != nil {
 		t.Fatal(err)
 	}
+	beside := fmt.Sprintf(`"toolUseResult":{"persistedOutputPath":%q,"persistedOutputSize":7},"uuid":"r-one"`, kept)
+	if err := os.WriteFile(record, []byte(strings.Replace(string(whole), `"uuid":"r-one"`, beside, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if doc := f.call("d1", call); doc.Status != pagedata.CallTextOK || !doc.Result.RestGone {
+		t.Errorf("with its file closed to bunki-core, the call is %+v", doc)
+	}
+	for _, path := range []string{record, filepath.Dir(kept)} {
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatal(err)
+		}
+	}
 
+	if !strings.Contains(s.said(), "described") {
+		t.Error("the stream hasn't the command's description")
+	}
+	for where, text := range map[string]string{"an answer that failed": answers, "the log": f.logged.String()} {
+		if strings.Contains(text, "described") {
+			t.Errorf("%s holds the command's description: %s", where, text)
+		}
+	}
 	for where, text := range map[string]string{"an answer that failed": answers, "the log": f.logged.String(), "the stream": s.said()} {
 		if strings.Contains(text, "planted") {
 			t.Errorf("%s holds what was planted: %s", where, text)
@@ -185,7 +215,7 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 			return err
 		}
 		b, err := os.ReadFile(path)
-		if strings.Contains(string(b), "planted") {
+		if strings.Contains(string(b), "planted") || strings.Contains(string(b), "described") {
 			t.Errorf("the file %s holds what was planted", path)
 		}
 		return err

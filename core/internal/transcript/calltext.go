@@ -20,8 +20,10 @@ const (
 	// start, and as many of its end. What fits in both is given whole.
 	halfText = 128 << 10
 
-	// maxParts is how many parts of an input are given.
-	maxParts = 400
+	// maxParts is how many parts an input may be given in. One with more, which no
+	// tool of the harness takes, is given as the JSON it is: the names beside many tiny
+	// texts would make an answer of many megabytes.
+	maxParts = 2000
 
 	// maxLabel is how many characters a part's label may have.
 	maxLabel = 100
@@ -29,6 +31,9 @@ const (
 	// keptResults is the folder in a session's own folder where the harness keeps
 	// results too long for the record.
 	keptResults = "tool-results"
+
+	// keptMark starts what the record has of a result that's in such a file.
+	keptMark = "<persisted-output>"
 )
 
 // textCaps bound one read for a call's text.
@@ -80,11 +85,19 @@ func (s Source) CallText(ctx context.Context, t tasks.Task, p CallPlace) (pageda
 	case status == pagedata.StatusNothingRecorded:
 		doc.Status = pagedata.CallTextRecordGone
 		return doc, p
-	case status != pagedata.StatusOK:
+	case status != pagedata.StatusOK || s.linked(t, path):
 		return doc, p
 	}
 	own, _ := strings.CutSuffix(path, ".jsonl")
 	return readCallText(ctx, doc, path, own, whose{session: t.Session.SessionID}, p)
+}
+
+// linked says whether a link below the harness's home led to path, where locate found
+// the record of the session t points at. The home itself can be one, or be under one:
+// that's the user's own choice of where it is.
+func (s Source) linked(t tasks.Task, path string) bool {
+	home, err := fsread.Resolve(s.Home)
+	return err != nil || path != RecordPath(home, t.Session.InstancePath, t.Session.SessionID)
 }
 
 // CallText is Source.CallText for a call of agent id of the session t points at. It's
@@ -102,7 +115,11 @@ func (a *Agents) CallText(ctx context.Context, t tasks.Task, id string, p CallPl
 	}
 	// The agents' folder is in the session's own, where the harness keeps the long
 	// results of its agents too.
-	doc, p = readCallText(ctx, doc, path, filepath.Dir(filepath.Dir(path)), who, p)
+	own := filepath.Dir(filepath.Dir(path))
+	if a.src.linked(t, own+".jsonl") {
+		return doc, p, true
+	}
+	doc, p = readCallText(ctx, doc, path, own, who, p)
 	return doc, p, true
 }
 
@@ -149,7 +166,7 @@ type finding struct {
 
 	// tool and input are the call's, input nil until it's found. result is its
 	// result, nil until then, and beside what the harness set beside it, when it's
-	// the line's only one.
+	// the line's only one: with more, nothing says which of them it's about.
 	tool   string
 	input  json.RawMessage
 	result *resultBlock
@@ -242,6 +259,10 @@ func (f *finding) take(raw []byte, at int64) {
 		}
 		id := lineID(l, at)
 		for i, b := range assistantBlocks(l.Message.Content) {
+			if b.ID == "" && l.UUID == "" {
+				// Only its place would tell it from another call.
+				continue
+			}
 			if b.Type == "tool_use" && b.ID == f.place.use && callID(b.ID, blockID(id, i)) == f.place.ID {
 				f.tool, f.input, f.place.call = b.Name, b.Input, at
 				if f.input == nil {
@@ -299,6 +320,10 @@ func (b resultBlock) text(own string, beside json.RawMessage) *pagedata.CallResu
 				out.Head, out.Tail = wholeEnd(out.Head), wholeStart(out.Tail)
 			}
 		}
+	} else if strings.HasPrefix(out.Head, keptMark) {
+		// The harness kept the rest and set nothing beside the result to say where. A
+		// command can print the mark too, which then says no more than this.
+		out.RestGone = true
 	}
 	out.LeftOut = size - int64(len(out.Head)) - int64(len(out.Tail))
 	return out
@@ -377,7 +402,7 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 			add(name, value)
 		})
 	}
-	if !fields(input) {
+	if !fields(input) || len(parts) > maxParts {
 		parts = nil
 		add("input", input)
 	}
@@ -405,8 +430,7 @@ func eachField(raw json.RawMessage, fn func(name string, value json.RawMessage))
 }
 
 // cutParts is parts with no more than the first and the last halfText bytes of all
-// their text, and no more than maxParts of them. What's left out is counted on the
-// part before it.
+// their text. What's left out is counted on the part before it.
 func cutParts(parts []pagedata.CallPart) []pagedata.CallPart {
 	total := 0
 	for _, p := range parts {
@@ -414,14 +438,13 @@ func cutParts(parts []pagedata.CallPart) []pagedata.CallPart {
 	}
 	out := []pagedata.CallPart{}
 	at := 0
-	for i, p := range parts {
+	for _, p := range parts {
 		n := len(p.Text)
 		// How much of the part lies in the first bytes given, and in the last.
 		first, last := min(max(halfText-at, 0), n), min(max(at+n-(total-halfText), 0), n)
 		at += n
-		between := i >= maxParts/2 && i < len(parts)-maxParts/2
 		switch {
-		case between || total > 2*halfText && first+last == 0 && n > 0:
+		case total > 2*halfText && first+last == 0 && n > 0:
 			// The first part is never one of these.
 			out[len(out)-1].LeftOut += int64(n)
 			continue

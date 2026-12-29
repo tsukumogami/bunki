@@ -600,7 +600,8 @@ type CallInput struct {
 
 // CallPart is one field of a call's input. Label is the field's name, but "file" for
 // the file a call names, and "removed" and "added" for the two texts of each edit;
-// "input" labels an input that has no fields. Tail is the end of a text that isn't
+// "input" labels an input given as the JSON it is, since it has no fields or more than
+// 2000. A name of more than 100 characters is shortened. Tail is the end of a text that isn't
 // all there, and LeftOut how many bytes are missing between Text and Tail, those of
 // whole parts left out after this one included.
 type CallPart struct {
@@ -614,8 +615,8 @@ type CallPart struct {
 // of more than 256 KiB, with the last 128 KiB in Tail and the bytes between counted
 // in LeftOut. Images counts the images it held, and Others what was neither an image
 // nor text; neither is given. RestGone is set when the harness kept the text in a
-// file of its own and that can't be read, so that Head is only what the record has
-// of it.
+// file of its own and that can't be read, or its record doesn't say which file it is,
+// so that Head is only what the record has of it.
 type CallResult struct {
 	Head     string `json:"head"`
 	Tail     string `json:"tail"`
