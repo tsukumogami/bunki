@@ -350,6 +350,29 @@ test("only the opened agent's conversation is read, and nobody's once another ta
   });
 });
 
+test("an agent opened in each of two sessions is read again on the way from one session to the other", async (t) => {
+  const tick = clock(t);
+  const made = core();
+  made.agents.set("two", [{ id: "b1", name: "read the log", call: "elsewhere", state: "working" }]);
+  await withAgents(1600, made, async (page) => {
+    // shows is whose conversation the pane shows and has read again a while later.
+    const shows = async () => {
+      const said = /Said by (\w+)\./.exec(one(page.root, "agent-view").textContent)?.[1];
+      made.asked = [];
+      await tick(AGENTS_POLL_MS * 3);
+      return [said, ...new Set(made.asked.flatMap((path) => /agents\/([^/]+)\/conversation$/.exec(path)?.[1] ?? []))];
+    };
+    await page.click(agentRow(page));
+    await page.click(page.row("two"));
+    await page.click(byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("read the log")) as FakeElement);
+    assert.deepEqual(await shows(), ["b1", "b1"]);
+    await page.click(page.row("one"));
+    assert.deepEqual(await shows(), ["a1", "a1"]);
+    await page.click(page.row("two"));
+    assert.deepEqual(await shows(), ["b1", "b1"]);
+  });
+});
+
 test("an agent that shows again has what was read of it at once", async () => {
   const made = core();
   await withAgents(1600, made, async (page) => {

@@ -368,8 +368,9 @@ test("a call that started an agent the page can't match opens the list of agents
 });
 
 test("a run of calls that was unfolded is so again when the agent shows again, also once it has more calls", async (t) => {
-  const run = (n: number) =>
-    talk({ items: [{ id: "i1", kind: "burst", calls: n, tools: ["Bash"], list: upTo(n).map((i) => ({ id: `c${i}`, kind: "command", about: `Step ${i}`, state: "done" })) }] });
+  // Only the calls from the from-th on are told of.
+  const run = (n: number, from = 0) =>
+    talk({ items: [{ id: "i1", kind: "burst", calls: n, more: from, tools: ["Bash"], list: upTo(n).slice(from).map((i) => ({ id: `c${i}`, kind: "command", about: `Step ${i}`, state: "done" })) }] });
   const page = await onThePage(t, [agent("a"), agent("b")], run(9));
   const rows = () => elements(page.pane).filter((e) => e.hasClass("call-row") && e.textContent.startsWith("Step")).length;
   page.shown.open("one", "a");
@@ -382,6 +383,11 @@ test("a run of calls that was unfolded is so again when the agent shows again, a
   page.wrote(run(10));
   await page.show();
   assert.equal(rows(), 10);
+  page.arrives(run(22, 8));
+  page.hide();
+  page.wrote(run(32, 18));
+  await page.show();
+  assert.equal(rows(), 14);
   page.press(page.button("Hide"));
   page.hide();
   await page.show();
@@ -389,6 +395,26 @@ test("a run of calls that was unfolded is so again when the agent shows again, a
   page.press(page.button("Show"));
   act(() => page.shown.open("one", "b"));
   assert.equal(rows(), folded, "another agent's are folded");
+});
+
+test("an agent whose line was hidden after it came back stays where it is as more arrives", async (t) => {
+  const held = (...ids: number[]) => talk({ items: [{ id: "i1", kind: "burst", calls: 1, tools: ["Bash"], list: [{ id: "c1", kind: "command", about: "Look", state: "done" }] }, ...said(...ids).items!] });
+  const page = await onThePage(t, [agent("a")], held(...upTo(8)));
+  const { pane } = page;
+  laidOut(t, pane);
+  page.shown.open("one", "a");
+  await page.show();
+  pane.scrollTop = 30;
+  act(() => void pane.dispatchEvent(new FakeEvent("scroll")));
+  page.hide();
+  pane.scrollTop = 0;
+  await page.show();
+  assert.equal(pane.scrollTop, 30);
+  act(() => page.shown.setRanShown(false));
+  const at = pane.scrollTop;
+  assert.ok(at < 300);
+  page.arrives(held(...upTo(9)));
+  assert.equal(pane.scrollTop, at);
 });
 
 // laidOut has every item 100 pixels high at its place in pane, which shows 300 of
@@ -460,7 +486,17 @@ test("an agent that shows again stands at the line that was being read, also onc
   assert.equal(pane.scrollTop, 30);
   page.arrives(said(7, 8, 9));
   assert.equal(pane.scrollTop, 300);
+  // The person has gone on to another item before that read, so that one stays.
+  page.arrives(said(5, 6, 7, 8, 9));
+  scroll(30);
+  away();
+  await page.show();
+  assert.equal(pane.scrollTop, 30);
+  scroll(430);
+  page.arrives(said(6, 7, 8, 9));
+  assert.equal(pane.scrollTop, 230);
   page.arrives(said(5, 6, 7, 8));
+  scroll(500);
   // At the end it follows what arrives meanwhile.
   away();
   page.wrote(said(5, 6, 7, 8, 9));

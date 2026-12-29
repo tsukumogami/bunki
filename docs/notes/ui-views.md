@@ -1169,8 +1169,8 @@ pane of another width that's a share of the item's height, so there the line is 
 and not exact. When the item is gone, or the person was at the end, the agent shows its
 end. A press on another agent, or on the same one again, starts at the end too. The
 runs of calls the person unfolded are unfolded again (`useUnfolded`), since the line can
-be in one of them. The session's own conversation never leaves the page, so nothing
-keeps that for it.
+be in one of them. The session's own conversation stays while its session is open,
+so nothing keeps that for it.
 
 What an agent was asked later (the item kind `asked`) stands where it came, in the
 same box (`ui/src/Asked.tsx`), and never looks like the person's own message.

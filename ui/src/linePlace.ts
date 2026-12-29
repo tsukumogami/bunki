@@ -7,14 +7,22 @@ import type { CallFact, Item } from "./types";
 export const Unfolded = createContext<Set<string> | null>(null);
 
 // useUnfolded says whether all rows of a run show, and turns that. Every call of
-// the run is noted, so the run is known again once it has more calls or fewer.
+// the run is noted, also those that come while it's unfolded, so the run is known
+// again once it has more calls and the first ones are no longer told of.
 export function useUnfolded(list: readonly CallFact[]): [all: boolean, turn: () => void] {
   const unfolded = useContext(Unfolded);
   const [all, setAll] = useState(() => unfolded !== null && list.some((c) => unfolded.has(c.id)));
+  useLayoutEffect(() => {
+    if (all && unfolded !== null) {
+      list.forEach((c) => unfolded.add(c.id));
+    }
+  }, [all, unfolded, list]);
   return [
     all,
     () => {
-      list.forEach((c) => (all ? unfolded?.delete(c.id) : unfolded?.add(c.id)));
+      if (all) {
+        list.forEach((c) => unfolded?.delete(c.id));
+      }
       setAll(!all);
     },
   ];
@@ -74,34 +82,51 @@ function comeBack(box: HTMLElement, scroller: HTMLElement, line: Line): boolean 
 // meanwhile. items are null until there are some. It stands after useReadingPlace,
 // which first goes to the end, and stays there when there's no line to go to. The
 // items that show first can be those from before, so when the next ones no longer
-// have the line's, it goes to the end then.
+// have the line's, it goes to the end then, unless the person has gone on to
+// another item meanwhile, or hidden the line's.
 export function useKeptLine(box: RefObject<HTMLElement | null>, scroller: RefObject<HTMLElement | null>, kept: { line?: Line | undefined }, items: readonly Item[] | null): void {
   const now = useRef(kept);
   const drawn = useRef<readonly Item[] | null>(null);
-  const placed = useRef<string | null>(null);
+  // placed is the item the view came back to, and at the one at the upper edge
+  // then, until the next items come or the person goes on.
+  const placed = useRef<{ item: string; at: string | undefined } | null>(null);
   useLayoutEffect(() => {
     now.current = kept;
   }, [kept]);
   useLayoutEffect(() => {
     const was = drawn.current;
     const [part, el] = [box.current, scroller.current];
-    if (items === null || items === was || part === null || el === null) {
+    if (items === null || part === null || el === null) {
+      return;
+    }
+    const gone = placed.current !== null && !itemsOf(part).some(({ item }) => item === placed.current?.item);
+    if (items === was) {
+      if (gone) {
+        placed.current = null;
+      }
       return;
     }
     drawn.current = items;
     const { line } = now.current;
     if (was === null) {
-      placed.current = line !== undefined && comeBack(part, el, line) ? line.item : null;
-    } else if (placed.current !== null) {
-      if (!itemsOf(part).some(({ item }) => item === placed.current)) {
+      placed.current = line !== undefined && comeBack(part, el, line) ? { item: line.item, at: lineOf(part, el)?.item } : null;
+    } else {
+      if (gone) {
         el.scrollTop = el.scrollHeight - el.clientHeight;
       }
       placed.current = null;
     }
-  }, [box, scroller, items]);
+  });
   useLayoutEffect(() => {
     const [part, el] = [box.current, scroller.current];
+    const onScroll = () => {
+      if (placed.current !== null && part !== null && el !== null && lineOf(part, el)?.item !== placed.current.at) {
+        placed.current = null;
+      }
+    };
+    el?.addEventListener("scroll", onScroll);
     return () => {
+      el?.removeEventListener("scroll", onScroll);
       // The tests' DOM lays nothing out unless they say how. A view that never
       // showed its items leaves what's kept as it was.
       if (drawn.current !== null && part !== null && el !== null && typeof el.getBoundingClientRect === "function") {
