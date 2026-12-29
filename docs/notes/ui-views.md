@@ -138,13 +138,24 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
 carries `settles("...")`: the rows, a branch's toggle and the entries. Give a new
-list's buttons that attribute and they're covered. A button that arrived or moved
-on the screen takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
-when the press began. That holds for the first list too, which comes when it's
-read and not when the window opens, so the second click of a double-click on a
-workspace opens nothing. A list that was read while the person chose comes with
-their pick, as their own doing, and only the row under the pointer waits. It covers any such button, not just the one under the
-pointer. The person's own scrolling and what their own press moved, Esc
+list's buttons that attribute and they're covered. A button that moved on the
+screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
+when the press began. It covers any such button, not just the one under the
+pointer.
+
+A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
+another button stood until less than 700 ms before, since a press there may be meant
+for that one. Only buttons count, no link or text field. Anywhere else it takes a
+press at once: in the first list after
+the window opens, and in one that's back after it couldn't be read. The other
+button needs no `settles`: a workspace to choose has none, and the second click of
+a double-click on it opens no session. A list that was read while the person chose comes with
+their pick, as their own doing, and there too the entry under the pointer waits. A row
+without a toggle runs to the list's edge, so a toggle that comes to a row already
+there waits, as it does once the first list's links are read. The names on the
+Waiting screen's cards wait wherever they arrive.
+
+The person's own scrolling and what their own press moved, Esc
 included, don't count, but for a button that their click brought under the
 pointer, which a double-click would hit, and for rows the browser scrolls back
 because the list got shorter. A scrollbar's thumb sends no pointer move while it's
