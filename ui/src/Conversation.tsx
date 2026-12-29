@@ -1,3 +1,4 @@
+import { AskedItem, THE_AGENT } from "./Asked";
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
@@ -646,8 +647,9 @@ function Without({ conversation }: { conversation: ConversationDoc }) {
 }
 
 // Items draws the items. The line of a turn without a closing message gives way
-// to the one that says what the session is doing now.
-export function Items({ items, toolsShown, live, working, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[] }) {
+// to the one that says what the session is doing now. ofAgent says that an agent
+// of the session wrote the messages, not the session.
+export function Items({ items, toolsShown, live, working, ofAgent = false, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[]; ofAgent?: boolean }) {
   // An item can come after midnight before useToday has looked for the new day.
   // The last item may have no time, so every item's counts. Only a new day
   // draws the items anew.
@@ -659,7 +661,7 @@ export function Items({ items, toolsShown, live, working, onFold }: Pick<BodyPro
       {shown.map((item) => (
         <Fragment key={item.id}>
           {days.has(item) && <DayLine time={item.time ?? ""} today={today} />}
-          <ItemView item={item} today={today} live={live && hasRunning(item)} onFold={onFold} />
+          <ItemView item={item} today={today} live={live && hasRunning(item)} ofAgent={ofAgent} onFold={onFold} />
         </Fragment>
       ))}
     </ol>
@@ -669,7 +671,7 @@ export function Items({ items, toolsShown, live, working, onFold }: Pick<BodyPro
 // isMessage says that an item is something a person, another session or the
 // agent wrote.
 function isMessage(item: Item): boolean {
-  return item.kind === "prompt" || item.kind === "message" || item.kind === "closing";
+  return item.kind === "prompt" || item.kind === "asked" || item.kind === "message" || item.kind === "closing";
 }
 
 // firstOfDay is each message that's the first of its day among those shown. A
@@ -717,9 +719,11 @@ export const THE_SESSION = "The session";
 // It's drawn again only when something in it changes: the page keeps an item
 // that a read didn't change (conversationParts.ts), and live is true only for a
 // run with a call at work.
-const ItemView = memo(function ItemView({ item, today, live, onFold }: { item: Item; today: number; live: boolean; onFold: () => void }) {
+const ItemView = memo(function ItemView({ item, today, live, ofAgent, onFold }: { item: Item; today: number; live: boolean; ofAgent: boolean; onFold: () => void }) {
   useRedrawCount("item", item.id);
   switch (item.kind) {
+    case "asked":
+      return <AskedItem item={item} />;
     case "prompt":
       return (
         <li data-item={item.id} className={item.request ? "prompt request" : "prompt"}>
@@ -740,7 +744,7 @@ const ItemView = memo(function ItemView({ item, today, live, onFold }: { item: I
     case "closing":
       return (
         <li data-item={item.id} className={item.kind}>
-          <p className="message-by">{THE_SESSION}</p>
+          <p className="message-by">{ofAgent ? THE_AGENT : THE_SESSION}</p>
           <AgentText text={item.text ?? ""} />
           <MessageTools time={item.time} text={item.text ?? ""} />
         </li>
@@ -766,7 +770,7 @@ const ItemView = memo(function ItemView({ item, today, live, onFold }: { item: I
     case "omitted":
       return (
         <li data-item={item.id} className="notice">
-          Something is left out here: this part of the session's record is too long for bunki to show.
+          Something is left out here: this part of the {ofAgent ? "agent's" : "session's"} record is too long for bunki to show.
         </li>
       );
   }
