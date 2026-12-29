@@ -158,14 +158,14 @@ async function onThePage(t: TestContext, agents: AgentFact[]) {
   const fetchFn = (() =>
     Promise.resolve(new Response(JSON.stringify({ schema: "bunki.agents/v1", task: { id: "one", name: "one" }, status: "read", agents: answer })))) as unknown as Fetch;
   let changed = () => {};
+  let hidden = false;
   const listReads = new AgentReads(fetchFn, () => {}, {
-    hidden: () => false,
+    hidden: () => hidden,
     onChange: (fn) => {
       changed = fn;
       return () => {};
     },
   });
-  void changed;
   const shown = new AgentsShown();
   const talkOf = () => reads(talk());
   const show = () =>
@@ -182,7 +182,18 @@ async function onThePage(t: TestContext, agents: AgentFact[]) {
   const button = (says: string) =>
     elements(pane).find((e) => e.localName === "button" && (e.getAttribute("aria-label") ?? e.textContent).startsWith(says)) as FakeElement;
   const press = (e: FakeElement) => act(() => void e.dispatchEvent(new FakeEvent("click")));
-  return { pane, show, shown, button, press, focus: () => doc.activeElement, drop: (left: AgentFact[]) => (answer = left) };
+  // reread has the list read again, as when the window is seen again.
+  const reread = (now: AgentFact[]) =>
+    act(async () => {
+      answer = now;
+      for (hidden of [true, false]) {
+        changed();
+      }
+      for (let i = 0; i < 5; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    });
+  return { pane, reread, show, shown, button, press, focus: () => doc.activeElement };
 }
 
 test("opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was", async (t) => {
@@ -232,6 +243,38 @@ test("going back brings the agent's row into view, and a row that comes back by 
   assert.deepEqual(brought, ["b nearest"]);
 });
 
+test("a row that wasn't there on going back isn't scrolled to later, once the person has moved on", async (t) => {
+  const { pane, reread, show, shown, button, press, focus } = await onThePage(t, [agent("a"), agent("b")]);
+  const brought: string[] = [];
+  Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement) {
+    brought.push(this.textContent.split(" ")[0] ?? "");
+  });
+  t.after(() => Reflect.deleteProperty(FakeElement.prototype, "scrollIntoView"));
+  shown.open("one", "b");
+  await show();
+  await reread([agent("a")]);
+  press(button("All agents"));
+  const box = elements(pane).find((e) => e.hasClass("agents")) as FakeElement;
+  assert.ok(focus() === box, "the list's box has the focus while the row isn't there");
+  dom.document.activeElement = dom.document.body;
+  act(() => void box.dispatchEvent(new FakeEvent("focusout")));
+  act(() => button("a").focus());
+  await reread([]);
+  await reread([agent("a"), agent("b")]);
+  assert.ok(focus() === button("a"));
+  assert.deepEqual(brought, []);
+});
+
+test("a second press on the opened agent keeps who asked it, also while the list can't be read", () => {
+  const shown = new AgentsShown();
+  shown.open("one", "a", "read the notes");
+  shown.get("one")!.starter = { kind: "session" };
+  shown.open("one", "a", "read the notes");
+  assert.deepEqual(shown.get("one"), { id: "a", name: "read the notes", starter: { kind: "session" } });
+  shown.open("one", "b");
+  assert.deepEqual(shown.get("one"), { id: "b" });
+});
+
 test("while the list is being read an opened agent has its name and starter, and no state", () => {
   const opened = { id: "a" };
   const draw = (read: AgentsRead) =>
@@ -240,7 +283,9 @@ test("while the list is being read an opened agent has its name and starter, and
   const reading = draw({ kind: "reading" });
   assert.match(reading, />read the notes</);
   assert.match(reading, /Asked by fix-report/);
-  assert.doesNotMatch(reading, /agent-state|can't tell/i);
+  assert.doesNotMatch(plain(reading), /can't tell/i);
+  assert.doesNotMatch(reading, /agent-state/);
+  assert.match(plain(reading), /Run the import tests Running/, "a call at work isn't said to have ended");
   assert.match(reading, /Reading this session&#x27;s agents\./);
   assert.match(draw({ kind: "unreadable" }), /Can&#x27;t tell/);
 });

@@ -960,7 +960,7 @@ it shows are the same at the next start, for each workspace.
 - test: `ui/test/pane.test.tsx` "a remembered tab that isn't there falls back to Steps, and stays remembered" a144cbf52dc8
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" fd4e50c80111
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" 7b69e1542b43
 
 ### told-why-nothing-shows
 

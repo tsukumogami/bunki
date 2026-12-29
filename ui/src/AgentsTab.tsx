@@ -105,6 +105,7 @@ function useKeptPlace(rows: readonly AgentRow[] | null, place: RefObject<Place>)
       if (left(e)) {
         focused.current = null;
         place.current.handed = null;
+        place.current.back = false;
       }
     },
     row: (id: string) => ({

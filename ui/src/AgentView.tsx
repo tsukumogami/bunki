@@ -130,6 +130,8 @@ export function AgentView({
   }, [takesFocus, opened]);
 
   const working = !lost && state === "working";
+  // While the list is read, a call with no end is still at work as far as is known.
+  const live = working || (!lost && state === undefined);
   const by = askedBy(starter, session);
   const text = first.kind === "known" ? first.text : undefined;
   const note = first.kind === "further" ? FURTHER_BACK : undefined;
@@ -157,7 +159,7 @@ export function AgentView({
       {items !== null && (
         <>
           {earlier && <EarlierControl earlier={{ state: earlierState, onLoad: talk.loadEarlier }} />}
-          <Items items={items} toolsShown={callsShown} live={working} working={working} ofAgent onFold={folding} />
+          <Items items={items} toolsShown={callsShown} live={live} working={working} ofAgent onFold={folding} />
         </>
       )}
       <p className="agent-last">{last}</p>

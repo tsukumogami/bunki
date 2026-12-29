@@ -623,7 +623,7 @@ test("what's stored for the pane stays when the list's choice is written, the re
 
 test("a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind", async () => {
   const storage = memory();
-  writePane(storage, OTHER, { paneOpen: true, paneWidth: 480 });
+  writePane(storage, OTHER, { paneOpen: true, paneWidth: 480, paneTab: "steps" });
   const both = core();
   both.workspaces.push({ name: "other", root: OTHER, skills: true });
   both.tasks.push(task("three", "your_turn", { workspace_root: OTHER }));
@@ -642,6 +642,7 @@ test("a window that changes its workspace takes that one's pane, and leaves noth
       await page.click(page.row("three"));
       assert.equal(look(page), "beside", "the pane came enlarged into the next workspace");
       assert.equal(columns(page), "304px minmax(0, 1fr) 480px");
+      assert.equal(current(page), "Steps");
       assert.ok(!paneOf(page).textContent.includes("Scrutiny"), "steps of the workspace before");
       await page.click(button(page));
       await change(WS);
@@ -651,7 +652,7 @@ test("a window that changes its workspace takes that one's pane, and leaves noth
     },
     { storage, core: both },
   );
-  assert.deepEqual(readPane(storage, OTHER), { paneOpen: false, paneWidth: 480 });
+  assert.deepEqual(readPane(storage, OTHER), { paneOpen: false, paneWidth: 480, paneTab: "steps" });
 });
 
 test("where the pane was, the conversation takes no press for 700 ms, and all of it none when the pane went by itself", async (t) => {

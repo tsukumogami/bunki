@@ -32,9 +32,17 @@ export class AgentsShown {
     return this.opened.get(session) ?? null;
   }
 
-  // open is a press on an agent, in the list or on its row.
+  // open is a press on an agent, in the list or on its row. What's known of the
+  // agent that was open stays with it.
   open(session: string, id: string, name?: string): void {
-    const opened: Opened = name === undefined ? { id } : { id, name };
+    const was = this.opened.get(session);
+    const opened: Opened = { id };
+    if (was?.id === id) {
+      Object.assign(opened, { name: was.name, starter: was.starter });
+    }
+    if (name !== undefined) {
+      opened.name = name;
+    }
     this.pressed = opened;
     this.opened.set(session, opened);
     this.tell();

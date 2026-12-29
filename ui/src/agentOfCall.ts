@@ -46,7 +46,7 @@ export function useAgentOfCall(call: string): CallsAgent {
   const get = () => {
     const read = reads?.get(session);
     // A row that comes back into view keeps an end it knew until the list is
-    // read again. It never keeps a Working.
+    // read again. It keeps a Working only for as long as the list itself is kept.
     if (read !== undefined && (read.kind !== "reading" || last.current?.state === "working")) {
       const next = agentOfCall(read, call);
       if (next?.id !== last.current?.id || next?.name !== last.current?.name || next?.state !== last.current?.state) {
