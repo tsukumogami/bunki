@@ -138,7 +138,9 @@ page goes down to the window's lower end, and has the panel's line (`--rail-line
 an edge on every side but the window's own. The colour file
 takes no transparency, so the shadows are solid colours worked out over the panel.
 Scrollbars have no track: where they take room a square one would cover the
-sheet's corners. The colour leaves the bars macOS lays over the page as they are.
+sheet's corners. The conversation's and the pane's are thin and in the line of what they lie
+on. A box that scrolls inside one of them takes its colour but not its width, so it's
+named in the same rule; a new one needs its name there. The colour leaves the bars macOS lays over the page as they are.
 `ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
 how the shadows' colours were worked out.
 What floats over a conversation, the header's menu, its two hints and the card of

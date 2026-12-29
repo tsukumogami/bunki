@@ -1092,6 +1092,17 @@ code,
   overflow-anchor: none;
 }
 
+/* Its bar is thin and in the sheet's own line, and so is that of each box in it
+ * that scrolls, which would take the colour alone from it. */
+.conversation-column,
+.conversation-column .markdown pre,
+.conversation-column .table-scroll,
+.conversation-column .question-preview,
+.conversation-column textarea {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
 /* The same for the conversation, which scrolls on a low window. */
 .conversation {
   overflow-anchor: none;
@@ -3809,10 +3820,13 @@ code,
   font-weight: 600;
 }
 
+/* Its bar is thin and in the panel's line, also where the pane is at its largest. */
 .pane-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rail-line) transparent;
   padding: 6px 14px 14px;
 }
 

@@ -102,9 +102,18 @@ test("a scrollbar that takes room has no track, which would cover the sheet's co
   assert.equal(of(".layout")["scrollbar-color"], "var(--line-strong) transparent");
   assert.equal(of(".column")["overflow-y"], "auto");
   const others = rules.filter((r) => r.declarations.some((d) => d.property.startsWith("scrollbar"))).flatMap((r) => r.selectors);
-  // The list's own bar lies beside its rows, on the left side's ground.
-  assert.deepEqual(others, [".layout", ".rail-scroll", ".task-list .rail-scroll"]);
+  // The list's own bar lies beside its rows, on the left side's ground. The
+  // conversation's and the pane's are thin, and so is each box in them that scrolls.
+  const talk = [".conversation-column", ".conversation-column .markdown pre", ".conversation-column .table-scroll", ".conversation-column .question-preview", ".conversation-column textarea"];
+  const pane = [".pane-body"];
+  assert.deepEqual(others, [".layout", ".rail-scroll", ".task-list .rail-scroll", ...talk, ...pane]);
   assert.equal(of(".rail-scroll")["scrollbar-color"], "var(--rail-line) transparent");
+  // On the sheet --line is the sheet's own.
+  for (const [selectors, colour] of [[talk, "--line"], [pane, "--rail-line"]] as const) {
+    for (const s of selectors) {
+      assert.deepEqual([of(s)["scrollbar-width"], of(s)["scrollbar-color"]], ["thin", `var(${colour}) transparent`], s);
+    }
+  }
   assert.deepEqual(rules.flatMap((r) => r.selectors.filter((s) => s.includes("::-webkit-scrollbar"))), [
     ".task-list .rail-scroll::-webkit-scrollbar",
     ".task-list .rail-scroll::-webkit-scrollbar-thumb",
