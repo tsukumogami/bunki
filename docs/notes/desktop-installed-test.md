@@ -44,7 +44,10 @@ session's included, the mark first and the state's word last and whole; a
 Waiting on you row at the tree's third level showing at least 12 characters
 of a long name, and the whole of one before an ending of a dash and eight
 characters, over made-up answers to the page's reads (`deepnames.mjs`; off
-macOS in the font bunki ships, since a runner's own can be far wider); Overview
+macOS in the font bunki ships, since a runner's own can be far wider); the
+outer pixel on both sides of a branch's arrow folding it and bringing it back, at
+rest and just after a scroll, since a scrollbar or the list's edge over the arrow
+would take the press and the page's own tests lay nothing out; Overview
 on opening, with the main
 area's right edge 8 pixels from the window's, Tab reaching the wordmark, the rail's
 controls and rows and Overview's entry with a 2 pixel outline of `--rail-ink`

@@ -71,8 +71,12 @@ test("a Waiting task shows Waiting on you with the gold diamond no other mark ca
 // draws, or null when it draws none.
 function drawn(list: TaskListDoc | null, options: { lost?: boolean } = {}): string {
   const rail = answeredRail(list, options);
-  const top = <WaitingCount waiting={rail.waiting} lost={options.lost === true} current={false} onOpen={noop} />;
-  return renderToStaticMarkup(<TaskList list={list} rail={rail} selected={null} failed={false} lost={options.lost === true} onSelect={noop} top={top} />);
+  return renderToStaticMarkup(
+    <>
+      <WaitingCount waiting={rail.waiting} lost={options.lost === true} current={false} onOpen={noop} />
+      <TaskList list={list} rail={rail} selected={null} failed={false} lost={options.lost === true} onSelect={noop} />
+    </>,
+  );
 }
 
 function countIn(html: string): string | null {

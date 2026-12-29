@@ -77,10 +77,14 @@ class Page {
   // asks says that session one asks a question of its own and one for another
   // session, and has a command to copy.
   asks = false;
+  // said is what session one's conversation holds.
+  said: { id: string; kind: string; text: string }[] = [];
   // listed is when bunki-core has the list.
   listed: Promise<void> = Promise.resolve();
   // rest is how long the first list has stood there when a test begins.
   rest = 5000;
+  // under lays Overview's entries under the rows, each a row lower.
+  under = false;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
   checked: Promise<void> = Promise.resolve();
 
@@ -107,7 +111,7 @@ class Page {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -132,7 +136,7 @@ class Page {
     return found;
   }
 
-  // rect is where a row is, or a branch's toggle beside it, or an entry of
+  // rect is where a row is, or a branch's toggle over its end, or an entry of
   // Overview's, or what lies where an entry comes: a workspace to choose, or a
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
@@ -141,7 +145,8 @@ class Page {
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
     const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
-      return { top: TOP + entry * ROW, bottom: TOP + (entry + 1) * ROW, left: 400, right: 800 };
+      const top = TOP + (entry + (this.under ? 1 : 0)) * ROW;
+      return { top, bottom: top + ROW, left: this.under ? 0 : 400, right: 800 };
     }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
@@ -151,9 +156,8 @@ class Page {
     }
     const band = this.find((e) => e.hasClass("setup-band")).length > 0 ? BAND : 0;
     const top = TOP + band + at * ROW - this.list().scrollTop;
-    // A row with no toggle has the toggle's room.
-    const alone = !this.find((e) => e.hasClass("tree-toggle")).some((e) => e.parentNode === el.parentNode);
-    return { top, bottom: top + ROW, left: toggle ? 280 : 0, right: toggle || alone ? 304 : 280 };
+    // A toggle lies over its row's last 8 pixels, and the row keeps its width.
+    return { top, bottom: top + ROW, left: toggle ? 296 : 0, right: 304 };
   }
 
   // at is the row at a height.
@@ -560,7 +564,7 @@ test("a branch's toggle that comes where its row reached folds nothing until it 
     await page.refresh();
     const press = async () => {
       const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
-      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 300, clientY: TOP + 5 });
       return page.rows().length;
     };
     assert.equal(await press(), 3, "at once");
@@ -568,6 +572,31 @@ test("a branch's toggle that comes where its row reached folds nothing until it 
     assert.equal(await press(), 2, "later");
   });
 });
+
+for (const covered of [true, false]) {
+  test(`a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        const main = page.find((e) => e.hasClass("main"))[0] as FakeElement;
+        if (covered) {
+          main.setAttribute("inert", "");
+        }
+        // This look sees that it's covered.
+        await page.refresh();
+        page.tasks = [...page.tasks, task("older", 0)];
+        await page.refresh();
+        const row = page.row("older");
+        assert.equal(page.rect(page.entry("three")).top, page.rect(row).top, "an entry stands there, and stays");
+        await page.clickAt(page.rect(row).top + ROW / 2);
+        assert.equal(page.opened(), covered ? "older" : undefined);
+      },
+      (page) => {
+        page.under = true;
+      },
+    );
+  });
+}
 
 test("a row that stayed where it was takes a press at once", async (t) => {
   await withPage(t, async (page) => {
@@ -733,4 +762,28 @@ test("a window resized moves its rows too", async (t) => {
     await page.clickAt(MIDDLE);
     assert.equal(page.opened(), undefined);
   });
+});
+
+test("a message's Copy isn't measured, however many messages there are", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      await page.clickAt(TOP + ROW / 2);
+      assert.equal(page.opened(), "one");
+      const copies = page.find((e) => e.localName === "button" && e.textContent === "Copy");
+      assert.equal(copies.length, 3, "every message has its Copy");
+      const measured = new Set<unknown>();
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        measured.add(el);
+        return rect(el);
+      };
+      await page.send(page.list(), ["scroll"]);
+      assert.ok(measured.has(page.row("one")), "the guard looked");
+      assert.equal(copies.filter((copy) => measured.has(copy)).length, 0);
+    },
+    (page) => {
+      page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
+    },
+  );
 });

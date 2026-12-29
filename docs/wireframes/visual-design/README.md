@@ -34,7 +34,7 @@ chat app. Two regions are open by default, the rail and the conversation;
 context opens on the right only when asked. Each session in the tree is one
 line: mark, name, tag, the state's word. The terminal shows up in four places only: a
 `GO` command line, a short live line in the top bar, the mono role tags,
-and machine values (addresses, workflow ids, commands, times) in mono,
+and machine values (addresses, workflow ids, commands) in mono,
 exactly as niwa and koto report them.
 
 **Marks.** Each has its own shape and is always followed by its word, so
@@ -60,7 +60,8 @@ a list row, where the built row has the state's word.
 **Type.** The computer's own typeface for every word a person reads, Shippori
 Mincho B1 for the wordmark alone, and M PLUS 1 Code for machine values. The
 two bundled faces are open-licensed. The scale is on the page, as are spacing
-(4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12). No text in the window is
+(4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12, and 5, 7 and 9 for the list's
+Tree and Flat and New session). No text in the window is
 smaller than 12 pixels.
 
 **Answers.** Every button and row changes its fill under the pointer and again
@@ -68,7 +69,8 @@ while it's pressed, and nothing else about it changes. Each surface has its own
 pair of fills (`--main-hover` and `--main-press`, `--rail-hover` and
 `--rail-press`), and so do each filled button and the rail's selected row
 (`--rail-selected-hover` and `--rail-selected-press`), which still reads as
-selected then. A link in running text takes no fill: its underline thickens
+selected then. In dark the red of Stuck is a little lighter on those two
+(`--rail-danger-lit`), or it would be too faint to read. A link in running text takes no fill: its underline thickens
 under the pointer, and it turns to the text's ink while it's pressed.
 
 **Colour tokens.** Light and dark, each about fifty named tokens with hex

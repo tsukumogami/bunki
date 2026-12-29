@@ -76,7 +76,7 @@ interface Compound {
 }
 
 interface Selector {
-  parts: { compound: Compound; child: boolean }[];
+  parts: { compound: Compound; child: boolean; later: boolean }[];
   weight: number;
 }
 
@@ -128,25 +128,31 @@ function readCompound(text: string): { compound: Compound; weight: number } {
   return { compound: c, weight };
 }
 
-// readSelector is null for a ::before or ::after box or a field's placeholder,
+// readSelector is null for a ::before or ::after box, a field's placeholder or a scrollbar,
 // none of which is an element.
 function readSelector(text: string): Selector | null {
-  if (/::(before|after|placeholder)$/.test(text)) {
+  if (/::(before|after|placeholder|-webkit-scrollbar(-thumb)?)$/.test(text)) {
     return null;
   }
   const parts: Selector["parts"] = [];
   let weight = 0;
   let child = false;
+  let later = false;
   // What's in brackets stays with its part, a ">" of :has() included.
-  for (const token of text.match(/(?:\([^()]*\)|[^\s>()])+|>|[()]/g) ?? []) {
+  for (const token of text.match(/(?:\([^()]*\)|[^\s>~()])+|[>~]|[()]/g) ?? []) {
     if (token === ">") {
       child = true;
       continue;
     }
+    if (token === "~") {
+      later = true;
+      continue;
+    }
     const read = readCompound(token);
-    parts.push({ compound: read.compound, child });
+    parts.push({ compound: read.compound, child, later });
     weight += read.weight;
     child = false;
+    later = false;
   }
   return { parts, weight };
 }
@@ -208,6 +214,10 @@ function matches(e: El, parts: Selector["parts"], state: State | null, at = part
   }
   if (at === 0) {
     return true;
+  }
+  if (part.later) {
+    const siblings = e.parent?.children ?? [];
+    return siblings.slice(0, siblings.indexOf(e)).some((s) => matches(s, parts, state, at - 1));
   }
   if (part.child) {
     return e.parent !== null && matches(e.parent, parts, state, at - 1);
@@ -273,11 +283,12 @@ export function readSheet(css: string, file: string): Sheet {
     // Nothing here asks about motion, what LOW_RULES lists, or the room and the
     // sheet's corners in a narrow or a low window. Any other condition, and any
     // other property in such a window, could change what an element looks like,
-    // so it's added here before the page uses it.
+    // so it's added here before the page uses it. The tests ask with a pointer
+    // that hovers, so the rules for none are left out.
     if (node.media !== null) {
       const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
-      if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)") {
+      if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
       }
       return [];

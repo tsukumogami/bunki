@@ -77,8 +77,12 @@ function shown(r: WaitsBySession = reads): SessionWaits {
 
 function rail(waits: SessionWaits): string {
   const from = railFor(list, { lineage: answered(list), needs });
-  const top = <WaitingCount waiting={from.waiting} lost={false} current={false} onOpen={() => {}} />;
-  return renderToStaticMarkup(<TaskList list={list} rail={from} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} top={top} />);
+  return renderToStaticMarkup(
+    <>
+      <WaitingCount waiting={from.waiting} lost={false} current={false} onOpen={() => {}} />
+      <TaskList list={list} rail={from} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} />
+    </>,
+  );
 }
 
 // rows are the rail's session rows in the order drawn: each one's name and

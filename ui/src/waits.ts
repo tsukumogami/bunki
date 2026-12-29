@@ -408,7 +408,9 @@ function openNeed(item: WaitItem, doc: WaitDoc, ctx: WaitContext): string | unde
   return named.find(open) ?? named[0];
 }
 
-// timeWords is when a time item's wait ends, as every time in a line of text.
+// timeWords is when a time item's wait ends, as every time in a line of text. It
+// lives in times.ts, which new code imports it from; it's exported here too only
+// for the files that already import it from this one.
 export { timeWords };
 
 // Waited is how long something has waited: short as the page shows it, "4 min",
