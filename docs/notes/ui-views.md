@@ -313,8 +313,7 @@ page's policy allows no style attribute, so Frame sets the widths through the
 elements' style objects before the browser draws. `ui/test/frameShape.test.ts`,
 `fold.test.tsx`, `overlist.test.tsx` and `chat.test.ts` cover all of this.
 
-A test that compares two elements says so with `assert.ok(a === b)`: a failed
-`assert.equal` prints both, and through them the whole page, which takes gigabytes.
+How a test compares two elements is in [ui-tests.md](ui-tests.md).
 
 ## The search by name
 

@@ -16,8 +16,10 @@ npm test -- rail.test.tsx --test-name-pattern=gone  # tests whose name matches
 ```
 
 Keep the `--` before the arguments: npm otherwise takes a setting for its own
-and drops it without a word. The runner refuses a file that isn't in `test/` and
-any setting it doesn't know, before it builds anything. The settings:
+and drops it without a word. The runner refuses a name that isn't a test file in
+`test/`, and any setting it doesn't know, before it builds anything. Run it once
+at a time in a checkout: each run builds into `ui/.test-build`, and a second one
+deletes the files of the first. The settings:
 
 - `--test-concurrency=<n>`: how many files run at once. Without it node picks
   the number.
@@ -44,7 +46,9 @@ elements by tag and class instead: `strictEqual: got <main class="main">,
 expected <nav class="tasks">`. It covers `equal`, `strictEqual`, `deepEqual`,
 `deepStrictEqual`, `partialDeepStrictEqual` and the `not` forms, for elements
 and for lists and objects that hold them. What passes and what fails stays
-node's own answer. Don't get the same effect by hiding an element's links:
+node's own answer. The setup knows an element by its `nodeType` and `nodeName`,
+which have to stay plain fields in `ui/test/dom.ts`: it doesn't see them behind a
+getter. Don't get the same effect by hiding an element's links:
 `deepEqual` would then call two different elements equal.
 
 The setup covers only those comparisons, and only in files the runner built. An
@@ -89,8 +93,14 @@ On an interrupt, or when `npm` itself was ended, the runner halts `node --test`,
 lists what is under it and ends all of it. When it can't, because the list can't
 be read or the runner itself was ended with `kill -9`, each test process ends
 itself: a thread that `testsetup.mjs` starts looks every second whether the
-runner is still there. A process that a test started isn't covered by that last
-case, nor when it outlives its own test file.
+runner is still there.
+
+Some processes that a test starts get past all of this, so a test ends what it
+starts. The runner finds a process through the one that started it. When that
+one is gone, because the test's file has ended or because a shell put the process
+in the background and left, nobody measures the process or ends it, even while the
+file still runs. And where each test process has to end itself, as above, the
+ones that tests started go on.
 
 `ui/test/runnercopy.ts` runs a copy of the runner in a folder of its own, with
 limits of its own. The tests of the runner use it (`testscript.test.ts`,

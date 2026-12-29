@@ -84,6 +84,20 @@ function field(value, name) {
 const isNode = (value) =>
   isObject(value) && typeof field(value, "nodeType") === "number" && typeof field(value, "nodeName") === "string";
 
+// behind gives what a property holds. It runs a getter of the value's own, as
+// node does when it writes the value out.
+function behind(value, key) {
+  const found = Object.getOwnPropertyDescriptor(value, key);
+  if (found?.get === undefined || !found.enumerable) {
+    return found?.value;
+  }
+  try {
+    return value[key];
+  } catch {
+    return undefined;
+  }
+}
+
 function holdsElement(...values) {
   const seen = new Set(values.filter(isObject));
   for (const value of seen) {
@@ -101,7 +115,7 @@ function holdsElement(...values) {
       continue;
     }
     for (const key of Reflect.ownKeys(value)) {
-      const held = Object.getOwnPropertyDescriptor(value, key)?.value;
+      const held = behind(value, key);
       if (isObject(held)) seen.add(held);
     }
   }

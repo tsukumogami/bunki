@@ -15,6 +15,10 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 import { memory, parents, under } from "./testwatch.mjs";
 
+// Read before the build: npm can be gone by the time that's over, and this
+// process then belongs to another one.
+const startedBy = process.ppid;
+
 const USAGE = `npm test runs every test file in test/, or only the ones named, and takes:
   <file>                       a test file in test/, as in npm test -- rail.test.tsx
   --test-name-pattern=<text>   only the tests whose name matches
@@ -219,7 +223,6 @@ function look() {
   }
 }
 
-const startedBy = process.ppid;
 let failed = 0;
 let next;
 function lookAndGoOn() {

@@ -273,3 +273,31 @@ test("a run ends with its tests when what started it is gone", async (t) => {
   shell.kill("SIGKILL");
   await until("a process of the run is still there", () => !all.some(alive));
 });
+
+// Loaded into the runner before it starts: once the build is done it notes its
+// number and waits until what started it is gone, so that happens during the build.
+const WAITS_IN_THE_BUILD = `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const { mkdirSync, writeFileSync } = fs;
+const startedBy = process.ppid;
+fs.mkdirSync = (path, ...rest) => {
+  if (String(path).endsWith("started")) {
+    writeFileSync("runner.txt", String(process.pid));
+    const nap = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; i < 200 && process.ppid === startedBy; i++) Atomics.wait(nap, 0, 0, 50);
+  }
+  return mkdirSync(path, ...rest);
+};
+syncBuiltinESMExports();`;
+
+test("a run ends by itself when what started it went away during the build", async (t) => {
+  const copy = copyWith(t, { "a.test.ts": BUSY });
+  writeFileSync(join(copy.root, "waits.mjs"), WAITS_IN_THE_BUILD);
+  const env = { ...process.env };
+  delete env["NODE_TEST_CONTEXT"];
+  const shell = spawn("/bin/sh", ["-c", '"$0" --import ./waits.mjs scripts/test.mjs & wait', process.execPath], { cwd: copy.root, env, stdio: "ignore" });
+  t.after(() => shell.kill("SIGKILL"));
+  await until("the build never ended", () => copy.file("runner.txt") !== "");
+  shell.kill("SIGKILL");
+  await until("the runner is still there", () => !alive(Number(copy.file("runner.txt"))));
+});
