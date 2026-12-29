@@ -800,9 +800,11 @@ send it. The session gets exactly that text, and the window says it was sent.
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then; when bunki fails to take back a message it still holds, the window says
 so. A second message left while the first still waits is added to it, and one sent at once to a
-session that turns out to be busy is held too. An earlier message bunki handed back is kept as well,
-also across a restart, and shows first. A message held for a session no longer listed shows under
-the session list, where it can be cleared once it was sent.
+session that turns out to be busy is held too. So is one sent, as an interrupt or not, to a session
+that has meanwhile stopped on a person: it declines nothing, and the window says why it waits. An
+earlier message bunki handed back is kept as well, also across a restart, and shows first. A message
+held for a session no longer listed shows under the session list, where it can be cleared once it
+was sent.
 
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
 - test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" 20a9c2771b99
@@ -820,6 +822,13 @@ the session list, where it can be cleared once it was sent.
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 - test: `ui/test/held.test.tsx` "a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held" 8954acac0ce6
+- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclines" ac930aab1f31
+- test: `core/internal/api/interruptwaits_test.go` "TestAnInterruptHeldForAWaitGoesAtTheTurnsEnd" aaedd4358aec
+- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclinesInAnOwnSession" d03a7327562c
+- test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclines" 795133311d3f
+- test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclinesInAnOwnSession" c6d3a75ac76b
+- test: `ui/test/held.test.tsx` "a plain send that finds the session waiting on the person is held, and the window says that's why" da5d66ebe148
+- test: `ui/test/held.test.tsx` "an interrupt that finds the session waiting on the person is held, and the window says that's why" b42fa723838c
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
@@ -830,7 +839,7 @@ the session list, where it can be cleared once it was sent.
 Stop what a working session is doing and give it a message to act on instead.
 
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
-- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
+- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
 - test: `ui/test/held.test.tsx` "while the task works the box offers holding, the default, and interrupting" 05a532ad9269
 - test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" 379ba086e055
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes
@@ -1036,7 +1045,7 @@ When a session waits on a permission request or a question, turn it down by send
 says what to do instead.
 
 - test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 15b78cd3b689
-- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
+- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 349ea3f1b62f
 - hand: Ask the session for a command that needs permission, then decline it with a message.

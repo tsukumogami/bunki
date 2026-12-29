@@ -37,6 +37,8 @@ var documented = []struct{ word, sentence string }{
 	{"settle-timeout", "This session took too long to stop, so niwa didn't give it your message. The message wasn't sent, and the session may be stopped."},
 	{"stray-session", "Another session is using this session's niwa instance, so your message wasn't sent."},
 	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
+	// bunki's own, for any send but a declining one.
+	{"waiting", "This session is waiting on you, so bunki didn't send this message."},
 	// bunki's own, for a session it runs itself.
 	{"own-session", "bunki can't reach this session. Nothing was sent."},
 	{"own-unplaced", "bunki couldn't open the sessions it runs itself, and this may be one of them. Nothing was sent."},
