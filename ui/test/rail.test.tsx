@@ -29,7 +29,7 @@ import {
 } from "../src/lineage";
 import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
 import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
-import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
+import { HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { DispatchRole, LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { QUESTIONS_READING } from "../src/waitingCount";
 import { WaitingCount } from "../src/WaitingScreen";
@@ -119,9 +119,11 @@ function rowNames(root: FakeElement): string[] {
   return rows(root).map((r) => part(r, "task-name") ?? "");
 }
 
-// title is what a row says when the pointer rests on it, line by line.
-function title(r: FakeElement): string[] {
-  return (r.getAttribute("title") ?? "").split("\n");
+// said is what a screen reader hears of a row after its name and state, which is
+// what its card says too (rowcard.test.tsx).
+function said(r: FakeElement): string {
+  assert.equal(r.getAttribute("title"), null, "a row has no title beside its card");
+  return r.getAttribute("aria-description") ?? "";
 }
 
 function row(root: FakeElement, name: string): FakeElement {
@@ -795,11 +797,10 @@ test("ages read now, minutes, hours and days, in entries and rows alike", async 
       "the titles of Overview's names",
     );
     assert.deepEqual(rowNames(root), ["s30", "m9", "h3", "d2", "none"]);
-    const started = ["Started just now", "Started 9m ago", "Started 3h ago", "Started 2d ago", undefined];
-    const said = () => rows(root).map((r) => title(r).find((l) => /^Started .*(now|ago)$/.test(l)));
-    assert.deepEqual(said(), started, "the titles of the rows in the tree");
+    const started = ["Started by you, just now.", "Started by you, 9m ago.", "Started by you, 3h ago.", "Started by you, 2d ago.", "Started by you."];
+    assert.deepEqual(rows(root).map(said), started, "what the rows say in the tree");
     await click(control(root, "flat"));
-    assert.deepEqual(said(), started, "the titles of the rows in the flat run");
+    assert.deepEqual(rows(root).map(said), started, "what the rows say in the flat run");
     assert.ok(rows(root).every((r) => part(r, "age") === null), "a row itself says no age");
   });
 });
@@ -957,10 +958,10 @@ test("the page names workspaces from the document the new-session form reads, wi
   });
 });
 
-// The page: the title of a stopped session's row says what it waits for, from
+// The page: a stopped session's row says what it waits for, from
 // the wait read the page makes for it; a Working session's says nothing of the
 // kind and isn't read.
-test("a stopped session waiting on checks says so in its row's title and reads Will resume; a Working row's title doesn't and it isn't read", async () => {
+test("a stopped session waiting on checks says so in its row's description and reads Will resume; a Working row's doesn't and it isn't read",async () => {
   const calls: string[] = [];
   const tasks = [task("turn", { mark: "your_turn" }), task("busy", { mark: "working" })];
   const checks = {
@@ -991,9 +992,10 @@ test("a stopped session waiting on checks says so in its row's title and reads W
     });
     assert.ok(Date.now() - started < 5 * SECOND, "within one 5-second cycle");
     const turn = row(root, "turn");
-    assert.ok(title(turn).includes("Waiting on checks: build, lint"), `the row's title: ${title(turn).join(" | ")}`);
+    const goesOn = "Goes on by itself when the checks finish.";
+    assert.ok(said(turn).startsWith(goesOn), `the row says: ${said(turn)}`);
     assert.equal(turn.textContent.trim(), "turn Will resume", "the row itself is the name and the word");
-    assert.ok(!title(row(root, "busy")).some((l) => l.startsWith("Waiting")), "a Working row's title has no such line");
+    assert.ok(!/Goes on|Waiting/.test(said(row(root, "busy"))), "a Working row says nothing of the kind");
     assert.deepEqual(
       calls.filter((c) => c.endsWith("/wait")),
       ["/api/tasks/turn/wait"],
@@ -1180,7 +1182,7 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   assert.ok(to > from && to <= from + 1.5, `the line down ends at ${to}, its branch runs from ${from}`);
 });
 
-test("a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning", async () => {
+test("a Waiting on you row has the whole word in its text once, and a deep one shows its beginning", async () => {
   const asks = { mark: "waiting" as const, created: null, wait: { kind: "question" as const, card: false } };
   const tasks = [task("lead", { created: null }), task("middle", { created: null }), task("deep", asks), task("told", asks)];
   const tree = lineage([WS, links(link("middle", "lead"), link("deep", "middle"), link("told", "middle"))]);
@@ -1192,14 +1194,16 @@ test("a Waiting on you row says the whole word in its text and its title, and a 
       assert.equal(word.textContent, WAITING_ON_YOU, `${name}: the row's text`);
       assert.equal(one(byClass(word, "word-rest"), `${name}'s hidden part`).textContent, " on you", name);
     }
-    // Once: in a line of its own, or in the wait's line when that says it.
-    assert.deepEqual(title(row(root, "deep")).slice(0, 3), ["deep", "tsuku", WAITING_ON_YOU]);
-    assert.deepEqual(title(row(root, "told")).filter((l) => l.startsWith(WAITING_ON_YOU)), [line]);
+    // What the row says after its text doesn't say the word again, but where the
+    // wait's own line has it.
+    assert.equal(said(row(root, "deep")), "Started by middle.");
+    assert.equal(said(row(root, "told")), `${line}. Started by middle.`);
     assert.equal(byClass(row(root, "lead"), "word-rest").length, 0, "another state's word has no part to hide");
     // Only a row with children has a toggle, which takes no room from it.
     for (const r of rows(root)) {
       const beside = (r.parentNode?.childNodes ?? []).filter((c): c is FakeElement => c instanceof FakeElement && c !== r);
-      assert.equal(beside.length, ["lead", "middle"].some((n) => title(r)[0] === n) ? 1 : 0, `${title(r)[0]}: what stands beside the row`);
+      const name = part(r, "task-name") ?? "";
+      assert.equal(beside.length, ["lead", "middle"].includes(name) ? 1 : 0, `${name}: what stands beside the row`);
     }
   });
   // It's hidden from the third level on, from sight alone. What a narrow list
@@ -1364,7 +1368,7 @@ test("nothing draws a line between the title bar and the list", () => {
   }
 });
 
-test("a row's title says in full what its line has no room for", async () => {
+test("a row's description says in full what its line has no room for", async () => {
   const sentence = "This session's niwa instance is gone, so it can't take messages.";
   const tasks = [
     task("manager", { created: ago(3 * HOUR) }),
@@ -1376,19 +1380,19 @@ test("a row's title says in full what its line has no room for", async () => {
   const line = "Waiting on checks: build, lint and a third whose name is far too long for the row";
   const fresh: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line }]]);
   await mounted(listOf(doc(tasks), { lineage: tree, waits: fresh }), async (root, redraw) => {
-    assert.deepEqual(title(row(root, "manager")), ["manager", "tsuku", "Started by you", "Started 3h ago"]);
-    assert.deepEqual(title(row(root, "checks")), ["checks", "tsuku", line, "Started by manager", "Started 9m ago"]);
-    assert.deepEqual(title(row(root, "refused")), ["refused", "tsuku", sentence, "Started by you", "Started 1m ago"]);
-    // With its workspace's lineage unreadable the title doesn't say who
+    assert.equal(said(row(root, "manager")), "Started by you, 3h ago. In tsuku. One session under it.");
+    assert.equal(said(row(root, "checks")), `${line}. Started by manager, 9m ago. In tsuku.`);
+    assert.equal(said(row(root, "refused")), `${sentence} Started by you, 1m ago. In tsuku.`);
+    // With its workspace's lineage unreadable the row doesn't say who
     // started it; with no creation time, it doesn't say when.
-    assert.deepEqual(title(row(root, "elsewhere")), ["elsewhere", "koto"]);
+    assert.equal(said(row(root, "elsewhere")), "In koto.");
     for (const r of rows(root)) {
       assert.ok(!r.textContent.includes("Waiting on checks"), `the row draws the wait: ${r.textContent}`);
     }
     // A wait line kept from before a read that failed says so.
     const stale: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line, stale: true }]]);
     await redraw(listOf(doc(tasks), { lineage: tree, waits: stale }));
-    assert.deepEqual(title(row(root, "checks")), ["checks", "tsuku", line, STALE_TITLE, "Started by manager", "Started 9m ago"]);
+    assert.equal(said(row(root, "checks")), `${line}. ${STALE_TITLE}. Started by manager, 9m ago. In tsuku.`);
   });
 });
 
@@ -1434,7 +1438,7 @@ test("every tree node with children collapses and expands, and its whole subtree
     assert.deepEqual(rowNames(root), ["lone", "A"]);
     const folded = one(byClass(row(root, "A"), "task-folded"), "count of hidden sessions");
     assert.equal(folded.textContent, "+3");
-    assert.equal(folded.getAttribute("title"), foldedTitle(3));
+    assert.match(said(row(root, "A")), / Three sessions hidden under it\.$/);
     assert.equal(selected.length, 0, "a toggle selects no session");
 
     // A refresh keeps what's collapsed.
@@ -1455,7 +1459,6 @@ test("every tree node with children collapses and expands, and its whole subtree
     assert.equal(toggles(root).length, 0);
     assert.equal(rows(root).length, tasks.length);
   });
-  assert.equal(foldedTitle(1), "1 session hidden below");
 });
 
 test("a collapsed node that holds the selected session says so, and one that doesn't says nothing", async () => {
@@ -1474,25 +1477,24 @@ test("a collapsed node that holds the selected session says so, and one that doe
       `toggle for ${name}`,
     );
   const holds = (r: FakeElement) => r.hasClass("holds-selected");
-  const countOf = (r: FakeElement) => one(byClass(r, "task-folded"), "count of hidden sessions");
   await mounted(listOf(doc(tasks), { lineage: tree, selected: "C" }), async (root, redraw) => {
     assert.ok(!holds(row(root, "A")) && !holds(row(root, "B")), "an expanded node marks nothing");
 
     // Collapsing the node right above the selected session.
     await click(toggleOf(root, "B"));
     assert.ok(holds(row(root, "B")), "a collapsed node that holds the selected session is marked");
-    assert.equal(countOf(row(root, "B")).getAttribute("title"), foldedTitle(1, true), "its count says it holds the selected session");
+    assert.match(said(row(root, "B")), / One session hidden under it, the selected one\.$/);
     assert.ok(!holds(row(root, "A")), "an expanded ancestor marks nothing");
 
     // Collapsing further up moves the mark to the node that now hides it.
     await click(toggleOf(root, "A"));
     assert.ok(holds(row(root, "A")), "the outermost collapsed node holds the selected session and is marked");
-    assert.equal(countOf(row(root, "A")).getAttribute("title"), foldedTitle(3, true));
+    assert.match(said(row(root, "A")), / Three sessions hidden under it, the selected one among them\.$/);
 
     // A collapsed node that doesn't hold the selection says only its count.
     await click(toggleOf(root, "E"));
     assert.ok(!holds(row(root, "E")), "a collapsed node that doesn't hold the selected session is not marked");
-    assert.equal(countOf(row(root, "E")).getAttribute("title"), foldedTitle(1));
+    assert.match(said(row(root, "E")), / One session hidden under it\.$/);
 
     // Selecting from elsewhere (Overview or the Waiting screen) marks the node that
     // hides the new selection, and the selected row itself is never marked.
@@ -1511,8 +1513,6 @@ test("a collapsed node that holds the selected session says so, and one that doe
     assert.ok(!holds(row(root, "B")), "an expanded node marks nothing");
     assert.ok(row(root, "C").hasClass("selected"));
   });
-  assert.equal(foldedTitle(2, true), "2 sessions hidden below, the selected session among them");
-  assert.equal(foldedTitle(1, true), "1 session hidden below, the selected session");
 });
 
 test("past the hundredth level a collapsed node hides the rows that follow it in the deepest list", async () => {

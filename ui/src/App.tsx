@@ -924,10 +924,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const rootName = root === undefined || root === null ? null : (names.get(root) ?? root.split("/").filter(Boolean).pop() ?? root);
 
   // Esc goes home from anywhere but a field: in a text box or a select it's
-  // the person's way out of typing or of an open list, not of the view.
+  // the person's way out of typing or of an open list, not of the view. Held
+  // down after it closed something else, it does nothing more.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
+      if (event.key !== "Escape" || event.repeat || event.defaultPrevented) {
         return;
       }
       const tag = (event.target as { localName?: unknown } | null)?.localName;

@@ -260,7 +260,10 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   assert.equal(of(".main")["grid-column"], "2");
   assert.ok(Number(of(".tasks.over")["z-index"]) > Number(of(".veil")["z-index"]));
   assert.deepEqual([of(".veil")["pointer-events"], of(".veil")["display"]], [undefined, undefined], "the layer takes no press");
+  // A row's card lies over the list too, and it isn't in the main area.
+  const over = [".veil", ".tasks.over", ".row-card"];
+  assert.ok(Number(of(".row-card")["z-index"]) > Number(of(".tasks.over")["z-index"]));
   // Nothing in the main area is drawn over the layer.
-  const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => s === ".veil" || s === ".tasks.over") ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
+  const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => over.includes(s)) ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
   assert.ok(Math.max(...others) < Number(of(".veil")["z-index"]));
 });

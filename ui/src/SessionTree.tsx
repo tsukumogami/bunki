@@ -19,8 +19,9 @@ export const MAX_NESTING = 100;
 // whose rows sit under no group; the row shows it when the list holds several.
 // folded is the number of sessions a collapsed node hides below it, and is
 // given only for a collapsed node; holds says the selected session is among
-// them, and stuck how many of them are Stuck.
-export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds?: boolean, stuck?: number) => ReactNode;
+// them, and stuck how many of them are Stuck. under is how many sessions are
+// below a node of the tree, folded away or not.
+export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds?: boolean, stuck?: number, under?: number) => ReactNode;
 
 // Fold is which tree nodes are collapsed, by session id, and how a toggle
 // asks to change one. A node that isn't in collapsed is expanded, so every
@@ -45,7 +46,7 @@ export function stuckLabel(n: number): string {
 // It's drawn only while the number is above zero.
 export function StuckCount({ n }: { n: number }) {
   return (
-    <span className="tree-stuck mark-stuck" role="img" aria-label={stuckLabel(n)} title={stuckLabel(n)}>
+    <span className="tree-stuck mark-stuck" role="img" aria-label={stuckLabel(n)}>
       <svg className="mark-shape" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <StuckShape />
       </svg>
@@ -103,12 +104,13 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
 function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const parent = node.children.length > 0;
   const open = !fold.collapsed.has(node.task.id);
-  const hidden = parent && !open ? below(node) : undefined;
+  const under = below(node);
+  const hidden = parent && !open ? under : undefined;
   const holds = hidden?.some((n) => n.task.id === fold.selected) === true;
   const stuck = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
   return (
     <div className={parent ? "tree-node branch" : "tree-node"}>
-      {row(node.task, undefined, hidden?.length, holds, stuck)}
+      {row(node.task, undefined, hidden?.length, holds, stuck, under.length)}
       {parent && <Toggle node={node} open={open} fold={fold} />}
     </div>
   );

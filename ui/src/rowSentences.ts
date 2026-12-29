@@ -1,0 +1,99 @@
+import { age, type Placed } from "./lineage";
+import { STALE_TITLE, type SessionWait } from "./waits";
+
+// STUCK_ADVICE is what the card of a Stuck session says, and what the person
+// can do about it.
+export const STUCK_ADVICE = "It stopped partway, and nothing is set to start it again. Write to it to get it going.";
+
+// RowFacts is what the page knows of a session beyond what its row shows.
+export interface RowFacts {
+  placed: Placed;
+  wait?: SessionWait | undefined;
+  // cantTell says the row reads Can't tell because the connection is lost or
+  // was: nothing said of its wait can be trusted then.
+  cantTell: boolean;
+  // several says the list holds more than one workspace, so the session's own
+  // is worth a word.
+  several: boolean;
+  // under is how many sessions are below it in the tree, when that's known.
+  under?: number | undefined;
+  // hidden says that they're folded away, holds that the selected session is
+  // among them, and stuck how many of them are Stuck.
+  hidden: boolean;
+  holds: boolean;
+  stuck: number;
+  now: number;
+}
+
+// ago is how long ago something was, as the end of a sentence. Every time in the
+// card comes from here.
+function ago(then: string | null, now: number): string | undefined {
+  const words = age(then, now);
+  return words === "" ? undefined : words === "now" ? "just now" : `${words} ago`;
+}
+
+const ended = (line: string) => (/[.!?]$/.test(line) ? line : `${line}.`);
+
+// waitSentence says what the session waits for, or how long ago it stopped when
+// it only waits to be written to. A wait whose reason is vague has its line.
+function waitSentence(wait: SessionWait | undefined, now: number): string | undefined {
+  if (wait === undefined) {
+    return undefined;
+  }
+  if (wait.kind === "unarmed") {
+    return STUCK_ADVICE;
+  }
+  if (wait.kind === "next") {
+    const replied = ago(wait.since ?? null, now);
+    if (replied !== undefined) {
+      return `Replied ${replied}.`;
+    }
+  }
+  return wait.sentence ?? (wait.line === undefined ? undefined : ended(wait.line));
+}
+
+const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+const sessions = (n: number) => `${NUMBERS[n] ?? n} ${n === 1 ? "session" : "sessions"}`;
+
+function startSentence({ task, starter }: Placed, now: number): string | undefined {
+  const by = starter === undefined ? "" : starter.kind === "person" ? " by you" : ` by ${starter.name}`;
+  const when = ago(task.created, now);
+  if (when === undefined) {
+    return by === "" ? undefined : `Started${by}.`;
+  }
+  return by === "" ? `Started ${when}.` : `Started${by}, ${when}.`;
+}
+
+// underSentence says how many sessions are under a row: those a folded one
+// hides, and those of one that works and so has nothing else to say.
+function underSentence({ under = 0, hidden, holds, stuck, placed }: RowFacts): string | undefined {
+  if (under === 0 || (!hidden && placed.task.mark !== "working")) {
+    return undefined;
+  }
+  if (!hidden) {
+    return `${sessions(under)} under it.`;
+  }
+  const more = [holds && (under === 1 ? "the selected one" : "the selected one among them"), stuck > 0 && `${stuck} stuck`].filter(Boolean);
+  return `${[`${sessions(under)} hidden under it`, ...more].join(", ")}.`;
+}
+
+// rowSentences is what a row leaves out: what its session waits for, why it
+// can't take messages, who started it and when, its workspace, and what's under
+// it. The card beside the row shows it, and a screen reader hears it as the
+// row's description. The name and the state's word aren't in it, since the row's
+// own text has both.
+export function rowSentences(facts: RowFacts): string {
+  const { placed, wait, cantTell, several, now } = facts;
+  const { task, workspace } = placed;
+  const said = cantTell ? undefined : waitSentence(wait, now);
+  return [
+    said,
+    said !== undefined && wait?.stale === true ? ended(STALE_TITLE) : undefined,
+    task.can_message === false && task.message_sentence ? ended(task.message_sentence) : undefined,
+    startSentence(placed, now),
+    several && workspace !== "" ? `In ${workspace}.` : undefined,
+    underSentence(facts),
+  ]
+    .filter((s) => s !== undefined)
+    .join(" ");
+}

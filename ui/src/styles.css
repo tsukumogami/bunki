@@ -258,6 +258,56 @@ time,
   grid-column: 2;
 }
 
+/*
+ * The card beside a session's row (RowCard.tsx) lies over everything, the list
+ * laid over the main area included. It's drawn outside the list, on a sheet of
+ * its own. Its place is set as it's drawn.
+ */
+.row-card {
+  position: fixed;
+  z-index: 5;
+  box-sizing: border-box;
+  width: 260px;
+  padding: 10px var(--s-3);
+  border: 1px solid var(--sheet-line);
+  border-radius: var(--r-3);
+  background: var(--sheet);
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  overflow-wrap: anywhere;
+}
+
+.row-card::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 1px 3px var(--shadow), 0 10px 26px var(--shadow);
+  content: "";
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.row-card p {
+  margin: 0;
+}
+
+.row-card .row-card-name {
+  color: var(--ink);
+  font-size: var(--t-row);
+  font-weight: 600;
+  line-height: var(--lh-row);
+}
+
+.row-card .row-card-state {
+  display: flex;
+  column-gap: var(--s-1);
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* The row with the fold button is at the same place over the list and over
  * the bar, and doesn't scroll. */
 .fold-row {

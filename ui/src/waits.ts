@@ -338,6 +338,9 @@ export interface SessionWait {
   sentence?: string | undefined;
   items?: string[];
   recorded?: string;
+  // since is when a session that waits for the person's next message recorded
+  // that, which is when it replied.
+  since?: string;
   stale?: boolean;
 }
 
@@ -724,7 +727,7 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
     return { kind: "need", mark: "waiting", line, sentence: id === undefined ? undefined : asksSentence(id, doc, ctx), ...header };
   }
   if (lead.kind === "next-instruction") {
-    return { kind: "next", mark: "your_turn", line, ...header };
+    return { kind: "next", mark: "your_turn", line, since: wait.recorded_at, ...header };
   }
   return { kind: "other", mark: "wait", line, sentence: goesOnSentence(open, ctx), ...header };
 }
