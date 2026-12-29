@@ -84,7 +84,8 @@ nothing beside them moves, an edge in `--line-strong` at rest, and the accent as
 their fill once chosen, with the mark in `--on-accent`. One that's off is grey,
 chosen or not.
 Under forced colours the browser draws them itself. A field's example text is
-`--ink-3`, which keeps it readable. `ui/test/fieldlooks.test.tsx` holds both on
+`--ink-3` on the sheet and `--rail-ink-2` in the list's search field, both at full
+opacity, which keeps it readable. `ui/test/fieldlooks.test.tsx` holds both on
 every view in `views.tsx`: a colour of the page's own in each state, from a pair in
 `ui/contrast.json`, and no two states alike. It reads `ui/src` for one that no
 view draws, so a new one needs a view there. A click changes an input's `checked`
