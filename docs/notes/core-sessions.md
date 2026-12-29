@@ -633,7 +633,8 @@ agent's. `{call}` is the id the conversation has for it.
 - `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
   limit of one read (256 MiB), a result that could be in a line too long to read, and
-  a read that took 10 seconds. An unlisted agent is a 404 that doesn't repeat its id,
+  a read that took 10 seconds. A line before the call that couldn't be read isn't
+  counted: when the call isn't found either, it's `not_in_record`. An unlisted agent is a 404 that doesn't repeat its id,
   but `record_gone` when a page had read the call: its record was there.
 - A result longer than the record takes is in `<session>/tool-results/`, named by
   `persistedOutputPath` in the line's `toolUseResult`, with its size. Agents' are in

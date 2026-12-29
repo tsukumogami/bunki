@@ -322,8 +322,6 @@ func TestARecordThatChanged(t *testing.T) {
 	}
 }
 
-// A search that couldn't reach far enough to tell says so, and so does one that
-// passed a line too long to read where the result could be.
 // No result can name a call without an id, so nothing after its line is read for one.
 func TestACallWithNoIDEndsTheRead(t *testing.T) {
 	call := recordLine("assistant", "l1", 1, `[{"type":"tool_use","name":"Bash","input":{"command":"none"}}]`, "")
@@ -338,6 +336,8 @@ func TestACallWithNoIDEndsTheRead(t *testing.T) {
 	}
 }
 
+// A search that couldn't reach far enough to tell says so, and so does one that
+// passed a line too long to read where the result could be.
 func TestASearchThatStops(t *testing.T) {
 	filler := strings.Repeat(textAt("t", 1), 20)
 	call, result := callAt("a", "Bash", 1, bash), resultAt("a", 2, false, "")
