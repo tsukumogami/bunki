@@ -1,7 +1,9 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
-// A permission card or a question arrives on a timer, above things the person
-// may be about to press, and it moves when something above it comes or goes.
+// A permission card or a question arrives on a timer, where the person may be
+// about to press something: on the Waiting screen above the other cards, in a
+// conversation over the message box. It moves when something above it comes or
+// goes.
 // This file keeps its buttons from taking a click or a key press meant for what
 // was there before.
 
@@ -75,11 +77,44 @@ export function usePointer(): void {
   }, []);
 }
 
-// CardMoved is told when the card moved or its text opened, some of which
-// happens outside the conversation's own commits. The conversation notes its
-// reading position again then, or its next refresh would undo the move and
-// bring the buttons back under the pointer.
-export const CardMoved = createContext<() => void>(() => {});
+// CardView is what a card stands in and is scrolled by, a conversation's column or
+// on a low window all of the conversation (conversationOrder.ts). hold has it put
+// the view back where it belongs after
+// a change, which a card does before it looks where its buttons are. following
+// says it keeps to the end; if not, only the person scrolls it. note has
+// it take the view as it is, once the card has moved its own buttons, or its
+// next refresh would undo that and bring them back under the pointer.
+//
+// lid is the button that lies over the column's lower edge, and over a card's
+// buttons in a narrow window. drawn is what that button shows, a new object each
+// time it comes, goes or says something else, and byItself is false when a press
+// on it or the person's own scroll did that. On a low window the lid is a strip as
+// wide as the view, strip pixels high, and 0 says there's none. atBox says the person
+// is at the message box there, which then stays where it is.
+export interface CardView {
+  scroller: () => HTMLElement | null;
+  strip: () => number;
+  atBox: () => boolean;
+  lid: RefObject<HTMLElement | null>;
+  drawn: () => { byItself: boolean };
+  following: () => boolean;
+  hold: () => void;
+  note: () => void;
+}
+
+// InColumn gives a card its column; none on the Waiting screen, which scrolls whole.
+export const InColumn = createContext<CardView | null>(null);
+
+// checks look at every card on the page again.
+const checks = new Set<() => void>();
+
+// checkCards has every card look where its buttons are. The conversation calls
+// it when it scrolls outside a commit, which no watcher here sees in time.
+export function checkCards(): void {
+  for (const check of [...checks]) {
+    check();
+  }
+}
 
 // Spot is where one of the card's buttons is.
 interface Spot {
@@ -108,25 +143,69 @@ function spots(controls: readonly HTMLElement[]): Spot[] {
     });
 }
 
+// Edges are the column's upper and lower edge on the screen. What's beyond them
+// can't be pressed: the message box or the header is drawn there.
+interface Edges {
+  top: number;
+  bottom: number;
+}
+
+const NO_EDGES: Edges = { top: -Infinity, bottom: Infinity };
+
 // under is which of the buttons the pointer is within near pixels of, the room
 // they keep from it unless given, up being how far above their places they're
-// looked for. The buttons stand closer together than a finger's room, so it can
-// be near both.
-function under(at: readonly Spot[], up = 0, near = pointer?.clear ?? 0): number[] {
+// looked for. Only the part of a button between the edges counts. The buttons
+// stand closer together than a finger's room, so it can be near both.
+function under(at: readonly Spot[], edges: Edges, up = 0, near = pointer?.clear ?? 0): number[] {
   const p = pointer;
   if (p === null) {
     return [];
   }
-  return at.flatMap((s, i) => (p.x >= s.left - near && p.x <= s.right + near && p.y >= s.top - up - near && p.y <= s.bottom - up + near ? [i] : []));
+  return at.flatMap((s, i) => {
+    const top = Math.max(s.top - up, edges.top);
+    const bottom = Math.min(s.bottom - up, edges.bottom);
+    return top < bottom && p.x >= s.left - near && p.x <= s.right + near && p.y >= top - near && p.y <= bottom + near ? [i] : [];
+  });
 }
 
 // strays says a click or a tap where the pointer rests could answer a button it
 // wasn't on before. On a button it answers that one; beside them, a tap could
-// answer any that's near.
-function strays(now: readonly Spot[], last: readonly Spot[]): boolean {
-  const on = under(now, 0, 0);
-  const was = under(last, 0, 0);
-  return (on.length > 0 ? on : under(now)).some((i) => !was.includes(i));
+// answer any that's near. On the lid it answers none of them.
+function strays(now: readonly Spot[], edges: Edges, lid: Spot | null, last: readonly Spot[], lastEdges: Edges, lastLid: Spot | null): boolean {
+  if (onLid(lid)) {
+    return false;
+  }
+  const on = under(now, edges, 0, 0);
+  const was = onLid(lastLid) ? [] : under(last, lastEdges, 0, 0);
+  return (on.length > 0 ? on : under(now, edges)).some((i) => !was.includes(i));
+}
+
+function onLid(lid: Spot | null, near = 0): boolean {
+  return lid !== null && under([lid], NO_EDGES, 0, near).length > 0;
+}
+
+// widened is a button and what's beside it as far as a finger's room.
+function widened(s: Spot): Spot {
+  return { top: s.top - TOUCH_CLEAR, bottom: s.bottom + TOUCH_CLEAR, left: s.left - TOUCH_CLEAR, right: s.right + TOUCH_CLEAR };
+}
+
+// opens says the lid lay over a part of one of the buttons, or beside it, that
+// it leaves free now: a tap meant for the lid would go to a button that near.
+// Both are asked, since a lid that only got narrower is still beside what it
+// uncovered.
+function opens(at: readonly Spot[], edges: Edges, was: Spot | null, lid: Spot | null): boolean {
+  return uncovers(at, edges, was, lid) || uncovers(at, edges, was && widened(was), lid && widened(lid));
+}
+
+function uncovers(at: readonly Spot[], edges: Edges, was: Spot | null, lid: Spot | null): boolean {
+  return (
+    was !== null &&
+    at.some((s) => {
+      const part = { top: Math.max(s.top, edges.top, was.top), bottom: Math.min(s.bottom, edges.bottom, was.bottom), left: Math.max(s.left, was.left), right: Math.min(s.right, was.right) };
+      const none = part.top >= part.bottom || part.left >= part.right;
+      return !none && (lid === null || part.top < lid.top || part.bottom > lid.bottom || part.left < lid.left || part.right > lid.right);
+    })
+  );
 }
 
 function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
@@ -146,6 +225,21 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // button before and after, or was on a button and is now beside that one alone.
 // The room stays once the pointer has gone, since closing it would move the
 // buttons again.
+//
+// In a conversation the card stands at the end of a column that shows its end,
+// where room above it lowers nothing: the column's edge holds the buttons. When
+// they have no place left below the pointer, the room goes under the card
+// instead and the column is scrolled by as much, which raises them over the
+// pointer. They stay below it when they fit on neither side, so a question
+// taller than the column still shows from its start.
+//
+// A column that grows, as the message box under it shrinks, can uncover a button
+// that didn't move. That counts as a move too. So does the button over the
+// column's lower edge, as it goes, moves or gets narrower and leaves free a part
+// of a button it lay over or stood close beside. When it went by itself from under
+// the pointer, room is left as above. After
+// a press on it, or the person's own scroll, none is: the card stays where that
+// put it, and only takes no press for a while.
 //
 // For SETTLE_MS after that, or after a scroll that isn't the wheel's moves it,
 // the card also takes no press: one already on its
@@ -188,43 +282,52 @@ interface PlaceProps {
 export function CardPlace({ className, controls = permissionButtons, arrows = false, everyButton = false, children }: PlaceProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
-  const cardMoved = useContext(CardMoved);
-  const told = useRef(cardMoved);
-  told.current = cardMoved;
+  const belowRef = useRef<HTMLDivElement | null>(null);
+  const inColumn = useContext(InColumn);
+  const view = useRef(inColumn);
+  view.current = inColumn;
   const find = useRef(controls);
   find.current = everyButton ? allButtons : controls;
 
   useLayoutEffect(() => {
     const place = ref.current;
     const above = roomRef.current;
+    const below = belowRef.current;
     if (place === null || above === null) {
       return;
     }
     // last is where the buttons were when last looked at, and scrolledTo how far
     // the page was scrolled then.
     let last: Spot[] = [];
+    let lastEdges = NO_EDGES;
+    let lastLid: Spot | null = null;
+    let lastDrawn: { byItself: boolean } | undefined;
     let scrolledTo = 0;
     // since is when the card last moved, and arrowsSince the same for arrow
     // keys on a choice, which don't count a scroll that one of them made.
     let since = performance.now();
     let arrowsSince = since;
     let room = 0;
+    let roomBelow = 0;
     // marks is what's known of each press on the card that can click, by what
     // made it, a key's name or a pointer's number: whether it's still held, and
     // whether it's early. An early press began before the card had settled, or
     // was under way as it moved, or came from a key that repeats, which was
     // held since before focus got here. The click it makes is dropped, however
-    // long it was held and whatever was pressed since. Only a space can lose
-    // that while it's held: when a click that may have been its own is dropped,
-    // as a script's may be, letting go of it can answer. A pointer or a space
-    // that was let go of stays known, since its click comes after that, and a
-    // click on a choice's label makes a second one, on the choice. It goes as
-    // the card next moves, and a space also at the next press. Enter and an
-    // arrow key click as they go down, so they go as they're let go of.
+    // long it was held and whatever was pressed since. A key that's still held
+    // stops being early when a click that may have been its own is dropped, as a
+    // script's may be. That matters for a space alone, which clicks as it's let
+    // go of and can then answer: Enter and an arrow key have clicked already,
+    // and are early again as they repeat. A pointer or a space that was let go
+    // of stays known, since its click comes after that, and a click on a
+    // choice's label makes a second one, on the choice. It goes as the card next
+    // moves, and a space also at the next press on the card. Enter and an arrow
+    // key click as they go down, so they go as they're let go of.
     const marks = new Map<string, { held: boolean; early: boolean }>();
-    // typed is the key that last came to where it clicks, since a pointer last
-    // pressed: a space let go of, or Enter or an arrow key gone down. pointed is
-    // that pointer.
+    // typed is the key that a click with a number below zero is taken to come
+    // from, a script's click too: whichever came last of a space let go of and
+    // of Enter or an arrow key gone down. pointed is the pointer that last
+    // pressed, and its press empties typed.
     let typed = "";
     let pointed = "";
     // byArrow says the last press was an arrow key on a choice, and arrowed when
@@ -290,36 +393,119 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       return sum;
     };
 
+    const edgesNow = (): Edges => {
+      const scroller = view.current?.scroller();
+      if (scroller === null || scroller === undefined || typeof scroller.getBoundingClientRect !== "function") {
+        return NO_EDGES;
+      }
+      const { top, bottom } = scroller.getBoundingClientRect();
+      return { top, bottom };
+    };
+
+    const lidNow = (): Spot | null => {
+      const lid = view.current?.lid.current;
+      if (lid === null || lid === undefined) {
+        return null;
+      }
+      const strip = view.current?.strip() ?? 0;
+      const scroller = view.current?.scroller();
+      const [whole] = strip === 0 || scroller === null || scroller === undefined ? [] : spots([scroller]);
+      return whole === undefined ? (spots([lid])[0] ?? null) : { ...whole, top: whole.bottom - strip };
+    };
+
+    // lower leaves room above the card, so the buttons start below the pointer,
+    // and takes away what isn't needed.
+    const lower = (now: readonly Spot[], edges: Edges) => {
+      const p = pointer;
+      const top = (now[0]?.top ?? 0) - room;
+      // Without any room the buttons may be clear of it.
+      const next = p === null || under(now, edges, room).length === 0 ? 0 : p.y + p.clear + 1 - top;
+      if (next !== room) {
+        room = next;
+        above.style.height = `${room}px`;
+        // With less room a page near its end gets shorter and is scrolled
+        // back, which can leave the buttons where they were. The room to add
+        // then moves them by as much, since the page is no longer too short.
+        const after = spots(find.current(place));
+        if (p !== null && under(after, edges).length > 0) {
+          room += p.y + p.clear + 1 - (after[0]?.top ?? 0);
+          above.style.height = `${room}px`;
+        }
+      }
+    };
+
+    // clear moves the buttons off the pointer.
+    const clear = (edges: Edges) => {
+      const p = pointer;
+      const scroller = view.current?.scroller();
+      const atBox = view.current?.atBox() === true;
+      if (below !== null && roomBelow > 0) {
+        roomBelow = 0;
+        below.style.height = "0px";
+      }
+      let now = spots(find.current(place));
+      if (p === null || below === null || scroller === null || scroller === undefined || edges === NO_EDGES) {
+        lower(now, edges);
+        return;
+      }
+      const lowestOf = (at: readonly Spot[]) => Math.max(...at.map((s) => s.bottom));
+      const tall = lowestOf(now) - (now[0]?.top ?? 0);
+      const fitsBelow = p.y + p.clear + 1 + tall <= edges.bottom;
+      const fitsAbove = p.y - p.clear - 1 - tall >= edges.top;
+      // Scrolled up, the column stays where it is, and so does the line being read.
+      const follows = view.current?.following() === true;
+      // At the message box the buttons go up, over the upper edge if need be: room
+      // above the card would push the field down as the person types.
+      if (!atBox && (fitsBelow || !fitsAbove || !follows || under(now, edges, room).length === 0)) {
+        lower(now, edges);
+        now = spots(find.current(place));
+        if (!follows || under(now, edges).length === 0) {
+          return;
+        }
+      }
+      // over is how far the lowest button still has to go up.
+      const over = (at: readonly Spot[]) => Math.ceil(lowestOf(at) - (p.y - p.clear - 1));
+      roomBelow = over(now);
+      below.style.height = `${roomBelow}px`;
+      const left = over(spots(find.current(place)));
+      if (left > 0) {
+        scroller.scrollTop += left;
+      }
+    };
+
     const check = () => {
+      view.current?.hold();
       around();
       const now = spots(find.current(place));
+      const edges = edgesNow();
       scrolledTo = scrolled();
-      if (!moved(now, last)) {
+      const resized = edges.top !== lastEdges.top || edges.bottom !== lastEdges.bottom;
+      const lid = lidNow();
+      const drawn = view.current?.drawn();
+      const stray = strays(now, edges, lid, last, lastEdges, lastLid);
+      const shifted = moved(now, last) || (resized && stray);
+      const opened = opens(now, edges, lastLid, lid);
+      // The same thing shown elsewhere is a window that's resized.
+      const byItself = drawn === lastDrawn || drawn?.byItself === true;
+      // A mouse that rested beside the lid would have pressed nothing there.
+      const wasOnLid = onLid(lastLid, pointer?.clear === TOUCH_CLEAR ? TOUCH_CLEAR : 0);
+      lastLid = lid;
+      lastDrawn = drawn;
+      if (!shifted && !opened) {
+        lastEdges = edges;
         return;
       }
       settle();
-      if (!everyButton && strays(now, last)) {
-        const p = pointer;
-        const top = (now[0]?.top ?? 0) - room;
-        // Without any room the buttons may be clear of it.
-        const next = p === null || under(now, room).length === 0 ? 0 : p.y + p.clear + 1 - top;
-        if (next !== room) {
-          room = next;
-          above.style.height = `${room}px`;
-          // With less room a page near its end gets shorter and is scrolled
-          // back, which can leave the buttons where they were. The room to add
-          // then moves them by as much, since the page is no longer too short.
-          const after = spots(find.current(place));
-          if (p !== null && under(after).length > 0) {
-            room += p.y + p.clear + 1 - (after[0]?.top ?? 0);
-            above.style.height = `${room}px`;
-          }
-        }
+      if (!everyButton && stray && (shifted || (byItself && wasOnLid))) {
+        clear(edges);
+        lastLid = lidNow();
       }
       last = spots(find.current(place));
+      lastEdges = edges;
       scrolledTo = scrolled();
-      told.current();
+      view.current?.note();
     };
+    checks.add(check);
     let wheeled = -Infinity;
     const wheel = (e: Event) => {
       wheeled = e.timeStamp;
@@ -421,7 +607,8 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       }
     };
     // A click says which pointer made it, and one that a key or a script made
-    // has a number below zero. One that says nothing, as in Firefox before 129
+    // has a number below zero and is taken to be typed's, or no press's when
+    // there's none. One that says nothing, as in Firefox before 129
     // and Safari before 18.2, or names a pointer that didn't press here, may be
     // any press's.
     const click = (e: Event) => {
@@ -439,7 +626,8 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       for (const [by, mark] of maybe) {
         // The next click from the same press, as with a second mouse button
         // still down, is a new one. Any other pointer still held stays as early
-        // as it was.
+        // as it was. A key still held doesn't, or one whose release the page
+        // never heard would go on dropping clicks that aren't its own.
         if (!mark.held || by === own || !isPointer(by)) {
           mark.early = false;
         }
@@ -474,6 +662,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     place.addEventListener("click", click, true);
     return () => {
       gone = true;
+      checks.delete(check);
       watcher.disconnect();
       sizes?.disconnect();
       fonts?.removeEventListener("loadingdone", check);
@@ -496,6 +685,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     <div className={className} ref={ref}>
       <div className="card-room" ref={roomRef} />
       {children}
+      {inColumn !== null && <div className="card-room-below" ref={belowRef} />}
     </div>
   );
 }

@@ -208,8 +208,7 @@ time,
 /*
  * The sheet: what the window shows lies on the one element that has this class,
  * and nothing else has its colours and its shadow. Its edge is drawn as a
- * shadow, since a border would move the edge that a fold and the reading place
- * measure from. The top line and the far shadow show in dark alone, where a
+ * shadow, since a border would take room from what lies on it. The top line and the far shadow show in dark alone, where a
  * shadow says little.
  */
 .sheet {
@@ -229,7 +228,7 @@ time,
   margin: 0 var(--s-2) var(--s-2) 0;
 }
 
-/* A low window gives its height to the text. */
+/* A window at most 420 pixels high gives its height to the text. */
 @media (max-height: 420px) {
   .main,
   .tasks.over {
@@ -631,6 +630,193 @@ time,
   color: var(--rail-ink);
 }
 
+/*
+ * A conversation fills the main area: its top, the column that scrolls, and
+ * the message box under it. The column takes the height the other two leave.
+ * They scroll in themselves when they'd take too much of it. On a low window,
+ * at the end of this part, all three scroll as one instead. The main area never
+ * scrolls while a conversation shows: what stands over that, a notice about a
+ * start, scrolls in itself when it's long.
+ */
+.main:has(.conversation) {
+  display: flex;
+  flex-direction: column;
+  overflow-y: hidden;
+}
+
+.main:has(.conversation) > * {
+  flex: none;
+}
+
+.main:has(.conversation) > .notice,
+.main:has(.conversation) > .remove-notice {
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.main:has(.conversation) > .conversation {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+}
+
+.conversation-top {
+  position: relative;
+  flex: 0 1 auto;
+  max-height: 30%;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.conversation-view {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 4rem;
+}
+
+/* The page keeps the reading position in the column itself (useReadingPlace in
+ * conversationOrder.ts), so the browser's own scroll anchoring doesn't move it
+ * a second time. */
+.conversation-column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+
+/* The same for the conversation, which scrolls on a low window. */
+.conversation {
+  overflow-anchor: none;
+}
+
+/* A conversation shorter than the column stands over the message box. */
+.conversation-flow {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 100%;
+}
+
+/* What stands over the field scrolls when it has too little room, so the
+ * field and Send stay in reach. */
+.conversation-foot {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: 50%;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+/* The scrolling parts leave room for the focus ring of what stands at their
+ * edge, which they'd cut off. */
+.conversation-top,
+.conversation-column,
+.conversation-foot {
+  padding: 0 var(--s-1) var(--s-1);
+}
+
+.conversation-top {
+  padding-bottom: var(--s-2);
+}
+
+/* The button to the newest end lies over the column's lower edge, at the
+ * right: a card's buttons are at the left. It's in the column, so the wheel
+ * scrolls that from over it too, and takes no height there. */
+.to-newest {
+  position: sticky;
+  bottom: var(--s-2);
+  height: 0;
+}
+
+.to-newest button {
+  position: absolute;
+  right: var(--s-2);
+  bottom: 0;
+}
+
+/* In a narrow window a card's two buttons stand one over the other, where they'd
+ * stick out of the card side by side and scroll the column sideways. */
+.conversation-cards .actions,
+.conversation-cards .question-actions {
+  flex-wrap: wrap;
+}
+
+/*
+ * On a low window the header, the column and the message box scroll as one, or
+ * too few lines of the conversation would show. A narrow window is low sooner,
+ * since its header and box break into more lines. This is the one place that says
+ * which windows are low: conversationOrder.ts reads it from here, by the column's
+ * overflow. It reads the height of the strip with the button from the conversation's
+ * scroll padding, which also keeps what has the focus clear of the strip. The room
+ * after Send and the strip itself, under this part, are as high.
+ */
+@media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
+  .main:has(.conversation) > .conversation {
+    overflow-y: auto;
+    scroll-padding-bottom: 2.5rem;
+  }
+
+  .conversation-top,
+  .conversation-column,
+  .conversation-foot {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  /* A short conversation still fills the window, with the box at the lower edge,
+   * so what arrives takes up the empty room and doesn't push the box down. */
+  .conversation-view {
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+
+  .conversation-column {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .conversation-flow {
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+
+  /* Send can be scrolled clear of the strip. */
+  .conversation-foot::after {
+    flex: none;
+    height: 2.5rem;
+    content: "";
+  }
+}
+
+/* The strip. The button stands right in the conversation only on a low window. */
+.conversation > .to-newest {
+  bottom: 0;
+}
+
+.conversation > .to-newest::before {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2.5rem;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+  box-sizing: border-box;
+  content: "";
+}
+
+.conversation > .to-newest button {
+  bottom: var(--s-1);
+}
+
 .conversation h2 {
   margin-top: 0;
   margin-bottom: var(--s-1);
@@ -878,9 +1064,36 @@ time,
 }
 
 .message-box {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--s-2);
-  margin-top: var(--s-5);
+  min-height: 0;
+  padding-top: var(--s-3);
+}
+
+.message-box > * {
+  flex: none;
+}
+
+/* When it's too tall it shows its end, where the choice stands: the person sees
+ * what Send will do. A reversed column opens there and stays there. */
+.message-box > .message-notes {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column-reverse;
+  min-height: 3rem;
+  overflow-y: auto;
+}
+
+.message-notes > div {
+  display: grid;
+  flex: none;
+  gap: var(--s-2);
+}
+
+.message-box > .message-notes:has(> div:empty) {
+  display: none;
 }
 
 .message-box textarea {
@@ -889,14 +1102,43 @@ time,
 }
 
 .message-box button {
-  justify-self: start;
+  align-self: flex-start;
+}
+
+/* In a window up to 30rem high the field is one line high, so more of the
+ * conversation shows. */
+@media (max-height: 30rem) {
+  .message-box {
+    gap: var(--s-1);
+    padding-top: var(--s-1);
+  }
+
+  .message-box textarea {
+    height: 2.25rem;
+  }
+
+  /* While the choice shows, the field's caption gives up its line too. It
+   * still names the field. */
+  .message-box:has(.send-mode) > .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .cannot-message {
   margin-top: var(--s-5);
 }
 
-.message-box .answer-below {
+/* It stands where Send was, as tall, so the field stays. */
+.message-box > .cannot-message {
+  min-height: 30px;
+  margin: 0;
+}
+
+.message-box .answer-above {
   margin: 0;
 }
 
@@ -906,9 +1148,14 @@ time,
 }
 
 .held {
-  margin-top: var(--s-4);
   padding: var(--s-2) var(--s-3);
   border-left: 3px solid currentColor;
+}
+
+/* In the rail it stands under the session's name. In the message box the gap
+ * between its parts does this. */
+.held-task .held {
+  margin-top: var(--s-4);
 }
 
 .held .text {
@@ -1284,7 +1531,8 @@ time,
   margin-top: 0;
 }
 
-.question-over .card-room {
+.question-over .card-room,
+.question-over .card-room-below {
   display: none;
 }
 
@@ -2312,7 +2560,7 @@ time,
 }
 
 /*
- * Earlier messages (Conversation.tsx), at the conversation's old end, under
+ * Earlier messages (Conversation.tsx), at the conversation's old end, over
  * the items.
  */
 .earlier-control {
@@ -2403,15 +2651,6 @@ time,
   line-height: var(--lh-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/*
- * The page keeps the conversation's reading position itself (useScrollAnchor
- * in conversationOrder.ts), so the browser's own scroll anchoring doesn't
- * move it a second time.
- */
-.conversation {
-  overflow-anchor: none;
 }
 
 /* The selected task's workflow step, under the conversation header. */
