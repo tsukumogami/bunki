@@ -23,11 +23,11 @@ export const MAX_BATCH = 200;
 // page's window.
 export const BRIDGE_NAME = "bunki";
 
-// NOTIFICATIONS_OFF is the band's last line once the system has refused a
+// NOTIFICATIONS_OFF is a line of the session list once the system has refused a
 // notification: none shows again until bunki restarts.
 export const NOTIFICATIONS_OFF = "Notifications are off";
 
-// Observation is one need the band drew with a stop mark that could tell:
+// Observation is one need the page counted with a stop mark that could tell:
 // koto's identity for it, stopped_on (holding) or moved_past
 // (not_holding), when the raiser answer the mark came from arrived, the
 // raiser's koto name and listed task id ("" when it isn't listed), the

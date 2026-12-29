@@ -1,16 +1,16 @@
 # The page's views
 
-Read this before changing the rail, the band, the home view, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
+Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, the home view, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
 
-## The rail and the band
+## The rail and what waits
 
-The rail's list opens with a band, "Waiting on you" (`ui/src/Band.tsx`), then
-shows every listed session once: grouped by workspace, each under the session
+The rail shows every listed session once: grouped by workspace, each under the session
 that dispatched it, or in one flat run (`ui/src/SessionTree.tsx`). `arrange`
 in `ui/src/lineage.ts` works out all of it from the list, the lineage answers
 and the workspace names, which come from the workspaces document the
 new-session form already reads. `needsBand` there is the one rule for what
-waits on the person, so a new way of waiting is added there. It takes the
+waits on the person, so a new way of waiting is added there. (The code still
+calls its answer the band, after the part of the rail that once drew it.) It takes the
 arranged rail and each top session's needs, which `useNeeds` in
 `ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
 has settled, with two reads in flight, from one queue in turn: each
@@ -36,28 +36,25 @@ waiting for niwa each time;
 while the connection is lost or a root's lineage hasn't answered, App keeps
 the poller on the last settled rail's top sessions, so a tree keeps its last
 answer. App works out `arrange` (in the rail's order, `railOrder`) and
-`needsBand` once per draw and hands both, as a `Rail`, to the rail and the
-home view; the band's `counted` and `empty` say whether the count shows and
-whether nothing waits. While the connection is lost the band's state is
-`lost`, never `read`, and `arrange` gives no working count: neither the band
-nor the home view shows a number or that nothing is waiting, or any tree
-but those with an ask that was open when it was lost, whose heading has no
-number, while the session list
-below the band keeps its rows and their ages. Under the
-heading both say "Can't be read: connection lost." (`BAND_LOST`), which is the
-heading's hover text in the rail and part of its accessible name in both; the
-home view leaves out its counts line, and neither view says "No sessions yet.".
-When the connection is lost before any list was read, only the home view says
-it: the rail draws no band yet, just its alert. The ordinary words come back
-with the next list read that answers.
+`needsBand` once per draw and hands both, as a `Rail`, to the rail, the Waiting
+screen and the home view, together with the count (`waitingOf`, below), so none
+of them can disagree. While the connection is lost the band's state is `lost`,
+never `read`, and `arrange` gives no working count: nothing shows a number, says
+that nothing is waiting, or draws any tree but those with an ask that was open
+when it was lost, whose heading has no number, while the session list keeps its
+rows and their ages. The count's name, the Waiting screen and the home view all
+say "Can't be read: connection lost." (`COUNT_LOST`); the home
+view leaves out its counts line and never says "No sessions yet.". The ordinary
+words come back with the next list read that answers.
 
 A tree is a top session and everything drawn under it. Its items are its
 harness waits (a Waiting on you session, never one niwa refused a message to),
 then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
 and counts once. A koto identity in two trees' answers is drawn once, under
-the tree that holds its listed raiser, else the first newest first. The
-band draws each tree that has an item, and only those: a read that failed or
+the tree that holds its listed raiser, else the first newest first.
+`WaitingTrees` (`ui/src/WaitingTrees.tsx`) draws each tree that has an item, for
+the home view, and only those: a read that failed or
 left needs unread never draws a tree or takes one out. Each is drawn as a
 heading button (the top session's mark,
 name, workspace and its number of items), then the tree's lines, "This
@@ -65,71 +62,119 @@ session's needs can't be read." (followed by "Update koto to read them."
 for `update_koto`) or "Some of this session's needs can't be read.", and,
 for an answer with `family_unread`, the plain note "Needs raised after this
 session was continued can't be read. Update koto to read them.", then its
-items. That note never draws a tree by itself, ends the count or marks the
-tree failed: a tree with nothing open is left out or under Turn ended as
-any read tree is. A wait item is an entry whose second line, `BandLine` in
-`Band.tsx`, says what it waits on ("Permission prompt", "Question",
-"Dialog"), who started it ("started by you" or "started by" the session
-that dispatched it, left out until the root's lineage has answered) and its
-age. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
+items. That note never draws a tree by itself or marks the tree failed: a tree with nothing open is left out or under Turn ended as
+any read tree is. A wait item is an entry that says what it waits on ("Permission
+prompt", "Question", "Dialog") and its age, with its permission card or hand-off
+notice under it. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
 Action, Check or Review) with its stop mark ("Session is stopped on this" or
 "Session isn't stopped on this"), the ask itself (see "An ask, closed and
 open"), and one button naming the raiser, its mark word when it's listed, and
 its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
-Under "Turn ended" the band lists the top sessions at their turn whose tree
-isn't drawn, uncounted and with nothing gold, each
-with the mark its row has, there and in the home view, so a stop with nothing
-declared reads Stuck; a
-session at its turn under a listed session is in neither. The count is the
-number of items, followed by the first ending that holds. While the session
-list has `problems`, a session that waits may be missing from it, so the band is
-`listShort` and ends in " · incomplete", with "Some sessions may be missing."
-as its sentence (`LIST_SHORT` in `Band.tsx`), before the needs have answered
-too. In a window with a workspace, a problem whose subject is another
-workspace's folder neither counts nor shows in the list; one about niwa,
-bunki-core, a session or the window's own workspace does both. `concerns` in
-`lineage.ts` is the one rule for the text and the count. A page with
-no window workspace shows and counts them all, and a window that has yet to
-choose one shows them all. While the list is short, the heading
-doesn't say that a listed session's questions can't be read, are still being
-read or may be old; only a drawn tree's own line does, for a read that failed or left some out. With a
-whole list the ending is one of three (`TROUBLES`): " · incomplete" while any
-tree failed or left needs unread, " · reading" while any tree's first read is
-still going, and " · may be old" while any tree's answer is held slow. The ending's full sentence is the
-heading's hover text and part of its accessible name. The heading keeps one
-line and ends in an ellipsis when it's too long, so while there's a count the
-rows below don't move as an ending comes or goes: each ending has to fit 240 px
-with a count of 12, the rail's room beside a 15 px scrollbar, and the widest
-take 238. With no count, the sentence under the heading takes a second line (16
-px) in the rail for "reading" and "may be old", and beside a scrollbar for
-"incomplete", and what's below moves by it. A tree
-whose read is only slow gets no line of its own. Until every top session's
-needs have answered once, or are known to be slow, the band says "Reading
-needs..." and shows no count. With nothing to count it shows no count either,
-never a 0: with the list whole and every tree read it says that nothing waits,
-and otherwise the ending's sentence. A window with a workspace says "Nothing in
-this workspace is waiting on you on this computer." (`BAND_EMPTY_HERE`), since
-it doesn't list another workspace's sessions, which may be waiting; a page with
-no window workspace, which lists every session, says "Nothing on this computer
-is waiting on you." (`BAND_EMPTY`). A window that has yet to choose a workspace,
-or whose workspace niwa no longer lists, says nothing of what waits: its band
-holds only "Choose a workspace to see what's waiting on you." (`BAND_CHOOSE`,
-`whileChoosing`), with no count, and the chooser takes the home view's place. The band and the home view both take the line from
-`bandSentence`. In the rail both take two lines, where `BAND_LOST` and
-`LIST_SHORT`'s sentence take one, so the session list below moves by a line (16
-px) as one of those takes the place of the other. The rail's band reads no
-conversations: the permission card and the hand-off notice show in the home
-view and the conversation.
-`ui/test/band.test.tsx` covers the drawing. Every tree node with children has
+Under "Turn ended" the home view alone lists the top sessions at their turn whose
+tree isn't drawn, uncounted and with nothing gold, each with the mark its row
+has, so a stop with nothing declared reads Stuck; a session at its turn under a
+listed session isn't there.
+
+The count is one button over the list (`WaitingCount` in
+`ui/src/WaitingScreen.tsx`) that opens the Waiting screen. It's there in every
+state and always 32 pixels high, so no question that opens or closes moves a
+row. A window that has yet to choose a workspace has none. `waitingOf` in
+`ui/src/waitingCount.ts` works the count out from the band, and it's the number
+of sessions, not of items: a wait counts its own session, and a question the
+listed session that raised it, or its tree's top when that one isn't listed or
+its row has another word (gone, or refused by niwa). `cardsOf` sorts the items
+that way, for the number and the Waiting screen's cards alike. A top session
+whose own row has such a word isn't counted either: its card shows, the number
+takes a plus, and a sentence names it (`notCounted`). The counted ones are the
+sessions whose rows read Waiting on you, which `rowWaits` sees to: a session at
+work that has asked something reads it too. A session whose own wait is on a question that
+counts for another session reads Will resume, and one whose wait is on a question
+no answer holds reads Can't tell.
+
+What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
+found, and a sentence for each reason goes in the button's name and hover text,
+on the Waiting screen, on the home view and over its counts line. First comes
+the list: not read yet (`LIST_READING`), or with `problems` (`LIST_MAY_LACK`),
+since a session that waits may be missing from it. In a window with a workspace,
+a problem whose subject is another workspace's folder neither counts nor shows in
+the list; one about niwa, bunki-core, a session or the window's own workspace
+does both. `concerns` in `lineage.ts` is the one rule for the text and the count.
+A page with no window workspace shows and counts them all, and a window that has
+yet to choose one shows them all. Then come the trees by kind of trouble
+(`troubleSentences`): failed, a koto too old, still being read, out of date, some
+left out, and raised after the session was continued. Each names up to three
+sessions and counts the rest. With everything read there's no plus, and with
+nobody waiting then no number, never a 0. Only then does a screen say that
+nothing waits. A window with a workspace says "Nothing in this workspace is
+waiting on you on this computer." (`BAND_EMPTY_HERE`), since it doesn't list
+another workspace's sessions, which may be waiting; a page with no window
+workspace, which lists every session, says "Nothing on this computer is waiting
+on you." (`BAND_EMPTY`). A window that has yet to choose a workspace, or whose
+workspace niwa no longer lists, shows the chooser in place of both screens.
+
+The Waiting screen and the home view both show the questions for now, until an
+overview of every session takes the home view's place. App keeps what they
+share, the asks' states and the trees as drawn, so an answer or an opened ask on
+one is there on the other. The home view draws the items by top session, the
+Waiting screen by the session that waits: `WaitingCards`
+(`ui/src/WaitingCards.tsx`) gives each its own card with a gold top edge, so the
+cards are as many as the number says, but for a session that isn't counted. A
+card has the session's name, how long it has waited (its oldest question, or its
+permission request), "under" and its top session's name when it has one, its
+workspace when the list holds several, then its items. A permission request is
+answered in the card itself, with no card of its own inside. A card with anything
+else ends in "Open the session", since a question is answered there. A question
+names its raiser only when that isn't the card's session. The screen draws what
+has been read so far while the rest is coming, says every reason for a plus over
+the cards rather than in one, and keeps the order it had when it opened
+(`useCardOrder` in `ui/src/cardOrder.ts`): a new card comes last, and a new item
+last in its card.
+
+That order is: the sessions with a permission request bunki holds, which is
+answered on the screen, then the rest, and in both the longest wait first across
+all top sessions, a wait that isn't known last. Since when a request waits is only
+in its session's conversation, read after the screen opened, so the cards with
+one move once among themselves: when all of those are read, or `ORDER_WAIT_MS`, a
+second, after the first cards came, with what's known then. A screen opened while
+the first questions are still being read puts all its cards in order at that
+point, and a connection lost before it starts the second again once it's back. A
+later answer fills its card and moves nothing. Nor does anything move once the person has opened a question,
+put the focus in a card or scrolled. The move is one like any other to the guards
+below. `ui/test/cardorder.test.tsx` covers it.
+`ui/test/waitingcount.test.tsx` covers the count and that every place agrees with
+it, `ui/test/waitingscreen.test.tsx` the drawing.
+
+### A press after something moved
+
+`useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
+carries `settles("...")`: the rows, a branch's toggle and the entries. Give a new
+list's buttons that attribute and they're covered. A button that arrived or moved
+on the screen takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
+when the press began. That holds for the first list too, which comes when it's
+read and not when the window opens, so the second click of a double-click on a
+workspace opens nothing. A list that was read while the person chose comes with
+their pick, as their own doing, and only the row under the pointer waits. It covers any such button, not just the one under the
+pointer. The person's own scrolling and what their own press moved, Esc
+included, don't count, but for a button that their click brought under the
+pointer, which a double-click would hit, and for rows the browser scrolls back
+because the list got shorter. A scrollbar's thumb sends no pointer move while it's
+dragged, so the scrolls of what the pointer is held down on count as the
+person's. A key typed in a text field isn't scrolling. The cards keep their own
+guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
+covers it.
+
+### The tree
+
+Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
 selected session is marked (`holds-selected`, a dashed edge, and its count's
 title says so), and the collapsed set is kept while
 the page runs, not stored. Siblings come newest first, the order `arrange`
 takes as its `order` argument (`newestFirst`), so a sort key can replace it
-without touching the tree; the band stays newest first whatever the order. A
+without touching the tree; what waits stays newest first whatever the order. A
 link counts only between two listed sessions of one workspace root, lists
 nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
 list with their true `aria-level`. A generation steps in by 14px on `.task-children`
@@ -142,8 +187,8 @@ the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 
 ## An ask, closed and open
 
-`OpenAsk` (`ui/src/OpenAsk.tsx`) draws one ask, in the band and the home view
-alike. It takes the ask's identity, the need, its state and what to do on an
+`OpenAsk` (`ui/src/OpenAsk.tsx`) draws one ask, on the Waiting screen and the
+home view alike. It takes the ask's identity, the need, its state and what to do on an
 answer, and reads no list, selection or timer. Nothing calls `onAnswer` yet:
 answering is bunki#186, and until then the open ask has no control that answers
 or looks like it does.
@@ -166,8 +211,9 @@ as text, so Markdown, HTML and links show as characters. A command comes whole
 or not at all (`command_withheld`), and Copy copies the string that's drawn.
 
 What a person did to an ask, that it's open, shown whole or copied, is kept by
-koto's identity in `useAskStates` (`ui/src/askStates.ts`), which the view calls
-and not a row. The rail and the home view each keep their own. An ask that
+koto's identity in `useAskStates` (`ui/src/askStates.ts`), which App calls, so
+it's the same on both screens and there on coming back to one. In another
+workspace every ask starts closed. An ask that
 moves to another session's tree is drawn afresh there: it's still open and says
 the same, but focus and scroll place may not follow. One whose top session
 leaves the list goes with it.
@@ -178,9 +224,8 @@ as that answer had it, marked `unchecked`, and a new one is added. An answer
 held slow is marked the same; a failed read keeps the whole last answer. The
 poller can't tell an open ask from a closed one, so while koto can't read a
 tree whole, a closed ask settled elsewhere stays listed too. While the
-connection to bunki-core is lost, or a session that has just started hasn't
-answered yet, the band shows no tree but those with an ask that was open then,
-and only that ask, even once it's closed (`useShownTrees`), with no number in
+connection to bunki-core is lost, both screens show no tree but those with an ask
+that was open then, and only that ask, even once it's closed (`useShownTrees`), with no number in
 the tree's heading. While the connection is lost its raiser reads Can't tell and it
 has no stop mark, nor the notice of the question it was merged with. An open ask the
 last read didn't check says "bunki couldn't check this ask again. This is what
@@ -207,7 +252,7 @@ rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
-rail with its band in both views, the home view, and a conversation in both
+rail in both views, the Waiting screen, the home view, and a conversation in both
 orders with its tool calls hidden and shown. The top bar also names
 the window's workspace and, in the app, has "New window", which opens a
 window on the chooser. While the window chooses its workspace the main area
@@ -240,8 +285,8 @@ of its sessions are listed then. A window on that workspace shows:
 | `mid-refresh` | "niwa's refresh of this workspace stopped partway, so its sessions aren't listed. They're still there." |
 | `sessions-unreadable` | "this workspace's sessions are unreadable: niwa couldn't read its session records" |
 
-The line has `role="status"`. With each, the band's heading ends in "incomplete" and the sentence is "Some
-sessions may be missing.", never that nothing waits. A window on another
+The line has `role="status"`. With each, the count takes a plus and the sentence
+is that some sessions may be missing, never that nothing waits. A window on another
 workspace says nothing of it.
 
 `GET /api/workspaces` leaves out a workspace in the first two states just as it
@@ -286,8 +331,7 @@ isn't responding.", since the list already says what's wrong. A page with no
 window workspace can't tell whose session the read failed for, so it says both.
 A removed session's conversation stays "no longer listed" while only another
 workspace can't be read. `ui/test/unread.test.tsx` covers the three states in
-the window, the order of the answers, the chooser and the form; the band's words
-while a window chooses are in `ui/test/window.test.tsx`.
+the window, the order of the answers, the chooser and the form.
 
 ## Warnings shown over a new session
 
@@ -325,19 +369,17 @@ warnings over the home view, in that load only, until the next such start.
 
 ## The home view and the conversation
 
-The home view takes its count of working sessions and
-its trees, items, lines and Turn ended from the `Rail` the band draws, so
-it draws what the band does, but for an ask kept open while the band has no
-tree, which each view keeps by itself; its counts line reads "N working · M waiting on
-you", with the band's ending and its sentence as hover text, and without the
-"waiting on you" part until the needs have answered, or while nothing was found
-and the list or some tree isn't read. A short list with no session reads
-"0 working · incomplete" rather than "No sessions yet.". This line may wrap in
-a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
-once the band has settled, one read at a time and those with no answer yet
+The home view takes its count of working sessions, its trees and Turn ended from
+the same `Rail` as the Waiting screen. A session at work that asked something
+isn't among the working ones, since its row reads Waiting on you. Its counts line reads "N working · M
+waiting on you", with the count's own text for M and its sentences as hover text.
+A short list with no session reads "0 working · 0+ waiting on you" rather than
+"No sessions yet.". This line may wrap in a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
+one read at a time and those with no answer yet
 first, since bunki-core answers 503 to a conversation read past its two
-slots (`useConversations` in `Home.tsx`): a session with a permission request bunki holds
-shows its `PermissionCard` in place under its item, answerable there, any
+slots and the session opened next needs the other one (`useConversations` in
+`ui/src/conversations.ts`; bunki#579 has the case of another window). Leaving the
+view ends its read. On the home view a session with a permission request bunki holds shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows
 the last line with words of its last closing
 message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in

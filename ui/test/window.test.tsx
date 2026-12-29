@@ -8,12 +8,13 @@ import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
-import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
+import { BAND_EMPTY, BAND_EMPTY_HERE } from "../src/Band";
+import { LIST_MAY_LACK } from "../src/waitingCount";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
-import type { Problem, TaskEntry, Workspaces } from "../src/types";
+import type { Need, Problem, TaskEntry, Workspaces } from "../src/types";
 import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
@@ -154,22 +155,22 @@ test("a window lists only its own workspace's sessions and names the workspace",
 for (const { what, workspace, subject, short } of [
   { what: "another workspace's folder leaves a window's count whole", workspace: new FakeWorkspace(WS), subject: OTHER, short: false },
   { what: "a folder whose path starts with the window's leaves its count whole", workspace: new FakeWorkspace(WS), subject: `${WS}-old`, short: false },
-  { what: "the window's own workspace ends its count in incomplete", workspace: new FakeWorkspace(WS), subject: WS, short: true },
-  { what: "niwa ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "niwa", short: true },
-  { what: "one session ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "session 1b2c", short: true },
-  { what: "any workspace's folder ends the count in incomplete on a page with no window workspace", workspace: undefined, subject: OTHER, short: true },
+  { what: "the window's own workspace gives its count a plus", workspace: new FakeWorkspace(WS), subject: WS, short: true },
+  { what: "niwa gives a window's count a plus", workspace: new FakeWorkspace(WS), subject: "niwa", short: true },
+  { what: "one session gives a window's count a plus", workspace: new FakeWorkspace(WS), subject: "session 1b2c", short: true },
+  { what: "any workspace's folder gives the count a plus on a page with no window workspace", workspace: undefined, subject: OTHER, short: true },
 ]) {
   test(`a problem with ${what}`, async (t) => {
     const core = new FakeCore();
     core.problems = [{ subject, error: "it can't be read" }];
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
       const working = workspace === undefined ? 2 : 1;
-      const said = ["band-heading", "band-empty", "home-counts", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      const said = ["rail-waiting", "home-counts", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
       assert.deepEqual(
         said,
         short
-          ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
-          : ["Waiting on you", BAND_EMPTY_HERE, `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
+          ? ["Waiting on you0+", `${working} working · 0+ waiting on you`, LIST_MAY_LACK]
+          : ["Waiting on you", `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
       );
       assert.equal(root.textContent.includes(`${subject}: it can't be read`), short, "the list names the problems its count goes by, and no other");
     });
@@ -178,14 +179,14 @@ for (const { what, workspace, subject, short } of [
 
 for (const { what, workspace, heading, empty } of [
   { what: "a window on one workspace says nothing waits in it", workspace: new FakeWorkspace(WS), heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." },
-  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you 1", empty: undefined },
+  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you1", empty: "1 session waits on you." },
 ]) {
   test(`while another workspace's session waits, ${what}`, async (t) => {
     const core = new FakeCore();
     core.tasks = [task("in-ws", WS), { ...task("in-other", OTHER), mark: "waiting", wait: { kind: "question", card: false } }];
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
-      const said = ["band-heading", "band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
-      assert.deepEqual(said, [heading, empty, empty]);
+      const said = ["rail-waiting", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(said, [heading, empty]);
     });
   });
 }
@@ -193,8 +194,7 @@ for (const { what, workspace, heading, empty } of [
 test("a page with no window workspace says nothing waits on the whole computer", async (t) => {
   const core = new FakeCore();
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
-    const said = ["band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
-    assert.deepEqual(said, [BAND_EMPTY, BAND_EMPTY]);
+    assert.equal(byClass(root, "home-empty")[0]?.textContent, BAND_EMPTY);
   });
 });
 
@@ -211,27 +211,27 @@ for (const { what, opened, listed, problems } of [
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
       assert.equal(byClass(root, "chooser").length, 1);
       assert.equal(byClass(root, "home").length, 0);
-      assert.equal(byClass(root, "band")[0]?.textContent, `Waiting on you${BAND_CHOOSE}`);
+      assert.equal(byClass(root, "rail-waiting").length, 0, "there's no Waiting screen to open");
       for (const wrong of [BAND_EMPTY, BAND_EMPTY_HERE, "No sessions yet."]) {
         assert.ok(!root.textContent.includes(wrong), root.textContent);
       }
       await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
-      assert.ok(byClass(root, "band-heading")[0]?.textContent.startsWith("Waiting on you 1"), root.textContent);
+      assert.ok(byClass(root, "rail-waiting")[0]?.textContent.startsWith("Waiting on you1"), root.textContent);
     });
   });
 }
 
-test("another workspace's problem before the window's own doesn't hide it: the count still ends in incomplete", async (t) => {
+test("another workspace's problem before the window's own doesn't hide it: the count still has its plus", async (t) => {
   const core = new FakeCore();
   core.problems = [OTHER, WS].map((subject) => ({ subject, error: "it can't be read" }));
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
-    assert.equal(byClass(root, "band-heading")[0]?.textContent, "Waiting on you · incomplete");
-    assert.equal(byClass(root, "home-counts")[0]?.textContent, "1 working · incomplete");
+    assert.equal(byClass(root, "rail-waiting")[0]?.textContent, "Waiting on you0+");
+    assert.equal(byClass(root, "home-counts")[0]?.textContent, "1 working · 0+ waiting on you");
   });
 });
 
 for (const { opened, subject, heading } of [
-  { opened: WS, subject: OTHER, heading: "Waiting on you · incomplete" },
+  { opened: WS, subject: OTHER, heading: "Waiting on you0+" },
   { opened: null, subject: WS, heading: "Waiting on you" },
 ]) {
   test(`a window opened on ${opened ?? "no workspace"} that picks ${OTHER} reads "${heading}" with a problem in ${subject}`, async (t) => {
@@ -242,7 +242,7 @@ for (const { opened, subject, heading } of [
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
       await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
       assert.deepEqual(rowNames(root), ["in-other"]);
-      assert.equal(byClass(root, "band-heading")[0]?.textContent, heading);
+      assert.equal(byClass(root, "rail-waiting")[0]?.textContent, heading);
     });
   });
 }
@@ -995,4 +995,33 @@ test("a start in another workspace is still asked a window for when storage refu
   const got: string[] = [];
   ws.started?.(OTHER, (s) => got.push(s))();
   assert.deepEqual(got, []);
+});
+
+test("a question opened in one workspace is closed in the next one the window shows", async (t) => {
+  const core = new FakeCore();
+  const asked: Need = { identity: "q1", need_kind: "ask", text: "Which one?", shortened: false, notify_text: "Which one?", choices: [], age_seconds: 60, raised_by: { name: "anchor-a" } };
+  // Check again has the page read the workspaces once more.
+  const bridge = {
+    observe: () => {},
+    listed: () => {},
+    onSelect: () => () => {},
+    notificationsOff: async () => false,
+    onNotificationsOff: () => () => {},
+    recheck: async () => {},
+    githubSignIn: async () => "signed-in" as const,
+  };
+  core.workspaces = { ...READY, setup: [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] };
+  await mounted(t, <App fetchFn={withNeeds(core.fetch, () => [asked])} workspace={new FakeWorkspace(WS)} bridge={bridge} />, async (root) => {
+    const toggles = () => byClass(root, "ask-toggle").map((e) => e.getAttribute("aria-expanded"));
+    await click(byClass(root, "rail-waiting")[0]);
+    await click(byClass(root, "ask-toggle")[0]);
+    assert.deepEqual(toggles(), ["true"]);
+    // niwa no longer lists the workspace.
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => w.root !== WS) };
+    await click(byClass(root, "setup-check")[0]);
+    await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+    assert.deepEqual(rowNames(root), ["in-other"]);
+    await click(byClass(root, "rail-waiting")[0]);
+    assert.deepEqual(toggles(), ["false"]);
+  });
 });

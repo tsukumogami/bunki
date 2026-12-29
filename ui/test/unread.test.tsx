@@ -9,7 +9,8 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
+import { BAND_EMPTY_HERE } from "../src/Band";
+import { LIST_MAY_LACK } from "../src/waitingCount";
 import { goneSentence, NO_WORKSPACES, READING_WORKSPACES, UNREAD_WORKSPACES } from "../src/Chooser";
 import { CANT_START_UNLISTED, CANT_START_UNREAD } from "../src/NewTask";
 import { HELD_NO_LONGER_LISTED, HELD_NOT_IN_LIST, NOT_RESPONDING } from "../src/TaskList";
@@ -304,8 +305,8 @@ for (const state of STATES) {
         }
         notCalledGone(root, state);
         assert.ok(root.textContent.includes(`${WS}: ${WORDS[state]}`), root.textContent);
-        assert.equal(said(root, "band-empty"), LIST_SHORT.why);
-        assert.equal(said(root, "home-empty"), LIST_SHORT.why);
+        assert.equal(said(root, "rail-count"), "0+");
+        assert.equal(said(root, "home-empty"), LIST_MAY_LACK);
         assert.ok(!root.textContent.includes(BAND_EMPTY_HERE), "the window says nothing waits");
 
         core.state.delete(WS);
@@ -313,7 +314,8 @@ for (const state of STATES) {
         await poll(t);
         notCalledGone(root, "once niwa reads it again");
         assert.deepEqual(rowNames(root), ["a"]);
-        assert.equal(said(root, "band-empty"), BAND_EMPTY_HERE);
+        assert.equal(byClass(root, "rail-count").length, 0);
+        assert.equal(said(root, "home-empty"), BAND_EMPTY_HERE);
         assert.ok(!root.textContent.includes(WORDS[state]), "the line stays though niwa reads the workspace");
         // The workspaces the page has lack the window's only when they were
         // read while niwa left it out; then they're read once more.
@@ -330,8 +332,8 @@ for (const state of STATES) {
     await withPage(t, core, OTHER, async (root) => {
       assert.deepEqual(rowNames(root), ["b"]);
       assert.ok(!byClass(root, "tasks")[0]?.textContent.includes(WS), root.textContent);
-      assert.equal(said(root, "band-heading"), "Waiting on you");
-      assert.equal(said(root, "band-empty"), BAND_EMPTY_HERE);
+      assert.equal(said(root, "rail-waiting"), "Waiting on you");
+      assert.equal(said(root, "home-empty"), BAND_EMPTY_HERE);
       assert.equal(said(root, "home-counts"), "1 working · 0 waiting on you");
     });
   });

@@ -12,6 +12,7 @@ import {
   type QuestionReply,
   type StartWarnings,
 } from "./api";
+import { useAskStates, useShownTrees } from "./askStates";
 import { Chooser } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { CardPlace, usePointer } from "./cardPlace";
@@ -29,11 +30,15 @@ import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
+import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
+import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
 import { hear, NOTHING_HEARD, standing } from "./unread";
 import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
+import { WaitingCount, WaitingScreen } from "./WaitingScreen";
+import { rowWaits, waitingOf } from "./waitingCount";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
@@ -174,6 +179,7 @@ function inHidden(element: Element): boolean {
 
 export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
   usePointer();
+  useSettle();
   // The last session list and the last workspaces document, with the order they
   // came in: order goes up as a list is asked for and as a document arrives.
   const [heard, tell] = useReducer(hear, NOTHING_HEARD);
@@ -191,13 +197,12 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         : { ...fullList, tasks: fullList.tasks.filter((t) => t.workspace_root === root), problems: fullList.problems.filter((p) => concerns(p, root)) },
     [fullList, root],
   );
-  // The main area shows one of three views: the home view (no session
-  // selected, the form closed), the selected session's conversation, or the
-  // new-session form. A session is never selected while the form is open.
-  const [selected, setSelected] = useState<string | null>(null);
+  // The screen last asked for (screen.ts), which `go` alone sets. The home
+  // view stands in for Overview.
+  const [asked, setAsked] = useState<Screen>(OVERVIEW);
+  const selected = openedSession(asked);
   // Each session's unsent text, kept while another view shows.
   const [drafts] = useState(() => new Drafts());
-  const [formAsked, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
   // The conversation is read a window at a time: the latest window, which
@@ -276,7 +281,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // look at this.
   const setup = useMemo(() => setupItems(workspaces), [workspaces]);
   const withheld = startsWithheld(workspaces);
-  const formOpen = formAsked && !withheld;
+  const screen = shownScreen(asked, { choosing, withheld });
+  const formOpen = screen.name === "new-session";
   // checkAgain has the desktop app check the setup again, then the form read
   // the workspaces document again (setupReads), which carries the result. A
   // check the app refuses or fails changes nothing, and the document read
@@ -327,7 +333,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   }, [checkOnOpen, checkAgain]);
   useEffect(() => {
     if (withheld) {
-      setFormOpen(false);
+      setAsked((was) => (was.name === "new-session" ? OVERVIEW : was));
     }
   }, [withheld]);
 
@@ -381,7 +387,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // mark, its line and, for the header, the whole wait. The line's words
   // name a session by its listed name and a need by the text the needs
   // reads hold.
-  const shownWaits = useMemo((): SessionWaits => {
+  const saidWaits = useMemo((): SessionWaits => {
     const tasks = list?.tasks ?? [];
     const names = new Map(tasks.map((t) => [t.id, t.name]));
     return sessionWaits(tasks, waits, { needs, names, now: clock, lost: listFailed }, modes);
@@ -397,9 +403,17 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // problem is another workspace's.
   const listShort = list !== null && shortFor(list.problems, root);
   const rail = useMemo((): Rail => {
-    const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now(), listShort });
-    return { arranged, waits: shownWaits, band: choosing ? whileChoosing(band) : { ...band, inWorkspace: typeof root === "string" } };
-  }, [arranged, needs, shownWaits, waits, raisers, listShort, root, choosing]);
+    const now = Date.now();
+    const read = needsBand(arranged, needs, { waits: saidWaits, reads: waits, raisers, prior: placement.current, now, listShort });
+    const band = choosing ? whileChoosing(read) : { ...read, inWorkspace: typeof root === "string" };
+    const waiting = waitingOf(band, list !== null);
+    const names = new Map([...arranged.placed.values()].map((p) => [p.task.id, p.task.name]));
+    return { arranged, waits: rowWaits(saidWaits, waiting, waits, { needs, names, now }), band, waiting };
+  }, [arranged, needs, saidWaits, waits, raisers, listShort, root, choosing, list]);
+  // Which questions the person has open, and the trees as drawn, kept here so
+  // that both outlive the screen that shows them.
+  const asks = useAskStates(root);
+  const trees = useShownTrees(rail.band, asks, root);
   // Placement is kept from the band that was drawn, never from one
   // abandoned mid-render, so it's stored after the draw commits.
   useEffect(() => {
@@ -752,22 +766,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     if (region.current !== null) {
       region.current.scrollTop = 0;
     }
-  }, [selected, formOpen]);
-
-  // leave drops the selected session, if any. Its conversation is unmounted;
-  // the text typed and not sent in its message box stays in drafts, and a
-  // late read of the conversation is dropped by the generation.
-  const leave = useCallback(() => {
-    if (selection.current.id === null) {
-      return;
-    }
-    selection.current = { id: null, generation: selection.current.generation + 1 };
-    setSelected(null);
-    setConversation(null);
-    forget(selection.current.generation);
-    setConversationFailed(false);
-    setSteps({ status: "none" });
-  }, [forget]);
+  }, [asked, formOpen]);
 
   // movedOn says another view was picked since the form was last opened, by
   // the person or by a start another window handed over, so a start answered
@@ -776,47 +775,38 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // because a start's answer calls the handler of the draw it was asked in.
   const movedOn = useRef(false);
 
-  // goHome shows the home view: no session selected and the form closed.
-  const goHome = useCallback(() => {
-    movedOn.current = true;
-    leave();
-    setStartedNotice(null);
-    setFormOpen(false);
-  }, [leave]);
-
-  // openForm shows the new-session form in the main area. The conversation
-  // and the form never show together, so the selected session is left.
-  const openForm = useCallback(() => {
-    movedOn.current = false;
-    leave();
-    setStartedNotice(null);
-    setFormOpen(true);
-  }, [leave]);
-  // The ways to the form are handed out only while a session can start.
-  const offerForm = withheld ? undefined : openForm;
-
-  // show selects a session and closes the form.
-  const show = useCallback(
-    (id: string) => {
-      movedOn.current = true;
-      setFormOpen(false);
+  // go shows a screen, and is the only way the page changes the one it's on.
+  // Leaving a conversation unmounts it: the text typed and not sent in its
+  // message box stays in drafts, and a late read of it is dropped by the
+  // generation. Going to the conversation that's open reads nothing again.
+  const go: Go = useCallback(
+    (to) => {
+      movedOn.current = to.name !== "new-session";
       setStartedNotice(null);
+      setAsked((was) => (sameScreen(was, to) ? was : to));
+      const id = openedSession(to);
       if (id === selection.current.id) {
         return;
       }
       const generation = selection.current.generation + 1;
       selection.current = { id, generation };
-      setSelected(id);
       setConversation(null);
       forget(generation);
-      setConversationState("loading");
       setConversationFailed(false);
       setSteps({ status: "none" });
-      void loadConversation(id, generation);
-      void loadSteps(id, generation);
+      if (id !== null) {
+        setConversationState("loading");
+        void loadConversation(id, generation);
+        void loadSteps(id, generation);
+      }
     },
     [loadConversation, loadSteps, forget],
   );
+  const goHome = useCallback(() => go(OVERVIEW), [go]);
+  const openForm = useCallback(() => go(NEW_SESSION_FORM), [go]);
+  const show = useCallback((id: string) => go({ name: "conversation", id }), [go]);
+  // The ways to the form are handed out only while a session can start.
+  const offerForm = withheld ? undefined : openForm;
 
   // select is a click on a row or a band entry: on the selected session it
   // goes home, on any other it shows that session.
@@ -957,17 +947,17 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // the next Tab lands on the new view's first control and not back at the
   // top of the page. A control that's still there, a row or the wordmark,
   // keeps focus.
-  const viewed = useRef({ selected, formOpen, choosing });
+  const viewed = useRef({ asked, formOpen, choosing });
   useEffect(() => {
-    if (viewed.current.selected === selected && viewed.current.formOpen === formOpen && viewed.current.choosing === choosing) {
+    if (viewed.current.asked === asked && viewed.current.formOpen === formOpen && viewed.current.choosing === choosing) {
       return;
     }
-    viewed.current = { selected, formOpen, choosing };
+    viewed.current = { asked, formOpen, choosing };
     const active = document.activeElement;
     if (active === null || active === document.body || !document.body.contains(active) || inHidden(active)) {
       region.current?.focus();
     }
-  }, [selected, formOpen, choosing]);
+  }, [asked, formOpen, choosing]);
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const question = conversation?.question;
@@ -975,9 +965,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // askedIn is the open session once it has asked a question here. The slot
   // then stays, since it may hold what the person typed after the question went.
   const [askedIn, setAskedIn] = useState<string | null>(null);
-  const asked = question !== undefined || askedIn === selected ? selected : null;
-  if (asked !== askedIn) {
-    setAskedIn(asked);
+  const slotFor = question !== undefined || askedIn === selected ? selected : null;
+  if (slotFor !== askedIn) {
+    setAskedIn(slotFor);
   }
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
@@ -985,7 +975,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // With nothing to show, the conversation gets no card at all rather than an
   // empty one: it keeps the reading position by whether there is one. Once the
   // session has asked a question, its slot counts as one, empty or not.
-  const carded = conversation?.card !== undefined || asked !== null || noticed !== undefined;
+  const carded = conversation?.card !== undefined || slotFor !== null || noticed !== undefined;
   // While niwa can't read the window's workspace, a conversation read fails for
   // that, not because bunki doesn't respond. The list's own line says so. A page
   // with no window workspace can't tell whose session failed, so it says both.
@@ -1054,16 +1044,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           onRefused={onRefused}
           onChanged={started}
           rail={rail}
-          waits={shownWaits}
+          waits={rail.waits}
           notificationsOff={notifyOff}
           mayLack={(fullList?.problems.length ?? 0) > 0}
           viewStore={viewStore}
           top={
-            offerForm !== undefined && (
-              <button type="button" className="rail-new" onClick={offerForm}>
-                {NEW_SESSION}
-              </button>
-            )
+            <>
+              {offerForm !== undefined && (
+                <button type="button" className="rail-new" onClick={offerForm}>
+                  {NEW_SESSION}
+                </button>
+              )}
+              {/* A window with no workspace has no Waiting screen to open. */}
+              {!choosing && <WaitingCount waiting={rail.waiting} lost={lost} current={screen.name === "waiting"} onOpen={() => go(WAITING)} />}
+            </>
           }
         />
       </aside>
@@ -1074,13 +1068,18 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         )}
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
-        {choosing && !formOpen && (
+        {screen.name === "workspaces" && (
           <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
         )}
-        {!choosing && selected === null && !formOpen && (
+        {screen.name === "waiting" && (
+          <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
+        )}
+        {screen.name === "overview" && (
           <Home
             list={list}
             rail={rail}
+            trees={trees}
+            asks={asks}
             onSelect={show}
             onNew={offerForm}
             fetchFn={fetchFn}
@@ -1095,7 +1094,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             name={selectedName}
             mark={selectedMark}
             gone={selectedGone}
-            wait={selected === null ? undefined : shownWaits.get(selected)}
+            wait={selected === null ? undefined : rail.waits?.get(selected)}
             conversation={shownConversation}
             state={conversationState}
             earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}

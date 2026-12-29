@@ -1,6 +1,6 @@
 // Covers where the Stuck fault and the owner's turn are drawn in the rail:
 // a collapsed tree node counts the Stuck sessions it hides beside its
-// toggle, a mode answer never moves a row or changes the band's count, and
+// toggle, a mode answer never moves a row or changes the count over the list, and
 // the page works its wait lines out against a clock that moves on, so a
 // "today" time and "Recorded Nm" don't go stale.
 import { strict as assert } from "node:assert";
@@ -12,6 +12,7 @@ import { App, WAIT_CLOCK_MS } from "../src/App";
 import type { LineageByRoot } from "../src/lineage";
 import { toggleLabel, stuckLabel } from "../src/SessionTree";
 import { TaskList } from "../src/TaskList";
+import { WaitingCount } from "../src/WaitingScreen";
 import type { TaskEntry, TaskList as TaskListDoc, WaitDoc } from "../src/types";
 import { OWNER_TURN, RECORDED, sessionWaits, timeWords, type ModeRead, type SessionWaits, type WaitRead } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -85,7 +86,9 @@ function shown(m: ReadonlyMap<string, ModeRead> = modes): SessionWaits {
 }
 
 function rail(waits: SessionWaits): ReactElement {
-  return <TaskList list={list} rail={railFor(list, { lineage })} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} />;
+  const from = railFor(list, { lineage });
+  const top = <WaitingCount waiting={from.waiting} lost={false} current={false} onOpen={() => {}} />;
+  return <TaskList list={list} rail={from} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} top={top} />;
 }
 
 async function mounted(ui: ReactElement, body: (root: FakeElement) => Promise<void>): Promise<void> {
@@ -148,10 +151,9 @@ test("a collapsed node shows a small Stuck mark and the number of Stuck sessions
   assert.equal(stuckLabel(2), "2 stuck sessions hidden below");
 });
 
-test("a Stuck or owner's-turn stop never moves a row or changes the band's count", () => {
+test("a Stuck or owner's-turn stop never moves a row or changes the count over the list", () => {
   const order = (html: string) => [...html.matchAll(/<span class="task-name">([^<]*)<\/span>/g)].map((m) => m[1]);
-  const count = (html: string) => /<span class="band-count">([^<]*)<\/span>/.exec(html)?.[1];
-  const entries = (html: string) => (html.match(/class="band-entry/g) ?? []).length;
+  const count = (html: string) => /<span class="rail-count[^"]*">([^<]*)<\/span>/.exec(html)?.[1];
   const pending = renderToStaticMarkup(rail(shown(new Map())));
   const first = renderToStaticMarkup(rail(shown()));
   assert.ok(first.includes("mark-stuck"), "the Stuck mark is drawn");
@@ -164,7 +166,6 @@ test("a Stuck or owner's-turn stop never moves a row or changes the band's count
   for (const html of [failed, pending]) {
     assert.deepEqual(order(html), order(first));
     assert.equal(count(html), count(first));
-    assert.equal(entries(html), entries(first));
   }
   assert.ok(failed.includes("Can't tell what it waits for") || failed.includes("Can&#x27;t tell what it waits for"), "the failed read reads can't tell");
 });
