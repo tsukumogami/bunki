@@ -116,7 +116,7 @@ test("startTask reads refusals, unreadable answers and a refused credential", as
   assert.deepEqual(await startTask(async () => reply(400, { reason: "bad-request" }), req), { result: "not-sent" });
 });
 
-test("Start is off without a workspace, for an empty request and while starting", () => {
+test("a start can't go without a workspace, for an empty request or while starting", () => {
   assert.equal(canStart(form, false), true);
   assert.equal(canStart(form, true), false);
   assert.equal(canStart({ ...form, text: "  \n" }, false), false);
