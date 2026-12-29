@@ -795,6 +795,41 @@ A refusal, or an answer that can't be read, closes the question and is said unde
 the header, after the wait's lines and before the step history, so a long history
 doesn't push it out of a low window. The menu offers the removal again.
 
+## The pane beside a conversation
+
+`paneOf` in `ui/src/paneShape.ts` says what a window of a given width shows of the
+pane: beside the conversation, in its place, or folded. The pane gives way before the
+list does. Its room is the window without the list as the person chose it and without
+the 400 pixels the main area keeps. It narrows with that room from the chosen width
+down to 320 pixels, and then folds. A list that folded for lack of room therefore
+leaves the pane none. No width changes what the person chose.
+
+The pane takes the conversation's place for one of two reasons. Opened where it has
+no room, it does so only until there is room. Enlarged, it stays there until the
+person goes back. Opening is a choice that's kept, and going back isn't one.
+`ui/test/paneShape.test.ts` has the widths where each of this changes.
+
+`SidePane` in `ui/src/SidePane.tsx` draws the tabs and one button, which enlarges the
+pane or goes back to the conversation. It's the same element in both places, so it
+keeps the focus. For `SETTLE_MS` after a change of place the pane takes no press of
+the pointer, since something else is under it then. Another session keeps the picked
+tab and starts its content anew. A tab calls `onGone` when what holds the focus in it
+is about to go, and the focus then moves to the tab's button.
+
+Beside the conversation the pane is part of the panel and has its colours. In the
+conversation's place it's the sheet, with the text at a conversation's size, so a
+rule for the sheet's place or its corners names `.pane.over` beside `.main`.
+
+The Steps tab (`ui/src/StepsTab.tsx`) reads what the step line reads and lists each
+workflow's steps, oldest first and the current one last. A state's name is put in
+words by `stepWords`, with koto's own name and the full time in a box that shows by
+pointer and by key. That box opens upwards but for the first two rows, so it never
+makes the pane scroll. A workflow without `history` says "The step history can't be
+read." over the one step that's known, its state now, which has no time then.
+`core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
+read and a lost connection each have a sentence, and no list.
+`ui/test/sidepane.test.tsx` covers the pane and the tab.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
