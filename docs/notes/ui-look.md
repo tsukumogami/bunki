@@ -59,7 +59,9 @@ and its word turns to `--rail-ink`. The button that removes a session has
 and 8% darker while pressed, in light and dark alike, so that a press never
 looks like more of the same. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
-under the pointer, and it turns to `--ink` while pressed. The selected row in
+under the pointer, and it turns to `--ink` while pressed. The name and the question
+on a card of the Waiting screen look the same under the pointer and pressed, and
+have only the focus outline. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
 `--rail-selected-press`, its own fill mixed with a little of the ink, so it stays
 apart from the other rows. The word Stuck turns to `--rail-danger-lit` on those two. Each surface

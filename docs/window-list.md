@@ -266,8 +266,9 @@ Switch the system between light and dark, and bunki follows, with nothing to set
 
 Point at a button, a row or a link and it changes, so it's clear what a click would land on. Press
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
+So do the name and the question on a card of the Waiting screen, which open what they name.
 
-- test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else" 887876f7aaa8
+- test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else, and a Waiting card's name and question stay as they are" a94f0eadf69d
 - test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" eaa35d7bfae3
 - test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 92c14d4db5d9
 

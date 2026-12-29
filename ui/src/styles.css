@@ -2978,18 +2978,15 @@ code,
   box-shadow: 0 1px 2px var(--sheet-card-shade);
 }
 
-/* A little wider than its words on both sides, as the question under it is, for
- * the sake of its fill. Where the name would have next to no room, as in a narrow
- * window zoomed in, the age goes under it. */
+/* Where the name would have next to no room, as in a narrow window zoomed in, the
+ * age goes under it. */
 .waiting-card-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 var(--s-2);
-  width: calc(100% + 2 * var(--s-1));
-  margin-right: calc(-1 * var(--s-1));
-  margin-left: calc(-1 * var(--s-1));
-  padding: 0 var(--s-1);
+  width: 100%;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--ink);
@@ -3073,6 +3070,14 @@ code,
 .waiting-card .need-text {
   font-size: var(--t-talk);
   line-height: var(--lh-talk);
+}
+
+/* It takes no fill here, so it's as wide as its words' room. */
+.waiting-card .ask-toggle {
+  width: 100%;
+  margin-right: 0;
+  margin-left: 0;
+  padding: 0;
 }
 
 .waiting-card .hand-off {
@@ -4008,9 +4013,9 @@ code,
 /*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill changes, so nothing moves or resizes. The ink
- * of the header's grey dots goes with it, and two looks further down. Other
- * controls with a rule of their own, such as Tree and Flat in the list, have it
- * beside their other styles.
+ * of the header's grey dots goes with it, and two looks further down. What
+ * takes no fill is there too. Other controls with a rule of their own, such as
+ * Tree and Flat in the list, have it beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
@@ -4042,6 +4047,15 @@ code,
 
 :root .rail-new:enabled:hover {
   border-color: var(--accent);
+}
+
+/* The name and the question of a card on the Waiting screen read as its words,
+ * and take no fill. The focus has its outline there as everywhere. */
+:root .waiting-card-heading:enabled:hover,
+:root .waiting-card-heading:enabled:active,
+:root .waiting-card .ask-toggle:enabled:hover,
+:root .waiting-card .ask-toggle:enabled:active {
+  background: none;
 }
 
 /*

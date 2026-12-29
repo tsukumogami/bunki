@@ -17,8 +17,6 @@
     { "file": "src/styles.css", "selector": ".column", "property": "padding", "value": "22px 20px" },
     { "file": "src/styles.css", "selector": ".home-empty", "property": "margin", "value": "0 0 18px" },
     { "file": "src/styles.css", "selector": ".waiting-title", "property": "margin", "value": "0 0 2px" },
-    { "file": "src/styles.css", "selector": ".waiting-card-heading", "property": "margin-right", "value": "calc(-1 * var(--s-1))" },
-    { "file": "src/styles.css", "selector": ".waiting-card-heading", "property": "margin-left", "value": "calc(-1 * var(--s-1))" },
     { "file": "src/styles.css", "selector": ".waiting-open", "property": "margin-top", "value": "10px" },
     { "file": "src/styles.css", "selector": ".overview h3", "property": "margin", "value": "18px 0 6px" },
     { "file": "src/styles.css", "selector": ".overview-entry, .chooser-choice", "property": "gap", "value": "10px" },

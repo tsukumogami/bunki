@@ -167,6 +167,16 @@ function inRunningText(e: El): boolean {
   return e.tag === "a" && p !== null;
 }
 
+// The name and the question of a card on the Waiting screen read as its words and
+// answer nothing: they look the same under the pointer and pressed.
+function isStill(e: El): boolean {
+  let p = e.parent;
+  while (p !== null && !p.classes.has("waiting-card")) {
+    p = p.parent;
+  }
+  return p !== null && (e.classes.has("waiting-card-heading") || e.classes.has("ask-toggle"));
+}
+
 function hasPair(fg: string, bg: string, kind: "text" | "mark"): boolean {
   return config.pairs.some((p) => p.fg === fg && p.bg === bg && (p.kind === kind || (kind === "mark" && p.kind === "text")));
 }
@@ -197,6 +207,14 @@ function problems(on: Sheet, e: El): string[] {
     }
   }
   if (isOff(e)) {
+    return out;
+  }
+  if (isStill(e)) {
+    for (const [when, state] of looks) {
+      if (fill(on, e, state) !== fill(on, e, null)) {
+        out.push(`${when}, it takes a fill`);
+      }
+    }
     return out;
   }
   // look is what answers: the fill, or a link's colour and its underline. New
@@ -247,7 +265,7 @@ function problems(on: Sheet, e: El): string[] {
   return out;
 }
 
-test("every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else", () => {
+test("every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else, and a Waiting card's name and question stay as they are", () => {
   let on = 0;
   let off = 0;
   const wrong = new Set<string>();
@@ -266,6 +284,14 @@ test("every button, row and link on every view changes its fill under the pointe
   assert.deepEqual([...wrong], []);
   assert.ok(on > 100, `only ${on} controls were found`);
   assert.ok(off > 5, `only ${off} controls that are off were found`);
+  const still = pages.flatMap(([, page]) => controls(page).filter(isStill));
+  for (const kind of ["waiting-card-heading", "ask-toggle"]) {
+    const e = still.find((c) => c.classes.has(kind));
+    assert.ok(e !== undefined, `no card's ${kind} was found`);
+    const own = kind === "ask-toggle" ? ".waiting-card .ask-toggle" : ".waiting-card-heading";
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${own}:enabled:hover {\n background: var(--hover);\n}`, "plant.css"), e), ["under the pointer, it takes a fill", "pressed, it takes a fill"]);
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${own}:enabled:active {\n background: var(--press);\n}`, "plant.css"), e), ["pressed, it takes a fill"]);
+  }
 });
 
 test("the rail's, the main area's, the filled and the removing button's looks are each their own pair", () => {
@@ -300,7 +326,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, the icon bar's number, Overview's search field and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the edges of the list and the pane, the icon bar's number, Overview's search field, a Waiting card's name and question and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -327,6 +353,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
+    ":root .waiting-card-heading:enabled:hover, :root .waiting-card-heading:enabled:active, :root .waiting-card .ask-toggle:enabled:hover, :root .waiting-card .ask-toggle:enabled:active { background: none; }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
   ]);
