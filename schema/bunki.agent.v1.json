@@ -1,0 +1,204 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.agent.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "type": "string"
+    },
+    "earlier": {
+      "type": "boolean"
+    },
+    "end": {
+      "type": "string"
+    },
+    "error": {
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "prompt",
+              "burst",
+              "message",
+              "closing",
+              "no_closing",
+              "permission",
+              "unknown_command",
+              "omitted",
+              "asked"
+            ],
+            "type": "string"
+          },
+          "list": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "about": {
+                  "type": "string"
+                },
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "ended_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "file_count": {
+                  "type": "integer"
+                },
+                "files": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "command",
+                    "read",
+                    "change",
+                    "agent",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer"
+                },
+                "state": {
+                  "enum": [
+                    "running",
+                    "background",
+                    "done",
+                    "failed",
+                    "denied",
+                    "stopped",
+                    "unknown"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "about",
+                "id",
+                "kind",
+                "state"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "allowed",
+              "denied",
+              "ended_in_session",
+              "declined",
+              "refused",
+              "withdrawn",
+              "answered",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "not_open",
+              "left",
+              "no_answer",
+              "interrupted",
+              "stopped",
+              "bunki_closed",
+              "exited",
+              "cannot_show"
+            ],
+            "type": "string"
+          },
+          "request": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "bunki.agent/v1",
+      "type": "string"
+    },
+    "start": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "nothing_recorded",
+        "other_agent",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "task": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "agent",
+    "items",
+    "schema",
+    "status",
+    "task"
+  ],
+  "title": "bunki.agent/v1",
+  "type": "object"
+}

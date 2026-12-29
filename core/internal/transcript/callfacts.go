@@ -418,9 +418,9 @@ func unread(raw []byte, l line) bool {
 // reads on for what became of its calls there. The other kind runs to the
 // record's end, unless that's past what one read may take: a call with no
 // result by then can have one that wasn't read.
-func (win *window) tellCalls(path, folder string) {
+func (win *window) tellCalls(path string, who whose, folder string) {
 	if win.part {
-		settle(path, win.end, win.calls)
+		settle(path, who, win.end, win.calls)
 	} else if info, err := fsread.Lstat(path); err != nil || info.Size()-win.start > fsread.RecordCaps.MaxBytes {
 		loseOpen(win.calls)
 	}
@@ -446,7 +446,7 @@ func (win *window) tellCalls(path, folder string) {
 // whose result could lie further on is one whose end isn't known. One at work in
 // the background isn't looked for: that it was sent there stays true. Only the
 // calls' facts change, so where a permission line goes doesn't.
-func settle(path string, end int64, calls []Call) {
+func settle(path string, who whose, end int64, calls []Call) {
 	waits := func(c Call) bool { return c.Burst != "" && c.facts.mark == "" }
 	if !slices.ContainsFunc(calls, waits) {
 		return
@@ -455,7 +455,7 @@ func settle(path string, end int64, calls []Call) {
 	// It isn't told of a skipped line: one that long is past laterCaps' byte
 	// cap too, which the size below shows.
 	_, err := fsread.LinesFrom(path, laterCaps, end, func(raw []byte, _ int64) bool {
-		l, ok := classify(raw)
+		l, ok := who.classify(raw)
 		if !ok {
 			if unread(raw, l) {
 				loseOpen(calls)

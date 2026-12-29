@@ -2,7 +2,8 @@
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
 // schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
 // schema/bunki.needs.v1.json, schema/bunki.wait.v1.json,
-// schema/bunki.mode.v1.json and schema/bunki.feed.v1.json, from the Go
+// schema/bunki.mode.v1.json, schema/bunki.agents.v1.json,
+// schema/bunki.agent.v1.json and schema/bunki.feed.v1.json, from the Go
 // types bunki-core encodes them with, so the committed schemas can't drift
 // from what the core serves.
 //
@@ -52,6 +53,8 @@ var Documents = []Document{
 	{Path: "schema/bunki.needs.v1.json", Title: pagedata.NeedsSchema, Type: reflect.TypeOf(pagedata.Needs{})},
 	{Path: "schema/bunki.wait.v1.json", Title: pagedata.WaitSchema, Type: reflect.TypeOf(pagedata.WaitDoc{})},
 	{Path: "schema/bunki.mode.v1.json", Title: pagedata.ModeSchema, Type: reflect.TypeOf(pagedata.ModeDoc{})},
+	{Path: "schema/bunki.agents.v1.json", Title: pagedata.AgentsSchema, Type: reflect.TypeOf(pagedata.Agents{})},
+	{Path: "schema/bunki.agent.v1.json", Title: pagedata.AgentConversationSchema, Type: reflect.TypeOf(pagedata.AgentConversation{})},
 	{Path: "schema/bunki.feed.v1.json", Title: feedSchema, Describe: feedLine},
 }
 
@@ -125,6 +128,14 @@ var overrides = map[string]map[string]any{
 	"Item.time":                  {"format": "date-time", "type": "string"},
 	"Question.raised_at":         {"format": "date-time", "type": "string"},
 
+	"Agents.schema":            {"const": pagedata.AgentsSchema, "type": "string"},
+	"Agents.status":            {"enum": pagedata.AgentsStatuses, "type": "string"},
+	"AgentFact.state":          {"enum": pagedata.AgentStates, "type": "string"},
+	"AgentFact.at":             {"format": "date-time", "type": "string"},
+	"AgentFact.ended_at":       {"format": "date-time", "type": "string"},
+	"AgentConversation.schema": {"const": pagedata.AgentConversationSchema, "type": "string"},
+	"AgentConversation.status": {"enum": conversationStatuses, "type": "string"},
+
 	"Lineage.schema":        {"const": pagedata.LineageSchema, "type": "string"},
 	"Lineage.status":        {"enum": pagedata.LineageStatuses, "type": "string"},
 	"Steps.schema":          {"const": pagedata.StepsSchema, "type": "string"},
@@ -165,6 +176,7 @@ var nullable = map[string]bool{
 var extras = map[string]map[string]any{
 	"StepRun.history":  {"maxItems": 1000, "minItems": 1},
 	"Need.age_seconds": {"minimum": 0},
+	"Agents.agents":    {"maxItems": pagedata.MaxAgents},
 
 	"Question.questions":   {"minItems": 1},
 	"QuestionPart.options": {"minItems": 1},
@@ -174,7 +186,7 @@ var extras = map[string]map[string]any{
 var conversationStatuses = []string{pagedata.StatusOK, pagedata.StatusNothingRecorded, pagedata.StatusOtherAgent, pagedata.StatusUnreadable}
 
 // itemKinds are the kinds a conversation item may have.
-var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindMessage, pagedata.KindClosing, pagedata.KindNoClosing, pagedata.KindPermission, pagedata.KindUnknownCommand, pagedata.KindOmitted}
+var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindMessage, pagedata.KindClosing, pagedata.KindNoClosing, pagedata.KindPermission, pagedata.KindUnknownCommand, pagedata.KindOmitted, pagedata.KindAsked}
 
 var timePtr = reflect.TypeOf((*time.Time)(nil))
 
