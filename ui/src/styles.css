@@ -472,10 +472,14 @@ code,
   background: var(--accent);
 }
 
-/* Its line lies on the sheet's edge. The strip is clear of the rows, and leaves
- * the nearer half of the scrollbar free. */
+/* Clear of the rows and of all but a pixel of the scrollbar. Its line lies on the
+ * sheet's edge, so it isn't in the middle here. */
 .list-edge {
-  right: -5px;
+  right: -8px;
+}
+
+.list-edge::after {
+  left: 1px;
 }
 
 .menu-item {
