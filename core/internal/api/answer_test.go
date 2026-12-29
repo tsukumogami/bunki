@@ -826,19 +826,36 @@ func programOutput(t *testing.T) func() string {
 	}
 }
 
-// masking is text as a failure may show it: with values masked, and with what the
-// environment of this test run holds masked too, since a slip can print all of it.
+// masking is text as a failure may show it, with values masked.
 func masking(text string, values []string) string {
 	for _, v := range values {
 		text = strings.ReplaceAll(text, v, "<a setting>")
 	}
-	for _, v := range os.Environ() {
-		if name, value, _ := strings.Cut(v, "="); len(value) >= 8 {
-			text = strings.ReplaceAll(text, value, "<"+name+">")
-		}
-	}
 	return text[:min(len(text), 8000)]
 }
+
+// emptyEnvironment leaves this process no environment but a PATH until the test
+// ends. A line that prints all of it then shows nothing of whoever runs the tests.
+func emptyEnvironment(t *testing.T) {
+	t.Helper()
+	old := os.Environ()
+	t.Cleanup(func() {
+		os.Clearenv()
+		for _, v := range old {
+			name, value, _ := strings.Cut(v, "=")
+			os.Setenv(name, value)
+		}
+	})
+	os.Clearenv()
+	os.Setenv("PATH", onlyPath)
+}
+
+const (
+	onlyPath = "/usr/bin:/bin"
+	// showEnvironment is the variable that has TestSettingsReachNobodyButKoto print
+	// its environment, as a stray line would.
+	showEnvironment = "BUNKI_TEST_SHOW_ENVIRONMENT"
+)
 
 // TestSettingsReachNobodyButKoto presses through the real runner, with a koto
 // that prints all seven settings on both outputs, in each way of ending that
@@ -848,13 +865,8 @@ func masking(text string, values []string) string {
 // That writer, standard output, standard error and the writer of Go's own logger must
 // all stay empty.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
-	for _, v := range os.Environ() {
-		// A failure shows what was written, which must hold no real setting.
-		if name, _, _ := strings.Cut(v, "="); strings.HasPrefix(name, "KOTO_SESSION_") {
-			t.Setenv(name, "")
-			os.Unsetenv(name)
-		}
-	}
+	show := os.Getenv(showEnvironment) != ""
+	emptyEnvironment(t)
 	const (
 		unread   = `{"code":"session_place_unread","reason":"$KOTO_SESSION_CLOUD_SECRET_KEY","error":"$KOTO_SESSION_CLOUD_ACCESS_KEY"}`
 		recorded = `{"schema":"bunki.need-answered/v1","result":"recorded"`
@@ -969,6 +981,10 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				defer func() { <-ended }()
 			}
 			press := r.press()
+			if show {
+				fmt.Fprintln(os.Stderr, os.Environ())
+				println(strings.Join(os.Environ(), " "))
+			}
 			if look.Code != 200 || press.Code != 200 {
 				t.Fatalf("the look got %d and the press %d", look.Code, press.Code)
 			}
@@ -1029,11 +1045,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 // program started, or from the Go runtime or the race detector.
 func TestNothingGoesPastTheProgramsOutput(t *testing.T) {
 	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$", "-test.v=false", "-test.timeout=3m")
-	for _, v := range os.Environ() {
-		if !strings.HasPrefix(v, "KOTO_SESSION_") {
-			again.Env = append(again.Env, v)
-		}
-	}
+	again.Env = []string{"PATH=" + onlyPath}
 	out, err := again.CombinedOutput()
 	var beside []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -1044,5 +1056,27 @@ func TestNothingGoesPastTheProgramsOutput(t *testing.T) {
 	}
 	if err != nil || len(beside) != 0 {
 		t.Errorf("the run ended with %v and wrote this, want nothing:\n%s", err, masking(strings.Join(beside, "\n"), madeUpValues))
+	}
+}
+
+// TestAFailureShowsNothingOfTheEnvironment fails TestSettingsReachNobodyButKoto in a
+// process of its own, with a line that prints the whole environment, and looks for
+// made-up variables in what it shows: a long one, a short one, and one inside another.
+func TestAFailureShowsNothingOfTheEnvironment(t *testing.T) {
+	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$/^recorded$", "-test.v=false", "-test.timeout=1m")
+	again.Env = append(os.Environ(), showEnvironment+"=1",
+		"PLANTED_TOKEN=zz-planted-token", "PLANTED_SHORT=zzq9", "PLANTED_USER=zzplanteduser", "PLANTED_URL=db://zzplanteduser:zz-inside@h", "KOTO_SESSION_CLOUD_SECRET_KEY=zz-planted-key")
+	out, err := again.CombinedOutput()
+	if err == nil {
+		t.Fatal("the run with a stray line passed")
+	}
+	// Once through os.Stderr, in the failure's text, and once past it.
+	if n := strings.Count(string(out), "PATH="+onlyPath); n < 2 {
+		t.Fatalf("the environment was shown %d times, want 2 or more", n)
+	}
+	for _, v := range []string{"zz", "PLANTED"} {
+		if strings.Contains(string(out), v) {
+			t.Errorf("a failing run shows %s of its environment", v)
+		}
 	}
 }
