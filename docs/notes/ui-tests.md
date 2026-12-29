@@ -33,10 +33,29 @@ look at the count of tests in a filtered run.
 ## Keep files short enough to run side by side
 
 node runs the files at once and the tests of one file one after the other, so
-the suite takes at least as long as its longest file. The tests of a misplaced
-click are in eleven files, `misclick*.test.tsx`, one for each subject. The page
-and layout they share are in `ui/test/misclick.tsx`, which holds no test. Put a
-new one in the file its subject belongs to.
+the suite takes at least as long as its longest file.
+
+The tests of a misplaced click on a card are in `ui/test/misclick*.test.tsx`.
+The page and layout they share are in `ui/test/misclick.tsx`, which holds no
+test. A new misclick test goes in the file of its subject:
+
+- `misclick`: a card that arrives.
+- `misclickchanged`: the next card in an answered one's place; a card moved by a
+  scroll, a longer text, a font or a refresh; the room left to a pointer close
+  by.
+- `misclickmoved`: a settled card moved under a resting pointer by the window's
+  size, a font, or the page above or below it; what a card stops watching when
+  it goes.
+- `misclickpress`: a card that moves during a press or just after one.
+- `misclickfocus`: a card that moves with a key or mouse button still down: the
+  focus afterwards, and which later click answers.
+- `misclickscroll`: a permission card that the wheel or a key scrolls.
+- `misclickquestion`: a question that arrives or moves up into a card's place.
+- `misclickchoice`: keys and clicks on a question's choices and own answer.
+- `misclickquestionmoved`: a question that goes, or that a scroll or a request
+  above it moves.
+- `misclicknewest`: a card under the button to the newest end.
+- `misclicklow`: a card in a low window.
 
 ## Why a comparison of elements has a short error
 
