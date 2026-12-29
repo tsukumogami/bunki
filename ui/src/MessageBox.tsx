@@ -125,6 +125,30 @@ export function withText(current: string, text: string): string {
   return current.trim() === "" ? text : `${current}\n\n${text}`;
 }
 
+// steady keeps the field's height while the browser edits its text. Putting one
+// text in another's place takes the old one out first, and a field that's one
+// line high for that moment has the browser scroll the conversation back from
+// its end, which reads as the person's own scrolling.
+export function steady(field: HTMLTextAreaElement | null): (() => void) | undefined {
+  if (field === null) {
+    return undefined;
+  }
+  const free = () => {
+    field.style.minHeight = "";
+  };
+  const hold = () => {
+    field.style.minHeight = `${field.offsetHeight}px`;
+    // An edit that changes nothing has no input event.
+    setTimeout(free, 0);
+  };
+  field.addEventListener("beforeinput", hold);
+  field.addEventListener("input", free);
+  return () => {
+    field.removeEventListener("beforeinput", hold);
+    field.removeEventListener("input", free);
+  };
+}
+
 // withoutSent is what the box keeps of its text once sent has left it, when
 // more was put after it during the send, as withText does.
 function withoutSent(current: string, sent: string): string {
@@ -327,6 +351,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       <div className="message-field">
         <textarea
           id="message-text"
+          ref={steady}
           aria-label="Message"
           placeholder="Write a message"
           value={text}

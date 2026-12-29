@@ -551,6 +551,23 @@ test("typing brings the button beside the line and emptying the field takes it a
   });
 });
 
+// A browser that puts one text in another's place takes the old one out first.
+// The page then never sees a field that's one line high for a moment.
+test("the field keeps its height from before an edit until the edit is done, also one that changes nothing", async (t) => {
+  await withPage(t, { items: items(1) }, async (page) => {
+    const field = page.field();
+    Reflect.set(field, "offsetHeight", 200);
+    field.dispatchEvent(new FakeEvent("beforeinput"));
+    assert.equal(field.style["minHeight"], "200px");
+    await page.type("another text");
+    assert.equal(field.style["minHeight"], "");
+    field.dispatchEvent(new FakeEvent("beforeinput"));
+    assert.equal(field.style["minHeight"], "200px");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(field.style["minHeight"], "");
+  });
+});
+
 test("every notice of the box stands over the field, so none moves the field or the arrow", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
     const places = () => [page.top(page.field()), page.top(page.send())];
