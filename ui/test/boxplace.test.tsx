@@ -10,7 +10,7 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { ANSWER_ABOVE } from "../src/MessageBox";
+import { DECLINES_REQUEST, WAITS, WORKS } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
 import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
 import { NEWEST_MESSAGES, WAITING_ON_YOU } from "../src/Conversation";
@@ -26,6 +26,10 @@ const { createRoot } = await import("react-dom/client");
 Reflect.set(globalThis, "requestAnimationFrame", () => 1);
 Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
+// LINE_UNDER is the height of the line under the message field, which goes when a
+// message would go at once.
+const LINE_UNDER = 20;
+
 // HEIGHTS is each part's height, by class.
 const HEIGHTS: [string, number][] = [
   ["conversation-head", 100],
@@ -34,12 +38,11 @@ const HEIGHTS: [string, number][] = [
   ["question-card", 500],
   ["permission-card", 300],
   ["hand-off", 80],
-  ["message-text", 60],
-  ["message-send", 30],
-  // The sentence in place of Send: the styles make it as tall.
-  ["cannot-message", 30],
-  ["answer-above", 20],
-  ["send-mode", 70],
+  // The field with its arrow, and the line under it.
+  ["message-field", 60],
+  ["message-line", LINE_UNDER],
+  // The sentence in place of the line: the styles put it there.
+  ["cannot-message", LINE_UNDER],
   ["item", 100],
   ["own-message", 70],
 ];
@@ -51,19 +54,13 @@ function kindOf(el: FakeElement): string {
   if (el.getAttribute("data-item") !== null) {
     return "item";
   }
-  if (el.getAttribute("id") === "message-text") {
-    return "message-text";
-  }
-  if (el.localName === "button" && el.getAttribute("type") === "submit") {
-    return "message-send";
-  }
   return HEIGHTS.find(([name]) => el.hasClass(name))?.[0] ?? "";
 }
 
 // LAST is the end of a long command, which a card shows only once the person
 // asks for all of it; the card is then WHOLE pixels taller.
 const LAST = "the last line";
-const WHOLE = 400;
+const WHOLE = 500;
 // OVER_HEIGHT is a question card's height once only typed words are left.
 const OVER_HEIGHT = 150;
 // PART is in an item that's a part of a pixel taller, so the conversation ends
@@ -192,11 +189,12 @@ class Page {
   }
 
   send(): FakeElement {
-    return this.all().find((e) => kindOf(e) === "message-send")!;
+    return this.all().find((e) => e.localName === "button" && e.getAttribute("type") === "submit")!;
   }
 
-  line(): string | undefined {
-    return elements(this.region()).find((e) => e.hasClass("answer-above"))?.textContent;
+  // atOnce is the button beside the line under the field.
+  atOnce(): FakeElement | undefined {
+    return this.all().find((e) => e.hasClass("message-at-once"));
   }
 
   withdraw(): FakeElement {
@@ -333,11 +331,13 @@ test("a question that comes and goes beside a permission card leaves that card w
   // With enough over the card: a column that isn't full yet has nowhere to keep it.
   await withPage(t, { items: items(12), card }, async (page) => {
     const at = () => page.top(page.all().find((e) => e.hasClass("permission-card"))!);
-    const [before, line] = [at(), page.line()];
+    await page.type("half a thought");
+    const [before, does] = [at(), page.atOnce()?.getAttribute("title")];
+    assert.equal(does, DECLINES_REQUEST);
     await page.poll({ items: items(12), question, card });
     assert.ok(page.all().some((e) => e.hasClass("question-card")));
     assert.equal(at(), before);
-    assert.equal(page.line(), line, "the line above it stays as long as it was");
+    assert.equal(page.atOnce()?.getAttribute("title"), does, "the button still says what it did");
     await page.poll({ items: items(12), card });
     assert.equal(at(), before);
   });
@@ -403,10 +403,12 @@ for (const { way, doc, mark, says, stillAsked } of ENDS) {
       }
       assert.equal(page.text().includes("SQLite"), stillAsked, "the question's choices show only while it's still asked");
       assert.ok(!page.all().some((e) => e.textContent === "Send answer"), "no way to answer it here");
-      assert.ok(!page.text().includes(ANSWER_ABOVE), page.text());
       assert.ok(page.text().includes("MariaDB, please"), "the words typed in the card");
       assert.equal(page.typed(), "half a thought", "the words typed in the message box");
-      assert.equal(page.top(page.field()), box, "the message box hasn't moved");
+      // A message to one that isn't running goes at once, so there the line goes.
+      const line = page.all().some((e) => e.hasClass("message-line") || e.hasClass("cannot-message"));
+      assert.equal(line, mark !== "not_running");
+      assert.equal(page.top(page.field()), box + (line ? 0 : LINE_UNDER), "the message box hasn't moved but for its line");
     });
   });
 }
@@ -422,7 +424,6 @@ for (const [name, shown] of [...CARDS, ["hand-off notice", { notice }]] as const
       assert.ok(page.text().includes("This session is no longer listed."), page.text());
       assert.ok(page.text().includes("Note 0."), "the conversation stays");
       assert.equal(cards().length, 0, page.text());
-      assert.ok(!page.text().includes(ANSWER_ABOVE), page.text());
       assert.equal(page.typed(), "half a thought");
     });
   });
@@ -519,29 +520,54 @@ test("a card that arrives while the person types leaves the focus, the text and 
   });
 });
 
-test("Send is described by the choice over the field: with its words as it changes, and by nothing without a choice", async (t) => {
+test("Send is described by the line under the field: with its words as it changes, and by nothing without a line", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
     const described = () => {
       const id = page.send().getAttribute("aria-describedby");
-      return id === null ? null : page.all().find((e) => e.getAttribute("id") === id)?.textContent.trim();
+      return id === null ? null : page.all().find((e) => e.getAttribute("id") === id)?.textContent;
     };
-    const choose = async () => {
-      // The second choice, as a browser presses it.
-      const radio = elements(page.region()).filter((e) => e.localName === "input")[1]!;
-      Reflect.set(radio, "checked", true);
-      await page.fire(radio, "click");
-    };
-    assert.equal(described(), "Send when the turn ends");
-    await choose();
-    assert.equal(described(), "Decline and send");
+    assert.equal(described(), WAITS);
     page.mark = "working";
     await page.poll({ items: items(1) });
-    assert.equal(described(), "Send when the turn ends");
-    await choose();
-    assert.equal(described(), "Interrupt and send");
+    assert.equal(described(), WORKS);
     page.mark = "your_turn";
     await page.poll({ items: items(1) });
     assert.equal(described(), null);
+  });
+});
+
+test("typing brings the button beside the line and emptying the field takes it away, and the field and the arrow stay", async (t) => {
+  await withPage(t, { items: items(1) }, async (page) => {
+    const places = () => [page.top(page.field()), page.top(page.send())];
+    const before = places();
+    assert.ok(page.atOnce() === undefined, "nothing to send");
+    await page.type("half a thought");
+    assert.equal(page.atOnce()?.textContent, "Decline and send");
+    assert.ok((page.atOnce()?.parentNode as FakeElement).hasClass("message-line"), "it's in the line, which has its height already");
+    assert.deepEqual(places(), before);
+    await page.type("");
+    assert.ok(page.atOnce() === undefined);
+    assert.deepEqual(places(), before);
+  });
+});
+
+test("every notice of the box stands over the field, so none moves the field or the arrow", async (t) => {
+  await withPage(t, { items: items(1) }, async (page) => {
+    const places = () => [page.top(page.field()), page.top(page.send())];
+    const before = places();
+    for (const answer of [
+      { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "exit status 1" },
+      { result: "unreadable", sentence: "bunki couldn't read niwa's answer.", declined: [] },
+      { result: "delivered", declined: [{ tool: "Bash", label: "make" }] },
+    ]) {
+      page.answer = answer;
+      await page.type("and the docs");
+      await page.submit();
+      const parts = elements(page.shown("message-box"));
+      const notice = parts.findIndex((e) => e.hasClass("notice"));
+      assert.ok(notice > 0 && notice < parts.indexOf(page.shown("message-field")), `${answer.result}: ${page.text()}`);
+      assert.deepEqual(places(), before, answer.result);
+    }
   });
 });
 
@@ -622,7 +648,7 @@ const long: Question = {
 };
 
 for (const [view, over] of [
-  [320, undefined],
+  [220, undefined],
   [440, WAITING_ON_YOU],
 ] as const) {
   test(`a card whose buttons are further down shows from its start, ${over === undefined ? "with no button over its words in a short column" : "with the button where there's room for both"}`, async (t) => {
@@ -1174,9 +1200,9 @@ test("on a low window a card that arrives while the person types moves neither t
     assert.ok(at >= 0 && page.layout.rect(field).bottom <= SEEN, "the field is in view");
     await page.poll({ items: items(22) });
     assert.equal(page.top(field), at, "messages go up from the box");
-    const lines = page.line();
+    page.held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
     await page.poll({ items: items(22), card });
-    assert.notEqual(page.line(), lines, "a line came over the field in the box");
+    assert.ok(page.withdraw(), "a held message came over the field in the box");
     assert.equal(page.top(field), at, "the field stays");
     assert.ok(page.layout.rect(page.shown("permission-card")).bottom <= at, "the card is over the box");
     assert.equal(page.newest()?.textContent, WAITING_ON_YOU);

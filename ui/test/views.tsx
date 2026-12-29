@@ -12,6 +12,7 @@ import { HandOffNotice } from "../src/HandOffNotice";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
+import { Drafts } from "../src/drafts";
 import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "../src/Menu";
 import { NeedItem } from "../src/NeedItem";
@@ -174,13 +175,20 @@ export const recordNotice = { repo: "org/one", sentence: "bunki didn't start thi
 
 export const notices: Notice[] = [
   { kind: "sent", text: "Done?", declined: [{ tool: "Bash", label: "rm -rf build" }] },
-  { kind: "held", busy: true },
-  { kind: "held", busy: false },
+  { kind: "held", waits: true },
+  { kind: "held", waits: false },
   { kind: "refused", sentence: "niwa refused this message.", detail: "exit status 1" },
   { kind: "unreadable", sentence: "bunki couldn't read niwa's answer." },
   { kind: "not-sent" },
   { kind: "withdraw-failed" },
 ];
+
+// drafted is a message box's text, typed and not sent.
+function drafted(): Drafts {
+  const drafts = new Drafts();
+  drafts.change("dispatch-0", () => ({ text: "And add tests." }));
+  return drafts;
+}
 
 export const startNotices: StartNotice[] = [
   { kind: "started" },
@@ -474,6 +482,10 @@ export const views: [string, ReactElement, Place?][] = [
   ]),
   ["a session's question", <QuestionSlot question={question} onAnswer={noAnswer} />],
   ["a session's question, one to answer in its terminal", <QuestionSlot question={{ ...question, answer_in_session: "for_record" }} onAnswer={noAnswer} />],
+  ...(["working", "waiting"] as const).map((mark): [string, ReactElement] => [
+    `the message box with a text in it, ${mark}`,
+    <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark={mark} drafts={drafted()} />,
+  ]),
   ["the message box, connection lost", <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="working" lost={true} />],
   ["the message box, blocked", <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="your_turn" blocked="It can't take messages." />],
   ...heldStates.map((state): [string, ReactElement] => [

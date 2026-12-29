@@ -428,6 +428,8 @@ class FakeCore {
   // answers are the answers the page posted to permission requests and
   // questions.
   answers: string[] = [];
+  // sent are the messages the page posted, each with how it should go.
+  sent: string[] = [];
   workspaces: unknown = {};
   // starts is the session a start gives, listed from then on.
   starts: TaskEntry | null = null;
@@ -436,6 +438,10 @@ class FakeCore {
     if ((init?.method ?? "GET") === "POST" && input.includes("/requests/")) {
       this.answers.push(`${input.split("/").pop() ?? ""} ${String(init?.body)}`);
       return reply(200, { applied: true });
+    }
+    if (init?.method === "POST" && input.endsWith("/messages")) {
+      this.sent.push(String(init.body));
+      return reply(200, { result: "held", declined: [] });
     }
     if (input === "/api/tasks" && init?.method === "POST" && this.starts !== null) {
       this.tasks = [...this.tasks, this.starts];
@@ -859,13 +865,16 @@ interface Place {
   items: number;
   scroll: number;
   target: (page: Page) => FakeElement;
+  // typed is what the message box holds by then.
+  typed?: string;
   // tries are the cards that arrive there: their lines, and the room under
   // their buttons.
   tries: { lines: number; below: number }[];
 }
 
-function optionNamed(name: string): (page: Page) => FakeElement {
-  return (page) => page.all((e) => e.localName === "label" && e.textContent.trim() === name, `option ${name}`);
+// inBox is a button of the message box, by its class.
+function inBox(name: string): (page: Page) => FakeElement {
+  return (page) => page.all((e) => e.localName === "button" && e.hasClass(name), name);
 }
 
 // linkFrom is the link in the message n above the newest.
@@ -881,8 +890,8 @@ const ROOM_BELOW = range(0, 240, 20).map((below) => ({ lines: 4, below }));
 const PLACES: Place[] = [
   { name: "a link in the newest message, short conversation", mark: {}, items: 1, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
   { name: "a link in the newest message, long conversation", mark: {}, items: 12, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
-  { name: "Send when the turn ends", mark: {}, items: 12, scroll: 0, target: optionNamed("Send when the turn ends"), tries: ROOM_BELOW },
-  { name: "Interrupt and send", mark: {}, items: 12, scroll: 0, target: optionNamed("Interrupt and send"), tries: ROOM_BELOW },
+  { name: "the arrow that sends", mark: {}, items: 12, scroll: 0, target: inBox("message-send"), typed: "carry on", tries: ROOM_BELOW },
+  { name: "Interrupt and send", mark: {}, items: 12, scroll: 0, target: inBox("message-at-once"), typed: "carry on", tries: ROOM_BELOW },
   {
     name: "the message text field, with the session waiting for the person",
     mark: { mark: "waiting", wait: { kind: "permission", card: false } },
@@ -912,6 +921,55 @@ for (const place of IN_THE_WAY) {
   }
 }
 
+// fill types a text into the message box, if there's one to type.
+async function fill(page: Page, text: string | undefined): Promise<void> {
+  if (text === undefined) {
+    return;
+  }
+  const field = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+  Reflect.set(field, "value", text);
+  await act(async () => {
+    field.dispatchEvent(new FakeEvent("input"));
+  });
+  page.now += LATER;
+}
+
+test("the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("alpha", 0)];
+  core.items.set("alpha", messages(12));
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    await fill(page, "carry on");
+    page.now -= LATER;
+    const button = () => page.all((e) => e.hasClass("message-at-once"), "button beside the line");
+    const at = page.middle(button(), 50);
+    page.now += SETTLED - 10;
+    await page.clickAt(at);
+    assert.deepEqual(core.sent, [], "too soon after it came");
+
+    // A press on Interrupt and send that's let go of once it says Decline and send.
+    page.now += LATER;
+    assert.equal(button().textContent, "Interrupt and send");
+    const on = await page.down(at);
+    core.tasks = [task("alpha", 0, { mark: "waiting", wait: { kind: "permission", card: false } })];
+    await page.refresh();
+    assert.equal(button().textContent, "Decline and send");
+    await page.up(on);
+    assert.deepEqual(core.sent, [], "begun before the change");
+
+    core.tasks = [task("alpha", 0)];
+    await page.refresh();
+    page.now += SETTLED - 10;
+    await page.clickAt(page.middle(button(), 50));
+    assert.deepEqual(core.sent, [], "too soon after the change");
+    page.now += 20;
+    await page.clickAt(page.middle(button(), 50));
+    await settle();
+    assert.deepEqual(core.sent, ['{"text":"carry on","mode":"interrupt"}']);
+  });
+});
+
 async function arrives(t: TestContext, place: Place, name: ButtonName): Promise<void> {
   for (const { lines, below } of place.tries) {
     const core = new FakeCore();
@@ -921,6 +979,7 @@ async function arrives(t: TestContext, place: Place, name: ButtonName): Promise<
       page.layout.below = below;
       await page.select("alpha");
       await page.scrollTo(place.scroll);
+      await fill(page, place.typed);
       const at = page.middle(place.target(page), ACROSS[name]);
       await page.point(at);
 
@@ -2934,6 +2993,7 @@ for (const place of [...PLACES, ...MORE_LINKS]) {
         await withPage(t, core, async (page) => {
           await page.select("alpha");
           await page.scrollTo(place.scroll);
+          await fill(page, place.typed);
           const at = page.middle(place.target(page), x);
           await page.point(at);
           core.tasks = [task("alpha", 0, ASKS)];

@@ -596,13 +596,27 @@ being low, the end stays the end, and else the first item whose start is in view
 its distance from the upper edge.
 In a narrow window a card's two buttons stand one over the other, the first on top, so
 that they don't stick out and scroll the column sideways.
-In the message box everything that comes and goes stands over the field: the line
-that says to answer above, the held message, the warnings, what came of the last
-send and the choice of how to send. So the box grows upward, and the field and
-Send keep their places. In a window up to 30rem high the field is one line high, and
-while the choice shows, its "Message" caption stays for screen readers only, so more
-of the conversation shows. Tab goes
-from the choice to the field to Send, whose description names the chosen way.
+The message box is one field with the arrow that sends inside it. The held message,
+the warnings and what came of the last send stand over it (`.message-notes`), so the
+box grows upward and the field and the arrow keep their places. Under the field, while
+the session is Working or Waiting on you, one line says that a message goes when the
+turn ends, and that's what the arrow does then. With text in the field the line also
+ends with a button that sends this one message at once, "Interrupt and send" or
+"Decline and send", whose description says what it declines. There's no setting that
+stays chosen: each press says how its message goes (`sendMode` in `MessageBox.tsx`).
+An open card counts as waiting before the list's next read says so (`turnOf`). The
+button takes no press for 700 ms after it appeared, moved or came to do something else,
+nor one begun before that (`settles`, below). Tab goes from the field to the arrow to
+the button.
+Both sentences of the line are drawn, and the styles show the short one where the long
+one doesn't fit beside the button, so nothing wraps and the field stays where it is at
+480 pixels too. The line itself comes when a turn starts and goes when it ends, and
+the field moves by its height then.
+The field is one line high when empty and grows to eight, then scrolls in itself. On a
+low window it grows less, to two lines at 320 pixels high; that rule has the same
+condition as the one that makes the header, the messages and the box scroll as one.
+Everything the box shows of the focus is on the field's box (`:focus-within`), arrow
+included, so the textarea draws no outline of its own.
 A switched session opens at its end. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx`, `ui/test/boxplace.test.tsx` and the reading-position
 cases in `ui/test/earlier.test.tsx` cover it, over the made-up layout in
@@ -730,9 +744,8 @@ without its warning.
 After emptying the box nothing on the page says so any more, though niwa's
 `wake-unconfirmed` can mean the message still arrives when the session next
 starts. Answers write to the draft of the session they were asked
-for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
-between holding and interrupting, and notices about a message that left the
-box, go with the view. The form stays mounted while another
+for, whichever is open; `ui/test/drafts.test.tsx` covers that. Notices about a
+message that left the box go with the view. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
@@ -804,8 +817,8 @@ bunki can't tell yet. Once the conversation has the question's line, whose id is
 `request-` and the question's, the card says that the reply went, or that nothing was
 sent and why, with the typed words back. A reply dropped that late brings its card back
 even under a newer question.
-While a question the page can answer shows, the message box says to answer it in
-the card above, as it does for a permission card, and while the session is
-Waiting on you also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
+While a question the page can answer shows, the message box says that the session
+waits on the person, as it does for a permission card, and the description of "Decline
+and send" says that it turns the question down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
 `ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

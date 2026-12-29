@@ -201,6 +201,11 @@ function sendButton(root: FakeElement): FakeElement {
   return el;
 }
 
+// heard is what a screen reader hears of a send on its way.
+function heard(root: FakeElement): string | undefined {
+  return elements(form(root)).find((e) => e.hasClass("only-heard"))?.textContent;
+}
+
 test("a session's unsent text is still in its box after the person opens another session and comes back", async (t) => {
   await withPage(t, new Core(), async (root) => {
     await open(root, "a");
@@ -355,7 +360,7 @@ test("sending clears only its own session's text, whenever its answer comes", as
     assert.equal(boxText(root), "heron", "a's answer cleared b's text");
     await open(root, "a");
     assert.equal(boxText(root), "");
-    assert.equal(sendButton(root).textContent, "Send");
+    assert.equal(heard(root), "", "nothing is on its way");
   });
 });
 
@@ -403,7 +408,7 @@ test("a session opened again while its send is on its way doesn't offer the text
     assert.equal(sendButton(root).hasAttribute("disabled"), false, "b's text can be sent meanwhile");
     await open(root, "a");
     assert.equal(sendButton(root).hasAttribute("disabled"), true);
-    assert.equal(sendButton(root).textContent, "Sending...");
+    assert.equal(heard(root), "Sending");
     await send(root);
     assert.deepEqual(core.sent, ["a: heron"], "the same text was sent twice");
 

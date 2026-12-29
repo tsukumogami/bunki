@@ -132,6 +132,11 @@ function byId(root: FakeElement, id: string): FakeElement {
   return el;
 }
 
+// arrow is the button in the message field that sends.
+function arrow(root: FakeElement): FakeElement | undefined {
+  return elements(root).find((e) => e.localName === "button" && e.getAttribute("aria-label") === "Send");
+}
+
 function button(root: FakeElement, text: string): FakeElement | undefined {
   return elements(root).find((e) => e.localName === "button" && e.textContent === text);
 }
@@ -164,7 +169,7 @@ test("a failed poll says the connection is lost once, marks every task Can't tel
     assert.ok(alpha);
     await dispatch(alpha, "click");
     await type(byId(root, "message-text"), "heron");
-    const send = () => button(root, "Send");
+    const send = () => arrow(root);
     assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled with text typed");
     // The last mark is the conversation header's.
     assert.deepEqual(marks(root), ["Replied", "Working", "Replied"]);
@@ -222,7 +227,7 @@ test("a list read that runs past its timeout keeps the marks and Send, and only 
         assert.equal(count(root, LOST), 0, `not lost after ${s + 1}s`);
       }
       assert.deepEqual(marks(root), shown, "the marks stay as the last list drew them");
-      assert.equal(button(root, "Send")?.hasAttribute("disabled"), false, "Send stays enabled");
+      assert.equal(arrow(root)?.hasAttribute("disabled"), false, "Send stays enabled");
 
       // Reads keep timing out: the page says so once enough have in a row.
       for (let s = 0; s < (POLL_MS + TASKS_TIMEOUT_MS) * LOST_AFTER_TIMEOUTS / 1000 && count(root, LOST) === 0; s++) {
@@ -246,8 +251,8 @@ test("a task that can't take messages shows the sentence in place of Send, and i
     assert.ok(alpha);
     await dispatch(alpha, "click");
     assert.equal(count(root, sentence), 1, root.textContent);
-    assert.equal(button(root, "Send"), undefined, "no Send control");
-    assert.ok(!root.textContent.includes("Interrupt and send"), "no send choice");
+    assert.equal(arrow(root), undefined, "no Send control");
+    assert.ok(!root.textContent.includes("and send") && !root.textContent.includes("this turn ends."), "no other way to send, and no line");
     const box = byId(root, "message-text");
     assert.ok(box.hasAttribute("readonly"), "the box is read-only");
 

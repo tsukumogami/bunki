@@ -122,11 +122,11 @@ for (const mark of ["not_running", "unknown"] as const) {
       async (container) => {
         const box = elements(container).find((e) => e.localName === "textarea");
         assert.ok(box, container.textContent);
-        assert.ok(!elements(container).some((e) => e.hasClass("send-mode")), "no choice of when to send");
         Reflect.set(box, "value", "heron");
         await act(async () => {
           box.dispatchEvent(new FakeEvent("input"));
         });
+        assert.ok(!elements(container).some((e) => e.hasClass("message-line") || e.hasClass("message-at-once")), "nothing to wait for, and one way to send");
         const form = elements(container).find((e) => e.hasClass("message-box"));
         assert.ok(form);
         await act(async () => {

@@ -1,4 +1,4 @@
-// Held messages: the send choice while a task works, the held strip with its
+// Held messages: the two ways to send while a task works, the held strip with its
 // withdraw control, a returned message coming back to the box, a delivered
 // one shown once, and the list's notices.
 import { strict as assert } from "node:assert";
@@ -6,7 +6,25 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HELD_WAITS, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText, WITHDRAW_FAILED } from "../src/MessageBox";
+import { Drafts } from "../src/drafts";
+import {
+  afterSend,
+  DECLINES,
+  DECLINES_REQUEST,
+  GOES_THEN,
+  HELD_BUSY,
+  HELD_WAITS,
+  HeldView,
+  MessageBox,
+  NoticeView,
+  REQUEST_DECLINED,
+  sendMode,
+  TURNS_DOWN,
+  WAITS,
+  withText,
+  WITHDRAW_FAILED,
+  WORKS,
+} from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -36,18 +54,61 @@ const list: TaskListDoc = {
   held_unreadable: false,
 };
 
-test("while the task works the box offers holding, the default, and interrupting", () => {
-  assert.equal(sendMode("working", "hold"), "hold");
-  assert.equal(sendMode("working", "interrupt"), "interrupt");
-  assert.equal(sendMode("your_turn", "hold"), "now");
-  assert.equal(sendMode(undefined, "interrupt"), "now");
+// typed is a box's draft that holds text already.
+function typed(text: string): Drafts {
+  const drafts = new Drafts();
+  drafts.change("d1", () => ({ text }));
+  return drafts;
+}
 
-  const html = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark="working" />);
-  assert.ok(html.includes("Send when the turn ends"), html);
-  assert.ok(html.includes("Interrupt and send"), html);
-  assert.match(html, /checked="" value="hold"/);
-  const idle = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark="your_turn" />);
-  assert.ok(!idle.includes("Send when the turn ends"), idle);
+test("while the session works the arrow holds a message, and a button that's there once there's text interrupts", () => {
+  assert.equal(sendMode("working", false), "hold");
+  assert.equal(sendMode("working", true), "interrupt");
+  assert.equal(sendMode("waiting", false), "hold");
+  assert.equal(sendMode("waiting", true), "decline");
+  assert.equal(sendMode(null, false), "now");
+  assert.equal(sendMode(null, true), "now");
+
+  const box = (mark: "working" | "your_turn", text: string) =>
+    renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} drafts={typed(text)} />).replaceAll("&#x27;", "'");
+  assert.ok(box("working", "heron").includes(WORKS), box("working", "heron"));
+  assert.ok(box("working", "heron").includes("Interrupt and send"));
+  for (const nothing of ["", " \n "]) {
+    assert.ok(box("working", nothing).includes(WORKS), "the line shows before anything is typed");
+    assert.ok(!box("working", nothing).includes("Interrupt and send"), "with nothing to send there's no button");
+  }
+  assert.ok(!box("your_turn", "heron").includes(GOES_THEN) && !box("your_turn", "heron").includes("and send"), box("your_turn", "heron"));
+  assert.ok(!box("working", "heron").includes("radio"), "no choice to make first");
+});
+
+// The line and the button's description follow the mark, and an open card says
+// what the session waits for before the next list does.
+for (const [mark, waits, line, label, does] of [
+  ["working", undefined, WORKS, "Interrupt and send", null],
+  ["waiting", undefined, WAITS, "Decline and send", DECLINES],
+  ["waiting", "question", WAITS, "Decline and send", TURNS_DOWN],
+  ["waiting", "permission", WAITS, "Decline and send", DECLINES_REQUEST],
+  ["working", "question", WAITS, "Decline and send", TURNS_DOWN],
+  ["your_turn", "permission", WAITS, "Decline and send", DECLINES_REQUEST],
+] as const) {
+  test(`marked ${mark}, with ${waits === undefined ? "no card" : `a ${waits}`}, the line and the button say what sending does`, async () => {
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} drafts={typed("heron")} />);
+    const button = elements(container).find((e) => e.localName === "button" && e.textContent === label);
+    assert.ok(button, container.textContent);
+    assert.equal(button.getAttribute("title"), does);
+    const arrow = arrowOf(container);
+    const said = elements(container).find((e) => e.getAttribute("id") === arrow.getAttribute("aria-describedby"));
+    assert.equal(said?.textContent, line, "the arrow is described by the line");
+    await act(() => root.unmount());
+  });
+}
+
+test("Tab goes from the field to the arrow and then to the button", async () => {
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark="working" drafts={typed("heron")} />);
+  const stops = elements(container).filter((e) => ["textarea", "button"].includes(e.localName));
+  assert.deepEqual(stops.map((e) => e.getAttribute("aria-label") ?? e.textContent), ["Message", "Send", "Interrupt and send"]);
+  assert.ok(stops.every((e) => !e.hasAttribute("tabindex")));
+  await act(() => root.unmount());
 });
 
 test("sendMessage posts the mode and reads a held answer", async () => {
@@ -65,15 +126,16 @@ test("sendMessage posts the mode and reads a held answer", async () => {
   assert.deepEqual(r, { result: "held" });
 });
 
-test("a held answer clears the box; a busy send says the task is still working", () => {
-  assert.deepEqual(afterSend("heron", { result: "held" }, "now"), { text: "", notice: { kind: "held", busy: true } });
-  assert.deepEqual(afterSend("heron", { result: "held" }, "hold"), { text: "", notice: { kind: "held", busy: false } });
-  const busy = renderToStaticMarkup(<NoticeView notice={{ kind: "held", busy: true }} />);
+test("a held answer clears the box; only one that should have gone at once says why it's held", () => {
+  assert.deepEqual(afterSend("heron", { result: "held" }, "now"), { text: "", notice: { kind: "held", waits: false } });
+  assert.deepEqual(afterSend("heron", { result: "held" }, "interrupt"), { text: "", notice: { kind: "held", waits: false } });
+  assert.deepEqual(afterSend("heron", { result: "held", waits: true }, "interrupt"), { text: "", notice: { kind: "held", waits: true } });
+  assert.deepEqual(afterSend("heron", { result: "held" }, "hold"), { text: "", notice: null }, "the line said so before it went");
+  const busy = renderToStaticMarkup(<NoticeView notice={{ kind: "held", waits: false }} />);
   assert.ok(busy.includes("still working"), busy);
   assert.ok(!busy.includes("refused"), busy);
   assert.ok(HELD_BUSY.includes("holding"));
-  assert.ok(renderToStaticMarkup(<NoticeView notice={{ kind: "held", busy: false }} />).includes("turn ends"));
-  assert.ok(HELD_CHOSEN.length > 0);
+  assert.ok(renderToStaticMarkup(<NoticeView notice={{ kind: "held", waits: true }} />).includes("waiting on you"));
 });
 
 test("withdrawHeld sends DELETE to the task's held path, names the message, and reads the answer", async () => {
@@ -94,11 +156,12 @@ test("withdrawHeld sends DELETE to the task's held path, names the message, and 
 
 test("the held strip shows a waiting message with a withdraw control, and a sending one without", () => {
   const html = renderToStaticMarkup(<HeldView held={waiting} withdrawing={false} onWithdraw={() => {}} />);
-  assert.ok(html.includes("Waiting to be sent when the turn ends"), html);
+  assert.ok(html.includes("Goes when this turn ends"), html);
   assert.ok(html.includes("please continue"), html);
   assert.ok(html.includes(">Withdraw</button>"), html);
   const sending = renderToStaticMarkup(<HeldView held={{ ...waiting, state: "sending" }} withdrawing={false} onWithdraw={() => {}} />);
   assert.ok(!sending.includes("Withdraw"), sending);
+  assert.ok(sending.includes("Sending") && !sending.includes("Goes when"), sending);
   assert.equal(renderToStaticMarkup(<HeldView held={{ ...waiting, state: "delivered" }} withdrawing={false} onWithdraw={() => {}} />), "");
 });
 
@@ -220,14 +283,26 @@ test("a withdrawal that fails says so and leaves the held message where it is", 
   await act(() => root.unmount());
 });
 
-// sendFrom types text into the box and submits its form, the way a person
-// sending a message does.
-async function sendFrom(container: FakeElement, text: string) {
+// arrowOf is the arrow in the field.
+function arrowOf(container: FakeElement): FakeElement {
+  const el = elements(container).find((e) => e.localName === "button" && e.getAttribute("type") === "submit");
+  assert.ok(el, "the arrow");
+  return el;
+}
+
+// typeIn puts text into the box, the way typing does.
+async function typeIn(container: FakeElement, text: string) {
   const box = textarea(container);
   Reflect.set(box, "value", text);
   await act(async () => {
     box.dispatchEvent(new FakeEvent("input"));
   });
+}
+
+// sendFrom types text into the box and submits its form, as a press on the
+// arrow does.
+async function sendFrom(container: FakeElement, text: string) {
+  await typeIn(container, text);
   const form = elements(container).find((e) => e.tagName.toLowerCase() === "form");
   assert.ok(form);
   await act(async () => {
@@ -236,18 +311,10 @@ async function sendFrom(container: FakeElement, text: string) {
   await settle();
 }
 
-// pickMode clicks the send-mode radio whose label is label.
-async function pickMode(container: FakeElement, label: string) {
-  const radio = elements(container)
-    .filter((e) => e.tagName.toLowerCase() === "label" && e.textContent.includes(label))
-    .flatMap((e) => elements(e))
-    .find((e) => e.tagName.toLowerCase() === "input");
-  assert.ok(radio, `no ${label} choice in ${container.textContent}`);
-  Reflect.set(radio, "checked", true);
-  await act(async () => {
-    radio.dispatchEvent(new FakeEvent("click"));
-  });
-  await settle();
+// sendAtOnce types text and presses the button beside the line.
+async function sendAtOnce(container: FakeElement, text: string, label: string) {
+  await typeIn(container, text);
+  await clickButton(container, label);
 }
 
 for (const answer of [
@@ -261,14 +328,9 @@ for (const answer of [
       return reply(200, answer);
     };
     const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
-    await pickMode(container, "Interrupt and send");
-    await sendFrom(container, "stop and look at the logs");
+    await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
     await sendFrom(container, "then carry on");
-    assert.deepEqual(
-      modes,
-      ["interrupt", "hold"],
-      "the send-mode radio stays on Interrupt for the next message",
-    );
+    assert.deepEqual(modes, ["interrupt", "hold"], "interrupting is for that one message");
     await act(() => root.unmount());
   });
 }
@@ -295,8 +357,7 @@ test("an interrupt that finds the session waiting on the person is held, and the
     return reply(200, { result: "held", reason: "waiting", declined: [] });
   };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
-  await pickMode(container, "Interrupt and send");
-  await sendFrom(container, "stop and look at the logs");
+  await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
   assert.deepEqual(modes, ["interrupt"]);
   const notice = elements(container).find((e) => e.hasClass("held-notice"));
   assert.equal(notice?.textContent, HELD_WAITS);
@@ -319,18 +380,66 @@ test("a plain send that finds the session waiting on the person is held, and the
   await act(() => root.unmount());
 });
 
-test("a send that didn't go keeps the Interrupt choice with the text, for a retry", async () => {
+test("a message held as the line said shows no notice, and the page is read again so the message shows", async () => {
+  let changed = 0;
+  const { container, root } = await render(
+    <MessageBox taskId="d1" fetchFn={async () => reply(200, { result: "held", declined: [] })} mark="working" onChanged={() => changed++} />,
+  );
+  await sendFrom(container, "please continue");
+  assert.equal(Reflect.get(textarea(container), "value"), "");
+  assert.ok(!elements(container).some((e) => e.hasClass("notice")), container.textContent);
+  assert.equal(changed, 1);
+  await act(() => root.unmount());
+});
+
+test("why a message is held follows the session: one that worked and now waits says it waits", async () => {
+  const fetchFn: Fetch = async () => reply(200, { result: "held", declined: [] });
+  const box = (mark: "working" | "waiting") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
+  const { container, root } = await render(box("working"));
+  await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
+  const why = () => elements(container).find((e) => e.hasClass("held-notice"))?.textContent;
+  assert.equal(why(), HELD_BUSY);
+  await act(async () => root.render(box("waiting")));
+  assert.equal(why(), HELD_WAITS);
+  await act(() => root.unmount());
+});
+
+test("while a message is on its way both buttons are off, and a screen reader hears Sending", async () => {
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const fetchFn: Fetch = async () => {
+    await answered;
+    return reply(502, {});
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
+  const heard = () => elements(container).find((e) => e.hasClass("only-heard") && e.getAttribute("role") === "status")?.textContent;
+  const off = () => elements(container).filter((e) => e.localName === "button" && e.hasAttribute("disabled")).length;
+  assert.equal(heard(), "");
+  await sendFrom(container, "please continue");
+  assert.equal(heard(), "Sending");
+  assert.equal(off(), 2);
+  await act(async () => answer());
+  await settle();
+  assert.equal(heard(), "");
+  assert.equal(off(), 0);
+  await act(() => root.unmount());
+});
+
+test("a send that didn't go keeps the text and both ways to send it, for a retry", async () => {
   const modes: string[] = [];
   const fetchFn: Fetch = async (_input, init) => {
     modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
     return reply(502, {});
   };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
-  await pickMode(container, "Interrupt and send");
-  await sendFrom(container, "stop and look at the logs");
+  await sendAtOnce(container, "stop and look at the logs", "Interrupt and send");
   assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
+  await clickButton(container, "Interrupt and send");
+  await clickButton(container, "Interrupt and send");
   await sendFrom(container, "stop and look at the logs");
-  assert.deepEqual(modes, ["interrupt", "interrupt"]);
+  assert.deepEqual(modes, ["interrupt", "interrupt", "interrupt", "hold"]);
   await act(() => root.unmount());
 });
 
@@ -345,16 +454,16 @@ test("a send bunki turned away because it couldn't read the session list says it
   await act(() => root.unmount());
 });
 
-// A choice belongs to the mark it was made under (bunki#44): the same radio
-// means interrupting while Working and declining while Waiting. Each case ends
-// on a mark that offers the choice, since only there does a send show that it
-// was put back and not just hidden.
-for (const [from, label, to, back] of [
-  ["working", "Interrupt and send", "your_turn", "working"],
-  ["working", "Interrupt and send", "waiting", "waiting"],
-  ["waiting", "Decline and send", "working", "working"],
+// The button means what the mark says now (bunki#44): interrupting while
+// Working and declining while Waiting. As the mark changes the text stays, the
+// arrow still doesn't interrupt or decline, and the button is another one to
+// the guard over late presses (settle.tsx), which looks at its key.
+for (const [from, before, to, after, mode] of [
+  ["working", "Interrupt and send", "your_turn", null, "now"],
+  ["working", "Interrupt and send", "waiting", "Decline and send", "hold"],
+  ["waiting", "Decline and send", "working", "Interrupt and send", "hold"],
 ] as const) {
-  test(`"${label}" picked and not sent goes back to holding once the mark goes from ${from} to ${to}, and the text stays`, async () => {
+  test(`with a text typed, "${before}" ${after === null ? "goes" : `makes way for "${after}"`} once the mark goes from ${from} to ${to}, and the text stays`, async () => {
     const modes: string[] = [];
     const fetchFn: Fetch = async (_input, init) => {
       modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
@@ -362,31 +471,30 @@ for (const [from, label, to, back] of [
     };
     const box = (mark: "working" | "waiting" | "your_turn") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
     const { container, root } = await render(box(from));
-    await pickMode(container, label);
-    const typed = textarea(container);
-    Reflect.set(typed, "value", "stop and look at the logs");
+    await typeIn(container, "stop and look at the logs");
+    const atOnce = () => elements(container).filter((e) => e.localName === "button" && e.hasClass("message-at-once"));
+    assert.deepEqual(atOnce().map((e) => e.textContent), [before]);
+    const key = atOnce()[0]!.getAttribute("data-settles");
+    assert.ok(key !== null && key !== "", "the guard knows the button");
     await act(async () => {
-      typed.dispatchEvent(new FakeEvent("input"));
+      root.render(box(to));
     });
-    for (const mark of [to, back]) {
-      await act(async () => {
-        root.render(box(mark));
-      });
-      assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs", `the text at ${mark}`);
-    }
+    assert.deepEqual(atOnce().map((e) => e.textContent), after === null ? [] : [after]);
+    assert.ok(atOnce().every((e) => e.getAttribute("data-settles") !== key), "to the guard it's another button");
+    assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
     await sendFrom(container, "stop and look at the logs");
-    assert.deepEqual(modes, ["hold"]);
+    assert.deepEqual(modes, [mode]);
     await act(() => root.unmount());
   });
 }
 
 // A message already sent keeps the meaning it had at the press, whatever the
-// mark does before the answer; only the choice for the next one is put back.
+// mark does before the answer.
 for (const [from, label, to, sent] of [
   ["working", "Interrupt and send", "waiting", "interrupt"],
   ["waiting", "Decline and send", "working", "decline"],
 ] as const) {
-  test(`a message sent with "${label}" goes as that when the mark turns ${to} before the answer, and a retry of it holds`, async () => {
+  test(`a message sent with "${label}" goes as that when the mark turns ${to} before the answer, and a retry of it by the arrow holds`, async () => {
     const modes: string[] = [];
     let answer = () => {};
     const answered = new Promise<void>((resolve) => {
@@ -399,12 +507,11 @@ for (const [from, label, to, sent] of [
     };
     const box = (mark: "working" | "waiting") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
     const { container, root } = await render(box(from));
-    await pickMode(container, label);
-    await sendFrom(container, "stop and look at the logs");
+    await sendAtOnce(container, "stop and look at the logs", label);
     await act(async () => {
       root.render(box(to));
     });
-    assert.deepEqual(modes, [sent], "sent once, as picked");
+    assert.deepEqual(modes, [sent], "sent once, as pressed");
     await act(async () => answer());
     await settle();
     assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
@@ -654,15 +761,13 @@ test("Decline and send on a Waiting task sends without interrupting and says the
   const { container, root } = await render(
     <MessageBox taskId="d1" fetchFn={fetchFn} mark="waiting" onChanged={() => changed++} />,
   );
-  await pickMode(container, "Decline and send");
-  await sendFrom(container, "skip the deploy");
+  await sendAtOnce(container, "skip the deploy", "Decline and send");
   assert.deepEqual(modes, ["decline"]);
   assert.ok(container.textContent.includes("Sent: skip the deploy"), container.textContent);
   assert.ok(container.textContent.includes(REQUEST_DECLINED), container.textContent);
   assert.equal(changed, 1, "a declined request didn't have the page read again");
   declined = false;
-  await pickMode(container, "Decline and send");
-  await sendFrom(container, "and the release");
+  await sendAtOnce(container, "and the release", "Decline and send");
   assert.ok(!container.textContent.includes(REQUEST_DECLINED), container.textContent);
   assert.equal(changed, 1, "a delivery that declined nothing had the page read again");
   await act(() => root.unmount());

@@ -23,7 +23,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
-import { MessageBox } from "../src/MessageBox";
+import { NoticeView } from "../src/MessageBox";
 import { NewTaskView, PLAIN, StartNoticeView } from "../src/NewTask";
 import { TaskList } from "../src/TaskList";
 import { WAIT_TASK } from "../src/waits";
@@ -87,7 +87,7 @@ test("the views say \"session\" where they name one", () => {
   assert.match(said(<TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />), /Loading sessions\.\.\./);
   assert.match(said(<Conversation name="x" conversation={null} state="gone" />), /This session is no longer listed\./);
   assert.match(said(<Conversation name="x" conversation={null} state="shown" presenceFailed />), /this session may be treated as unattended/);
-  assert.match(said(<MessageBox taskId="x" fetchFn={noFetch} mark="working" />), /The session is working/);
+  assert.match(renderToStaticMarkup(<NoticeView notice={{ kind: "held", waits: false }} />), /The session is still working/);
   assert.match(said(<StartNoticeView notice={{ kind: "started" }} />), /The session shows in the list/);
   const box = said(<NewTaskView workspaces={workspaces("ready")} runAs={[PLAIN]} form={form} starting={false} notice={null} onChange={noop} onSubmit={noop} />);
   assert.equal(box.split("New session").length - 1, 2, "the box's heading and its spoken name");

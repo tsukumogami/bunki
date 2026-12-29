@@ -129,9 +129,9 @@ shows Waiting on you as the gold diamond with an exclamation mark
 on it, a row of the mark table in `ui/src/Mark.tsx` that only that mark
 draws, counts the session in the one count of what waits on the person,
 over the list, shows the notice with a Copy control for the
-command, and warns in the message box that sending now declines the wait,
-offering "Send when the turn ends" (held, the default) or "Decline and
-send" (the send mode `decline`), card or notice. "Decline and send" runs
+command, and says in the message box that a message goes when the turn ends
+(the arrow holds it), with a "Decline and send" button (the send mode `decline`)
+once there's a text, card or notice. "Decline and send" runs
 `niwa retask --json -- <target> <text>` without `--interrupt`, which ends
 the prompt the session is stopped on. "Interrupt and send" (`interrupt`), which
 the page offers for a Working task, adds `--interrupt`. Neither it nor a
@@ -139,9 +139,7 @@ plain send (`now`) declines a wait bunki-core knows of: when bunki-core itself
 marks the task `waiting`, or holds a request for it, by the time the message
 comes, niwa isn't run. The message is held, and the answer carries the reason `waiting`, which the box says; with
 nowhere to hold it, it's refused with that reason. A session that stops on a
-person after that look and before niwa acts still has its call cancelled. A
-choice not sent goes back to "Send when the turn ends" when the task's mark
-changes, a lost connection's unknown included, and the text stays. When a send
+person after that look and before niwa acts still has its call cancelled. When a send
 answers delivered and bunki held a request for the task as it began,
 `permreq.Table.Decline` ends that request as declined: its hook's connection is closed unanswered (the hook
 exits 0 with no output), the card goes, its line reads `declined` (or, when

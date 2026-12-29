@@ -232,6 +232,8 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
   const bottom = low ? edge - stripOf(el) : edge;
   const foot = box("", column).bottom;
   const focused = low ? document.activeElement : null;
+  // The message field is measured with the line under it.
+  const lower = focused?.id === "message-text" ? (focused.closest(".message-box") ?? focused) : focused;
   const most = endOf(el);
   const end = low ? Math.max(0, Math.min(most, el.scrollTop + foot - bottom)) : most;
   const items = Array.from(column.querySelectorAll("li")).flatMap((el) => {
@@ -247,7 +249,7 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     end,
     most,
     foot,
-    field: focused === null || !el.contains(focused) || focused.closest(".conversation-foot") === null ? undefined : box(focused, focused),
+    field: focused === null || !el.contains(focused) || focused.closest(".conversation-foot") === null ? undefined : { ...box(focused, focused), bottom: box("", lower ?? focused).bottom },
     inBox: low && el.scrollTop > end + AT_END,
     width: column.clientWidth,
     scrollTop: el.scrollTop,
@@ -452,9 +454,10 @@ export function useReadingPlace(
     if (was === null) {
       goToEnd();
     } else if ((sameField && typing(was)) || (following.current && (was.inBox || (now.inBox && now.scrollTop > from)))) {
-      // The field keeps its place too when a line comes over it in the box. As the
+      // The field keeps its place too when a line comes over it in the box, and
+      // it grows upwards: the arrow and the line under it stay. As the
       // window gets lower or higher both go with its lower edge, but not over the upper.
-      const [then, here] = sameField && was.field !== undefined && now.field !== undefined ? [was.field.top, now.field.top] : [was.foot, now.foot];
+      const [then, here] = sameField && was.field !== undefined && now.field !== undefined ? [was.field.bottom, now.field.bottom] : [was.foot, now.foot];
       const edge = now.bottom - was.bottom;
       const by = here - then + (now.scrollTop - from) - edge;
       const shift = edge < 0 ? Math.min(by, Math.max(0, here - now.top)) : by;

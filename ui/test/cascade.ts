@@ -247,7 +247,7 @@ const SAME: Record<string, RegExp> = {
 // LOW_RULES are the page's own rules for a low window, whole, by condition and
 // selector. readSheet skips them, so what they set isn't seen here: a rule is
 // listed once it's sure that it hides no part and changes no colour, with the
-// reason. Any other rule, property or value under these two conditions fails.
+// reason. Any other rule, property or value under this condition fails.
 const LOW_RULES: Record<string, Record<string, string>> = {
   "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)": {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
@@ -260,14 +260,8 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     ".conversation-flow": "flex: 1 0 auto; min-height: 0",
     // Empty room after Send, which holds no words.
     ".conversation-foot::after": 'flex: none; height: 2.5rem; content: ""',
-  },
-  "(max-height: 30rem)": {
-    // Less room around the field, and one line of text in it, which scrolls.
-    ".message-box": "gap: var(--s-1); padding-top: var(--s-1)",
-    ".message-box textarea": "height: 2.25rem",
-    // The one part that does leave the view: the field's caption, while the
-    // choice of how to send shows. It still names the field.
-    ".message-box:has(.send-mode) > .label": "position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)",
+    // The message field grows to fewer lines, and its text scrolls sooner.
+    ".message-field textarea": "max-height: calc(45vh - 88px)",
   },
 };
 

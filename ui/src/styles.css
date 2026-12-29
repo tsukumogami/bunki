@@ -741,7 +741,7 @@ code,
 }
 
 .conversation-foot {
-  padding: 0 var(--s-4) var(--s-4);
+  padding: 6px 20px 14px;
 }
 
 /* The button to the newest end lies over the column's lower edge, at the
@@ -1186,23 +1186,25 @@ code,
 .message-box {
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  width: 100%;
+  max-width: 700px;
   min-height: 0;
-  padding-top: var(--s-3);
+  margin: 0 auto;
 }
 
 .message-box > * {
   flex: none;
 }
 
-/* When it's too tall it shows its end, where the choice stands: the person sees
- * what Send will do. A reversed column opens there and stays there. */
+/* When it's too tall it shows its end, where the latest notice stands. A
+ * reversed column opens there and stays there. */
 .message-box > .message-notes {
   position: relative;
   display: flex;
   flex: 0 1 auto;
   flex-direction: column-reverse;
   min-height: 3rem;
+  margin-bottom: var(--s-2);
   overflow-y: auto;
 }
 
@@ -1216,35 +1218,153 @@ code,
   display: none;
 }
 
-.message-box textarea {
-  width: 100%;
+/* The field and its arrow. With too little room for what stands over it too, it
+ * gives up lines, so the arrow stays in reach. */
+.message-box > .message-field {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: flex-end;
+  gap: var(--s-2);
+  min-height: 46px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-3);
+  background: var(--canvas);
   box-sizing: border-box;
 }
 
-.message-box button {
-  align-self: flex-start;
+.message-box > .message-field:hover {
+  border-color: var(--ink-3);
 }
 
-/* In a window up to 30rem high the field is one line high, so more of the
- * conversation shows. */
-@media (max-height: 30rem) {
-  .message-box {
-    gap: var(--s-1);
-    padding-top: var(--s-1);
-  }
+.message-box > .message-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
 
-  .message-box textarea {
-    height: 2.25rem;
-  }
+/* It grows with its text up to eight lines, then scrolls. What gets the focus on
+ * a low window stops above the strip: the margin has the line under the field
+ * do so too. */
+.message-field textarea {
+  flex: 1;
+  align-self: stretch;
+  field-sizing: content;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 200px;
+  padding: var(--s-1) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-sizing: border-box;
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+  overflow-wrap: anywhere;
+  resize: none;
+  scroll-margin-bottom: 38px;
+}
 
-  /* While the choice shows, the field's caption gives up its line too. It
-   * still names the field. */
-  .message-box:has(.send-mode) > .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+.message-field textarea:focus-visible {
+  outline: none;
+}
+
+.message-field textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.message-send:enabled {
+  --hover: var(--accent-hover);
+  --press: var(--accent-press);
+}
+
+.message-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.message-send:disabled {
+  background: var(--hover);
+  color: var(--ink-3);
+}
+
+/* The line under the field, and the button that sends at once. It may run into
+ * the foot's own margin: the longest sentence then stays in one row in a window
+ * 480 pixels wide, and the field stays where it is as the button comes. */
+.message-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin: 6px -16px 0 2px;
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.message-when {
+  margin: 0;
+}
+
+.message-when-short {
+  display: none;
+}
+
+.message-line:has(.message-at-once) {
+  margin-right: 0;
+}
+
+/* Beside the button only the first row of this box shows. The short sentence
+ * takes no width, so the long one stands on it in that row where it fits, and
+ * else goes to the next, which is cut off. */
+.message-line:has(.message-at-once) > .message-when {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+}
+
+.message-line:has(.message-at-once) .message-when-short {
+  display: block;
+  flex: none;
+  width: 0;
+  white-space: nowrap;
+}
+
+.message-line:has(.message-at-once) .message-when-long {
+  flex: none;
+  background: var(--canvas);
+  white-space: nowrap;
+}
+
+.message-at-once {
+  flex: none;
+  padding: 0 var(--s-1);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--accent);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  white-space: nowrap;
+}
+
+/* On a low window the field grows less, two lines in one 320 pixels high, so the
+ * conversation, the arrow and the line stay in view. The condition is the one
+ * that has the conversation scroll as one, and the field comes to its eight
+ * lines where it ends. */
+@media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
+  .message-field textarea {
+    max-height: calc(45vh - 88px);
   }
 }
 
@@ -1252,14 +1372,9 @@ code,
   margin-top: var(--s-5);
 }
 
-/* It stands where Send was, as tall, so the field stays. */
+/* It stands where the line stands. */
 .message-box > .cannot-message {
-  min-height: 30px;
-  margin: 0;
-}
-
-.message-box .answer-above {
-  margin: 0;
+  margin: 6px 2px 0;
 }
 
 .message-box .detail {
@@ -1278,6 +1393,54 @@ code,
   margin-top: var(--s-4);
 }
 
+/* A message held for the turn's end looks as it will once it's sent, but for the
+ * dashed edge. */
+.message-box .held {
+  display: grid;
+  justify-items: end;
+  gap: var(--s-1);
+  padding: 0;
+  border: 0;
+}
+
+.message-box .held > .text {
+  max-width: 80%;
+  margin: 0;
+  padding: 8px 13px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px 14px 5px 14px;
+  background: var(--sheet-bubble);
+  box-sizing: border-box;
+}
+
+.held-when {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.held-when p {
+  margin: 0;
+}
+
+.held-when button {
+  padding: 0 var(--s-1);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--accent);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* Why it's held stands under it, at the same side. */
+.held-notice {
+  text-align: right;
+}
+
 .held .text {
   font-size: var(--t-talk);
   line-height: var(--lh-talk);
@@ -1292,14 +1455,6 @@ code,
 .held-elsewhere h2 {
   font-size: var(--t-row);
   line-height: var(--lh-row);
-}
-
-.send-mode {
-  border: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: var(--s-1);
 }
 
 .notice.start {

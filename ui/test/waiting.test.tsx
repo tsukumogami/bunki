@@ -1,13 +1,14 @@
 // The Waiting mark: its word and diamond in the list, the count over it, the
 // hand-off notice a wait the page can't answer shows, and the message box's
-// warning for a Waiting task.
+// line and button for a Waiting task.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, LOOK_LEAD, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
-import { MessageBox, sendMode, WAITING_WARNING } from "../src/MessageBox";
+import { Drafts } from "../src/drafts";
+import { DECLINES, MessageBox, WAITS } from "../src/MessageBox";
 import { TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
 import type { HandOff, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
@@ -210,23 +211,17 @@ test("a clipboard that refuses leaves the command to select by hand", async () =
   await act(() => root.unmount());
 });
 
-test("for a Waiting task the box warns that sending now declines the wait, holding by default", () => {
-  const html = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => new Response("{}")} mark="waiting" />);
-  assert.ok(html.includes(WAITING_WARNING.replace(/'/g, "&#x27;")), html);
-  assert.ok(html.includes("Send when the turn ends"), html);
-  assert.ok(html.includes("Decline and send"), html);
-  assert.match(html, /checked="" value="hold"|value="hold" checked=""/);
-  assert.ok(!html.includes("The task is working"), html);
-
+test("for a Waiting task the line says when a message goes, and only the button beside it, which says so, declines the wait", () => {
+  const box = (mark: Mark) => {
+    const drafts = new Drafts();
+    drafts.change("d1", () => ({ text: "heron" }));
+    return renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => new Response("{}")} mark={mark} drafts={drafts} />).replaceAll("&#x27;", "'");
+  };
+  const html = box("waiting");
+  assert.ok(html.includes(WAITS), html);
+  assert.match(html, new RegExp(`<button[^>]* title="${DECLINES}"[^>]*>Decline and send</button>`));
+  assert.ok(!html.includes("Interrupt"), html);
   for (const mark of ["working", "your_turn", "not_running", "unknown"] as const) {
-    const other = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => new Response("{}")} mark={mark} />);
-    assert.ok(!other.includes(WAITING_WARNING.replace(/'/g, "&#x27;")), `${mark} shows the Waiting warning`);
+    assert.ok(!box(mark).includes(WAITS) && !box(mark).includes("Decline"), `${mark} shows the Waiting line`);
   }
-
-  assert.equal(sendMode("waiting", "hold"), "hold");
-  // "Decline and send" declines the wait with a plain retask, never an
-  // interrupt.
-  assert.equal(sendMode("waiting", "interrupt"), "decline");
-  assert.equal(sendMode("working", "interrupt"), "interrupt");
-  assert.equal(sendMode("your_turn", "interrupt"), "now");
 });

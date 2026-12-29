@@ -1109,7 +1109,7 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   await pressWhenStill(task);
   const box = win.locator("form.message-box");
   await box.locator("textarea#message-text").fill("Wrap up and push.");
-  await box.getByRole("button", { name: "Send" }).click();
+  await box.getByRole("button", { name: "Send", exact: true }).click();
   const retask = () => niwaCalls(layout).find((c) => c.args[0] === "retask");
   assert.ok(await waitFor(() => retask() !== undefined, 10_000), "the send ran no retask");
   const heldDir = join(coreDataDir(home), "held");
@@ -1937,11 +1937,10 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   hook = raiseRequest(t, dataDir, work, layout.SessionID, "make release");
   await card.waitFor({ state: "visible", timeout: 10_000 });
   const box = win.locator("form.message-box");
-  await box.getByLabel("Decline and send").check();
   const message = "Skip the release; tag it tomorrow.";
   await box.locator("textarea#message-text").fill(message);
+  await pressWhenStill(box.getByRole("button", { name: "Decline and send" }));
   const sentAt = Date.now();
-  await box.getByRole("button", { name: "Send" }).click();
   await card.waitFor({ state: "detached", timeout: 5_000 }).catch(async (err) => {
     throw new Error(
       `${err.message}\nthe message box read: ${await box.innerText()}\nniwa ran: ${JSON.stringify(niwaCalls(layout).map((c) => c.args))}`,
