@@ -2101,6 +2101,12 @@ time,
   letter-spacing: 0.06em;
 }
 
+.need-stop-unknown {
+  margin-left: var(--s-1);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
 .need-text {
   margin: 0 0 var(--s-1);
   white-space: pre-wrap;
