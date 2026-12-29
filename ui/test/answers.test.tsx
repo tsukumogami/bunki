@@ -233,9 +233,9 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.rail-new", "--rail-hover --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
     ["button.wordmark", "--rail-hover --rail-press"],
-    ["button.home-entry", "--main-hover --main-press"],
-    ["button.chooser-choice", "--main-hover --main-press"],
-    ["button.permission-deny", "--main-hover --main-press"],
+    ["button.home-entry", "--sheet-hover --sheet-press"],
+    ["button.chooser-choice", "--sheet-hover --sheet-press"],
+    ["button.permission-deny", "--sheet-hover --sheet-press"],
     ["button.permission-allow", "--accent-hover --accent-press"],
     ["button.question-send", "--accent-hover --accent-press"],
     ["button.primary", "--accent-hover --accent-press"],
@@ -272,9 +272,9 @@ test("a link in running text takes no fill: its underline thickens under the poi
   for (const e of links) {
     const [hovered, pressed] = [false, true].map((p) => ({ on: e, pressed: p }));
     const at = (state: State | null) => [fill(sheet, e, state), sheet.inherited(e, "color", state), sheet.style(e, state).get("text-decoration-thickness") ?? "auto"];
-    assert.deepEqual(at(null), ["--surface", "var(--accent)", "auto"]);
-    assert.deepEqual(at(hovered!), ["--surface", "var(--accent)", "2px"]);
-    assert.deepEqual(at(pressed!), ["--surface", "var(--ink)", "2px"]);
+    assert.deepEqual(at(null), ["--sheet", "var(--accent)", "auto"]);
+    assert.deepEqual(at(hovered!), ["--sheet", "var(--accent)", "2px"]);
+    assert.deepEqual(at(pressed!), ["--sheet", "var(--ink)", "2px"]);
   }
   // Without the first the shared fill comes back, and without the second a
   // press looks like the pointer alone.

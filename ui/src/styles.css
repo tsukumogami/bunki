@@ -180,11 +180,13 @@ time,
 }
 
 /* With no room beside the main area the list lies over it, from the bar's
- * own place, so the button that folds it hasn't moved. */
+ * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
+ * up, over the edge the sheet draws outside itself. */
 .tasks.over {
   z-index: 4;
   border-radius: 0 var(--r-3) var(--r-3) 0;
   background: var(--rail);
+  box-shadow: 0 -2px 0 var(--rail);
 }
 
 /* Its shadow shows that it lies on top. It falls on the main area alone: the

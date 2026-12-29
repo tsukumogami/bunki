@@ -61,6 +61,8 @@ test("the title bar and the left side show the layout's own ground, with no line
     assert.deepEqual([of(selector)["position"], of(selector)["z-index"]], ["relative", "1"], selector);
   }
   assert.equal(of(".tasks.over")["background"], "var(--rail)", "the page shows through the list that lies over it");
+  // The sheet's edge lies a pixel above the sheet, where the list would leave it.
+  assert.equal(of(".tasks.over")["box-shadow"], "0 -2px 0 var(--rail)");
   // Its shadow is an element of its own, and has the same corners.
   assert.equal(of(".tasks.over")["border-radius"], "0 var(--r-3) var(--r-3) 0");
   assert.equal(of(".tasks.over::before")["border-radius"], "inherit");
