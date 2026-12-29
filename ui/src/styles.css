@@ -256,12 +256,17 @@ code,
   }
 }
 
-/* What the list covered takes no press while the list is there and for a
- * moment after it has gone: this lies over it, with nothing to see. */
+/* What the list covered takes no press while the list is there: this lies over
+ * it, with nothing to see. For a moment after the list has gone, all of it stays
+ * when the list went by itself, and only the spot the person pressed otherwise. */
 .veil {
   z-index: 8;
   grid-row: 2 / -1;
   grid-column: 2;
+}
+
+.veil.spot {
+  position: fixed;
 }
 
 /*
