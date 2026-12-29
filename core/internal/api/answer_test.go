@@ -826,12 +826,27 @@ func programOutput(t *testing.T) func() string {
 	}
 }
 
+// masking is text as a failure may show it: with values masked, and with what the
+// environment of this test run holds masked too, since a slip can print all of it.
+func masking(text string, values []string) string {
+	for _, v := range values {
+		text = strings.ReplaceAll(text, v, "<a setting>")
+	}
+	for _, v := range os.Environ() {
+		if name, value, _ := strings.Cut(v, "="); len(value) >= 8 {
+			text = strings.ReplaceAll(text, value, "<"+name+">")
+		}
+	}
+	return text[:min(len(text), 8000)]
+}
+
 // TestSettingsReachNobodyButKoto presses through the real runner, with a koto
-// that prints all seven settings on both outputs, in every way it can end and in
-// every field of its answer that bunki passes on, and looks for the made-up values
-// in all that bunki-core logs and answers. bunki-core's log is the writer SetLog is
-// given, which the program sets to its standard error. That writer, standard output,
-// standard error and the writer of Go's own logger must all stay empty.
+// that prints all seven settings on both outputs, in each way of ending that
+// kotorun tells apart and in every field of its answer that bunki passes on, and
+// looks for the made-up values in all that bunki-core logs and answers. bunki-core's
+// log is the writer SetLog is given, which the program sets to its standard error.
+// That writer, standard output, standard error and the writer of Go's own logger must
+// all stay empty.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
 	for _, v := range os.Environ() {
 		// A failure shows what was written, which must hold no real setting.
@@ -867,6 +882,8 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		{name: "its output held open after it ended", prints: unread, end: "sleep 5 & exit 0", want: notKnown},
 		{name: "not started", unstarted: true, want: not + `"refused"}`},
 		{name: "stopped with bunki-core", prints: unread, end: "sleep 30", shutdown: true, want: notKnown},
+		{name: "saying it wrote nothing", prints: `{"error":"nothing was recorded for $KOTO_SESSION_CLOUD_BUCKET"}`, end: "exit 2", want: not + `"refused"}`},
+		{name: "saying on standard error that it wrote nothing", prints: "boom", end: "echo 'nothing was written' >&2; exit 1", want: not + `"refused"}`},
 		{name: "another store", prints: `{"code":"store_mismatch","applied":false,"error":"$KOTO_SESSION_CLOUD_BUCKET","resolved":{"bucket":"$KOTO_SESSION_CLOUD_BUCKET"}}`, end: "exit 3", want: not + `"store_mismatch"}`},
 	}
 	// koto often names the backend in its texts. What such a text would have told
@@ -955,14 +972,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 			if look.Code != 200 || press.Code != 200 {
 				t.Fatalf("the look got %d and the press %d", look.Code, press.Code)
 			}
-			// What a failure shows has the values masked, so it can be read and a slip
-			// prints no setting.
-			masked := func(text string) string {
-				for _, v := range values {
-					text = strings.ReplaceAll(text, v, "<a setting>")
-				}
-				return text[:min(len(text), 4000)]
-			}
+			masked := func(text string) string { return masking(text, values) }
 			if got := strings.TrimSpace(press.Body.String()); got != c.want {
 				t.Errorf("the press got %s, want %s", masked(got), c.want)
 			}
@@ -1018,7 +1028,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 // that goes past os.Stderr: from the built-in println, from a logger made as the
 // program started, or from the Go runtime or the race detector.
 func TestNothingGoesPastTheProgramsOutput(t *testing.T) {
-	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$", "-test.v=false")
+	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$", "-test.v=false", "-test.timeout=3m")
 	for _, v := range os.Environ() {
 		if !strings.HasPrefix(v, "KOTO_SESSION_") {
 			again.Env = append(again.Env, v)
@@ -1033,10 +1043,6 @@ func TestNothingGoesPastTheProgramsOutput(t *testing.T) {
 		}
 	}
 	if err != nil || len(beside) != 0 {
-		text := strings.Join(beside, "\n")
-		for _, v := range madeUpValues {
-			text = strings.ReplaceAll(text, v, "<a setting>")
-		}
-		t.Errorf("the run ended with %v and wrote this, want nothing:\n%s", err, text[:min(len(text), 8000)])
+		t.Errorf("the run ended with %v and wrote this, want nothing:\n%s", err, masking(strings.Join(beside, "\n"), madeUpValues))
 	}
 }
