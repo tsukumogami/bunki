@@ -21,10 +21,12 @@ export const NO_WORKSPACES = "niwa lists no workspaces yet.";
 export const UNREAD_WORKSPACES = "niwa lists no workspace it can read right now.";
 export const MAKE_WORKSPACE = "Make a workspace";
 
-// goneSentence says the window's workspace isn't listed any more.
+// goneSentence says the window's workspace isn't listed any more. CHOOSE_ANOTHER
+// follows it while the screen lists one to choose.
 export function goneSentence(root: string): string {
-  return `niwa no longer lists the workspace at ${root}. Choose another.`;
+  return `niwa no longer lists the workspace at ${root}.`;
 }
+export const CHOOSE_ANOTHER = "Choose another.";
 
 // listedState says what the workspaces document answers about root: listed,
 // gone (niwa answered and doesn't list it) or unknown (no answer, or one
@@ -123,7 +125,7 @@ export function Chooser({ workspaces, notRead = false, current = null, from = nu
       {current === null && <p className="notice">{CHOOSE_HEADING}</p>}
       {gone && current !== null && (
         <p className="notice chooser-gone" role="status">
-          {goneSentence(current)}
+          {sentence === null ? `${goneSentence(current)} ${CHOOSE_ANOTHER}` : goneSentence(current)}
         </p>
       )}
       {body}

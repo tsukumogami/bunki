@@ -11,7 +11,7 @@ import { App, POLL_MS } from "../src/App";
 import { BAND_EMPTY, BAND_EMPTY_HERE } from "../src/Band";
 import { LIST_MAY_LACK } from "../src/waitingCount";
 import { withNeeds } from "./needsfake";
-import { CAME_FROM, CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES, OPEN_WORKSPACE } from "../src/Chooser";
+import { CAME_FROM, CHOOSE_ANOTHER, CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES, OPEN_WORKSPACE } from "../src/Chooser";
 import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { Need, Problem, TaskEntry, Workspaces } from "../src/types";
@@ -285,6 +285,22 @@ test("a window whose workspace niwa no longer lists asks again, saying so", asyn
     assert.ok(chooser.textContent.includes(goneSentence(WS)));
     assert.deepEqual(ws.chosen, [], "nothing changes until the person picks");
   });
+});
+
+test("a window whose workspace has gone says to choose another only while niwa lists one", async (t) => {
+  for (const [state, others, says] of [
+    ["ready", READY.workspaces.filter((w) => w.root !== WS), `${goneSentence(WS)} ${CHOOSE_ANOTHER}`],
+    ["none", [], goneSentence(WS)],
+  ] as const) {
+    const core = new FakeCore();
+    core.workspaces = { ...READY, state, workspaces: [...others] };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
+      assert.equal(byClass(root, "chooser-gone")[0]?.textContent, says, state);
+      assert.equal(byClass(root, "chooser-choice").length, others.length, state);
+      assert.equal(byClass(root, "chooser")[0]?.textContent.includes(NO_WORKSPACES), others.length === 0, state);
+    });
+    t.mock.timers.reset();
+  }
 });
 
 test("a workspaces read that can't say keeps the window on its workspace", async (t) => {
