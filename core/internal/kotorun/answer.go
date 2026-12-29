@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -19,9 +20,10 @@ import (
 const AnswerTimeout = 45 * time.Second
 
 // HistoryTimeout is the longest a read of what stands on a question may take.
-// One runs before an answer and one after an unclear end. With the listing that
-// finds a workflow's instance (Timeout), a press takes 88 seconds at most, which
-// the page waits for.
+// One runs when a question's card first appears, one before an answer and one
+// after an unclear end. With the listing that finds a workflow's instance
+// (Timeout), koto has 88 seconds at most for a press. The listing of sessions a
+// press looks the question up in can take 10 more.
 const HistoryTimeout = 20 * time.Second
 
 // HistoryMaxAnswer is the most standard output the core keeps from a read of a
@@ -121,14 +123,19 @@ func (r Runner) History(ctx context.Context, id NeedID) (Result, error) {
 const minPart = 8
 
 // holdsAny reports, for a text, whether it holds the value of one of env's
-// NAME=value entries, or an address's without its scheme.
+// NAME=value entries, or, of an address, what follows its scheme or its host.
 func holdsAny(env []string) func(string) bool {
 	return func(text string) bool {
 		text = strings.ToLower(text)
 		for _, kv := range env {
 			_, value, _ := strings.Cut(strings.ToLower(kv), "=")
-			_, host, _ := strings.Cut(value, "://")
-			for _, v := range []string{strings.TrimSpace(value), strings.Trim(host, "/ ")} {
+			value = strings.TrimSpace(value)
+			_, address, _ := strings.Cut(value, "://")
+			looked := []string{value, strings.Trim(address, "/")}
+			if u, err := url.Parse(value); err == nil && address != "" {
+				looked = append(looked, u.Host, u.Hostname())
+			}
+			for _, v := range looked {
 				if holdsWord(text, v) {
 					return true
 				}

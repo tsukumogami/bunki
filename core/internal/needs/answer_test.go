@@ -246,6 +246,8 @@ func TestSettle(t *testing.T) {
 		{"recorded, not uploaded, no command", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, ours, owed("")},
 		{"recorded, not uploaded, a command that isn't plain", `{"code":"push_owed","applied":true,"push_command":"koto session push $(a)"}`, 3, false, nil, ours, owed("")},
 		{"recorded, the stores differ", `{"code":"session_conflict","applied":true,"resolve_command":"koto session resolve a"}`, 3, false, nil, ours, owed("")},
+		{"recorded, the store takes no upload from this koto", `{"code":"version_floor_unmet","applied":true,"error":"nothing reached the bucket"}`, 3, false, nil, ours, owed("")},
+		{"the store takes no write from this koto", `{"code":"version_floor_unmet","applied":false,"error":"nothing was written"}`, 3, true, nil, open, no(pagedata.AnswerRefused)},
 		{"applied, not seen here", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, open, notKnown},
 		{"applied, another answer stands", `{"code":"push_owed","applied":true,"push_command":null}`, 3, false, nil, other, stands("No")},
 		{"an earlier upload owed", `{"code":"push_owed","applied":false,"push_command":"koto session flush a"}`, 3, false, nil, open, uploadOwed("koto session flush a")},

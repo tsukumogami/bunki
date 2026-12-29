@@ -222,8 +222,9 @@ A press sends nothing unless they hold. It then reads the settings again,
 and runs `koto decisions answer` from the instance's folder with them. One press runs
 at a time for a question; a second gets 409. The run goes on when the page goes away.
 koto has 45 seconds for the answer (`kotorun.AnswerTimeout`), 20 for each of the two
-reads of the question and 3 for the listing, so a press can take 88 seconds and the
-page waits for about 90.
+reads of the question and 3 for the listing, 88 in all. Before that the press looks
+the question up in niwa's listing of sessions, which can take 10 more when the last
+one is old, so the page waits for about 100.
 
 The answer is `bunki.need-answered/v1`. Only two things make it `recorded`: koto
 exited 0, or the question read again shows this very answer, given through bunki.
@@ -254,7 +255,8 @@ After any other end bunki reads the question again before it says anything
   recorded.
 
 A `recorded` answer with `not_uploaded` is on this machine alone. Its `command` is
-the one koto printed, and is missing when koto named none. With `upload_unknown`
+the one koto printed, and is missing when koto named none or bunki withheld it
+(below). With `upload_unknown`
 bunki knows of the answer only from reading the question again, as after a koto that
 was stopped, so nothing says whether it was uploaded. koto's `session_conflict`
 comes with a `resolve_command`, which bunki leaves out: it holds a choice between
@@ -264,7 +266,10 @@ Of koto's own texts only the machine's name and a command are passed on, the com
 only when it's plain words, and neither when it holds one of the settings that koto
 run was given (`kotorun.Result.HoldsSetting`). A setting of 8 characters or more
 counts anywhere in the text, a shorter one, such as a region, only as a word of its
-own. bunki runs none of the commands. koto's standard error is looked through for
+own. The backend's name is one of the settings, so a machine called `cloud-1` loses
+its name and `koto session flush cloud-sync` isn't shown. That's the price of a rule
+without exceptions, and the page can't tell it from a koto that named none: its
+sentences have to be true of both. bunki runs none of the commands. koto's standard error is looked through for
 its "nothing was written" and is never logged or sent.
 
 koto reads a config file in the folder it runs from only

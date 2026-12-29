@@ -158,7 +158,8 @@ func TestAnswerNeedStoppedAtItsLimitIsUnclear(t *testing.T) {
 }
 
 // What koto prints can hold what it was given, so a result knows its run's
-// values, and nothing that prints a result shows them.
+// values. It keeps them where nothing that prints a result shows them; what koto
+// itself printed is in Stdout, and a print of the result shows that.
 func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
 	res, _, err := answer(context.Background(), t, "exit 3\n", "Yes")
 	if err != nil {
@@ -171,6 +172,15 @@ func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
 	} {
 		if got := res.HoldsSetting(text); got != want {
 			t.Errorf("%q: %v, want %v", text, got, want)
+		}
+	}
+	at := holdsAny([]string{"KOTO_SESSION_CLOUD_ENDPOINT=https://acct.store.invalid:9000/x"})
+	for text, want := range map[string]bool{
+		"https://acct.store.invalid:9000/x": true, "on acct.store.invalid:9000/x": true, "on acct.store.invalid:9000": true,
+		"on ACCT.store.invalid": true, "https": false, "9000": false, "desk": false,
+	} {
+		if got := at(text); got != want {
+			t.Errorf("an address with a port and a path, %q: %v, want %v", text, got, want)
 		}
 	}
 	if (Result{}).HoldsSetting("made-up-secret") {

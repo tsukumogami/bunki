@@ -662,12 +662,23 @@ func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 }
 
 // stoppedSoon is the real runner whose answer is stopped long before its own
-// limit, the way the limit stops it.
-type stoppedSoon struct{ kotorun.Runner }
+// limit, the way the limit stops it, once koto has made the file printed.
+type stoppedSoon struct {
+	kotorun.Runner
+	printed string
+}
 
 func (k stoppedSoon) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(k.printed); err == nil {
+				cancel()
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	return k.Runner.AnswerNeed(ctx, s, dir, o, n, d)
 }
 
@@ -717,7 +728,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 			identity := func(s string) string { return strings.ReplaceAll(s, "IDENTITY", "anchor-top/000000000007") }
 			script := "#!/bin/sh\ncase \"$2\" in\n" +
 				"history) env >> " + seen + ".history; if [ -e " + seen + " ]; then echo '" + identity(after) + "'; else echo '" + identity(openNow) + "'; fi;;\n" +
-				"answer) env > " + seen + "; echo \"$*\" > " + seen + ".args; env >&2\ncat <<EOF\n" + c.prints + "\nEOF\n" + c.end + ";;\nesac\n"
+				"answer) env > " + seen + "; echo \"$*\" > " + seen + ".args; env >&2\ncat <<EOF\n" + c.prints + "\nEOF\ntouch " + seen + ".printed\n" + c.end + ";;\nesac\n"
 			if err := os.WriteFile(filepath.Join(bin, "koto"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -726,7 +737,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 			r.srv.SetLog(&log)
 			runner := kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}
 			if r.srv.SetAnswers(runner); c.stopped {
-				r.srv.SetAnswers(stoppedSoon{runner})
+				r.srv.SetAnswers(stoppedSoon{runner, seen + ".printed"})
 			}
 			look := get(t, r.h, "GET", r.path(), nil)
 			press := r.press()

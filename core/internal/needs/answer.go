@@ -214,7 +214,8 @@ type refusedPress struct {
 }
 
 // koto's refusal codes, field and reason for an answer that the page tells
-// apart, and its exit code for a write that failed or may have.
+// apart, and its exit code for a write that failed or may have. floorCodes starts
+// the codes of a bucket that takes no write from this koto.
 const (
 	codeMismatch  = "store_mismatch"
 	codeElsewhere = "session_elsewhere"
@@ -222,6 +223,7 @@ const (
 	codePushOwed  = "push_owed"
 	codeConflict  = "session_conflict"
 	codeInvalid   = "invalid_decision"
+	floorCodes    = "version_floor_"
 	fieldID       = "id"
 	reasonCopied  = "copied_home"
 	exitWrite     = 3
@@ -261,7 +263,7 @@ func Settle(label string, res kotorun.Result, err error, again func() Standing) 
 	switch {
 	case now.Answered && now.Ours && now.Option == label:
 		out := Answered(pagedata.AnswerRecorded, "")
-		out.NotUploaded = applied && (says.Code == codePushOwed || says.Code == codeConflict)
+		out.NotUploaded = applied && (says.Code == codePushOwed || says.Code == codeConflict || strings.HasPrefix(says.Code, floorCodes))
 		out.UploadUnknown = !out.NotUploaded
 		if out.NotUploaded {
 			out.Command = pushCommand(says, res)
