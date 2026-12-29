@@ -151,7 +151,7 @@ type talk struct {
 	// earlier parts a page read included, by the id the page has for a call: the
 	// session's own under "", and those of each of its agents a page read under the
 	// agent's id. It lasts as long as the conversation is read, whatever becomes of
-	// the record.
+	// the record, but not once niwa names another harness session.
 	calls map[string]map[string]transcript.CallPlace
 
 	// finish is the stop the session is in, nil while it isn't at its turn.

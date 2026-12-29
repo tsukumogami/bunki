@@ -599,7 +599,8 @@ two in every case the tests of the route's items and permission lines read.
 
 - An open conversation whose record goes or can't be read keeps the items it had,
   with what went wrong in `status` and `error` beside them, until there's a record to
-  read again. A session with another harness session's id starts anew: those items
+  read again. They go when the conversation is let go: 30 seconds after its last window
+  closed, or at once when one opens it again in those 30 seconds. A session with another harness session's id starts anew: those items
   were never its own.
 
 ## What one call was given and answered
@@ -648,7 +649,9 @@ agent's. `{call}` is the id the conversation has for it.
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
   limit of one read (256 MiB), a result that could be in a line too long to read, and
   a read that took 10 seconds. A line before the call that couldn't be read isn't
-  counted: when the call isn't found either, it's `not_in_record`.
+  counted: when the call isn't found either, it's `not_in_record`. Such a line can't be
+  the call's own, since a conversation's read has the same limit for a line and gives
+  no call from one it couldn't read.
 - An agent the session hasn't got is a 404, and the answer doesn't repeat its id. When a
   page had read the call its record was there, so then it's `record_gone`.
 - A result longer than the record takes is in `<session>/tool-results/`, named by
@@ -672,7 +675,9 @@ agent's. `{call}` is the id the conversation has for it.
   parts is given as its JSON, in one.
 - One such read runs at once, in a place of its own (`callSlot`), so none takes a place
   from a conversation. It ends at the next line when the page has gone. One that hangs
-  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds.
+  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds. The
+  wait counts in those 10 seconds, so of several long searches asked for at once, as
+  after a large record was replaced, the last can be `unreadable` with nothing wrong.
 - An error's words never leave the read, since a decoder's can quote the record, and
   neither do a panic's.
 

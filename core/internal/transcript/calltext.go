@@ -221,7 +221,9 @@ func (f *finding) find(ctx context.Context, path string) error {
 // and its result.
 func (f *finding) search(ctx context.Context, path string, start int64) error {
 	// Nearly every line is another call's. One without the id anywhere in it is
-	// left at that, which decoding it would take many times as long to say.
+	// left at that, which decoding it would take many times as long to say. An id
+	// with a character that JSON may write another way can't be looked for like
+	// that. It leaves id nil, which every line contains, so each is decoded.
 	var id []byte
 	if f.place.use != "" && !strings.ContainsFunc(f.place.use, func(r rune) bool { return r <= ' ' || r > '~' || strings.ContainsRune(`"\/<>&`, r) }) {
 		id = []byte(f.place.use)
@@ -325,8 +327,9 @@ func (b resultBlock) text(own string, beside json.RawMessage) *pagedata.CallResu
 	}
 	name, kept, ok := keptFile(beside)
 	if !ok && strings.HasPrefix(out.Head, keptMark) {
-		// The harness kept it and set nothing beside it to say where. It names such a
-		// file after the call. A command can print the mark too, which leads to its own
+		// The harness kept it and set nothing beside it to say where, or the line has
+		// several results, so take left out what's beside them. It names such a file
+		// after the call. A command can print the mark too, which leads to its own
 		// call's file alone, and to none when there isn't one.
 		name, kept, ok = keptOf(b.Use), anySize, true
 	}
@@ -381,7 +384,7 @@ var errNotKept = errors.New("not a file the harness kept for this session")
 // with no link up to its last part. The folder may have none either: resolved, it has to
 // be the same. held is the size.
 func readKept(own, name string, size int64) (head, tail []byte, held int64, err error) {
-	if name == "" || name == "." || name == ".." || size < anySize {
+	if name == "" || name == "." || name == ".." {
 		return nil, nil, 0, errNotKept
 	}
 	dir := filepath.Join(own, keptResults)
