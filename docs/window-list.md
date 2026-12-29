@@ -173,7 +173,7 @@ by itself. A page that's hidden, or has had no input and no focus for five minut
 and starts again at once when a person is back.
 
 - test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Refresh reads them again" a678a7334938
-- test: `ui/test/workspacereads.test.tsx` "after a failed read the menu and the screen say the page tries again by itself, and it does" bb5f18ec20a7
+- test: `ui/test/workspacereads.test.tsx` "after a failed read the menu and the screen say the page tries again by itself, and it does" 438045dedb11
 - test: `ui/test/workspacereads.test.tsx` "the Workspaces screen reads them every few seconds, and a workspace made elsewhere comes by itself" 34c1d2f4eb28
 - test: `ui/test/workspacereads.test.tsx` "the reads go on in a window that's in sight without the focus" ed5dd919aa80
 - test: `ui/test/workspacereads.test.tsx` "the reads stop while the page is hidden, and start again at once when it's in sight" 4a8f808fe06e

@@ -225,7 +225,8 @@ test("after a failed read the menu and the screen say the page tries again by it
       }
       const says = `${NOT_READ} ${TRY_AGAIN}`;
       assert.ok(page.root.textContent.includes(says), where);
-      await host.pass(2 * WORKSPACES_AGAIN_MS);
+      assert.doesNotMatch(says, /refresh/i, "it names a control instead");
+      await host.pass(2* WORKSPACES_AGAIN_MS);
       assert.ok(page.root.textContent.includes(says), `${where}: it stands while the next read is out`);
       core.failing = false;
       await host.pass(WORKSPACES_AGAIN_MS);

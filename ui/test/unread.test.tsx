@@ -879,6 +879,20 @@ test("only a list niwa gave, asked for after the workspaces came, says a workspa
   }
 });
 
+test("workspaces read again ask for a new session list only when one of them has gone", () => {
+  const settled = heard({ workspaces: READY, at: 1 }, { list: listWith(), at: 2 });
+  assert.equal(standing(settled, WS).gone, true);
+  // An answer of its own, equal to the last: nothing to draw.
+  assert.ok(hear(settled, { workspaces: structuredClone(READY), at: 3 }) === settled, "an equal answer changes something");
+  const third = { name: "third", root: "/work/third", skills: true };
+  const more = hear(settled, { workspaces: { ...READY, workspaces: [...READY.workspaces, third] }, at: 4 });
+  assert.equal(more.workspaces?.workspaces.length, 2, "the new one is known");
+  assert.deepEqual(standing(more, WS), { gone: true, none: undefined, askList: false, askWorkspaces: false });
+  const fewer = hear(more, { workspaces: READY, at: 5 });
+  assert.equal(standing(fewer, third.root).gone, false, "until a list says so");
+  assert.equal(standing(fewer, third.root).askList, true);
+});
+
 test("the workspaces are asked for again once a list niwa gave no longer has the problem", () => {
   const unread = heard({ workspaces: READY, at: 1 }, { list: listWith(WS), at: 2 });
   assert.equal(standing(unread, WS).askWorkspaces, false, "while it's unread");

@@ -45,9 +45,10 @@ export function useWorkspaceReads(host: PresenceHost | undefined, shown: boolean
         timer = null;
       }
     };
+    // No timer runs while the page is hidden.
     const due = () => {
       timer = null;
-      if (host.hidden() || host.now() - seenAt >= IDLE_MS) {
+      if (host.now() - seenAt >= IDLE_MS) {
         resting = true;
       } else {
         latest.current();
