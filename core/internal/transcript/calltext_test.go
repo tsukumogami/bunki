@@ -644,20 +644,73 @@ func moveAndLink(t *testing.T, from, to string) {
 	}
 }
 
-// The harness's home can be a link: that's where the user has it.
-func TestACallUnderALinkedHome(t *testing.T) {
-	src, task, _ := setupLines(t, promptAt("p1", 0), callAt("a", "Bash", 1, bash), resultAt("a", 2, false, ""))
-	moveAndLink(t, src.Home, filepath.Join(t.TempDir(), "home"))
-	doc, _ := src.CallText(t.Context(), task, placed(t, src, task, "a"))
-	wantStatus(t, doc, pagedata.CallTextOK)
-
-	h := newAgentsHome(t)
-	h.add(h.agentPath("one"), asked("one", 0, "human", "Look.", ""), ran("one", 1, "a"), got("one", 2, "a", nil))
-	moveAndLink(t, h.r.src.Home, filepath.Join(t.TempDir(), "home"))
-	wantStatus(t, h.callText("one", h.agentPlace("one", "a")), pagedata.CallTextOK)
+// linkedPlaces put links where the user can choose the place: at the harness's home,
+// and at its folder of all records.
+var linkedPlaces = map[string]func(t *testing.T, home string){
+	"the home":                  func(t *testing.T, home string) { moveAndLink(t, home, filepath.Join(t.TempDir(), "home")) },
+	"the folder of all records": linkProjects,
+	"both": func(t *testing.T, home string) {
+		linkProjects(t, home)
+		moveAndLink(t, home, filepath.Join(t.TempDir(), "home"))
+	},
+	"the folder of all records, to one beside it": func(t *testing.T, home string) {
+		moveAndLink(t, filepath.Join(home, "projects"), filepath.Join(home, "real"))
+	},
+	"the folder of all records, through another link": func(t *testing.T, home string) {
+		linkProjects(t, home)
+		moveAndLink(t, filepath.Join(home, "projects"), filepath.Join(home, "between"))
+	},
 }
 
-// Links below the harness's home and ".." on the way to the record are never followed.
+// linkProjects has the harness's folder of all records somewhere else, behind a link.
+func linkProjects(t *testing.T, home string) {
+	t.Helper()
+	moveAndLink(t, filepath.Join(home, "projects"), filepath.Join(t.TempDir(), "projects"))
+}
+
+// The harness's home can be a link, and so can its folder of all records: that's
+// where the user has them. A call of the session's own gives its text there, and one
+// of an agent's, each with a result in a file of its own too.
+func TestACallWhereTheUserLinkedTheFolder(t *testing.T) {
+	const whole = "all of the result"
+	for name, place := range linkedPlaces {
+		t.Run(name, func(t *testing.T) {
+			h := newAgentsHome(t)
+			own := filepath.Dir(h.dir)
+			if err := os.Mkdir(filepath.Join(own, keptResults), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writes(t, filepath.Join(own, keptResults, "b1.txt"), whole)
+			kept := map[string]any{"persistedOutputPath": filepath.Join(own, keptResults, "b1.txt"), "persistedOutputSize": len(whole)}
+			writes(t, h.record, promptAt("p1", 0), callAt("a", "Bash", 1, bash), resultAt("a", 2, false, ""), callAt("b", "Bash", 3, bash),
+				answerAt("b", 4, `"output"`, fmt.Sprintf(`,"toolUseResult":{"persistedOutputPath":%q,"persistedOutputSize":%d}`, kept["persistedOutputPath"], len(whole))))
+			h.add(h.agentPath("one"), asked("one", 0, "human", "Look.", ""), ran("one", 1, "a"), got("one", 2, "a", nil), ran("one", 3, "b"), got("one", 4, "b", kept))
+			place(t, h.r.src.Home)
+
+			for _, use := range []string{"a", "b"} {
+				doc, _ := h.r.src.CallText(t.Context(), h.task, placed(t, h.r.src, h.task, use))
+				for who, doc := range map[string]pagedata.CallText{"the session": doc, "its agent": h.callText("one", h.agentPlace("one", use))} {
+					wantStatus(t, doc, pagedata.CallTextOK)
+					if use == "b" && !reflect.DeepEqual(*doc.Result, pagedata.CallResult{Head: whole}) {
+						t.Errorf("the kept result of %s is %+v", who, *doc.Result)
+					}
+				}
+			}
+
+			// No link in the session's own folder is followed there either.
+			moveAndLink(t, filepath.Join(own, keptResults), filepath.Join(own, "real"))
+			doc, _ := h.r.src.CallText(t.Context(), h.task, placed(t, h.r.src, h.task, "b"))
+			for who, doc := range map[string]pagedata.CallText{"the session": doc, "its agent": h.callText("one", h.agentPlace("one", "b"))} {
+				if !doc.Result.RestGone || doc.Result.Head != "output" {
+					t.Errorf("with the folder of kept results a link, the result of %s is %+v", who, *doc.Result)
+				}
+			}
+		})
+	}
+}
+
+// Links below the folder of all records and ".." on the way to the record are never
+// followed, wherever that folder is.
 func TestACallOfARecordThatCantBeRead(t *testing.T) {
 	record := []string{promptAt("p1", 0), callAt("a", "Bash", 1, bash), resultAt("a", 2, false, "")}
 	for name, plant := range map[string]func(t *testing.T, src *Source, task *tasks.Task, path string){
@@ -681,9 +734,6 @@ func TestACallOfARecordThatCantBeRead(t *testing.T) {
 		"its folder a link to one beside it": func(t *testing.T, _ *Source, _ *tasks.Task, path string) {
 			moveAndLink(t, filepath.Dir(path), filepath.Dir(path)+"-real")
 		},
-		"the folder of all records a link": func(t *testing.T, src *Source, _ *tasks.Task, _ string) {
-			moveAndLink(t, filepath.Join(src.Home, "projects"), filepath.Join(src.Home, "real"))
-		},
 		"a .. in the session's folder": func(_ *testing.T, _ *Source, task *tasks.Task, _ string) {
 			task.Session.InstancePath += "/x/.."
 		},
@@ -698,13 +748,18 @@ func TestACallOfARecordThatCantBeRead(t *testing.T) {
 			}
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			src, task, path := setupLines(t, record...)
-			p := placed(t, src, task, "a")
-			plant(t, &src, &task, path)
-			doc, _ := src.CallText(t.Context(), task, p)
-			wantStatus(t, doc, pagedata.CallTextUnreadable)
-		})
+		for _, elsewhere := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, all records behind a link %v", name, elsewhere), func(t *testing.T) {
+				src, task, path := setupLines(t, record...)
+				if elsewhere {
+					linkProjects(t, src.Home)
+				}
+				p := placed(t, src, task, "a")
+				plant(t, &src, &task, path)
+				doc, _ := src.CallText(t.Context(), task, p)
+				wantStatus(t, doc, pagedata.CallTextUnreadable)
+			})
+		}
 	}
 }
 
@@ -789,33 +844,31 @@ func TestAnAgentsCallOpensNothingElse(t *testing.T) {
 			t.Errorf("a known call of agent %q is %+v", id, doc)
 		}
 	}
-	for name, path := range map[string]func(h *agentsHome) string{
-		"the agent's record":   func(h *agentsHome) string { return h.agentPath("one") },
-		"the agents' folder":   func(h *agentsHome) string { return h.dir },
-		"the session's folder": func(h *agentsHome) string { return filepath.Dir(h.dir) },
-		"the records' folder":  func(h *agentsHome) string { return filepath.Dir(h.record) },
+	for name, link := range map[string]struct {
+		at     func(h *agentsHome) string
+		status string // as if the agent weren't there, but for the folder the record is in too
+	}{
+		"the agent's record":   {func(h *agentsHome) string { return h.agentPath("one") }, pagedata.CallTextRecordGone},
+		"the agents' folder":   {func(h *agentsHome) string { return h.dir }, pagedata.CallTextRecordGone},
+		"the session's folder": {func(h *agentsHome) string { return filepath.Dir(h.dir) }, pagedata.CallTextRecordGone},
+		"the records' folder":  {func(h *agentsHome) string { return filepath.Dir(h.record) }, pagedata.CallTextUnreadable},
 	} {
-		h, p := plant(t)
-		from, to := path(h), filepath.Join(t.TempDir(), "moved")
-		if err := os.Rename(from, to); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(to, from); err != nil {
-			t.Fatal(err)
-		}
-		if doc, _, _ := h.r.CallText(t.Context(), h.task, "one", p); doc.Input != nil || doc.Result != nil {
-			t.Errorf("with %s a link, the call is %+v", name, doc)
-		}
-	}
-	for _, up := range []int{1, 2} { // the records' folder, and the one of all records
-		h, p := plant(t)
-		at := h.record
-		for range up {
-			at = filepath.Dir(at)
-		}
-		moveAndLink(t, at, at+"-real")
-		if doc, _, _ := h.r.CallText(t.Context(), h.task, "one", p); doc.Status != pagedata.CallTextUnreadable || doc.Input != nil {
-			t.Errorf("with %s a link to a folder beside it, the call is %+v", at, doc)
+		for _, elsewhere := range []bool{false, true} {
+			for _, beside := range []bool{false, true} {
+				h, p := plant(t)
+				if elsewhere {
+					linkProjects(t, h.r.src.Home)
+				}
+				at := link.at(h)
+				to := filepath.Join(t.TempDir(), "moved")
+				if beside {
+					to = at + "-real"
+				}
+				moveAndLink(t, at, to)
+				if doc, _, _ := h.r.CallText(t.Context(), h.task, "one", p); doc.Status != link.status || doc.Input != nil || doc.Result != nil {
+					t.Errorf("with %s a link to %s, and all records behind one %v, the call is %+v", name, to, elsewhere, doc)
+				}
+			}
 		}
 	}
 	h, p = plant(t)
