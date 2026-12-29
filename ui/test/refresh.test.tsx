@@ -239,7 +239,7 @@ async function withPage(
     },
     rows() {
       const list = page.byClass("items")[0];
-      return list === undefined ? [] : list.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
+      return list === undefined ? [] : list.childNodes.filter((n): n is FakeElement => n instanceof FakeElement && n.hasAttribute("data-item"));
     },
     async click(el) {
       await act(async () => {

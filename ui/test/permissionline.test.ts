@@ -10,7 +10,7 @@ import { readStylesheet } from "../scripts/css.mjs";
 test("an ended request's line wraps, and stops after three rows", () => {
   const style = Object.fromEntries(
     readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").flatMap((n) =>
-      n.type === "rule" && n.selectors.includes(".permission-line") ? n.declarations.map((d) => [d.property, d.value]) : [],
+      n.type === "rule" && n.selectors.includes(".permission-words") ? n.declarations.map((d) => [d.property, d.value]) : [],
     ),
   );
   assert.equal(style["white-space"], undefined, "the line is kept on one row");

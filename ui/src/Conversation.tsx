@@ -1,12 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { InColumn, SETTLE_MS } from "./cardPlace";
 import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { ConversationHeader, HeaderLines } from "./ConversationHeader";
+import { MessageTools } from "./MessageTools";
 import { MoreMenu } from "./MoreMenu";
 import { useRemoveQuestion } from "./RemoveQuestion";
 import type { StepLineState } from "./StepLine";
+import { dayWords, sameDay, timeWords, useToday } from "./times";
+import { endedWords } from "./toolWords";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
 import type { SessionWait } from "./waits";
 
@@ -262,6 +265,9 @@ export function Conversation({
 // Body shows the record's items, oldest first, with Earlier messages over
 // them. Tool-call lines show only while toolsShown.
 function Body({ conversation, toolsShown, earlier }: { conversation: ConversationDoc; toolsShown: boolean; earlier?: Earlier | undefined }) {
+  // An item can come after midnight before useToday has looked for the new day.
+  // The last item may have no time, so every item's counts.
+  const today = conversation.items.reduce((latest, i) => Math.max(latest, Date.parse(i.time ?? "") || 0), useToday());
   switch (conversation.status) {
     case "nothing_recorded":
       return <p className="notice">Nothing recorded yet.</p>;
@@ -271,12 +277,16 @@ function Body({ conversation, toolsShown, earlier }: { conversation: Conversatio
       return <p className="notice">Couldn't read this session's record: {conversation.error ?? "unknown error"}</p>;
     case "ok": {
       const shown = conversation.items.filter((item) => toolsShown || item.kind !== "burst");
+      const days = firstOfDay(shown);
       return (
         <>
           {earlier !== undefined && conversation.earlier === true && <EarlierControl earlier={earlier} />}
           <ol className="items">
             {shown.map((item) => (
-              <ItemView key={item.id} item={item} />
+              <Fragment key={item.id}>
+                {days.has(item) && <DayLine time={item.time ?? ""} today={today} />}
+                <ItemView item={item} today={today} />
+              </Fragment>
             ))}
           </ol>
         </>
@@ -285,54 +295,93 @@ function Body({ conversation, toolsShown, earlier }: { conversation: Conversatio
   }
 }
 
+// isMessage says that an item is something a person, another session or the
+// agent wrote.
+function isMessage(item: Item): boolean {
+  return item.kind === "prompt" || item.kind === "message" || item.kind === "closing";
+}
+
+// firstOfDay is each message that's the first of its day among those shown. A
+// time the page can't read begins no day.
+function firstOfDay(items: Item[]): Set<Item> {
+  const first = new Set<Item>();
+  let last: number | undefined;
+  for (const item of items) {
+    const at = isMessage(item) && item.time !== undefined ? Date.parse(item.time) : Number.NaN;
+    if (Number.isNaN(at)) {
+      continue;
+    }
+    if (last === undefined || !sameDay(last, at)) {
+      first.add(item);
+    }
+    last = at;
+  }
+  return first;
+}
+
+// DayLine is the day and time over a day's first message. It's an element of
+// its own with no item's id: it goes from its message when earlier ones of that
+// day load, and the reading place is kept by the message.
+function DayLine({ time, today }: { time: string; today: number }) {
+  return (
+    <li className="day-line">
+      <time dateTime={time}>{dayWords(Date.parse(time), today)}</time>
+    </li>
+  );
+}
+
+// What a screen reader hears before a message, where the eye sees its side and
+// shape. The record doesn't say who sent a session's messages: another session
+// can, so the page doesn't say "you".
+export const REQUEST = "Request";
+export const SENT = "Sent to the session";
+export const THE_SESSION = "The session";
+
 // ItemView renders one item. Everything from the record goes in as text
 // children, which React escapes, so nothing a record holds becomes HTML.
 // Text the agent wrote goes through AgentText, which reads it as Markdown
 // into React elements; a person's prompt stays plain text.
 // Each element carries the item's id (data-item), which the reading place is
 // kept by (conversationOrder.ts).
-function ItemView({ item }: { item: Item }) {
+function ItemView({ item, today }: { item: Item; today: number }) {
   switch (item.kind) {
     case "prompt":
       return (
         <li data-item={item.id} className={item.request ? "prompt request" : "prompt"}>
-          <p className="label">
-            {item.request ? "Request" : "Prompt"}
-            <Time time={item.time} />
-          </p>
+          <p className="message-by">{item.request ? REQUEST : SENT}</p>
           <p className="text">{item.text ?? ""}</p>
+          <MessageTools time={item.time} text={item.text ?? ""} />
         </li>
       );
     case "burst":
       return <li data-item={item.id} className="burst">{burstLine(item)}</li>;
     // A message is text the session wrote before something else in the same
-    // turn; the closing message is the turn's last text. Both show their
-    // text the same way.
+    // turn; the closing message is the turn's last text. Both show the same way.
     case "message":
     case "closing":
       return (
         <li data-item={item.id} className={item.kind}>
-          <p className="label">
-            {item.kind === "message" ? "Message" : "Closing message"}
-            <Time time={item.time} />
-          </p>
+          <p className="message-by">{THE_SESSION}</p>
           <AgentText text={item.text ?? ""} />
+          <MessageTools time={item.time} text={item.text ?? ""} />
         </li>
       );
     case "no_closing":
       return <li data-item={item.id} className="no-closing">No closing message yet.</li>;
     case "permission":
       return (
-        <li data-item={item.id} className="permission-line">
-          {permissionLine(item)}
-          <Time time={item.time} />
+        <li data-item={item.id} className="permission-line" tabIndex={item.time ? 0 : undefined}>
+          <span className="permission-words" title={item.tool === QUESTION_TOOL ? undefined : item.tool || undefined}>
+            {permissionLine(item)}
+          </span>
+          <Time time={item.time} today={today} />
         </li>
       );
     case "unknown_command":
       return (
         <li data-item={item.id} className="notice unknown-command" role="alert">
           {unknownCommandLine(item)}
-          <Time time={item.time} />
+          <Time time={item.time} today={today} />
         </li>
       );
     case "omitted":
@@ -369,7 +418,7 @@ const REFUSED = new Map([
 ]);
 
 // permissionLine says how a permission request or a question bunki held ended,
-// with its tool and the card's text. The core writes withdrawn, and refused with
+// in the card's words for it and with the card's text. The core writes withdrawn, and refused with
 // exited, for an answer of the person's that it had to drop too, so both say that
 // none reached the session. allowed, denied, answered and dismissed say what the
 // person did: their reply was on its way, which doesn't prove that the session
@@ -378,33 +427,31 @@ export function permissionLine(item: Item): string {
   const tool = item.tool ?? "";
   const text = item.text ?? "";
   const question = tool === QUESTION_TOOL;
-  // A call without a tool's name is refused, and still has its line.
-  const request = tool === "" ? "request" : `${tool} request`;
-  const requestAtStart = tool === "" ? "Request" : request;
-  const asked = question ? "question" : request;
+  const { doing, request } = question ? { doing: "a question", request: "question" } : endedWords(tool);
+  const requestAtStart = `${request.charAt(0).toUpperCase()}${request.slice(1)}`;
   // Some lines have no text: one read back from a session's log, and one of a
   // request that bunki couldn't read.
   const line = (words: string) => (text === "" ? `${words}.` : `${words}: ${text}`);
   switch (item.outcome) {
     case "allowed":
-      return line(`Allowed ${tool || "the request"}`);
+      return line(`Allowed ${doing}`);
     case "denied":
-      return line(`Denied ${tool || "the request"}`);
+      return line(`Denied ${doing}`);
     case "answered":
-      return line(`You answered the ${asked}`);
+      return line(`You answered the ${request}`);
     case "dismissed":
-      return line(`You closed the ${asked} without an answer`);
+      return line(`You closed the ${request} without an answer`);
     case "declined":
       return line(question ? "Question closed by your message" : `${requestAtStart} declined by your message`);
     case "withdrawn":
-      return line(`The session took back its ${asked} before an answer reached it`);
+      return line(`The session took back its ${request} before an answer reached it`);
     case "refused": {
       if (item.reason === "exited") {
         const said = "No answer reached the session, because its process had exited or was ending.";
-        return text === "" ? said : `${said} The ${asked} was: ${text}`;
+        return text === "" ? said : `${said} The ${request} was: ${text}`;
       }
       const why = REFUSED.get(item.reason ?? "");
-      return line(`bunki refused the ${asked}${why === undefined ? "" : ` because ${why}`}`);
+      return line(`bunki refused the ${request}${why === undefined ? "" : ` because ${why}`}`);
     }
     // Only the sessions niwa runs have this line, and it keeps its own form.
     case "ended_in_session":
@@ -422,15 +469,15 @@ export function burstLine(item: Item): string {
   return `${calls} ${calls === 1 ? "tool call" : "tool calls"}: ${tools}`;
 }
 
-// Time shows a line's time as plain text, as the record gave it.
-function Time({ time }: { time?: string | undefined }) {
+// Time shows a line's time after its words, with the day when that isn't today.
+function Time({ time, today }: { time?: string | undefined; today: number }) {
   if (!time) {
     return null;
   }
   return (
     <>
       {" "}
-      <time dateTime={time}>{time}</time>
+      <time dateTime={time}>{timeWords(time, today)}</time>
     </>
   );
 }
