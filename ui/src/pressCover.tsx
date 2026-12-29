@@ -49,7 +49,7 @@ export function useCover(covered: RefObject<HTMLElement | null>): { shown: React
     }
   };
   const shown = place !== null && (
-    <CardPlace key={place.id}>
+    <CardPlace key={place.id} className="press-place">
       <div className="press-cover" ref={placed} />
     </CardPlace>
   );

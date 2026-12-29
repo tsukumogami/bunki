@@ -38,6 +38,11 @@ export function focused(): FakeElement | undefined {
 }
 
 export class View {
+  // escapes counts the Escapes that the page itself would go home on: those that
+  // nothing had taken by the time they came to a listener like the app's, which
+  // is there before a menu or a card opens and listens on the way up.
+  escapes = 0;
+
   constructor(
     readonly root: FakeElement,
     readonly draw: (view: ReactElement) => Promise<void>,
@@ -92,6 +97,13 @@ export async function withView(view: ReactElement, body: (view: View) => Promise
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   dom.document.activeElement = dom.document.body;
+  let shown: View | undefined;
+  const goHome = (event: FakeEvent) => {
+    if (Reflect.get(event, "key") === "Escape" && !event.defaultPrevented && shown !== undefined) {
+      shown.escapes++;
+    }
+  };
+  dom.document.addEventListener("keydown", goHome);
   const root = createRoot(container as unknown as Element);
   const draw = async (next: ReactElement) => {
     await act(async () => {
@@ -101,12 +113,14 @@ export async function withView(view: ReactElement, body: (view: View) => Promise
   };
   await draw(view);
   try {
-    await body(new View(container, draw));
+    shown = new View(container, draw);
+    await body(shown);
   } finally {
     await act(async () => {
       root.unmount();
     });
     container.remove();
+    dom.document.removeEventListener("keydown", goHome);
   }
 }
 

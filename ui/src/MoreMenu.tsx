@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { useEscape } from "./escapeKey";
 import { Icon } from "./Icon";
 import { useCover } from "./pressCover";
 
@@ -78,31 +79,20 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
     setOpen(null);
     button.current?.focus();
   };
+  useEscape(isOpen, close);
 
   useEffect(() => {
     if (!isOpen) {
       return;
     }
-    // It's taken on the way down, before the page's own Escape, which would
-    // otherwise go home.
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        event.preventDefault();
-        close();
-      }
-    };
     const onPress = (event: Event) => {
       const on = event.target as Node | null;
       if (menu.current?.contains(on) !== true && button.current?.contains(on) !== true) {
         setOpen(null);
       }
     };
-    document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPress, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("pointerdown", onPress, true);
-    };
+    return () => document.removeEventListener("pointerdown", onPress, true);
   }, [isOpen]);
 
   if (list.length === 0) {

@@ -2775,6 +2775,12 @@ time,
   outline-offset: 2px;
 }
 
+/* The box around the cover is out of the flow, or it would take a gap in the
+ * header's row and move the dots for as long as the cover stands. */
+.press-place {
+  position: absolute;
+}
+
 /* Where a menu or the card stood, for a moment after a press on it: nothing to
  * see, and it takes a double click's second click. */
 .press-cover {
@@ -2784,8 +2790,8 @@ time,
 
 /*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill changes, and the ink of a control drawn in
- * grey, so nothing moves or resizes.
+ * place that says how: the fill changes, and the ink of the header's
+ * grey dots, so nothing moves or resizes.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */

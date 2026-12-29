@@ -102,6 +102,28 @@ test("opened with the mouse the menu itself has the focus, and the first arrow g
   });
 });
 
+test("Escape held down closes the menu and does nothing more until it's pressed again", async () => {
+  await withView(<Menu onRemove={noop} />, async (view) => {
+    for (const letGo of [true, false]) {
+      await view.press(MORE);
+      assert.equal((await view.key("Escape")).defaultPrevented, true);
+      closed(view, "Escape");
+      for (let i = 0; i < 2; i++) {
+        assert.equal((await view.key("Escape", { repeat: true })).defaultPrevented, true, "the key is still down");
+      }
+      assert.equal(view.escapes, 0, "the page goes home on none of them");
+      if (letGo) {
+        await view.send(view.button(MORE), "keyup", { key: "Escape" });
+        assert.equal((await view.key("Escape", { repeat: true })).defaultPrevented, false, "nothing waits once it's let go of");
+      }
+      assert.equal((await view.key("Escape")).defaultPrevented, false, "the next press is the page's");
+      assert.equal((await view.key("Escape", { repeat: true })).defaultPrevented, false);
+      assert.equal(view.escapes, letGo ? 3 : 2);
+      view.escapes = 0;
+    }
+  });
+});
+
 test("Escape closes only the menu, and it and Tab give the focus back to the dots", async () => {
   await withView(<Menu onRemove={noop} />, async (view) => {
     for (const [key, init, taken] of [
@@ -115,6 +137,7 @@ test("Escape closes only the menu, and it and Tab give the focus back to the dot
       assert.ok(focused() === view.button(MORE), key);
       assert.equal(event.defaultPrevented, taken, `${key}: the page's own Escape and the browser's Tab`);
     }
+    assert.equal(view.escapes, 0, "the page's own Escape came too late");
     assert.equal((await view.key("Escape")).defaultPrevented, false, "a closed menu takes no Escape");
   });
 });
@@ -217,6 +240,7 @@ test("where the menu stood, a double click's second click reaches nothing for a 
       await view.press(ASK_REMOVE);
       const cover = view.all("press-cover")[0];
       assert.ok(cover);
+      assert.ok(view.all("press-place")[0]?.contains(cover), "out of the header's row");
       const style = Reflect.get(cover, "style") as Record<string, string>;
       assert.deepEqual([style.top, style.left, style.width, style.height], ["50px", "300px", "200px", "74px"]);
       const { act } = await import("react");
