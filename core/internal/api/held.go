@@ -114,10 +114,10 @@ func (s *Server) holdWaiting(w http.ResponseWriter, r *http.Request, t held.Task
 	s.hold(w, r, t, text, &waits)
 }
 
-// hold holds text for t. notNow is the refusal a send met that is held for it, of
-// a busy task or one that waits on a person: if the message can't be held, that
-// answer goes back as it is. Once
-// bunki-core is stopping, the store's HoldStopping says where the text goes.
+// hold holds text for t. notNow is why a send is held instead, a refusal of a busy
+// task or of one that waits on a person: if the message can't be held, that answer
+// goes back as it is. Once bunki-core is stopping, the store's HoldStopping says
+// where the text goes.
 func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, notNow *niwarun.Answer) {
 	keep := s.held.Hold
 	if s.runs.isStopping() || s.stopping() {

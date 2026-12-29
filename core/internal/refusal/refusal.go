@@ -81,7 +81,8 @@ const SessionGone = "session-gone"
 
 // Waiting is the reason word bunki gives a message sent as an interrupt to a
 // session that waits on a person: sending it would decline what the session
-// waits on. A message bunki holds for it carries the word too.
+// waits on. The answer to one that bunki holds instead carries the word too;
+// the held message doesn't.
 const Waiting = "waiting"
 
 // The reason words bunki gives a message to a session whose process it holds

@@ -38,7 +38,7 @@ export function besides(earlier: readonly Notice[], next: Notice): Notice[] {
 
 // The sentences about holding a message.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
-export const HELD_WAITS = "The session is waiting on you, so bunki didn't interrupt it. bunki is holding this message and sends it when the turn ends.";
+export const HELD_WAITS = "The session was waiting on you, so bunki didn't interrupt it. bunki is holding this message and sends it when the turn ends.";
 export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
