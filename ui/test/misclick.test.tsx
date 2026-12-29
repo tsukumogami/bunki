@@ -715,8 +715,13 @@ function homeCore(): FakeCore {
   return core;
 }
 
-// On the Waiting screen, which scrolls whole and has no conversation, a card
-// that arrives in the first tree moves the open card under it down.
+// longAgo is a question asks put long before any request, so its card is above
+// the other's.
+const longAgo = (id: string): Need[] =>
+  id !== "asks" ? [] : [{ identity: "q1", need_kind: "ask", text: "Which one?", shortened: false, notify_text: "Which one?", choices: [], age_seconds: 1e8, raised_by: { name: "anchor-asks", task_id: "asks" } }];
+
+// On the Waiting screen, which scrolls whole and has no conversation, a request
+// that arrives in the first card moves the one under it down.
 for (const name of BUTTONS) {
   test(`a card arriving at the top of the Waiting screen with the pointer on another card's button: ${name} of either ${MEANT}`, async (t) => {
     for (const lines of range(1, 8, 1)) {
@@ -739,7 +744,7 @@ for (const name of BUTTONS) {
         page.now += LATER;
         await page.clickAt(at);
         assert.deepEqual(core.answers, [], `a card of ${lines} lines above it`);
-      });
+      }, longAgo);
     }
   });
 }

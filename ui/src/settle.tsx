@@ -71,6 +71,8 @@ export function useSettle(): void {
     // where that was; a key's press has no place.
     let own: { x: number; y: number } | "key" | null = null;
     let clear: ReturnType<typeof setTimeout> | undefined;
+    // held is what the pointer is pressed on.
+    let held: EventTarget | null = null;
 
     // places finds the guarded buttons that are laid out. The tests' DOM lays
     // nothing out, unless a test gives it a layout.
@@ -143,6 +145,14 @@ export function useSettle(): void {
         scrolledAt = e.timeStamp;
       }
     };
+    // A scrollbar's thumb sends nothing while it's dragged but the scrolls of
+    // what it was pressed on.
+    const scroll = (e: Event) => {
+      if (held !== null && e.target === held) {
+        scrolledAt = e.timeStamp;
+      }
+      look();
+    };
     // mine takes what happens to the page now for the person's own doing.
     const mine = (how: { x: number; y: number } | "key") => {
       own = how;
@@ -152,6 +162,9 @@ export function useSettle(): void {
       }, 0);
     };
     const press = (e: Event) => {
+      if (e.type === "pointerdown") {
+        held = e.target;
+      }
       const key = e.type === "keydown" ? (e as KeyboardEvent).key : undefined;
       const typed = TEXT_FIELDS.has((e.target as Element | null)?.localName ?? "") && key !== "Tab";
       if (key !== undefined && SCROLL_KEYS.has(key) && !typed) {
@@ -168,6 +181,9 @@ export function useSettle(): void {
       }
     };
     const ended = (e: Event) => {
+      if (e.type !== "keyup") {
+        held = null;
+      }
       if (began !== null && began.byKey === (e.type === "keyup")) {
         began.ended = e.timeStamp;
       }
@@ -196,13 +212,14 @@ export function useSettle(): void {
     const fonts = document.fonts as FontFaceSet | undefined;
     fonts?.addEventListener("loadingdone", look);
     window.addEventListener("resize", look);
-    document.addEventListener("scroll", look, true);
+    document.addEventListener("scroll", scroll, true);
     document.addEventListener("wheel", wheel, { capture: true, passive: true });
     document.addEventListener("touchmove", wheel, { capture: true, passive: true });
     document.addEventListener("pointermove", drag, true);
     document.addEventListener("pointerdown", press, true);
     document.addEventListener("keydown", press, true);
     document.addEventListener("pointerup", ended, true);
+    document.addEventListener("pointercancel", ended, true);
     document.addEventListener("keyup", ended, true);
     document.addEventListener("click", click, true);
     return () => {
@@ -210,13 +227,14 @@ export function useSettle(): void {
       watcher.disconnect();
       fonts?.removeEventListener("loadingdone", look);
       window.removeEventListener("resize", look);
-      document.removeEventListener("scroll", look, true);
+      document.removeEventListener("scroll", scroll, true);
       document.removeEventListener("wheel", wheel, true);
       document.removeEventListener("touchmove", wheel, true);
       document.removeEventListener("pointermove", drag, true);
       document.removeEventListener("pointerdown", press, true);
       document.removeEventListener("keydown", press, true);
       document.removeEventListener("pointerup", ended, true);
+      document.removeEventListener("pointercancel", ended, true);
       document.removeEventListener("keyup", ended, true);
       document.removeEventListener("click", click, true);
     };

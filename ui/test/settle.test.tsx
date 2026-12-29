@@ -387,6 +387,21 @@ test("a finger that scrolls longer than half a second holds nothing up", async (
   });
 });
 
+test("dragging the scrollbar's thumb holds nothing up however long it takes, and a scroll after it's let go of does", async (t) => {
+  for (const last of [[], ["pointerup"], ["pointercancel"]]) {
+    await withPage(t, async (page) => {
+      // The browser sends no pointermove meanwhile.
+      await page.send(page.list(), ["pointerdown"], { clientX: 298, clientY: TOP });
+      page.now += 2000;
+      await page.send(page.list(), last);
+      page.list().scrollTop = ROW;
+      await page.send(page.list(), ["scroll"]);
+      await page.clickAt(MIDDLE);
+      assert.equal(page.opened(), last.length === 0 ? "three" : undefined, last.join() || "held");
+    });
+  }
+});
+
 test("a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned", async (t) => {
   await withPage(t, async (page) => {
     // The list shows three rows and is scrolled to its end.
