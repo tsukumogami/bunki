@@ -209,13 +209,15 @@ function problems(on: Sheet, e: El): string[] {
   if (isOff(e)) {
     return out;
   }
-  if (isStill(e)) {
+  // One that answers nothing keeps its fill. What lies on that is checked below, as
+  // for any other.
+  const still = isStill(e);
+  if (still) {
     for (const [when, state] of looks) {
       if (fill(on, e, state) !== fill(on, e, null)) {
         out.push(`${when}, it takes a fill`);
       }
     }
-    return out;
   }
   // look is what answers: the fill, or a link's colour and its underline. New
   // session's edge answers with its fill, which only a press changes.
@@ -232,7 +234,7 @@ function problems(on: Sheet, e: El): string[] {
   const states = [null, looks[0]![1], looks[1]![1]] as const;
   const [rest, hover, press] = [look(states[0]), look(states[1]), look(states[2])];
   const [restLine, hoverLine, pressLine] = [line(states[0]), line(states[1]), line(states[2])];
-  for (const mode of ["light", "dark"] as const) {
+  for (const mode of still ? [] : (["light", "dark"] as const)) {
     const of = (name: string) => colours[mode].get(name);
     if (of(hover) === of(rest) && hoverLine === restLine) {
       out.push(`in ${mode}, it looks the same under the pointer`);
@@ -241,7 +243,7 @@ function problems(on: Sheet, e: El): string[] {
       out.push(`in ${mode}, it has no pressed look`);
     }
   }
-  if (!link && !edge && !isView(e) && (hover === rest || press === rest || press === hover)) {
+  if (!still && !link && !edge && !isView(e) && (hover === rest || press === rest || press === hover)) {
     return out;
   }
   for (const [when, state] of looks) {
@@ -291,6 +293,24 @@ test("every button, row and link on every view changes its fill under the pointe
     const own = kind === "ask-toggle" ? ".waiting-card .ask-toggle" : ".waiting-card-heading";
     assert.deepEqual(problems(readSheet(`${css}\n:root ${own}:enabled:hover {\n background: var(--hover);\n}`, "plant.css"), e), ["under the pointer, it takes a fill", "pressed, it takes a fill"]);
     assert.deepEqual(problems(readSheet(`${css}\n:root ${own}:enabled:active {\n background: var(--press);\n}`, "plant.css"), e), ["pressed, it takes a fill"]);
+    // Its words have to be readable on that fill, as anywhere else.
+    const words = kind === "ask-toggle" ? own : `${own} .home-name`;
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${words} {\n color: var(--line);\n}`, "plant.css"), e), ["under the pointer, --sheet-line on --sheet (text) isn't a pair of contrast.json", "pressed, --sheet-line on --sheet (text) isn't a pair of contrast.json"]);
+    // No card's button holds a mark with a part cut out today, so one is drawn.
+    const cut = controls(
+      drawn(
+        <div className="waiting-card">
+          <button className={kind}>
+            <svg className="mark-shape">
+              <rect className="mark-knock" />
+            </svg>
+          </button>
+        </div>,
+      ),
+    )[0]!;
+    assert.ok(isStill(cut), `the drawn ${kind} isn't one that answers nothing`);
+    assert.deepEqual(problems(sheet, cut), []);
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${own} .mark-knock {\n fill: var(--line);\n}`, "plant.css"), cut), ["under the pointer, a mark's knocked-out part isn't the fill under it", "pressed, a mark's knocked-out part isn't the fill under it"]);
   }
 });
 
