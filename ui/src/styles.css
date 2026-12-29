@@ -161,12 +161,14 @@ time,
   z-index: 4;
 }
 
-/* Its shadow shows that it lies on top. */
+/* Its shadow shows that it lies on top. It falls on the main area alone: the
+ * title bar above is one surface with the list. */
 .tasks.over::before {
   position: absolute;
   z-index: -1;
   inset: 0;
   box-shadow: 0 0 26px var(--shadow);
+  clip-path: inset(0 -52px 0 0);
   content: "";
   opacity: 0.3;
   pointer-events: none;
