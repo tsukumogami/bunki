@@ -223,7 +223,7 @@ test("Overview and Chat are off while the window has no workspace, and nothing c
   await withPage({ width: 480, root: null }, async (page) => {
     assert.ok(page.icon("Overview").hasAttribute("disabled"));
     assert.ok(page.icon("Chat").hasAttribute("disabled"));
-    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview"]);
+    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview", "Workspaces"]);
   });
 });
 
@@ -422,7 +422,11 @@ test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 
   // The row it's in has the same rule over the list and over the bar.
   assert.equal(value(".fold-row", "padding"), "var(--s-1) var(--s-2) var(--s-2)");
   const others = rules.flatMap((rule) => (rule.type === "rule" ? rule.selectors : [])).filter((s) => /\.(fold-row|rail-fold)/.test(s) && s !== ".fold-row" && s !== ".rail-fold");
-  assert.deepEqual(others, [], "a rule for one shape alone could move the button");
+  // Under the pointer the fold button's icon takes another ink, which moves nothing.
+  const hovered = ":root .rail-fold:enabled:hover";
+  assert.deepEqual(others, [hovered], "a rule for one shape alone could move the button");
+  const looks = rules.flatMap((rule) => (rule.type === "rule" && rule.selectors.includes(hovered) ? rule.declarations.map((d) => d.property) : []));
+  assert.deepEqual(looks, ["color"], "under the pointer the fold button changes more than its ink");
   // The hidden attribute hides the folded list unless a rule gives it a display.
   assert.equal(value(".rail-list", "display"), undefined);
   assert.deepEqual([value(".menu-badge.replies", "background"), value(".menu-badge.replies", "color")], ["var(--accent)", "var(--on-accent)"]);

@@ -2525,7 +2525,8 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const look = () =>
     start.evaluate((el) => {
       const { x, y, width, height } = el.getBoundingClientRect();
-      return { fill: getComputedStyle(el).backgroundColor, box: [x, y, width, height] };
+      const { backgroundColor: fill, borderTopColor: edge } = getComputedStyle(el);
+      return { fill, edge, box: [x, y, width, height] };
     });
   await win.mouse.move(0, 0);
   const atRest = await look();
@@ -2535,8 +2536,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const pressed = await look();
   await win.mouse.move(0, 0);
   await win.mouse.up();
-  assert.notEqual(atRest.fill, rgb("#DAE0EE"), "New session has the pointer's fill with no pointer on it");
-  assert.deepEqual([under.fill, pressed.fill], [rgb("#DAE0EE"), rgb("#CCD5E7")], "New session's fill under the pointer, then pressed");
+  // The pointer leaves its fill and turns its edge to the accent. A press changes the fill.
+  assert.notEqual(atRest.edge, rgb("#2B4EAD"), "New session has the pointer's edge with no pointer on it");
+  assert.deepEqual([atRest.fill, under.fill, pressed.fill], [rgb("#E3EAFB"), rgb("#E3EAFB"), rgb("#CCD5E7")], "New session's fill at rest, under the pointer, then pressed");
+  assert.deepEqual([under.edge, pressed.edge], [rgb("#2B4EAD"), rgb("#2B4EAD")], "New session's edge under the pointer, then pressed");
   assert.deepEqual([under.box, pressed.box], [atRest.box, atRest.box], "New session moved or resized under the pointer");
   assert.deepEqual(await look(), atRest, "New session doesn't go back once the pointer leaves");
 
