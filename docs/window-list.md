@@ -1022,7 +1022,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/question.test.tsx` "page: an answer posts once with the question's id, then the conversation is read again and the line takes the card's place" 4824e352bf4d
 - test: `ui/test/question.test.tsx` "page: a session with no record yet says from its first read that the page draws questions, and one asked after that read shows its card" 274219c53611
 - test: `ui/test/question.test.tsx` "page: every poll of the open conversation says the page draws questions, once per refresh" ff5ac7890afe
-- test: `ui/test/question.test.tsx` "a question shows its header, text and every option with its description and preview" a548f3b6f6d1
+- test: `ui/test/question.test.tsx` "a question shows its header, text and every option with its description and preview" 7dce635253f6
 - test: `ui/test/question.test.tsx` "one choice replaces the last, and several add up in the order offered" 9578cfd6f4c5
 - test: `ui/test/question.test.tsx` "a typed text is an answer of its own, beside the options only where several are allowed" 7dd5baee1d04
 - test: `ui/test/question.test.tsx` "a skipped question has no pick, and the card says how many are answered" eda4fd1a1c0d
@@ -1030,7 +1030,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/question.test.tsx` "page: an answer refused as ended reads the conversation again, and the question still shown takes a second one" 220048e5d2e0
 - test: `ui/test/question.test.tsx` "page: an answer that didn't reach the session says so after the conversation is read again" dd2874114f54
 - test: `ui/test/question.test.tsx` "no answer from bunki-core says the page can't tell, and the person may try again" faab2a2c399c
-- test: `ui/test/question.test.tsx` "an open question says it's held only briefly, and one the page can't answer doesn't" 59a3c12f6cb8
+- test: `ui/test/question.test.tsx` "an open question says it's held only briefly, and one the page can't answer doesn't" 803e4b7eef48
 - test: `ui/test/question.test.tsx` "page: a question answered in the terminal keeps the hand-off notice and its command" fff2c7d61fe0
 - test: `ui/test/question.test.tsx` "a question answered in the session's terminal shows in full with nothing to click and says why" 3f65a47ce9a8
 - test: `ui/test/question.test.tsx` "page: words typed for a question that ended elsewhere stay until the person leaves the conversation" 93a7b7911295
