@@ -323,8 +323,8 @@ of a path only in koto's own form (`waits.Answer.Session`).
   seconds after each failure in a row, then every 5 minutes until it succeeds
   (`retries`). A sign starts it over from 5 seconds. Opening the session doesn't:
   it only puts a read that's due already before the others, or a page that connects
-  again and again would have koto tried each time. Refresh does start it over
-  (`reading.refresh`), and no second read runs beside one under way. What another
+  again and again would have koto tried each time. `POST /api/refresh`, which the
+  page doesn't call, does start it over (`reading.refresh`), and no second read runs beside one under way. What another
   read does changes none of that: a good answer may be from before koto broke, so
   it can't tell that koto is back. One lasting failure costs four reads in about
   two minutes, then 12 an hour. `koto_failures_test.go` counts that.
@@ -482,7 +482,7 @@ trees there are.
   the next cycle (`passNeeds`) and the steps for their next turn (`passSteps`). A
   session of the tree that stopped in between still brings a read of its needs. A
   window that comes back in the same feed has them read at once.
-- Refresh tries a raiser's failed wait again, in the window's workspace. Needs and
+- `POST /api/refresh` tries a raiser's failed wait again, in the window's workspace. Needs and
   steps come by their cycle whatever happened, so it doesn't touch them.
 
 A slow needs read holds up no tick, no wait, no mode and no steps, and one alone no

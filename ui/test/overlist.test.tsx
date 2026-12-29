@@ -311,8 +311,8 @@ test("the list goes when something else changes what it lies over, and with a pr
     assert.equal(page.view, "conversation");
     assert.equal(page.left, "bar", "a notification was pressed");
     await open(page);
-    await page.click(one(page.root, "refresh"));
-    assert.equal(page.left, "bar", "Refresh was pressed");
+    await page.click(one(page.root, "topbar-workspace"));
+    assert.equal(page.left, "bar", "the workspace's name was pressed");
     assert.equal(page.view, "conversation");
     await open(page);
     await page.click(one(page.root, "wordmark"));

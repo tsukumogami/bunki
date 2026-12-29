@@ -29,7 +29,6 @@ import { PermissionCard } from "./PermissionCard";
 import { answerable, QuestionSlot } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
-import { Icon } from "./Icon";
 import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
@@ -95,9 +94,6 @@ export const WAIT_CLOCK_MS = 30_000;
 // button goes home, which the two characters and the name alone don't say.
 export const WORDMARK = "分岐 bunki";
 export const WORDMARK_NAME = "bunki, home";
-
-// The top bar's control that reads the list again.
-export const REFRESH = "Refresh";
 
 // nameless is what a start whose answer named no session is kept under: the
 // workspace the window showed as it was sent. No session's id begins so.
@@ -255,13 +251,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
 
   // tick counts the timer's refreshes. Lineage is read once per tick and
   // apart from refresh(), so a lineage read that's slow or never answers
-  // holds back neither the list nor the conversation; the Refresh control
-  // asks for none, and a root is asked once as soon as the list names it.
+  // holds back neither the list nor the conversation; a root is also asked
+  // once as soon as the list names it.
   const [tick, setTick] = useState(0);
-  // listTurn is the timer's turn (turn, counted as it asks) the last session
-  // list was asked for in.
-  const turn = useRef(0);
-  const [listTurn, setListTurn] = useState(0);
   const lineage = useLineage(fetchFn, lineageRoots(list), tick);
 
   // The workspaces' names, from the document the new-session form reads. The
@@ -323,10 +315,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Workspaces screen says so while the page has none at all.
   const [notRead, setNotRead] = useState(false);
   const gotNoWorkspaces = useCallback(() => setNotRead(true), []);
-  const readWorkspaces = useCallback(() => {
-    setNotRead(false);
-    askSetup();
-  }, [askSetup]);
   const gotSetup = useCallback((doc: Workspaces | null) => {
     setSetupOut(false);
     setNotRead(doc === null);
@@ -360,12 +348,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const reading = setupOut || (workspaces === null && !notRead);
   const own = listedState(workspaces, root ?? "");
   const amiss = notRead || (workspaces !== null && (own === "unknown" || (own === "gone" && typeof root === "string")));
-  const resting = useWorkspaceReads(presence, menuShown || screen.name === "workspaces" || formOpen || amiss, reading, readByItself);
-  // The form's own reads, one a turn while its workspace is missing, rest too.
-  const formTurn = useRef(listTurn);
-  if (!resting.current) {
-    formTurn.current = listTurn;
-  }
+  useWorkspaceReads(presence, menuShown || screen.name === "workspaces" || formOpen || amiss, reading, readByItself);
   const readingNow = useRef(reading);
   readingNow.current = reading;
   const showMenu = useCallback(
@@ -478,15 +461,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   }, [rail]);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
-  // The refresh in flight, if any. The timer and the Refresh control both go
-  // through refresh(), and one asked for while another runs joins it rather
-  // than starting a second pair of fetches.
+  // The refresh in flight, if any. One asked for while another runs joins it
+  // rather than starting a second pair of fetches.
   const inFlight = useRef<Promise<void> | null>(null);
   // When the timer may next ask for niwa's list (see listRest), on the clock
   // of performance.now, which setting the system's clock doesn't move. Only
-  // the timer keeps to it: the Refresh control, a start and a change of the
-  // change count read at once. A read bunki-core never answered sets no rest,
-  // so a lost connection shows as soon as it would without one.
+  // the timer keeps to it: a start and a change of the change count read at
+  // once. A read bunki-core never answered sets no rest, so a lost connection
+  // shows as soon as it would without one.
   const listDue = useRef(0);
   // The selection generation of the step read in flight, if any. It runs
   // beside the list and conversation reads, not inside their refresh, so a
@@ -502,7 +484,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     const asked = performance.now();
     // A recent list may be from before it was asked for (see Answer).
     const at = recent ? 0 : ++order.current;
-    const inTurn = turn.current;
     const r = await getTasks(fetchFn, recent);
     if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
       // A slow read keeps whatever the page shows: the last list, or the
@@ -519,7 +500,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     if (r.ok) {
       listFailedNow.current = false;
       tell({ list: r.value, at });
-      setListTurn(inTurn);
       setListFailed(false);
       const ids = r.value.tasks.map((t) => t.id);
       if (latestBridge.current !== undefined && !sameIds(sentIds.current, ids)) {
@@ -685,8 +665,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // that joins one in flight still reads the step, unless a step read for
   // this selection is still running.
   // With recent, the list comes from the core's recent read with its marks
-  // read afresh (see CHANGE_CHECK_MS); the timer and the Refresh control
-  // read niwa's list.
+  // read afresh (see CHANGE_CHECK_MS); the timer reads niwa's list.
   const refresh = useCallback((recent = false): Promise<void> => {
     const { id, generation } = selection.current;
     const running = inFlight.current;
@@ -744,7 +723,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   useEffect(() => {
     void refresh();
     const poll = () => {
-      turn.current++;
       void refresh();
       setTick((n) => n + 1);
     };
@@ -1021,19 +999,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   );
 
   // openWorkspaces shows the workspaces. The page may have read them long ago,
-  // so they're read again.
+  // so they're read again, unless a read is out.
   const openWorkspaces = useCallback(() => {
     go(WORKSPACES);
-    readWorkspaces();
-  }, [go, readWorkspaces]);
-  // The Refresh control reads what the screen shows, so there the workspaces
-  // too.
-  const pressRefresh = () => {
-    void refresh();
-    if (screen.name === "workspaces") {
-      readWorkspaces();
+    setNotRead(false);
+    if (!readingNow.current) {
+      askSetup();
     }
-  };
+  }, [go, askSetup]);
 
   const rootName = root === undefined || root === null ? null : (names.get(root) ?? root.split("/").filter(Boolean).pop() ?? root);
 
@@ -1190,11 +1163,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
             />
           )}
           <span className="topbar-fill" />
-          {/* The word is the button's name, and its CSS keeps it out of sight. */}
-          <button type="button" className="refresh" title={REFRESH} onClick={pressRefresh}>
-            <Icon name="refresh" />
-            {REFRESH}
-          </button>
         </>
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
@@ -1311,7 +1279,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           workspace={root}
           none={none}
           problems={fullList?.problems}
-          turn={formTurn.current}
           setupReads={setupReads}
           keepsForm={keepsForm}
           onSetupRead={gotSetup}

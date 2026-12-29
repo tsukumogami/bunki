@@ -634,25 +634,6 @@ code,
   background: inherit;
 }
 
-/* An icon in the middle of a square. The button's word comes after it, past the
- * square's edge, where only a screen reader finds it. */
-.refresh {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s-2);
-  box-sizing: border-box;
-  width: 32px;
-  height: 32px;
-  padding: 0 0 0 6px;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--r-2);
-  background: none;
-  color: var(--rail-ink-2);
-  white-space: nowrap;
-}
-
 .topbar .icon,
 .chooser .icon {
   flex: none;
@@ -4019,7 +4000,6 @@ code,
  * the accent. The workspace's name stays grey. */
 :root .rail-fold:enabled:hover,
 :root .icon-item:enabled:hover,
-:root .refresh:enabled:hover,
 :root .pane-button[aria-pressed="false"]:enabled:hover {
   color: var(--rail-ink);
 }

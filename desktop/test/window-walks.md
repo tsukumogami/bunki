@@ -199,7 +199,7 @@ and no chooser.
 **Setup:** any bunki window, not maximized.
 
 **W4.** Look at the top of the window. Should see: bunki's own top bar
-(the wordmark, the workspace's name and Refresh) is the
+(the wordmark and the workspace's name) is the
 window's top edge. No system title bar, no strip with the window's title,
 shows above it. On Ubuntu the window buttons sit over the top bar's end;
 on macOS the three traffic lights sit inside the top bar at its left.
@@ -278,14 +278,6 @@ Overview, and the window doesn't move.
 **W8b, New window.** Click New window, in the menu under the workspace's
 name. Should see: a second window opens on the chooser, and the first window doesn't move. Close the second
 window with its close control.
-
-**W8c, Refresh.** Start a session in `walk-a` from a terminal
-(`niwa dispatch --detach "Say hello"` run in `walk-a`'s folder) and, within a
-second or two, click Refresh. Should see: the rail shows the new session
-within a second of the click, sooner than the page's own 5-second
-refresh would (if it was already listed before you clicked, dispatch
-another and click sooner), no error
-shows, and the window doesn't move.
 
 ## After the walk
 

@@ -7,7 +7,7 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
-import { App } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { BAND_EMPTY, BAND_EMPTY_HERE } from "../src/Band";
 import { LIST_MAY_LACK } from "../src/waitingCount";
 import { withNeeds } from "./needsfake";
@@ -119,6 +119,12 @@ async function mounted(t: TestContext, ui: ReactElement, body: (root: FakeElemen
     });
     container.remove();
   }
+}
+
+// poll is the page's own read every 5 seconds, come round now.
+async function poll(t: TestContext): Promise<void> {
+  await act(async () => t.mock.timers.tick(POLL_MS));
+  await settle();
 }
 
 async function click(el: FakeElement | undefined): Promise<void> {
@@ -567,7 +573,7 @@ for (const { what, path } of [
         assert.ok(openedSession(root), "no session is open");
         core.credential = "fresh";
         storage.value = "fresh";
-        await click(button(root, "Refresh"));
+        await poll(t);
         assert.ok(!openedSession(root), "the page kept the old credential");
         assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
 
@@ -587,7 +593,7 @@ for (const { what, path } of [
 
         // A refusal of the credential the page does hold still counts.
         core.credential = "next";
-        await click(button(root, "Refresh"));
+        await poll(t);
         assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
       },
     );
@@ -618,7 +624,7 @@ test("a session opened with the new credential stays open when a read with the o
       await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
       core.credential = "fresh";
       storage.value = "fresh";
-      await click(button(root, "Refresh"));
+      await poll(t);
       assert.ok(!openedSession(root), "the page kept the old credential");
       await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
       const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));

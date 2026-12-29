@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef } from "react";
 import { IDLE_MS, type InputEvent, type PresenceHost } from "./presence";
 
 // The list of workspaces is read again by itself, again and again while the page
@@ -28,10 +28,9 @@ interface Reads {
 // on. A minimized window whose page doesn't count as hidden rests only after
 // IDLE_MS. While often is false it reads once when the window gets the focus or
 // comes back into sight, unless the last read ended less than
-// WORKSPACES_AGAIN_MS ago. What it gives says whether it rests, for reads the
-// page makes besides. With no host, as in tests of other views, nothing is read
-// by itself.
-export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean, reading: boolean, read: () => void): RefObject<boolean> {
+// WORKSPACES_AGAIN_MS ago. With no host, as in tests of other views, nothing is
+// read by itself.
+export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean, reading: boolean, read: () => void): void {
   const latest = useRef(read);
   latest.current = read;
   const reads = useRef<Reads | null>(null);
@@ -51,7 +50,9 @@ export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean
       return;
     }
     const back = () => {
-      if (!out.current && !host.hidden() && host.now() - endedAt.current >= WORKSPACES_AGAIN_MS) {
+      // After the clock was set back, that end lies ahead, and says nothing.
+      const since = host.now() - endedAt.current;
+      if (!out.current && !host.hidden() && (since < 0 || since >= WORKSPACES_AGAIN_MS)) {
         // Both events can come at once, before the page has heard of the read.
         endedAt.current = host.now();
         latest.current();
@@ -127,7 +128,9 @@ export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean
         // Where the last read is old, as when the form opens, it's due now.
         rests.current = !is && host.hidden();
         if (!is && !rests.current) {
-          timer = host.setTimeout(due, Math.max(0, endedAt.current + WORKSPACES_AGAIN_MS - host.now()));
+          // Never longer than that, also after the clock was set back.
+          const wait = endedAt.current + WORKSPACES_AGAIN_MS - host.now();
+          timer = host.setTimeout(due, Math.min(WORKSPACES_AGAIN_MS, Math.max(0, wait)));
         }
       },
     };
@@ -152,5 +155,4 @@ export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean
   useEffect(() => {
     reads.current?.out(reading);
   }, [host, often, reading]);
-  return rests;
 }

@@ -417,6 +417,84 @@ test("a window with nothing wrong reads no workspaces in ten minutes, whatever i
   });
 });
 
+test("one read is out at a time, whatever is opened meanwhile", async () => {
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    await host.pass(60_000);
+    core.reads = 0;
+    let come = () => {};
+    core.late = new Promise((resolve) => (come = resolve));
+    await host.event("focus");
+    assert.equal(core.reads, 1, "coming back");
+    await host.pass(WORKSPACES_AGAIN_MS);
+    await host.event("focus");
+    assert.equal(core.reads, 1, "coming back again");
+    await page.click(name(page));
+    assert.equal(core.reads, 1, "the menu opened");
+    await page.click(entry(page, ALL_WORKSPACES));
+    assert.equal(core.reads, 1, "the Workspaces screen opened");
+    await host.pass(60_000);
+    assert.equal(core.reads, 1, "it's still out");
+    core.late = null;
+    await act(async () => come());
+    await settle();
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 2, "the next one, five seconds after its end");
+  });
+});
+
+test("a read that ends while the page is hidden starts no other, until the page is in sight", async () => {
+  await withReads("screen", async (_, core, host) => {
+    let come = () => {};
+    core.late = new Promise((resolve) => (come = resolve));
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 1);
+    await host.hide(true);
+    core.late = null;
+    await act(async () => come());
+    await settle();
+    await host.pass(60_000);
+    assert.equal(core.reads, 1, "hidden");
+    await host.hide(false);
+    assert.equal(core.reads, 2, "in sight again");
+  });
+});
+
+test("the open form reads no more often while its workspace is missing", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    await page.click(one(page.root, "rail-new"));
+    core.problems = [{ subject: WS, error: "couldn't read it" }];
+    core.workspaces = core.workspaces.filter((w) => w.root !== WS);
+    await host.pass(WORKSPACES_AGAIN_MS);
+    core.reads = 0;
+    for (let i = 0; i < 12; i++) {
+      await act(async () => t.mock.timers.tick(POLL_MS));
+      await settle();
+      await host.pass(POLL_MS);
+    }
+    assert.equal(core.reads, 12, "in a minute");
+  });
+});
+
+test("the reads go on after the clock was set back", async () => {
+  await withReads("screen", async (page, core, host) => {
+    await host.pass(WORKSPACES_AGAIN_MS);
+    const before = core.reads;
+    // The screen is left while the last read's end still lies ahead.
+    await home(page);
+    host.at -= 60 * 60_000;
+    await page.click(one(page.root, "rail-new"));
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, before + 1, "the form's");
+    await home(page);
+    host.at -= 60 * 60_000;
+    await host.event("focus");
+    assert.equal(core.reads, before + 2, "coming back");
+  });
+});
+
 test("a hidden window reads no workspaces, whatever is wrong or open", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const cases: Record<string, (page: Page, core: Counting, host: Host) => Promise<void>> = {

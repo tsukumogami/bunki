@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
 import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
-import { App, POLL_MS, REFRESH } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
 import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORKSPACES, TRY_AGAIN, WORKSPACES_HEADING, WORKSPACES_LEAD } from "../src/Chooser";
 import { FIND } from "../src/FindField";
@@ -256,6 +256,14 @@ class Page {
     return found;
   }
 
+  // again is Workspaces in the list's menu, which reads them again while the
+  // screen shows.
+  get again(): FakeElement {
+    const found = byClass(this.root, "menu-item").filter((e) => e.getAttribute("title") === WORKSPACES_HEADING);
+    assert.equal(found.length, 1, "one Workspaces in the list's menu");
+    return found[0] as FakeElement;
+  }
+
   // all opens the Workspaces screen from the title bar.
   async all(): Promise<void> {
     await this.click(one(this.root, "topbar-workspace"));
@@ -423,7 +431,7 @@ test("Make a workspace comes once a core that never answers has had its time", a
   });
 });
 
-test("Refresh after a failed read takes Make a workspace away until it ends, and the focus stays on Refresh", async (t) => {
+test("Workspaces pressed after a failed read takes Make a workspace away until that read ends, and keeps the focus", async (t) => {
   const core = new Core();
   core.gone = true;
   await withPage(t, { core, root: null }, async (page) => {
@@ -431,12 +439,12 @@ test("Refresh after a failed read takes Make a workspace away until it ends, and
     const second = heldUp();
     core.held.set("GET /api/workspaces", second.until);
     // The browser gives a button that's pressed the focus.
-    const refresh = one(page.root, "refresh");
-    refresh.focus();
-    await page.click(refresh);
+    const again = page.again;
+    again.focus();
+    await page.click(again);
     assert.equal(byClass(page.main, "chooser-make").length, 0);
     // A browser takes the focus from a button that goes or is turned off.
-    const kept = () => dom.document.activeElement === refresh && one(page.root, "refresh") === refresh && !refresh.hasAttribute("disabled");
+    const kept = () => dom.document.activeElement === again && page.again === again && !again.hasAttribute("disabled");
     assert.ok(kept(), "while it's read");
     await second.answer();
     assert.equal(byClass(page.main, "chooser-make").length, 1);
@@ -465,7 +473,7 @@ for (const { root, kind } of [
   { root: HERON, kind: "a window with a workspace" },
   { root: null, kind: "a window without one" },
 ]) {
-  test(`${kind} says that the workspaces couldn't be read, and Refresh reads them again`, async (t) => {
+  test(`${kind} says that the workspaces couldn't be read, and Workspaces reads them again at once`, async (t) => {
     const core = new Core();
     core.gone = true;
     await withPage(t, { core, root }, async (page) => {
@@ -479,12 +487,12 @@ for (const { root, kind } of [
       // Still nothing: it says it's reading while it is, then the same again.
       const second = heldUp();
       core.held.set("GET /api/workspaces", second.until);
-      await page.click(one(page.root, "refresh"));
+      await page.click(page.again);
       assert.deepEqual(says(), [...asks, READING_WORKSPACES]);
       await second.answer();
       assert.deepEqual(says(), [...asks, `${NOT_READ} ${TRY_AGAIN}`]);
       core.gone = false;
-      await page.click(one(page.root, "refresh"));
+      await page.click(page.again);
       assert.deepEqual(says(), asks);
       assert.equal(page.lines.length, 3);
     });
@@ -535,30 +543,20 @@ test("the list's menu and the icon bar have Workspaces right after Overview, mar
   }
 });
 
-test("Refresh is an icon with its word as tooltip and name, and the last button of the title bar", async (t) => {
+test("the title bar has the wordmark and the workspace's name, and no other button", async (t) => {
   await withPage(t, {}, async (page) => {
     const buttons = elements(one(page.root, "topbar")).filter((e) => e.localName === "button");
-    assert.deepEqual(
-      buttons.slice(-1).map((e) => [e.textContent, e.getAttribute("title"), e.getAttribute("aria-label"), byClass(e, "icon").length]),
-      [[REFRESH, REFRESH, null, 1]],
-    );
-    assert.equal(buttons.length, 3, "the wordmark, the workspace and Refresh");
+    assert.deepEqual(buttons.map((e) => e.getAttribute("class")), ["wordmark", "topbar-workspace"]);
   });
 });
 
-test("the stylesheet: the title bar's icons are 32 by 32 with their word outside, a long name is cut before its arrow, and the menu's current item and the icon bar lie as drawn", () => {
+test("the stylesheet: in the title bar a long name is cut before its arrow, and the menu's current item and the icon bar lie as drawn", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const value = (selector: string, property: string) =>
     rules
       .flatMap((r) => (r.type === "rule" && r.media === null && r.selectors.includes(selector) ? r.declarations : []))
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  for (const name of [".refresh"]) {
-    assert.deepEqual(["width", "height", "box-sizing", "overflow", "white-space", "flex"].map((p) => value(name, p)), ["32px", "32px", "border-box", "hidden", "nowrap", "none"], name);
-    // 6 and an icon of 20 (its own width attribute), then a gap of 8: the word
-    // begins at 34, past the button's edge.
-    assert.deepEqual([value(name, "padding"), value(name, "gap")], ["0 0 0 6px", "var(--s-2)"], name);
-  }
   assert.deepEqual(["overflow", "text-overflow", "white-space"].map((p) => value(".topbar-name", p)), ["hidden", "ellipsis", "nowrap"]);
   assert.equal(value(".topbar-workspace", "min-width"), "0");
   assert.equal(value(".topbar .icon", "flex"), "none");

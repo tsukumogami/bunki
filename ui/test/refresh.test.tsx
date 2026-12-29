@@ -192,6 +192,7 @@ interface Page {
   rows(): FakeElement[];
   click(el: FakeElement): Promise<void>;
   select(name: string): Promise<void>;
+  // refresh is the page's own read every 5 seconds.
   refresh(): Promise<void>;
   tick(ms: number): Promise<void>;
 }
@@ -250,7 +251,7 @@ async function withPage(
       await page.click(page.button(name));
     },
     async refresh() {
-      await page.click(page.button("Refresh"));
+      await page.tick(POLL_MS);
     },
     async tick(ms) {
       await act(async () => {
@@ -298,28 +299,6 @@ test("every 5 seconds, with no action, new tasks and new conversation items appe
   });
 });
 
-test("the Refresh control fetches the list and the selected conversation at once", async (t) => {
-  const core = seeded();
-  await withPage(t, core, async (page) => {
-    const controls = page.elements().filter((e) => e.textContent === "Refresh");
-    assert.equal(controls.length, 1, "one refresh control");
-    assert.equal(controls[0]?.localName, "button");
-
-    let before = core.calls.length;
-    await page.refresh();
-    assert.deepEqual(core.callsSince(before), ["/api/tasks"], "with no task selected only the list is fetched");
-
-    await page.select("alpha");
-    core.tasks = [...core.tasks, task("t-b", "beta")];
-    core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), prompt("a2", "Alpha's second prompt.")]);
-    before = core.calls.length;
-    await page.refresh();
-    assert.deepEqual(core.callsSince(before), ["/api/tasks", conversationPath("t-a")]);
-    assert.ok(page.text().includes("beta"), page.text());
-    assert.ok(page.text().includes("Alpha's second prompt."), page.text());
-  });
-});
-
 test("a refresh asked for while one is in flight joins it instead of fetching again", async (t) => {
   const core = seeded();
   await withPage(t, core, async (page) => {
@@ -329,15 +308,14 @@ test("a refresh asked for while one is in flight joins it instead of fetching ag
     const before = core.calls.length;
     await page.refresh();
     await page.refresh();
-    await page.tick(POLL_MS);
-    assert.deepEqual(core.callsSince(before), [LINEAGE, "/api/tasks", conversationPath("t-a")], "one pair of fetches, and the tick's lineage read");
+    assert.deepEqual(core.callsSince(before), [LINEAGE, LINEAGE, "/api/tasks", conversationPath("t-a")], "one pair of fetches, and each turn's lineage read");
 
     core.release("/api/tasks");
     core.release(conversationPath("t-a"));
     await settle();
     const after = core.calls.length;
     await page.refresh();
-    assert.deepEqual(core.callsSince(after), ["/api/tasks", conversationPath("t-a")], "the next refresh fetches again");
+    assert.deepEqual(core.callsSince(after), [LINEAGE, "/api/tasks", conversationPath("t-a")], "the next refresh fetches again");
   });
 });
 

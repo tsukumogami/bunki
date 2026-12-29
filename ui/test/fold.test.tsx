@@ -168,10 +168,10 @@ test("focus that was in the list goes to the fold button when the window folds i
     await page.resize(600);
     same(page.focused, page.fold, "the fold button has the focus");
     await page.resize(1600);
-    const refresh = one(page.root, "refresh");
-    refresh.focus();
+    const wordmark = one(page.root, "wordmark");
+    wordmark.focus();
     await page.resize(600);
-    same(page.focused, refresh, "the focus stayed on Refresh");
+    same(page.focused, wordmark, "the focus stayed on the wordmark");
   });
 });
 
@@ -215,16 +215,16 @@ test("the bar says how many sessions wait on the person, in the open list's numb
     };
     assert.deepEqual(await both(), ["", false, "Waiting on you: No sessions."]);
     core.tasks = [task("one", "waiting"), task("two", "waiting"), task("three", "working")];
-    await page.click(one(page.root, "refresh"));
+    await page.poll();
     assert.deepEqual(await both(), ["2", true, "Waiting on you: 2 sessions."]);
     core.problems = [{ subject: "niwa", error: "couldn't run niwa" }];
-    await page.click(one(page.root, "refresh"));
+    await page.poll();
     assert.deepEqual(await both(), ["2+", true, "Waiting on you: At least 2 sessions. Some sessions may be missing."]);
     core.tasks = [task("three", "working")];
-    await page.click(one(page.root, "refresh"));
+    await page.poll();
     assert.deepEqual(await both(), ["0+", false, "Waiting on you: None found so far. Some sessions may be missing."]);
     core.gone = true;
-    await page.click(one(page.root, "refresh"));
+    await page.poll();
     assert.deepEqual(await both(), ["", false, "Waiting on you. Can't be read: connection lost."]);
   });
 });
@@ -246,7 +246,7 @@ test("Chat goes back to the conversation left, says how many replies came meanwh
     await page.click(page.icon("Overview"));
     assert.equal(byClass(page.icon("Chat"), "menu-badge").length, 0);
     core.tasks = [task("one", "your_turn"), task("two", "your_turn")];
-    await page.click(one(page.root, "refresh"));
+    await page.poll();
     assert.equal(one(page.icon("Chat"), "menu-badge").textContent, "1");
     assert.match(page.icon("Chat").getAttribute("aria-label") ?? "", /, 1 new reply$/);
     await page.click(page.icon("Chat"));
@@ -255,7 +255,7 @@ test("Chat goes back to the conversation left, says how many replies came meanwh
     assert.equal(byClass(page.icon("Chat"), "menu-badge").length, 0);
     await page.click(page.icon("Overview"));
     core.tasks = [task("one", "your_turn")];
-    await page.click(one(page.root, "refresh"));
+    await page.poll();
     assert.ok(page.icon("Chat").hasAttribute("disabled"));
   });
 });

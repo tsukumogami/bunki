@@ -8,7 +8,7 @@ import type { Fetch } from "../src/api";
 import { App, listRest, POLL_MS } from "../src/App";
 import type { TaskList } from "../src/types";
 import { withNeeds } from "./needsfake";
-import { elements, FakeEvent, installDom } from "./dom";
+import { installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -28,7 +28,6 @@ interface Page {
   lists: number[];
   // pass moves the clock and the timers on by ms.
   pass(ms: number): Promise<void>;
-  refresh(): Promise<void>;
 }
 
 // withPage renders the page over a core whose every task list takes tookMs.
@@ -66,14 +65,6 @@ async function withPage(t: TestContext, tookMs: number, body: (page: Page) => Pr
           await settle();
         }
       },
-      async refresh() {
-        const button = elements(container).find((e) => e.localName === "button" && e.textContent === "Refresh");
-        assert.ok(button, "a Refresh control");
-        await act(async () => {
-          button.dispatchEvent(new FakeEvent("click"));
-        });
-        await settle();
-      },
     });
   } finally {
     await act(async () => {
@@ -108,13 +99,4 @@ test("a list about as slow as the timer is never read back to back", async (t) =
       });
     });
   }
-});
-
-test("the Refresh control reads the list during the timer's rest", async (t) => {
-  await withPage(t, 4500, async (page) => {
-    await page.pass(5500);
-    assert.deepEqual(page.lists, [0], "the tick at 5 seconds waits out the rest");
-    await page.refresh();
-    assert.deepEqual(page.lists, [0, 5500]);
-  });
 });

@@ -453,9 +453,8 @@ reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
 rail in both views, the Waiting screen, Overview, and a conversation with its
 tool calls hidden and shown. The top bar also has
-the window's workspace, a button that opens the menu under it (below), and one icon, Refresh. An
-icon's word is in the button, drawn past its edge and cut off, so it's read out and found by its
-text. While the window
+the window's workspace, a button that opens the menu under it (below). It has no
+button that reads again: a read that failed is made again by itself. While the window
 chooses its workspace the main area
 shows the Workspaces screen instead of Overview or a conversation. The main area
 otherwise shows
@@ -477,13 +476,13 @@ there. A start handed over from another window always opens its session.
 ## The Workspaces screen, and a window that changes its workspace
 
 `ui/src/Chooser.tsx` draws the screen in both kinds of window. App opens it with
-`openWorkspaces`, which also reads the workspaces again. A window that has no workspace, or whose
+`openWorkspaces`, which also reads the workspaces again unless a read is out. A window that has no workspace, or whose
 workspace is gone, shows it by itself (`choosing`), with "Which workspace should this window show?"
-or the sentence that says it's gone. The menu has Workspaces there too. Refresh reads the workspaces
-again while the screen shows. A read that fails before the page has had any is said on the screen
+or the sentence that says it's gone. The list's menu has Workspaces there too, and a press
+on it while the screen shows reads them at once. A read that fails before the page has had any is said on the screen
 (`notRead`); one that fails later leaves the last lines. Make a workspace isn't drawn while the page
 has no list and one is being read: the lines come where it would stand, so each would drop a press
-for 700 ms (`settle.tsx`). After a failed read, Refresh takes it away again until that read ends.
+for 700 ms (`settle.tsx`). After a failed read, that press takes it away again until its read ends.
 
 `ui/src/WorkspaceMenu.tsx` is the workspace's name in the title bar and the menu under it: the
 workspaces, a line, and the ways after it, New window (only where the page can open one) and All
@@ -580,13 +579,12 @@ While it's out of the list Start can't be pressed and the form says why
 (`cannotStart`): the session list's own words when niwa can't read it, else that
 it isn't in niwa's list now. One that's listed though niwa can't read its session
 records takes a start, as bunki-core does. While the chosen workspace is missing
-or has a problem, opening the form reads the workspaces again, and so does the
-session list of each of the timer's turns while it's open, one read at a time. A
-turn's read that fails, or that finds niwa couldn't list its workspaces, leaves
-the form as it is, and the next turn makes another. A list asked for over a
-workspaces document starts none, however long it takes, or the two would go
-round without a pause. An answer older than one already taken is dropped
-(`readWorkspaces`). The Run as choice is the person's too: a read never changes
+or has a problem, opening the form reads the workspaces again; while it's open
+they're read every few seconds anyway (`workspaceReads.ts`). Such a read that
+fails, or that finds niwa couldn't list its workspaces, leaves the form as it is,
+and another is made. One that brings a failing setup item takes the form's place
+with Overview and the band, as bunki-core refuses starts then. An answer older
+than one already taken is dropped (`readWorkspaces`). The Run as choice is the person's too: a read never changes
 it, though the form shows, and sends, Plain request in a workspace that doesn't
 offer it.
 

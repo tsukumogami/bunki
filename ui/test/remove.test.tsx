@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { removeSession, type Fetch } from "../src/api";
-import { App } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { REMOVE_CANCEL, REMOVE_SESSION, REMOVE_UNKNOWN, REMOVING, removeConfirm } from "../src/Conversation";
 import type { TaskEntry } from "../src/types";
@@ -603,16 +603,20 @@ for (const [reason, times] of [
   });
 }
 
-test("the button isn't there while the connection is lost", async () => {
+test("the button isn't there while the connection is lost", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const core = new Core(task());
   await opened(core, async (container) => {
+    const poll = async () => {
+      await act(async () => t.mock.timers.tick(POLL_MS));
+      await settle();
+    };
     assert.ok(headerButton(container));
     core.listFails = true;
-    const refresh = elements(container).find((e) => e.localName === "button" && e.hasClass("refresh"));
-    await click(refresh);
+    await poll();
     assert.equal(headerButton(container), undefined, container.textContent);
     core.listFails = false;
-    await click(refresh);
+    await poll();
     assert.ok(headerButton(container), "back once the list answers");
   });
 });

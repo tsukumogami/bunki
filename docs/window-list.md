@@ -182,7 +182,11 @@ reading and starts again at once when a person is back.
 - test: `ui/test/workspacereads.test.tsx` "coming back to the window reads the workspaces once, unless they were read just now, and a rename shows" ae72bd2bf675
 - test: `ui/test/workspacereads.test.tsx` "a window with nothing wrong reads no workspaces in ten minutes, whatever is pressed in it" be24446e9e47
 - test: `ui/test/workspacereads.test.tsx` "a hidden window reads no workspaces, whatever is wrong or open" 996c8cc564ec
-- test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Refresh reads them again" a678a7334938
+- test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Workspaces reads them again at once" 751333c5ee8a
+- test: `ui/test/workspacereads.test.tsx` "one read is out at a time, whatever is opened meanwhile" bc782fb0090d
+- test: `ui/test/workspacereads.test.tsx` "a read that ends while the page is hidden starts no other, until the page is in sight" 4519f83dea63
+- test: `ui/test/workspacereads.test.tsx` "the open form reads no more often while its workspace is missing" 8773e7e18a9c
+- test: `ui/test/workspacereads.test.tsx` "the reads go on after the clock was set back" c60601ff02f5
 - test: `ui/test/workspacereads.test.tsx` "after a failed read the menu and the screen say the page tries again by itself, and it does" 438045dedb11
 - test: `ui/test/workspacereads.test.tsx` "the Workspaces screen reads them every few seconds, and a workspace made elsewhere comes by itself" 34c1d2f4eb28
 - test: `ui/test/workspacereads.test.tsx` "the reads go on in a window that's in sight without the focus" ed5dd919aa80
@@ -407,7 +411,7 @@ rest, a session with no role among these whatever it started.
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `ui/test/rail.test.tsx` "the tree groups sessions by workspace and nests each under the session that dispatched it" 40851fdc9616
 - test: `ui/test/rail.test.tsx` "the tree's top level is directors, managers with no director, workers, then every Not running session in the same order" 8a04df93dfa2
-- test: `ui/test/lineage.test.tsx` "a dispatched task is drawn inside the item of the task that dispatched it" 6099e13d3435
+- test: `ui/test/lineage.test.tsx` "a dispatched task is drawn inside the item of the task that dispatched it" 6b13917b869e
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
 ### switch-to-flat-list
@@ -513,10 +517,10 @@ hides or covers what had the focus, the button gets it.
 - test: `ui/test/boxplace.test.tsx` "scrolled up with a long message cut by the upper edge, another width leaves the first item whose start shows where it is" 67e453d66d76
 - test: `ui/test/boxplace.test.tsx` "scrolled up in a message that fills the view, another width leaves the line at the upper edge there" 3fb091687de2
 - test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 5e61f764cc51
-- test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" 1f705fe637b4
-- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
+- test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" f465277e9159
+- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 55884aec695d
 - test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
-- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 220c44deb375
+- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" ac0c85794eba
 - test: `ui/test/overlist.test.tsx` "${what} puts the list away, and only the spot that was pressed takes no press for 700 ms" ccd1de65d375
 - test: `ui/test/overlist.test.tsx` "a list put away by a key, or by what stays where it was, leaves nothing over the main area" 7f2e4654caa8
 - test: `ui/test/overlist.test.tsx` "a list that goes by itself leaves the layer over the whole main area for 700 ms" cb951b847e0f
@@ -562,7 +566,7 @@ the line, at once. The line keeps its height when what the session waits for cha
 - test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 32335b6848ab
 - test: `ui/test/rowcard.test.tsx` "the card stands beside its row, and inside the window at every width from 480 up" 544b6d589373
 - test: `ui/test/rowcard.test.tsx` "the card stays inside the window it's in: with the list laid over at 480, and when the window gets lower" 57c848c8a4dd
-- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 8bd603427a95
+- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 218ad09ea37e
 - test: `ui/test/rowcard.test.tsx` "Escape closes a card the pointer opened too, and only that" 1d4184f3a638
 - test: `ui/test/rowcard.test.tsx` "any press closes the card, and one elsewhere does what it's for" e36a75f0acf4
 - test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went from under the pointer, its place takes no press, and other places do" 8f3c37dfe607
@@ -783,7 +787,7 @@ When the system refuses notifications, the window says they're off.
 - test: `desktop/test/notify.test.mjs` "while a bunki window has the focus the group counts as notified and nothing shows" d0d9d3f21542
 - test: `ui/test/bridge.test.tsx` "the list says notifications are off once a refusal turns them off, and a page opened later asks" 726f971cfd55
 - test: `ui/test/bridge.test.tsx` "at the end of each wait cycle the page sends a snapshot of the band it drew, never before" 977e9c2ba304
-- test: `ui/test/bridge.test.tsx` "the page sends the unfiltered ids after each task list whose ids changed, and only then" 3f0c0b1809ae
+- test: `ui/test/bridge.test.tsx` "the page sends the unfiltered ids after each task list whose ids changed, and only then" ba07017e638d
 - test: `desktop/test/bridge.test.mjs` "the page's batches and listings go on their channels as they are" 0c6d778d2abb
 - test: `desktop/test/notify.test.mjs` "a refusal turns notifications off once, until the app restarts" c7cbfcd95d63
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" 6024b27ce892
@@ -990,17 +994,16 @@ at that place that something is left out.
 ### stay-up-to-date
 
 Leave the window open and new sessions, messages and states show by themselves within seconds,
-without moving what's being read. Refresh, an icon in the title bar, reads them at once. After the window has taken a new
+without moving what's being read. There's no button for it. After the window has taken a new
 sign-in, a late refusal of the old one closes no session and loses no half-written request.
 
 - test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" c4283edc9c4b
-- test: `ui/test/refresh.test.tsx` "the Refresh control fetches the list and the selected conversation at once" 7388036e2ada
-- test: `ui/test/workspaces.test.tsx` "Refresh is an icon with its word as tooltip and name, and the last button of the title bar" e2b0e00255e8
+- test: `ui/test/workspaces.test.tsx` "the title bar has the wordmark and the workspace's name, and no other button" bcf22203d41f
 - test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
 - test: `ui/test/changes.test.tsx` "a session that isn't open reads Waiting on you in its row and the count soon after it asks" e10b2acb6e0f
 - test: `core/cmd/bunki-core/promptness_test.go` "TestPromptness" 2d277dcb0d9b
-- test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 4b86ea351991
-- test: `ui/test/window.test.tsx` "a ${what} refused with the old credential after the page took the new one changes nothing" f7b70db3b1b9
+- test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 221eaee313fc
+- test: `ui/test/window.test.tsx` "a ${what} refused with the old credential after the page took the new one changes nothing" b21488afef3d
 
 ### told-when-out-of-date
 

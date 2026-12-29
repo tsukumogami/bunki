@@ -808,8 +808,7 @@ two things only niwa reports: a session with no process record reads `gone` or
 and person activity from it. The
 page's timer also waits, after a list read slower than about 3.3 seconds
 ends, half as long as it took (`listRest` in `ui/src/App.tsx`), so slow
-listings don't run back to back; the Refresh control, a start and a moved
-change count don't wait, and a read that timed out sets no wait. `core/internal/api/pace_test.go` counts the fake niwa's listings
+listings don't run back to back; a start and a moved change count don't wait, and a read that timed out sets no wait. `core/internal/api/pace_test.go` counts the fake niwa's listings
 over the page's requests, `core/internal/watch`'s tests count them over a clock
 of their own, and `ui/test/listrest.test.tsx` covers the timer.
 

@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { act } from "react";
 import type { Fetch } from "../src/api";
-import { App } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import type { FrameStorage } from "../src/Frame";
 import type { Bridge } from "../src/notify";
 import type { PresenceHost } from "../src/presence";
@@ -20,6 +20,21 @@ Reflect.set(dom.document, "oninput", null);
 FakeElement.prototype.focus = function (this: FakeElement) {
   dom.document.activeElement = this;
 };
+// polls are the pages' own 5-second timers, for Page.poll. A test that mocks
+// setInterval has its own way to them.
+const polls = new Map<unknown, () => void>();
+const [setReal, clearReal] = [globalThis.setInterval, globalThis.clearInterval];
+Reflect.set(globalThis, "setInterval", (fn: () => void, ms?: number) => {
+  const id = setReal(fn, ms);
+  if (ms === POLL_MS) {
+    polls.set(id, fn);
+  }
+  return id;
+});
+Reflect.set(globalThis, "clearInterval", (id: ReturnType<typeof setInterval>) => {
+  polls.delete(id);
+  clearReal(id);
+});
 const { createRoot } = await import("react-dom/client");
 
 export const WS = "/work/ws";
@@ -185,6 +200,13 @@ export class Page {
 
   click(el: FakeElement, timeStamp?: number): Promise<void> {
     return this.send(el, new FakeEvent("click", timeStamp === undefined ? {} : { timeStamp }));
+  }
+
+  // poll is the page's own read every 5 seconds, come round now.
+  async poll(): Promise<void> {
+    assert.equal(polls.size, 1, "one page with one such timer");
+    await act(async () => polls.forEach((read) => read()));
+    await settle();
   }
 
   async resize(width: number): Promise<void> {
