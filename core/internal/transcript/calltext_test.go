@@ -799,17 +799,27 @@ func TestAnAgentsResultInAFileOfItsOwn(t *testing.T) {
 	for name, c := range map[string]struct {
 		set  func(t *testing.T, own string)
 		read bool
+		// path is what the record names, from the session's own folder.
+		path string
 	}{
-		"as it was written": {func(t *testing.T, own string) { writes(t, filepath.Join(own, keptResults, "b1.txt"), whole) }, true},
-		"removed":           {func(*testing.T, string) {}, false},
-		"of another size":   {func(t *testing.T, own string) { writes(t, filepath.Join(own, keptResults, "b1.txt"), whole+"x") }, false},
-		"a link": {func(t *testing.T, own string) {
+		"as it was written": {set: func(t *testing.T, own string) { writes(t, filepath.Join(own, keptResults, "b1.txt"), whole) }, read: true},
+		"removed":           {set: func(*testing.T, string) {}},
+		"of another size":   {set: func(t *testing.T, own string) { writes(t, filepath.Join(own, keptResults, "b1.txt"), whole+"x") }},
+		"a link": {set: func(t *testing.T, own string) {
 			writes(t, filepath.Join(own, "real.txt"), whole)
 			if err := os.Symlink(filepath.Join(own, "real.txt"), filepath.Join(own, keptResults, "b1.txt")); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
-		"in the agents' folder": {func(t *testing.T, own string) { writes(t, filepath.Join(own, "subagents", "b1.txt"), whole) }, false},
+		}},
+		"in the agents' folder": {set: func(t *testing.T, own string) { writes(t, filepath.Join(own, "subagents", "b1.txt"), whole) }},
+		"in the agents' folder, as named": {
+			set:  func(t *testing.T, own string) { writes(t, filepath.Join(own, "subagents", "b1.txt"), whole) },
+			path: "subagents/b1.txt",
+		},
+		"out of the session's folder, as named": {
+			set:  func(t *testing.T, own string) { writes(t, filepath.Join(filepath.Dir(own), "b1.txt"), whole) },
+			path: "../b1.txt",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newAgentsHome(t)
@@ -822,8 +832,11 @@ func TestAnAgentsResultInAFileOfItsOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.set(t, own)
+			if c.path == "" {
+				c.path = keptResults + "/b1.txt"
+			}
 			h.add(h.agentPath("one"), asked("one", 0, "human", "Look.", ""), ran("one", 1, "a"), got("one", 2, "a", map[string]any{
-				"persistedOutputPath": filepath.Join(own, keptResults, "b1.txt"), "persistedOutputSize": len(whole)}))
+				"persistedOutputPath": own + "/" + c.path, "persistedOutputSize": len(whole)}))
 			want := pagedata.CallResult{Head: "output", RestGone: true}
 			if c.read {
 				want = pagedata.CallResult{Head: whole}
