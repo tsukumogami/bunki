@@ -18,9 +18,9 @@ export interface AskState {
 
 // AnswerStep is an answer the person picked, by its key: to be confirmed, being
 // sent, or pressed, with what came of it. asked is the question as it was when they
-// picked, and reread says that it was read again since a press of which nothing is
-// known, and is still open.
-export type AnswerStep = { key: string; label: ShownText } & ({ step: "confirm"; asked?: AskedText | undefined } | { step: "sending" } | { step: "done"; pressed: Pressed; reread?: true | undefined });
+// picked, before is what still stood under it then, and reread says that it was read
+// again since a press of which nothing is known, and is still open.
+export type AnswerStep = { key: string; label: ShownText } & ({ step: "confirm"; asked?: AskedText | undefined; before?: AnswerStep | undefined } | { step: "sending" } | { step: "done"; pressed: Pressed; reread?: true | undefined });
 
 // AskedText is a question's own words, and those of its details once they're read.
 export interface AskedText {
@@ -39,7 +39,8 @@ export interface AskStates {
 // AllAsks is the states as App has them. settled are the asks that are, the same
 // set until another one is, and leave is called as the person leaves the Waiting
 // screen: an answer that wasn't confirmed is dropped, and so is the word that one
-// was recorded, unless there's more to know of it.
+// was recorded, unless there's more to know of it. Anything else that came of a
+// press stays until the person puts it away.
 export interface AllAsks extends AskStates {
   settled: ReadonlySet<string>;
   leave: () => void;
@@ -64,12 +65,12 @@ export function useAskStates(root?: string | null): AllAsks {
           return was;
         }
         // One question at a time asks whether to send its answer.
-        const states = new Map([...was.states].map(([id, s]) => [id, part.answer?.step === "confirm" && s.answer?.step === "confirm" ? { ...s, answer: undefined } : s]));
+        const states = new Map([...was.states].map(([id, s]) => [id, part.answer?.step === "confirm" && s.answer?.step === "confirm" ? { ...s, answer: s.answer.before } : s]));
         return { root, states: states.set(identity, { ...(was.states.get(identity) ?? CLOSED), ...part }) };
       }),
     [root],
   );
-  const leave = useCallback(() => setHeld((was) => (![...was.states.values()].some(leaves) ? was : { ...was, states: new Map([...was.states].map(([id, s]) => [id, leaves(s) ? { ...s, answer: undefined } : s])) })), []);
+  const leave = useCallback(() => setHeld((was) => (![...was.states.values()].some(leaves) ? was : { ...was, states: new Map([...was.states].map(([id, s]) => [id, leaves(s) ? { ...s, answer: s.answer?.step === "confirm" ? s.answer.before : undefined } : s])) })), []);
   const ids = [...states].flatMap(([id, s]) => (s.settled === true ? [id] : [])).join("\n");
   const settled = useMemo(() => new Set(ids === "" ? [] : ids.split("\n")), [ids]);
   return { of: (identity) => states.get(identity) ?? CLOSED, change, settled, leave };
@@ -78,7 +79,7 @@ export function useAskStates(root?: string | null): AllAsks {
 // leaves says that an ask's answer goes as the person leaves the screen.
 function leaves({ answer }: AskState): boolean {
   const pressed = answer?.step === "done" ? answer.pressed : undefined;
-  return answer?.step === "confirm" || (answer?.step === "done" && answer.reread === true) || (pressed?.result === "recorded" && pressed.notUploaded !== true && pressed.uploadUnknown !== true);
+  return answer?.step === "confirm" || (pressed?.result === "recorded" && pressed.notUploaded !== true && pressed.uploadUnknown !== true);
 }
 
 // answering says that the person is answering the ask, or hasn't put away what came

@@ -3,14 +3,16 @@
 // a fake core, the whole way from the options to what came of the answer.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { act, useState, type ReactElement } from "react";
-import { answerPath, getLook, LOOKS_AT_ONCE, pressAnswer, type Pressed } from "../src/answerPress";
+import { act, useEffect, useState, type ReactElement } from "react";
+import { useAnswering } from "../src/answering";
+import { answerPath, getLook, LOOKS_AT_ONCE, PRESS_TIMEOUT_MS, pressAnswer, type Pressed } from "../src/answerPress";
 import { noMore, NOT_SENT_CHANGED, NOT_SENT_GONE, saidOf, SENDING, settledBy, USUAL } from "../src/answerWords";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { NO_UNDO } from "../src/AskAnswer";
 import { SETTLE_MS } from "../src/cardPlace";
-import type { AskState } from "../src/askStates";
+import { useAskStates, type AskState } from "../src/askStates";
+import type { BandTree } from "../src/lineage";
 import { NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
 import type { Need, Needs, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -18,13 +20,20 @@ import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
+// The fake DOM ignores focus(); these tests follow it.
+FakeElement.prototype.focus = function (this: FakeElement) {
+  dom.document.activeElement = this;
+};
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
 const WS = "/work/ws";
+const OTHER_WS = "/work/other";
 const LOOKED = { schema: "bunki.need-answer/v1", buttons: true };
 const RECORDED = { schema: "bunki.need-answered/v1", result: "recorded" };
 const YES = { text: "Approve", shortened: false };
+// AGAIN is what stands under an answer that may be recorded, once the question was read again.
+const AGAIN = "The question still shows as open, so you can answer it again. Your first answer may still count.ApproveSend backDismiss";
 
 function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -55,6 +64,8 @@ function need(identity: string, over: Partial<Need> = {}): Need {
 class FakeCore {
   tasks: TaskEntry[] = [task("lead")];
   needs: Need[] = [need("lead/q1")];
+  // second is what the session "second" asks, where a test has one.
+  second: Need[] = [];
   // beside is what else the needs document says.
   beside: Partial<Needs> = {};
   calls: string[] = [];
@@ -77,7 +88,7 @@ class FakeCore {
         case "/api/tasks":
           return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
         case "/api/workspaces":
-          return reply(200, { schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "tsuku", root: WS, skills: true }] });
+          return reply(200, { schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "tsuku", root: WS, skills: true }, { name: "other", root: OTHER_WS, skills: true }] });
         case "/api/run-as":
           return reply(200, { schema: "bunki.run-as/v1", options: [] });
         case "/api/makes":
@@ -87,7 +98,7 @@ class FakeCore {
       }
       return reply(404, {});
     },
-    (id) => (id === "lead" ? { ...this.beside, needs: this.needs } : []),
+    (id) => (id === "lead" ? { ...this.beside, needs: this.needs } : id === "second" ? this.second : []),
   );
 }
 
@@ -143,6 +154,12 @@ async function holdingTimers(body: (held: (() => void)[]) => Promise<void>): Pro
   } finally {
     globalThis.setTimeout = real;
   }
+}
+
+// round runs what holdingTimers held so far.
+async function round(held: (() => void)[]): Promise<void> {
+  await act(async () => held.splice(0).forEach((run) => run()));
+  await settle();
 }
 
 // drawn draws ui, and onWaiting the page against core, with the Waiting screen open.
@@ -449,7 +466,7 @@ test("once the question is no longer in the list, its card offers no answer: not
     [{ ...picked, step: "confirm" }, `Answer with "Approve"? ${NO_UNDO}Send the answerCancel`, `${NOT_SENT_GONE}Dismiss`],
     [{ ...picked, step: "done", pressed: unreachable }, `${couldnt}Try againChoose another answer`, `${couldnt}Dismiss`],
     [{ ...picked, step: "done", pressed: { result: "not_known" } }, `${cant}bunki is reading the question again.`, left],
-    [{ ...picked, step: "done", pressed: { result: "not_known" }, reread: true }, `${cant}The question is still open, so you can answer it again.ApproveSend back`, left],
+    [{ ...picked, step: "done", pressed: { result: "not_known" }, reread: true }, `${cant}${AGAIN}`, left],
   ];
   for (const [answer, listed, whenGone] of states) {
     for (const gone of [false, true]) {
@@ -540,7 +557,7 @@ test("after an answer of which nothing is known the options come back only once 
     const body = await answer.text();
     await act(async () => reads.forEach((r) => r(new Response(body, { status: 200, headers: { "Content-Type": "application/json" } }))));
     await settle();
-    assert.match(place(root), /still open, so you can answer it again\.ApproveSend back$/);
+    assert.match(place(root), /still shows as open, so you can answer it again\. Your first answer may still count\.ApproveSend backDismiss$/);
     assert.equal(core.bodies.length, 1, "the page sends nothing again by itself");
     core.press = () => reply(200, RECORDED);
     await press(root, "Send back");
@@ -683,4 +700,228 @@ test("while bunki-core can't be reached nothing can be sent, and what came of an
       assert.deepEqual(buttons.filter((b) => !b.hasAttribute("disabled")).map((b) => b.textContent), on);
     });
   }
+});
+
+test("picking an answer puts the focus on Cancel, and Cancel or Escape puts it back on that answer; sending keeps it in the place", async () => {
+  const core = new FakeCore();
+  const at = () => dom.document.activeElement;
+  await onWaiting(core, async (root) => {
+    await press(root, "Send back");
+    assert.ok(at() === button(root, "Cancel"), "on Cancel, so an Enter that's still down sends nothing");
+    await press(root, "Cancel");
+    assert.ok(at() === button(root, "Send back"), "back on the option, by Cancel");
+    await press(root, "Send back");
+    await act(async () => {
+      dom.document.dispatchEvent(new FakeEvent("keydown", { key: "Escape" }));
+      dom.document.dispatchEvent(new FakeEvent("keyup", { key: "Escape" }));
+    });
+    await settle();
+    assert.ok(at() === button(root, "Send back"), "back on the option, by Escape");
+    await press(root, "Send back");
+    await press(root, "Send the answer");
+    assert.ok(at() === byClass(root, "ask-answer")[0], "on the place itself, where Enter presses nothing");
+    await press(root, "Dismiss");
+    assert.ok(at() === byClass(root, "main")[0], "the card has gone, so on the main area");
+  });
+});
+
+test("leaving the Waiting screen drops an answer that wasn't sent and the plain word that one was recorded, and keeps everything else", async () => {
+  const answered = 'You answered "Approve".';
+  const ends: [Record<string, unknown> | undefined, RegExp, string | undefined][] = [
+    [undefined, /Send the answerCancel$/, "ApproveSend back"],
+    [{}, new RegExp(`^${answered}`), undefined],
+    [{ not_uploaded: true }, /not uploaded/, "kept"],
+    [{ upload_unknown: true }, /can't tell whether the answer was uploaded/, "kept"],
+    [{ result: "not_recorded", reason: "unreachable", try_again: true }, /wasn't recorded/, "kept"],
+    [{ result: "not_known" }, /still shows as open/, "kept"],
+  ];
+  for (const [end, there, back] of ends) {
+    const core = new FakeCore();
+    core.needs = [need("lead/q1")];
+    core.press = () => reply(200, { ...RECORDED, ...end });
+    core.tasks = [task("lead"), task("second")];
+    core.second = [need("second/q2", { choices: [] })];
+    const body = (held: (() => void)[]) => onWaiting(core, async (root) => {
+      await press(root, "Approve");
+      if (end !== undefined) {
+        await press(root, "Send the answer");
+        // The question is read again, where nothing is known of the answer.
+        await round(held);
+      }
+      const said = place(root);
+      assert.match(said, there);
+      await press(root, "Overview");
+      assert.equal(byClass(root, "ask-answer").length, 0);
+      await openWaiting(root);
+      assert.equal(place(root), back === "kept" ? said : (back ?? ""), JSON.stringify(end));
+      assert.equal(byClass(root, "ask").length, back === undefined ? 1 : 2);
+      if (back === "kept") {
+        const last = elements(byClass(root, "ask-answer")[0] as FakeElement).filter((e) => e.localName === "button").at(-1);
+        await click(last, "Dismiss or Choose another answer");
+        assert.notEqual(place(root), said, "it's put away");
+      }
+    });
+    await holdingTimers(body);
+  }
+});
+
+test("a second answer that isn't sent after all leaves what was said of the first", async () => {
+  const cant = 'bunki can\'t tell whether your answer "Approve" was recorded.';
+  const core = new FakeCore();
+  core.needs = [need("lead/q1"), need("lead/q2")];
+  core.press = () => reply(500, {});
+  const body = (held: (() => void)[]) => onWaiting(core, async (root) => {
+    const inFirst = (name: string) => click(button(byClass(root, "ask-answer")[0] as FakeElement, name), name);
+    await inFirst("Approve");
+    await inFirst("Send the answer");
+    await round(held);
+    const said = `${cant}${AGAIN}|ApproveSend back`;
+    assert.equal(place(root), said);
+    await inFirst("Send back");
+    assert.match(place(root), /^Answer with "Send back"\?/);
+    await inFirst("Cancel");
+    assert.equal(place(root), said, "after Cancel");
+    await inFirst("Send back");
+    await click(button(byClass(root, "ask-answer")[1] as FakeElement, "Approve"), "the other question's answer");
+    assert.ok(place(root).startsWith(`${cant}${AGAIN}|Answer with`), "after choosing on another question");
+    await inFirst("Send back");
+    await press(root, "Overview");
+    await openWaiting(root);
+    assert.equal(place(root), said, "after leaving the screen");
+    await inFirst("Dismiss");
+    assert.equal(place(root), "ApproveSend back|ApproveSend back");
+    assert.equal(core.bodies.length, 1);
+  });
+  await holdingTimers(body);
+});
+
+test("a question that left the list after an answer of which nothing is known is read again when it comes back", async () => {
+  const core = new FakeCore();
+  const q = core.needs;
+  core.press = () => {
+    core.needs = [];
+    return reply(500, {});
+  };
+  await holdingTimers((held) =>
+    onWaiting(core, async (root) => {
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      await round(held);
+      assert.match(place(root), /no longer in the list/);
+      core.needs = q;
+      await round(held);
+      await round(held);
+      assert.ok(place(root).endsWith(AGAIN), place(root));
+    }),
+  );
+});
+
+test("a look that got no word isn't a no: nothing says the question can't be answered here, and it's looked at again when the person comes back", async () => {
+  const core = new FakeCore();
+  core.look = () => reply(500, {});
+  await onWaiting(core, async (root) => {
+    assert.equal(byClass(root, "ask-answer").length, 0);
+    await press(root, "Question lead/q1?");
+    assert.equal(byClass(root, "ask-where")[0]?.textContent, PENDING_LEAD);
+    assert.equal(core.calls.length, 1, "it isn't asked over and over");
+    core.look = () => reply(200, LOOKED);
+    await press(root, "Overview");
+    await openWaiting(root);
+    assert.equal(core.calls.length, 2);
+    assert.equal(place(root), "ApproveSend back");
+  });
+});
+
+test("a look that got no word is made again once the connection is back, and one that got its word isn't", async () => {
+  const seen: string[] = [];
+  let down = true;
+  const fetchFn: Fetch = async (input) => {
+    seen.push(input);
+    return down && input.includes("/q1/") ? reply(500, {}) : reply(200, LOOKED);
+  };
+  const trees = [{ top: { task: task("lead") }, items: ["q1", "q2"].map((q) => ({ kind: "need", need: need(`lead/${q}`) })) }] as unknown as BandTree[];
+  let lose: (lost: boolean) => void = () => {};
+  function Probe() {
+    const [lost, setLost] = useState(false);
+    lose = setLost;
+    const states = useAskStates(WS);
+    const { see } = useAnswering(states, { fetchFn, lost, root: WS });
+    useEffect(() => see(trees), [see, lost]);
+    return <p>{["q1", "q2"].map((q) => states.of(`lead/${q}`).look ?? "none").join(" ")}</p>;
+  }
+  await drawn(<Probe />, async (root) => {
+    assert.equal(root.textContent, "none yes");
+    assert.equal(seen.length, 2);
+    await act(async () => lose(true));
+    await settle();
+    assert.equal(seen.length, 2, "nothing is asked while it's lost");
+    down = false;
+    await act(async () => lose(false));
+    await settle();
+    assert.equal(root.textContent, "yes yes");
+    assert.equal(seen.length, 3);
+  });
+});
+
+test("back in a workspace its questions are looked at again, though the Waiting screen wasn't opened in the other one", async () => {
+  const core = new FakeCore();
+  await drawn(<App fetchFn={core.fetch} workspace={{ root: WS, choose: () => {}, open: () => {} }} />, async (root) => {
+    const change = async (to: string) => {
+      await click(byClass(root, "topbar-workspace")[0], "the workspace in the title bar");
+      await click(byClass(root, "chooser-choice").find((e) => e.getAttribute("title") === to), to);
+    };
+    await openWaiting(root);
+    assert.equal(place(root), "ApproveSend back");
+    await change(OTHER_WS);
+    await change(WS);
+    await openWaiting(root);
+    assert.equal(place(root), "ApproveSend back");
+    assert.equal(core.calls.length, 2);
+  });
+});
+
+test("what comes of an answer is there when the person comes back to the screen, and is dropped once the window shows another workspace", async () => {
+  for (const elsewhere of [false, true]) {
+    const core = new FakeCore();
+    let end: (r: Response) => void = () => {};
+    core.press = () => new Promise((resolve) => (end = resolve));
+    await drawn(<App fetchFn={core.fetch} workspace={{ root: WS, choose: () => {}, open: () => {} }} />, async (root) => {
+      const change = async (to: string) => {
+        await click(byClass(root, "topbar-workspace")[0], "the workspace in the title bar");
+        await click(byClass(root, "chooser-choice").find((e) => e.getAttribute("title") === to), to);
+      };
+      await openWaiting(root);
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      assert.equal(place(root), SENDING);
+      await (elsewhere ? change(OTHER_WS) : press(root, "Overview"));
+      await act(async () => end(reply(200, { ...RECORDED, result: "not_recorded", reason: "unreachable" })));
+      await settle();
+      if (elsewhere) {
+        await change(WS);
+      }
+      await openWaiting(root);
+      assert.match(place(root), elsewhere ? /^ApproveSend back$/ : /wasn't recorded/);
+    });
+  }
+});
+
+test("the page waits for a press longer than bunki-core may take over it", () => {
+  // bunki-core's limits: 88 seconds for koto, and 10 for niwa's listing before that.
+  assert.ok(PRESS_TIMEOUT_MS > 98_000);
+});
+
+test("the confirmation is described by what a person should know before they send it", async () => {
+  const core = new FakeCore();
+  const option = { label: YES, reason: { text: "It's what the tests show.", shortened: false }, rule: { text: "Always approve these.", shortened: false }, key: "approve" };
+  core.needs = [need("lead/q1", { content: { status: "read", options: [option] } })];
+  await onWaiting(core, async (root) => {
+    await press(root, "Approve");
+    const group = byClass(root, "ask-confirm")[0] as FakeElement;
+    const says = String(group.getAttribute("aria-describedby")).split(" ").map((id) => elements(group).find((e) => e.getAttribute("id") === id)?.textContent);
+    assert.equal(says[0], NO_UNDO);
+    assert.match(String(says[1]), /It's what the tests show\./);
+    assert.match(String(says[2]), /Always approve these\./);
+    assert.equal(says.length, 3);
+  });
 });

@@ -99,8 +99,9 @@ export function WaitingScreen({ rail, trees, asks, answering, onSelect, fetchFn,
   const inPlace = useInPlace(trees, { fetchFn, tick, lost, onRefused, onAnswered });
   const screen = useRef<HTMLElement | null>(null);
   const { leave } = asks;
+  const { see, left } = answering;
   useEffect(() => leave, [leave]);
-  const { see } = answering;
+  useEffect(() => left, [left]);
   useEffect(() => see(trees), [see, trees, lost]);
   const at = now ?? Date.now();
   const cards = useCardOrder(cardsOf(trees), { conversations: inPlace.conversations, asks, lost, reading: band.state === "reading" || band.state === "some_reading", now: at, screen });

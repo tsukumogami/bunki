@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { noMore, NOT_SENT_CHANGED, NOT_SENT_GONE, saidOf, SENDING } from "./answerWords";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { noMore, NOT_SENT_CHANGED, NOT_SENT_GONE, quoted, saidOf, SENDING } from "./answerWords";
 import type { AskedText, AskState } from "./askStates";
 import { useEscape } from "./escapeKey";
 import type { ShownText } from "./types";
@@ -25,8 +25,6 @@ export interface Option {
 
 // OnAnswer sends an answer to the ask, once.
 export type OnAnswer = (identity: string, key: string, label: ShownText) => void;
-
-const wholeOf = (t: ShownText) => t.full_text ?? t.text;
 
 // notHere says of an option without a button where to give that answer.
 export function notHere({ label, ownWords }: Option): string {
@@ -67,6 +65,9 @@ interface Props {
 // came of it. Nothing is sent before the second press, and the page never says
 // that a question is answered but from what bunki-core said of the press.
 //
+// Of an answer that may be recorded, the word stands with the options under it once
+// the question was read again. It comes back when a second answer isn't sent after all.
+//
 // A question that changes or goes while the person is asked whether to send the
 // answer is another question, so the card says that nothing was sent and why.
 //
@@ -76,6 +77,7 @@ interface Props {
 // Every button here is behind the ask's guard (CardPlace), so the second click of a
 // double-click does nothing.
 export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine }: Props) {
+  const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   // Where the focus goes once a press is drawn: to Cancel, or back to an option.
@@ -89,7 +91,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   };
   const choose = (key: string, label: ShownText) => {
     focusNext.current = { cancel: true };
-    to({ answer: { step: "confirm", key, label, asked } });
+    to({ answer: { step: "confirm", key, label, asked, before: answer?.step === "done" ? answer : undefined } });
   };
   const send = () => {
     if (answer !== undefined) {
@@ -104,7 +106,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   const cancel = () => {
     if (confirming !== undefined) {
       focusNext.current = { option: confirming.key };
-      to({ answer: undefined });
+      to({ answer: confirming.before });
     }
   };
   useEscape(confirms, cancel);
@@ -128,7 +130,9 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   const owed = pressed?.result === "not_recorded" && pressed.reason === "upload_owed";
   const back = !takes ? DISMISS : owed || stopped !== undefined ? CHOOSE : again || pressed?.result === "not_sent" ? CHOOSE_ANOTHER : DISMISS;
   const dismiss = () => {
-    if (gone) {
+    if (confirming?.before !== undefined) {
+      to({ answer: confirming.before });
+    } else if (gone) {
       // The card goes with this, so the focus goes where a change of view puts it.
       box.current?.closest<HTMLElement>(".main")?.focus({ preventScroll: true });
       onState(identity, { answer: undefined });
@@ -169,12 +173,12 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
         </div>
       )}
       {confirms && picked !== undefined && (
-        <div className="ask-confirm" role="group" aria-label={`Answer with "${wholeOf(picked.label)}"?`}>
+        <div className="ask-confirm" role="group" aria-label={`Answer with ${quoted(picked.label)}?`} aria-describedby={[`${id}-undo`, picked.reason !== undefined && `${id}-reason`, picked.rule !== undefined && `${id}-rule`].filter(Boolean).join(" ")}>
           <p>
-            Answer with <strong>{`"${wholeOf(picked.label)}"`}</strong>? {NO_UNDO}
+            Answer with <strong>{quoted(picked.label)}</strong>? <span id={`${id}-undo`}>{NO_UNDO}</span>
           </p>
-          {picked.reason !== undefined && <p className="ask-reason">{picked.reason}</p>}
-          {picked.rule !== undefined && <p>{picked.rule}</p>}
+          {picked.reason !== undefined && <p className="ask-reason" id={`${id}-reason`}>{picked.reason}</p>}
+          {picked.rule !== undefined && <p id={`${id}-rule`}>{picked.rule}</p>}
           <div className="ask-options">
             <button type="button" key="send" className="primary" disabled={off} onClick={send}>
               {SEND_ANSWER}
@@ -200,6 +204,13 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
           </div>
           {options.map((o, i) => o.key === undefined && <p key={i} className="ask-not-here">{notHere(o)}</p>)}
         </>
+      )}
+      {unknown && reread && (
+        <div className="ask-options">
+          <button type="button" key="dismiss" onClick={dismiss}>
+            {DISMISS}
+          </button>
+        </div>
       )}
     </div>
   );

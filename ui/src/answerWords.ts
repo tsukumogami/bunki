@@ -1,4 +1,5 @@
 import type { Pressed } from "./answerPress";
+import { whole } from "./needContent";
 import type { ShownText } from "./types";
 
 // What a question's card says once an answer was pressed. The card says that a
@@ -26,7 +27,8 @@ export interface Asked {
   reread?: boolean | undefined;
 }
 
-const quoted = (t: ShownText) => `"${t.full_text ?? t.text}"${t.shortened && t.full_text === undefined ? " (shortened)" : ""}`;
+// quoted is an answer's label as a sentence names it, whole when it's there.
+export const quoted = (t: ShownText) => `"${whole(t)}"${t.shortened && t.full_text === undefined ? " (shortened)" : ""}`;
 
 // PENDING is what a person types to answer in the session that asked.
 export const PENDING = "/shirabe:pending";
@@ -88,7 +90,7 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread }:
     case "answered":
       return { lines: [p.reason === "closed" ? "This question was closed without an answer." : p.answer === undefined ? "This question was already answered." : `This question was already answered: ${quoted(p.answer)}.`, "Nothing was sent."] };
     case "not_known":
-      return { lines: [`bunki can't tell whether your answer ${quoted(label)} was recorded.`, !open ? "The question is no longer in the list. The session that asked can say what stands." : reread === true ? "The question is still open, so you can answer it again." : "bunki is reading the question again."] };
+      return { lines: [`bunki can't tell whether your answer ${quoted(label)} was recorded.`, !open ? "The question is no longer in the list. The session that asked can say what stands." : reread === true ? "The question still shows as open, so you can answer it again. Your first answer may still count." : "bunki is reading the question again."] };
     case "not_sent":
       switch (p.why) {
         case "gone":

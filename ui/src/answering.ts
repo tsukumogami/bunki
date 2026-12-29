@@ -11,6 +11,9 @@ import type { Need, Needs, ShownText } from "./types";
 export interface Answering {
   // see is given the questions that are drawn, and looks at the new ones.
   see: (trees: readonly BandTree[]) => void;
+  // left is called as the person leaves the Waiting screen: a look that got no word
+  // is made again when they come back.
+  left: () => void;
   // send sends the answer key to a question that top's tree lists.
   send: (top: string, identity: string, key: string, label: ShownText) => void;
 }
@@ -50,9 +53,10 @@ function standing(doc: Needs, identity: string): "open" | "gone" | "unknown" {
 // screen, so an answer that's being sent while the person goes elsewhere still
 // has its result in the ask's state when they come back.
 //
-// Each question is looked at once for as long as the window is open, two at a
-// time, so the looks never take up the browser's connections. Only one that got
-// no word from bunki-core while the connection was lost is looked at again.
+// Each question is looked at once for as long as the window shows its workspace, two
+// at a time, so the looks never take up the browser's connections. Only one that got
+// no word from bunki-core is looked at again, once the person comes back to the screen
+// or the connection does. Until then nothing says that it can't be answered here.
 export function useAnswering(states: AskStates, options: Options): Answering {
   const latest = useRef({ states, ...options });
   latest.current = { states, ...options };
@@ -71,67 +75,33 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       l.running++;
       void getLook(fetchFn, next.top, next.identity).then((look) => {
         l.running--;
-        if (look === "none") {
+        if (look === "yes" || look === "no") {
+          now.change(next.identity, { look });
+        } else {
           l.unanswered.add(next.identity);
         }
         if (look === "credential") {
           latest.current.onRefused?.();
         }
-        now.change(next.identity, { look: look === "yes" ? "yes" : "no" });
         pump();
       });
     }
   }, []);
 
-  const see = useCallback(
-    (trees: readonly BandTree[]) => {
-      const l = looks.current;
-      if (latest.current.lost || latest.current.fetchFn === undefined) {
-        return;
-      }
-      if (l.root !== latest.current.root) {
-        // The states of another workspace's asks are gone, and their looks with them.
-        l.root = latest.current.root;
-        l.queue = [];
-        l.asked.clear();
-        l.unanswered.clear();
-      }
-      for (const tree of trees) {
-        for (const item of tree.items) {
-          if (item.kind === "need" && item.gone !== true && !l.asked.has(item.need.identity) && hasKeys(item.need)) {
-            l.asked.add(item.need.identity);
-            l.queue.push({ top: tree.top.task.id, identity: item.need.identity });
-          }
-        }
-      }
-      pump();
-    },
-    [pump],
-  );
-
-  useEffect(() => {
-    if (lost) {
-      return () => {
-        const l = looks.current;
-        for (const identity of l.unanswered) {
-          l.asked.delete(identity);
-        }
-        l.unanswered.clear();
-      };
-    }
-    return undefined;
-  }, [lost]);
-
   // reread reads a question again after a press of which nothing is known, until a
-  // read says whether it's still open. One that isn't leaves the list by itself. The
-  // list's own reads can't tell: one that finds nothing new changes nothing.
+  // read says whether it's still open. One that isn't leaves the list by itself, and is
+  // read again if it comes back (see). The list's own reads can't tell: one that finds
+  // nothing new changes nothing. reading are those with a read under way or to come.
+  const reading = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const all = timers.current;
     return () => all.forEach((t) => clearTimeout(t));
   }, []);
   const reread = useCallback(async (top: string, identity: string): Promise<void> => {
+    reading.current.add(identity);
     const again = () => {
+      reading.current.add(identity);
       const timer = setTimeout(() => {
         timers.current.delete(timer);
         void reread(top, identity);
@@ -140,9 +110,11 @@ export function useAnswering(states: AskStates, options: Options): Answering {
     };
     const { fetchFn, lost: isLost } = latest.current;
     if (fetchFn === undefined) {
+      reading.current.delete(identity);
       return;
     }
     const r = isLost ? undefined : await getNeeds(fetchFn, top);
+    reading.current.delete(identity);
     const { answer } = latest.current.states.of(identity);
     if (answer?.step === "sending") {
       // The read was quicker than the draw of what came of the press.
@@ -156,6 +128,58 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       }
     }
   }, []);
+
+  // The states of another workspace's asks are dropped as the window goes there, and
+  // their looks with them, whether or not the Waiting screen is open.
+  const anew = useCallback((now: string | null | undefined) => {
+    const l = looks.current;
+    if (l.root !== now) {
+      l.root = now;
+      l.queue = [];
+      l.asked.clear();
+      l.unanswered.clear();
+    }
+  }, []);
+  const { root } = options;
+  useEffect(() => anew(root), [anew, root]);
+
+  const see = useCallback(
+    (trees: readonly BandTree[]) => {
+      const l = looks.current;
+      if (latest.current.lost || latest.current.fetchFn === undefined) {
+        return;
+      }
+      // The screen's effects run before App's, so the workspace may be new here first.
+      anew(latest.current.root);
+      for (const tree of trees) {
+        for (const item of tree.items) {
+          if (item.kind !== "need" || item.gone === true) {
+            continue;
+          }
+          const { identity } = item.need;
+          const { answer } = latest.current.states.of(identity);
+          if (answer?.step === "done" && answer.pressed.result === "not_known" && answer.reread !== true && !reading.current.has(identity)) {
+            void reread(tree.top.task.id, identity);
+          }
+          if (!l.asked.has(identity) && hasKeys(item.need)) {
+            l.asked.add(identity);
+            l.queue.push({ top: tree.top.task.id, identity });
+          }
+        }
+      }
+      pump();
+    },
+    [anew, pump, reread],
+  );
+
+  const left = useCallback(() => {
+    const l = looks.current;
+    for (const identity of l.unanswered) {
+      l.asked.delete(identity);
+    }
+    l.unanswered.clear();
+  }, []);
+  useEffect(() => (lost ? left : undefined), [lost, left]);
 
   const send = useCallback((top: string, identity: string, key: string, label: ShownText) => {
     const { fetchFn, states: now, lost: isLost } = latest.current;
@@ -179,5 +203,5 @@ export function useAnswering(states: AskStates, options: Options): Answering {
     });
   }, [reread]);
 
-  return { see, send };
+  return { see, left, send };
 }

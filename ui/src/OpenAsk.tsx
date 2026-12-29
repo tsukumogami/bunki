@@ -4,6 +4,7 @@ import { PENDING } from "./answerWords";
 import type { AskedText, AskState } from "./askStates";
 import { CardPlace } from "./cardPlace";
 import { browserClipboard, COPIED, COPY_FAILED, type Clipboard } from "./HandOffNotice";
+import { whole } from "./needContent";
 import type { ContentOption, Need, NeedContent, ShownText } from "./types";
 
 // The line an open ask has in place of its details when there are none to show.
@@ -77,8 +78,6 @@ function noDetails(content: NeedContent): string | undefined {
       return UNREADABLE_DETAILS;
   }
 }
-
-const whole = (t: ShownText) => t.full_text ?? t.text;
 
 // Answer is one possible answer as it's drawn.
 interface Answer {

@@ -338,24 +338,26 @@ bunki-core said yes to a look (`GET .../answer`). An option with `own_words`, or
 with no key beside others that have one, gets a sentence instead: that answer is
 given in the session that asked.
 
-The first press picks an option and sends nothing. The place then asks whether
-to send that answer, with the option's own reason, whole, and the rule it sets for
-later, where it has them, and "Send the answer" sends it once. One question at a time
-asks that: choosing on another closes the first. If the question goes or reads
-otherwise meanwhile, nothing is sent and the place says why. Details that were still
-being read then may arrive. Nothing takes an answer back, so that's the one question the
-page asks. Then the place says what came of it, and keeps saying it until the person
-presses Dismiss. Only the plain word that an answer was recorded also goes on
-leaving the screen. "Try again" is there only when bunki-core says a second try may
-help (`try_again`) and the question is still listed. It's a new press: the page never
-sends an answer again by itself, and the sentence over it names the answer it sends.
+The first press picks an option and sends nothing. The place then asks whether to send that
+answer, with the option's own reason, whole, and the rule it sets for later, where it has
+them, and "Send the answer" sends it once. One question at a time asks that: choosing on
+another closes the first. If the question goes or reads otherwise meanwhile, nothing is sent
+and the place says why. Details that were still being read then may arrive. Nothing takes an
+answer back, so that's the one question the page asks. Then the place says what came of it,
+and keeps saying it until the person puts it away or answers again. Leaving the screen drops
+two things: an answer that wasn't sent yet, and the plain word that one was recorded. "Try
+again" is there only when bunki-core says a second try may help (`try_again`) and the question
+is still listed. It's a new press: the page never sends an answer again by itself, and the
+sentence over it names the answer it sends.
 
 Of an answer that bunki-core can't tell was recorded, there's nothing to press until the
-question has been read again (`reread` in `ui/src/answering.ts`). Still open, its options
-come back; gone from the list, the place says so and points to the session. A partial
-answer that names it under `settled` or `elsewhere` says it's gone too (`standing`), and
-neither list ever makes the page say that it's answered: a withdrawn question is settled
-as well. The list's own
+question has been read again (`reread` in `ui/src/answering.ts`). Still open, its options come
+back under what was said, with Dismiss. Picking one and not sending it, by Cancel, by choosing
+on another question or by leaving the screen, brings back what was said of the first answer,
+since that one may be recorded. Gone from the list, the place says so and points to the
+session. A partial answer that names it under `settled` or `elsewhere` says it's gone too
+(`standing`), and neither list ever makes the page say that it's answered: a withdrawn
+question is settled as well. One that comes back to the list is read again. The list's own
 reads can't serve for that, since one that finds nothing new changes nothing.
 
 What came of a press is kept in the window's memory alone: after a reload a command to
@@ -373,13 +375,22 @@ for each result and reason. Three rules hold there:
   left out. No sentence says that koto gave none. In place of a command stands the one
   koto usually gives, built from the question's identity, and said to be the usual one.
 
-`useAnswering` (`ui/src/answering.ts`), which App calls, looks at each question
-once for as long as the window is open, from the first time the Waiting screen
-draws it, and at two at a time, as bunki-core does; more would only take up the
-browser's connections. A look that got no reply is made again only after the
-connection was lost and came back. App calls it so that an answer sent before the
-person goes to another screen still has its result there when they come back.
-In another workspace a late result is dropped with the asks' states.
+`useAnswering` (`ui/src/answering.ts`), which App calls, looks at each question once for as
+long as the window shows its workspace, from the first time the Waiting screen draws it, and
+at two at a time, as bunki-core does; more would only take up the browser's connections. A
+look that got no word isn't a no: the question then has no buttons, and nothing says that it
+can't be answered here. It's made again when the person comes back to the screen, or when a
+lost connection does. App calls it so that an answer sent before the person goes to another
+screen still has its result there when they come back. In another workspace a late result is
+dropped with the asks' states and the looks, so back in the first one its questions are looked
+at again.
+
+One question at a time takes one answer, but nothing limits how many questions have an answer
+on its way at once.
+
+A card whose every question has all its buttons doesn't end with "Open the session". One does
+whose question stands for the session's own stop as well (`item.wait`): the session may have a
+dialog of its own open, which only the conversation shows.
 
 A question that a press settled is taken out of the band at once
 (`withoutAnswered` in `ui/src/lineage.ts`), so the count and the rows agree with
@@ -388,13 +399,13 @@ still draws it, marked `gone`, until its result is put away (`withPressed` in
 `ui/src/askStates.ts`), and so does one that leaves the list while its answer is on
 its way. A card that holds nothing else has a plain top edge in place of the gold one.
 
-A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter that's
-still down sends nothing, and Cancel or Escape puts it back on that option. After any other press
-the place takes the focus itself; when it goes too, the question does, or the main area once the
-card has gone. All its buttons are behind the
-ask's guard, so a double-click on an option doesn't send it. While the connection is
-lost they're disabled, but for Cancel and Dismiss. `ui/test/answerask.test.tsx` covers
-all of this but the focus, which the fake DOM doesn't keep.
+A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter
+that's still down sends nothing, and Cancel or Escape puts it back on that option. After any
+other press the place takes the focus itself; when it goes too, the question does, or the main
+area once the card has gone. All its buttons are behind the ask's guard, so a double-click on
+an option doesn't send it. While the connection is lost they're disabled, but for Cancel and
+Dismiss. `ui/test/answerask.test.tsx` covers this section, with a `focus()` of its own, since
+the fake DOM's does nothing.
 
 ## The fold
 

@@ -43,7 +43,9 @@ interface Props {
 // waits on the person: its name and how long it has waited, the session it's
 // under, then all it asks. A permission request is answered in the card itself, and
 // so is a question whose every option has a button. A card with anything else, or
-// with the result of an answer, ends with a button that opens the session.
+// with the result of an answer, ends with a button that opens the session. So does one
+// whose question stands for the session's own stop as well (item.wait): the session may
+// have a dialog of its own open, which only the conversation shows.
 export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
   if (cards.length === 0) {
     return null;

@@ -52,6 +52,9 @@ export function shownText(v: unknown): ShownText | undefined {
   return out;
 }
 
+// whole is all there is of a shown text.
+export const whole = (t: ShownText) => t.full_text ?? t.text;
+
 // sending is what bunki-core says of sending an option: the key it knows it by,
 // or that it needs the person's own words.
 export function sending(o: Record<string, unknown>): { key?: string; own_words?: true } {
