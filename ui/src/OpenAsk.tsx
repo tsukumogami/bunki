@@ -4,14 +4,13 @@ import { CardPlace } from "./cardPlace";
 import { browserClipboard, COPIED, COPY_FAILED, type Clipboard } from "./HandOffNotice";
 import type { ContentOption, Need, NeedContent, ShownText } from "./types";
 
-// The first line of an ask when it can't say what's needed. It's there from
-// the first draw, so nothing moves when the content arrives.
+// The line an open ask has in place of its details when there are none to show.
 export const READING_DETAILS = "Reading the details";
 export const NO_DETAILS = "No details came with this ask";
 export const UNREADABLE_DETAILS = "The details couldn't be read";
 export const NOT_SHOWN_DETAILS = "bunki can't show the details of this ask";
-// DETAILS stands in for a content that says neither what's needed nor a name.
-export const DETAILS = "Details";
+
+export const NEEDED = "What's needed";
 
 export const UNCHECKED = "bunki couldn't check this ask again. This is what it said last.";
 export const BACKGROUND = "Background";
@@ -52,21 +51,25 @@ export function meaningWord(meaning: string): string {
 // bunki-core that doesn't read them.
 const UNREAD: NeedContent = { status: "unreadable" };
 
-// firstLine is what an ask leads with: what's needed, or else its name, or
-// else why neither is there.
-export function firstLine(content: NeedContent = UNREAD): ShownText {
-  const said = (text: string): ShownText => ({ text, shortened: false });
+// neededText is what an ask needs, or else its name; undefined when its content
+// says neither or isn't there.
+export function neededText(content: NeedContent = UNREAD): ShownText | undefined {
+  return content.status === "read" ? (content.needed ?? content.label) : undefined;
+}
+
+// noDetails says why an ask has no details to show, or undefined when it has.
+function noDetails(content: NeedContent): string | undefined {
   switch (content.status) {
     case "read":
-      return content.needed ?? content.label ?? said(DETAILS);
+      return undefined;
     case "reading":
-      return said(READING_DETAILS);
+      return READING_DETAILS;
     case "none":
-      return said(NO_DETAILS);
+      return NO_DETAILS;
     case "not_shown":
-      return said(NOT_SHOWN_DETAILS);
+      return NOT_SHOWN_DETAILS;
     default:
-      return said(UNREADABLE_DETAILS);
+      return UNREADABLE_DETAILS;
   }
 }
 
@@ -169,14 +172,16 @@ interface Props {
   onAnswer?: ((identity: string, label: string) => void) | undefined;
   // clipboard is where Copy puts a line; the browser's by default.
   clipboard?: Clipboard | undefined;
-  // neededId and questionId name the two lines for a label outside.
-  neededId?: string | undefined;
-  questionId?: string | undefined;
+  // hint is what the closed ask leaves out, for the button's hover text, which
+  // is its description too. about is the same, drawn first in the open ask.
+  hint?: string | undefined;
+  about?: ReactNode;
 }
 
-// OpenAsk is one ask, closed or open in its place. Closed it's two lines,
-// always as tall: what's needed, a button that opens it, and the closing
-// question. Open, it's the whole ask: the background, the problem, the
+// OpenAsk is one ask, closed or open in its place. Closed it's the question
+// alone, on the button that opens it. That's koto's own text, there from the
+// first draw, so nothing moves when the content arrives. Open, it's the whole
+// ask: what's needed, the background, the problem, the
 // command with a Copy button, the possible answers with their reasons and
 // what waits on it, then the line that says where to answer. It reads no
 // list, selection or timer: all it draws comes from its props.
@@ -184,20 +189,20 @@ interface Props {
 // Its buttons take no press for a moment after they appear or move
 // (CardPlace), so nothing that arrives above an ask opens, closes or copies
 // one that wasn't aimed at.
-export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, neededId, questionId }: Props) {
+export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, hint, about }: Props) {
   const detailsId = useId();
   const { open, all } = state;
   const content = need.content ?? UNREAD;
   const read = content.status === "read" ? content : undefined;
-  const line = firstLine(content);
-  // The question is koto's own text, which is there before the content, so the
-  // line doesn't change when that arrives. The content's own shows only in the
-  // open ask, and only when it says something else.
+  const needed = neededText(content);
+  const missing = noDetails(content);
+  // The content's own question shows only in the open ask, and only when it
+  // says something koto's doesn't.
   const question = shownText(need.text, need.shortened, need.full_text);
   const asked = read?.ask !== undefined && whole(read.ask) !== whole(question) ? read.ask : undefined;
   const answers = answersOf(need);
   const waiting = read?.waiting ?? [];
-  const texts = [line, question, asked, read?.context, read?.problem, ...answers.flatMap((a) => [a.label, a.meaning, a.option?.reason, a.option?.description, a.option?.rule]), ...waiting];
+  const texts = [needed, question, asked, read?.context, read?.problem, ...answers.flatMap((a) => [a.label, a.meaning, a.option?.reason, a.option?.description, a.option?.rule]), ...waiting];
   const cut = texts.some((t) => t?.shortened === true && t.full_text !== undefined);
 
   const copy = async (what: "command" | "pending", text: string) => {
@@ -217,16 +222,19 @@ export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, 
 
   return (
     <CardPlace className={open ? "ask ask-open" : "ask"} everyButton>
-      <button type="button" className="ask-toggle" aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={() => onState(identity, { open: !open, copied: undefined })}>
-        <span className="ask-needed" id={neededId}>
-          <Shown of={line} all={open && all} />
-        </span>
-      </button>
-      <p className="need-text ask-question" id={questionId}>
+      <button
+        type="button"
+        className="ask-toggle need-text"
+        title={open ? undefined : hint}
+        aria-expanded={open}
+        aria-controls={open ? detailsId : undefined}
+        onClick={() => onState(identity, { open: !open, copied: undefined })}
+      >
         <Shown of={question} all={open && all} />
-      </p>
+      </button>
       {open && (
         <div className="ask-details" id={detailsId}>
+          {about}
           {/* There before its words are, so a screen reader hears them come. */}
           <p className="ask-unchecked" role="status">
             {unchecked && UNCHECKED}
@@ -237,6 +245,14 @@ export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, 
                 {SHOW_ALL}
               </button>
             </p>
+          )}
+          {missing !== undefined && <p className="ask-missing">{missing}</p>}
+          {needed !== undefined && (
+            <Part heading={NEEDED}>
+              <p className="need-text">
+                <Shown of={needed} all={all} />
+              </p>
+            </Part>
           )}
           {read?.context !== undefined && (
             <Part heading={BACKGROUND}>

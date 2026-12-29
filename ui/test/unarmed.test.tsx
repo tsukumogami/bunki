@@ -118,9 +118,9 @@ async function click(el: FakeElement): Promise<void> {
   });
 }
 
-// said is what a row's title says.
+// said is what a row's description says.
 function said(row: FakeElement): string {
-  return row.getAttribute("title") ?? "";
+  return row.getAttribute("aria-description") ?? "";
 }
 
 function toggle(root: FakeElement, name: string, open: boolean): FakeElement {
@@ -218,7 +218,7 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await click(rowOf());
     await settle();
     const today = timeWords(at, start);
-    assert.ok(said(rowOf()).includes(today), `before midnight the row's title reads ${today}: ${said(rowOf())}`);
+    assert.ok(said(rowOf()).includes(today), `before midnight the row says ${today}: ${said(rowOf())}`);
     assert.ok(root.textContent.includes(`${RECORDED} now`), `recorded now: ${root.textContent}`);
 
     await act(async () => {
@@ -231,7 +231,8 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await settle();
     const later = timeWords(at, start + 2 * WAIT_CLOCK_MS);
     assert.notEqual(later, today, "past midnight the time names its day");
-    assert.ok(said(rowOf()).includes(later), `past midnight the row's title reads ${later}: ${said(rowOf())}`);
+    const [day, hour] = [later.slice(0, later.lastIndexOf(" ")), later.slice(later.lastIndexOf(" ") + 1)];
+    assert.ok(said(rowOf()).includes(`on ${day} at ${hour}`), `past midnight the row says ${later}: ${said(rowOf())}`);
     assert.ok(root.textContent.includes(`${RECORDED} 1m`), `recorded a minute ago: ${root.textContent}`);
   });
 });
