@@ -300,8 +300,10 @@ only when it's plain words, and neither when it holds one of the settings that k
 run was given (`kotorun.Result.HoldsSetting`). A setting of 8 characters or more
 counts anywhere in the text, a shorter one, such as a region, only as a word of its
 own. Of an address the host, the name and password, and every other part of 8
-characters or more count too; a shorter part, such as a two-letter folder of its path,
-doesn't. The backend's name is one of the settings, so a machine called `cloud-1` loses
+characters or more count too, as they stand there and with %-escapes undone; a shorter
+part, such as a two-letter folder of its path, doesn't. An address with a slash missing
+after its scheme, or one in the password, isn't taken apart right, so only the whole
+of it and some of its parts count. The backend's name is one of the settings, so a machine called `cloud-1` loses
 its name, and a bucket called `session` would hide nearly every command. So two
 commands bunki knows word for word are shown whatever the settings are:
 `koto session new-home-id`, and `koto session flush` with the name of the session that

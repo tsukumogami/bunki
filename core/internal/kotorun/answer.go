@@ -157,8 +157,9 @@ func holdsAny(env []string) func(string) bool {
 				}
 			}
 			for _, v := range looked {
+				// An escape can stand for a capital, so each is lowered once undone.
 				plain, err := url.PathUnescape(v)
-				if holdsWord(text, v) || err == nil && holdsWord(text, plain) {
+				if holdsWord(text, strings.ToLower(v)) || err == nil && holdsWord(text, strings.ToLower(plain)) {
 					return true
 				}
 			}
