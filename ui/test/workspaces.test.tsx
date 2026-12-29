@@ -548,7 +548,7 @@ test("the stylesheet: the title bar's icons are 32 by 32 with their word outside
   assert.equal(value(".topbar .icon", "flex"), "none");
   assert.equal(value(".icon-bar", "grid-template-columns"), "minmax(0, 1fr)", "the icon bar's longest word, Workspaces in bold, would widen its item");
   assert.equal(value(".menu-item.current", "position"), "relative", "the item below would cover the line round the current one under the pointer");
-  assert.deepEqual([value(".menu :focus-visible", "position"), value(".menu :focus-visible", "z-index")], ["relative", "1"], "the current item would cover the focus ring of the one beside it");
+  assert.deepEqual([value(".menu", "display"), value(".menu :focus-visible", "z-index")], ["grid", "1"], "the current item would cover the focus ring of the one beside it");
   assert.equal(value(".tasks.bar .fold-row", "padding-bottom"), "var(--s-1)", "the icon bar would start 4 pixels too low");
 });
 
