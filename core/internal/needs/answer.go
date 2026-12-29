@@ -240,7 +240,7 @@ var retryable = map[string]string{
 //
 // A run that was stopped or ended in no way koto has may have recorded the
 // answer and not have shown it here yet, so with the need still open nothing is
-// known of it. Nor is it when koto says it applied the answer and the need
+// known of it. The same goes when koto says it applied the answer but the need
 // closed without one. A press is only offered again for a store that may answer
 // later, and only while the need is known to be open.
 //

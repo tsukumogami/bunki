@@ -257,7 +257,9 @@ After any other end bunki reads the question again before it says anything
   With an `answer` that's what stands. With the reason `closed` nobody answered it:
   its asker took it back, or it was settled without an answer.
 - `not_known`: koto was stopped at its limit, or ended without a word, or says it
-  applied the answer, and the question read again settles nothing. If it shows
+  applied the answer, and the question read again settles nothing. It's also what a
+  failed write gives when koto doesn't say whether anything was written and the
+  question can't be read again. If the question shows
   another answer, that's `other_answer`. If it's closed without one, that's `closed`,
   unless koto said it applied the answer: then it stays `not_known`.
 
