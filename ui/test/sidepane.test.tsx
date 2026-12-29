@@ -102,6 +102,27 @@ test("a step's name as koto has it and its full time show by pointer and by key"
   });
 });
 
+test("one row at a time shows its words, the pointer's before the focus's", async () => {
+  await withView(steps(running(RUN)), async (view) => {
+    const [first, second] = view.all("step-row");
+    await view.send(first!, "focusin");
+    await view.send(second!, "pointerover");
+    assert.deepEqual(shownTips(view), ["implementation2026-12-16T21:10:00Z"]);
+    await view.send(second!, "pointerout");
+    assert.deepEqual(shownTips(view), ["entry2026-12-15T21:00:00Z"]);
+  });
+});
+
+test("a step that goes from under the pointer leaves the words to the focus", async () => {
+  await withView(steps(running(RUN, BARE)), async (view) => {
+    await view.send(view.all("step-row")[3]!, "pointerover");
+    await view.draw(steps(running(RUN)));
+    assert.deepEqual(shownTips(view), []);
+    await view.send(view.all("step-row")[0]!, "focusin");
+    assert.deepEqual(shownTips(view), ["entry2026-12-15T21:00:00Z"]);
+  });
+});
+
 test("only the two rows at the top have their words under them, so the last never makes the pane scroll", async () => {
   await withView(steps(running(RUN, BARE)), async (view) => {
     assert.deepEqual(view.all("step-tip").map((e) => e.hasClass("up")), [false, false, true, true]);

@@ -3,7 +3,6 @@ import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
 import { StepLine, type StepLineState } from "./StepLine";
 import { latestRun, stepWords } from "./stepWords";
-import { useTip } from "./tip";
 import type { Mark as MarkValue } from "./types";
 import { STALE_TITLE, type SessionWait } from "./waits";
 
@@ -113,6 +112,22 @@ export function ConversationHeader({ name, mark, gone, wait, steps, menu, presen
       )}
     </>
   );
+}
+
+// useTip shows the words that belong to an element while the pointer is on it
+// or it has the focus, so what the pointer can read a key can too.
+function useTip(): { shown: boolean; on: { onPointerEnter: () => void; onPointerLeave: () => void; onFocus: () => void; onBlur: () => void } } {
+  const [pointed, setPointed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  return {
+    shown: pointed || focused,
+    on: {
+      onPointerEnter: () => setPointed(true),
+      onPointerLeave: () => setPointed(false),
+      onFocus: () => setFocused(true),
+      onBlur: () => setFocused(false),
+    },
+  };
 }
 
 // useCut says whether the name is longer than its line. It's measured again
