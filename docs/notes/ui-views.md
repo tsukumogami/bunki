@@ -145,7 +145,9 @@ of a double-click on a workspace opens nothing. It covers any such button, not j
 pointer. The person's own scrolling and what their own press moved, Esc
 included, don't count, but for a button that their click brought under the
 pointer, which a double-click would hit, and for rows the browser scrolls back
-because the list got shorter. A key typed in a text field isn't scrolling. The cards keep their own
+because the list got shorter. A scrollbar's thumb sends no pointer move while it's
+dragged, so the scrolls of what the pointer is held down on count as the
+person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
 covers it.
 
