@@ -78,6 +78,11 @@ if (!options.has("--test-timeout")) {
   options.set("--test-timeout", "1800000");
 }
 const timeLimit = Number(options.get("--test-timeout"));
+// From version 23 on node's own choice for a file or a pipe is the report for a
+// person, which CI's look for a line that starts with "ok" doesn't match.
+if (!process.stdout.isTTY && !/--test-reporter\b/.test(process.env.NODE_OPTIONS ?? "")) {
+  options.set("--test-reporter", "tap");
+}
 
 rmSync(out, { recursive: true, force: true });
 await esbuild.build({

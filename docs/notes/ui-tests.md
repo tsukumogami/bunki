@@ -30,6 +30,10 @@ deletes the files of the first. The settings:
   hosted run, has taken more than 10 on a slow hosted Linux machine. node gets
   the same limit, and the runner holds each file to it as well (below).
 
+Written to a file or a pipe, the report is node's `tap`, whatever the version of
+node: CI looks for lines that start with `ok`. In a terminal node picks it, and
+one named in `NODE_OPTIONS` is kept.
+
 node counts a file with no test that matches the name pattern as passed, so
 look at the count of tests in a filtered run.
 
