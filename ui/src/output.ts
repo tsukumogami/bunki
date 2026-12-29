@@ -190,6 +190,11 @@ export function inputBlocks(parts: readonly CallPart[], title: string): Block[] 
     const pieces = piecesOf(signed(sign, p.text), signed(sign, p.tail ?? ""), p.left_out);
     const last = blocks[blocks.length - 1];
     if (p.label === "added" && removedBefore && last !== undefined) {
+      const before = last.pieces[last.pieces.length - 1];
+      if (before !== undefined && "text" in before && pieces.length > 0) {
+        // signed ends its last line without a break, and the next lines follow in the same box.
+        before.text += "\n";
+      }
       last.pieces.push(...pieces);
     } else if (pieces.length > 0) {
       blocks.push({ pieces });

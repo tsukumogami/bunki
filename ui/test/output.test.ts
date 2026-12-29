@@ -60,7 +60,7 @@ test("a change's lines have their signs, and each edit a box of its own", () => 
   );
   assert.deepEqual(blocks, [
     { label: "File", pieces: [{ text: "reader/rows" }] },
-    { pieces: [{ text: "- stop\n- here" }, { text: "+ count it\n+ \n+ go on" }] },
+    { pieces: [{ text: "- stop\n- here\n" }, { text: "+ count it\n+ \n+ go on" }] },
     { pieces: [{ text: "+ one more" }] },
   ]);
 });
