@@ -776,13 +776,13 @@ test("a workspace made for one workspace's form isn't chosen in another's, thoug
 });
 
 // ROBIN is a workspace that isn't finished, with bunki's record of it. The record
-// is for another folder, NEST, once the workspaces are read again, so a choice
-// made by it shows.
+// names another folder, NEST, and is matched by it once robin's line no longer has
+// the record's id. So a choice made by the record shows.
 const ROBIN = "/work/robin";
 const NEST = "/work/nest";
 function withRobin(): Core {
   const core = new Core();
-  const missing = { ...workspace(ROBIN), missing: ["web"], make_id: "m-1" };
+  const missing = { ...workspace(ROBIN), not_finished: true, missing: ["web"], make_id: "m-1" };
   core.workspaces = { ...core.workspaces, workspaces: [...core.workspaces.workspaces, missing, workspace(NEST)] };
   core.records = [
     { id: "m-1", name: "nest", folder: NEST, listed: true, repos: [{ name: "web", state: "failed", reason: "", detail: "" }], running: "", retry_repo: "", no_retry: "", no_retry_sentence: "", last: null },
