@@ -936,7 +936,7 @@ waits, and that a terminal attached to the session shows whether the request is 
 line a request leaves in the conversation names it in the same words, and shows when it ended on
 hover and with the focus on it.
 
-- test: `ui/test/endedlines.test.tsx` "a tool is named in the words of its card" 95c201490358
+- test: `ui/test/endedlines.test.tsx` "a tool is named in the words of its card" 337385c9e4b9
 - test: `ui/test/messagelook.test.tsx` "an outcome's time keeps its place after the words, however long they are, and shows on the line under the pointer or with the focus" 9f3d44142d90
 - test: `ui/test/messagelook.test.tsx` "a permission request says in words what the session wants to do" 91c5cac22b17
 - test: `ui/test/messagelook.test.tsx` "the tool's own name is at hand: on hover for every tool, and for one bunki names itself with the keyboard and in what's heard" f3bb148a7815

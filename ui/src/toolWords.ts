@@ -9,6 +9,8 @@ const KNOWN = new Map([
   ["Edit", { does: "change a file", doing: "changing a file" }],
   ["MultiEdit", { does: "change a file", doing: "changing a file" }],
   ["NotebookEdit", { does: "change a notebook", doing: "changing a notebook" }],
+  ["Grep", { does: "search in files", doing: "searching in files" }],
+  ["Glob", { does: "find files", doing: "finding files" }],
   ["WebFetch", { does: "open a web page", doing: "opening a web page" }],
   ["WebSearch", { does: "search the web", doing: "searching the web" }],
 ]);

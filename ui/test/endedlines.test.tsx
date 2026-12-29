@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation, permissionLine } from "../src/Conversation";
+import { askWords } from "../src/toolWords";
 import type { Item } from "../src/types";
 
 const QUESTION = "AskUserQuestion";
@@ -64,11 +65,16 @@ test("a tool is named in the words of its card", () => {
     ["Bash", "Allowed a command", "Request to run a command"],
     ["Read", "Allowed reading a file", "Request to read a file"],
     ["Edit", "Allowed changing a file", "Request to change a file"],
+    ["Grep", "Allowed searching in files", "Request to search in files"],
+    ["Glob", "Allowed finding files", "Request to find files"],
     ["WebSearch", "Allowed searching the web", "Request to search the web"],
     ["mcp__calendar__create_event", "Allowed create event (calendar)", "Request to use create event (calendar)"],
     ["ExitPlanMode", "Allowed exit plan mode", "Request to use exit plan mode"],
   ];
   for (const [tool, allowed, request] of said) {
+    const { words, name } = askWords(tool);
+    const asks = request.replace("Request", "Asks permission");
+    assert.equal(name === undefined ? words : `${words} ${name}`, name === undefined ? `${asks}:` : asks);
     assert.equal(permissionLine(ended(tool, "allowed")), `${allowed}: Which <one>?`);
     assert.equal(permissionLine(ended(tool, "denied")), `${allowed.replace("Allowed", "Denied")}: Which <one>?`);
     assert.equal(permissionLine(ended(tool, "declined")), `${request} declined by your message: Which <one>?`);
