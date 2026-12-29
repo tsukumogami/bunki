@@ -1146,8 +1146,9 @@ A raiser name can name any session in this host's koto store, inside the
 workspace or not, since koto records who raised a need and bunki reads it
 from `/` on the local backend. The store is the person's own, the read only
 reads, and the page takes from a by-name answer only the `blocking` flag of
-the needs it already shows, so a raiser elsewhere costs one read and shows
-nothing of that session but whether it stopped on the need.
+the needs it already shows, whether the session's wait is in effect, and
+whether that wait names one of those needs. So a raiser elsewhere costs one
+read and shows nothing of that session but whether it stopped on the need.
 
 **Load.** The new reads run in slots of their own (4 wait, 2 mode), answer
 503 at once when full, and are reached only with the per-start credential,
