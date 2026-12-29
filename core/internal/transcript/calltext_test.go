@@ -844,11 +844,14 @@ func TestAnAgentsCallOpensNothingElse(t *testing.T) {
 			t.Errorf("a known call of agent %q is %+v", id, doc)
 		}
 	}
-	for name, path := range map[string]func(h *agentsHome) string{
-		"the agent's record":   func(h *agentsHome) string { return h.agentPath("one") },
-		"the agents' folder":   func(h *agentsHome) string { return h.dir },
-		"the session's folder": func(h *agentsHome) string { return filepath.Dir(h.dir) },
-		"the records' folder":  func(h *agentsHome) string { return filepath.Dir(h.record) },
+	for name, link := range map[string]struct {
+		at     func(h *agentsHome) string
+		status string // as if the agent weren't there, but for the folder the record is in too
+	}{
+		"the agent's record":   {func(h *agentsHome) string { return h.agentPath("one") }, pagedata.CallTextRecordGone},
+		"the agents' folder":   {func(h *agentsHome) string { return h.dir }, pagedata.CallTextRecordGone},
+		"the session's folder": {func(h *agentsHome) string { return filepath.Dir(h.dir) }, pagedata.CallTextRecordGone},
+		"the records' folder":  {func(h *agentsHome) string { return filepath.Dir(h.record) }, pagedata.CallTextUnreadable},
 	} {
 		for _, elsewhere := range []bool{false, true} {
 			for _, beside := range []bool{false, true} {
@@ -856,13 +859,13 @@ func TestAnAgentsCallOpensNothingElse(t *testing.T) {
 				if elsewhere {
 					linkProjects(t, h.r.src.Home)
 				}
-				at := path(h)
+				at := link.at(h)
 				to := filepath.Join(t.TempDir(), "moved")
 				if beside {
 					to = at + "-real"
 				}
 				moveAndLink(t, at, to)
-				if doc, _, _ := h.r.CallText(t.Context(), h.task, "one", p); doc.Status == pagedata.CallTextOK || doc.Input != nil || doc.Result != nil {
+				if doc, _, _ := h.r.CallText(t.Context(), h.task, "one", p); doc.Status != link.status || doc.Input != nil || doc.Result != nil {
 					t.Errorf("with %s a link to %s, and all records behind one %v, the call is %+v", name, to, elsewhere, doc)
 				}
 			}

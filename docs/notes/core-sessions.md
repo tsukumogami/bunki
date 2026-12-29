@@ -628,10 +628,11 @@ agent's. `{call}` is the id the conversation has for it.
 - The harness's home can be a link, and so can `projects/` in it: where they are is the
   user's own choice. Below `projects/` no link is followed on the way to the record: the
   answer is `unreadable`, though the conversation route reads a record when a project
-  folder is a link to another folder under it. A link at the session's own folder, at
-  `tool-results/` in it or at a kept file leaves the result with `rest_gone`. When it's
-  the agents' folder that is a link, an agent's call is
-  `record_gone`, or a 404, as if the agent weren't there.
+  folder is a link to another folder under it. A link at `tool-results/` in the
+  session's own folder or at a kept file leaves the result with `rest_gone`. So does one
+  at the session's own folder for a call of the session's own. With that folder or the
+  agents' folder a link, an agent's call is `record_gone`, or a 404, as if the agent
+  weren't there.
 - `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
   limit of one read (256 MiB), a result that could be in a line too long to read, and
