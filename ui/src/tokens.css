@@ -56,8 +56,10 @@
   --rail-selected-press: #C2DAFF;
   --accent-hover: #24439A;
   --accent-press: #1C3580;
-  --danger-hover: #8F231C;
-  --danger-press: #781C16;
+  --on-danger: #FFFFFF;
+  --danger-hover: #B22D25;
+  --danger-press: #98271F;
+  --dim: #050914;
   --shadow: #131F3A;
   --sheet: #FFFFFF;
   --sheet-line: #BFC9DB;
@@ -150,8 +152,10 @@
     --rail-selected-press: #243160;
     --accent-hover: #B7CAFF;
     --accent-press: #85A5F6;
-    --danger-hover: #FFAEA3;
-    --danger-press: #EE7C6D;
+    --on-danger: #2A0906;
+    --danger-hover: #FFA091;
+    --danger-press: #EB887B;
+    --dim: #050914;
     --shadow: #000000;
     --sheet: #19233F;
     --sheet-line: #2C3961;

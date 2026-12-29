@@ -610,11 +610,12 @@ const GOLD_CLASSES = [
   /^\.waiting-card$/,
   /^\.permission(-[a-z0-9-]+)?$/,
 ];
-// Danger is for errors and refusals, for the button that removes a session,
-// and among the marks only for the Stuck fault.
+// Danger is for errors and refusals, for the button that removes a session and
+// the menu item that asks first, and among the marks only for the Stuck fault.
 const DANGER_CLASSES = [
   /^\.mark-stuck$/,
   /^\.remove-danger$/,
+  /^\.more-remove$/,
   /^\.problem$/,
   /^\.refused$/,
   /^\.unreadable$/,

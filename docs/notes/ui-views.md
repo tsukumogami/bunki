@@ -603,6 +603,27 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
+### The conversation's new header
+
+`ConversationHeader.tsx`, `MoreMenu.tsx` and `RemoveQuestion.tsx` are the header,
+its menu and the question before a removal. No view draws them yet: the
+conversation still has its earlier header and `RemoveView`, and the tests draw the
+new parts through `ui/test/headerpage.tsx`.
+
+The step is the last active workflow's state with its separators read as spaces
+(`stepWords.ts`), never a title made up for it. The state's own name shows beside
+it under the pointer and on focus, and so does a session name that's cut off,
+which takes a Tab only then. A state that can't be read leaves no dot and no gap,
+and the line under the header says so.
+
+The menu and the question take Escape on the way down, before the page's own
+Escape would go home. A line that changes under the header closes neither and
+moves no focus. The question covers the main area only, so the list stays usable;
+what draws it has to make everything under it `inert` while `open` is true. After
+a press on an item or a button, `pressCover.tsx` keeps an empty box in the same
+place for a moment, so a double click's second click reaches nothing, and an
+answer that takes the conversation away waits for that box to go.
+
 ## The question card
 
 A question of the session that bunki-core holds

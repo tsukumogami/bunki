@@ -1,0 +1,162 @@
+// The new header with its menu and the removal's question, without the rest of
+// the conversation, for moremenu.test.tsx, removequestion.test.tsx and
+// conversationheader.test.tsx. The fake DOM ignores focus(), so it's followed
+// here, and an element that leaves the page loses it, as in a browser.
+import { strict as assert } from "node:assert";
+import { act, useRef, useState, type ReactElement } from "react";
+import type { Fetch } from "../src/api";
+import type { Removal } from "../src/Conversation";
+import { ConversationHeader } from "../src/ConversationHeader";
+import { MoreMenu } from "../src/MoreMenu";
+import { useRemoveQuestion } from "../src/RemoveQuestion";
+import type { SessionWait } from "../src/waits";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+export const focusCalls: unknown[][] = [];
+FakeElement.prototype.focus = function (this: FakeElement, ...options: unknown[]) {
+  focusCalls.push([this.textContent, ...options]);
+  if (!this.hasAttribute("disabled")) {
+    dom.document.activeElement = this;
+  }
+};
+const { createRoot } = await import("react-dom/client");
+
+export async function settle(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 20; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+// focused is the element that has the focus, none once it has left the page.
+export function focused(): FakeElement | undefined {
+  const at = dom.document.activeElement as FakeElement | null;
+  return at !== null && dom.document.contains(at) ? at : undefined;
+}
+
+export class View {
+  constructor(
+    readonly root: FakeElement,
+    readonly draw: (view: ReactElement) => Promise<void>,
+  ) {}
+
+  find(test: (e: FakeElement) => boolean): FakeElement | undefined {
+    return elements(this.root).find(test);
+  }
+
+  all(name: string): FakeElement[] {
+    return elements(this.root).filter((e) => e.hasClass(name));
+  }
+
+  button(label: string): FakeElement {
+    const found = this.find((e) => e.localName === "button" && (e.textContent === label || e.getAttribute("aria-label") === label));
+    assert.ok(found, `a button ${label}`);
+    return found;
+  }
+
+  has(label: string): boolean {
+    return this.find((e) => e.localName === "button" && (e.textContent === label || e.getAttribute("aria-label") === label)) !== undefined;
+  }
+
+  role(role: string): FakeElement | undefined {
+    return this.find((e) => e.getAttribute("role") === role);
+  }
+
+  // send gives an event to an element and returns it.
+  async send(el: FakeElement, type: string, init: Record<string, unknown> = {}): Promise<FakeEvent> {
+    const event = new FakeEvent(type, init);
+    // FakeEvent has no place for where the focus goes.
+    Reflect.set(event, "relatedTarget", init.relatedTarget ?? null);
+    await act(async () => {
+      el.dispatchEvent(event);
+    });
+    await settle();
+    return event;
+  }
+
+  async press(label: string): Promise<void> {
+    await this.send(this.button(label), "click");
+  }
+
+  // key goes to what has the focus, or to the page.
+  async key(key: string, init: Record<string, unknown> = {}): Promise<FakeEvent> {
+    return this.send(focused() ?? dom.document.body, "keydown", { key, ...init });
+  }
+}
+
+export async function withView(view: ReactElement, body: (view: View) => Promise<void>): Promise<void> {
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  dom.document.activeElement = dom.document.body;
+  const root = createRoot(container as unknown as Element);
+  const draw = async (next: ReactElement) => {
+    await act(async () => {
+      root.render(next);
+    });
+    await settle();
+  };
+  await draw(view);
+  try {
+    await body(new View(container, draw));
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+}
+
+// Whole is the header as a conversation has it: the menu opens the question,
+// and the question's notice stands under the header.
+export function Whole({ removal, wait, hasTools = true }: { removal?: Removal | undefined; wait?: SessionWait | undefined; hasTools?: boolean }) {
+  const dots = useRef<HTMLButtonElement | null>(null);
+  const [toolsShown, setToolsShown] = useState(true);
+  const { ask, removing, question, notice } = useRemoveQuestion(removal, dots);
+  return (
+    <div className="column main sheet">
+      <ConversationHeader
+        name="fix-report"
+        mark="your_turn"
+        wait={wait}
+        notice={notice}
+        menu={<MoreMenu button={dots} hasTools={hasTools} toolsShown={toolsShown} onTools={() => setToolsShown(!toolsShown)} onRemove={ask} removing={removing} />}
+      />
+      <textarea />
+      {question}
+    </div>
+  );
+}
+
+export function json(doc: unknown, status = 200): Response {
+  return new Response(JSON.stringify(doc), { status });
+}
+
+// Asked is a fake bunki-core that notes each removal and answers it when told.
+export class Asked {
+  requests: { path: string; body: unknown }[] = [];
+  events: string[] = [];
+  answer: (r: Response | Error) => Promise<void> = async () => {};
+  private readonly fetch: Fetch = (path, init) =>
+    new Promise((resolve, reject) => {
+      this.requests.push({ path, body: init?.body });
+      this.answer = async (r) => {
+        await act(async () => (r instanceof Error ? reject(r) : resolve(r)));
+        await settle();
+      };
+    });
+
+  // removal is what App hands the conversation; by names whose props they are.
+  removal(by = ""): Removal {
+    return {
+      taskId: "a/b",
+      railName: "fix-report-0",
+      fetchFn: this.fetch,
+      onRemoved: () => this.events.push(`removed${by}`),
+      onReadList: () => this.events.push(`read${by}`),
+      onRefused: () => this.events.push(`credential${by}`),
+    };
+  }
+}

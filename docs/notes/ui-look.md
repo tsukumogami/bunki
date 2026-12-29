@@ -14,7 +14,7 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Waiting on you
 mark, a need's stop marks, the count, a card of the Waiting screen and the permission request, and the danger tokens only on error and
-refusal selectors and the button that removes a session (the class lists are
+refusal selectors, the button that removes a session and the menu item before it (the class lists are
 `GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
@@ -111,5 +111,9 @@ Scrollbars have no track: where they take room a square one would cover the
 sheet's corners. The colour leaves the bars macOS lays over the page as they are.
 `ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
 how the shadows' colours were worked out.
+What floats over a conversation, the header's menu, its two hints and the card of
+the removal's question, has shadows with an opacity. They're two empty boxes of its
+own, before and after it, since a solid colour can't be worked out over text. The
+dimming under the card is a box of its own for the same reason, in `--dim`.
 `ui/test/mark.test.tsx` fails when two of the drawings are equal
 once class and colour are taken away, or differ from the design page's symbols.

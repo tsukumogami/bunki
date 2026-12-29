@@ -10,7 +10,8 @@
 //   - a gold token only under the Waiting on you mark (mark-asks), a need's
 //     two stop marks (mark-holding, mark-not-holding), the band or the
 //     permission card, whose edge may take one; a danger token only under an
-//     error, a refusal, the button that removes a session (remove-danger) or
+//     error, a refusal, the button that removes a session (remove-danger), the
+//     menu item that asks first (more-remove) or
 //     the Stuck fault mark (mark-stuck). A selector naming a mark must name
 //     an allowed one: the band's class doesn't let gold onto another mark
 //     drawn inside it, and an error's class doesn't let danger onto one.

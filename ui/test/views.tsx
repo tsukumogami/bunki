@@ -8,17 +8,21 @@ import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
 import { ContextPanel } from "../src/ContextPanel";
 import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
+import { ConversationHeader } from "../src/ConversationHeader";
 import { HandOffNotice } from "../src/HandOffNotice";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
 import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "../src/Menu";
+import { ASK_REMOVE, HIDE_TOOLS, MORE, MoreMenu } from "../src/MoreMenu";
 import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
 import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
+import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
 import { SetupBand } from "../src/SetupBand";
+import type { StepLineState } from "../src/StepLine";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
@@ -349,6 +353,44 @@ const menuItems: MenuItem[] = [
   { name: "workspaces", label: "Workspaces", short: "Workspaces", tip: "Workspaces", onSelect: noop, disabled: true },
 ];
 
+// headers has the conversation's new header, its menu and the question before a
+// removal, in each state.
+const refused = { sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" };
+const ranSteps: StepLineState = {
+  status: "running",
+  runs: [
+    { id: "work-on-125", state: "running_the_tests", last_activity: "2026-12-16T22:52:03.101Z", history: [{ state: "entry", entered_at: "2026-12-16T22:46:48.956Z" }] },
+    { id: "release-0", state: "draft", last_activity: "2026-12-16T22:00:00Z" },
+  ],
+};
+const headers: [string, ReactElement][] = [
+  ["a header with a step and its menu closed", <ConversationHeader name="fix-report-0" mark="working" steps={ranSteps} menu={<MoreMenu button={{ current: null }} hasTools toolsShown={false} onTools={noop} onRemove={noop} />} />],
+  ...marks.map((mark): [string, ReactElement] => [`a header, ${mark}`, <ConversationHeader name="fix-report-0" mark={mark} />]),
+  ...refusals.map((reason): [string, ReactElement] => [`a header of a session that's gone, ${reason}`, <ConversationHeader name="fix-report-0" mark="your_turn" gone={reason} />]),
+  ["a header with a whole wait", <ConversationHeader name="x" mark="your_turn" wait={waiting} />],
+  [
+    "a header with everything that can fail under it",
+    <ConversationHeader name="x" mark="unknown" steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
+  ],
+  ...(["refused", "unknown"] as const).map((state): [string, ReactElement] => [`a removal's notice, ${state}`, <RemoveNotice state={state} refusal={refused} />]),
+  ...(["confirming", "removing"] as const).map((state): [string, ReactElement] => [`the removal's question, ${state}`, <RemoveCard state={state} railName="fix-report-0" onKeep={noop} onConfirm={noop} />]),
+  // The menu opens on a press, which static markup can't make.
+  [
+    "the open menu, written out",
+    <div className="more-menu" role="menu" aria-label={MORE}>
+      <button type="button" role="menuitem" className="more-item">
+        {HIDE_TOOLS}
+      </button>
+      <button type="button" role="menuitem" className="more-item more-remove">
+        {ASK_REMOVE}
+      </button>
+      <button type="button" role="menuitem" className="more-item more-remove" disabled>
+        {ASK_REMOVE}
+      </button>
+    </div>,
+  ],
+];
+
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
 export const views: [string, ReactElement, Place?][] = [
@@ -463,6 +505,7 @@ export const views: [string, ReactElement, Place?][] = [
       onCancel={noop}
     />,
   ]),
+  ...headers,
   ...refusals.map((reason): [string, ReactElement] => [
     `a conversation whose session is gone, ${reason}`,
     <Conversation name="fix-report-0" mark="your_turn" gone={reason} conversation={conversation("ok")} state="shown" />,

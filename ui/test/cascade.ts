@@ -244,7 +244,10 @@ export function readSheet(css: string, file: string): Sheet {
     // set only room and the sheet's corners, which nothing here reads.
     if (node.media !== null) {
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
-      if (node.media !== "(prefers-reduced-motion: reduce)" && !room) {
+      // The dark setting may change the shadows of what floats, which are boxes
+      // before and after it, and no element's.
+      const shadows = node.media === "(prefers-color-scheme: dark)" && node.selectors.every((text) => readSelector(text) === null);
+      if (node.media !== "(prefers-reduced-motion: reduce)" && !room && !shadows) {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
       return [];
