@@ -468,7 +468,7 @@ test("a message sent while scrolled up, with a card waiting, shows the end and t
   });
 });
 
-test("a card taller than the column on a low window can be read to its end, and the box stays", async (t) => {
+test("a card taller than a short column can be read to its end, and the box stays", async (t) => {
   await withPage(
     t,
     { items: items(20) },
@@ -625,7 +625,7 @@ for (const [view, over] of [
   [320, undefined],
   [440, WAITING_ON_YOU],
 ] as const) {
-  test(`a card whose buttons are further down shows from its start, ${over === undefined ? "with no button over its words on a low window" : "with the button where there's room for both"}`, async (t) => {
+  test(`a card whose buttons are further down shows from its start, ${over === undefined ? "with no button over its words in a short column" : "with the button where there's room for both"}`, async (t) => {
     await withPage(
       t,
       { items: items(20) },
@@ -1090,6 +1090,66 @@ test("on a low window a conversation shows its end over the strip, follows it, a
     assert.equal(bottom("m24"), SEEN, "the button goes to the end");
     assert.equal(page.column().scrollTop, 0, "the column never scrolls by itself");
   });
+});
+
+// The header is as tall as what's in it here, and a removal's notice as tall as
+// the test says.
+const withNotice = (tall: number): Heights => (el) => {
+  if (el.hasClass("remove-notice")) {
+    return tall;
+  }
+  return el.hasClass("conversation-top") ? undefined : el.localName === "header" ? 100 : heightOf(el);
+};
+
+for (const [what, answer] of [
+  ["a refusal", { result: "refused", reason: "unpushed-work", sentence: "niwa didn't remove it.", detail: "", declined: [] }],
+  ["bunki can't tell", { result: "unreadable", sentence: "x", declined: [] }],
+] as const) {
+  for (const [where, from] of [["at the header", 0], ["in the middle", 900], ["at the end", undefined]] as const) {
+    for (const tall of [60, 400]) {
+      test(`on a low window a removal's notice shows and stays as more arrives: ${what}, ${tall} high, the person ${where}`, async (t) => {
+        await withPage(t, { items: items(20) }, async (page) => {
+          await page.sized(true, LOW_VIEW);
+          page.answer = answer;
+          if (from !== undefined) {
+            await page.wholeTo(from);
+          }
+          await page.fire(page.shown("remove-session"), "click");
+          await page.fire(page.shown("remove-danger"), "click");
+          await settle();
+          const at = () => page.layout.rect(page.shown("remove-notice"));
+          const shows = (when: string) => assert.ok(tall > SEEN ? at().top === 0 : at().top >= 0 && at().bottom <= SEEN, `${when}: ${JSON.stringify(at())}`);
+          shows("as it comes");
+          const first = at();
+          await page.poll({ items: items(23) });
+          assert.deepEqual(at(), first, "new messages");
+          await page.poll({ items: items(23), card });
+          assert.deepEqual(at(), first, "a card");
+        }, VIEW, withNotice(tall));
+      });
+    }
+  }
+}
+
+test("on a low window a removal's notice stays when all of a short conversation showed and more arrives, and the end is followed again once the person goes there", async (t) => {
+  await withPage(t, { items: items(1) }, async (page) => {
+    await page.sized(true, 600);
+    page.answer = { result: "unreadable", sentence: "x", declined: [] };
+    await page.fire(page.shown("remove-session"), "click");
+    await page.fire(page.shown("remove-danger"), "click");
+    await settle();
+    const at = () => page.layout.rect(page.shown("remove-notice"));
+    const first = at();
+    assert.ok(first.top >= 0 && page.whole().scrollTop === 0, "all of it shows");
+    await page.poll({ items: items(1) });
+    await page.poll({ items: items(8) });
+    assert.deepEqual(at(), first, "new messages");
+    const end = () => page.layout.rect(page.item("m7")).bottom - (600 - STRIP);
+    assert.ok(end() > 0, "the end is further down");
+    await page.wholeTo(page.whole().scrollTop + end());
+    await page.poll({ items: items(10) });
+    assert.equal(page.layout.rect(page.item("m9")).bottom, 600 - STRIP, "the end again");
+  }, VIEW, withNotice(60));
 });
 
 test("on a low window a waiting card taller than what can be seen shows from its start, and once scrolled to its end it stays there", async (t) => {

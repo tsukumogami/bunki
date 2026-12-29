@@ -247,7 +247,7 @@ const SAME: Record<string, RegExp> = {
 // LOW_RULES are the page's own rules for a low window, whole, by condition and
 // selector. readSheet skips them, so what they set isn't seen here: a rule is
 // listed once it's sure that it hides no part and changes no colour, with the
-// reason. Any other rule, property or value in such a window fails.
+// reason. Any other rule, property or value under these two conditions fails.
 const LOW_RULES: Record<string, Record<string, string>> = {
   "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)": {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
@@ -284,7 +284,7 @@ export function readSheet(css: string, file: string): Sheet {
       const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)") {
-        throw new Error(`${file}: @media ${node.media} is outside what this reads`);
+        throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
       }
       return [];
     }

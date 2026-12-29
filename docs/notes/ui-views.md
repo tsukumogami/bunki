@@ -523,7 +523,7 @@ A conversation reads oldest first, as a chat does, with no setting and no other
 order. The header, its notices and the tool-call control stay at the top and the
 message box at the bottom. The notice a refused or unclear removal leaves is one
 of them: the top part scrolls when it's too tall, and the page scrolls it to the
-notice when that comes (`showNotice` in `ui/src/Conversation.tsx`). Between them a column scrolls by itself
+notice when that comes (`show` in `useReadingPlace`, below). Between them a column scrolls by itself
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
@@ -568,7 +568,11 @@ arrives goes up from there: a card that comes isn't scrolled to, and "Waiting on
 shows once its buttons are out of view. Without the focus in a field, the box stays
 once the person has scrolled on to it. As the window gets lower or higher, either goes
 with its lower edge. A short conversation still fills the window, so
-what arrives takes up its empty room first. That button stands on a strip over the
+what arrives takes up its empty room first. When a removal's notice comes, the view
+goes to it from anywhere and stays there as more arrives, a short conversation's too,
+until the person scrolls or presses the button. `show` has to run after the hold that
+follows every commit, which would otherwise move the view on by the notice's height.
+That button stands on a strip over the
 whole lower edge, 2.5rem high. What's under the strip counts as out of view whether
 the strip shows or not, and `scroll-padding-bottom` keeps what Tab reaches and the line
 being typed clear of it, so the two heights go together. As a window gets low or stops

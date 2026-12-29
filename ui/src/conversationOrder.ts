@@ -284,6 +284,8 @@ export interface ReadingPlace {
   toNewest: () => void;
   // left is what Left is told.
   left: () => void;
+  // show scrolls to something in the header that the person has to see.
+  show: (el: HTMLElement) => void;
   // view is what a card in the column needs to know of it (cardPlace.tsx).
   view: CardView;
 }
@@ -327,6 +329,15 @@ export function useReadingPlace(
   shown.current = drawn;
   const following = useRef(true);
   const seen = useRef<Seen | null>(null);
+  const told = useRef<HTMLElement | null>(null);
+
+  // allShows says there's nothing to scroll, so the view is at the end. On a low
+  // window it isn't while something the person was shown (show) is still there:
+  // what arrives would take them away from it.
+  const allShows = useCallback(
+    (now: Seen) => now.end === 0 && !(now.low && told.current !== null && column.current?.closest(".conversation")?.contains(told.current) === true),
+    [column],
+  );
 
   // byItself is false when the person scrolled or pressed the button.
   const note = useCallback((byItself = true) => {
@@ -383,7 +394,7 @@ export function useReadingPlace(
   // cross has the view stand in what scrolls now, as the window got low or
   // stopped being low, where it stood in what scrolled before.
   const cross = useCallback((el: HTMLElement, was: Seen, now: Seen) => {
-    following.current ||= now.end === 0;
+    following.current ||= allShows(now);
     if (!following.current) {
       const first = was.kept;
       const at = first === undefined ? undefined : placeOf(first, now);
@@ -404,7 +415,7 @@ export function useReadingPlace(
     if (field !== undefined) {
       el.scrollTop += Math.max(0, Math.min(field.bottom - now.bottom, field.top - now.top));
     }
-  }, [column, cards, goToEnd]);
+  }, [column, cards, goToEnd, allShows]);
 
   // hold puts the view back where it belongs after something changed. With
   // nothing changed it does nothing, so it can't cut a smooth scroll short.
@@ -429,12 +440,12 @@ export function useReadingPlace(
     // be the browser's rounding where the column's size changed, or at the end:
     // the heights are whole pixels, and scrollTop isn't.
     const sized = was !== null && (now.scrollHeight !== was.scrollHeight || now.bottom - now.top !== was.bottom - was.top);
-    const left = was !== null && !sized ? was.scrollTop : from;
-    const up = was === null ? 0 : left - now.scrollTop;
+    const leftAt = was !== null && !sized ? was.scrollTop : from;
+    const up = was === null ? 0 : leftAt - now.scrollTop;
     const beyond = now.low && now.scrollTop >= now.end;
     if (!beyond && (sized ? up > 1 : up > 0.4 && (up > 0.99 || now.end - now.scrollTop >= 1))) {
       following.current = false;
-    } else if (now.end === 0 || (!cut && now.scrollTop > from && now.end - now.scrollTop <= AT_END)) {
+    } else if (allShows(now) || (!cut && now.scrollTop > from && now.end - now.scrollTop <= AT_END)) {
       following.current = true;
     }
     const sameField = was?.field !== undefined && was.field.key === now.field?.key;
@@ -483,8 +494,8 @@ export function useReadingPlace(
         }
       }
     }
-    note(was === null || Math.abs(now.scrollTop - left) < (sized ? 1 : 0.01));
-  }, [column, cards, note, goToEnd, cross]);
+    note(was === null || Math.abs(now.scrollTop - leftAt) < (sized ? 1 : 0.01));
+  }, [column, cards, note, goToEnd, cross, allShows]);
 
   // Runs after every commit: no dependency list.
   useLayoutEffect(hold);
@@ -546,6 +557,35 @@ export function useReadingPlace(
     column.current.focus({ preventScroll: true });
   }, [column, cards, note]);
 
+  // show scrolls to all of el, or to its start when it's taller than what can be
+  // seen. Only the header's part scrolls, or on a low window the conversation,
+  // which scrollIntoView wouldn't promise. In a commit that brings el it has to
+  // come after hold, which would take el for something new above what's being read
+  // and move the view on by its height. The view is then held where this leaves
+  // it, so what arrives next doesn't take the person away from el.
+  const show = useCallback((el: HTMLElement) => {
+    const part = el.closest<HTMLElement>(".conversation-top");
+    // Most of the tests' pages lay nothing out.
+    if (part === null || typeof el.getBoundingClientRect !== "function") {
+      return;
+    }
+    const scroller = scrollerOf(part);
+    const low = scroller !== part;
+    const [its, { top, bottom: edge }] = [el.getBoundingClientRect(), scroller.getBoundingClientRect()];
+    const bottom = low ? edge - stripOf(scroller) : edge;
+    if (its.top < top) {
+      scroller.scrollTop += its.top - top;
+    } else if (its.bottom > bottom) {
+      scroller.scrollTop += Math.min(its.top - top, its.bottom - bottom);
+    }
+    if (low) {
+      following.current = false;
+      told.current = el;
+      note();
+      checkCards();
+    }
+  }, [note]);
+
   const view = useMemo((): CardView => {
     const scroller = () => (column.current === null ? null : scrollerOf(column.current));
     const strip = () => {
@@ -554,7 +594,7 @@ export function useReadingPlace(
     };
     return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, atBox: () => seen.current !== null && (seen.current.inBox || typing(seen.current)), hold, note };
   }, [column, hold, note]);
-  return { button: drawn.button, low: drawn.low, lid, toNewest, left, view };
+  return { button: drawn.button, low: drawn.low, lid, toNewest, left, show, view };
 }
 
 // SCROLLING are the keys that scroll.

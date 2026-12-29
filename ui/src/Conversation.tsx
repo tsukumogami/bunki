@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
-import { Left, scrollerOf, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
+import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
 import { StepLine, type StepLineState } from "./StepLine";
@@ -167,13 +167,13 @@ interface RemoveViewProps {
   promptRef?: RefObject<HTMLDivElement | null> | undefined;
 }
 
-// RemoveView is what shows under the header for a removal: the confirmation,
-// which reads "Removing the session…" once confirmed, or the notice an
-// answer left. Idle shows nothing. The confirmation is drawn over the
-// conversation (remove-place in styles.css), so opening it moves nothing the
-// person is reading, but for a scroll to its buttons when they're out of
-// view. It's modal: Tab goes between its two buttons only, since what comes
-// after them may be under it.
+// RemoveView is what shows for a removal: the confirmation, which reads
+// "Removing the session…" once confirmed, or the notice an answer left, which
+// stands in the header's part and scrolls with it. Idle shows nothing. The
+// confirmation is drawn over the conversation (remove-place in styles.css), so
+// opening it moves nothing the person is reading, but for a scroll to its
+// buttons when they're out of view. It's modal: Tab goes between its two
+// buttons only, since what comes after them may be under it.
 export function RemoveView({ state, railName, refusal, onConfirm, onCancel, cancelRef, promptRef }: RemoveViewProps) {
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const onTab = (event: ReactKeyboardEvent) => {
@@ -293,31 +293,12 @@ function useCover(promptRef: RefObject<HTMLDivElement | null>): { shown: ReactNo
   return { shown, cover, ended: () => ending.current };
 }
 
-// showNotice scrolls the header's part of the conversation as far as the notice
-// an answer left needs: to all of it, or to its start when it's taller than
-// that part. A small window would otherwise show nothing of it. Only that part
-// scrolls, or on a low window the conversation, which scrollIntoView wouldn't
-// promise.
-function showNotice(notice: HTMLElement | null): void {
-  const part = notice?.closest<HTMLElement>(".conversation-top") ?? null;
-  // Most of the tests' pages lay nothing out.
-  if (notice === null || part === null || typeof notice.getBoundingClientRect !== "function") {
-    return;
-  }
-  const scroller = scrollerOf(part);
-  const [its, edges] = [notice.getBoundingClientRect(), scroller.getBoundingClientRect()];
-  if (its.top < edges.top) {
-    scroller.scrollTop += its.top - edges.top;
-  } else if (its.bottom > edges.bottom) {
-    scroller.scrollTop += Math.min(its.top - edges.top, its.bottom - edges.bottom);
-  }
-}
-
 // useRemoval holds a removal's state and gives the header's button, the notice
 // an answer left, which scrolls with the header, and the prompt, which is drawn
-// over what follows it. One confirm sends one request; the answer is handled
-// with the latest props the conversation had.
-function useRemoval(removal: Removal | undefined): { button: ReactNode; notice: ReactNode; prompt: ReactNode } {
+// over what follows it. noticeRef is the notice's element while answered is
+// true. One confirm sends one request; the answer is handled with the latest
+// props the conversation had.
+function useRemoval(removal: Removal | undefined): { button: ReactNode; notice: ReactNode; answered: boolean; noticeRef: RefObject<HTMLDivElement | null>; prompt: ReactNode } {
   const [state, setState] = useState<RemoveState>("idle");
   const [refusal, setRefusal] = useState<RemoveRefusal | null>(null);
   const latest = useRef(removal);
@@ -338,11 +319,6 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; notice: 
   };
   const confirming = state === "confirming";
   const answered = (state === "refused" || state === "unknown") && removal !== undefined;
-  useLayoutEffect(() => {
-    if (answered) {
-      showNotice(noticeRef.current);
-    }
-  }, [answered]);
 
   // shown says this conversation is still the one on screen. App keys the
   // conversation by session, so another pick unmounts it; a removal that
@@ -452,6 +428,8 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; notice: 
   return {
     button,
     notice: answered ? <div ref={noticeRef}>{view}</div> : null,
+    answered,
+    noticeRef,
     prompt: (
       <>
         {answered ? null : view}
@@ -511,7 +489,15 @@ export function Conversation({
   }, []);
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
-  const { button, low, lid, toNewest, left, view } = useReadingPlace(column, cards);
+  const { button, low, lid, toNewest, left, show, view } = useReadingPlace(column, cards);
+  // The person has to see what came of a removal, wherever they've scrolled to.
+  // This stands after useReadingPlace so that it runs after its hold.
+  const { answered, noticeRef } = removing;
+  useLayoutEffect(() => {
+    if (answered && noticeRef.current !== null) {
+      show(noticeRef.current);
+    }
+  }, [answered, noticeRef, show]);
   useScrollingKeys(scroller, column);
   const id = useId();
   const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
