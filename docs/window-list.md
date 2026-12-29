@@ -460,7 +460,7 @@ else to wait for and nothing under it waiting on a person, is listed apart and i
 - test: `ui/test/cardorder.test.tsx` "a new card goes to the end of the open screen, whatever it is, and opening the screen again sorts anew" ff9b2b23c719
 - test: `ui/test/cardorder.test.tsx` "a read that hangs holds back no other: the order is settled a second after the opening, a request without a time last in its part, and a late answer moves nothing" 3c798746a528
 - test: `ui/test/cardorder.test.tsx` "once the person has ${what}, nothing moves until the screen is opened again" fea7db56a729
-- test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" d5ef881c60dd
+- test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" 8b72b84a7eea
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
 - test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" aad5448c192b
 - test: `ui/test/waitingscreen.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 5b3eb5c7b4c1

@@ -65,6 +65,11 @@ class Page {
   // top, the session it's under.
   question(id: string, started: number, minutes: number, top = id): void {
     this.session(id, started);
+    this.asks(id, minutes, top);
+  }
+
+  // asks gives a session that's there a question.
+  asks(id: string, minutes: number, top = id): void {
     this.needs.set(top, [{ identity: `q-${id}`, need_kind: "ask", text: `Question of ${id}?`, shortened: false, notify_text: `Question of ${id}?`, choices: [], age_seconds: minutes * 60, raised_by: { name: `anchor-${id}`, task_id: id } }]);
   }
 
@@ -152,7 +157,7 @@ class Page {
   card = (name: string) => this.cards().find((c) => byClass(c, "home-name")[0]?.textContent === name) as FakeElement;
   button = (name: string, says: string) => elements(this.card(name)).find((e) => e.localName === "button" && e.textContent === says);
   filled = () => this.cards().filter((c) => elements(c).some((e) => e.textContent === "Allow once")).length;
-  rows = () => byClass(this.root, "waiting-screen").length;
+  screens = () => byClass(this.root, "waiting-screen").length;
 
   // rect stacks the cards one under the other, and each card's buttons in it.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
@@ -372,7 +377,7 @@ test("the scroll back to the top as the screen opens, and one of the session lis
 });
 
 test("after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts", async (t) => {
-  for (const says of ["Allow once", "Deny", "heading"]) {
+  for (const says of ["Allow once", "Deny", "heading", "Open the session"]) {
     // With last's request the younger one, nothing moves, and a press at the
     // same moment counts: it's the move that holds it up.
     for (const [minutes, after, counts] of [
@@ -385,17 +390,19 @@ test("after that move a press on any of a card's buttons does nothing for 700 ms
         t,
         (page) => {
           page.permission("first", 1, 5);
+          page.asks("first", 1);
           page.permission("last", 2, minutes);
           page.hung.add("last");
         },
         async (page) => {
-          // The first card has been there long enough for its own buttons.
+          // The first card also has a question, so it ends in Open the session,
+          // and has been there long enough for its own buttons.
           page.now += LONG_AFTER;
           await page.answer("last");
           assert.deepEqual(page.names(), minutes === 20 ? ["last", "first"] : ["first", "last"]);
           page.now += after;
           await page.press(says === "heading" ? byClass(page.card("first"), "waiting-card-heading")[0] : page.button("first", says));
-          const done = says === "heading" ? page.rows() === 0 : page.posts.length === 1;
+          const done = says === "Allow once" || says === "Deny" ? page.posts.length === 1 : page.screens() === 0;
           assert.equal(done, counts, `${says}, ${after} ms after a request ${minutes} minutes old`);
         },
       );
