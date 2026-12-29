@@ -521,7 +521,12 @@ When a stopped session waits for something, such as checks, another session or a
 that is, in short in the card beside its line in the list and in full on opening it. A
 question it asked another session shows that session's name, or "another session" when that one isn't
 in the list, and never reads Waiting on you; when nothing says whom a question is for, it says so.
+For a session that asks permission, the card and Overview say what for, such as to run a command,
+when bunki has the request and words for its tool, and otherwise that it asks for permission.
 
+- test: `ui/test/waitingcount.test.tsx` "the row's card, Overview and the Waiting screen say what a permission is for, and follow the next request" 853d0763d683
+- test: `core/internal/api/watched_test.go` "TestAWaitNamesTheToolAlone" 564be5b20583
+- test: `ui/test/elsewhere.test.tsx` "once the person's question in an item is settled, the other session it names is all the page says" 66efbf3c2f23
 - test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
 - test: `ui/test/elsewhere.test.tsx` "the header's list names the session a question waits on" e5605f513bff
 - test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6

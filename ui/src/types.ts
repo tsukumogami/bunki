@@ -15,10 +15,12 @@ export type Mark = "working" | "waiting" | "your_turn" | "not_running" | "unknow
 export type WaitKind = "permission" | "question" | "dialog";
 
 // Wait is what a Waiting task waits on; card is true while bunki holds the
-// session's permission request, so the conversation shows its card.
+// session's permission request, so the conversation shows its card. tool is the
+// name of the tool that request is for, absent when bunki holds none.
 export interface Wait {
   kind: WaitKind;
   card: boolean;
+  tool?: string;
 }
 
 // HandOff is the notice of a Waiting task with no card: the kind of wait,

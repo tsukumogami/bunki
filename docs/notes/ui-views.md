@@ -99,6 +99,9 @@ waits on nobody, so it leads no line, and the header's list has it as "Question
 (done)". Neither list is ever counted, drawn as a card or sent as a notification.
 A partial answer that names a kept question in either takes it out of the
 person's (`merged` in `ui/src/needsPoll.ts`); one it merely leaves out stays.
+An item can name several questions. While koto's wait lists any of them as open, the
+words come from those alone (`stillOn` in `ui/src/waits.ts`): koto lists every open
+question a wait can name, so another is closed even if an older needs answer still has it.
 
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,

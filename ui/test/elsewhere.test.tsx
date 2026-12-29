@@ -254,10 +254,16 @@ test("once the person's question in an item is settled, the other session it nam
     for (const state of ["armed", "no signal"] as const) {
       const why = `${state}, ${open.length} listed as open`;
       const before = drawn([asks(COLOUR, PORT)], both, state, false, "port-keeper", false, open);
-      assert.deepEqual(before.header, state === "armed" ? [] : ["Waiting on you: Ask Pick a colour"], `${why}: an armed one has its line alone`);
       assert.deepEqual(before.rail.waiting.ids, ["reader"], `${why}: the one that asked is counted`);
-      const line = state === "no signal" ? "Waiting on you: Ask Pick a colour, but nothing will wake it" : open.length === 2 ? "Waiting on your answer to read-logs" : "Can't tell what it waits for";
-      assert.equal(before.wait.line, line, why);
+      if (open.length === 2) {
+        assert.deepEqual(before.header, state === "armed" ? [] : ["Waiting on you: Ask Pick a colour"], `${why}: an armed one has its line alone`);
+        assert.equal(before.wait.line, state === "armed" ? "Waiting on your answer to read-logs" : "Waiting on you: Ask Pick a colour, but nothing will wake it", why);
+      } else {
+        // The needs answer still has the person's question, and koto's wait no longer does.
+        assert.deepEqual(before.header, ["Waiting on port-keeper"], why);
+        assert.equal(before.wait.line, state === "armed" ? "Waiting on port-keeper" : "Waiting on port-keeper, but nothing will wake it", why);
+        assert.ok(before.row.startsWith(state === "armed" ? "Goes on by itself when port-keeper answers. " : "Waiting on port-keeper, but nothing will wake it. "), before.row);
+      }
 
       const after = drawn([asks(COLOUR, PORT)], settled, state, false, "port-keeper", false, [PORT]);
       assert.equal(after.wait.line, state === "armed" ? "Waiting on port-keeper" : "Waiting on port-keeper, but nothing will wake it", why);

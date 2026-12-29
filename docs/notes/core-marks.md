@@ -62,7 +62,11 @@ keeps its own row and notice. Only the task list (`marks.Marker.ReadWithTags`)
 and the watch loop read them; the held loop, a send's mark and the
 conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
-`card: true` whatever its record says.
+`card: true` whatever its record says, and `tool` is the name of the tool the
+request is for. Nothing else of the request goes into the mark: its command, paths and
+arguments are in the card alone. When the next request is held between the marks and the
+cards of one look, the marks are worked out again (`Changed` in `Server.own`), so the feed
+never names one request's tool beside another's card.
 
 ## Two ways in, and looks that overlap
 
