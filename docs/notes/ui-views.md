@@ -427,8 +427,8 @@ rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
-rail in both views, the Waiting screen, Overview, and a conversation with its
-tool calls hidden and shown. The top bar also names
+rail in both views, the Waiting screen, Overview, and a conversation with
+what its session ran hidden and shown. The top bar also names
 the window's workspace and, in the app, has "New window", which opens a
 window on the chooser. While the window chooses its workspace the main area
 shows the chooser instead of Overview or a conversation. The main area

@@ -412,8 +412,9 @@ and fixed mark only.
   last two read `stopped` and the others `denied`. `cancelled` means that Claude Code
   itself called the call off, before it ran or while it did, and that nobody refused it
   ([claude-code#86650](https://github.com/anthropics/claude-code/issues/86650) and
-  [#86001](https://github.com/anthropics/claude-code/issues/86001)); a new message
-  or a notice from the background can bring that about. The result's own text then says
+  [#86001](https://github.com/anthropics/claude-code/issues/86001), which also names
+  `automode-parsing-error`, seen in no record yet); a new message or a notice from the
+  background can bring that about. The result's own text then says
   that the user refused, and bunki doesn't read it.
   `permissionDecision` stands beside it on some lines, and its `source`
   tells more: `user_reject` for a person in the terminal, `config` when nobody was
