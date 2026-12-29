@@ -40,8 +40,8 @@ answer. App works out `arrange` (in the rail's order, `railOrder`) and
 screen and Overview, together with the count (`waitingOf`, below), so none
 of them can disagree. While the connection is lost the band's state is `lost`,
 never `read`, and `arrange` gives no working count: nothing shows a number, says
-that nothing is waiting, or draws any tree but those with an ask that was open
-when it was lost, whose heading has no number, while the session list keeps its
+that nothing is waiting, or draws any card but those with an ask that was open
+when it was lost, while the session list keeps its
 rows and their ages. The count's name and the Waiting screen both
 say "Can't be read: connection lost." (`COUNT_LOST`); Overview
 has the lost line in place of its counts and never says "No sessions yet.". The ordinary
@@ -212,9 +212,8 @@ as that answer had it, marked `unchecked`, and a new one is added. An answer
 held slow is marked the same; a failed read keeps the whole last answer. The
 poller can't tell an open ask from a closed one, so while koto can't read a
 tree whole, a closed ask settled elsewhere stays listed too. While the
-connection to bunki-core is lost, the Waiting screen shows no tree but those with an ask
-that was open then, and only that ask, even once it's closed (`useShownTrees`), with no number in
-the tree's heading. While the connection is lost its raiser reads Can't tell and it
+connection to bunki-core is lost, the Waiting screen shows no card but those with an ask
+that was open then, and only that ask, even once it's closed (`useShownTrees`). While the connection is lost its raiser reads Can't tell and it
 has no stop mark, nor the notice of the question it was merged with. An open ask the
 last read didn't check says "bunki couldn't check this ask again. This is what
 it said last." Only a whole read without it takes it away. An answer marked
