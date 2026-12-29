@@ -1672,9 +1672,7 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
-// An entry's two lines are each cut where the entry ends, so it's as high in a
-// narrow window as in a wide one.
-test("an entry of Overview is two lines high at any width, and a name that's cut is whole in its title", async (t) => {
+test("in an entry of Overview the name is one line, whole in its title where it's cut, and what it says wraps, a long word too", async (t) => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
   const value = (selector: string, property: string) =>
     rules
@@ -1682,9 +1680,9 @@ test("an entry of Overview is two lines high at any width, and a name that's cut
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  for (const line of [".overview-name", ".overview-line"]) {
-    assert.deepEqual([value(line, "display"), value(line, "white-space"), value(line, "overflow"), value(line, "text-overflow")], ["block", "nowrap", "hidden", "ellipsis"], line);
-  }
+  const of = (line: string) => ["display", "white-space", "overflow", "text-overflow", "overflow-wrap"].map((property) => value(line, property));
+  assert.deepEqual(of(".overview-name"), ["block", "nowrap", "hidden", "ellipsis", undefined]);
+  assert.deepEqual(of(".overview-line"), ["block", undefined, undefined, undefined, "anywhere"]);
   assert.equal(value(".overview-text", "min-width"), "0", "the lines may be narrower than their words");
   assert.equal(value(".overview-line", "min-height"), value(".overview-line", "line-height"), "an empty line has a line's room");
 

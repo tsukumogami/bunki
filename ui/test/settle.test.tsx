@@ -97,6 +97,8 @@ class Page {
   width = 304;
   // main is where Overview's entries begin, right of the list.
   main = 400;
+  // wraps is what an entry of Overview says when it needs a second line for it.
+  wraps = "";
   // checked is when bunki-core has the workspaces' answer, with the setup's.
   checked: Promise<void> = Promise.resolve();
 
@@ -165,8 +167,10 @@ class Page {
       // What a card's session is under is a line between the name and the rest.
       const card = this.find((e) => e.hasClass("waiting-card") && elements(e).some((x) => (x as unknown) === el))[0];
       const line = onCard > 0 && card !== undefined && elements(card).some((e) => e.hasClass("waiting-under"));
-      const top = TOP + (entry + (this.under || line ? 1 : 0)) * ROW;
-      return { top, bottom: top + ROW, left: this.under ? 0 : this.main, right: 800 };
+      const second = (e: FakeElement) => this.wraps !== "" && elements(e).some((x) => x.hasClass("overview-line") && x.textContent === this.wraps);
+      const above = onCard >= 0 ? 0 : this.find((e) => e.hasClass(kind)).slice(0, entry).filter(second).length;
+      const top = TOP + (entry + above + (this.under || line ? 1 : 0)) * ROW;
+      return { top, bottom: top + (second(el) ? 2 : 1) * ROW, left: this.under ? 0 : this.main, right: 800 };
     }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
@@ -493,6 +497,39 @@ test(`a second card of the same name adds a line to the first, whose button take
       (page) => {
         page.tasks = [waits("one", 3), task("two", 2)];
         page.links = [{ id: "one", parent: "two" }];
+      },
+    );
+  }
+});
+
+test(`an entry whose sentence grows by a line takes no press for ${SETTLED} ms where the one below was, nor does that one, and its own first line takes one at once`, async (t) => {
+  const waits = (kind: "permission" | "question") => [{ ...task("one", 3), mark: "waiting" as const, wait: { kind, card: false } }, { ...task("two", 2), mark: "waiting" as const, wait: { kind: "permission" as const, card: false } }];
+  // Where the pointer is, and whether a press there opens nothing at first.
+  for (const [y, id, held] of [
+    [TOP + ROW / 2, "one", false],
+    [TOP + ROW + ROW / 2, "one", true],
+    [TOP + 2 * ROW + ROW / 2, "two", true],
+  ] as const) {
+    await withPage(
+      t,
+      async (page) => {
+        const press = () => page.send(page.entry(id), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: y });
+        assert.deepEqual([page.rect(page.entry("one")).bottom, page.rect(page.entry("two")).top], [TOP + ROW, TOP + ROW]);
+        page.tasks = waits("question");
+        await page.refresh();
+        assert.deepEqual([page.rect(page.entry("one")).bottom, page.rect(page.entry("two")).top], [TOP + 2 * ROW, TOP + 2 * ROW], "it grew over the other's place");
+        if (held) {
+          page.now += SETTLED - 1;
+          await press();
+          assert.equal(page.opened(), undefined, `at ${y}, too soon`);
+          page.now += 1;
+        }
+        await press();
+        assert.equal(page.opened(), id, `at ${y}`);
+      },
+      (page) => {
+        page.tasks = waits("permission");
+        page.wraps = "Asks you a question.";
       },
     );
   }

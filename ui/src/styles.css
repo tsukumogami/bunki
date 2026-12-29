@@ -2924,23 +2924,21 @@ code,
   min-width: 0;
 }
 
-/* Each line stays one line, so an entry is as high whatever it says. The title
- * has all of a line that is cut. */
-.overview-name,
-.overview-line {
+/* The name stays one line, and the title has all of one that is cut. */
+.overview-name {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.overview-name {
   font-size: var(--t-row);
   line-height: var(--lh-row);
 }
 
-/* The line keeps its room while a closing message is still to come. */
+/* What it says wraps, a word longer than the line too. It keeps a line's room
+ * while a closing message is still to come. */
 .overview-line {
+  display: block;
+  overflow-wrap: anywhere;
   min-height: var(--lh-word);
   color: var(--ink-2);
   font-size: var(--t-word);

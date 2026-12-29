@@ -603,7 +603,7 @@ Escape or by choosing that session again: how many are working, how many of them
 wait on a person, whether those numbers may be short, and what's wrong with the list. Every
 session is there once, one started by another too, under what it's doing: waiting on the person,
 in progress, replied, needs a look, not running, or can't be told or gone. Under its name a session
-says in one line what it asks for or waits for, or, when it replied, the last line it wrote, read again every half a minute, or
+says what it asks for or waits for, or, when it replied, the last line it wrote, read again every half a minute, or
 nothing when a later part of its record is too long to read. Pressing one opens it; no question is
 shown or answered there. In a workspace with no session it offers to start one.
 

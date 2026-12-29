@@ -663,8 +663,10 @@ that asked something isn't among the working ones, since its row reads Waiting o
 you. "No sessions yet." shows, with a New session button, only when the list has
 none and says nothing may be missing.
 
-An entry is the state's mark, the name and one line, cut where it ends, so it's
-two lines high whatever it says. `secondLine` gives the line: a session that
+An entry is the state's mark, the name on one line, cut where it ends, and under it
+what the session says, which wraps, so an entry is as high as that needs. When it
+grows by a line, the entries below move, and `useSettle` drops a press meant for
+one of them. `secondLine` gives what it says: a session that
 replied has its closing message's last line; one whose wait has a sentence
 (`SessionWait.sentence` in `ui/src/waits.ts`: what it asks for, when it goes on,
 or that nothing is set to wake it) has that; any other has its state's word, with
