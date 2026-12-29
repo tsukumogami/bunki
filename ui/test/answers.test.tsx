@@ -120,6 +120,8 @@ const MAY_CHANGE = new Set(["background", "fill"]);
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
 // A tree node's toggle appears under the pointer, which takes no room either.
 const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity"]);
+// The word Stuck gets a lighter red on a selected row's fills, to stay readable.
+const STUCK_MAY_CHANGE = new Set([...MAY_CHANGE, "color"]);
 
 function inRunningText(e: El): boolean {
   let p = e.parent;
@@ -148,7 +150,8 @@ function problems(on: Sheet, e: El): string[] {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        if (rest.get(property) !== now.get(property) && (isOff(e) || !mayChange.has(property))) {
+        const may = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck") ? STUCK_MAY_CHANGE : mayChange;
+        if (rest.get(property) !== now.get(property) && (isOff(e) || !may.has(property))) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
       }
@@ -245,11 +248,12 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a tree node's toggle and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, and only a tree node's toggle, a selected row's Stuck and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
+    ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",

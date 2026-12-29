@@ -69,7 +69,8 @@ while it's pressed, and nothing else about it changes. Each surface has its own
 pair of fills (`--main-hover` and `--main-press`, `--rail-hover` and
 `--rail-press`), and so do each filled button and the rail's selected row
 (`--rail-selected-hover` and `--rail-selected-press`), which still reads as
-selected then. A link in running text takes no fill: its underline thickens
+selected then. In dark the red of Stuck is a little lighter on those two
+(`--rail-danger-lit`), or it would be too faint to read. A link in running text takes no fill: its underline thickens
 under the pointer, and it turns to the text's ink while it's pressed.
 
 **Colour tokens.** Light and dark, each about fifty named tokens with hex

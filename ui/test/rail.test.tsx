@@ -922,6 +922,8 @@ test("while the connection is lost every row reads Can't tell and nothing is cou
 });
 
 test("the heading and the Tree and Flat control share a line that stays while the rows scroll", async () => {
+  assert.equal(declared(".rail-scroll", "overflow-y"), "auto");
+  assert.equal(declared(".rail-scroll", "position"), "relative", "a box drawn out of the flow in it stays inside it");
   for (const tasks of [[], [task("turn", { mark: "your_turn" })]]) {
     await mounted(listOf(doc(tasks)), async (root) => {
       const line = one(byClass(root, "rail-header"), "line over the rows");
@@ -1255,9 +1257,13 @@ test("a list of one workspace has no line that names it, and says it to a screen
   await mounted(listOf(doc(one)), async (root) => {
     assert.equal(byClass(root, "tree-group-name").length, 0);
     assert.deepEqual(groups(root).map((g) => g.getAttribute("aria-label")), ["tsuku"]);
+    await click(control(root, "flat"));
+    assert.equal(byClass(root, "task-workspace").length, 0, "nor do its rows in the flat run");
   });
   await mounted(listOf(doc([...one, task("c", { workspace_root: OTHER })])), async (root) => {
     assert.equal(byClass(root, "tree-group-name").length, 2, "with several, each is named");
+    await click(control(root, "flat"));
+    assert.equal(byClass(root, "task-workspace").length, 3, "and each row in the flat run names its own");
   });
 });
 

@@ -488,6 +488,12 @@ time,
   color: var(--rail-danger);
 }
 
+/* The fill a selected row has then is too light in dark for the red at rest. */
+.task.selected:hover .state-word.mark-stuck,
+.task.selected:active .state-word.mark-stuck {
+  color: var(--rail-danger-lit);
+}
+
 /* A wait drawn from the read before one that failed keeps its place and
  * size, set in italics. */
 .conversation-wait.stale,

@@ -43,7 +43,8 @@ fill turns to `--hover`, then `--press`, and nothing else changes. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
-`--rail-selected-press`, a step darker than its own fill, so it stays apart from the other rows. Each surface
+`--rail-selected-press`, its own fill mixed with a little of the ink, so it stays
+apart from the other rows. The word Stuck turns to `--rail-danger-lit` on those two. Each surface
 names its own pair near the top of the file; a control with a fill of its own
 names one too. Each text or mark colour drawn on those fills needs a pair in
 `ui/contrast.json`. The light `--waiting-mark` is as dark as it is for that
