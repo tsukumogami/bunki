@@ -76,9 +76,9 @@ a new control needs a view there. It works the stylesheet out with
 `ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
 of selector is added there. It skips the rules for a low window, so it throws on
 each that its `LOW_RULES` doesn't list whole: a new or changed one is listed
-there with the reason why it hides nothing. For the dark setting it skips one
-thing, the shadows drawn before and after what floats, whose class names it holds,
-so a new box that floats is added there.
+there with the reason why it hides nothing. For the dark setting it skips two
+things, the sheet's own shadow, and the shadows drawn before and after what floats,
+whose class names it holds, so a new box that floats is added there.
 
 The agent's text in the conversation goes through `AgentText` in
 `ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write
@@ -136,7 +136,9 @@ the sheet's place: 8 pixels of panel beside and below it, and none below in a
 window up to 420 pixels high, where the text needs the height. A list laid over the
 page goes down to the window's lower end, and has the panel's line (`--rail-line`) for
 an edge on every side but the window's own. The colour file
-takes no transparency, so the shadows are solid colours worked out over the panel.
+takes no transparency, so the shadows are solid colours worked out over the panel. In
+dark the near shadow is 3 pixels soft instead of 2, and darker than the far one, since
+the two would darken each other where they overlap.
 Scrollbars have no track: where they take room a square one would cover the
 sheet's corners. The conversation's and the pane's are thin and in the line of what they lie
 on. A box that scrolls inside one of them takes its colour but not its width, so it's

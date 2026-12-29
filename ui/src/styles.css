@@ -256,6 +256,13 @@ code,
   box-shadow: inset 0 1px 0 var(--sheet-top), 0 1px 2px var(--sheet-shade), 0 10px 28px var(--sheet-shade-far);
 }
 
+/* In dark the near shadow reaches a pixel further. */
+@media (prefers-color-scheme: dark) {
+  .sheet {
+    box-shadow: inset 0 1px 0 var(--sheet-top), 0 1px 3px var(--sheet-shade), 0 10px 28px var(--sheet-shade-far);
+  }
+}
+
 /*
  * The main area is on the sheet, and the panel shows beside and below it. It
  * scrolls, and cuts off what it holds at the sheet's corners itself. It names

@@ -137,6 +137,7 @@ test("no other rule gives a region of the window an edge, corners, a shadow or a
     ".sheet border",
     ".sheet border-radius",
     ".sheet box-shadow",
+    "(prefers-color-scheme: dark).sheet box-shadow",
     ".tasks overflow",
     ".tasks.over border",
     ".tasks.over border-left",

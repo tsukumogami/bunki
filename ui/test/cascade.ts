@@ -297,7 +297,8 @@ export function readSheet(css: string, file: string): Sheet {
     // - the room and the sheet's corners in a narrow or a low window;
     // - the shadows of what floats (the menu, the words over the header, the
     //   removal question, the card beside a row), in the dark setting, which are
-    //   boxes before and after it, and no element's;
+    //   boxes before and after it, and no element's, but for the sheet's own
+    //   shadow, which may change there and nothing else of the sheet's;
     // - motion, and a pointer that doesn't hover, since the tests ask with one
     //   that does. The rules under "(hover: none), (any-pointer: coarse)" are
     //   left out only because rail.test.tsx reads them, so neither goes without
@@ -309,7 +310,8 @@ export function readSheet(css: string, file: string): Sheet {
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       const shadows =
         node.media === "(prefers-color-scheme: dark)" &&
-        node.selectors.every((text) => /^\.(more-menu|head-tip|remove-card|row-card)::(before|after)$/.test(text)) &&
+        node.selectors.every((text) => /^(\.(more-menu|head-tip|remove-card|row-card)::(before|after)|\.sheet)$/.test(text)) &&
+        (!node.selectors.includes(".sheet") || node.declarations.every((d) => d.property === "box-shadow")) &&
         node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
       if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)" && node.media !== "(hover: none), (any-pointer: coarse)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
