@@ -43,7 +43,8 @@ One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
 fill turns to `--hover`, then `--press`, and nothing else changes, but for
 controls with a rule of their own, such as the three dots in a conversation's
-header and Tree and Flat in the list. The dots (`.head-button`), drawn in
+header, Tree and Flat in the list, and a row for what a session ran. Such a
+row is grey at rest and turns to `--ink`. The dots (`.head-button`), drawn in
 `--ink-2`, turn to `--ink` too, by a rule beside the shared one. They're grey so
 that they stay behind the session's name, and take the text's ink once a person
 reaches for them. Of Tree and Flat (`.rail-view-part`), the one that isn't
@@ -56,7 +57,8 @@ running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
 `--rail-selected-press`, its own fill mixed with a little of the ink, so it stays
-apart from the other rows. The word Stuck turns to `--rail-danger-lit` on those two. Each surface
+apart from the other rows, and the open row of what a session ran has
+`--open-hover` and `--open-press`. The word Stuck turns to `--rail-danger-lit` on those two. Each surface
 names its own pair near the top of the file; a control with a fill of its own
 names one too. Each text or mark colour drawn on those fills needs a pair in
 `ui/contrast.json`. The light `--waiting-mark` is as dark as it is for that

@@ -74,6 +74,8 @@
     { "file": "src/styles.css", "selector": ".remove-card", "property": "padding", "value": "var(--s-3) 14px" },
     { "file": "src/styles.css", "selector": ".remove-text", "property": "margin", "value": "6px 0 10px" },
     { "file": "src/styles.css", "selector": ".remove-acts button", "property": "padding", "value": "5px 14px" },
-    { "file": "src/styles.css", "selector": ".remove-acts button", "property": "border-radius", "value": "9px" }
+    { "file": "src/styles.css", "selector": ".remove-acts button", "property": "border-radius", "value": "9px" },
+    { "file": "src/styles.css", "selector": ".call-row", "property": "margin", "value": "0 -8px" },
+    { "file": "src/styles.css", "selector": ".call-state", "property": "gap", "value": "6px" }
   ]
 }

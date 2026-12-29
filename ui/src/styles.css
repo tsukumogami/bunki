@@ -3547,9 +3547,131 @@ code,
 }
 
 /*
+ * The rows for what a session ran (Rows.tsx) and the line that says what it's
+ * doing now (WorkingLine.tsx). A row's fill reaches past the text's column on
+ * both sides, so its icon stands at the column's edge. Its state stays whole and
+ * its words are cut.
+ */
+.call-rows {
+  margin: 0 0 var(--s-3);
+}
+
+.call-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.call-row,
+.call-left-out,
+.working-line {
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.call-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: var(--s-1) var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  text-align: left;
+}
+
+.call-row .icon,
+.call-check {
+  flex: none;
+}
+
+/* An agent's check keeps its grey under the pointer, as a mark keeps its colour. */
+.call-check {
+  color: var(--ink-2);
+}
+
+/* The row whose call is open keeps its tint and its edge under the pointer. */
+.call-open {
+  --hover: var(--open-hover);
+  --press: var(--open-press);
+  background: var(--accent-tint);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--ink);
+}
+
+.call-left-out {
+  margin: 0;
+  padding: var(--s-1) 0;
+}
+
+.call-what {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.call-text,
+.call-file,
+.call-what > code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside a file's name the word before it stays whole. */
+.call-named .call-text {
+  flex: none;
+}
+
+/*
+ * Words with more after them keep their comma when they're cut: it's part of
+ * the dots. A browser that takes no text here shows the dots alone.
+ */
+.call-goes-on .call-text,
+.call-goes-on .call-file {
+  text-overflow: "\2026,";
+}
+
+/* A shared row can count many endings: they wrap before they push the words out. */
+.call-state {
+  display: flex;
+  flex: none;
+  max-width: 60%;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  text-align: right;
+}
+
+.working-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+}
+
+.working-says {
+  display: flex;
+  min-width: 0;
+}
+
+.working-time {
+  flex: none;
+  white-space: pre;
+}
+
+/*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill changes, and the ink of the header's
- * grey dots, so nothing moves or resizes. Other controls with a rule of their
+ * grey dots and of a row for what a session ran, so nothing moves or resizes. Other controls with a rule of their
  * own, such as Tree and Flat in the list, have it beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
@@ -3561,6 +3683,14 @@ code,
 }
 
 :root .head-button:enabled:hover {
+  color: var(--ink);
+}
+
+/*
+ * A row for what a session ran is grey at rest, so that it stands back from the
+ * messages around it. Under the pointer it's what's being read, and takes their ink.
+ */
+:root .call-row:enabled:hover {
   color: var(--ink);
 }
 

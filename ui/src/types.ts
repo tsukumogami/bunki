@@ -153,8 +153,8 @@ export interface Item {
   more?: number;
 }
 
-// CallFact is what a burst's list tells of one tool call. The page doesn't use
-// it yet.
+// CallFact is what a burst's list tells of one tool call. Rows.tsx and
+// WorkingLine.tsx draw it, and no view shows those yet.
 export interface CallFact {
   // id is a hash of the harness's id for the call.
   id: string;
