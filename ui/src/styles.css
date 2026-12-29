@@ -265,6 +265,12 @@ time,
   flex: 1;
 }
 
+/* Between the menu and the sessions, so it doesn't scroll with them. */
+.find-row {
+  flex: none;
+  padding: var(--s-1) var(--s-2) var(--s-2);
+}
+
 /* The field a session's name is typed in (FindField.tsx). The label is the
  * box, so a press on its icon lands in the field too. */
 .find {

@@ -22,8 +22,9 @@ export function FindField({ text, onText }: { text: string; onText: (text: strin
         spellCheck={false}
         onChange={(event) => onText(event.target.value)}
         onKeyDown={(event) => {
-          // An Escape that ends the composing of a letter is the keyboard's.
-          if (event.key === "Escape" && text !== "" && !event.nativeEvent.isComposing) {
+          // An Escape that ends the composing of a letter is the keyboard's, and
+          // one that put away a list laid over the page has done its work.
+          if (!event.defaultPrevented && event.key === "Escape" && text !== "" && !event.nativeEvent.isComposing) {
             event.preventDefault();
             onText("");
           }

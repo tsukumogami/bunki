@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { Band } from "./Band";
+import { nameHolds, seeks } from "./find";
+import { FOUND_NONE, type Find } from "./FindField";
 import { age, type Placed, type Rail } from "./lineage";
 import { Mark, StateWord, markWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
@@ -152,6 +154,9 @@ interface Props {
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
+  // find is what's typed in the search field. While it seeks a name, the
+  // sessions that have it are drawn as the flat run, whatever the view.
+  find?: Find | undefined;
   // top is drawn at the very top of the list, above the Tree and Flat
   // control.
   top?: ReactNode;
@@ -179,6 +184,7 @@ export function TaskList({
   notificationsOff,
   mayLack = false,
   viewStore,
+  find,
   top,
   now,
 }: Props) {
@@ -206,6 +212,8 @@ export function TaskList({
   };
   const at = now ?? Date.now();
   const { arranged, band } = rail;
+  const seeking = find !== undefined && seeks(find.text);
+  const found = seeking ? arranged.flat.filter(({ task }) => nameHolds(task.name, find.text)) : arranged.flat;
 
   // row is one session's button, the same wherever it's drawn: the mark's
   // shape, the name and the state's word, on one line of one height, whatever
@@ -246,7 +254,7 @@ export function TaskList({
     );
   };
   return (
-    <nav className="task-list" aria-label="Sessions">
+    <nav className="task-list" aria-label="Sessions" ref={find?.list}>
       <TaskListHeader view={view} onView={choose} top={top} />
       {lost && (
         <p className="notice lost" role="alert">
@@ -272,7 +280,12 @@ export function TaskList({
       )}
       {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
-      {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
+      {seeking && found.length === 0 && arranged.flat.length > 0 && (
+        <p className="notice" role="status">
+          {FOUND_NONE}
+        </p>
+      )}
+      {view === "tree" && !seeking ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={found} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
         <section className="held-elsewhere" aria-label={mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}>
           <h2>{mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}</h2>

@@ -298,6 +298,21 @@ are below it, how many of those are stuck, and whether the one being read is amo
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 109faec7d26e
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
 
+### find-a-session-by-name
+
+Type part of a name above the list and see only the sessions that have it, in any letter case, as
+one list in the usual order, those under another session or in a hidden branch too. When none has
+it, the list says so. Emptying the field, or pressing Escape in it, brings the list back as it was,
+with the same branches hidden and at the same place. What's typed stays when a session is picked.
+
+- test: `ui/test/findfield.test.tsx` "typing a name draws one flat run of the sessions that have it, those under others too, in the list's order" 72affb9ce3b8
+- test: `ui/test/findfield.test.tsx` "a branch folded away is searched too, and is still folded once the field is empty" f2d426cbe91e
+- test: `ui/test/findfield.test.tsx` "a name no session has is answered in words" e69b601d434d
+- test: `ui/test/findfield.test.tsx` "the list goes back to its place once the field is empty, and what's found is read from its top" db9e6a6846cd
+- test: `ui/test/findfield.test.tsx` "Escape empties the field and does nothing else, and in an empty field it does what it did" 7fe4ec97be3f
+- test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" ecc44b7edb77
+- test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
+
 ### fold-the-list
 
 Fold the session list into a narrow bar of icons and bring it back with the same button. The bar

@@ -1,0 +1,224 @@
+// The search by name above the list, in the whole page (framepage.tsx).
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { act } from "react";
+import { FIND, FindField, FOUND_NONE, useFind } from "../src/FindField";
+import { elements, FakeElement, FakeEvent } from "./dom";
+import { byClass, Core, one, type Page, same, settle, shown, task, withPage, WS } from "./framepage";
+
+// Imported once framepage.tsx has made the document, as it does itself.
+const { createRoot } = await import("react-dom/client");
+
+type Input = FakeElement & { value: string };
+const inputs = (root: FakeElement) => elements(root).filter((e) => e.localName === "input") as Input[];
+
+// Family is a list with a branch two deep: the upload fix under the release
+// plan, and the upload tests under that.
+class Family extends Core {
+  override tasks = [
+    task("plan", "working", { name: "Plan the release", created: "2026-12-01T13:00:00Z" }),
+    task("fix", "your_turn", { name: "Fix the Upload", created: "2026-12-01T12:00:00Z" }),
+    task("tests", "working", { name: "upload tests", created: "2026-12-01T14:00:00Z" }),
+    task("docs", "gone", { name: "Upload guide", created: "2026-12-01T15:00:00Z" }),
+    task("icons", "your_turn", { name: "Draw the icons", created: "2026-12-01T11:00:00Z" }),
+  ];
+}
+
+function family(): Core {
+  const core = new Family();
+  const plain = core.fetch;
+  const links = [
+    { id: "fix", parent: "plan" },
+    { id: "tests", parent: "fix" },
+  ];
+  return Object.assign(core, {
+    fetch: (async (input, init) =>
+      input.startsWith("/api/lineage?")
+        ? new Response(JSON.stringify({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links }))
+        : plain(input, init)) as Core["fetch"],
+  });
+}
+
+const box = (page: Page) => inputs(one(page.root, "find"))[0] as Input;
+const names = (page: Page) => byClass(page.side, "task-name").map((e) => e.textContent);
+const scroller = (page: Page) => one(page.side, "task-list").parentNode as FakeElement;
+const isTree = (page: Page) => byClass(page.side, "tree").length > 0;
+const chosen = (page: Page) => one(page.side, "chosen").textContent;
+
+async function type(page: Page, text: string): Promise<void> {
+  const field = box(page);
+  field.focus();
+  field.value = text;
+  await page.send(field, new FakeEvent("input"));
+  assert.equal(box(page).value, text);
+}
+
+async function escape(page: Page, repeat = false): Promise<FakeEvent> {
+  const event = new FakeEvent("keydown", { key: "Escape", repeat });
+  await page.send(page.focused, event);
+  return event;
+}
+
+test("typing a name draws one flat run of the sessions that have it, those under others too, in the list's order", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    assert.ok(isTree(page));
+    assert.equal(names(page).length, 5);
+    await type(page, "UPLOAD");
+    assert.deepEqual(names(page), ["upload tests", "Fix the Upload", "Upload guide"], "newest first, and the gone one last");
+    assert.ok(!isTree(page));
+    await type(page, "upload t");
+    assert.deepEqual(names(page), ["upload tests"]);
+    await type(page, "  ");
+    assert.ok(isTree(page), "blanks alone seek nothing");
+  });
+});
+
+test("a branch folded away is searched too, and is still folded once the field is empty", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    const toggle = byClass(page.side, "tree-toggle")[0] as FakeElement;
+    await page.click(toggle);
+    const before = names(page);
+    assert.ok(!before.includes("upload tests"));
+    await type(page, "upload tests");
+    assert.deepEqual(names(page), ["upload tests"]);
+    await type(page, "");
+    assert.deepEqual(names(page), before);
+    assert.equal(byClass(page.side, "tree-toggle")[0]?.getAttribute("aria-expanded"), "false");
+  });
+});
+
+test("a search leaves the choice of tree or flat as it was", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    assert.equal(chosen(page), "Tree");
+    await type(page, "upload");
+    assert.equal(chosen(page), "Tree");
+    await page.click(byClass(page.side, "rail-view-part").find((e) => e.textContent === "Flat") as FakeElement);
+    assert.equal(names(page).length, 3);
+    await type(page, "");
+    assert.equal(chosen(page), "Flat");
+    assert.ok(!isTree(page));
+    assert.equal(names(page).length, 5);
+  });
+});
+
+test("a name no session has is answered in words", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    const said = () => byClass(page.side, "notice").map((e) => e.textContent);
+    assert.deepEqual(said(), []);
+    await type(page, "nowhere");
+    assert.deepEqual(names(page), []);
+    assert.deepEqual(said(), [FOUND_NONE]);
+    await type(page, "icons");
+    assert.deepEqual(said(), []);
+  });
+});
+
+test("the list goes back to its place once the field is empty, and what's found is read from its top", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    // The fake document knows no parentElement, which the page reads here.
+    Reflect.set(one(page.side, "task-list"), "parentElement", scroller(page));
+    scroller(page).scrollTop = 240;
+    await type(page, "u");
+    assert.equal(scroller(page).scrollTop, 0);
+    scroller(page).scrollTop = 30;
+    await type(page, "up");
+    assert.equal(scroller(page).scrollTop, 0, "other results start at their top");
+    scroller(page).scrollTop = 12;
+    await type(page, "");
+    assert.equal(scroller(page).scrollTop, 240);
+    // Blanks seek nothing, so they don't move the list, and its place is
+    // taken as the search begins.
+    scroller(page).scrollTop = 80;
+    await type(page, " ");
+    assert.equal(scroller(page).scrollTop, 80);
+    scroller(page).scrollTop = 90;
+    await type(page, " u");
+    await type(page, " ");
+    assert.equal(scroller(page).scrollTop, 90);
+  });
+});
+
+test("Escape empties the field and does nothing else, and in an empty field it does what it did", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    await page.click(page.row("Draw the icons"));
+    assert.equal(page.view, "conversation");
+    const field = box(page);
+    await type(page, "upload");
+    const first = await escape(page);
+    assert.ok(first.defaultPrevented);
+    assert.equal(box(page).value, "");
+    assert.equal(names(page).length, 5);
+    same(page.focused, field, "the field keeps the focus");
+    assert.equal(page.view, "conversation");
+    const second = await escape(page);
+    assert.ok(!second.defaultPrevented, "the field takes an Escape it has no use for");
+    assert.equal(page.view, "conversation", "the page's own Escape leaves a field alone");
+    assert.equal(page.left, "list");
+  });
+});
+
+test("with the list laid over the page, Escape puts the list away and leaves what's typed", async () => {
+  await withPage({ width: 600, core: family() }, async (page) => {
+    await page.click(page.fold);
+    assert.equal(page.left, "over");
+    await type(page, "upload");
+    await escape(page);
+    assert.equal(page.left, "bar");
+    assert.equal(box(page).value, "upload");
+    assert.ok(!shown(box(page)), "the bar has no field");
+    await escape(page, true);
+    assert.equal(box(page).value, "upload", "the key held down goes on to empty it");
+    await page.click(page.fold);
+    assert.ok(shown(box(page)));
+    assert.equal(names(page).length, 3);
+  });
+});
+
+test("what's typed stays after a session is picked and through a fold, in one field", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    const field = box(page);
+    await type(page, "upload");
+    await page.click(page.row("upload tests"));
+    assert.equal(page.view, "conversation");
+    assert.equal(names(page).length, 3);
+    await page.click(page.fold);
+    assert.equal(page.left, "bar");
+    await page.click(page.fold);
+    same(box(page), field, "the field is another one after the fold");
+    assert.equal(field.value, "upload");
+    assert.equal(names(page).length, 3);
+  });
+});
+
+test("the field has its name and stands outside what scrolls", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    assert.equal(box(page).getAttribute("aria-label"), FIND);
+    assert.equal(box(page).getAttribute("placeholder"), FIND);
+    assert.ok(!elements(scroller(page)).some((e) => e === box(page)), "the field scrolls with the list");
+  });
+});
+
+test("a window that moves to another workspace starts with an empty field", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const drawn = createRoot(container);
+  function Hold({ root }: { root: string }) {
+    const { text, onText } = useFind(root);
+    return <FindField text={text} onText={onText} />;
+  }
+  const draw = (root: string) => act(async () => drawn.render(<Hold root={root} />));
+  try {
+    await draw("/work/a");
+    const field = inputs(container as unknown as FakeElement)[0] as Input;
+    field.value = "upload";
+    await act(async () => void field.dispatchEvent(new FakeEvent("input")));
+    await settle();
+    await draw("/work/a");
+    assert.equal(field.value, "upload");
+    await draw("/work/b");
+    assert.equal(field.value, "");
+  } finally {
+    await act(async () => drawn.unmount());
+    container.remove();
+  }
+});
