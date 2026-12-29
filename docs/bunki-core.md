@@ -194,7 +194,7 @@ It runs no program but niwa and koto. (The code that will start Claude Code
 itself is in `core/internal/child`; nothing uses it yet.) It asks koto which
 step a session's workflow is at, what a session needs from you, what a stopped
 session is waiting for and whether a session is interactive. It can hand koto your
-answer to a question too, though bunki's own page has no button for that yet. For that
+answer to a question too, when you send one from the Waiting screen. For that
 one koto run, and to see whether an answer is possible, it reads where the asking
 session's record is kept from the settings file in that session's own folder. It
 keeps none of it, logs none of it and gives the page none of it. It also tells koto you're

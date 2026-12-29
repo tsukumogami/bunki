@@ -352,7 +352,10 @@ sends an answer again by itself, and the sentence over it names the answer it se
 
 Of an answer that bunki-core can't tell was recorded, there's nothing to press until the
 question has been read again (`reread` in `ui/src/answering.ts`). Still open, its options
-come back; gone from the list, the place says so and points to the session. The list's own
+come back; gone from the list, the place says so and points to the session. A partial
+answer that names it under `settled` or `elsewhere` says it's gone too (`standing`), and
+neither list ever makes the page say that it's answered: a withdrawn question is settled
+as well. The list's own
 reads can't serve for that, since one that finds nothing new changes nothing.
 
 What came of a press is kept in the window's memory alone: after a reload a command to

@@ -4,7 +4,7 @@ import { settledBy } from "./answerWords";
 import { getNeeds, type Fetch } from "./api";
 import type { AskStates } from "./askStates";
 import type { BandTree } from "./lineage";
-import type { Need, ShownText } from "./types";
+import type { Need, Needs, ShownText } from "./types";
 
 // Answering looks at questions and sends answers to them. What comes of either
 // is in the asks' states.
@@ -31,6 +31,19 @@ export const REREAD_MS = 5000;
 // hasKeys says whether a question has an answer that can be sent at all.
 export function hasKeys(need: Need): boolean {
   return need.choices.some((c) => c.key !== undefined) || need.content?.options?.some((o) => o.key !== undefined) === true;
+}
+
+// standing says how a question stands in a needs document: open, for the person to
+// answer; gone, when the document is whole and lacks it, or names it as settled or as
+// waiting on somebody else; or unknown. Gone never says that it was answered.
+function standing(doc: Needs, identity: string): "open" | "gone" | "unknown" {
+  if (doc.status !== "ok" || !Array.isArray(doc.needs)) {
+    return "unknown";
+  }
+  if (doc.settled?.includes(identity) === true || doc.elsewhere?.some((q) => q.identity === identity) === true) {
+    return "gone";
+  }
+  return doc.needs.some((n) => n.identity === identity) ? "open" : doc.unread === true ? "unknown" : "gone";
 }
 
 // useAnswering keeps the looks and the presses under way. App calls it, not the
@@ -135,9 +148,10 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       // The read was quicker than the draw of what came of the press.
       again();
     } else if (answer?.step === "done" && answer.pressed.result === "not_known") {
-      if (r?.ok === true && r.value.status === "ok" && Array.isArray(r.value.needs) && r.value.needs.some((n) => n.identity === identity)) {
+      const stands = r?.ok === true ? standing(r.value, identity) : "unknown";
+      if (stands === "open") {
         latest.current.states.change(identity, { answer: { ...answer, reread: true } });
-      } else if (r?.ok !== true || r.value.status !== "ok" || !Array.isArray(r.value.needs) || r.value.unread === true) {
+      } else if (stands === "unknown") {
         again();
       }
     }

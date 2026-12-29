@@ -690,16 +690,17 @@ opens nor closes it and copies nothing.
 
 ### answer-a-need
 
-Answer what a session asks from the Waiting screen: press one of the options under the question, then
-send that answer or cancel, with Escape too. Before it's sent the window shows the option's own
+Answer what a session asks from the Waiting screen: press one of the options under the question,
+then send that answer or cancel, with Escape too. Before it's sent the window shows the option's own
 reason. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
-another question closes the first, and a question that changed or went meanwhile takes no answer. The
-window then says what came of it: that it's answered, that it wasn't recorded and why, or that it
-can't tell. It gives the machine to answer on or the command to run when it knows them, and a second
-try where one may help. When it can't tell, the options come back once the question was read again
-and is still open. A rule that an option sets for later is said before it's sent. An option that
-needs the person's own words, and a question the window can't take an answer to, say to answer in the
-session.
+another question closes the first, and a question that changed or went meanwhile takes no answer.
+The window then says what came of it: that it's answered, that it wasn't recorded and why, or that
+it can't tell. It gives the machine to answer on or the command to run when it knows them, and a
+second try where one may help. When it can't tell, the options come back once the question was read
+again and is still open. Only a question that waits on the person takes an answer, not one that's
+settled or waits on another session. No button takes a press in the moment it appears or moves. A
+rule that an option sets for later is said before it's sent. An option that needs the person's own
+words, and a question the window can't take an answer to, say to answer in the session.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
@@ -719,6 +720,9 @@ session.
 - test: `ui/test/answerask.test.tsx` "a question that changed while its answer waited to be confirmed takes none, and the card says why" c9add59652f0
 - test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known the options come back only once the question was read again and is still open" b892196c2440
 - test: `ui/test/answerask.test.tsx` "after an upload that's owed the person chooses an answer afresh, with the usual command there when koto's isn't" a3eb6e240e7e
+- test: `ui/test/answerask.test.tsx` "only a question that waits on the person takes an answer: one the list names as settled or for another session has no buttons, nor keeps those it had" 84f98a800eaa
+- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known a list that names the question as settled, or for another session, ends the reading, and the card doesn't say it's answered" e69386de15f9
+- test: `ui/test/answerask.test.tsx` "no button under a question takes a press within 700 ms of appearing or moving, and each takes one after that" e4d0a246223b
 
 ### see-which-need-blocks
 

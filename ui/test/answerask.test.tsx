@@ -3,7 +3,7 @@
 // a fake core, the whole way from the options to what came of the answer.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { act, type ReactElement } from "react";
+import { act, useState, type ReactElement } from "react";
 import { answerPath, getLook, LOOKS_AT_ONCE, pressAnswer, type Pressed } from "../src/answerPress";
 import { noMore, NOT_SENT_CHANGED, NOT_SENT_GONE, saidOf, SENDING, settledBy, USUAL } from "../src/answerWords";
 import type { Fetch } from "../src/api";
@@ -12,7 +12,7 @@ import { NO_UNDO } from "../src/AskAnswer";
 import { SETTLE_MS } from "../src/cardPlace";
 import type { AskState } from "../src/askStates";
 import { NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
-import type { Need, TaskEntry } from "../src/types";
+import type { Need, Needs, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -55,6 +55,8 @@ function need(identity: string, over: Partial<Need> = {}): Need {
 class FakeCore {
   tasks: TaskEntry[] = [task("lead")];
   needs: Need[] = [need("lead/q1")];
+  // beside is what else the needs document says.
+  beside: Partial<Needs> = {};
   calls: string[] = [];
   bodies: string[] = [];
   look: () => Promise<Response> | Response = () => reply(200, LOOKED);
@@ -85,7 +87,7 @@ class FakeCore {
       }
       return reply(404, {});
     },
-    (id) => (id === "lead" ? this.needs : []),
+    (id) => (id === "lead" ? { ...this.beside, needs: this.needs } : []),
   );
 }
 
@@ -122,6 +124,25 @@ function place(root: FakeElement): string {
   return byClass(root, "ask-answer")
     .map((e) => e.textContent)
     .join("|");
+}
+
+// holdingTimers keeps every timer of more than three seconds that starts during body
+// from running by itself, so a test runs the next round of reads when it wants to.
+async function holdingTimers(body: (held: (() => void)[]) => Promise<void>): Promise<void> {
+  const real = globalThis.setTimeout;
+  const held: (() => void)[] = [];
+  globalThis.setTimeout = ((run: () => void, ms?: number) => {
+    if (ms === undefined || ms <= 3000) {
+      return real(run, ms);
+    }
+    held.push(run);
+    return real(() => {}, 0);
+  }) as typeof setTimeout;
+  try {
+    await body(held);
+  } finally {
+    globalThis.setTimeout = real;
+  }
 }
 
 // drawn draws ui, and onWaiting the page against core, with the Waiting screen open.
@@ -526,6 +547,110 @@ test("after an answer of which nothing is known the options come back only once 
     await press(root, "Send the answer");
     assert.match(place(root), /^You answered "Send back"\./);
   });
+});
+
+test("only a question that waits on the person takes an answer: one the list names as settled or for another session has no buttons, nor keeps those it had", async () => {
+  const other = { identity: "lead/q1", waiting_on: { kind: "session" as const, name: "anchor-other" } };
+  for (const named of [{ settled: ["lead/q1"] }, { elsewhere: [other] }]) {
+    const core = new FakeCore();
+    core.beside = { settled: ["lead/q3"], elsewhere: [{ ...other, identity: "lead/q4" }] };
+    await holdingTimers((held) =>
+      onWaiting(core, async (root) => {
+        assert.equal(byClass(root, "ask-answer").length, 1);
+        assert.equal(core.calls.length, 1, "nor is another one looked at");
+        await press(root, "Approve");
+        assert.match(place(root), /Send the answerCancel$/);
+        // The rest of the tree can't be read this time, so only the list's own word takes it out.
+        core.needs = [];
+        core.beside = { ...named, unread: true };
+        await act(async () => held.splice(0).forEach((run) => run()));
+        await settle();
+        assert.equal(place(root), `${NOT_SENT_GONE}Dismiss`);
+        assert.equal(core.bodies.length, 0);
+        await press(root, "Dismiss");
+        assert.equal(byClass(root, "ask").length, 0);
+      }),
+    );
+  }
+});
+
+test("after an answer of which nothing is known a list that names the question as settled, or for another session, ends the reading, and the card doesn't say it's answered", async () => {
+  const other = { identity: "lead/q1", waiting_on: { kind: "session" as const, name: "anchor-other" } };
+  const lists: [Partial<Needs>, number][] = [
+    [{}, 1],
+    [{ settled: ["lead/q1"] }, 0],
+    [{ elsewhere: [other] }, 0],
+  ];
+  const said = 'bunki can\'t tell whether your answer "Approve" was recorded.';
+  for (const [named, again] of lists) {
+    const core = new FakeCore();
+    core.press = () => {
+      core.needs = [];
+      core.beside = { ...named, unread: true };
+      return reply(500, {});
+    };
+    await holdingTimers((held) =>
+      onWaiting(core, async (root) => {
+        await press(root, "Approve");
+        await press(root, "Send the answer");
+        // A first read quicker than the draw is made once more, whatever it said.
+        await act(async () => held.splice(0).forEach((run) => run()));
+        await settle();
+        assert.equal(held.filter((run) => String(run).includes("reread(")).length, again, JSON.stringify(named));
+        assert.equal(place(root), again === 1 ? `${said}bunki is reading the question again.` : `${said}The question is no longer in the list. The session that asked can say what stands.Dismiss`);
+      }),
+    );
+  }
+});
+
+test("no button under a question takes a press within 700 ms of appearing or moving, and each takes one after that", async () => {
+  const picked = { key: "approve", label: YES };
+  const steps: [AskState["answer"], string[]][] = [
+    [undefined, ["Approve", "Send back"]],
+    [{ ...picked, step: "confirm" }, ["Send the answer", "Cancel"]],
+    [{ ...picked, step: "done", pressed: { result: "not_recorded", reason: "unreachable", tryAgain: true } }, ["Try again", "Choose another answer"]],
+    [{ ...picked, step: "done", pressed: { result: "recorded", notUploaded: true, command: "koto session upload lead" } }, ["Copy the command", "Dismiss"]],
+  ];
+  let top = 0;
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: () => unknown };
+  proto.getBoundingClientRect = () => ({ top, bottom: top + 20, left: 0, right: 100 });
+  try {
+    for (const [answer, names] of steps) {
+      for (const name of names) {
+        const done: string[] = [];
+        let arrive = () => {};
+        const Ask = () => {
+          const [above, setAbove] = useState(false);
+          arrive = () => setAbove(true);
+          const clipboard = { writeText: async () => void done.push("copied") };
+          return (
+            <ul>
+              {above && <li>Another question</li>}
+              <li key="ask">
+                <OpenAsk identity="lead/q1" need={need("lead/q1")} unchecked={false} state={{ open: false, all: false, look: "yes", answer }} onState={() => done.push("state")} onAnswer={() => done.push("sent")} clipboard={clipboard} />
+              </li>
+            </ul>
+          );
+        };
+        const appeared = performance.now();
+        await drawn(<Ask />, async (root) => {
+          await press(root, name, appeared + SETTLE_MS - 1);
+          assert.deepEqual(done, [], `${name}, just there`);
+          await new Promise<void>((resolve) => setTimeout(resolve, 5));
+          const from = performance.now();
+          top += 100;
+          await act(async () => arrive());
+          const to = performance.now();
+          await press(root, name, from + SETTLE_MS - 1);
+          assert.deepEqual(done, [], `${name}, just moved`);
+          await press(root, name, to + SETTLE_MS + 1);
+          assert.ok(done.length > 0, `${name}, at rest`);
+        });
+      }
+    }
+  } finally {
+    delete proto.getBoundingClientRect;
+  }
 });
 
 test("after an upload that's owed the person chooses an answer afresh, with the usual command there when koto's isn't", async () => {
