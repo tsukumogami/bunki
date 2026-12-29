@@ -855,7 +855,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         if (ask === githubAsk.current) {
           setGithub(problem === null ? null : { kind: opens, problem });
         }
-        if ((hereNow.current === here && opensNow.current !== opens) ||(problem !== null && problem !== githubShown)) {
+        if ((hereNow.current === here && opensNow.current !== opens) || (problem !== null && problem !== githubShown)) {
           busy.current.delete(here);
           change(here, () => ({ starting: false }));
           return;

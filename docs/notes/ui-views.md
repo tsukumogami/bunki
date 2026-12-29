@@ -1,6 +1,6 @@
 # The page's views
 
-Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, Overview, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
+Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, Overview, the Workspaces screen, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
 
 ## The rail and what waits
 

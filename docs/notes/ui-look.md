@@ -43,10 +43,10 @@ fill turns to `--hover`, then `--press`, and nothing else changes, but for
 controls with a rule of their own. The three dots in a conversation's header
 (`.head-button`), drawn in `--ink-2`, turn to `--ink` too, by a rule beside the
 shared one. They're grey so that they stay behind the session's name, and take
-the text's ink once a person reaches for them. A grey icon or word around the
-sheet (the fold button, the icon bar and the title bar's workspace, Refresh and
-New window) does the same with the rail's inks, and New session's edge turns to
-the accent. New session keeps its own fill then, so its edge alone answers the
+the text's ink once a person reaches for them. A grey icon around the
+sheet (the fold button, the icon bar with its words, Refresh and New window) does
+the same with the rail's inks, and New session's edge turns to the accent. The
+workspace's name in the title bar has the fill alone. New session keeps its own fill then, so its edge alone answers the
 pointer, and a press changes the fill. `TURNS_TO_INK`, `TO_INK` and their tests
 in `answers.test.tsx` hold which controls may. Of Tree and Flat
 (`.rail-view-part`), the one that isn't chosen keeps its fill under the pointer,
