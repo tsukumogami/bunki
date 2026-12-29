@@ -620,11 +620,11 @@ command list by that one shape.
   `unreadable`; a network failure or an unreadable body reads as
   `unreadable`, and a 403 with the reason `credential-refused` as the
   credential refusal.
-- `ui/src/Conversation.tsx`: the "Remove session" button in the header and
-  the `alertdialog`, following `MakeView.tsx`'s confirm, with the state
+- `ui/src/MoreMenu.tsx`: the "Remove session..." item of the header's menu.
+- `ui/src/RemoveQuestion.tsx`: the `alertdialog` and the notice, with the state
   `idle | confirming | removing | refused | unknown`.
 - `ui/src/App.tsx`: passes the rail name, `goHome`, a "read the list now"
-  callback and `onRefused`; hides the button while the connection is lost.
+  callback and `onRefused`; hides the item while the connection is lost.
 
 **Guards.**
 
@@ -787,9 +787,9 @@ Depends on phase 4's route.
 
 Deliverables:
 - `removeSession` in `api.ts`
-- the header button, dialog, under-way, refused and unknown states in
-  `Conversation.tsx`, and the wiring in `App.tsx`
-- page tests for each answer, Escape and Cancel, and the hidden button while
+- the menu's item in `MoreMenu.tsx`, the dialog, under-way, refused and unknown
+  states in `RemoveQuestion.tsx`, and the wiring in `App.tsx`
+- page tests for each answer, Escape and Keep it, and the hidden item while
   the connection is lost
 
 ## Security Considerations

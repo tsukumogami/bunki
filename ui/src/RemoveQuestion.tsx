@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
-import { removeSession } from "./api";
-import type { Removal } from "./Conversation";
+import { removeSession, type Fetch } from "./api";
 import { useEscape } from "./escapeKey";
 import { keepOnePress, useCover } from "./pressCover";
 
@@ -16,6 +15,21 @@ export const KEEP = "Keep it";
 export const REMOVE_SESSION = "Remove session";
 export const REMOVING = "Removing the session…";
 export const REMOVE_UNKNOWN = "bunki can't tell whether the session was removed. Check the session list.";
+
+// Removal is what the question before a removal needs: the listed
+// session, the name the rail gives it, and what to do with each answer.
+export interface Removal {
+  taskId: string;
+  railName: string;
+  fetchFn: Fetch;
+  // onRemoved runs once the core answers removed: the window goes home and
+  // reads the session list at once.
+  onRemoved: () => void;
+  // onReadList reads the session list now.
+  onReadList: () => void;
+  // onRefused runs when the core no longer takes the page's credential.
+  onRefused?: (() => void) | undefined;
+}
 
 // RemoveRefusal is the core's sentence for niwa's refusal and niwa's detail.
 export interface RemoveRefusal {

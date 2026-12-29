@@ -144,8 +144,8 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 ### A press after something moved
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
-carries `settles("...")`: the rows, a branch's toggle, the entries and the three dots
-of a conversation's header, which can come where an entry of Overview was pressed. Give a new
+carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines and
+the three dots of a conversation's header, which can come where an entry of Overview was pressed. Give a new
 list's buttons that attribute and they're covered. A button that moved on the
 screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
 when the press began. It covers any such button, not just the one under the
@@ -159,7 +159,8 @@ none under the list laid over a narrow window (`inert`). A message's Copy
 them all on every scroll costs more the longer the conversation. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
-button needs no `settles`. The second click of
+button needs no `settles`. Any button that isn't in `AT_ONCE`, like the three dots, waits
+wherever it arrives. The second click of
 a double-click on a workspace's line opens no session. A list that was read while the person chose comes with
 their pick, as their own doing, and there too the entry under the pointer waits.
 
@@ -393,7 +394,9 @@ over the main area, the header's menu or the question before a removal, what's t
 search, then what the view does with it. Each
 listener that used the press calls `preventDefault`, and the next one leaves a press with
 `defaultPrevented` alone. One that's held down does nothing more. The listeners are all on
-the document, so they're asked in the order they were added. The search field comes only once
+the document. Those of the card, the list, the menu and the question listen on the way
+down (`capture`), so they're asked before the search field's and the view's, whenever they
+were added. Within each kind they're asked in the order they were added. The search field comes only once
 the window has a workspace, so App adds its own anew then, after the field's.
 
 A test that compares two elements says so with `assert.ok(a === b)`: a failed

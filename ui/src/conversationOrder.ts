@@ -284,7 +284,7 @@ export interface ReadingPlace {
   toNewest: () => void;
   // left is what Left is told.
   left: () => void;
-  // show scrolls to something in the header that the person has to see.
+  // show scrolls to something under the header that the person has to see.
   show: (el: HTMLElement) => void;
   // view is what a card in the column needs to know of it (cardPlace.tsx).
   view: CardView;

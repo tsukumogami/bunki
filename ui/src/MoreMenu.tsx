@@ -22,7 +22,8 @@ interface Props {
   // onRemove opens the question before a removal; none for a session that can't
   // be removed from here.
   onRemove?: (() => void) | undefined;
-  // removing says a removal is under way.
+  // removing says a removal is under way. The header is inert then, so the item
+  // turned off is a second guard, for a click that reaches it all the same.
   removing?: boolean | undefined;
 }
 

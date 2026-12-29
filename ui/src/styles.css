@@ -982,8 +982,8 @@ code,
 }
 
 /*
- * A conversation fills the main area: its top, the column that scrolls, and
- * the message box under it. The column takes the height the other two leave.
+ * A conversation fills the main area under its header, which never scrolls: the
+ * lines under the header, the column that scrolls, and the message box under it. The column takes the height the other two leave.
  * They scroll in themselves when they'd take too much of it. On a low window,
  * at the end of this part, all three scroll as one instead. The main area never
  * scrolls while a conversation shows: what stands over that, a notice about a
@@ -1186,15 +1186,13 @@ code,
   bottom: var(--s-1);
 }
 
-/* What the session waits for, under the title, then every item of its
+/* What the session waits for, under the header, then every item of its
  * wait and when it was recorded. */
 .conversation-wait {
-  margin: var(--s-1) 0 0;
   color: var(--ink-2);
 }
 
 .conversation-wait-items {
-  margin: var(--s-1) 0 0;
   padding-left: var(--s-5);
   color: var(--ink-2);
   font-size: var(--t-word);

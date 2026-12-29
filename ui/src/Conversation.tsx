@@ -1,12 +1,11 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { InColumn, SETTLE_MS } from "./cardPlace";
 import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { ConversationHeader, HeaderLines } from "./ConversationHeader";
 import { MessageTools } from "./MessageTools";
 import { MoreMenu } from "./MoreMenu";
-import { useRemoveQuestion } from "./RemoveQuestion";
+import { useRemoveQuestion, type Removal } from "./RemoveQuestion";
 import type { StepLineState } from "./StepLine";
 import { dayWords, sameDay, timeWords, useToday } from "./times";
 import { endedWords } from "./toolWords";
@@ -126,21 +125,6 @@ function ToNewest({ shown, onPress, button, column }: { shown: Exclude<NewestBut
       {shown === "waiting" ? WAITING_ON_YOU : NEWEST_MESSAGES}
     </button>
   );
-}
-
-// Removal is what the question before a removal needs: the listed
-// session, the name the rail gives it, and what to do with each answer.
-export interface Removal {
-  taskId: string;
-  railName: string;
-  fetchFn: Fetch;
-  // onRemoved runs once the core answers removed: the window goes home and
-  // reads the session list at once.
-  onRemoved: () => void;
-  // onReadList reads the session list now.
-  onReadList: () => void;
-  // onRefused runs when the core no longer takes the page's credential.
-  onRefused?: (() => void) | undefined;
 }
 
 // isToolsShortcut is Control and O with no other modifier, the one key that

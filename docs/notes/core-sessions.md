@@ -311,7 +311,7 @@ session as the rail does, drawn over the whole conversation so that opening it m
 nothing; Keep it and Esc close it, send
 nothing and give the focus back to the menu's button), and confirming posts `{}`
 once through `removeSession` in `ui/src/api.ts`, the question reading
-"Removing the session…" and the button disabled until the answer. `removed`
+"Removing the session…" and the menu's item disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
 and niwa's detail under the header and leaves the session as it was;
 `unreadable`, a request that doesn't reach bunki-core or an answer the page

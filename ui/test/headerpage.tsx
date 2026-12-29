@@ -5,7 +5,7 @@
 import { strict as assert } from "node:assert";
 import { act, useRef, useState, type ReactElement } from "react";
 import type { Fetch } from "../src/api";
-import type { Removal } from "../src/Conversation";
+import type { Removal } from "../src/RemoveQuestion";
 import { MoreMenu } from "../src/MoreMenu";
 import { useRemoveQuestion } from "../src/RemoveQuestion";
 import type { SessionWait } from "../src/waits";
