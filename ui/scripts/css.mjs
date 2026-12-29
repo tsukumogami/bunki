@@ -795,7 +795,6 @@ export const MACHINE = new Set([
   ".tree-stuck",
   ".tasks .age",
   ".home-age",
-  ".home-figure",
   ".permission-card .text",
   ".question-words",
   ".remove-notice .detail",

@@ -1,6 +1,6 @@
 // Covers what waits on the person: needsBand, which turns the arranged rail,
 // the marks, dialog_needs and each top session's needs read into trees with
-// items, the Turn ended list, the one count and the read state; NeedsPoller,
+// items, the one count and the read state; NeedsPoller,
 // which reads each top session's needs on its own cycle; and getNeeds.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
@@ -88,7 +88,6 @@ test("trees with items come newest first, and a tree with no item and a read tha
   ]);
   const b = band(tasks, [], needs);
   assert.deepEqual(shape(b), [["newer", "need n"], ["older", "wait older"]]);
-  assert.deepEqual(b.turnEnded, []);
   assert.equal(b.count, 2);
 });
 
@@ -201,7 +200,7 @@ test("one koto identity in two trees' answers with no listed raiser counts once,
   assert.equal(b.count, 2);
 });
 
-test("a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both", () => {
+test("a top session at its turn is a tree only with an item, and a failed read never makes it one", () => {
   const turn = (id: string, created: string) => task(id, { mark: "your_turn", created });
   const tasks = [turn("idle", ago(1)), turn("asked", ago(2)), turn("broken", ago(3)), task("parent", { created: ago(4) }), task("below", { mark: "your_turn", created: ago(5) })];
   const b = band(
@@ -215,11 +214,6 @@ test("a top session at its turn with no item is under Turn ended, a failed read 
     ]),
   );
   assert.deepEqual(shape(b), [["asked", "need n"]], "a failed read never puts a tree in the band");
-  assert.deepEqual(
-    b.turnEnded.map((p) => p.task.id),
-    ["idle", "broken"],
-    "a session at its turn below a listed session is in neither",
-  );
   assert.equal(b.count, 1);
   assert.equal(b.state, "some_unreadable");
 });
@@ -277,16 +271,11 @@ test("a tree koto read only as the session's own is read, not unreadable: counte
   assert.equal(own.trees[0]?.familyUnread, true);
   assert.equal(own.trees[0]?.failed, false);
 
-  // With nothing open the tree isn't drawn: the band says nothing waits,
-  // and the top session at its turn goes under Turn ended.
+  // With nothing open the tree isn't drawn: the band says nothing waits.
   const idle = band([task("top", { mark: "your_turn" })], [], new Map<string, TreeRead>([["top", { state: "ok", needs: [], unread: false, familyUnread: true }]]));
   assert.deepEqual(shape(idle), []);
   assert.equal(idle.empty, true);
   assert.equal(idle.state, "read");
-  assert.deepEqual(
-    idle.turnEnded.map((p) => p.task.id),
-    ["top"],
-  );
 });
 
 test("a gone session is never a tree: the sessions under it top their own", () => {
@@ -658,8 +647,7 @@ test("a failed or update_koto read keeps the last good answer, held; a partial o
   p.stop();
 });
 
-// layout is where every row of the tree, the band and Turn ended sits, and
-// the count: what a refresh must leave alone when nothing changed.
+// layout is where every row of the tree and the band sits, and the count: what a refresh must leave alone when nothing changed.
 function layout(tasks: TaskEntry[], links: Link[], needs: NeedsByTop): string {
   const a = arrange(tasks, lineage(links), undefined, false, railOrder);
   const b = needsBand(a, needs);
@@ -671,7 +659,7 @@ function layout(tasks: TaskEntry[], links: Link[], needs: NeedsByTop): string {
     }
   };
   walk(a.groups.flatMap((g) => g.nodes));
-  return JSON.stringify({ tree, band: shapeItems(b), turnEnded: b.turnEnded.map((t) => t.task.id), count: b.count });
+  return JSON.stringify({ tree, band: shapeItems(b), count: b.count });
 }
 
 function shapeItems(b: NeedsBand): string[][] {
@@ -713,7 +701,6 @@ test("a run of needs reads where some fail, come back partial, go unanswered or 
   await answerAll((id) => answers[id]);
   const before = layout(tasks, links, last());
   assert.deepEqual(JSON.parse(before).band, [["asks", "need q"], ["busy", "wait child"]]);
-  assert.deepEqual(JSON.parse(before).turnEnded, ["idle"]);
 
   const steps: [string, (id: string) => NeedsResult | undefined][] = [
     ["every read fails", () => ({ ok: false, reason: "failed" })],

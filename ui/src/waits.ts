@@ -307,6 +307,10 @@ export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 //     a wait that is null or ended) and no mode answer yet. The harness
 //     mark and no line.
 // items and recorded are the whole wait, for the selected session's header.
+// sentence is the state in one sentence, for a place with room for no more, as
+// Overview's entries: what the session asks (asksSentence), what it goes on
+// after (goesOnSentence), or that nothing will wake it (STUCK_SENTENCE). A wait
+// whose reason is vague or can't be told has none, and its line is what there is.
 // stale says it was drawn from the answer before a read that failed
 // (keepLast): the page shows it as that last answer, marked, rather than
 // collapsing the line for one cycle.
@@ -314,6 +318,7 @@ export interface SessionWait {
   kind: "none" | "hold" | "cant_tell" | "need" | "next" | "other" | "owner_turn" | "unarmed" | "pending";
   mark?: WaitMark;
   line?: string;
+  sentence?: string | undefined;
   items?: string[];
   recorded?: string;
   stale?: boolean;
@@ -419,6 +424,68 @@ export function timeWords(at: string, now: number, timeZone?: string): string {
   return then.day === dayAndTime(now, timeZone).day ? then.time : `${then.date} ${then.time}`;
 }
 
+export const STUCK_SENTENCE = "Stopped, and nothing is set to wake it.";
+
+// needSentences say what a need asks, and holdSentences what a harness hold
+// does. The question itself is on the Waiting screen.
+const needSentences: Record<NeedKind, string> = {
+  ask: "Asks you a question.",
+  action: "Asks you to do something.",
+  check: "Asks you to check something.",
+  review: "Asks you for a review.",
+};
+const holdSentences: Record<string, string> = {
+  permission: "Asks for permission.",
+  question: "Asks you a question.",
+  dialog: "Shows a dialog that waits for your answer.",
+};
+
+// asksSentence is what a session asks with the need of this identity, when an ok
+// needs answer or the wait read says its kind; undefined when neither does.
+export function asksSentence(identity: string, doc: WaitDoc | undefined, ctx: WaitContext): string | undefined {
+  const kind = needText(identity, ctx.needs)?.need_kind ?? doc?.needs?.find((n) => n.identity === identity)?.need_kind;
+  return kind !== undefined && Object.hasOwn(needSentences, kind) ? needSentences[kind] : undefined;
+}
+
+// goesOnAfter is what a session goes on after, as the end of a sentence.
+// Undefined for an item that names nothing a person would know: an event, or a
+// kind the page doesn't.
+function goesOnAfter(item: WaitItem, ctx: WaitContext): string | undefined {
+  switch (item.kind) {
+    case "session": {
+      const [first, ...others] = item.sessions ?? [];
+      if (first === undefined) {
+        return undefined;
+      }
+      const name = (first.task === undefined ? undefined : ctx.names?.get(first.task)) ?? first.name;
+      return others.length === 0 ? `when ${name} finishes` : `when ${others.length + 1} sessions finish`;
+    }
+    case "checks":
+      return "when the checks finish";
+    case "task":
+      return "when background work finishes";
+    case "time": {
+      const ms = item.at === undefined ? NaN : Date.parse(item.at);
+      if (Number.isNaN(ms)) {
+        return undefined;
+      }
+      const then = dayAndTime(ms, ctx.timeZone);
+      return then.day === dayAndTime(ctx.now, ctx.timeZone).day ? `at ${then.time}` : `on ${then.date} at ${then.time}`;
+    }
+  }
+  return undefined;
+}
+
+// goesOnSentence says what a session that will resume goes on after, from its
+// wait's unmet items, as in "Goes on by itself at 22:45." Undefined when there are
+// several, since koto wakes a session for each of them and doesn't say which it
+// goes on after, and when the one there is names nothing a person would know.
+export function goesOnSentence(open: readonly WaitItem[], ctx: WaitContext): string | undefined {
+  const [only, ...others] = open;
+  const after = only === undefined || others.length > 0 ? undefined : goesOnAfter(only, ctx);
+  return after === undefined ? undefined : cutLine(`Goes on by itself ${after}.`);
+}
+
 // neededBy is koto's identity for each question a wait is still on. An item may
 // name several, some of them answered: when the wait read lists any of them as
 // open, those are the ones it's on, and else all it names.
@@ -497,7 +564,8 @@ function harnessHold(t: TaskEntry, ctx: WaitContext): SessionWait {
   const tagged = (t.dialog_needs ?? []).find((id) => needText(id, ctx.needs) !== undefined);
   const kind = t.wait?.kind;
   const words = kind !== undefined && Object.hasOwn(holdWords, kind) ? (holdWords[kind] as string) : WAITING_ON_YOU;
-  return { kind: "hold", mark: "waiting", line: cutLine(tagged === undefined ? words : needLine(tagged, undefined, ctx)) };
+  const asks = tagged !== undefined ? asksSentence(tagged, undefined, ctx) : kind !== undefined && Object.hasOwn(holdSentences, kind) ? holdSentences[kind] : undefined;
+  return { kind: "hold", mark: "waiting", line: cutLine(tagged === undefined ? words : needLine(tagged, undefined, ctx)), sentence: asks };
 }
 
 // needsMode says a wait answer leaves the stop to the mode read: an ok
@@ -584,7 +652,7 @@ function modeWait(doc: WaitDoc, mode: ModeRead | undefined, ctx: WaitContext): S
     case "interactive":
       return { kind: "owner_turn", mark: "your_turn", line: OWNER_TURN, ...header };
     case "not_interactive":
-      return { kind: "unarmed", mark: "unarmed", line: unarmedLine(doc, ctx), ...header };
+      return { kind: "unarmed", mark: "unarmed", line: unarmedLine(doc, ctx), sentence: STUCK_SENTENCE, ...header };
   }
   return PENDING;
 }
@@ -635,12 +703,13 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
   }
   const header = whole(ordered, wait.recorded_at, doc, ctx);
   if (lead.kind === "need") {
-    return { kind: "need", mark: "waiting", line, ...header };
+    const id = openNeed(lead, doc, ctx);
+    return { kind: "need", mark: "waiting", line, sentence: id === undefined ? undefined : asksSentence(id, doc, ctx), ...header };
   }
   if (lead.kind === "next-instruction") {
     return { kind: "next", mark: "your_turn", line, ...header };
   }
-  return { kind: "other", mark: "wait", line, ...header };
+  return { kind: "other", mark: "wait", line, sentence: goesOnSentence(open, ctx), ...header };
 }
 
 // SessionWaits holds what each listed session's wait says, by its id.

@@ -385,7 +385,7 @@ for (const [strike, events] of Object.entries(STRIKES)) {
       assert.equal(scroller(page).scrollTop, 0);
       clock.now += 100;
       await hit(page, clock, "upload tests");
-      assert.equal(page.view, "home");
+      assert.equal(page.view, "overview");
       clock.now += SETTLE_MS;
       await hit(page, clock, "upload tests");
       assert.equal(page.view, "conversation");
