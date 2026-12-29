@@ -229,7 +229,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.rail-new", "--rail-hover --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
     ["button.wordmark", "--rail-hover --rail-press"],
-    ["button.home-entry", "--main-hover --main-press"],
+    ["button.overview-entry", "--main-hover --main-press"],
     ["button.chooser-choice", "--main-hover --main-press"],
     ["button.permission-deny", "--main-hover --main-press"],
     ["button.permission-allow", "--accent-hover --accent-press"],

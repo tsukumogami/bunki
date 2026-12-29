@@ -102,7 +102,7 @@ test("a press on the bar just after the list folded does nothing", async (t) => 
   await withPage({ width: 1600 }, async (page) => {
     await page.click(page.fold);
     await page.click(page.icon("New"), 5000 + SETTLE_MS - 1);
-    assert.equal(page.view, "home");
+    assert.equal(page.view, "overview");
     await page.click(page.icon("New"), 5000 + SETTLE_MS);
     assert.equal(page.view, "new-task");
   });
@@ -148,7 +148,7 @@ test("each icon shows its screen and leaves the list folded, at 480 and 1200 wid
       assert.equal(page.view, "waiting-screen");
       assert.equal(page.icon("Waiting").getAttribute("aria-current"), "page");
       await page.click(page.icon("Overview"));
-      assert.equal(page.view, "home");
+      assert.equal(page.view, "overview");
       assert.equal(page.icon("Overview").getAttribute("aria-current"), "page");
       assert.equal(page.icon("New").getAttribute("aria-current"), null);
       assert.equal(page.icon("Waiting").getAttribute("aria-current"), null);

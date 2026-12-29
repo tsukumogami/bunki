@@ -82,7 +82,7 @@ test("Escape puts the list away first and leaves the view, and the next one does
     assert.equal(page.view, "conversation");
     same(page.focused, page.fold, "the fold button has the focus");
     await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
-    assert.equal(page.view, "home");
+    assert.equal(page.view, "overview");
   });
 });
 
@@ -167,7 +167,7 @@ test("the list goes when something else changes what it lies over, and with a pr
     await open(page);
     await page.click(one(page.root, "wordmark"));
     assert.equal(page.left, "bar", "the wordmark was pressed");
-    assert.equal(page.view, "home");
+    assert.equal(page.view, "overview");
     await open(page);
     await page.click(one(page.root, "topbar-fill"));
     assert.equal(page.left, "bar", "the empty part was pressed");
@@ -214,7 +214,7 @@ test("a menu item puts the list away and shows its screen", async () => {
     await open(page);
     await page.click(byClass(page.side, "menu-item").find((e) => e.textContent.includes("Overview")) ?? page.fold);
     assert.equal(page.left, "bar");
-    assert.equal(page.view, "home");
+    assert.equal(page.view, "overview");
   });
 });
 

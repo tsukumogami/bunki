@@ -1466,7 +1466,7 @@ time,
 }
 
 /*
- * A need (NeedItem.tsx), on the Waiting screen or the home view: its kind as a word,
+ * A need (NeedItem.tsx), on the Waiting screen: its kind as a word,
  * the ask, whose first line is a button that opens it in place (OpenAsk.tsx),
  * then the line naming who raised it, the one control that selects a session.
  */

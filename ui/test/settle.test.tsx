@@ -105,10 +105,10 @@ class Page {
     return found;
   }
 
-  // rect is where a row is, or a branch's toggle beside it, or an entry of the
-  // home view's. Nothing else has a place.
+  // rect is where a row is, or a branch's toggle beside it, or an entry of
+  // Overview's. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
-    const entry = (this.find((e) => e.hasClass("home-entry")) as unknown[]).indexOf(el);
+    const entry = (this.find((e) => e.hasClass("overview-entry")) as unknown[]).indexOf(el);
     if (entry >= 0) {
       return { top: TOP + entry * ROW, bottom: TOP + (entry + 1) * ROW, left: 400, right: 800 };
     }
@@ -425,11 +425,15 @@ test("a row the browser scrolls under the pointer as the list got shorter takes 
   });
 });
 
-test("the home view that Esc brings takes a press at once, and one that comes by itself doesn't", async (t) => {
+test("Overview that Esc brings takes a press at once, and one that comes by itself doesn't", async (t) => {
   const replied = (page: Page) => {
     page.tasks = [{ ...task("one", 3), mark: "your_turn" }, task("two", 2)];
   };
-  const entry = (page: Page) => page.find((e) => e.hasClass("home-entry"))[0] as FakeElement;
+  const entry = (page: Page) => page.find((e) => e.getAttribute("data-settles") === "overview:one")[0] as FakeElement;
+  const pressEntry = async (page: Page) => {
+    const { top } = page.rect(entry(page));
+    await page.send(entry(page), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: top + 5 });
+  };
   await withPage(
     t,
     async (page) => {
@@ -437,8 +441,8 @@ test("the home view that Esc brings takes a press at once, and one that comes by
       assert.equal(page.opened(), "two");
       page.now += 5000;
       await page.send(page.root, ["keydown", "keyup"], { key: "Escape" });
-      assert.equal(page.opened(), undefined, "Esc went to the home view");
-      await page.send(entry(page), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: TOP + 5 });
+      assert.equal(page.opened(), undefined, "Esc went to Overview");
+      await pressEntry(page);
       assert.equal(page.opened(), "one");
     },
     replied,
@@ -446,10 +450,10 @@ test("the home view that Esc brings takes a press at once, and one that comes by
   await withPage(t, async (page) => {
     replied(page);
     await page.refresh();
-    await page.send(entry(page), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: TOP + 5 });
+    await pressEntry(page);
     assert.equal(page.opened(), undefined, "a session that just replied");
     page.now += SETTLED + 1;
-    await page.send(entry(page), ["pointerdown", "pointerup", "click"], { clientX: 500, clientY: TOP + 5 });
+    await pressEntry(page);
     assert.equal(page.opened(), "one");
   });
 });

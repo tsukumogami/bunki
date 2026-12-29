@@ -9,7 +9,7 @@ import { TREE_UNREADABLE } from "./SessionTree";
 import { settles } from "./settle";
 import { HELD_UNREADABLE, LOST, REQUESTS_IN_TERMINAL } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskEntry, TaskList as TaskListDoc } from "./types";
-import type { SessionWaits } from "./waits";
+import type { SessionWait, SessionWaits } from "./waits";
 
 export const OVERVIEW_HEADING = "Overview";
 export const LOADING_SESSIONS = "Loading sessions...";
@@ -20,8 +20,6 @@ const WORKING = markWord({ mark: "working" });
 const WILL_RESUME = markWord({ mark: "your_turn" }, false, "wait");
 const STUCK = markWord({ mark: "your_turn" }, false, "unarmed");
 const REPLIED = markWord({ mark: "your_turn" });
-
-export const STUCK_LINE = "Stopped, and nothing is set to wake it.";
 
 // CLOSING_TICKS is how many of the page's refreshes go by before the closing
 // messages are read again. A session that replies is read as it comes, so this
@@ -61,21 +59,24 @@ export function childrenLine(children: readonly TaskEntry[], waits: SessionWaits
     .join(", ");
 }
 
+// SENTENCED are the words a wait gives. A session that reads any other, as one
+// that's gone, says nothing of the wait it had.
+const SENTENCED: ReadonlySet<string> = new Set(["Waiting on you", WILL_RESUME, STUCK]);
+
 // secondLine is what an entry says under its name, from what the page already
-// holds. A session that replied has its closing message's line alone, and a
-// stuck one a sentence; their heading says the state, and shown false has the
-// entry's mark carry the word for a screen reader. Any other has its state's
-// word, then what the wait of one that will resume says, then its children
-// counted. What a session asks isn't said here.
-export function secondLine(word: string, told: string, closing: string, children: string): { shown: boolean; rest: string } {
+// holds. A session that replied has its closing message's line alone. One whose
+// wait has a sentence (SessionWait) has that, then its children counted; what it
+// asks is only named, since the question is on the Waiting screen. Their heading
+// says the state, and shown false has the entry's mark carry the word for a
+// screen reader. Any other has its state's word, then the wait's line for one that
+// will resume, then its children counted.
+export function secondLine(word: string, wait: SessionWait | undefined, closing: string, children: string): { shown: boolean; rest: string } {
   if (word === REPLIED) {
     return { shown: false, rest: closing };
   }
-  if (word === STUCK) {
-    return { shown: false, rest: STUCK_LINE };
-  }
-  const parts = [word === WILL_RESUME ? told : "", children].filter((p) => p !== "");
-  return { shown: true, rest: parts.map((p) => (/[.!?]$/.test(p) ? p : `${p}.`)).join(" ") };
+  const sentence = SENTENCED.has(word) ? wait?.sentence : undefined;
+  const parts = [sentence ?? (word === WILL_RESUME ? (wait?.line ?? "") : ""), children].filter((p) => p !== "");
+  return { shown: sentence === undefined, rest: parts.map((p) => (/[.!?]$/.test(p) ? p : `${p}.`)).join(" ") };
 }
 
 // childrenOf is each session's children in the tree, by its id.
@@ -200,12 +201,12 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
     const word = markWord(task, lost, wait?.mark);
     const { shown, rest } = lost
       ? { shown: true, rest: "" }
-      : secondLine(word, wait?.line ?? "", closes ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits));
+      : secondLine(word, wait, closes ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits));
     return (
       <button key={`session:${id}`} type="button" className="overview-entry" onClick={() => onSelect(id)} {...settles(`overview:${id}`)}>
         <Mark task={task} lost={lost} compact wordless={shown} wait={wait?.mark} />{" "}
         <span className="overview-text">
-          <span className="overview-name" title={ago === "" ? task.name : `${task.name}, started ${ago} ago`}>
+          <span className="overview-name" title={ago === "" ? task.name : `${task.name}, started ${ago === "now" ? "just now" : `${ago} ago`}`}>
             {arranged.groups.length > 1 ? `${task.name} (${workspace})` : task.name}
           </span>{" "}
           <span className="overview-line" title={[shown ? word : "", rest].filter((p) => p !== "").join(" · ")}>
@@ -221,8 +222,8 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
     <section className="overview" aria-label={OVERVIEW_HEADING}>
       <h2>{OVERVIEW_HEADING}</h2>
       <p className="overview-lead">{lead}</p>
-      {troubles(list, rail, notificationsOff).map((line, i) => (
-        <p key={`${i}:${line}`} className="problem">
+      {[...new Set(troubles(list, rail, notificationsOff))].map((line) => (
+        <p key={line} className="problem">
           {line}
         </p>
       ))}

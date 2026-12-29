@@ -293,7 +293,7 @@ class Page {
     return this.find((e) => e.hasClass(className)) !== undefined;
   }
 
-  // heading is the main area's own: the session's name, or the home view's.
+  // heading is the main area's own: the session's name, or Overview's.
   heading(): string | undefined {
     const main = this.find((e) => e.localName === "main");
     return main && elements(main).find((e) => e.localName === "h2")?.textContent;

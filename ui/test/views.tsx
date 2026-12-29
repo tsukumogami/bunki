@@ -39,7 +39,7 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
-import { Home, WaitingScreen } from "./homeview";
+import { Overview, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
 
 export const noop = () => {};
@@ -278,7 +278,7 @@ const openNeed: Need = {
   raised_by: { name: "anchor-worker", task_id: "worker" },
 };
 // An ask opened in its place, which takes a click on its first line, so it's
-// drawn as the band and the home view draw it.
+// drawn as the band and the Waiting screen draw it.
 const wholeAsk: Need = {
   ...openNeed,
   content: {
@@ -356,11 +356,11 @@ export const views: [string, ReactElement, Place?][] = [
   ["the page of a window with no workspace yet", <App fetchFn={noFetch} workspace={{ root: null, choose: noop, open: noop }} />, "page"],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
   ["the context panel", <ContextPanel />],
-  ["the home view, before the first read", <Home list={null} rail={railFor(null)} onSelect={noop} onNew={noop} />],
-  ["the home view, no sessions", <Home list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />],
-  ["the home view, sessions waiting", <Home list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
-  ["the home view, nothing waiting", <Home list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
-  ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
+  ["Overview, before the first read", <Overview list={null} rail={railFor(null)} onSelect={noop} onNew={noop} />],
+  ["Overview, no sessions", <Overview list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />],
+  ["Overview, sessions waiting", <Overview list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
+  ["Overview, nothing waiting", <Overview list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
+  ["Overview, connection lost", <Overview list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],
@@ -526,10 +526,10 @@ export const views: [string, ReactElement, Place?][] = [
   ["the list, a waiting session selected", <TaskList list={treeTasks} rail={treeRail} selected="asker" failed={false} onSelect={noop} />, "rail"],
   ["the list, a session whose turn ended selected", <TaskList list={treeTasks} rail={treeRail} selected="ender" failed={false} onSelect={noop} />, "rail"],
   ["the list, the session that raised a question selected", <TaskList list={treeTasks} rail={treeRail} selected="worker" failed={false} onSelect={noop} />, "rail"],
-  ["the home view, a tree with a need, a question and an ended turn", <Home list={treeTasks} rail={treeRail} onSelect={noop} onNew={noop} fetchFn={noFetch} />],
-  ["an open ask in the home view, its command copied", askView("home-need", { all: true, copied: { what: "command", result: "copied" } })],
-  ["an open ask in the home view", askView("home-need", {})],
-  ["an open ask in the home view, a copy failed", askView("home-need", { all: true, copied: { what: "pending", result: "failed" } })],
+  ["Overview, a tree with a need and a question", <Overview list={treeTasks} rail={treeRail} onSelect={noop} onNew={noop} fetchFn={noFetch} />],
+  ["an open ask on the Waiting screen, its command copied", askView("home-need", { all: true, copied: { what: "command", result: "copied" } })],
+  ["an open ask on the Waiting screen", askView("home-need", {})],
+  ["an open ask on the Waiting screen, a copy failed", askView("home-need", { all: true, copied: { what: "pending", result: "failed" } })],
   [
     "a conversation with a permission card, links and earlier messages",
     <Conversation

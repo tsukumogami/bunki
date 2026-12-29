@@ -132,9 +132,8 @@ export class Page {
   // view names what the main area shows.
   get view(): string {
     const main = one(this.root, "main");
-    // The Waiting screen has the home view's class beside its own.
-    const has = (name: string) => byClass(main, name).some((e) => shown(e) && !(name === "home" && e.hasClass("waiting-screen")));
-    const found = ["home", "waiting-screen", "conversation", "new-task"].filter(has);
+    const has = (name: string) => byClass(main, name).some(shown);
+    const found = ["overview", "waiting-screen", "conversation", "new-task"].filter(has);
     assert.equal(found.length, 1, `the main area shows ${found.join(" and ") || "nothing known"}`);
     return found[0] as string;
   }

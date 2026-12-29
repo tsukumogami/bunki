@@ -667,15 +667,13 @@ export function placementOf(band: NeedsBand): Placement {
   return out;
 }
 
-// BandInputs are what needsBand reads beyond the rail and the needs: what
-// each session's wait says (for Turn ended), each stopped session's harness
-// read and each raiser read by name (for the stop marks), the placement the
+// BandInputs are what needsBand reads beyond the rail and the needs: each
+// stopped session's harness read and each raiser read by name (for the stop marks), the placement the
 // last band left, the time a raiser answer's age is counted at, and whether
 // the session list may lack a session of the window's (listShort). Each is optional: with
-// none, every top's wait reads pending, every need reads none, unmarked, and
+// none, every need reads none, unmarked, and
 // the list is whole.
 export interface BandInputs {
-  waits?: SessionWaits | undefined;
   reads?: WaitsBySession | undefined;
   raisers?: RaiserAnswers | undefined;
   prior?: Placement | undefined;

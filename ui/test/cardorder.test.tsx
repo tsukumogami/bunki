@@ -139,7 +139,7 @@ class Page {
 
   press = (el: FakeElement | undefined) => this.send(el, ["pointerdown", "pointerup", "click"]);
 
-  // open goes to the home view and from there to the Waiting screen.
+  // open goes to Overview and from there to the Waiting screen.
   async open(): Promise<void> {
     await this.pass(LONG_AFTER);
     await this.press(byClass(this.root, "wordmark")[0]);

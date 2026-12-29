@@ -13,7 +13,7 @@ import { TREE_UNREADABLE } from "../src/SessionTree";
 import { HELD_UNREADABLE, LOST, REQUESTS_IN_TERMINAL } from "../src/TaskList";
 import type { Need, TaskEntry, TaskList } from "../src/types";
 import { LIST_MAY_LACK } from "../src/waitingCount";
-import { sessionWaits } from "../src/waits";
+import { sessionWaits, STUCK_SENTENCE, type SessionWait } from "../src/waits";
 import { elements, FakeEvent, installDom } from "./dom";
 import { allNeedsRead, answeredRail, railFor } from "./railfor";
 
@@ -100,7 +100,7 @@ test("a session that works and asked something is in the second number alone, as
   const needs = new Map([...allNeedsRead(list.tasks), ["asks", { state: "ok" as const, needs: [need], unread: false, familyUnread: false }]]);
   const waits = sessionWaits(list.tasks, new Map(), { needs, names: new Map(), now: NOW });
   const page = await draw(t, { list, rail: answeredRail(list, { needs, waits }) });
-  assert.deepEqual(page.all("span", "overview-line").map((w) => w.textContent), ["Waiting on you", "Working"]);
+  assert.deepEqual(page.all("span", "overview-line").map((w) => w.textContent), ["Asks you a question.", "Working"]);
   assert.equal(page.lead(), "1 working, 1 waiting on you.");
 });
 
@@ -218,17 +218,21 @@ test("useGroups keeps the groups through a lost connection, and drops them with 
   assert.deepEqual(seen.at(-1), ["unknown: two one"], "and what was known of that one is gone too");
 });
 
-test("the second line is a reply's closing line, a stuck session's sentence, or the state's word with its wait and its children", () => {
+test("the second line is a reply's closing line, the wait's sentence, or the state's word with the wait's line, then the children", () => {
+  const wait = (kind: SessionWait["kind"], line: string, sentence?: string): SessionWait => ({ kind, line, sentence });
   const cases: [Parameters<typeof secondLine>, boolean, string][] = [
-    [["Working", "", "", ""], true, ""],
-    [["Working", "", "", "1 working, 1 will resume"], true, "1 working, 1 will resume."],
-    [["Replied", "Turn ended", "", "1 working"], false, ""],
-    [["Replied", "Turn ended", "Shall I go on?", "1 working"], false, "Shall I go on?"],
-    [["Will resume", "Waiting until 14:30", "", "1 working"], true, "Waiting until 14:30. 1 working."],
-    [["Will resume", "", "", ""], true, ""],
-    [["Stuck", "Stopped with nothing declared", "", ""], false, "Stopped, and nothing is set to wake it."],
-    // What it asks is on the Waiting screen.
-    [["Waiting on you", "Waiting on you: Review the guide", "", ""], true, ""],
+    [["Working", undefined, "", ""], true, ""],
+    [["Working", undefined, "", "1 working, 1 will resume"], true, "1 working, 1 will resume."],
+    [["Replied", wait("next", "Turn ended"), "", "1 working"], false, ""],
+    [["Replied", wait("next", "Turn ended"), "Shall I go on?", "1 working"], false, "Shall I go on?"],
+    [["Will resume", wait("other", "Waiting until 14:30", "Goes on by itself at 14:30."), "", "1 working"], false, "Goes on by itself at 14:30. 1 working."],
+    [["Will resume", wait("other", "Waiting on: a push"), "", "1 working"], true, "Waiting on: a push. 1 working."],
+    [["Will resume", undefined, "", ""], true, ""],
+    [["Stuck", wait("unarmed", "Stopped with nothing declared", STUCK_SENTENCE), "", ""], false, "Stopped, and nothing is set to wake it."],
+    // What it asks is on the Waiting screen, and a kind the page can't tell has the word alone.
+    [["Waiting on you", wait("need", "Waiting on you: Review the guide", "Asks you for a review."), "", ""], false, "Asks you for a review."],
+    [["Waiting on you", wait("need", "Waiting on you: Review the guide"), "", ""], true, ""],
+    [["Session gone", wait("other", "Waiting until 14:30", "Goes on by itself at 14:30."), "", ""], true, ""],
   ];
   for (const [given, shown, rest] of cases) {
     assert.deepEqual(secondLine(...given), { shown, rest });
