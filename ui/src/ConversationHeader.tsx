@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ExpandButton } from "./ExpandButton";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
 import type { StepLineState } from "./StepLine";
@@ -87,6 +88,7 @@ export function ConversationHeader({ name, mark, gone, wait, steps, menu, presen
             </div>
           )}
         </div>
+        <ExpandButton />
         {menu}
       </header>
       {hasLines && (

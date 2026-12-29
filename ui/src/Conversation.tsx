@@ -3,6 +3,7 @@ import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
 import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
+import { ExpandButton } from "./ExpandButton";
 import { Mark } from "./Mark";
 import { MessageTools } from "./MessageTools";
 import { PRESENCE_FAILED } from "./presence";
@@ -518,6 +519,7 @@ export function Conversation({
             <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} wait={wait?.mark} wordId={`${id}mark`} />
           )}
           {removing.button}
+          <ExpandButton />
           {wait?.line !== undefined && (
             <p className={wait.stale === true ? "conversation-wait stale" : "conversation-wait"} id={`${id}line`} title={wait.stale === true ? STALE_TITLE : undefined}>
               {wait.line}

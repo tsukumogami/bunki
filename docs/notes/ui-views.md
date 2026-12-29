@@ -1018,6 +1018,17 @@ brings the pane back there too.
 
 Both edges show one line, drawn by one rule, under the pointer and through a drag.
 
+`ExpandButton` in the conversation's header folds the list and the pane, and brings
+back what was there. "Expanded" isn't kept anywhere: it's the list and the pane both
+folded, however that came about, so the button can't disagree with what's on the
+screen. `expandOf` in `paneShape.ts` gives its name and what a press does. `Frame.tsx`
+remembers the last arrangement of this workspace that wasn't the widest, for as long as
+the window is open. So a list the person had folded before stays folded on the way back.
+Without such an arrangement, or when it would change nothing at this width, the list
+comes back. The button isn't there where the window has no room for the list, and focus
+that was on it goes to the main area then. It reads what it needs from `ExpandContext`,
+so the header it stands in passes nothing on.
+
 Beside the conversation the pane is part of the panel and has its colours. In the
 conversation's place it's the sheet, with the text at a conversation's size, so a
 rule for the sheet's place or its corners names `.pane.over` beside `.main`.
@@ -1031,9 +1042,12 @@ words by `stepWords`, with koto's own name and the full time (`fullWords` in
 by key. That box opens over its row, and under it where the scrolled pane would cut it
 off at its top. Where neither side has room, it lies over the row, wholly inside what the
 pane shows. `put` measures its place as it comes, at each new drawing, and as the pane
-scrolls or gets another size. Two rare cases are left: a box higher than all the pane
-shows stands out below it, and where scrollbars take up room a box can stand a line too
-high after the list changes, until the next drawing or scroll. A workflow without
+scrolls or gets another size. A box higher than all the pane shows takes its place in the row
+instead, under the step, so the list scrolls past it and its end can be read. It keeps
+that place until it goes, even if it would fit by then, since in the row it's wider and
+so less high. Where scrollbars take up room a box that stands out below brings one, and
+the rows wrap differently beside it, so `put` measures a second time once the box has
+moved. A workflow without
 `history` says "The step history can't be read." over the one step that's known, its
 state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed

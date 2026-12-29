@@ -79,3 +79,46 @@ export function pressPane(width: number, choice: Choice, covering: Covering): Ne
   }
   return { paneOpen: pane.shown === "over" && covering === "opened", covering: "none" };
 }
+
+// Arrangement is the list and the pane as the person last chose them.
+export interface Arrangement {
+  folded: boolean;
+  paneOpen: boolean;
+}
+
+// widest says that the conversation has all the room it can get, however that
+// came about: the list and the pane are both folded.
+function widest(width: number, choice: Choice, covering: Covering): boolean {
+  return frameOf(width, choice, false).left === "bar" && paneOf(width, choice, covering).shown === "folded";
+}
+
+// arrangement is what the button that expands the conversation comes back to
+// later, none while the conversation is as wide as it gets.
+export function arrangement(width: number, choice: Choice, covering: Covering): Arrangement | undefined {
+  return widest(width, choice, covering) ? undefined : { folded: choice.folded, paneOpen: choice.paneOpen };
+}
+
+// Expand is the button that gives the conversation all the room, or brings
+// back what it had beside it: its name, which way it goes, and the arrangement
+// a press makes.
+export interface Expand {
+  name: string;
+  back: boolean;
+  to: Arrangement;
+}
+
+// expandOf is the button in a window this wide, none where the list has no
+// room. before is the last arrangement that wasn't the widest. Without one, or
+// when it would change nothing here, the list comes back.
+export function expandOf(width: number, choice: Choice, covering: Covering, before: Arrangement | undefined): Expand | undefined {
+  if (!frameOf(width, choice, false).room) {
+    return undefined;
+  }
+  if (!widest(width, choice, covering)) {
+    return { name: "Expand the conversation", back: false, to: { folded: true, paneOpen: false } };
+  }
+  const last = before ?? { folded: false, paneOpen: false };
+  const to = widest(width, { ...choice, ...last }, "none") ? { folded: false, paneOpen: last.paneOpen } : last;
+  const pane = paneOf(width, { ...choice, ...to }, "none").shown === "beside";
+  return { name: `Bring back ${[to.folded ? "" : "the list", pane ? "the pane" : ""].filter((part) => part !== "").join(" and ")}`, back: true, to };
+}

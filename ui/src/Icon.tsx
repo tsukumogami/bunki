@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 // IconName is an icon of the session list's menu, the icon bar or the top bar,
-// the three dots of a conversation's header, or one of the pane's beside it.
-export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | "refresh" | "new-window" | "down" | "more" | "pane" | "enlarge";
+// one of a conversation's header, or one of the pane's beside it.
+export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | "refresh" | "new-window" | "down" | "more" | "pane" | "enlarge" | "shrink";
 
 // The icons' strokes, on a grid of 20 units. Each takes the colour of the
 // text beside it.
@@ -41,6 +41,7 @@ const shapes: Record<IconName, ReactNode> = {
     </>
   ),
   enlarge: <path d="M11.5 3.5h5v5M8.5 16.5h-5v-5M16.5 3.5l-5 5M3.5 16.5l5-5" />,
+  shrink: <path d="M16.5 8.5h-5v-5M3.5 11.5h5v5M11.5 8.5l5-5M8.5 11.5l-5 5" />,
   refresh: <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3v3.5h-3.5" />,
   "new-window": (
     <>

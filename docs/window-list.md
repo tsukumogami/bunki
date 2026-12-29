@@ -890,6 +890,20 @@ then folds, before the list does, and comes back with the room.
 - test: `ui/test/sidepane.test.tsx` "a step's name as koto has it and its full time show by pointer and by key" 1148c4a4565c
 - test: `ui/test/sidepane.test.tsx` "none, unreadable and a lost connection are each said in a sentence, and nothing is said before the first read" 8379e9b33105
 
+### expand-the-conversation
+
+Give the conversation all the room there is: a button in its header folds the list and the pane,
+and what waits on the person stays in sight in the icon bar. Pressed again, it brings back what was
+there before, and its name says what that is: the list, the pane, or both. A list the person had
+folded before stays folded. With both folded by hand it leads back too. Opening the pane ends it. In
+a window too narrow for the list the button isn't there.
+
+- test: `ui/test/pane.test.tsx` "the button in the conversation's header expands it: the pane and the list fold, and a second press brings both back" 57bc76d03b88
+- test: `ui/test/pane.test.tsx` "a list the person folded before expanding stays folded: only the pane comes back, and the tip says so" e4f2638fe936
+- test: `ui/test/pane.test.tsx` "a pane opened while the conversation is expanded ends that, and the way back from the next press is the pane alone" 721e2e2b88e1
+- test: `ui/test/pane.test.tsx` "with the list and the pane folded by hand the header's button leads back, and after a new start to the list" b50b916950b6
+- test: `ui/test/pane.test.tsx` "where the list has no room the header has no such button, and its focus goes to the conversation" 71cbf798b26c
+
 ### read-the-pane-large
 
 Give the pane the conversation's place, to read it large, and go back. A pane opened in a window
@@ -913,7 +927,7 @@ for each workspace.
 - test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" e4aaee96c4cc
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" 36ed0af7cba9
 
 ### told-why-nothing-shows
 
