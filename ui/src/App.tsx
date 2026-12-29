@@ -39,6 +39,7 @@ import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, WORKSPACES, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
+import { StepsTab } from "./StepsTab";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
@@ -244,8 +245,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
-  // steps is the selected task's workflow step; none until a read answers.
-  const [steps, setSteps] = useState<StepLineState>({ status: "none" });
+  // steps is the selected task's workflow step, undefined until a read answers.
+  const [steps, setSteps] = useState<StepLineState | undefined>(undefined);
   // listFailedNow is listFailed as the step read sees it when its answer
   // arrives, which may be before React has rendered the list's answer.
   const listFailedNow = useRef(false);
@@ -495,7 +496,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       listFailedNow.current = true;
       tell({ failed: true, at });
       setListFailed(true);
-      setSteps(lostLine);
+      setSteps((was) => was && lostLine(was));
     }
   }, [fetchFn, onRefused]);
 
@@ -630,7 +631,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         } else if (listFailedNow.current) {
           // With the connection lost, a failed read says no more than the
           // list's does: runs give way to the sentence, nothing stays nothing.
-          setSteps(lostLine);
+          setSteps((was) => was && lostLine(was));
         } else {
           setSteps({ status: "unreadable" });
         }
@@ -816,7 +817,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       setConversation(null);
       forget(generation);
       setConversationFailed(false);
-      setSteps({ status: "none" });
+      setSteps(undefined);
       if (id !== null) {
         setConversationState("loading");
         void loadConversation(id, generation);
@@ -1124,6 +1125,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       root={root ?? null}
       storage={frameStorage}
       main={region}
+      // The pane beside the open conversation, which other views don't have.
+      pane={
+        choosing || selected === null
+          ? undefined
+          : { session: selected, tabs: [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+      }
       items={items}
       top={
         <>

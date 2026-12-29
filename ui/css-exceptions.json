@@ -81,6 +81,15 @@
     { "file": "src/styles.css", "selector": ".remove-card", "property": "padding", "value": "var(--s-3) 14px" },
     { "file": "src/styles.css", "selector": ".remove-text", "property": "margin", "value": "6px 0 10px" },
     { "file": "src/styles.css", "selector": ".remove-acts button", "property": "padding", "value": "5px 14px" },
-    { "file": "src/styles.css", "selector": ".remove-acts button", "property": "border-radius", "value": "9px" }
+    { "file": "src/styles.css", "selector": ".remove-acts button", "property": "border-radius", "value": "9px" },
+    { "file": "src/styles.css", "selector": ".pane.beside", "property": "padding-left", "value": "2px" },
+    { "file": "src/styles.css", "selector": ".pane-head", "property": "gap", "value": "2px" },
+    { "file": "src/styles.css", "selector": ".pane-head", "property": "padding", "value": "6px var(--s-2)" },
+    { "file": "src/styles.css", "selector": ".pane-tabs", "property": "gap", "value": "2px" },
+    { "file": "src/styles.css", "selector": ".pane-tab", "property": "padding", "value": "5px 10px" },
+    { "file": "src/styles.css", "selector": ".pane-back", "property": "padding", "value": "5px 14px" },
+    { "file": "src/styles.css", "selector": ".pane-back", "property": "border-radius", "value": "9px" },
+    { "file": "src/styles.css", "selector": ".pane-body", "property": "padding", "value": "6px 14px 14px" },
+    { "file": "src/styles.css", "selector": ".step-row", "property": "padding", "value": "7px var(--s-2)" }
   ]
 }

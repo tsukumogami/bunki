@@ -125,6 +125,38 @@ test("Find opens Overview with the focus in its empty field, from another screen
   }
 });
 
+test("Find leaves the pane with its conversation, however it's shown, and the session found has it beside or folded again, never enlarged", async () => {
+  const shapes = [
+    { shape: "beside", width: 1200, presses: [], again: "pane beside" },
+    { shape: "folded", width: 1200, presses: ["pane-button"], again: undefined },
+    { shape: "enlarged", width: 1200, presses: ["head-button"], again: "pane beside" },
+    { shape: "in the conversation's place for want of room", width: 480, presses: ["pane-button"], again: undefined },
+  ] as const;
+  for (const { shape, width, presses, again } of shapes) {
+    await folded(width, async (page) => {
+      const pane = () => byClass(page.root, "pane")[0];
+      const looks = () => pane()?.getAttribute("class") ?? undefined;
+      await page.click(entry(page, "Plan the release"));
+      for (const press of presses) {
+        await page.click(one(press === "head-button" ? one(page.root, "pane-head") : page.root, press));
+      }
+      const covered = shape !== "beside" && shape !== "folded";
+      assert.deepEqual([looks(), main(page).hasAttribute("inert")], [shape === "beside" ? "pane beside" : covered ? "pane over sheet" : undefined, covered], shape);
+      // The focus is in the pane while there's one.
+      const tab = byClass(page.root, "pane-tab")[0];
+      (tab ?? page.icon("Find")).focus();
+      await page.click(page.icon("Find"));
+      assert.equal(page.view, "overview", shape);
+      assert.equal(byClass(page.root, "pane").length + byClass(page.root, "pane-button").length, 0, `${shape}: Overview has no pane and no button for it`);
+      assert.equal(main(page).hasAttribute("inert"), false, `${shape}: the field can be reached`);
+      same(page.focused, field(page), `${shape}: the field has the focus`);
+      await type(page, "plan");
+      await page.click(entry(page, "Plan the release"));
+      assert.deepEqual([page.view, looks(), main(page).hasAttribute("inert")], ["conversation", again, false], shape);
+    });
+  }
+});
+
 test("the field is on Overview only while the list is folded, and the list's own is the one to use otherwise", async () => {
   await withPage({ width: 1200, core: family() }, async (page) => {
     const which = () => [shown(listField(page)), shown(field(page))];
