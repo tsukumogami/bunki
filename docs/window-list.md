@@ -304,6 +304,8 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" eb7015418928
 - test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 461cb5c43dbb
 - test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't" e37734c3a1ed
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again" 4af96fa1a465
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting through a key that changes the page but doesn't move it" c187b8fa68a5
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
 - test: `ui/test/workspaces.test.tsx` "a line that has just moved takes no press for a moment, by click, Enter or Space, and one a list first shows does" 21d8f1b5ae29
 - test: `ui/test/waitingcount.test.tsx` "every button that opens a session, on the Waiting screen and Overview, is under the guard for what moves, by a name of its own" 3fd41663c090
@@ -428,21 +430,47 @@ field is empty, the sessions that come back can be opened at once.
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 607e687b1966
 - test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
-- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 9ec2589e0ab2
+- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 2eafa125978c
+
+### find-while-the-list-is-folded
+
+With the list folded into the bar of icons, press Find in the bar, or go to the summary of every
+session, and type part of a name in the field there. The sessions that have it take the place of
+the headings, the same ones in the same order as the field above the list finds, each with its
+state. Pressing one opens it. When none has the name, the page says so. Escape empties the field
+first, and only the next press does anything else. The text goes when a session is opened, on
+going to another screen, with another workspace, and on pressing Find, the summary's own icon or
+bunki's name, and it's never the list's own. A result that
+moved as the name was typed opens nothing for 700 ms. Once the name is deleted, or Escape pressed,
+everything can be opened at once. While the list is open or lies over the page, its own field is there instead.
+
+- test: `ui/test/overviewfind.test.tsx` "Find is the bar's last icon and isn't in the open list's menu, beside the page or over it" 8b8cd59b3b46
+- test: `ui/test/overviewfind.test.tsx` "Find opens Overview with the focus in its empty field, from another screen, from a session and from Overview itself" 99b10e3df284
+- test: `ui/test/overviewfind.test.tsx` "the field is on Overview only while the list is folded, and the list's own is the one to use otherwise" 795d4879da0b
+- test: `ui/test/overviewfind.test.tsx` "Overview finds the sessions the list finds for the same text, in the same order, with no heading" bcb2170292cc
+- test: `ui/test/overviewfind.test.tsx` "a session that's found says its state's word alone, and pressing it opens it" c34db940e8de
+- test: `ui/test/overviewfind.test.tsx` "a name no session has is answered in words on Overview, but not in a workspace with no sessions" b58c2ec99e94
+- test: `ui/test/overviewfind.test.tsx` "the two searches are apart: the list's text stays, and Overview's goes with a session, another screen, Overview's own icon and another workspace" 9ae9a175d5b2
+- test: `ui/test/overviewfind.test.tsx` "Escape empties Overview's field first, and only the next press does what it did before" cb39a1bf94c6
+- test: `ui/test/overviewfind.test.tsx` "with the list laid over Overview, Escape puts it away and leaves both texts, and the next one empties Overview's" eda2949b32e1
+- test: `ui/test/overviewfind.test.tsx` "Control or Command with K goes to the list's field from Overview's, and brings the list back first" ba6818c7cbdd
+- test: `ui/test/overviewfind.test.tsx` "${how} on an entry that typing a name moved opens nothing for ${SETTLE_MS} ms, and then it does" 8edd57a3006f
+- test: `ui/test/overviewfind.test.tsx` "once ${emptied} emptied Overview's field, ${how} on an entry that came back opens it at once" b915b92edd48
 
 ### fold-the-list
 
 Fold the session list into a narrow bar of icons and bring it back with the same button. The bar
 starts a session, says how many sessions wait on the person and shows them, goes back to the
-conversation last open, with the number of replies it has given since, and shows the summary of
-every session. In a window too narrow for both, the list folds by itself, and the button lays it
+conversation last open, with the number of replies it has given since, shows the summary of
+every session, shows the workspaces, and finds a session by its name. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
 is pressed. After each of these the next press works at once. Only the spot where the person picked
 something in the laid-over list, or pressed beside it, takes no second press within 700 ms, nor does
 that of a press on the button when folding moved it, as zoomed in on a low window. When the list
 folds or comes back by itself, everything it changed waits that long. In a conversation scrolled up,
 the first item whose top is in view stays where it was, or the line at the upper edge when one item
-fills the view. One at its end stays there. A message half written stays as it is.
+fills the view. One at its end stays there. A message half written stays as it is. When the list
+hides or covers what had the focus, the button gets it.
 
 - test: `ui/test/boxplace.test.tsx` "scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is" 4069772d10fa
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
@@ -461,6 +489,9 @@ fills the view. One at its end stays there. A message half written stays as it i
 - test: `ui/test/fold.test.tsx` "the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it" a3f3abe227d9
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
+- test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
+- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" ec9d6d67eda9
+- test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
 
@@ -560,7 +591,7 @@ too.
 
 - test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
 - test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, Overview entry and conversation header" 869732e9f320
-- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" bc4e7bdf8cee
+- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" cfb8a8e34054
 - test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 09469dbfba63
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 

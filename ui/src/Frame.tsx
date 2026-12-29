@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { SETTLE_MS } from "./cardPlace";
+import { Folded } from "./folded";
 import { frameOf, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, USUAL, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
@@ -145,14 +146,21 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
 
   const side = useRef<HTMLElement>(null);
   const fold = useRef<HTMLButtonElement>(null);
-  // focused says that the focus was on the left side, or in the pane, as the left
-  // side's shape began to change. What had it may be gone or hidden once the
-  // change is drawn, or under a list laid over it.
+  // focused says that the focus was on the left side, in the main area or in the
+  // pane as the left side's shape began to change. What had it may be gone or
+  // hidden once the change is drawn, as Overview's search field is once the list
+  // is there, or under a list laid over it.
   const focused = useRef(false);
   const gone = useRef<Gone>("away");
   const noteFocus = useCallback(() => {
-    focused.current = side.current?.contains(document.activeElement) === true || inPane(document.activeElement);
-  }, []);
+    const active = document.activeElement;
+    focused.current = [side, main].some((part) => part.current?.contains(active)) || inPane(active);
+  }, [main]);
+  // A resize that left the shape alone may have noted it long ago. A window that
+  // moves to another workspace has another view, and App places the focus there.
+  useLayoutEffect(() => {
+    focused.current = false;
+  }, [root]);
 
   const putAway = useCallback(
     (how: Gone) => {
@@ -289,7 +297,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     const active = document.activeElement;
     // What the list is laid over is inert, and the browser takes the focus from
     // it a little later.
-    if (active === null || active === document.body || inHidden(active) || (frame.left === "over" && inPane(active))) {
+    const under = frame.left === "over" && (main.current?.contains(active) === true || inPane(active));
+    if (active === null || active === document.body || inHidden(active) || under) {
       (wasOver && gone.current === "picked" ? main : fold).current?.focus();
     }
   }, [frame.left, main]);
@@ -476,7 +485,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       {band(over)}
       {/* What the list or the pane covers can't be reached by the keyboard either. */}
       <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
-        {children}
+        <Folded value={!listShown}>{children}</Folded>
       </main>
       {held !== undefined && paneShown !== "folded" && (
         <SidePane

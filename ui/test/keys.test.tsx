@@ -8,7 +8,7 @@ import { elements, type FakeElement, FakeEvent } from "./dom";
 import { byClass, one, type Page, same, shown, withPage } from "./framepage";
 
 type Input = FakeElement & { value: string };
-const field = (page: Page) => elements(one(page.root, "find")).find((e) => e.localName === "input") as Input;
+const field = (page: Page) => elements(one(page.side, "find")).find((e) => e.localName === "input") as Input;
 
 // on says which system the page runs on.
 function on(t: TestContext, platform: string): void {

@@ -9,7 +9,7 @@ import { readStylesheet } from "../scripts/css.mjs";
 import { SETTLE_MS } from "../src/cardPlace";
 import { SPOT } from "../src/Frame";
 import { elements, FakeElement, FakeEvent } from "./dom";
-import { byClass, Core, memory, one, type Page, same, withPage } from "./framepage";
+import { byClass, Core, memory, one, type Page, same, shown, withPage } from "./framepage";
 import { REMOVE_SESSION } from "../src/Conversation";
 import type { Bridge } from "../src/notify";
 
@@ -40,6 +40,37 @@ test("the button lays the list over the main area and puts it away, and nothing 
     assert.ok(!main.hasAttribute("inert"));
     assert.equal(storage.writes, 0);
   });
+});
+
+test("focus in what the list is laid over goes to the fold button, and stays there once the list is put away", async () => {
+  const box = (page: Page) => elements(one(page.root, "main")).find((e) => e.localName === "textarea" && shown(e)) as FakeElement;
+  const places: Record<string, (page: Page) => Promise<FakeElement>> = {
+    "an entry": async (page) => byClass(page.root, "overview-entry")[0] as FakeElement,
+    "a message": async (page) => {
+      await page.click(byClass(page.root, "overview-entry")[0] as FakeElement);
+      assert.equal(page.view, "conversation");
+      return box(page);
+    },
+    "the new-session form": async (page) => {
+      await page.click(page.icon("New"));
+      assert.equal(page.view, "new-task");
+      return box(page);
+    },
+  };
+  for (const [where, at] of Object.entries(places)) {
+    await withPage({ width: 600 }, async (page) => {
+      const on = await at(page);
+      on.focus();
+      // The keys fold the list without a press that takes the focus itself.
+      const fold = () => page.send(page.root, new FakeEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true }));
+      await fold();
+      assert.equal(page.left, "over", where);
+      same(page.focused, page.fold, `${where}: the fold button has the focus`);
+      await fold();
+      assert.equal(page.left, "bar", where);
+      same(page.focused, page.fold, `${where}: it still has it`);
+    });
+  }
 });
 
 test("a list under its usual width says so to the styles, for a finger's rows, and one under 288 for all", async () => {
