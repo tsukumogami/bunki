@@ -862,7 +862,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       // start that named no session replaces the notice of the one before it,
       // with none when it has no warnings.
       if (warnings !== undefined || id === "") {
-        setWarnings(id === "" ? nameless(root) : id, warnings ?? null);
+        // One sent before the window had a workspace belongs to its first.
+        setWarnings(id === "" ? nameless(root ?? rootNow.current) : id, warnings ?? null);
       }
       const now = rootNow.current;
       const left = now !== root;
@@ -947,6 +948,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const choose = useCallback(
     (picked: string) => {
       if (picked !== rootNow.current) {
+        // What a start without a session's name warned of while the window had
+        // no workspace goes with it to its first.
+        setWarned((old) => old.map((w) => (w.id === nameless(null) ? { ...w, id: nameless(picked) } : w)));
         rootNow.current = picked;
         workspace?.choose(picked);
         setRoot(picked);

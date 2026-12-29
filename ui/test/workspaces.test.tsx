@@ -67,6 +67,8 @@ class Core {
   posts: { path: string; body: string }[] = [];
   startAnswer: unknown = { result: "started", id: "started-1" };
   sendAnswer: unknown = { result: "delivered" };
+  runAs: unknown[] = [];
+  lastMake: unknown = null;
   // gone says bunki-core doesn't answer.
   gone = false;
   readonly fetch: Fetch = async (input, init) => {
@@ -88,6 +90,9 @@ class Core {
     if (method === "POST" && path === "/api/tasks") {
       return reply(200, this.startAnswer);
     }
+    if (method === "POST" && path === "/api/makes") {
+      return reply(200, { result: "started", id: "m-1" });
+    }
     if (method === "POST" && path.endsWith("/messages")) {
       return reply(200, this.sendAnswer);
     }
@@ -101,9 +106,9 @@ class Core {
       case "/api/workspaces":
         return reply(200, this.workspaces);
       case "/api/run-as":
-        return reply(200, { schema: "bunki.run-as/v1", options: [] });
+        return reply(200, { schema: "bunki.run-as/v1", options: this.runAs });
       case "/api/makes":
-        return reply(200, { schema: "bunki.makes/v1", current: null, last: null, records: [] });
+        return reply(200, { schema: "bunki.makes/v1", current: null, last: this.lastMake, records: [] });
       case "/api/lineage":
         return reply(200, { schema: "bunki.lineage/v1", workspace_root: HERON, status: "ok", links: [] });
     }
@@ -593,6 +598,84 @@ test("warnings of a start that named no session show over its own workspace's Ov
     assert.ok(!page.root.textContent.includes("made up"), "another workspace's warning shows here");
     await page.change(HERON);
     assert.ok(page.root.textContent.includes("made up"));
+  });
+});
+
+for (const [when, early] of [
+  ["before", true],
+  ["after", false],
+] as const) {
+  test(`warnings of a start sent before the window had a workspace show in its first, answered ${when} it was chosen`, async (t) => {
+    const core = new Core();
+    const late = heldUp();
+    core.held.set("POST /api/tasks", late.until);
+    core.startAnswer = { result: "started", id: "", warnings: ["niwa: warning: made up"] };
+    await withPage(t, { core, root: null }, async (page) => {
+      await page.startNew("a long job", HERON);
+      if (early) {
+        await late.answer();
+      }
+      await page.click(one(page.root, "wordmark"));
+      await page.click(page.line(HERON));
+      await late.answer();
+      assert.ok(page.root.textContent.includes("made up"));
+      await page.change(WREN);
+      assert.ok(!page.root.textContent.includes("made up"));
+    });
+  });
+}
+
+test("a Start pressed just before going to another workspace and back is sent, though gh answers only then", async (t) => {
+  const core = new Core();
+  core.runAs = [
+    { id: "", label: "Plain request", opensPullRequest: false },
+    { id: "opens-one", label: "opens-one", opensPullRequest: true },
+  ];
+  await withPage(t, { core }, async (page) => {
+    await page.click(one(page.root, "rail-new"));
+    const kind = page.field("new-task-run-as");
+    await page.type(kind, "opens-one", "change");
+    Reflect.deleteProperty(kind, "value");
+    assert.equal(selectedValue(kind), "opens-one");
+    const gh = heldUp();
+    page.bridge.githubSignIn = async () => {
+      await gh.until;
+      return "signed-in" as const;
+    };
+    await page.type(page.field("new-task-text"), "a long job");
+    await page.submit("new-task-form");
+    await page.change(WREN);
+    await page.change(HERON);
+    assert.equal(core.posts.length, 0);
+    await gh.answer();
+    assert.deepEqual(core.posts.map((p) => p.path), ["/api/tasks"]);
+    assert.ok(core.posts[0]?.body.includes("a long job"));
+  });
+});
+
+test("a workspace made for one workspace's form isn't chosen in another's, though the make starts only after the change", async (t) => {
+  const core = new Core();
+  const late = heldUp();
+  core.held.set("POST /api/makes", late.until);
+  await withPage(t, { core }, async (page) => {
+    await page.click(one(page.root, "topbar-workspace"));
+    await page.click(one(page.main, "chooser-make"));
+    await page.click(one(page.main, "make-open"));
+    await page.type(page.field("make-name"), "robin");
+    await page.type(page.field("make-folder"), "/work/robin");
+    await page.type(page.field("make-repos"), "made-up/robin");
+    await page.submit("make-form");
+    assert.deepEqual(core.posts.map((p) => p.path), ["/api/makes"]);
+    await page.change(WREN);
+    core.workspaces = { ...core.workspaces, workspaces: [...core.workspaces.workspaces, workspace("/work/robin")] };
+    core.lastMake = { id: "m-1", result: "finished", reason: "", sentence: "", detail: "", name: "robin", folder: "/work/robin", repos: [] };
+    await late.answer();
+    await page.poll();
+    await page.click(one(page.root, "rail-new"));
+    assert.equal(selectedValue(page.field("new-task-workspace")), WREN);
+    await page.change(HERON);
+    await page.click(one(page.root, "rail-new"));
+    assert.equal(selectedValue(page.field("new-task-workspace")), "/work/robin");
   });
 });
 

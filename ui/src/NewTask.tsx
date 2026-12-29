@@ -435,6 +435,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const problem = problems.find((p) => p.subject === form.workspace)?.error;
   const withheld = cannotStart(workspaces, problem, form.workspace);
   const opens = pullRequestKind(form, runAs, chosen);
+  const opensNow = useRef(opens);
+  opensNow.current = opens;
   // github is the GitHub notice and the kind it was asked for; it's drawn
   // only while that kind is the one chosen. githubAsk goes up with each pick
   // and each Start, so an answer to an earlier question is dropped.
@@ -472,10 +474,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }, []);
 
   // reload reads the workspaces again and chooses the row pick finds, if any,
-  // then shows the new-task form.
+  // in whose form, then shows the new-task form.
   const reload = useCallback(
-    async (pick: (rows: Workspace[]) => Workspace | undefined) => {
-      const whose = hereNow.current;
+    async (whose: string, pick: (rows: Workspace[]) => Workspace | undefined) => {
       const r = await readWorkspaces();
       if (!live.current) {
         return;
@@ -709,7 +710,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // one is live, or the new-task box if the record is gone.
   const openRecord = useCallback(
     async (id: string) => {
-      change(hereNow.current, () => ({ notice: null }));
+      const whose = hereNow.current;
+      change(whose, () => ({ notice: null }));
       setRecordNotice(null);
       const r = await getMakes(fetchFn);
       if (!live.current) {
@@ -731,7 +733,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       if (found !== undefined) {
         showRecord(found);
       } else {
-        await reload(() => undefined);
+        await reload(whose, () => undefined);
       }
     },
     [fetchFn, onRefused, reload, showRecord, change],
@@ -783,7 +785,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       return;
     }
     const kept = record;
-    void reload((rows) => recordWorkspace(rows, kept));
+    void reload(hereNow.current, (rows) => recordWorkspace(rows, kept));
   }, [record, reload]);
 
   const confirmDismiss = useCallback(async () => {
@@ -791,6 +793,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       return;
     }
     const kept = record;
+    const whose = hereNow.current;
     setAsking(true);
     setRecordNotice(null);
     const r = await dismissMake(fetchFn, kept.id);
@@ -799,7 +802,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     switch (r.result) {
       case "dismissed":
         setUnread((u) => u.filter((k) => k.id !== kept.id));
-        await reload((rows) => rows.find((w) => w.root === kept.folder) ?? rows.find((w) => w.name === kept.name));
+        await reload(whose, (rows) => rows.find((w) => w.root === kept.folder) ?? rows.find((w) => w.name === kept.name));
         return;
       case "refused":
         setRecordNotice({ repo: "", sentence: r.sentence !== "" ? r.sentence : fallbackSentence(r.reason), detail: r.detail });
@@ -815,11 +818,16 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     }
   }, [fetchFn, record, asking, reload, onRefused]);
 
-  const makeStarted = useCallback((id: string, sent: MakeFields) => {
-    makingFor.current = hereNow.current;
-    setRun({ id, kind: "make", name: sent.name.trim(), folder: sent.folder.trim(), listed: false, steps: [], repos: [] });
-    setMode("making");
-  }, []);
+  // The make form calls the one it had as its button was pressed, so here is the
+  // workspace the window showed then.
+  const makeStarted = useCallback(
+    (id: string, sent: MakeFields) => {
+      makingFor.current = here;
+      setRun({ id, kind: "make", name: sent.name.trim(), folder: sent.folder.trim(), listed: false, steps: [], repos: [] });
+      setMode("making");
+    },
+    [here],
+  );
 
   const submit = useCallback(
     async (e: FormEvent) => {
@@ -833,18 +841,17 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       change(here, () => ({ starting: true, notice: null }));
       // The person may have signed in since the pick, so gh is asked again.
       // A case the form is already showing doesn't hold the start; a new one
-      // shows first, and the next press starts. An answer that's no longer
-      // current means what Run as offers changed while gh was asked, so this
-      // press isn't sent as something the person didn't choose, unless it's
-      // the window that changed its workspace: this form is as it was then.
+      // shows first, and the next press starts. When this workspace's form has
+      // another kind by the time gh answers, the press isn't sent as something
+      // the person didn't choose. A window that shows another workspace by then,
+      // or has been to one and back, left this form as it was.
       if (opens !== null && bridge !== undefined) {
         const ask = ++githubAsk.current;
         const problem = await askGithub(bridge);
-        const current = ask === githubAsk.current;
-        if (current) {
+        if (ask === githubAsk.current) {
           setGithub(problem === null ? null : { kind: opens, problem });
         }
-        if ((!current && hereNow.current === here) || (problem !== null && problem !== githubShown)) {
+        if ((hereNow.current === here && opensNow.current !== opens) ||(problem !== null && problem !== githubShown)) {
           busy.current.delete(here);
           change(here, () => ({ starting: false }));
           return;

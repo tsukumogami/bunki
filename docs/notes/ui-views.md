@@ -361,9 +361,8 @@ there. A start handed over from another window always opens its session.
 
 `ui/src/Chooser.tsx` draws the screen in both kinds of window. App opens it with
 `openWorkspaces`, which also reads the workspaces again. A window that has no workspace, or whose
-workspace is gone, shows it by itself (`choosing`), with "Choose a workspace for this window" or the
-sentence that says it's gone; there the menu has no Workspaces in the first case, since the
-screen is all there is.
+workspace is gone, shows it by itself (`choosing`), with "Which workspace should this window show?"
+or the sentence that says it's gone. The menu has Workspaces there too.
 
 `choose` in App.tsx changes the workspace without loading the page again, so what a session or a
 start left behind outlives it. An answer that comes late must look at what the window shows by
@@ -374,7 +373,10 @@ then, not at what it showed when it asked:
 - The new-session form keeps a set of entries for each workspace (`AllEntered` in `NewTask.tsx`),
   as long as the page lives. What's written before the window has a workspace goes with it to the
   first one. A start's answer goes to the set it was sent from, and opens its session only if the
-  window still shows that workspace (`rootNow`, `startedSession`).
+  window still shows that workspace (`rootNow`, `startedSession`). A workspace that's made, or a
+  record dismissed, is chosen in the set the button was pressed in.
+- What a start that named no session warned of shows in the workspace it was sent from, or, sent
+  before the window had one, in its first.
 - A list asked for before the change isn't shown, and a lost connection leaves the last list, cut
   to the workspace the window shows.
 - A notification's click for a session of another workspace asks for that workspace's window
