@@ -1,7 +1,8 @@
 name: CI
 
 # A draft pull request runs the Linux jobs only. The macOS jobs (core-macos,
-# desktop-macos and install-route-macos) run on a ready one and on main.
+# desktop-macos and install-route-macos) run on a ready one, on main and on a
+# maintenance branch, release/<major>.<minor>, which a patch is released from.
 # ready_for_review starts a run when a draft is marked ready, at the same head
 # and with no new commit. Naming types replaces the default list, so opened,
 # synchronize and reopened are named too.
@@ -14,11 +15,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [main]
+    branches: [main, 'release/[0-9]+.[0-9]+']
 
 # A newer run of the same pull request, from a push or from marking it ready,
-# cancels the one before it. A push to main is a group of its own, so its run
-# is never cancelled.
+# cancels the one before it. A push to one of those branches is a group of its
+# own, so its run is never cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

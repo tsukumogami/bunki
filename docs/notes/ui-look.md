@@ -55,7 +55,9 @@ were chosen for the look, not because a pair failed.
 views in `ui/test/views.tsx` and reads `ui/src` for one that no view draws, so
 a new control needs a view there. It works the stylesheet out with
 `ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
-of selector is added there.
+of selector is added there. It skips the rules for a low window, so it throws on
+each that its `LOW_RULES` doesn't list whole: a new or changed one is listed
+there with the reason why it hides nothing.
 
 The agent's text in the conversation goes through `AgentText` in
 `ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write

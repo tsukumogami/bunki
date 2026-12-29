@@ -462,6 +462,40 @@ function notDrawn(found: Written[]): string[] {
     .map((w) => `${w.where}: no view draws this ${w.tag}${w.classes.length > 0 ? ` (${w.classes.map((way) => way.join(" ")).join(", ")})` : ""}`);
 }
 
+test("in a low window only the page's own listed rules are let through: any other rule, property or value is refused", () => {
+  const low = "(max-height: 30rem)";
+  const scrolls = "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)";
+  const read = (media: string, selector: string, declarations: string): Sheet =>
+    readSheet(`${css}\n@media ${media} {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
+  const refused = (media: string, selector: string, declarations: string): void => {
+    assert.throws(() => read(media, selector, declarations), /is outside what this reads/, `${selector} { ${declarations} }`);
+  };
+  const hides = [
+    "display: none", "display: contents", "visibility: hidden", "opacity: 0",
+    "position: absolute", "left: -9999px", "transform: scale(0)", "z-index: -1", "margin-left: -200vw",
+    "width: 0", "width: 1px", "max-width: 0", "height: 0", "height: 1px", "max-height: 0", "flex: 0 1 0",
+    "overflow: hidden", "overflow-y: hidden", "overflow-x: hidden", "clip-path: inset(50%)",
+    "font-size: 0", "line-height: 0", "text-indent: -9999px", "color: transparent", "some-new-property: 1",
+  ];
+  for (const media of [low, scrolls]) {
+    for (const hide of hides) {
+      for (const selector of [".permission-deny", ".conversation-foot", ".message-box"]) {
+        refused(media, selector, hide);
+      }
+    }
+  }
+  // A listed rule passes whole, under its own condition and selector, and no other way.
+  const caption = ".message-box:has(.send-mode) > .label";
+  const away = "position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset(50%)";
+  assert.doesNotThrow(() => read(low, caption, away));
+  refused(scrolls, caption, away);
+  refused(low, ".message-box > .label", away);
+  refused(low, `${caption},\n  .permission-deny`, away);
+  refused(low, caption, `${away};\n    color: transparent`);
+  assert.doesNotThrow(() => read(low, ".message-box textarea", "height: 2.25rem"));
+  refused(low, ".message-box textarea", "height: 0.25rem");
+});
+
 test("every control written in src/ is a button, a link or a summary, and some view draws it", () => {
   const found = readdirSync("src")
     .filter((f) => f.endsWith(".tsx"))

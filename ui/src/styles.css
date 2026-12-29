@@ -1222,7 +1222,6 @@ code,
 }
 
 .message-box button {
-  justify-self: start;
   align-self: flex-start;
 }
 

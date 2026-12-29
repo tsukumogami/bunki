@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
-// A permission card or a question arrives on a timer, above things the person
-// may be about to press, and it moves when something above it comes or goes.
+// A permission card or a question arrives on a timer, where the person may be
+// about to press something: on the Waiting screen above the other cards, in a
+// conversation over the message box. It moves when something above it comes or
+// goes.
 // This file keeps its buttons from taking a click or a key press meant for what
 // was there before.
 
