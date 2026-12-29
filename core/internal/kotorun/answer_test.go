@@ -128,8 +128,44 @@ func TestAnswerNeedSaysWhetherKotoRan(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.SearchPath = []string{broken}
-	if _, err := r.AnswerNeed(ctx, s, dir, o, n, d); !errors.Is(err, ErrNotStarted) {
+	_, err := r.AnswerNeed(ctx, s, dir, o, n, d)
+	if !errors.Is(err, ErrNotStarted) {
 		t.Errorf("a koto that can't start: %v, want ErrNotStarted", err)
+	}
+	for _, v := range []string{"made-up-", "store.invalid", "KOTO_SESSION"} {
+		if strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), v) {
+			t.Errorf("the error of a koto that can't start holds %s", v)
+		}
+	}
+}
+
+// The error of an answer whose output went past its limit is that limit's alone,
+// whatever koto printed of what it was given.
+func TestAnswerNeedThatPrintsTooMuchSaysOnlyThat(t *testing.T) {
+	_, _, err := answer(context.Background(), t, fmt.Sprintf("env\nhead -c %d /dev/zero\nenv\nenv >&2\nexit 3\n", AnswerMaxAnswer), "Yes")
+	if !errors.Is(err, ErrAnswerTooLarge) {
+		t.Fatal("an answer past the output limit didn't end as ErrAnswerTooLarge")
+	}
+	if err.Error() != ErrAnswerTooLarge.Error() || strings.Contains(err.Error(), "made-up") {
+		t.Error("the error of an answer past the output limit isn't that limit's alone")
+	}
+}
+
+// The settings sit behind a function in a run's description, so no print of one
+// shows them.
+func TestAnInvocationPrintsNoSetting(t *testing.T) {
+	inv := invocation{args: []string{"x"}, store: testSettings(t).StoreEnv}
+	if len(inv.store()) != 6 {
+		t.Fatal("the invocation doesn't hold the six settings")
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+		// As a field too, where fmt calls no method of it.
+		text := fmt.Sprintf(verb, inv) + fmt.Sprintf(verb, struct{ inv invocation }{inv})
+		for _, v := range []string{"made-up", "store.invalid", fmt.Sprintf("%x", "made-up")} {
+			if strings.Contains(text, v) {
+				t.Errorf("%s of an invocation shows a setting", verb)
+			}
+		}
 	}
 }
 
@@ -181,6 +217,23 @@ func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
 		},
 		"acct.store.invalid:9000":                     {"on acct.store.invalid": true, "9000": false},
 		"https://made-up-user:made-up-pass@h.invalid": {"made-up-pass": true, "made-up-user": true, "on h.invalid": true, "https": false},
+		"https://h.invalid/account-0123/b?token=made-up-key&n=1": {
+			"in account-0123": true, "with made-up-key": true, "token": false, "n": false, "desk": false,
+		},
+		"https://account-0123.h.invalid":     {"for account-0123": true, "account": false},
+		"https://made%2Dup%2Duser@h.invalid": {"made%2Dup%2Duser": true, "made-up-user": true},
+		"https://h.invalid/made%2Dup%2Dbox":  {"made%2Dup%2Dbox": true, "in made-up-box": true},
+		"https://h.invalid/%4Dade-up-box":    {"%4Dade-up-box": true, "in Made-up-box": true, "in made-up-box": true, "desk": false},
+		"https://h.invalid/%C3%89made-up":    {"in Émade-up": true, "desk": false},
+		"https://u:%4Dade-up-w%@h.invalid/":  {"with %4Dade-up-w%": true, "desk": false},
+		"s.invalid/account-0123":             {"on s.invalid": true, "in account-0123": true, "desk": false},
+		"//s.invalid/x":                      {"on s.invalid": true, "desk": false},
+		"https://h.invalid/?t=made%2Dup%2Dt": {"with made-up-t": true, "desk": false},
+		// Addresses that url.Parse refuses.
+		"https://u:made%2Dup%2Dpass@h.invalid:port/": {"with made-up-pass": true, "desk": false},
+		"https://me:pw%@h.invalid/account-0123":      {"with pw%": true, "me": true, "on h.invalid": true, "in account-0123": true, "desk": false},
+		"https://h.invalid:port/x":                   {"on h.invalid": true, "on h.invalid:port": true, "desk": false},
+		"https://[::1]:port/x":                       {"on ::1": true, "desk": false},
 	} {
 		at := holdsAny([]string{"KOTO_SESSION_CLOUD_ENDPOINT=" + address})
 		for text, want := range texts {

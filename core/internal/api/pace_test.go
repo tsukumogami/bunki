@@ -52,6 +52,7 @@ func newPaced(t *testing.T) *paced {
 	if err := fixture.SetModeInteractive(l.KotoDir); err != nil {
 		t.Fatal(err)
 	}
+	api.EmptyEnvironment(t)
 	t.Setenv("HOME", l.Home)
 	t.Setenv("CLAUDE_CONFIG_DIR", l.ClaudeHome)
 

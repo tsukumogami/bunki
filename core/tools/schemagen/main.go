@@ -1,8 +1,9 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
-// schema/bunki.call.v1.json, schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
-// schema/bunki.needs.v1.json, schema/bunki.need-answer.v1.json,
-// schema/bunki.need-answered.v1.json, schema/bunki.wait.v1.json,
+// schema/bunki.call.v1.json, schema/bunki.lineage.v1.json,
+// schema/bunki.steps.v1.json, schema/bunki.needs.v1.json,
+// schema/bunki.need-answer.v1.json, schema/bunki.need-answered.v1.json,
+// schema/bunki.wait.v1.json,
 // schema/bunki.mode.v1.json, schema/bunki.agents.v1.json,
 // schema/bunki.agent.v1.json and schema/bunki.feed.v1.json, from the Go
 // types bunki-core encodes them with, so the committed schemas can't drift

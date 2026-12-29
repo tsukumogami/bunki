@@ -548,6 +548,12 @@ func TestEndToEnd(t *testing.T) {
 	if t.Failed() {
 		t.Logf("bunki-core stderr:\n%s", stderr.String())
 	}
+	// A press was answered above, so bunki-core has had these settings.
+	for _, kv := range fixture.StoreEnv() {
+		if name, value, _ := strings.Cut(kv, "="); name != "KOTO_SESSION_BACKEND" && strings.Contains(stderr.String(), value) {
+			t.Errorf("bunki-core's standard error holds the value of %s", name)
+		}
+	}
 
 	t.Run("niwa calls", func(t *testing.T) {
 		data, err := os.ReadFile(l.CallsLog())

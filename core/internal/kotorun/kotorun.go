@@ -349,14 +349,15 @@ type Runner struct {
 // readonlycheck holds this package to that. max is the most standard output
 // the run may print, and cut the longest it may take, Timeout when it's 0.
 // store, which only an answer has, is the asking session's store settings: koto
-// gets them in place of KOTO_SESSION_BACKEND=local. Only run reads it.
+// gets them in place of KOTO_SESSION_BACKEND=local. They sit behind a function, so
+// no print of an invocation shows one. Only run calls it.
 type invocation struct {
 	args []string
 	dir  string
 	max  int
 	cut  time.Duration
 
-	store []string
+	store func() []string
 }
 
 // List runs `koto session list --execution-dir <dir>` from dir. A run that
@@ -595,8 +596,10 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	cmd.Err = nil
 	cmd.Dir = inv.dir
 	cmd.Env = Env(syscall.Environ(), r.SearchPath)
+	var store []string
 	if inv.store != nil {
-		cmd.Env = append(niwarun.Env(syscall.Environ(), r.SearchPath), inv.store...)
+		store = inv.store()
+		cmd.Env = append(niwarun.Env(syscall.Environ(), r.SearchPath), store...)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -635,7 +638,7 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	unwritten := inv.store != nil && (saysUnwritten(out.buf) || saysUnwritten(said.buf))
 	var holds func(string) bool
 	if inv.store != nil {
-		holds = holdsAny(inv.store)
+		holds = holdsAny(store)
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {

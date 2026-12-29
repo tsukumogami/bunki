@@ -139,7 +139,7 @@ func (s *Server) pressAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.answers.AnswerNeed(ctx, settings, dir, option, a.raiser, kotorun.DecisionOf(a.id))
-	writeJSON(w, needs.Settle(label, res, err, func() needs.Standing { return needs.Stands(ctx, s.answers, a.id) }))
+	writeJSON(w, needs.Settle(label, a.raiser.Arg(), res, err, func() needs.Standing { return needs.Stands(ctx, s.answers, a.id) }))
 }
 
 // notOpen is what a press says when the read before it doesn't find a need the

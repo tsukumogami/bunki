@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import {
   dismissMake,
   getMakes,
@@ -15,6 +16,9 @@ import { askGithub, GithubNotice, type GithubProblem } from "./GithubNotice";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
 import type { Bridge } from "./notify";
 import { startsWithheld } from "./SetupBand";
+import { SETTLE_MS } from "./cardPlace";
+import { settles } from "./settle";
+import { LOST } from "./TaskList";
 import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
 import type { MakeLast, MakeRecord, MakeRun, Makes, Problem, RunAs, Workspace, Workspaces } from "./types";
 
@@ -40,6 +44,17 @@ export const CANT_START = "A session can't start here until these clone.";
 // can't read, and CANT_START_UNLISTED stands alone.
 export const CANT_START_UNREAD = "A session can't start here until niwa reads it again.";
 export const CANT_START_UNLISTED = "This workspace isn't in niwa's list now. A session can't start here until it is.";
+// CANT_START_LOST stands above Start while the last list read got no answer.
+export const CANT_START_LOST = `${LOST} You can start this once it's back.`;
+// NOTHING_CHOSEN is the line under the title with no workspace chosen, and
+// CHOOSE_ONE says above Start what to do about it. CHOOSE is what the closed
+// list of workspaces shows then.
+export const NOTHING_CHOSEN = "No workspace chosen.";
+export const CHOOSE_ONE = "Choose a workspace under More options.";
+export const CHOOSE = "Choose a workspace";
+export const MORE_OPTIONS = "More options";
+// WRITE_FIRST stands beside Start once it was pressed with nothing written.
+export const WRITE_FIRST = "Write what the session should do first.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
 export const DISMISS_NOT_SENT = "bunki didn't dismiss this record.";
 export const OPEN_RECORD = "Open";
@@ -59,6 +74,28 @@ export function workspaceLabel(w: Workspace): string {
 // unlistedLabel names the chosen workspace while niwa's list lacks it.
 export function unlistedLabel(root: string): string {
   return `${root.split("/").filter(Boolean).pop() ?? root} (${root}) - not in niwa's list now`;
+}
+
+// whereLine is the line under the title. It says what the closed part holds, so
+// nothing out of the ordinary hides there: the chosen workspace, with its folder
+// when another has its name, and how the session runs unless that's a plain
+// request.
+export function whereLine(workspaces: Workspace[], form: Form, runAs: RunAs[]): string {
+  if (form.workspace === "") {
+    return NOTHING_CHOSEN;
+  }
+  const chosen = workspaces.find((w) => w.root === form.workspace);
+  const name = chosen?.name ?? form.workspace.split("/").filter(Boolean).pop() ?? form.workspace;
+  const shared = workspaces.some((w) => w.root !== form.workspace && w.name === name);
+  const kind = shownRunAs(workspaces, form, runAs).find((o) => o.id === form.runAs && o.id !== PLAIN.id);
+  return `In ${name}${shared ? ` (${form.workspace})` : ""}${kind === undefined ? "" : `, run as ${kind.label}`}.`;
+}
+
+// choiceNeeded says a person has to choose under More options before a session
+// can start: none is chosen, nothing can start in the one that is, or there is
+// none yet and one has to be made.
+export function choiceNeeded(workspaces: Workspaces | "failed" | null, withheld: string | null, root: string): boolean {
+  return canOfferMake(workspaces) && (root === "" || withheld !== null || notFinished(workspaces, root));
 }
 
 // notFinished says whether the chosen workspace is one a task can't start
@@ -101,12 +138,19 @@ export type StartNotice =
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-sent" };
 
-// canStart says whether Start is enabled: not while a start runs, not
+// canStart says whether a start may be sent: not while a start runs, not
 // while the connection to bunki is lost, not without a workspace, not for a
 // workspace that isn't finished or that cannotStart says no to (withheld), and
 // not for a request that's empty or only whitespace.
 export function canStart(form: Form, starting: boolean, lost = false, withheld = false): boolean {
-  return !starting && !lost && !withheld && form.workspace !== "" && form.text.trim() !== "";
+  return onlyTextMissing(form, starting, lost, withheld) && form.text.trim() !== "";
+}
+
+// onlyTextMissing says nothing but an empty request can still hold a start.
+// Start can be pressed then, and with nothing written the press leads to the box
+// for it.
+function onlyTextMissing(form: Form, starting: boolean, lost: boolean, withheld: boolean): boolean {
+  return !starting && !lost && !withheld && form.workspace !== "";
 }
 
 // fallbackSentence names the reason word when the core sent no sentence.
@@ -230,6 +274,14 @@ export function offeredRunAs(runAs: RunAs[], chosen: Workspace | undefined): Run
   return chosen?.skills === true ? runAs : [PLAIN];
 }
 
+// shownRunAs is what Run as lists for the form's workspace. What a workspace out
+// of niwa's list enables isn't known, and nothing starts there, so the choice made
+// while it was listed stays as it is.
+function shownRunAs(workspaces: Workspace[], form: Form, runAs: RunAs[]): RunAs[] {
+  const chosen = workspaces.find((w) => w.root === form.workspace);
+  return chosen === undefined && form.workspace !== "" ? runAs : offeredRunAs(runAs, chosen);
+}
+
 // pullRequestKind is the id of the kind Run as shows for the form's workspace
 // when a session run as it opens a pull request, and null for any other.
 export function pullRequestKind(form: Form, runAs: RunAs[], chosen: Workspace | undefined): string | null {
@@ -254,9 +306,11 @@ interface Entered {
   chosen: boolean;
   starting: boolean;
   notice: StartNotice | null;
+  // more says More options is open.
+  more: boolean;
 }
 
-const NOTHING_ENTERED: Entered = { form: { workspace: "", runAs: PLAIN.id, name: "", text: "" }, chosen: false, starting: false, notice: null };
+const NOTHING_ENTERED: Entered = { form: { workspace: "", runAs: PLAIN.id, name: "", text: "" }, chosen: false, starting: false, notice: null, more: false };
 
 // AllEntered is what the form holds for each workspace the window has shown, by
 // its root, and under "" while it has none. What was entered then goes with the
@@ -299,6 +353,9 @@ interface Props {
   // turn is the turn of the page's timer that list was asked for in. One asked
   // for over a workspaces document has the turn of the list before it.
   turn?: number | undefined;
+  // toMake goes up each time the person asks for the form to make a workspace
+  // in: More options, which holds that, opens then.
+  toMake?: number | undefined;
   // setupReads goes up each time the desktop app has checked the setup
   // again, and when a workspace the document lacks can be read again: the
   // form then reads the workspaces document again, keeping what was typed.
@@ -323,7 +380,7 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], turn = 0, setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], turn = 0, toMake = 0, setupReads = 0, onSetupRead, bridge }: Props) {
   // readWorkspaces reads the workspaces document. An answer older than one
   // already taken gives that one instead, so it undoes nothing. out counts the
   // reads under way.
@@ -365,7 +422,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setEntered({ of: new Map(entered.of).set(here, { ...(entered.of.get("") ?? NOTHING_ENTERED), chosen: false }), movedTo: here });
     }
   }
-  const { form, chosen: formChosen, starting, notice } = entered.of.get(here) ?? NOTHING_ENTERED;
+  const { form, chosen: formChosen, starting, notice, more } = entered.of.get(here) ?? NOTHING_ENTERED;
   const change = useCallback((whose: string, to: (was: Entered) => Partial<Entered>) => {
     setEntered(({ of, movedTo }) => {
       const at = whose === "" && movedTo !== null ? movedTo : whose;
@@ -420,6 +477,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     }
   }, [hidden, notice, here, change]);
   const [mode, setMode] = useState<Mode>("task");
+  // unwritten says Start was pressed with nothing written. It ends as something is
+  // written, and as the person leaves the form or it shows another workspace's.
+  const [unwritten, setUnwritten] = useState(false);
+  const written = form.text.trim() !== "";
   const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
   const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
   const [run, setRun] = useState<MakeRun | null>(null);
@@ -438,6 +499,61 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
   const problem = problems.find((p) => p.subject === form.workspace)?.error;
   const withheld = cannotStart(workspaces, problem, form.workspace);
+  // The line about an empty box ends too as another reason turns Start off, which
+  // stands above Start then.
+  const stopped = lost || withheld !== null || notFinished(workspaces, form.workspace);
+  useLayoutEffect(() => setUnwritten(false), [written, hidden, here, mode, stopped]);
+  // More options opens by itself as a choice in it comes to be needed, as the
+  // form is shown while one is, and as the person comes to make a workspace. After
+  // that it's the person's to close: the reason stands above Start either way. It
+  // never closes under them.
+  const needed = !hidden && choiceNeeded(workspaces, withheld, form.workspace);
+  useLayoutEffect(() => {
+    if (needed) {
+      change(here, () => ({ more: true }));
+    }
+  }, [needed, here, change]);
+  // It closes as the person leaves the form, so New session never opens on it.
+  useLayoutEffect(() => {
+    if (hidden && more) {
+      change(here, () => ({ more: false }));
+    }
+  }, [hidden, more, here, change]);
+  const openedFor = useRef(toMake);
+  useLayoutEffect(() => {
+    if (!hidden && openedFor.current !== toMake) {
+      openedFor.current = toMake;
+      change(here, () => ({ more: true }));
+    }
+  }, [toMake, hidden, here, change]);
+  // Then the button to make one is brought into view, after the page has gone to its
+  // top for the new view (App.tsx). The second click of a double-click lands on
+  // whatever has come under the pointer, so for a moment the form takes none.
+  const makeButton = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null);
+  const broughtFor = useRef(toMake);
+  useEffect(() => {
+    if (hidden || !more || broughtFor.current === toMake) {
+      return;
+    }
+    broughtFor.current = toMake;
+    makeButton.current?.scrollIntoView?.({ block: "nearest" });
+    const until = performance.now() + SETTLE_MS;
+    const drop = (e: MouseEvent) => {
+      // A key's click, and a screen reader's, counts no clicks.
+      if (e.detail > 0 && e.timeStamp < until && section.current?.contains(e.target as Node | null) === true) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener("mousedown", drop, true);
+    document.addEventListener("click", drop, true);
+    return () => {
+      document.removeEventListener("mousedown", drop, true);
+      document.removeEventListener("click", drop, true);
+    };
+  }, [toMake, hidden, more]);
+  const setMore = useCallback((open: boolean) => change(here, () => ({ more: open })), [here, change]);
   const opens = pullRequestKind(form, runAs, chosen);
   const opensNow = useRef(opens);
   opensNow.current = opens;
@@ -865,7 +981,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       busy.current.delete(here);
       // The form keeps the person's own choice, not what stood in for it.
       const next = afterStart(form, r);
-      change(here, () => ({ starting: false, ...next }));
+      // A session that started leaves More options closed for the next one. What
+      // was chosen there stays, and the line under the title names it.
+      change(here, () => ({ starting: false, ...next, ...(r.result === "started" ? { more: false } : {}) }));
       if (next === null) {
         onRefused?.();
         return;
@@ -901,7 +1019,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   if (mode === "make-form") {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeForm
           fetchFn={fetchFn}
@@ -921,7 +1039,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }
   if (mode === "making" && run !== null) {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeView run={run} />
       </section>
@@ -930,7 +1048,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   if (mode === "record" && record !== null) {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Workspace not finished</h2>
         <RecordView
           record={record}
@@ -957,6 +1075,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       onRetryRecord={(id) => void openRecord(id)}
       makeNotice={makeNotice}
       onMake={openMake}
+      makeButton={makeButton}
+      section={section}
       withheld={withheld}
       runAs={runAs}
       form={form}
@@ -964,6 +1084,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       lost={lost}
       notice={notice}
       github={githubShown}
+      more={more}
+      onMore={setMore}
+      unwritten={unwritten}
+      onUnwritten={() => setUnwritten(true)}
       onChange={changeForm}
       onSubmit={(e) => void submit(e)}
     />
@@ -988,9 +1112,17 @@ interface ViewProps {
   github?: GithubProblem | null | undefined;
   // makeNotice is how the last make ended, when it didn't finish.
   makeNotice?: MakeNotice | null | undefined;
+  // more says More options is open, and onMore is called as it opens or closes.
+  more?: boolean | undefined;
+  onMore?: ((open: boolean) => void) | undefined;
+  // unwritten says Start was pressed with nothing written, which onUnwritten tells.
+  unwritten?: boolean | undefined;
+  onUnwritten?: (() => void) | undefined;
   onChange: (f: Form) => void;
   onSubmit: (e: FormEvent) => void;
   onMake?: (() => void) | undefined;
+  makeButton?: RefObject<HTMLButtonElement | null> | undefined;
+  section?: RefObject<HTMLElement | null> | undefined;
   // onRetryRecord opens the view of a workspace that isn't finished.
   onRetryRecord?: ((id: string) => void) | undefined;
   // unreadable are the records bunki couldn't read, each offered by its
@@ -1012,15 +1144,28 @@ export function NewTaskView({
   notice,
   github = null,
   makeNotice = null,
+  more = false,
+  onMore,
+  unwritten = false,
+  onUnwritten,
   onChange,
   onSubmit,
   onMake,
+  makeButton,
+  section,
   onRetryRecord,
   unreadable = [],
 }: ViewProps) {
+  const text = useRef<HTMLTextAreaElement>(null);
+  const make = canOfferMake(workspaces) && (
+    <button ref={makeButton} type="button" className="make-open" disabled={starting} onClick={onMake}>
+      Make a workspace
+    </button>
+  );
+  const startNotice = notice !== null && <StartNoticeView notice={notice} />;
   let body;
   if (workspaces === null) {
-    body = null;
+    body = startNotice;
   } else if (workspaces === "failed" || workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
     body = (
       <>
@@ -1030,33 +1175,74 @@ export function NewTaskView({
             {CHECKING_AGAIN}
           </p>
         )}
+        {startNotice}
+        {make !== false && (
+          <MoreOptions open={more} onOpen={onMore}>
+            {make}
+          </MoreOptions>
+        )}
       </>
     );
   } else {
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
-    // What a workspace out of niwa's list enables isn't known, and nothing starts
-    // there, so the choice made while it was listed stays as it is.
-    const offered = chosen === undefined && form.workspace !== "" ? runAs : offeredRunAs(runAs, chosen);
+    const offered = shownRunAs(workspaces.workspaces, form, runAs);
+    // The ids of the reasons above Start, which describe it to a screen reader.
+    const reasons = [
+      ...(form.workspace === "" ? ["nothing-chosen"] : []),
+      ...(withheld !== null ? ["cannot-start"] : []),
+      ...(unfinished ? ["not-finished"] : []),
+      ...(lost ? ["start-lost"] : []),
+      ...(notice !== null && notice.kind !== "started" ? ["start-refused"] : []),
+    ];
     body = (
-      <form className="new-task-form" onSubmit={onSubmit}>
-        <label className="label" htmlFor="new-task-workspace">
-          Workspace
-        </label>
-        <select
-          id="new-task-workspace"
-          value={form.workspace}
-          disabled={starting}
-          onChange={(e) => onChange(chooseWorkspace(form, e.target.value, workspaces.workspaces, runAs))}
-        >
-          {/* Without its own option the browser would show the first one as chosen. */}
-          {chosen === undefined && form.workspace !== "" && <option value={form.workspace}>{unlistedLabel(form.workspace)}</option>}
-          {workspaces.workspaces.map((w) => (
-            <option key={w.root} value={w.root}>
-              {workspaceLabel(w)}
-            </option>
-          ))}
-        </select>
+      <form
+        className="new-task-form"
+        onSubmit={(e) => {
+          if (form.text.trim() === "") {
+            e.preventDefault();
+            // The line is drawn before the focus comes, so a screen reader says it
+            // with the box.
+            flushSync(() => onUnwritten?.());
+            text.current?.focus();
+            return;
+          }
+          onSubmit(e);
+        }}
+      >
+        <div className="new-task-field">
+          <label className="label" htmlFor="new-task-text">
+            What should it do?
+          </label>
+          <textarea
+            ref={text}
+            id="new-task-text"
+            value={form.text}
+            disabled={starting}
+            rows={5}
+            aria-invalid={unwritten ? true : undefined}
+            aria-describedby={unwritten ? "unwritten" : undefined}
+            onChange={(e) => onChange({ ...form, text: e.target.value })}
+          />
+        </div>
+        <div className="new-task-field">
+          <label className="label" htmlFor="new-task-name">
+            Name (you can leave this empty)
+          </label>
+          <input
+            id="new-task-name"
+            type="text"
+            value={form.name}
+            disabled={starting}
+            onChange={(e) => onChange({ ...form, name: e.target.value })}
+          />
+        </div>
+        {github !== null && <GithubNotice problem={github} />}
+        {form.workspace === "" && (
+          <p id="nothing-chosen" className="notice" role="status">
+            {CHOOSE_ONE}
+          </p>
+        )}
         {withheld !== null && (
           <p id="cannot-start" className="notice cannot-start" role="status">
             {withheld}
@@ -1064,8 +1250,10 @@ export function NewTaskView({
         )}
         {chosen !== undefined && unfinished && (
           <div className="notice not-finished" role="status">
-            <p>Not cloned: {(chosen.missing ?? []).join(", ")}</p>
-            <p>{CANT_START}</p>
+            <div id="not-finished">
+              <p>Not cloned: {(chosen.missing ?? []).join(", ")}</p>
+              <p>{CANT_START}</p>
+            </div>
             {chosen.make_id !== undefined && chosen.make_id !== "" && (
               <button type="button" className="make-retry" onClick={() => onRetryRecord?.(chosen.make_id ?? "")}>
                 {RETRY}
@@ -1073,59 +1261,88 @@ export function NewTaskView({
             )}
           </div>
         )}
-        <label className="label" htmlFor="new-task-name">
-          Name (optional)
-        </label>
-        <input
-          id="new-task-name"
-          type="text"
-          value={form.name}
-          disabled={starting}
-          onChange={(e) => onChange({ ...form, name: e.target.value })}
-        />
-        <label className="label" htmlFor="new-task-run-as">
-          Run as
-        </label>
-        <select
-          id="new-task-run-as"
-          value={offered.some((o) => o.id === form.runAs) ? form.runAs : PLAIN.id}
-          disabled={starting}
-          aria-describedby={chosen !== undefined && offered.length < runAs.length ? "run-as-no-skills" : undefined}
-          onChange={(e) => onChange({ ...form, runAs: e.target.value })}
-        >
-          {offered.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        {chosen !== undefined && offered.length < runAs.length && (
-          <p id="run-as-no-skills" className="notice no-skills">
-            {NO_SKILLS}
+        {lost && (
+          <p id="start-lost" className="notice" role="status">
+            {CANT_START_LOST}
           </p>
         )}
-        <label className="label" htmlFor="new-task-text">
-          Request
-        </label>
-        <textarea
-          id="new-task-text"
-          value={form.text}
-          disabled={starting}
-          rows={3}
-          onChange={(e) => onChange({ ...form, text: e.target.value })}
-        />
-        {github !== null && <GithubNotice problem={github} />}
-        <button type="submit" aria-describedby={withheld !== null ? "cannot-start" : undefined} disabled={!canStart(form, starting, lost, withheld !== null || unfinished)}>
-          {starting ? STARTING : "Start"}
-        </button>
+        {startNotice !== false && <div id="start-refused">{startNotice}</div>}
+        <div className="new-task-acts">
+          {/* What comes and goes above Start moves it, so it takes no press just after. */}
+          <button
+            type="submit"
+            className="primary"
+            aria-describedby={reasons.length > 0 ? reasons.join(" ") : undefined}
+            disabled={!onlyTextMissing(form, starting, lost, withheld !== null || unfinished)}
+            {...settles("start")}
+          >
+            {starting ? STARTING : "Start"}
+          </button>
+          {unwritten && (
+            <p id="unwritten" className="unwritten">
+              {WRITE_FIRST}
+            </p>
+          )}
+        </div>
+        <MoreOptions open={more} onOpen={onMore}>
+          <div className="new-task-field">
+            <label className="label" htmlFor="new-task-workspace">
+              Workspace
+            </label>
+            <select
+              id="new-task-workspace"
+              value={form.workspace}
+              disabled={starting}
+              onChange={(e) => onChange(chooseWorkspace(form, e.target.value, workspaces.workspaces, runAs))}
+            >
+              {/* Without its own option the browser would show the first one as chosen. */}
+              {form.workspace === "" && (
+                <option value="" disabled>
+                  {CHOOSE}
+                </option>
+              )}
+              {chosen === undefined && form.workspace !== "" && <option value={form.workspace}>{unlistedLabel(form.workspace)}</option>}
+              {workspaces.workspaces.map((w) => (
+                <option key={w.root} value={w.root}>
+                  {workspaceLabel(w)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="new-task-field">
+            <label className="label" htmlFor="new-task-run-as">
+              Run as
+            </label>
+            <select
+              id="new-task-run-as"
+              value={offered.some((o) => o.id === form.runAs) ? form.runAs : PLAIN.id}
+              disabled={starting}
+              aria-describedby={chosen !== undefined && offered.length < runAs.length ? "run-as-no-skills" : undefined}
+              onChange={(e) => onChange({ ...form, runAs: e.target.value })}
+            >
+              {offered.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            {chosen !== undefined && offered.length < runAs.length && (
+              <p id="run-as-no-skills" className="notice no-skills">
+                {NO_SKILLS}
+              </p>
+            )}
+          </div>
+          {make}
+        </MoreOptions>
       </form>
     );
   }
+  const listed = workspaces !== null && workspaces !== "failed" && workspaces.state === "ready" ? workspaces.workspaces : [];
   return (
-    <section className="new-task" aria-label="New session">
+    <section ref={section} className="new-task" aria-label="New session">
       <h2>New session</h2>
+      {listed.length > 0 && <p className="new-task-lead">{whereLine(listed, form, runAs)}</p>}
       {body}
-      {notice !== null && <StartNoticeView notice={notice} />}
       {makeNotice !== null && <MakeNoticeView notice={makeNotice} />}
       {unreadable.length > 0 && (
         <ul className="unreadable-records" aria-label="Records bunki couldn't read">
@@ -1140,12 +1357,18 @@ export function NewTaskView({
           ))}
         </ul>
       )}
-      {canOfferMake(workspaces) && (
-        <button type="button" className="make-open" disabled={starting} onClick={onMake}>
-          Make a workspace
-        </button>
-      )}
     </section>
+  );
+}
+
+// MoreOptions is the form's closed part. The browser opens and closes it, and
+// says so, also when it opens the part to show a word found in it.
+function MoreOptions({ open, onOpen, children }: { open: boolean; onOpen: ((open: boolean) => void) | undefined; children: ReactNode }) {
+  return (
+    <details className="new-task-more" open={open} onToggle={(e) => onOpen?.(e.currentTarget.open)}>
+      <summary>{MORE_OPTIONS}</summary>
+      <div className="new-task-more-body">{children}</div>
+    </details>
   );
 }
 

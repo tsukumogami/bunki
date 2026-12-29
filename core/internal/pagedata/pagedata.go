@@ -1048,7 +1048,7 @@ const (
 	// nothing was.
 	AnswerAnswered = "answered"
 	// AnswerNotKnown: koto was given the answer and nothing says whether it
-	// recorded it.
+	// recorded it, or koto says it applied the answer and the need doesn't show it.
 	AnswerNotKnown = "not_known"
 )
 
@@ -1072,7 +1072,8 @@ const (
 	// AnswerElsewhere: the asking session lives on another machine (Machine).
 	AnswerElsewhere = "elsewhere"
 	// AnswerStoreMismatch: the asking session belongs to another store than the
-	// one its instance's settings name.
+	// one its instance's settings name, and koto refused the answer for it. koto
+	// doesn't refuse every such session: one opened on the local store is answered.
 	AnswerStoreMismatch = "store_mismatch"
 	// AnswerUploadOwed: something koto recorded earlier has to be uploaded
 	// first. Command is what koto says to run.
@@ -1097,8 +1098,8 @@ const (
 	// AnswerNotTaken: koto takes no answer to the need any more, and the need
 	// read again doesn't show why.
 	AnswerNotTaken = "not_taken"
-	// AnswerRefused: koto refused the answer for any other reason, or couldn't
-	// be started.
+	// AnswerRefused: koto refused the answer for any other reason, a conflict
+	// between two copies of the session among them, or couldn't be started.
 	AnswerRefused = "refused"
 )
 

@@ -129,11 +129,13 @@ shapes, so the by-name one is listed first, and checks a harness call with
 an added flag still fails and the real reads still pass. A literal of a
 runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
 `kotorun.NeedID`,
-`kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
-`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`,
+`kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder`,
+`kotorun.LaunchTime`, `kotorun.Option`, `kotorun.Decision`,
+`kotostore.Settings`, `niwarun.SessionID` and `niwarun.Folder`,
 `child.Args` and `child.Program`, may appear
 only in that type's constructor, `AnchorFor`, `NewDir`, `NewNeedID`, `HarnessIDFor`,
-`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID`, `NewFolder`,
+`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewOption`,
+`DecisionOf`, kotostore's `Read`, `NewSessionID`, `NewFolder`,
 `NewArgs` or `NewProgram`
 (rule `validated-literal`; the empty literal, the zero value, is allowed),
 so no value reaches a shape unchecked. `NewSessionName` checks a name's
@@ -142,7 +144,7 @@ outside `core/internal/needs`, kotorun's own besides its declaration
 included, fails rule `ctor-caller`; the self-test plants calls from
 another package, from `core/internal/api` with the request's name, a
 function value and a call inside kotorun, and a call from the needs parse
-as a control. `NewNeedID` is held to the same package the same way. It also holds the hook to one
+as a control. `NewNeedID` and `NewOption` are held to the same package the same way. It also holds the hook to one
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and
 `ApplyAnswer` and `AnswerQuestion`, which answer a permission request or a question,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
@@ -207,32 +209,80 @@ and one that lacks a name koto needs. It never fills a missing one in. The path 
 is the one name koto can do without: left out it isn't passed, and given blank or not
 as text it makes the file one that lacks a name.
 
-`readonlycheck` holds this to one narrow way (rules `koto-backend`,
-`store-settings`, `runner-shape`, `perm-answer`):
+`readonlycheck` is there to catch somebody who leaves this path by mistake: with a
+new caller, a copied method, a renamed function, a second file. It isn't there to
+stop code written to get round it, and doesn't. It doesn't look for log lines as such:
+inside kotorun one can print the values unseen by it (below). In the files built for the system
+it runs on, tests aside, it holds (rules `koto-backend`, `store-settings`,
+`runner-shape`, `runner-args`, `run-dir`, `perm-answer`, `ctor-caller` and
+`validated-literal`):
 
-- Only `core/internal/kotostore/settings.go` may name the seven variables, and
-  no other `KOTO_SESSION_` name. That package may not call `os`'s reads of the
-  environment, and may import only `fsread` from this module, so no helper elsewhere
-  reads it for it.
-- `Settings.StoreEnv()` is the one way to take the values out: nothing else in
-  `kotostore` may read them from the type, and `Settings` may have no field but the
-  one that rule names. The call may stand only as the `store:` of the answer's
-  invocation in kotorun. No other koto run may have a `store:`, the history read
-  included, and only `run` may read it.
+- Only `core/internal/kotostore/settings.go` may hold a string that begins with the
+  name of one of the seven variables, and no file one that begins with another
+  `KOTO_SESSION_` name. kotorun's own `KOTO_SESSION_BACKEND=local` is the one
+  exception. `kotostore` may not call `os`'s reads of the environment, and may import
+  only `fsread` from this module.
+- That package is the one file `settings.go`, held byte for byte to a digest in the
+  check's `pinned.go` (rule `pinned-file`), as `child`'s `command.go` is. Any change
+  to it, a comment's too, fails until the digest there is renewed. Whoever renews it
+  is asked to read first where the values go; the check can't tell whether they did.
+- Only `Server.answerSettings` in `core/internal/api`, which serves the look and the press,
+  may call `kotostore.Read`.
+- In `kotostore` only the method `Settings.StoreEnv` may read the values from the
+  type, and `Settings` may have no field but the one that rule names. The method may
+  stand only as the `store:` of the answer's invocation, uncalled, and only
+  `Runner.AnswerNeed` in kotorun may build that invocation, written out as an argument
+  of `run`. No other koto run may have a `store:`, the history read included, and
+  only `Runner.run` may read it.
+- No package of bunki-core may import `text/template` or `html/template`, which call a
+  method by a name in a string (rule `reflect-import`). None does today.
 - The answer has one shape, with one person, one program name and a validated
   option, session name and decision id. `kotorun.NewOption` is called only from
-  `core/internal/needs`, on the labels koto keeps for the question.
-- Only `pressAnswer` in `core/internal/api`, the handler of a person's press, may
+  `core/internal/needs`.
+- Only `Server.pressAnswer` in `core/internal/api`, the handler of a person's press, may
   call `AnswerNeed`.
+
+The check reads the source one expression at a time, by names and not by following
+values. These things it doesn't hold, and the person who reads a change has to:
+
+- Inside `kotostore` the digest says only that nothing changed since the review. No
+  rule says what `Read`, `pick` and `StoreEnv` do with the values.
+- Inside kotorun `Runner.run` holds the values to start koto, and no rule says what
+  it does with them, nor what `holdsAny` does, which gets them from it. A log line in
+  either passes the check. `TestSettingsReachNobodyButKoto` in `core/internal/api` is
+  there for that: it presses through the real runner with a koto that succeeds, refuses,
+  fails, says it wrote nothing, is killed, prints too much, can't be started, leaves
+  something that holds its output open, or is stopped at its limit or with bunki-core. It wants nothing at all in
+  the server's log, through `os.Stdout`, `os.Stderr` and Go's own logger, and
+  `TestNothingGoesPastTheProgramsOutput` runs it again in a process whose whole output
+  it reads. A line on a way the test doesn't take isn't found. The `Result` `run`
+  returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
+  no, for as long as the `Result` is kept.
+- The rule on names reads one string at a time, from its start. A name in the middle
+  of a string or put together from pieces, or code that passes on every variable of a file or of an environment, isn't seen.
+- `answerSettings` hands a `Settings` to its two callers. No rule says how long they
+  keep it. It prints as a fixed word, and only `AnswerNeed` may take the values out.
+- `answerSettings` and `pressAnswer` are held by their name, their type and their
+  package. No rule says who calls them, or what else stands in them, a function
+  literal included: that only the route calls `pressAnswer` is for the reader to see.
+- The digest covers `settings.go` alone, not the `fsread` it calls, nor kotorun.
+- No rule says which text `needs` makes an option of. Today it's the labels koto keeps
+  for the question.
+- A file of `kotostore` built only for another system isn't read here. CI runs the
+  check on Linux amd64 and macOS arm64, and nothing reads one built for neither.
 
 koto is handed the values, so its own output can repeat them. What of it bunki passes
 on, and the check it goes through first, is in
 [core-koto-reads.md](core-koto-reads.md), "Answering a question".
 
 `Settings` prints as a fixed word in every `fmt` form and in JSON, and its
-errors say only which kind of thing was wrong. Two limits stand: another program
-of the same user can read koto's environment while koto runs, and Go can't
-promise that a key is wiped from memory once it was read. A niwa command that
+errors say only which kind of thing was wrong. In a koto run's description the values
+sit behind a function, so no print of one shows them either. Three limits stand:
+another program of the same user can read koto's environment while koto runs; Go can't
+promise that a key is wiped from memory once it was read; and a program of the same
+user that swaps a folder for a link right after the place of the file was checked, or
+made the file a second name (a hard link) of one outside the instance, isn't noticed.
+Such a program could as well write its own settings into the file. A niwa command that
 gives an answer these settings itself could one day replace reading the file.
 
 ## The page's address

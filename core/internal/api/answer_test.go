@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -60,6 +62,7 @@ type answerKoto struct {
 	read      int
 	listed    []string
 	sent      []string
+	stores    []string
 }
 
 func (k *answerKoto) identity() string { return k.raiser + "/000000000007" }
@@ -98,6 +101,7 @@ func (k *answerKoto) History(_ context.Context, id kotorun.NeedID) (kotorun.Resu
 func (k *answerKoto) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
 	k.mu.Lock()
 	k.sent = append(k.sent, fmt.Sprintf("%s %s %s %s %v", dir.Arg(), o.Arg(), n.Arg(), d.Arg(), s.Known()))
+	k.stores = append(k.stores, strings.Join(s.StoreEnv(), "\n"))
 	k.mu.Unlock()
 	if k.answer == nil {
 		return kotorun.Result{}, nil
@@ -227,6 +231,26 @@ func TestAPressRecordsTheChosenOptionFromTheAskersInstance(t *testing.T) {
 	}
 	if other := r.need.Choices[1]; other.Key != "" || !other.OwnWords {
 		t.Errorf("the option that needs the person's own words = %+v, want no key and the mark", other)
+	}
+}
+
+// A tree can show a question that another listed session raised. Its answer goes out
+// from that session's instance with that instance's settings, not the tree's.
+func TestAnotherSessionsQuestionIsAnsweredWithItsOwnSettings(t *testing.T) {
+	top := instanceWith(t, madeUpSettings)
+	other := instanceWith(t, strings.ReplaceAll(madeUpSettings, "made-up-", "the-askers-"))
+	r := newAnswerRig(t, &answerKoto{raiser: "anchor-other"}, map[string]string{"top": top, "other": other})
+	if !r.buttons() {
+		t.Fatal("another session's question has no buttons")
+	}
+	if got := r.pressed(); got.Result != pagedata.AnswerRecorded {
+		t.Fatalf("the press = %+v, want recorded", got)
+	}
+	if want := other + " --option=Yes anchor-other 000000000007 true"; r.koto.sentCount() != 1 || r.koto.sent[0] != want {
+		t.Fatalf("koto got %q, want %q once", r.koto.sent, want)
+	}
+	if store := r.koto.stores[0]; !strings.Contains(store, "the-askers-bucket") || strings.Contains(store, "made-up-") {
+		t.Errorf("koto got the settings %q, want the asker's own", store)
 	}
 }
 
@@ -434,6 +458,54 @@ func TestAPressGoesOnWithoutItsPage(t *testing.T) {
 	}
 }
 
+// A bunki-core that stops ends the answer's run and waits for it, and nobody can say
+// then what koto had written.
+func TestStopRunsEndsAPress(t *testing.T) {
+	began, cut, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	koto := &answerKoto{answer: func(ctx context.Context) (kotorun.Result, error) {
+		close(began)
+		select {
+		case <-ctx.Done():
+			close(cut)
+		case <-time.After(ShutdownLimit):
+		}
+		<-release
+		return kotorun.Result{}, errors.New("koto was stopped")
+	}}
+	r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
+	pressed, stopped := make(chan *httptest.ResponseRecorder, 1), make(chan struct{})
+	go func() { pressed <- r.press() }()
+	<-began
+	go func() {
+		r.srv.StopRuns(0)
+		close(stopped)
+	}()
+	select {
+	case <-cut:
+	case <-time.After(ShutdownLimit):
+		t.Error("StopRuns didn't end the answer's run")
+	}
+	select {
+	case <-stopped:
+		t.Error("StopRuns returned with an answer still in flight")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	rec := <-pressed
+	<-stopped
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != 200 || got != `{"schema":"bunki.need-answered/v1","result":"not_known"}` {
+		t.Errorf("the press got %d %s, want 200 and not_known", rec.Code, got)
+	}
+}
+
+func TestAPressAfterStopRunsSendsNothing(t *testing.T) {
+	r := newAnswerRig(t, &answerKoto{}, map[string]string{"top": instanceWith(t, madeUpSettings)})
+	r.srv.StopRuns(0)
+	if rec := r.press(); rec.Code != http.StatusServiceUnavailable || r.koto.sentCount() != 0 {
+		t.Errorf("a press got %d with %d answers sent, want 503 and none", rec.Code, r.koto.sentCount())
+	}
+}
+
 func withPath(r *http.Request, id, session string) *http.Request {
 	r.SetPathValue("id", id)
 	r.SetPathValue("session", session)
@@ -542,9 +614,10 @@ func TestWhereARunBelongsReachesThePage(t *testing.T) {
 
 // storesKoto is a script that stands in for koto and for the stores it writes to:
 // a folder for the local store and one for the shared one, under a made-up home.
-// Beside each session it keeps the settings the session was opened with. An answer
-// that comes with any others is refused as koto refuses another store, and one that
-// comes with the same is written into the folder of the store they name.
+// Beside each session it keeps the settings the session was opened with. A session
+// opened on the shared store refuses an answer that comes with any others. One
+// opened on the local store takes it there, and a copy goes into the shared store
+// when the answer's settings name that.
 const storesKoto = `#!/bin/sh
 home=HOME
 given() { env | grep '^KOTO_SESSION_' | sort; }
@@ -592,6 +665,7 @@ func (treesKoto) Content(context.Context, kotorun.NeedID) (kotorun.Result, error
 // no answer anywhere, and the page is told so. The one opened on the local store
 // gets it there, and the shared store gets a copy. Both are what koto 0.65.0 does.
 func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
+	EmptyEnvironment(t)
 	const local = `{"env": {"KOTO_SESSION_BACKEND": "local"}}`
 	home, bin := realFolder(t), t.TempDir()
 	for _, d := range []string{"local", "shared"} {
@@ -678,32 +752,122 @@ func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 	}
 }
 
-// stoppedSoon is the real runner whose answer is stopped long before its own
-// limit, the way the limit stops it, once koto has made the file printed.
+// pastDeadline is a context whose deadline passes when passed is closed.
+type pastDeadline struct {
+	context.Context
+	passed chan struct{}
+}
+
+func (c pastDeadline) Done() <-chan struct{} { return c.passed }
+
+func (c pastDeadline) Err() error {
+	select {
+	case <-c.passed:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// stoppedSoon is the real runner whose answer passes its deadline once koto has
+// made the file printed, long before its own limit.
 type stoppedSoon struct {
 	kotorun.Runner
 	printed string
 }
 
 func (k stoppedSoon) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	c := pastDeadline{ctx, make(chan struct{})}
 	go func() {
-		for ctx.Err() == nil {
+		defer close(c.passed)
+		for until := time.Now().Add(ShutdownLimit); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
 			if _, err := os.Stat(k.printed); err == nil {
-				cancel()
+				return
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 	}()
-	return k.Runner.AnswerNeed(ctx, s, dir, o, n, d)
+	return k.Runner.AnswerNeed(c, s, dir, o, n, d)
 }
 
+// unstartable is the real runner whose answer finds a koto that can't be started:
+// a script in the folder bad whose interpreter isn't there.
+type unstartable struct {
+	kotorun.Runner
+	bad string
+}
+
+func (k unstartable) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
+	return kotorun.Runner{SearchPath: []string{k.bad}}.AnswerNeed(ctx, s, dir, o, n, d)
+}
+
+// programOutput makes one file stand in for this program's standard output and
+// standard error and for the writer of Go's own logger, until the test ends. The
+// function it returns reads what was written. What goes past these three, as the
+// words of the Go runtime do, TestNothingGoesPastTheProgramsOutput sees.
+func programOutput(t *testing.T) func() string {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldOut, oldErr, oldLog := os.Stdout, os.Stderr, log.Writer()
+	os.Stdout, os.Stderr = f, f
+	log.SetOutput(f)
+	t.Cleanup(func() {
+		os.Stdout, os.Stderr = oldOut, oldErr
+		log.SetOutput(oldLog)
+		f.Close()
+	})
+	return func() string {
+		b, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+}
+
+// masking is text as a failure may show it, with values masked.
+func masking(text string, values []string) string {
+	for _, v := range values {
+		text = strings.ReplaceAll(text, v, "<a setting>")
+	}
+	return text[:min(len(text), 8000)]
+}
+
+// EmptyEnvironment leaves this process no environment but a PATH until the test
+// ends. A line that prints all of it then shows nothing of whoever runs the tests.
+func EmptyEnvironment(t *testing.T) {
+	t.Helper()
+	old := os.Environ()
+	t.Cleanup(func() {
+		os.Clearenv()
+		for _, v := range old {
+			name, value, _ := strings.Cut(v, "=")
+			os.Setenv(name, value)
+		}
+	})
+	os.Clearenv()
+	os.Setenv("PATH", onlyPath)
+}
+
+const (
+	onlyPath = "/usr/bin:/bin"
+	// showEnvironment is the variable that has TestSettingsReachNobodyButKoto print
+	// its environment, as a stray line would.
+	showEnvironment = "BUNKI_TEST_SHOW_ENVIRONMENT"
+)
+
 // TestSettingsReachNobodyButKoto presses through the real runner, with a koto
-// that prints all seven settings on both outputs, in every way it can end and in
-// every field of its answer that bunki passes on, and looks for the made-up values
-// in all that bunki-core logs and answers.
+// that prints all seven settings on both outputs, in each way of ending that
+// kotorun tells apart and in every field of its answer that bunki passes on, and
+// looks for the made-up values in all that bunki-core logs and answers. bunki-core's
+// log is the writer SetLog is given, which the program sets to its standard error.
+// That writer, standard output, standard error and the writer of Go's own logger must
+// all stay empty.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
+	show := os.Getenv(showEnvironment) != ""
+	EmptyEnvironment(t)
 	const (
 		unread   = `{"code":"session_place_unread","reason":"$KOTO_SESSION_CLOUD_SECRET_KEY","error":"$KOTO_SESSION_CLOUD_ACCESS_KEY"}`
 		recorded = `{"schema":"bunki.need-answered/v1","result":"recorded"`
@@ -713,7 +877,10 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 	type end struct {
 		name, prints, end string
 		stopped, stands   bool
+		unstarted         bool // koto can't be started for the answer
+		shutdown          bool // bunki-core stops once koto has printed
 		want              string
+		settings          string // instead of madeUpSettings
 	}
 	ends := []end{
 		{name: "recorded", prints: unread, end: "exit 0", want: recorded + `}`},
@@ -723,6 +890,13 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		{name: "killed", prints: unread, end: "kill -9 $$", want: not + `"unreadable"}`},
 		{name: "stopped at its limit", prints: unread, end: "sleep 30", stopped: true, want: notKnown},
 		{name: "stopped at its limit, recorded", prints: unread, end: "sleep 30", stopped: true, stands: true, want: recorded + `,"upload_unknown":true}`},
+		{name: "over the limit of its output", prints: unread, end: fmt.Sprintf("env; head -c %d /dev/zero; exit 0", kotorun.AnswerMaxAnswer), want: notKnown},
+		{name: "over the limit of its output, refused", prints: unread, end: fmt.Sprintf("env; head -c %d /dev/zero; exit 2", kotorun.AnswerMaxAnswer), want: notKnown},
+		{name: "its output held open after it ended", prints: unread, end: "sleep 5 & exit 0", want: notKnown},
+		{name: "not started", unstarted: true, want: not + `"refused"}`},
+		{name: "stopped with bunki-core", prints: unread, end: "sleep 30", shutdown: true, want: notKnown},
+		{name: "saying it wrote nothing", prints: `{"error":"nothing was recorded for $KOTO_SESSION_CLOUD_BUCKET"}`, end: "exit 2", want: not + `"refused"}`},
+		{name: "saying on standard error that it wrote nothing", prints: "boom", end: "echo 'nothing was written' >&2; exit 1", want: not + `"refused"}`},
 		{name: "another store", prints: `{"code":"store_mismatch","applied":false,"error":"$KOTO_SESSION_CLOUD_BUCKET","resolved":{"bucket":"$KOTO_SESSION_CLOUD_BUCKET"}}`, end: "exit 3", want: not + `"store_mismatch"}`},
 	}
 	// koto often names the backend in its texts. What such a text would have told
@@ -733,6 +907,20 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		end{name: "a command that names the backend", prints: `{"code":"push_owed","applied":false,"push_command":"koto session flush cloud-sync"}`, end: "exit 3", want: not + `"upload_owed"}`},
 		end{name: "a message that names the backend, and an earlier upload's command", prints: `{"code":"push_owed","applied":false,"error":"the cloud store didn't take it","push_command":"koto session flush anchor-top"}`, end: "exit 3", want: not + `"upload_owed","command":"koto session flush anchor-top"}`},
 		end{name: "a message that names the backend, and a late upload's command", prints: `{"code":"push_owed","applied":true,"error":"the cloud store didn't take it","push_command":"koto session flush anchor-top"}`, end: "exit 3", stands: true, want: recorded + `,"command":"koto session flush anchor-top","not_uploaded":true}`},
+	)
+	// Settings made of ordinary words. The two commands bunki knows are shown all the
+	// same; any other text that holds one of the words isn't, and what happened stays.
+	words := strings.NewReplacer("https://store.invalid", "https://store.invalid/workflow", "made-up-bucket", "session", "made-up-region", "top").Replace(madeUpSettings)
+	copied := func(message string) string {
+		return `{"code":"session_place_unread","reason":"copied_home","error":"` + strings.ReplaceAll(message, "'", "\\`") + `"}`
+	}
+	ends = append(ends,
+		end{name: "words: the command for a copied home", settings: words, prints: copied("Run 'koto session new-home-id', then 'koto next mine'"), end: "exit 3", want: not + `"copied_home","command":"koto session new-home-id"}`},
+		end{name: "words: a first command that's withheld", settings: words, prints: copied("Run 'koto session other', then 'koto next mine'"), end: "exit 3", want: not + `"copied_home"}`},
+		end{name: "words: the command for an earlier upload", settings: words, prints: `{"code":"push_owed","applied":false,"push_command":"koto session flush anchor-top"}`, end: "exit 3", want: not + `"upload_owed","command":"koto session flush anchor-top"}`},
+		end{name: "words: the command for a late upload", settings: words, prints: `{"code":"push_owed","applied":true,"push_command":"koto session flush anchor-top"}`, end: "exit 3", stands: true, want: recorded + `,"command":"koto session flush anchor-top","not_uploaded":true}`},
+		end{name: "words: the upload of another session", settings: words, prints: `{"code":"push_owed","applied":true,"push_command":"koto session flush my-workflow"}`, end: "exit 3", stands: true, want: recorded + `,"not_uploaded":true}`},
+		end{name: "words: a machine named after a folder of the address", settings: words, prints: `{"code":"session_elsewhere","machine":"my-workflow-1"}`, end: "exit 2", want: not + `"elsewhere"}`},
 	)
 	for _, name := range []string{"BACKEND", "CLOUD_ENDPOINT", "CLOUD_BUCKET", "CLOUD_REGION", "CLOUD_ACCESS_KEY", "CLOUD_SECRET_KEY", "CLOUD_PATH_STYLE"} {
 		v := "$KOTO_SESSION_" + name
@@ -745,7 +933,13 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 	}
 	for _, c := range ends {
 		t.Run(c.name, func(t *testing.T) {
-			dir := instanceWith(t, madeUpSettings)
+			settings, values := madeUpSettings, append([]string{"cloud"}, madeUpValues...)
+			if c.settings != "" {
+				// Words like these stand in what bunki itself says too, so only the
+				// values that are no words are looked for.
+				settings, values = c.settings, []string{"cloud", "made-up-access", "made-up-secret", "made-up-style", "store.invalid"}
+			}
+			dir := instanceWith(t, settings)
 			bin, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
 			after := openNow
 			if c.stands {
@@ -759,20 +953,45 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := newAnswerRig(t, &answerKoto{}, map[string]string{"top": dir})
-			var log bytes.Buffer
-			r.srv.SetLog(&log)
+			var feedLog bytes.Buffer
+			r.srv.SetLog(&feedLog)
+			output := programOutput(t)
 			runner := kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}
 			if r.srv.SetAnswers(runner); c.stopped {
 				r.srv.SetAnswers(stoppedSoon{runner, seen + ".printed"})
 			}
+			if c.unstarted {
+				bad := t.TempDir()
+				if err := os.WriteFile(filepath.Join(bad, "koto"), []byte("#!/no/such/interpreter\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				r.srv.SetAnswers(unstartable{runner, bad})
+			}
 			look := get(t, r.h, "GET", r.path(), nil)
+			if c.shutdown {
+				ended := make(chan struct{})
+				go func() {
+					defer close(ended)
+					for until := time.Now().Add(ShutdownLimit); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+						if _, err := os.Stat(seen + ".printed"); err == nil {
+							break
+						}
+					}
+					r.srv.StopRuns(0)
+				}()
+				defer func() { <-ended }()
+			}
 			press := r.press()
+			if show {
+				fmt.Fprintln(os.Stderr, os.Environ())
+				println(strings.Join(os.Environ(), " "))
+			}
 			if look.Code != 200 || press.Code != 200 {
 				t.Fatalf("the look got %d and the press %d", look.Code, press.Code)
 			}
-			// The two are compared, not printed: a slip would print a setting.
-			if strings.TrimSpace(press.Body.String()) != c.want {
-				t.Errorf("the press didn't get %s", c.want)
+			masked := func(text string) string { return masking(text, values) }
+			if got := strings.TrimSpace(press.Body.String()); got != c.want {
+				t.Errorf("the press got %s, want %s", masked(got), c.want)
 			}
 			read := func(name string) string {
 				b, err := os.ReadFile(name)
@@ -781,15 +1000,33 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				}
 				return string(b)
 			}
+			// Nothing at all is logged, so no other form of a setting is either.
+			if feedLog.Len() != 0 {
+				t.Errorf("a look and a press logged this, want nothing:\n%s", masked(feedLog.String()))
+			}
+			if text := output(); text != "" {
+				t.Errorf("a look and a press wrote this to standard output, standard error or Go's logger, want nothing:\n%s", masked(text))
+			}
+			if c.unstarted {
+				if _, err := os.Stat(seen); err == nil {
+					t.Error("koto ran for the answer")
+				}
+				for _, v := range values {
+					if strings.Contains(press.Body.String(), v) || strings.Contains(fmt.Sprint(press.Header()), v) {
+						t.Errorf("the press holds %s", v)
+					}
+				}
+				return
+			}
 			got, history := read(seen), read(seen+".history")
 			said := map[string]string{
-				"the log": log.String(), "the look": look.Body.String(), "the press": press.Body.String(),
+				"the log": feedLog.String(), "the program's output": output(), "the look": look.Body.String(), "the press": press.Body.String(),
 				"koto's arguments": read(seen + ".args"), "the headers": fmt.Sprint(look.Header(), press.Header()),
 			}
 			if !strings.Contains(got, "KOTO_SESSION_BACKEND=cloud\n") || strings.Contains(history, "KOTO_SESSION_BACKEND=cloud") {
 				t.Error("the answer didn't get the file's backend, or the read of the question did")
 			}
-			for _, v := range append([]string{"cloud"}, madeUpValues...) {
+			for _, v := range values {
 				if v != "cloud" && (!strings.Contains(got, v) || strings.Contains(history, v)) {
 					t.Errorf("koto's answer didn't get %s, or its read of the question did", v)
 				}
@@ -800,5 +1037,47 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestNothingGoesPastTheProgramsOutput runs TestSettingsReachNobodyButKoto in a
+// process of its own and reads all of that process's output. So it also finds a line
+// that goes past os.Stderr: from the built-in println, from a logger made as the
+// program started, or from the Go runtime or the race detector.
+func TestNothingGoesPastTheProgramsOutput(t *testing.T) {
+	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$", "-test.v=false", "-test.timeout=3m")
+	again.Env = []string{"PATH=" + onlyPath}
+	out, err := again.CombinedOutput()
+	var beside []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		// What the testing package says of a run that passed.
+		if line != "PASS" && !strings.HasPrefix(line, "coverage: ") {
+			beside = append(beside, line)
+		}
+	}
+	if err != nil || len(beside) != 0 {
+		t.Errorf("the run ended with %v and wrote this, want nothing:\n%s", err, masking(strings.Join(beside, "\n"), madeUpValues))
+	}
+}
+
+// TestAFailureShowsNothingOfTheEnvironment fails TestSettingsReachNobodyButKoto in a
+// process of its own, with a line that prints the whole environment, and looks for
+// made-up variables in what it shows: a long one, a short one, and one inside another.
+func TestAFailureShowsNothingOfTheEnvironment(t *testing.T) {
+	again := exec.Command(os.Args[0], "-test.run=^TestSettingsReachNobodyButKoto$/^recorded$", "-test.v=false", "-test.timeout=1m")
+	again.Env = append(os.Environ(), showEnvironment+"=1",
+		"PLANTED_TOKEN=zz-planted-token", "PLANTED_SHORT=zzq9", "PLANTED_USER=zzplanteduser", "PLANTED_URL=db://zzplanteduser:zz-inside@h", "KOTO_SESSION_CLOUD_SECRET_KEY=zz-planted-key")
+	out, err := again.CombinedOutput()
+	if err == nil {
+		t.Fatal("the run with a stray line passed")
+	}
+	// Once through os.Stderr, in the failure's text, and once past it.
+	if n := strings.Count(string(out), "PATH="+onlyPath); n < 2 {
+		t.Fatalf("the environment was shown %d times, want 2 or more", n)
+	}
+	for _, v := range []string{"zz", "PLANTED"} {
+		if strings.Contains(string(out), v) {
+			t.Errorf("a failing run shows %s of its environment", v)
+		}
 	}
 }

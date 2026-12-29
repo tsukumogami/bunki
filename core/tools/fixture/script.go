@@ -548,8 +548,8 @@ func OptionKey(label string) string {
 // with no covered, as a koto released before it read an anchor's whole family
 // gives it (ok with the need and family_unread), koto's store_unreadable
 // refusal with exit 3 (unreadable) and a usage refusal with exit 2
-// (update_koto). Then it puts the first answer back. It answers
-// the need after the first read (answerNeed).
+// (update_koto). Then it puts the first answer back. It answers the need after
+// the first read (answerNeed).
 func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, args ...any)) error {
 	if err := c.readNeeds(id); err != nil {
 		return err
