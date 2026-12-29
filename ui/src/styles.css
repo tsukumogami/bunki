@@ -2542,7 +2542,6 @@ time,
 .head-state {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 6px;
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -2557,6 +2556,16 @@ time,
 .head-state .mark-word {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* The dot stays with the state's word, so a step that wraps never begins with it. */
+.head-mark {
+  white-space: nowrap;
+}
+
+.head-dot {
+  margin-left: 6px;
+  white-space: pre;
 }
 
 .head-step {

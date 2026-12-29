@@ -66,11 +66,17 @@ export function ConversationHeader({ name, mark, gone, wait, steps, menu, presen
           {(mark !== undefined || step !== "") && (
             <div className="head-state">
               {mark !== undefined && (
-                <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} wait={wait?.mark} wordId={`${id}mark`} />
+                <span className="head-mark">
+                  <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} wait={wait?.mark} wordId={`${id}mark`} />
+                  {step !== "" && (
+                    <span className="head-dot" aria-hidden="true">
+                      {"· "}
+                    </span>
+                  )}
+                </span>
               )}
               {run !== undefined && step !== "" && (
                 <span className="head-step">
-                  {mark !== undefined && <span aria-hidden="true">· </span>}
                   <span className="head-step-words" tabIndex={0} aria-describedby={`${id}raw`} {...stepTip.on}>
                     {step}
                   </span>

@@ -53,7 +53,8 @@ test("the header has the name, then the state's word, a dot and the last active 
   await withView(<ConversationHeader name="fix-report-0" mark="working" steps={{ status: "running", runs: RUNS }} />, async (view) => {
     assert.equal(view.all("head-name")[0]?.textContent, "fix-report-0");
     assert.equal(view.all("mark-word")[0]?.textContent, "Working");
-    assert.equal(view.all("head-step")[0]?.textContent, "· Running the testsrunning_the_tests", "the raw name is there for its tip");
+    assert.equal(view.all("head-mark")[0]?.textContent, "Working· ", "the dot stays with the word, so no line begins with it");
+    assert.equal(view.all("head-step")[0]?.textContent, "Running the testsrunning_the_tests", "the raw name is there for its tip");
     assert.deepEqual(tips(view), [], "and not shown");
   });
 });
@@ -157,6 +158,7 @@ test("the name is one line that ends in an ellipsis, and the header closes with 
   assert.equal(of(".conversation-head").get("border-bottom"), "1px solid var(--line)");
   assert.equal(of(".head-step-words:focus-visible").get("outline-offset"), "0", "the step's ring stays off the dot before it");
   assert.equal(of(".more-menu:focus").get("outline"), "none", "a menu opened with the mouse shows no ring");
+  assert.equal(of(".head-mark").get("white-space"), "nowrap", "the dot never leaves the word's line");
   assert.equal(of(".conversation-head").get("align-items"), "center");
   assert.equal(of(".more-menu").get("top"), "calc(50% + 19px)", "under the dots, which stand in the middle however many lines the step takes");
   const lines = of(".head-lines");
