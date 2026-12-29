@@ -53,8 +53,6 @@ export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean
       // After the clock was set back, that end lies ahead, and says nothing.
       const since = host.now() - endedAt.current;
       if (!out.current && !host.hidden() && (since < 0 || since >= WORKSPACES_AGAIN_MS)) {
-        // Both events can come at once, before the page has heard of the read.
-        endedAt.current = host.now();
         latest.current();
       }
     };

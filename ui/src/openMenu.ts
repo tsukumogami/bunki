@@ -25,8 +25,8 @@ interface OpenMenu {
 
 // useOpenMenu opens and closes a menu under its button, and moves in it. Escape
 // closes the menu alone and a press elsewhere closes it too; opening it, moving
-// in it and choosing work by key. The focus goes back to the button. What
-// changes on the page while it's open, its entries included, leaves it open.
+// in it and choosing work by key. The focus goes back to the button, but after a
+// press elsewhere it's where the press put it. What changes on the page while it's open, its entries included, leaves it open.
 // With closesWithWindow it closes too when the window loses the focus.
 export function useOpenMenu(button: RefObject<HTMLButtonElement | null>, entries: MenuEntry[], { closesWithWindow = false }: { closesWithWindow?: boolean } = {}): OpenMenu {
   // open is what takes the focus as the menu opens: the entry at one of its
