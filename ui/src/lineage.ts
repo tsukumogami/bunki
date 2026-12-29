@@ -687,8 +687,8 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 
 // needsBand works out what waits on the person from the arranged rail, each
 // session's mark and dialog_needs, each top session's needs read, and the
-// wait reads. It's the one place that decides what the band and the home
-// view show and count.
+// wait reads. It's the one place that decides what the count and the
+// Waiting screen show.
 //
 // Each tree's items are its harness waits, in the rail's order, then its
 // needs: holding, then not_holding, then unmarked, each group oldest

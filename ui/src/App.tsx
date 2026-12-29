@@ -190,8 +190,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         : { ...fullList, tasks: fullList.tasks.filter((t) => t.workspace_root === root), problems: fullList.problems.filter((p) => concerns(p, root)) },
     [fullList, root],
   );
-  // The screen last asked for (screen.ts), which `go` alone sets. The home
-  // view stands in for Overview.
+  // The screen last asked for (screen.ts), which `go` alone sets. A
+  // window opens on Overview.
   const [asked, setAsked] = useState<Screen>(OVERVIEW);
   const selected = openedSession(asked);
   // Each session's unsent text, kept while another view shows.
@@ -385,8 +385,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     const names = new Map(tasks.map((t) => [t.id, t.name]));
     return sessionWaits(tasks, waits, { needs, names, now: clock, lost: listFailed }, modes);
   }, [list, listFailed, waits, needs, modes, clock]);
-  // What waits on the person, worked out once for the band and the home
-  // view. Each need's stop mark comes from its raiser's read; placement
+  // What waits on the person, worked out once for the count and the
+  // Waiting screen. Each need's stop mark comes from its raiser's read; placement
   // holds where the last band put each need, so a read that can't tell
   // leaves it there and only its mark goes. The time is read afresh here
   // rather than from clock: the memo runs again on every answer, and a

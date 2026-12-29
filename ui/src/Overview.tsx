@@ -1,6 +1,6 @@
 import type { Fetch } from "./api";
 import { useConversations } from "./conversations";
-import { groupHeadings, type OverviewGroup } from "./groups";
+import { groupHeadings, type GroupName, type OverviewGroup } from "./groups";
 import { age, type Rail, type TreeNode } from "./lineage";
 import { lastLineText } from "./markdown";
 import { Mark, markWord } from "./Mark";
@@ -22,7 +22,7 @@ const STUCK = markWord({ mark: "your_turn" }, false, "unarmed");
 const REPLIED = markWord({ mark: "your_turn" });
 
 // CLOSING_TICKS is how many of the page's refreshes go by before the closing
-// messages are read again. A session that replies is read as it comes, so this
+// messages are all read again. A session that replies is read as it comes, so this
 // is only for one that took a whole turn between two refreshes and for a read
 // that failed. Overview has every session that replied, and bunki-core reads two
 // conversations at a time, so reading them all each time would hold up the open
@@ -80,13 +80,17 @@ export function secondLine(word: string, wait: SessionWait | undefined, closing:
 }
 
 // childrenOf is each session's children in the tree, by its id.
+// It goes by a list and not by calling itself, so a long chain can't run out of
+// stack.
 function childrenOf(rail: Rail): Map<string, TaskEntry[]> {
   const found = new Map<string, TaskEntry[]>();
-  const add = (node: TreeNode) => {
+  const nodes: TreeNode[] = rail.arranged.groups.flatMap((g) => g.nodes);
+  for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
     found.set(node.task.id, node.children.map((c) => c.task));
-    node.children.forEach(add);
-  };
-  rail.arranged.groups.forEach((g) => g.nodes.forEach(add));
+    for (const child of node.children) {
+      nodes.push(child);
+    }
+  }
   return found;
 }
 
@@ -178,7 +182,7 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
   const { lost } = arranged;
   const replied = groups.find((g) => g.name === "replied")?.ids ?? [];
   const conversations = useConversations(lost ? undefined : fetchFn, replied, Math.floor(tick / CLOSING_TICKS), onRefused);
-  const none = list !== null && !lost && list.tasks.length === 0;
+  const none = list !== null && !lost && list.tasks.length === 0 && !rail.band.listShort;
   // Counted as the entries read: a session that works and asked something reads
   // Waiting on you, and is in that number alone.
   const working = arranged.flat.filter(({ task }) => markWord(task, lost, waits?.get(task.id)?.mark) === WORKING).length;
@@ -186,11 +190,11 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
     ? LOST
     : list === null
       ? LOADING_SESSIONS
-      : none && !rail.band.listShort
+      : none
         ? NO_SESSIONS
         : countsLine(working, waiting.text, waiting.why);
   const children = childrenOf(rail);
-  const entry = (id: string, closes: boolean) => {
+  const entry = (id: string, group: GroupName) => {
     const placed = arranged.placed.get(id);
     if (placed === undefined) {
       return null;
@@ -198,21 +202,23 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
     const { task, workspace } = placed;
     const wait = waits?.get(id);
     const ago = age(task.created, at);
-    const word = markWord(task, lost, wait?.mark);
-    const { shown, rest } = lost
+    // Held in its group until its wait is read again after a loss (groups.ts),
+    // it goes on reading Can't tell.
+    const untold = lost || (wait?.kind === "pending" && group !== "replied" && group !== "waiting");
+    const word = markWord(task, untold, wait?.mark);
+    const { shown, rest } = untold
       ? { shown: true, rest: "" }
-      : secondLine(word, wait, closes ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits));
+      : secondLine(word, wait, group === "replied" ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits));
+    const line = !shown ? rest : rest === "" ? word : `${word}. ${rest}`;
     return (
       <button key={`session:${id}`} type="button" className="overview-entry" onClick={() => onSelect(id)} {...settles(`overview:${id}`)}>
-        <Mark task={task} lost={lost} compact wordless={shown} wait={wait?.mark} />{" "}
+        <Mark task={task} lost={untold} compact wordless={shown} wait={wait?.mark} />{" "}
         <span className="overview-text">
           <span className="overview-name" title={ago === "" ? task.name : `${task.name}, started ${ago === "now" ? "just now" : `${ago} ago`}`}>
             {arranged.groups.length > 1 ? `${task.name} (${workspace})` : task.name}
           </span>{" "}
-          <span className="overview-line" title={[shown ? word : "", rest].filter((p) => p !== "").join(" · ")}>
-            {shown && <span className="overview-word">{word}</span>}
-            {shown && rest !== "" && " · "}
-            {rest}
+          <span className="overview-line" title={line}>
+            {line}
           </span>
         </span>
       </button>
@@ -230,7 +236,7 @@ export function Overview({ list, rail, groups, onSelect, onNew, notificationsOff
       <div className="overview-groups">
         {groups.flatMap(({ name, ids }) => [
           <h3 key={`group:${name}`}>{groupHeadings[name]}</h3>,
-          ...ids.map((id) => entry(id, name === "replied")),
+          ...ids.map((id) => entry(id, name)),
         ])}
       </div>
       {none && onNew !== undefined && (

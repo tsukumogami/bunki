@@ -382,7 +382,7 @@ test("an open ask a read couldn't check stays with its text and says so, until a
     const entry = askOf(root, 0);
     const whole = parts(entry);
     await draw(<Asks entries={[{ need: need("a"), unchecked: true }]} clipboard={clipboard} />);
-    assert.equal(askOf(root, 0), entry);
+    assert.ok(askOf(root, 0) === entry);
     assert.deepEqual(parts(entry), whole);
     assert.equal(byClass(entry, "ask-unchecked")[0]?.textContent, "bunki couldn't check this ask again. This is what it said last.");
     await draw(<Asks entries={[{ need: need("a") }]} clipboard={clipboard} />);
@@ -398,7 +398,7 @@ test("an open ask settled elsewhere goes, and the one that takes its place isn't
     const next = askOf(root, 1);
     await draw(<Asks entries={[{ need: need("b") }]} clipboard={clipboard} />);
     assert.equal(byClass(root, "ask").length, 1);
-    assert.equal(askOf(root, 0), next);
+    assert.ok(askOf(root, 0) === next);
     assert.ok(!next.hasClass("ask-open"));
     assert.equal(byClass(root, "ask-details").length, 0);
   });
@@ -570,7 +570,7 @@ test("on the Waiting screen an open ask alone stays while the connection is lost
     const whole = parts(entry);
     await draw(waitingScreen(both, true));
     assert.equal(byClass(root, "ask").length, 1);
-    assert.equal(askOf(root, 0), entry);
+    assert.ok(askOf(root, 0) === entry);
     assert.deepEqual(parts(entry), whole);
     assert.equal(unchecked(root), 1);
     assert.ok(root.textContent.includes(COUNT_LOST));
@@ -579,7 +579,7 @@ test("on the Waiting screen an open ask alone stays while the connection is lost
     assert.ok(root.textContent.includes(unknown));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));
-    assert.equal(askOf(root, 0), entry);
+    assert.ok(askOf(root, 0) === entry);
     assert.ok(!entry.hasClass("ask-open"));
     await click(toggle(entry));
     assert.deepEqual(parts(entry), whole);

@@ -2051,10 +2051,6 @@ time,
   line-height: var(--lh-word);
 }
 
-.overview-word {
-  font-weight: 600;
-}
-
 /*
  * The Waiting screen (WaitingScreen.tsx): one column in the middle of the main
  * area, with a card for each session that waits, its gold edge at the top.

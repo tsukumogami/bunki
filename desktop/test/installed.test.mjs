@@ -755,8 +755,8 @@ test("with Claude Code signed out, the window keeps the task list, shows the sig
     "text",
     "the fix line can't be selected",
   );
-  await win.locator(".main .overview button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
+  await win.locator(".tasks button.rail-new").waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".main .overview button.primary").count(), 0, "Overview offers a new session beside the list's own button");
 
   const workspaces = await askCore(win, "GET", "/api/workspaces");
   assert.deepEqual(JSON.parse(workspaces).setup, [
@@ -796,8 +796,8 @@ test("with a sign-in the app couldn't determine, the band says so and New sessio
   const item = win.locator('.setup-band .setup-item[data-setup="claude-sign-in"]');
   await item.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await item.locator(".setup-sentence").innerText()).trim(), SIGN_IN_UNKNOWN_SENTENCE);
-  await win.locator(".main .overview button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
+  await win.locator(".tasks button.rail-new").waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".main .overview button.primary").count(), 0, "Overview offers a new session beside the list's own button");
 
   await closeAndCheckGone(t, app, exited);
 });
@@ -849,7 +849,7 @@ test("Check again on the band says when it found the same answer, and clears the
   await sleep(2_500);
   await band.locator("button.setup-check").click();
   await band.waitFor({ state: "detached", timeout: 15_000 });
-  await win.locator(".main .overview button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  await win.locator(".tasks button.rail-new").waitFor({ state: "visible", timeout: 5_000 });
   assert.deepEqual(JSON.parse(await askCore(win, "GET", "/api/workspaces")).setup, []);
   const answer = JSON.parse(await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" }));
   assert.equal(answer.result, "started", JSON.stringify(answer));
@@ -2626,6 +2626,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   // on, uncounted. It waits on nothing, so nothing is gold, on the
   // Waiting screen either.
   await win.locator(".overview .overview-entry .mark-replied").waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".overview .overview-lead", { hasText: /^0 working, 0 waiting on you\.$/ }).waitFor({ state: "visible", timeout: 10_000 });
   await onlyAllowed("Overview at a session's turn", "", []);
   assert.deepEqual((await gold()).headings, ["Replied"], "Overview's headings at a session's turn");
   assert.equal((await gold()).lead, "0 working, 0 waiting on you.", "Overview's line at a session's turn");
@@ -2768,7 +2769,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   await entry.first().waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await view(), "overview", "the window didn't open on Overview");
   await overview.locator("h3", { hasText: "Replied" }).waitFor({ state: "visible", timeout: 10_000 });
-  assert.equal((await overview.locator(".overview-lead").innerText()).trim(), "0 working, 0 waiting on you.");
+  await overview.locator(".overview-lead", { hasText: /^0 working, 0 waiting on you\.$/ }).waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await overview.locator("h3").count(), 1, "Overview's headings");
   assert.equal(await entry.count(), 1, "Overview's entries");
   assert.equal((await entry.locator(".overview-name").innerText()).trim(), layout.TaskName);

@@ -130,6 +130,7 @@ test("a workspace with no sessions says so and offers a new one, and a short lis
   const short = doc([], { problems: [{ subject: "niwa", error: "timed out" }] });
   await page.draw({ list: short });
   assert.equal(page.lead(), countsLine(0, "0+", [LIST_MAY_LACK]));
+  assert.equal(page.all("button").length, 0, "nor offers a new session as if there were none");
   await page.draw({ list: doc([task("one", 1)]) });
   assert.equal(page.all("button").some((b) => b.textContent === NEW_SESSION), false);
 });
@@ -138,6 +139,8 @@ test("before the first list it says the sessions are being read", async (t) => {
   const page = await draw(t, { list: null });
   assert.equal(page.lead(), LOADING_SESSIONS);
   assert.equal(page.all("button").length, 0);
+  await page.draw({ rail: answeredRail(null, { lost: true }) });
+  assert.equal(page.lead(), LOST, "with the connection lost before the first list, that");
 });
 
 test("with the connection lost each entry reads Can't tell under the heading it had, and the counts give way to the lost line", async (t) => {
@@ -169,6 +172,7 @@ test("a reply's closing message takes its word's place, in the same entry, and i
   assert.ok(page.entries()[1] === entry, "the entry is the same element");
   assert.ok(page.all("span", "overview-line")[1] === line, "and so is its second line");
   assert.equal(line?.textContent, "Shall I go on?");
+  assert.equal(line?.getAttribute("title"), "Shall I go on?", "a cut line has all of it there");
   assert.equal(entry?.textContent.replace(/\s+/g, " ").trim(), "Replied two Shall I go on?", "a screen reader still hears the state");
   assert.equal(reads, 1);
   says = "Done.";
@@ -181,6 +185,42 @@ test("a reply's closing message takes its word's place, in the same entry, and i
   await settle();
   assert.equal(line?.textContent, "Done.");
   assert.equal(reads, 2);
+  const rail = answeredRail(list, { lost: true });
+  await page.draw({ rail, groups: groupsOf(rail, groupsOf(answeredRail(list))), tick: 2 * CLOSING_TICKS });
+  await settle();
+  assert.equal(reads, 2, "nothing is read while the connection is lost");
+});
+
+test("a session that comes into Replied has its message read at once, and the others' aren't read again for it", async (t) => {
+  const asked: string[] = [];
+  const failing = new Set(["fails"]);
+  const fetchFn: Fetch = async (input) => {
+    const id = /tasks\/([^/]+)\/conversation/.exec(input)?.[1] ?? "";
+    asked.push(id);
+    if (failing.has(id)) {
+      return new Response("{}", { status: 503 });
+    }
+    return new Response(JSON.stringify({ schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [{ kind: "closing", text: `${id} is done.` }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 30)));
+  const tasks = (...working: string[]) => doc(["one", "two", "fails", "late"].map((id, i) => task(id, i, { mark: working.includes(id) ? "working" : "your_turn" })));
+  const page = await draw(t, { list: tasks("late"), fetchFn });
+  await settle();
+  assert.deepEqual([...asked].sort(), ["fails", "one", "two"]);
+  asked.length = 0;
+  await page.draw({ list: tasks(), tick: 1 });
+  await settle();
+  assert.deepEqual([...asked].sort(), ["fails", "late"], "the new one, and the one that never had an answer");
+  assert.ok(page.all("span", "overview-line").some((l) => l.textContent === "late is done."));
+  asked.length = 0;
+  await page.draw({ list: tasks("two"), tick: 2 });
+  await settle();
+  assert.ok(!asked.includes("one") && !asked.includes("late"), "one that leaves has none of the others read again");
+  failing.clear();
+  asked.length = 0;
+  await page.draw({ tick: CLOSING_TICKS });
+  await settle();
+  assert.deepEqual([...asked].sort(), ["fails", "late", "one"], "all of them on the pace");
 });
 
 test("an entry that goes to another group is the same element there", async (t) => {
@@ -218,6 +258,38 @@ test("useGroups keeps the groups through a lost connection, and drops them with 
   assert.deepEqual(seen.at(-1), ["unknown: two one"], "and what was known of that one is gone too");
 });
 
+test("after a lost connection a session stays in its group, unread, until its wait is read again", async (t) => {
+  const list = doc([task("resumes", 1, { mark: "your_turn" }), task("stuck", 2, { mark: "your_turn" }), task("replies", 3, { mark: "your_turn" })]);
+  const known = new Map<string, SessionWait>([
+    ["resumes", { kind: "other", mark: "wait", line: "Waiting until 14:30" }],
+    ["stuck", { kind: "unarmed", mark: "unarmed", line: "Stopped" }],
+    ["replies", { kind: "owner_turn", mark: "your_turn", line: "Turn ended" }],
+  ]);
+  const pending = new Map<string, SessionWait>(list.tasks.map((s) => [s.id, { kind: "pending" }]));
+  function Probe({ waits, lost, tasks }: { waits: Map<string, SessionWait>; lost: boolean; tasks: TaskList }) {
+    const rail = answeredRail(tasks, { lost, waits });
+    return <Overview list={tasks} rail={rail} groups={useGroups(rail, WS)} onSelect={() => {}} now={NOW} />;
+  }
+  const at = dom.document.createElement("div");
+  dom.document.body.appendChild(at);
+  const root = createRoot(at as unknown as Element);
+  t.after(async () => act(async () => root.unmount()));
+  const show = async (waits: Map<string, SessionWait>, lost: boolean, tasks = list) => {
+    await act(async () => root.render(<Probe waits={waits} lost={lost} tasks={tasks} />));
+    return elements(at)
+      .filter((e) => e.localName === "h3" || e.localName === "button")
+      .map((e) => (e.localName === "h3" ? `# ${e.textContent}` : e.textContent.replace(/\s+/g, " ").trim()));
+  };
+  const settled = ["# In progress", "resumes Will resume. Waiting until 14:30.", "# Replied", "Replied replies", "# Needs a look", "stuck Stuck"];
+  assert.deepEqual(await show(known, false), settled);
+  const lost = ["# In progress", "resumes Can't tell", "# Replied", "replies Can't tell", "# Needs a look", "stuck Can't tell"];
+  assert.deepEqual(await show(pending, true), lost);
+  assert.deepEqual(await show(pending, false), ["# In progress", "resumes Can't tell", "# Replied", "Replied replies", "# Needs a look", "stuck Can't tell"], "back, with no wait read yet");
+  assert.deepEqual(await show(known, false), settled);
+  // Held only for that: read once, it goes by its word again.
+  assert.deepEqual(await show(new Map([...known, ["stuck", { kind: "pending" }]]), false), ["# In progress", settled[1], "# Replied", "Replied replies", "Replied stuck"].map(String));
+});
+
 test("the second line is a reply's closing line, the wait's sentence, or the state's word with the wait's line, then the children", () => {
   const wait = (kind: SessionWait["kind"], line: string, sentence?: string): SessionWait => ({ kind, line, sentence });
   const cases: [Parameters<typeof secondLine>, boolean, string][] = [
@@ -251,8 +323,8 @@ test("a parent's entry counts the sessions right under it by the word each reads
   const rail = railFor(list, { lineage: new Map([[WS, { state: "ok", links }]]) });
   const page = await draw(t, { list, rail });
   const line = (id: string) => elements(page.entries().find((e) => e.getAttribute("data-settles") === `overview:${id}`) ?? page.at).find((e) => e.hasClass("overview-line"))?.textContent;
-  assert.equal(line("top"), "Working · 1 working, 1 waiting on you, 1 not running.");
-  assert.equal(line("works"), "Working · 1 working.");
+  assert.equal(line("top"), "Working. 1 working, 1 waiting on you, 1 not running.");
+  assert.equal(line("works"), "Working. 1 working.");
   assert.equal(line("below"), "Working");
   const every = ["working", "waiting", "your_turn", "not_running", "unknown", "gone"].map((mark, i) => task(`t${i}`, i, { mark: mark as TaskEntry["mark"] }));
   const waits = new Map([

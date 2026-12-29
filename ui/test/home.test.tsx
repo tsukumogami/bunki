@@ -1593,6 +1593,28 @@ test("Tab goes from the wordmark through the rail's button, the count, the contr
   });
 });
 
+test("Esc on a button of a permission card goes to Overview and answers nothing, and no card shows beside the form", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("asks", { mark: "waiting" }), task("busy")];
+  core.cards.set("asks", { id: "r1", tool: "Bash", text: "rm -rf build", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
+  await withPage(t, core, async (root) => {
+    await click(row(root, "asks"));
+    const card = one(byClass(main(root), "permission-card"), "card");
+    await esc(
+      one(
+        elements(card).filter((e) => e.localName === "button" && e.textContent === "Deny"),
+        "Deny",
+      ),
+    );
+    assert.equal(view(root), "overview");
+    assert.equal(byClass(root, "permission-card").length, 0);
+    assert.deepEqual(core.changes(), [], "Esc answers nothing");
+    await click(button(rail(root), NEW_SESSION));
+    assert.equal(view(root), "form");
+    assert.equal(byClass(root, "permission-card").length, 0);
+  });
+});
+
 test("when a change of view takes the focused control with it, focus goes to the main area", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" })];

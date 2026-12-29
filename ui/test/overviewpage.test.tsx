@@ -99,7 +99,7 @@ class Page {
         if (e.localName === "h3") {
           return [`# ${e.textContent}`];
         }
-        return e.hasClass("overview-entry") ? [`${this.id(e)}: ${elements(e).find((w) => (w.hasClass("mark-word") || w.hasClass("overview-word")) && w.textContent !== "")?.textContent}`] : [];
+        return e.hasClass("overview-entry") ? [`${this.id(e)}: ${elements(e).find((w) => (w.hasClass("mark-word") || w.hasClass("overview-line")) && w.textContent !== "")?.textContent.split(". ")[0]}`] : [];
       });
   }
 
@@ -197,6 +197,21 @@ for (const how of ["a click", "Enter", "Space"] as const) {
     });
   });
 }
+
+test("a session that arrives opens only after it has stood there a moment", async (t) => {
+  await withPage(t, [task("one", 1), task("two", 2)], async (page) => {
+    page.tasks = [task("one", 1), task("two", 2), task("new", 3)];
+    await page.refresh();
+    assert.deepEqual(page.shown(), ["# In progress", "new: Working", "two: Working", "one: Working"]);
+    const came = page.now;
+    page.now = came + SETTLED - 1;
+    await page.press(page.entry("new"), "a click");
+    assert.equal(page.find("overview").length, 1, "too soon, it opens nothing");
+    page.now = came + SETTLED + 1;
+    await page.press(page.entry("new"), "a click");
+    assert.equal(page.find("overview").length, 0);
+  });
+});
 
 test("an Overview opened after the connection was lost has the groups from before it", async (t) => {
   const tasks = [task("asks", 1, { mark: "waiting", wait: { kind: "permission", card: true } }), task("ended", 2, { mark: "not_running" }), task("works", 3)];

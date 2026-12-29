@@ -197,7 +197,7 @@ or not at all (`command_withheld`), and Copy copies the string that's drawn.
 
 What a person did to an ask, that it's open, shown whole or copied, is kept by
 koto's identity in `useAskStates` (`ui/src/askStates.ts`), which App calls, so
-it's the same on both screens and there on coming back to one. In another
+it's there on coming back to the Waiting screen. In another
 workspace every ask starts closed. An ask that
 moves to another session's tree is drawn afresh there: it's still open and says
 the same, but focus and scroll place may not follow. One whose top session
@@ -209,7 +209,7 @@ as that answer had it, marked `unchecked`, and a new one is added. An answer
 held slow is marked the same; a failed read keeps the whole last answer. The
 poller can't tell an open ask from a closed one, so while koto can't read a
 tree whole, a closed ask settled elsewhere stays listed too. While the
-connection to bunki-core is lost, both screens show no tree but those with an ask
+connection to bunki-core is lost, the Waiting screen shows no tree but those with an ask
 that was open then, and only that ask, even once it's closed (`useShownTrees`), with no number in
 the tree's heading. While the connection is lost its raiser reads Can't tell and it
 has no stop mark, nor the notice of the question it was merged with. An open ask the
@@ -423,7 +423,12 @@ look (Stuck), Not running, and Can't tell or gone. `GROUP_ORDER` is their order,
 and a group with no session is left out. Inside a group the order is Flat's.
 While the connection is lost every entry reads Can't tell and keeps the group it
 had; App holds the groups (`useGroups`), so a screen opened after the loss has
-them too, and drops them when the window changes its workspace.
+them too, and drops them when the window changes its workspace. Once it's back every wait
+is read again, and a session whose wait has no answer yet keeps its group and
+Can't tell until then, so one that will resume doesn't pass through Replied. One
+that was under Waiting on you isn't kept, since that group is the count's. A
+session that has just stopped, or one on a page that has just opened, does read
+Replied until its first wait read answers, in the list as here.
 
 Over the groups stand the counts line, "N working, M waiting on you.", with the
 count's own text for M and its sentences behind it, then what's wrong with the
@@ -441,15 +446,15 @@ the wait's line after Will resume. A parent's counts of the sessions right under
 it come last. When the line leaves the state's word out, the mark carries it for
 a screen reader. koto wakes a session for each of several things it waits on, so
 with more than one unmet there's no sentence to give, and Will resume and the
-wait's line stay. The time it was started is in the hover text.
+wait's line stay ("Will resume. Waiting until 14:30."). The time it was started is in the hover text.
 
 The headings and the entries are one run of siblings, so an entry that changes
 group is the same element and keeps the focus. Each entry is under the guard for
 rows that move, as `overview:<id>`.
 
 It reads the conversation of each session that replied (`useConversations` in
-`ui/src/conversations.ts`) as the session comes into Replied, then all of them
-again every sixth refresh (`CLOSING_TICKS`, about 30 seconds): one read at a time
+`ui/src/conversations.ts`) as the session comes into Replied, the others' not
+again for it, then all of them every sixth refresh (`CLOSING_TICKS`, about 30 seconds): one read at a time
 and those with no answer yet first, with a second one beside a read that takes
 longer than a quarter of a second, since bunki-core answers 503 to a
 conversation read past its two slots. So a session that took a whole turn

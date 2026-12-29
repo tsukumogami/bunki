@@ -50,7 +50,7 @@ const eightWaits = new Map([
   ["resumes", wait("wait")],
 ]);
 
-test("a session in each of the eight states is in its group, in the drawing's order", () => {
+test("a session in each of the eight states is in its group, in the design's order", () => {
   const rail = answeredRail(eight, { waits: eightWaits });
   const words = eight.tasks.map((t) => markWord(t, false, rail.waits?.get(t.id)?.mark));
   assert.equal(new Set(words).size, 8, "the list has every state once");

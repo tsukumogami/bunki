@@ -283,6 +283,8 @@ test("the list says notifications are off once a refusal turns them off, and a p
     });
     await settle();
     assert.ok(page.lines().includes(NOTIFICATIONS_OFF));
+    const overview = elements(page.container).find((e) => e.hasClass("overview"));
+    assert.ok(overview?.textContent.includes(NOTIFICATIONS_OFF), "Overview says it too");
   });
   const later = new FakeBridge();
   later.off = true;
