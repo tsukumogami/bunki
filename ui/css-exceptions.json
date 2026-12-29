@@ -22,7 +22,7 @@
     { "file": "src/styles.css", "selector": ".new-task-form:not(.make-form) > .new-task-field:first-child", "property": "margin-bottom", "value": "5px" },
     { "file": "src/styles.css", "selector": ".new-task .notice * ~ p, .new-task .notice * ~ .github-fix, .new-task .notice * ~ .make-repos", "property": "margin-top", "value": "6px" },
     { "file": "src/styles.css", "selector": ".new-task .not-finished button", "property": "margin-top", "value": "10px" },
-    { "file": "src/styles.css", "selector": ".make-dismiss button, .make-repo .make-retry", "property": "margin-top", "value": "10px" },
+    { "file": "src/styles.css", "selector": ".make-dismiss button, .make-repo p ~ .make-retry", "property": "margin-top", "value": "10px" },
     { "file": "src/styles.css", "selector": ".new-task .make-repo > p", "property": "margin", "value": "6px 0 0" },
     { "file": "src/styles.css", "selector": ".make-trust-help", "property": "margin", "value": "calc(-1 * var(--s-3)) 0 0" },
     { "file": "src/styles.css", "selector": ".new-task-more summary", "property": "margin-left", "value": "calc(-1 * var(--s-2))" },

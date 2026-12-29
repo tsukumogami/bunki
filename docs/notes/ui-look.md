@@ -79,9 +79,10 @@ only those that hand a round choice or a tick box back to the browser, listed
 whole in `FORCED_RULES`; any other throws.
 
 The question card's round choices and tick boxes, and the make form's tick boxes,
-have the page's look, not the browser's: 13 pixels, as the browser draws them, so nothing beside
-them moves, an edge in `--line-strong` at rest, and the accent as their fill once
-chosen, with the mark in `--on-accent`. One that's off is grey, chosen or not.
+have the page's look, not the browser's: 13 pixels, as the browser draws them, so
+nothing beside them moves, an edge in `--line-strong` at rest, and the accent as
+their fill once chosen, with the mark in `--on-accent`. One that's off is grey,
+chosen or not.
 Under forced colours the browser draws them itself. A field's example text is
 `--ink-3`, which keeps it readable. `ui/test/fieldlooks.test.tsx` holds both on
 every view in `views.tsx`: a colour of the page's own in each state, from a pair in

@@ -3304,7 +3304,8 @@ code,
 /*
  * A workspace that isn't finished. What the page says about it, its
  * repositories and its buttons stand 12 pixels apart, and what belongs to one
- * repository is one message: its lines 6 apart, and Retry 10 under them.
+ * repository is one message: its lines 6 apart, and Retry 10 under them, or
+ * beside the name when there are none.
  */
 .record-view .make-folder {
   margin-bottom: 0;
@@ -3316,6 +3317,7 @@ code,
   margin: var(--s-3) 0 0;
 }
 
+.make-view > .notice ~ .make-steps,
 .record-view > button {
   margin-top: var(--s-3);
 }
@@ -3324,8 +3326,12 @@ code,
   margin: 0;
 }
 
-.make-dismiss button,
 .make-repo .make-retry {
+  margin-top: 0;
+}
+
+.make-dismiss button,
+.make-repo p ~ .make-retry {
   margin-top: 10px;
 }
 
@@ -3346,6 +3352,11 @@ code,
 .make-repo:has(p):last-child,
 .make-repo:has(button):last-child {
   margin-bottom: 0;
+}
+
+/* In a message the list is one of its lines, and has the room of one. */
+.notice .make-repo:has(p):first-child {
+  margin-top: 0;
 }
 
 /* The control that shows and hides a conversation's tool calls. */

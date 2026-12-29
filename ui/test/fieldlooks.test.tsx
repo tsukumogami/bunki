@@ -120,6 +120,8 @@ interface Look {
   edge: string | null;
   fill: string | null;
   mark: string | null;
+  // faded says it isn't at full opacity, so its colours aren't the tokens'.
+  faded: boolean;
 }
 
 // lookOf is a choice's look when it's chosen or not, off or not, and with the
@@ -137,11 +139,12 @@ function lookOf(on: Page, e: El, chosen: boolean, off: boolean, pointer: "none" 
     const style = on.sheet.style(e, state);
     const before = on.boxed(e, "before");
     const own = style.get("appearance") === "none";
-    const mark = before.get("background") === "currentColor" && before.has("content") ? token(on.sheet, e, style.get("color"), state) : null;
+    const mark = before.get("background") === "currentColor" && before.get("content") === '""' ? token(on.sheet, e, style.get("color"), state) : null;
     return {
       edge: own ? token(on.sheet, e, style.get("border-color") ?? /var\(--[\w-]+\)$/.exec(style.get("border") ?? "")?.[0], state) : null,
       fill: own ? token(on.sheet, e, style.get("background"), state) : null,
       mark: chosen ? mark : "",
+      faded: [style, before].some((s) => (s.get("opacity") ?? "1") !== "1"),
     };
   } finally {
     e.checked = was.checked;
@@ -165,6 +168,9 @@ function choiceProblems(on: Page, e: El): string[] {
       out.push(`${name}, the browser paints its ${[edge === null && "edge", fill === null && "ground", mark === null && "mark"].filter(Boolean).join(", ")}`);
       return [name, look];
     }
+    if (look.faded) {
+      out.push(`${name}, it isn't at full opacity`);
+    }
     const outer = chosen ? fill : edge;
     if (!hasPair(outer, around, "mark")) {
       out.push(`${name}, ${outer} on ${around} (mark) isn't a pair of contrast.json`);
@@ -174,17 +180,18 @@ function choiceProblems(on: Page, e: El): string[] {
     }
     return [name, look];
   };
-  const [open, chosen] = [false, true].map((c) => {
+  const looks = [false, true].flatMap((c) => {
     const as = c ? "chosen" : "not chosen";
     return [at(`${as}, at rest`, c, false, "none"), at(`${as}, under the pointer`, c, false, "over"), at(`${as}, pressed`, c, false, "pressed"), at(`${as}, off`, c, true, "none")];
-  }) as [[string, Look][], [string, Look][]];
+  });
   if (out.length > 0) {
     return out;
   }
-  const alike = [open, chosen, ...open.map((o, i) => [o, chosen[i]!])].flatMap((group) => group.flatMap((a, i) => group.slice(i + 1).map((b): [[string, Look], [string, Look]] => [a, b])));
+  // Every two states differ by their edge or ground, whatever the mark says.
+  const pairs = looks.flatMap((a, i) => looks.slice(i + 1).map((b): [[string, Look], [string, Look]] => [a, b]));
   for (const mode of ["light", "dark"] as const) {
-    const seen = ({ edge, fill, mark }: Look) => [edge, fill, mark].map((t) => colours[mode].get(t ?? "") ?? "none").join(" ");
-    out.push(...alike.filter(([a, b]) => seen(a[1]) === seen(b[1])).map(([a, b]) => `in ${mode}, it looks the same ${a[0]} and ${b[0]}`));
+    const seen = ({ edge, fill }: Look) => [edge, fill].map((t) => colours[mode].get(t ?? "") ?? "none").join(" ");
+    out.push(...pairs.filter(([a, b]) => seen(a[1]) === seen(b[1])).map(([a, b]) => `in ${mode}, it looks the same ${a[0]} and ${b[0]}`));
   }
   return out;
 }
@@ -222,6 +229,8 @@ test("a round choice and a tick box have the page's colours at rest, under the p
   const caught = (from: string, to: string) => problemsOf(choices, choiceProblems, planted(from, to)).join("\n");
   assert.match(caught("  appearance: none;\n", ""), /not chosen, at rest, the browser paints its edge, ground/);
   assert.match(caught("  background: currentColor;\n  clip-path", "  clip-path"), /chosen, at rest, the browser paints its mark/);
+  assert.match(caught('78%);\n  content: "";', "78%);\n  content: none;"), /chosen, at rest, the browser paints its mark/);
+  assert.match(caught("  appearance: none;\n", "  appearance: none;\n  opacity: 0.4;\n"), /not chosen, at rest, it isn't at full opacity/);
   const over = ".question-option input:enabled:hover,\n.make-trust input:enabled:hover {\n  border-color: var(--accent);\n  background: var(--hover);\n}";
   assert.match(caught(over, ""), /in light, it looks the same not chosen, at rest and not chosen, under the pointer/);
   assert.match(caught(over, over.replace("--accent", "--line")), /not chosen, under the pointer, --sheet-line on --sheet \(mark\) isn't a pair/);
@@ -233,12 +242,14 @@ test("a round choice and a tick box have the page's colours at rest, under the p
 });
 
 // Written is a field of ui/src as it's written: what it says word for word,
-// what it has that's worked out, and the class of what's around it.
+// what it has that's worked out, whether it takes a whole object of attributes,
+// and the class of what's around it.
 interface Written {
   where: string;
   tag: string;
   said: Map<string, string>;
   has: string[];
+  spread: boolean;
   around: string | null;
 }
 
@@ -267,10 +278,11 @@ function written(file: string, source: string): Written[] {
       const { said, has } = attributes(opening);
       const tag = opening.tagName.getText(tree);
       const type = said.get("type");
+      const spread = (tag === "input" || tag === "textarea") && opening.attributes.properties.some(ts.isJsxSpreadAttribute);
       const choice = tag === "input" && (has.includes("type") || type === "radio" || type === "checkbox") && said.get("name") !== LEFT_OUT;
-      if (choice || (/^[a-z]/.test(tag) && (said.has("placeholder") || has.includes("placeholder")))) {
+      if (choice || spread || (/^[a-z]/.test(tag) && (said.has("placeholder") || has.includes("placeholder")))) {
         const { line } = tree.getLineAndCharacterOfPosition(opening.getStart(tree));
-        out.push({ where: `${file}:${line + 1}`, tag, said, has, around });
+        out.push({ where: `${file}:${line + 1}`, tag, said, has, spread, around });
       }
       inside = said.get("className") ?? around;
     }
@@ -280,7 +292,9 @@ function written(file: string, source: string): Written[] {
   return out;
 }
 
-// notDrawn are the written fields that no view draws.
+// notDrawn are the written fields that no view draws, and those that can't be
+// told from another: with a whole object of attributes, or with no id, name,
+// example text or class around them in so many words.
 function notDrawn(found: Written[]): string[] {
   const fieldsDrawn = [...hinted, ...choices].map(([, e]) => e);
   const under = (e: El, names: string) => {
@@ -291,12 +305,13 @@ function notDrawn(found: Written[]): string[] {
     }
     return false;
   };
+  const vague = (w: Written) => w.spread || (w.around === null && !["id", "name", "placeholder"].some((n) => w.said.has(n)));
   const is = (w: Written, e: El) =>
     e.tag === w.tag &&
     ["id", "type", "name", "placeholder"].every((n) => !w.said.has(n) || e.attrs.get(n) === w.said.get(n)) &&
     ["type", "name", "placeholder"].every((n) => !w.has.includes(n) || e.attrs.has(n)) &&
     (w.around === null || under(e, w.around));
-  return found.filter((w) => !fieldsDrawn.some((e) => is(w, e))).map((w) => `${w.where}: no view draws this ${w.tag}`);
+  return found.flatMap((w) => (vague(w) ? [`${w.where}: this ${w.tag} can't be told from another`] : fieldsDrawn.some((e) => is(w, e)) ? [] : [`${w.where}: no view draws this ${w.tag}`]));
 }
 
 test("every field with example text, round choice and tick box in ui/src is on a view, but for the two over the message box while they're there", () => {
@@ -312,6 +327,10 @@ test("every field with example text, round choice and tick box in ui/src is on a
   assert.equal(plant('<textarea placeholder="planted" />'), 1);
   assert.equal(plant("<input placeholder={HINT} />"), 1);
   assert.equal(plant('<input type="text" />'), 0);
+  const vague = (jsx: string) => notDrawn(written("src/Plant.tsx", `export const P = () => ${jsx};`)).join("\n");
+  assert.match(vague('<input type="checkbox" checked={on} />'), /can't be told from another/);
+  assert.match(vague("<input {...rest} />"), /can't be told from another/);
+  assert.match(vague('<div className="make-trust"><input type="checkbox" {...rest} /></div>'), /can't be told from another/);
 });
 
 // live draws view, hands over what's on the page, and takes it away.
@@ -369,7 +388,8 @@ test("a click that chooses changes the look, though the element's attribute stay
 });
 
 test("under forced colours only the round choices and tick boxes go back to the browser, and any other rule there is refused", () => {
-  assert.ok(css.includes("@media (forced-colors: active)"));
+  const forced = readStylesheet(css, STYLES).flatMap((n) => (n.type === "rule" && n.media === "(forced-colors: active)" ? [`${n.selectors.join(", ")} { ${n.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} }`] : []));
+  assert.deepEqual(forced, [".question-option input, .make-trust input { appearance: auto }", ".question-option input:checked::before, .make-trust input:checked::before { content: none }"]);
   const under = (rule: string) => () => readSheet(`${css}\n@media (forced-colors: active) {\n  ${rule}\n}\n`, "plant.css");
   const refused = /under @media \(forced-colors: active\) is outside what this reads/;
   assert.throws(under(".new-task button {\n    border-color: transparent;\n  }"), refused);
