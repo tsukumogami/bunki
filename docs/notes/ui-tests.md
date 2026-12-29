@@ -45,10 +45,10 @@ and for lists and objects that hold them. What passes and what fails stays
 node's own answer. Don't get the same effect by hiding an element's links:
 `deepEqual` would then call two different elements equal.
 
-The setup covers only those comparisons. `inspect`, `console.log`, `assert.fail`
-or a thrown error that holds an element still writes everything out. In a new
-test, compare elements with `assert.ok(a === b)`, whose error holds neither of
-them.
+The setup covers only those comparisons, and only in files the runner built. An
+`inspect` of an element with no limit on its depth still writes everything out.
+In a new test, compare elements with `assert.ok(a === b)`: its error holds
+neither of them, so it stays short without the setup.
 
 ## What the runner watches
 

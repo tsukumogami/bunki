@@ -59,7 +59,8 @@ const LOOKED_AT = 10_000;
 
 const isObject = (value) => (typeof value === "object" && value !== null) || typeof value === "function";
 
-// field reads a value's own field without running a getter.
+// field reads a field, a value's own or an inherited one, without running a
+// getter.
 function field(value, name) {
   for (let at = value; at !== null; at = Object.getPrototypeOf(at)) {
     const found = Object.getOwnPropertyDescriptor(at, name);
@@ -71,7 +72,8 @@ function field(value, name) {
 }
 
 // Elements, text nodes and the document of the stand-in page. They're told by
-// their fields, so that this file needs nothing from the tests.
+// their fields, so that this file needs nothing from the tests. Both have to stay
+// plain fields in ui/test/dom.ts: field sees nothing behind a getter.
 const isNode = (value) =>
   isObject(value) && typeof field(value, "nodeType") === "number" && typeof field(value, "nodeName") === "string";
 

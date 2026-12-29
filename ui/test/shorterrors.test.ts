@@ -13,6 +13,7 @@ test("a failed comparison of elements stays short in a page drawn whole", (t) =>
   const copy = copyWith(t, { "elementerrors.test.ts": `import ${JSON.stringify(resolve("test/elementerrors.tsx"))};` });
   const run = copy.run(["--memory-limit=1000", "--test-timeout=30000"]);
   assert.equal(run.status, 0, `${run.stderr}\n${run.stdout.slice(0, 4000)}`);
+  // As many as elementerrors.tsx has.
   assert.match(run.stdout, /^(#|ℹ) pass 6$/m);
 });
 
