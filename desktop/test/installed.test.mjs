@@ -2554,6 +2554,32 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
   assert.ok((await toggle.evaluate((button) => button.getBoundingClientRect().left)) >= wordEnd - 0.1, "the arrow's button lies over the state's word");
   // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
   const settled = () => win.waitForTimeout(900);
+  const scrollTop = () => toggle.evaluate((button) => button.closest(".rail-scroll").scrollTop);
+  // atRest waits until the list has scrolled away from a height and then stood
+  // still for four frames, so that the press comes while the scroll is fresh.
+  const atRest = (from) =>
+    toggle.evaluate(
+      (button, from) =>
+        new Promise((resolve, reject) => {
+          const list = button.closest(".rail-scroll");
+          const end = performance.now() + 10_000;
+          let at = list.scrollTop;
+          let still = 0;
+          const frame = () => {
+            still = list.scrollTop === at ? still + 1 : 0;
+            at = list.scrollTop;
+            if (at !== from && still >= 4) {
+              resolve();
+            } else if (performance.now() > end) {
+              reject(new Error(`the wheel didn't scroll the list, or it didn't come to rest: from ${from}, now ${at}`));
+            } else {
+              requestAnimationFrame(frame);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+      from,
+    );
   let down = 1;
   for (const scrolled of [false, true]) {
     for (const side of ["left", "right"]) {
@@ -2564,9 +2590,10 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
         let at = await arrow();
         await win.mouse.move(at.left - 100, at.y);
         if (scrolled) {
+          const before = await scrollTop();
           await win.mouse.wheel(0, 10 * down);
           down = -down;
-          await win.waitForTimeout(150);
+          await atRest(before);
           at = await arrow();
         }
         await win.mouse.click(side === "left" ? at.left + 0.5 : at.right - 0.5, at.y);

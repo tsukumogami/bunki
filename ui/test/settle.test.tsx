@@ -132,7 +132,7 @@ class Page {
     return found;
   }
 
-  // rect is where a row is, or a branch's toggle beside it, or an entry of
+  // rect is where a row is, or a branch's toggle over its end, or an entry of
   // Overview's, or what lies where an entry comes: a workspace to choose, or a
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
@@ -151,9 +151,8 @@ class Page {
     }
     const band = this.find((e) => e.hasClass("setup-band")).length > 0 ? BAND : 0;
     const top = TOP + band + at * ROW - this.list().scrollTop;
-    // A row with no toggle has the toggle's room.
-    const alone = !this.find((e) => e.hasClass("tree-toggle")).some((e) => e.parentNode === el.parentNode);
-    return { top, bottom: top + ROW, left: toggle ? 280 : 0, right: toggle || alone ? 304 : 280 };
+    // A toggle lies over its row's last 8 pixels, and the row keeps its width.
+    return { top, bottom: top + ROW, left: toggle ? 296 : 0, right: 304 };
   }
 
   // at is the row at a height.
@@ -560,7 +559,7 @@ test("a branch's toggle that comes where its row reached folds nothing until it 
     await page.refresh();
     const press = async () => {
       const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
-      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 300, clientY: TOP + 5 });
       return page.rows().length;
     };
     assert.equal(await press(), 3, "at once");

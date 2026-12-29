@@ -144,15 +144,15 @@ when the press began. It covers any such button, not just the one under the
 pointer.
 
 A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
-another button stood until less than 700 ms before, since a press there may be meant
-for that one. Only buttons count, no link or text field. Anywhere else it takes a
+another button stood until less than 700 ms before, or stood already and stays, since a
+press there may be meant for that one. Only buttons count, no link or text field. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`: a workspace to choose has none, and the second click of
 a double-click on it opens no session. A list that was read while the person chose comes with
-their pick, as their own doing, and there too the entry under the pointer waits. A row
-without a toggle runs to the list's edge, so a toggle that comes to a row already
-there waits, as it does once the first list's links are read. The names on the
+their pick, as their own doing, and there too the entry under the pointer waits. A toggle
+lies over its row's last 8 pixels, so one that comes to a row already there waits, as
+it does once the first list's links are read. One that comes with its row doesn't. The names on the
 Waiting screen's cards wait wherever they arrive.
 
 The person's own scrolling and what their own press moved, Esc

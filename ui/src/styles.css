@@ -724,8 +724,10 @@ time,
   transition: transform 120ms;
 }
 
+/* Turned, the arrow is wider, so it's drawn smaller and a little to the right:
+ * as far from the row's word as when it's closed. */
 .tree-toggle[aria-expanded="true"] svg {
-  transform: rotate(90deg);
+  transform: translateX(0.6px) rotate(90deg) scale(0.8);
 }
 
 .task.selected {

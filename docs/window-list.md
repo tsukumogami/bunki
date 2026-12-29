@@ -317,7 +317,7 @@ are below it, how many of those are stuck, and whether the one being read is amo
 - test: `ui/test/rail.test.tsx` "every tree node with children collapses and expands, and its whole subtree hides and comes back" 6e8e2b97046f
 - test: `ui/test/rail.test.tsx` "a collapsed node that holds the selected session says so, and one that doesn't says nothing" fb9f93382eff
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Stuck mark and the number of Stuck sessions it hides; one hiding none shows nothing" eab1bbd54001
-- test: `desktop/test/installed.test.mjs` "a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll" ef0a25e97c67
+- test: `desktop/test/installed.test.mjs` "a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll" 8bf68f978d6a
 - test: `ui/test/rail.test.tsx` "a toggle shows at all times where nothing can hover, and its ring lies inside it" ebdc462f1bab
 - test: `ui/test/rail.test.tsx` "a toggle is no wider than the free end of its row, so it neither hides the state's word nor takes its presses" c5a4a7393bfc
 - test: `ui/test/rail.test.tsx` "an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row" 7f01b6a8afbb

@@ -48,8 +48,9 @@ const overlap = (a: Place, b: Place) =>
   Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) >= 1;
 
 // AT_ONCE are the buttons that take a press as soon as they arrive, but for one
-// that arrives where another button just was: a list's rows, a branch's toggles
-// and Overview's entries. Any other button waits wherever it arrives.
+// that arrives where another button was at the last look or just before: a
+// list's rows, a branch's toggles and Overview's entries. Any other button waits
+// wherever it arrives.
 const AT_ONCE = /^(row|toggle|overview):/;
 
 // Name tells a button from the others: what it's for when it's guarded, and
@@ -66,8 +67,9 @@ type Name = string | Element;
 // button moved, or held since before, is dropped too.
 //
 // A row, a toggle or an entry that arrives waits only where another button,
-// guarded or not, stood until less than SETTLE_MS ago, since a press there may
-// be meant for that one. So the first list takes a press at once, but not the
+// guarded or not, stood until less than SETTLE_MS ago, or stood already and
+// stays, as a row does under a toggle that comes to it. A press there may be
+// meant for that one. So the first list takes a press at once, but not the
 // second click of a double-click on a button that stood in its place. Only
 // buttons count, no link or text field.
 //
@@ -134,7 +136,10 @@ export function useSettle(): void {
           left.push({ name, place, at: now });
         }
       }
-      const taken = (key: string, place: Place) => left.some((other) => other.name !== key && overlap(other.place, place));
+      // The last look's buttons count too, those that stay among them, but not
+      // this look's: a toggle that comes with its row lies over it from the start.
+      const stood = [...left, ...Array.from(last, ([name, place]) => ({ name, place }))];
+      const taken = (key: string, place: Place) => stood.some((other) => other.name !== key && overlap(other.place, place));
       for (const [key, place] of at) {
         if (typeof key !== "string") {
           continue;
