@@ -428,7 +428,9 @@ and `findfield.test.tsx` cover this.
 
 Overview's field shows only while the list is folded, which `Folded` (`ui/src/folded.ts`,
 given by Frame) tells it, so one field at most isn't hidden. `FindField` leaves Escape alone while
-it's hidden, or one press would empty both. Control or Command with K goes to the list's
+it's hidden, or one press would empty both. App's own Escape leaves a hidden text on Overview
+alone too. When the list comes while the focus is in Overview's field, Frame gives it to the
+fold button. Control or Command with K goes to the list's
 field alone (`byKey`). Overview's text is App's (`sought`), apart from the list's, and `go`
 empties it: with a session opened, another screen or workspace, and Overview's own icon. Find in the bar does the
 same, then puts the focus in the field. While something is sought there, what's found takes the

@@ -1004,9 +1004,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // the person's way out of typing or of an open list, not of the view. Held
   // down after it closed something else, it does nothing more. It's asked after
   // the search fields, so it listens anew once one may have come: the list's
-  // comes with the workspace, and Overview's is there before anything is typed
-  // in it.
-  const seekingHere = sought !== "";
+  // comes with the workspace, and Overview's with its screen. A text that's
+  // still in Overview's field then is hidden beside the open list, and stays.
+  const onOverview = screen.name === "overview";
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || event.defaultPrevented) {
@@ -1017,10 +1017,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         return;
       }
       goHome();
+      if (onOverview) {
+        setSought(sought);
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [goHome, root, seekingHere]);
+  }, [goHome, root, onOverview, sought]);
 
   // A change of view can take the focused control with it (a home entry, a
   // card's button, the form's Start). Focus then goes to the main area, so

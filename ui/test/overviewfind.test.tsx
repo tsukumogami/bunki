@@ -295,6 +295,34 @@ test("with the list laid over Overview, Escape puts it away and leaves both text
     await type(page, "icons", listField(page));
     await escape(page, page.root);
     assert.deepEqual([listField(page).value, field(page).value], ["", "upload"], "Overview's is hidden beside the open list");
+    await escape(page, page.root);
+    assert.equal(field(page).value, "upload", "nor does the next one empty what nobody sees");
+  });
+});
+
+test("when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it", async (t) => {
+  t.mock.getter(navigator, "platform", () => "Linux x86_64");
+  const byKey = (page: Page) => page.send(page.focused, new FakeEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true }));
+  const ways: [string, number, (page: Page) => Promise<void>, string][] = [
+    ["the fold key beside the page", 1200, byKey, "list"],
+    ["the fold key over the page", 480, byKey, "over"],
+    ["a wider window", 480, (page) => page.resize(1200), "list"],
+  ];
+  for (const [way, width, come, left] of ways) {
+    await folded(width, async (page) => {
+      await type(page, "upload");
+      await come(page);
+      assert.equal(page.left, left, way);
+      same(page.focused, page.fold, `${way}: the fold button has the focus`);
+      assert.equal(field(page).value, "upload", way);
+    });
+  }
+  await folded(1200, async (page) => {
+    const on = entry(page, "upload tests");
+    on.focus();
+    await page.click(page.fold);
+    assert.equal(page.left, "list");
+    same(page.focused, on, "the entry keeps the focus");
   });
 });
 
@@ -385,16 +413,19 @@ for (const how of STRIKES) {
 
   for (const emptied of ["typing", "Escape"] as const) {
     test(`once ${emptied} emptied Overview's field, ${how} on an entry that came back opens it at once`, async (t) => {
-      await laidOut(t, async (page, clock) => {
-        await type(page, "upload");
-        clock.now += 5000;
-        const before = place(entry(page, "Fix the Upload"));
-        await (emptied === "typing" ? type(page, "") : escape(page));
-        assert.notEqual(place(entry(page, "Fix the Upload")), before, "it moved");
-        clock.now += 30;
-        await strike(page, clock, how, entry(page, "Fix the Upload"));
-        assert.equal(page.view, "conversation");
-      });
+      // The name may have moved the entry long ago or just now.
+      for (const typed of [5000, 100]) {
+        await laidOut(t, async (page, clock) => {
+          await type(page, "upload");
+          clock.now += typed;
+          const before = place(entry(page, "Fix the Upload"));
+          await (emptied === "typing" ? type(page, "") : escape(page));
+          assert.notEqual(place(entry(page, "Fix the Upload")), before, "it moved");
+          clock.now += 30;
+          await strike(page, clock, how, entry(page, "Fix the Upload"));
+          assert.equal(page.view, "conversation", `${typed} ms after the name was typed`);
+        });
+      }
     });
   }
 }
