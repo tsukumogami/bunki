@@ -12,6 +12,7 @@ import { FIND } from "../src/FindField";
 import { EDGE, PANE_EDGE } from "../src/Frame";
 import { FRAME_KEY, readFrame, USUAL, writeFrame } from "../src/frameShape";
 import { readPane, USUAL_PANE, writePane } from "../src/paneShape";
+import type { Bridge } from "../src/notify";
 import type { PresenceHost } from "../src/presence";
 import { BACK, ENLARGE, FOLD_PANE, OPEN_PANE } from "../src/SidePane";
 import { elements, type FakeElement, FakeEvent } from "./dom";
@@ -56,8 +57,8 @@ function look(page: Page): "none" | "folded" | "beside" | "over" {
   return pane === undefined ? "folded" : over ? "over" : "beside";
 }
 
-async function withSession(width: number, body: (page: Page) => Promise<void>, more: { storage?: ReturnType<typeof memory>; core?: Core; presence?: PresenceHost } = {}): Promise<void> {
-  await withPage({ width, core: more.core ?? core(), ...(more.storage === undefined ? {} : { storage: more.storage }), ...(more.presence === undefined ? {} : { presence: more.presence }) }, async (page) => {
+async function withSession(width: number, body: (page: Page) => Promise<void>, more: { storage?: ReturnType<typeof memory>; core?: Core; presence?: PresenceHost; bridge?: Bridge } = {}): Promise<void> {
+  await withPage({ width, core: more.core ?? core(), ...(more.storage === undefined ? {} : { storage: more.storage }), ...(more.presence === undefined ? {} : { presence: more.presence }), ...(more.bridge === undefined ? {} : { bridge: more.bridge }) }, async (page) => {
     if (page.left === "bar") {
       await page.click(page.fold);
     }
@@ -258,6 +259,15 @@ test("Escape held down goes back from the pane and does nothing more", async () 
     await page.send(button(page), new FakeEvent("keydown", { key: "Escape", repeat: true }));
     assert.deepEqual([look(page), page.view], ["beside", "conversation"]);
   });
+  // The key that put away a list over the pane leaves the pane there.
+  await withSession(600, async (page) => {
+    await page.click(button(page));
+    await page.click(page.fold);
+    assert.deepEqual([page.left, look(page)], ["over", "over"]);
+    await key(page.fold, page, "Escape");
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape", repeat: true }));
+    assert.deepEqual([page.left, look(page)], ["bar", "over"]);
+  });
 });
 
 test("Escape in a search field with a word in it empties that before it goes back from the pane", async () => {
@@ -301,6 +311,33 @@ test("Chat in the bar brings the conversation back from under the pane", async (
     await page.click(page.icon("Chat"));
     assert.deepEqual([look(page), page.view], ["folded", "conversation"]);
   });
+});
+
+test("a pressed notification brings that session's conversation from under the pane", async () => {
+  let select: (id: string) => void = () => {};
+  const bridge: Bridge = {
+    onSelect: (fn: (id: string) => void) => {
+      select = fn;
+      return () => {};
+    },
+    onNotificationsOff: () => () => {},
+    observe: () => {},
+    listed: () => {},
+    notificationsOff: async () => false,
+    recheck: async () => {},
+    githubSignIn: async () => null,
+  };
+  await withSession(
+    1600,
+    async (page) => {
+      await page.click(size(page));
+      assert.equal(look(page), "over");
+      await act(async () => select("two"));
+      assert.equal(look(page), "beside");
+      assert.ok(paneOf(page).textContent.includes("Analysis"), "it's the other session's pane");
+    },
+    { bridge },
+  );
 });
 
 test("the pane's edge follows the arrow keys from 320 to where the conversation has 400", async () => {
@@ -370,6 +407,25 @@ test("the list's edge narrows the pane to 320 and stops there, and a drag back g
     await page.click(button(page));
     assert.equal(named(page, EDGE).getAttribute("aria-valuemax"), "400", "a folded pane holds the list back");
   });
+  // A list as wide as it gets leaves the pane no room. A drag that brings the
+  // pane back can still go to where it began.
+  const storage = memory();
+  writeFrame(storage, WS, { ...USUAL, width: 400 });
+  await withSession(
+    1056,
+    async (page) => {
+      assert.equal(look(page), "folded");
+      const edge = named(page, EDGE);
+      Reflect.set(edge, "setPointerCapture", () => {});
+      await page.send(edge, new FakeEvent("pointerdown", { clientX: 400 }));
+      await page.send(edge, new FakeEvent("pointermove", { clientX: 304 }));
+      assert.deepEqual([look(page), columns(page)], ["beside", "304px minmax(0, 1fr) 352px"]);
+      await page.send(edge, new FakeEvent("pointermove", { clientX: 400 }));
+      assert.equal(look(page), "folded");
+      assert.equal(edge.getAttribute("aria-valuenow"), "400");
+    },
+    { storage },
+  );
 });
 
 test("the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other", async () => {
