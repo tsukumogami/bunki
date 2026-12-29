@@ -1,0 +1,87 @@
+// A command's own description mostly begins with a verb, as in "Run the import
+// tests". The first word is turned into "Ran" once the command ended, and into
+// "Running" while it's at work, but only for the verbs listed here, each form
+// written out. Anything that could read wrong stays as it was written.
+
+type Verb = readonly [written: string, past: string, now: string];
+
+// VERBS are turned whatever follows them.
+export const VERBS: readonly Verb[] = [
+  ["Read", "Read", "Reading"],
+  ["Check", "Checked", "Checking"],
+  ["Run", "Ran", "Running"],
+  ["Find", "Found", "Finding"],
+  ["Look", "Looked", "Looking"],
+  ["Write", "Wrote", "Writing"],
+  ["Wait", "Waited", "Waiting"],
+  ["Show", "Showed", "Showing"],
+  ["Apply", "Applied", "Applying"],
+  ["Confirm", "Confirmed", "Confirming"],
+  ["Add", "Added", "Adding"],
+  ["Compare", "Compared", "Comparing"],
+  ["Save", "Saved", "Saving"],
+  ["Make", "Made", "Making"],
+  ["Take", "Took", "Taking"],
+  ["Bring", "Brought", "Bringing"],
+  ["Remove", "Removed", "Removing"],
+  ["Prepare", "Prepared", "Preparing"],
+  ["Fix", "Fixed", "Fixing"],
+  ["Fetch", "Fetched", "Fetching"],
+  ["Try", "Tried", "Trying"],
+  ["Create", "Created", "Creating"],
+  ["Install", "Installed", "Installing"],
+  ["Verify", "Verified", "Verifying"],
+  ["Delete", "Deleted", "Deleting"],
+  ["Get", "Got", "Getting"],
+  ["Register", "Registered", "Registering"],
+  ["Submit", "Submitted", "Submitting"],
+  ["Resolve", "Resolved", "Resolving"],
+  ["Inspect", "Inspected", "Inspecting"],
+  ["Tell", "Told", "Telling"],
+];
+
+// NOUNS_TOO are often nouns, as in "Test results", so they're turned only before
+// one of SMALL.
+export const NOUNS_TOO: readonly Verb[] = [
+  ["List", "Listed", "Listing"],
+  ["Record", "Recorded", "Recording"],
+  ["Commit", "Committed", "Committing"],
+  ["Update", "Updated", "Updating"],
+  ["Push", "Pushed", "Pushing"],
+  ["Build", "Built", "Building"],
+  ["Test", "Tested", "Testing"],
+  ["Watch", "Watched", "Watching"],
+  ["Store", "Stored", "Storing"],
+  ["Merge", "Merged", "Merging"],
+  ["Measure", "Measured", "Measuring"],
+  ["Open", "Opened", "Opening"],
+  ["Move", "Moved", "Moving"],
+  ["Print", "Printed", "Printing"],
+  ["Count", "Counted", "Counting"],
+  ["Mark", "Marked", "Marking"],
+  ["Start", "Started", "Starting"],
+  ["Search", "Searched", "Searching"],
+  ["Post", "Posted", "Posting"],
+  ["Copy", "Copied", "Copying"],
+];
+
+const SMALL = new Set("the a an all every each both its this that these those whether what which how where one two three".split(" "));
+
+const plain = new Map(VERBS.map((verb) => [verb[0], verb]));
+const nounsToo = new Map(NOUNS_TOO.map((verb) => [verb[0], verb]));
+
+// NEXT finds what comes after a comma, a semicolon or a joining word. In lower
+// case and none of SMALL, it may be a second verb, which would be left behind:
+// "Checked the log and list the files".
+const NEXT = /(?:[,;]\s*|\b(?:and|then|or|but)\s+)(\p{Ll}[\p{L}'-]*)/gu;
+
+// turned gives a command's description with its first word in the past, or as
+// what goes on now.
+export function turned(about: string, to: "past" | "now"): string {
+  const [, word = "", rest = ""] = /^([A-Z][a-z]+) (\S.*)$/s.exec(about) ?? [];
+  const verb = plain.get(word) ?? (SMALL.has(/^\S+/.exec(rest)?.[0] ?? "") ? nounsToo.get(word) : undefined);
+  if (verb === undefined || [...rest.matchAll(NEXT)].some(([, next = ""]) => !SMALL.has(next))) {
+    return about;
+  }
+  return `${verb[to === "past" ? 1 : 2]} ${rest}`;
+}

@@ -1,3 +1,4 @@
+import { turned } from "./commandVerbs";
 import type { CallFact } from "./types";
 
 // The rows for what a session ran, and the words of the line that says what
@@ -68,13 +69,17 @@ function sharedFolder(files: readonly string[]): string | undefined {
   return depth === 0 ? undefined : first.slice(0, depth).join("/");
 }
 
-// rowWords is what a row says it did. A command's or an agent's own
-// description stays as it was written.
+// rowWords is what a row says it did. A command's own description has its first
+// word put into the past once it finished or failed, where commandVerbs.ts can. In
+// any other state, and for an agent, a description stays as it was written.
 export function rowWords(row: CallRow): Words {
   const files = filesOf(row);
   const [file] = files;
   if (file === undefined) {
-    return { text: row.calls[0]?.about ?? "" };
+    const [call] = row.calls;
+    const about = call?.about ?? "";
+    const ended = call?.state === "done" || call?.state === "failed";
+    return { text: row.kind === "command" && ended ? turned(about, "past") : about };
   }
   const text = row.kind === "change" ? "Changed" : "Read";
   if (files.length === 1) {
@@ -169,19 +174,20 @@ export function runningCalls(calls: readonly CallFact[]): CallFact[] {
 // nowWords is what a call at work is doing. The words bunki-core makes itself
 // are turned: "Ran npm" for a command without a description, and "Used Grep" for
 // any other tool. A description that reads the same, "Ran tests", can't be told
-// from them and is turned too.
+// from them and is turned too. So is a command's own description that begins with
+// a verb commandVerbs.ts knows.
 export function nowWords(c: CallFact): Words {
   const [file] = c.files ?? [];
   if (namesFile(c) && file !== undefined) {
     return { text: c.kind === "change" ? "Changing" : "Reading", file };
   }
-  const turned =
+  const text =
     c.kind === "command"
-      ? c.about.replace(/^Ran (a command|[A-Za-z0-9._+-]+)$/, "Running $1")
+      ? turned(c.about, "now").replace(/^Ran (a command|[A-Za-z0-9._+-]+)$/, "Running $1")
       : c.kind === "agent"
         ? c.about.replace(/^Used Agent$/, "Using Agent")
         : c.about.replace(/^Used /, "Using ");
-  return { text: turned };
+  return { text };
 }
 
 const SECOND = 1000;
