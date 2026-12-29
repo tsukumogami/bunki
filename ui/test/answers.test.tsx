@@ -535,9 +535,10 @@ test("in a low window only the page's own listed rules are let through: any othe
 });
 
 test("in the dark setting only the shadow of a box before or after an element may change", () => {
-  const read = (selector: string, declarations: string): Sheet =>
-    readSheet(`${css}\n@media (prefers-color-scheme: dark) {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
+  const read = (selector: string, declarations: string, setting = "(prefers-color-scheme: dark)"): Sheet =>
+    readSheet(`${css}\n@media ${setting} {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
   assert.doesNotThrow(() => read(".more-menu::before", "box-shadow: none"));
+  assert.throws(() => read(".more-menu::before", "box-shadow: none", "(min-width: 1px)"), /is outside what this reads/);
   assert.doesNotThrow(() => read(".more-menu::after", "opacity: 0.5"));
   for (const [selector, declarations] of [
     [".more-menu", "box-shadow: none"],
