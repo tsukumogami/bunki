@@ -122,6 +122,19 @@ for (const [what, act] of Object.entries(FOLDS)) {
   });
 }
 
+test("the first press on a row counts at once after Control+K opened the list for the search", async (t) => {
+  t.mock.method(performance, "now", () => 5000);
+  await withPage({ width: 600 }, async (page) => {
+    const field = elements(page.side).find((e) => e.localName === "input");
+    assert.ok(field !== undefined);
+    Reflect.set(field, "select", () => {});
+    await page.send(page.root, new FakeEvent("keydown", { key: "k", ctrlKey: true }));
+    assert.equal(page.left, "over");
+    await page.click(page.row("one"), 5000);
+    assert.equal(page.view, "conversation");
+  });
+});
+
 test("a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back", async (t) => {
   t.mock.method(performance, "now", () => 5000);
   await withPage({ width: 1600 }, async (page) => {
