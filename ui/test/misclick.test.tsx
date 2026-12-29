@@ -3646,21 +3646,44 @@ for (const says of ["Waiting on you", "Newest messages"]) {
   }
 }
 
-test("Newest messages turning into the narrower Waiting on you uncovers a part of Deny: a press there answers nothing", async (t) => {
+// The part of Allow once is narrower than a finger's room, so the button still
+// stands close to all of it.
+for (const [name, end, x] of [["Deny", 250, 130], ["Allow once", 125, 3]] as const) {
+  test(`Newest messages turning into the narrower Waiting on you uncovers a part of ${name}: a press there answers nothing`, async (t) => {
+    const core = twoWait();
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await overIt(core, page);
+      const at = await lidOver(page, name, "Newest messages", x, end);
+      core.questions.set("alpha", { ...question(5), id: "q2" });
+      await page.refresh();
+      assert.equal(lidOf(page)?.textContent, "Waiting on you");
+      page.now += AT_ONCE;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], "clicked at once");
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], "clicked later without moving the pointer");
+    });
+  });
+}
+
+test("Waiting on you going away by itself with the mouse beside it and beside Deny leaves the card in its place", async (t) => {
   const core = twoWait();
   await withPage(t, core, async (page) => {
+    page.layout.under = 60;
     await page.select("alpha");
-    await overIt(core, page);
-    const at = await lidOver(page, "Deny", "Newest messages", 130, 250);
-    core.questions.set("alpha", { ...question(5), id: "q2" });
-    await page.refresh();
-    assert.equal(lidOf(page)?.textContent, "Waiting on you");
-    page.now += AT_ONCE;
-    await page.clickAt(at);
-    assert.deepEqual(core.answers, [], "clicked at once");
+    const deny = () => page.layout.rect(page.button("Deny"));
+    page.layout.lidEnd = deny().right + 10 + 110;
+    await page.turned(deny().bottom - (page.layout.rect(page.layout.region).bottom - 8));
     page.now += LATER;
-    await page.clickAt(at);
-    assert.deepEqual(core.answers, [], "clicked later without moving the pointer");
+    await page.point({ x: deny().right + 5, y: page.middle(page.button("Deny"), 0).y });
+    const before = deny().top;
+    core.questions.delete("alpha");
+    await page.refresh();
+    assert.ok(lidOf(page) === undefined, "it's gone");
+    assert.equal(deny().top, before, "Deny stays where it was");
+    assert.equal(roomLeft(page), 0, "no room is left");
   });
 });
 

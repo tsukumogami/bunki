@@ -422,7 +422,7 @@ The button to the newest end lies over the column's lower edge, and in a narrow
 window over a card's buttons. When it goes, moves or gets narrower and so leaves
 free a part of one it lay over or stood close beside, that counts as a move of the card too, and what the
 button lay over counts as not having been under the pointer. When it went by itself,
-as when a question ends elsewhere, the card makes room as above. After a press on it,
+as when a question ends elsewhere, and the pointer was on it, the card makes room as above. After a press on it,
 or the person's own scroll, no room is made: the card stays where that put it, and
 only takes no press for the 700 milliseconds. The button takes none itself for as
 long after it comes. If it has the focus as it goes, the column gets it, where the
