@@ -654,6 +654,29 @@ test("a session list that takes long doesn't have the workspaces read more often
   });
 });
 
+test("an open form whose workspace is in order reads the workspaces again after 5 seconds, and none once it's closed", async (t) => {
+  await withPick(t, async (core, root) => {
+    // With the window's own in order too, only the open form has them read.
+    core.state.delete(WS);
+    await poll(t);
+    wantPick(root, "with every workspace in order", undefined);
+    const reads = core.reads["/api/workspaces"];
+    await act(async () => host.tick(4900));
+    await settle();
+    assert.equal(core.reads["/api/workspaces"], reads, "before the 5 seconds are over");
+    await act(async () => host.tick(100));
+    await settle();
+    assert.equal(core.reads["/api/workspaces"], reads + 1, "at the 5 seconds");
+    await poll(t);
+    assert.equal(core.reads["/api/workspaces"], reads + 2, "and again");
+    wantPick(root, "after both", undefined);
+    await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
+    await poll(t);
+    await poll(t);
+    assert.equal(core.reads["/api/workspaces"], reads + 2, "with the form closed");
+  });
+});
+
 test("the workspaces aren't read again while the form is closed, though the picked one can't be read", async (t) => {
   await withPick(t, async (core, root) => {
     // With the window's own in order, only the form has them read.
