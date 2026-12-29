@@ -93,7 +93,8 @@ The title bar, the left side and the window's ground are one panel (`--rail`),
 which `.layout` draws, with no line between them;
 `desktop/src/shared/titlebar.ts` holds the same colours for the window's own
 controls.
-The main area lies on the panel as a sheet, and every screen is drawn on it. The
+The main area lies on the panel as a sheet, and every screen in it is drawn on
+that; the "Starting" notice before there's a window to draw has none. The
 sheet's look is the class `sheet`, which one element has at a time and no other
 rule copies: its ground (`--sheet`), corners, edge and shadow. The edge is a
 shadow, not a border, since the reading place and the fold measure from the
@@ -102,10 +103,13 @@ the usual names (`--surface`, `--canvas`, `--line`, `--sunken`, `--hover`,
 `--press`), so a card or a button is written as anywhere else, and each pair on a
 main surface in `ui/contrast.json` has its twin on the sheet. `.main` holds only
 the sheet's place: 8 pixels of panel beside and below it, and none below in a
-window up to 420 pixels high, where the text needs the height. The colour file
+window up to 420 pixels high, where the text needs the height. A list laid over the
+page ends where the sheet ends, and has the panel's line (`--rail-line`) for an edge,
+but none under the title bar. The colour file
 takes no transparency, so the shadows are solid colours worked out over the panel.
 Scrollbars have no track: where they take room a square one would cover the
 sheet's corners. The colour leaves the bars macOS lays over the page as they are.
-`ui/test/sheet.test.tsx` holds all of this.
+`ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
+how the shadows' colours were worked out.
 `ui/test/mark.test.tsx` fails when two of the drawings are equal
 once class and colour are taken away, or differ from the design page's symbols.

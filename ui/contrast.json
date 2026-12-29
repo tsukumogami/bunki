@@ -152,6 +152,8 @@
     { "fg": "--danger", "bg": "--sheet", "kind": "text" },
     { "fg": "--sheet", "bg": "--danger", "kind": "text" },
     { "fg": "--line-strong", "bg": "--sheet", "kind": "mark" },
+    { "fg": "--line-strong", "bg": "--sheet-sunken", "kind": "mark" },
+    { "fg": "--line-strong", "bg": "--rail", "kind": "mark" },
     { "fg": "--working", "bg": "--sheet", "kind": "mark" },
     { "fg": "--idle", "bg": "--sheet", "kind": "mark" },
     { "fg": "--off", "bg": "--sheet", "kind": "mark" },

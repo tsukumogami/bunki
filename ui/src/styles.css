@@ -131,8 +131,8 @@ time,
  * The window (App.tsx): a top bar over two regions, the rail and the main
  * area. Frame.tsx sets the rail's width as it's folded, opened or dragged, and
  * the one below is what it starts from; no window's width narrows it. The main
- * area takes all the width the rail leaves, up to the window's right edge. Each
- * region scrolls on its own under the bar.
+ * area takes the width the rail leaves, up to the strip of panel at the window's
+ * right edge. Each region scrolls on its own under the bar.
  *
  * A region is positioned so it holds every box drawn in it, the
  * absolutely positioned ones too (hidden mark words). A box laid
@@ -181,12 +181,14 @@ time,
 
 /* With no room beside the main area the list lies over it, from the bar's
  * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
- * up, over the edge the sheet draws outside itself. */
+ * up, over the edge the sheet draws outside itself and the top of its own edge,
+ * so the title bar and the list stay one surface. It ends where the sheet ends. */
 .tasks.over {
   z-index: 4;
+  margin-bottom: var(--s-2);
   border-radius: 0 var(--r-3) var(--r-3) 0;
   background: var(--rail);
-  box-shadow: 0 -2px 0 var(--rail);
+  box-shadow: 0 -2px 0 var(--rail), 0 0 0 1px var(--rail-line);
 }
 
 /* Its shadow shows that it lies on top. It falls on the main area alone: the
@@ -229,7 +231,8 @@ time,
 
 /* A low window gives its height to the text. */
 @media (max-height: 420px) {
-  .main {
+  .main,
+  .tasks.over {
     margin-bottom: 0;
     border-bottom-right-radius: 0;
     border-bottom-left-radius: 0;

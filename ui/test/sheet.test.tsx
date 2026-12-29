@@ -65,7 +65,9 @@ test("the title bar and the left side show the layout's own ground, with no line
   }
   assert.equal(of(".tasks.over")["background"], "var(--rail)", "the page shows through the list that lies over it");
   // The sheet's edge lies a pixel above the sheet, where the list would leave it.
-  assert.equal(of(".tasks.over")["box-shadow"], "0 -2px 0 var(--rail)");
+  // The list's own edge comes second, so its top is covered too.
+  assert.equal(of(".tasks.over")["box-shadow"], "0 -2px 0 var(--rail), 0 0 0 1px var(--rail-line)");
+  assert.equal(of(".tasks.over")["margin-bottom"], "var(--s-2)", "the list doesn't end where the sheet ends");
   // Its shadow is an element of its own, and has the same corners.
   assert.equal(of(".tasks.over")["border-radius"], "0 var(--r-3) var(--r-3) 0");
   assert.equal(of(".tasks.over::before")["border-radius"], "inherit");
@@ -81,11 +83,13 @@ test("the sheet's edge takes no room, and the panel shows beside and below it", 
   assert.equal(tokens.light.get("--s-2")?.value, `${GUTTER}px`);
 });
 
-test("in a low window the sheet reaches the window's lower edge, and changes nothing else", () => {
-  assert.deepEqual(of(".main", LOW), { "margin-bottom": "0", "border-bottom-right-radius": "0", "border-bottom-left-radius": "0" });
+test("in a low window the sheet and a list laid over it reach the window's lower edge, and nothing else changes", () => {
+  for (const selector of [".main", ".tasks.over"]) {
+    assert.deepEqual(of(selector, LOW), { "margin-bottom": "0", "border-bottom-right-radius": "0", "border-bottom-left-radius": "0" }, selector);
+  }
   assert.deepEqual(
     rules.filter((r) => r.media === LOW).flatMap((r) => r.selectors),
-    [".main"],
+    [".main", ".tasks.over"],
   );
 });
 
