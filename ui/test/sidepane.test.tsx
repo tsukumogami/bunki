@@ -65,6 +65,9 @@ test("several workflows have a list each under their names, in the order they ca
     assert.equal(view.all("step-rows").length, 2);
     assert.deepEqual(rows(view).at(-1), ["now", "Review", ""], "the current step is known without the history, but not its time");
     assert.deepEqual(notes(view), [UNREADABLE_HISTORY]);
+    // RUN was active last, so one of the two orders isn't that of the activity.
+    await view.draw(steps(running(BARE, RUN)));
+    assert.deepEqual(view.all("step-run-name").map((e) => e.textContent), ["scope-9", "work-on-125"]);
   });
 });
 
@@ -149,6 +152,10 @@ test("a step that goes from under the pointer leaves the words to the focus", as
 class Placed {
   scrolled = 0;
   resized = () => {};
+  // tall is how high the words are, and bar says that scrollbars take room: words
+  // that stand out below bring one, and every row is a line higher beside it.
+  tall = 58;
+  bar = false;
 
   constructor(
     readonly view: View,
@@ -157,9 +164,17 @@ class Placed {
   ) {}
 
   rect(el: FakeElement): { top: number; bottom: number; height: number } {
-    const at = 88 + this.view.all("step-row").indexOf(el) * this.rowHeight - this.scrolled;
-    const [top, height] = el.hasClass("pane-body") ? [88, this.bottom - 88] : el.hasClass("step-tip") ? [0, 58] : [at, this.rowHeight];
+    const row = this.rowHeight + (this.bar && this.standsOut() ? 20 : 0);
+    const at = 88 + this.view.all("step-row").indexOf(el) * row - this.scrolled;
+    const [top, height] = el.hasClass("pane-body") ? [88, this.bottom - 88] : el.hasClass("step-tip") ? [0, this.tall] : [at, row];
     return { top, bottom: top + height, height };
+  }
+
+  private standsOut(): boolean {
+    const rows = this.view.all("step-row");
+    const told = rows.findIndex((r) => r.hasClass("told"));
+    const { top } = Reflect.get(within(rows[told]!, "step-tip")!, "style") as { top?: string };
+    return 88 + told * this.rowHeight - this.scrolled + Number.parseFloat(top || "0") + this.tall > this.bottom;
   }
 
   // scroll brings a row's top to a place in the window.
@@ -173,7 +188,7 @@ class Placed {
     const row = this.view.all("step-row").find((r) => r.hasClass("told"))!;
     const { top } = Reflect.get(within(row, "step-tip")!, "style") as { top: string };
     const at = this.rect(row).top + Number.parseFloat(top);
-    return [at, at + 58];
+    return [at, at + this.tall];
   }
 }
 
@@ -249,6 +264,42 @@ test("where neither side of a row has room, a step's words lie over the row, ins
   const css = readFileSync("src/styles.css", "utf8");
   assert.match(/\n\.head-tip \{([^}]*)\}/.exec(css)?.[1] ?? "", /pointer-events: none;/, "the pointer goes through it to the row, so it doesn't come and go");
   assert.doesNotMatch(/\n\.step-tip \{([^}]*)\}/.exec(css)?.[1] ?? "pointer-events", /pointer-events/);
+});
+
+test("words higher than all the pane shows stand in their row, so the list scrolls past them, until they go", async () => {
+  await placed(188, 34, async (at) => {
+    const row = at.view.all("step-row")[2]!;
+    const tip = within(row, "step-tip")!;
+    const top = () => (Reflect.get(tip, "style") as { top?: string }).top ?? "";
+    at.tall = 101;
+    await at.view.send(row, "focusin");
+    assert.deepEqual([tip.hasAttribute("data-in-row"), top()], [true, ""]);
+    // In the row they're wider, so less high. They stay while the list scrolls.
+    at.tall = 80;
+    await at.scroll(2, 40);
+    await at.view.draw(inPane(RUN, BARE));
+    assert.deepEqual([tip.hasAttribute("data-in-row"), top()], [true, ""], "they jumped out of the row");
+    await at.view.send(row, "focusout");
+    assert.ok(!tip.hasAttribute("data-in-row"));
+    at.tall = 100;
+    await at.view.send(row, "focusin");
+    assert.ok(!tip.hasAttribute("data-in-row"), "words as high as the pane fit in it");
+  });
+  const css = readFileSync("src/styles.css", "utf8");
+  assert.match(/\n\.step-tip\[data-in-row\] \{([^}]*)\}/.exec(css)?.[1] ?? "", /position: relative;[^}]*flex: 0 0 100%;/);
+  assert.match(/\n\.step-row \{([^}]*)\}/.exec(css)?.[1] ?? "", /flex-wrap: wrap;/, "they'd stand beside the step");
+});
+
+test("where scrollbars take room, a step's words stand at the row as it is once the scrollbar they brought has gone", async () => {
+  await placed(260, 34, async (at) => {
+    at.bar = true;
+    at.tall = 150;
+    await at.scroll(2, 130);
+    // At the row's own top the words end at 280, so the scrollbar comes and the row
+    // is at 170. There's more room over it then, and under it once the bar has gone.
+    await at.view.send(at.view.all("step-row")[2]!, "pointerover");
+    assert.deepEqual(at.box(), [110, 260], "they stand where the row was beside the scrollbar");
+  });
 });
 
 test("a step's words move with the list when another workflow comes on top, and with the pane's size", async () => {

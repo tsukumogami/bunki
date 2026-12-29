@@ -617,9 +617,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           return;
         }
         if (r.ok) {
-          // An answer is newer than any list failure: the core answered for
-          // this task, so the state follows it even while the list read
-          // fails, until a later list failure turns runs into the sentence.
+          // The core answered for this session, so its state is kept even
+          // while the list read fails. The pane says that the connection is
+          // lost until the list is read again, and then has this answer.
           setSteps(stepLineState(r.value.status, r.value.runs));
         } else if (r.reason === "refused") {
           onRefused?.();
@@ -627,7 +627,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           setSteps({ status: "none" });
         } else if (listFailedNow.current) {
           // With the connection lost, a failed read says no more than the
-          // list's does: runs give way to the sentence, nothing stays nothing.
+          // list's does. Runs may no longer be true, so they give way to
+          // unreadable, and every other state stays.
           setSteps((was) => was && lostLine(was));
         } else {
           setSteps({ status: "unreadable" });
