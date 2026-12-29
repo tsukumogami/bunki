@@ -221,6 +221,7 @@ function railView(list: TaskListDoc, rail: Rail, onSelect: (id: string) => void 
   return (
     <div>
       <aside className="column tasks">
+        <WaitingCount waiting={rail.waiting} lost={rail.arranged.lost} current={false} onOpen={() => {}} />
         <TaskList
           list={list}
           rail={rail}
@@ -228,7 +229,6 @@ function railView(list: TaskListDoc, rail: Rail, onSelect: (id: string) => void 
           selected={null}
           failed={false}
           onSelect={onSelect}
-          top={<WaitingCount waiting={rail.waiting} lost={rail.arranged.lost} current={false} onOpen={() => {}} />}
         />
       </aside>
       <main>

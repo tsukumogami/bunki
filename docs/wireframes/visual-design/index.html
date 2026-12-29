@@ -19,28 +19,28 @@
   --off:#5A667E; --off-tint:#E5E9F0;
   --danger:#A52A22; --danger-tint:#FBE4E1;
   --rail:#E8ECF5; --rail-selected:#FFFFFF; --rail-selected-line:#B4BFD6; --rail-ink:#131F3A; --rail-ink-2:#404C66; --rail-line:#C5CEDF;
-  --rail-working:#2B4EAD; --rail-waiting:#704700; --rail-waiting-mark:#A56C00; --rail-idle:#4B5A86; --rail-off:#5A667E; --rail-danger:#A52A22;
+  --rail-working:#2B4EAD; --rail-waiting:#704700; --rail-waiting-mark:#A56C00; --rail-idle:#4B5A86; --rail-off:#5A667E; --rail-danger:#A52A22; --rail-danger-lit:#A52A22;
   --rail-waiting-tint:#FCEFCB;
-  --main-hover:#E2E8F3; --main-press:#D2DAEA; --rail-hover:#DAE0EE; --rail-press:#CCD5E7; --rail-selected-hover:#D6E9FF; --rail-selected-press:#C2DAFF;
-  --accent-hover:#24439A; --accent-press:#1C3580; --danger-hover:#8F231C; --danger-press:#781C16; --shadow:#131F3A;
+  --main-hover:#E2E8F3; --main-press:#D2DAEA; --rail-hover:#DAE0EE; --rail-press:#CCD5E7; --rail-selected-hover:#F1F2F3; --rail-selected-press:#DEE0E3;
+  --accent-hover:#22418F; --accent-press:#1A3476; --danger-hover:#8F231C; --danger-press:#781C16; --shadow:#131F3A;
   --sheet:#FFFFFF; --sheet-line:#BFC9DB; --sheet-top:#FFFFFF; --sheet-shade:#D9DEE8; --sheet-shade-far:#E8ECF5; --sheet-sunken:#F1F4F9; --sheet-hover:#EFF2F9; --sheet-press:#E0E6F2;
   --knock:var(--surface);
   color-scheme: light;
 }
 .dark {
-  --canvas:#0C1222; --surface:#141C30; --sunken:#090E1A; --line:#2B3756; --line-strong:#6F7DA0;
+  --canvas:#0C1222; --surface:#141C30; --sunken:#090E1A; --line:#2B3756; --line-strong:#7482A8;
   --ink:#E8ECF5; --ink-2:#B9C4DD; --ink-3:#A0ACC8;
-  --accent:#9DB8FF; --on-accent:#0C1222; --accent-tint:#1E2C55;
+  --accent:#9DB8FF; --on-accent:#0C1222; --accent-tint:#24345F;
   --working:#9DB8FF; --working-tint:#1E2C55;
   --waiting:#F6C453; --waiting-mark:#F6C453; --waiting-fill:#F4B92B; --on-waiting-fill:#2B1D00; --waiting-tint:#3A2E10;
   --idle:#C6CFEA; --idle-tint:#1C2640;
   --off:#A3AEC8; --off-tint:#1C2640;
   --danger:#FF9486; --danger-tint:#45201D;
   --rail:#0A1022; --rail-selected:#2B3A6E; --rail-selected-line:#2B3A6E; --rail-ink:#E8ECF5; --rail-ink-2:#B9C4DD; --rail-line:#27335A;
-  --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-waiting-mark:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
+  --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-waiting-mark:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486; --rail-danger-lit:#FFB0A2;
   --rail-waiting-tint:#222634;
-  --main-hover:#232F53; --main-press:#1B2543; --rail-hover:#182242; --rail-press:#121B38; --rail-selected-hover:#2A3D8C; --rail-selected-press:#243160;
-  --accent-hover:#B7CAFF; --accent-press:#85A5F6; --danger-hover:#FFAEA3; --danger-press:#EE7C6D; --shadow:#000000;
+  --main-hover:#232F53; --main-press:#1B2543; --rail-hover:#182242; --rail-press:#121B38; --rail-selected-hover:#364576; --rail-selected-press:#424F7E;
+  --accent-hover:#B4C8FF; --accent-press:#86A3EE; --danger-hover:#FFAEA3; --danger-press:#EE7C6D; --shadow:#000000;
   --sheet:#19233F; --sheet-line:#2C3961; --sheet-top:#29324C; --sheet-shade:#050811; --sheet-shade-far:#050811; --sheet-sunken:#111932; --sheet-hover:#222E52; --sheet-press:#141D37;
   color-scheme: dark;
 }
@@ -49,7 +49,7 @@
   --f-ui:system-ui,sans-serif;
   --f-mono:"M PLUS 1 Code","SFMono-Regular",Menlo,Consolas,monospace;
   --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px;
-  --r-1:4px; --r-2:8px; --r-3:12px;
+  --r-1:4px; --r-2:8px; --r-3:12px; --r-4:5px; --r-5:7px; --r-6:9px;
 }
 *{box-sizing:border-box}
 html{background:var(--canvas)}
@@ -704,8 +704,8 @@ th{color:var(--ink-3);font-weight:700}
 
 <script>
 const T={
- light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#55617A',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#704700','waiting-mark':'#A56C00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#E8ECF5','rail-selected':'#FFFFFF','rail-selected-line':'#B4BFD6','rail-ink':'#131F3A','rail-ink-2':'#404C66','rail-line':'#C5CEDF','rail-working':'#2B4EAD','rail-waiting':'#704700','rail-waiting-mark':'#A56C00','rail-idle':'#4B5A86','rail-off':'#5A667E','rail-danger':'#A52A22','rail-waiting-tint':'#FCEFCB','main-hover':'#E2E8F3','main-press':'#D2DAEA','rail-hover':'#DAE0EE','rail-press':'#CCD5E7','rail-selected-hover':'#D6E9FF','rail-selected-press':'#C2DAFF','accent-hover':'#24439A','accent-press':'#1C3580','danger-hover':'#8F231C','danger-press':'#781C16'},
- dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B9C4DD','ink-3':'#A0ACC8',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#C6CFEA','idle-tint':'#1C2640',off:'#A3AEC8','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#0A1022','rail-selected':'#2B3A6E','rail-selected-line':'#2B3A6E','rail-ink':'#E8ECF5','rail-ink-2':'#B9C4DD','rail-line':'#27335A','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-waiting-mark':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634','main-hover':'#232F53','main-press':'#1B2543','rail-hover':'#182242','rail-press':'#121B38','rail-selected-hover':'#2A3D8C','rail-selected-press':'#243160','accent-hover':'#B7CAFF','accent-press':'#85A5F6','danger-hover':'#FFAEA3','danger-press':'#EE7C6D'}
+ light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#55617A',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#704700','waiting-mark':'#A56C00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#E8ECF5','rail-selected':'#FFFFFF','rail-selected-line':'#B4BFD6','rail-ink':'#131F3A','rail-ink-2':'#404C66','rail-line':'#C5CEDF','rail-working':'#2B4EAD','rail-waiting':'#704700','rail-waiting-mark':'#A56C00','rail-idle':'#4B5A86','rail-off':'#5A667E','rail-danger':'#A52A22','rail-danger-lit':'#A52A22','rail-waiting-tint':'#FCEFCB','main-hover':'#E2E8F3','main-press':'#D2DAEA','rail-hover':'#DAE0EE','rail-press':'#CCD5E7','rail-selected-hover':'#F1F2F3','rail-selected-press':'#DEE0E3','accent-hover':'#22418F','accent-press':'#1A3476','danger-hover':'#8F231C','danger-press':'#781C16'},
+ dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#7482A8',ink:'#E8ECF5','ink-2':'#B9C4DD','ink-3':'#A0ACC8',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#24345F',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#C6CFEA','idle-tint':'#1C2640',off:'#A3AEC8','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#0A1022','rail-selected':'#2B3A6E','rail-selected-line':'#2B3A6E','rail-ink':'#E8ECF5','rail-ink-2':'#B9C4DD','rail-line':'#27335A','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-waiting-mark':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-danger-lit':'#FFB0A2','rail-waiting-tint':'#222634','main-hover':'#232F53','main-press':'#1B2543','rail-hover':'#182242','rail-press':'#121B38','rail-selected-hover':'#364576','rail-selected-press':'#424F7E','accent-hover':'#B4C8FF','accent-press':'#86A3EE','danger-hover':'#FFAEA3','danger-press':'#EE7C6D'}
 };
 const PAIRS=[
  ['ink','canvas',4.5],['ink','surface',4.5],['ink','sunken',4.5],['ink-2','surface',4.5],['ink-2','canvas',4.5],['ink-2','sunken',4.5],['ink-3','surface',4.5],['ink-3','canvas',4.5],
@@ -724,8 +724,8 @@ const PAIRS=[
  ['danger','main-hover',3],['working','main-press',3],['waiting-mark','main-press',3],['idle','main-press',3],['off','main-press',3],['danger','main-press',3],
  ['rail-working','rail-hover',3],['rail-waiting-mark','rail-hover',3],['rail-idle','rail-hover',3],['rail-off','rail-hover',3],['rail-danger','rail-hover',3],['rail-working','rail-press',3],
  ['rail-waiting-mark','rail-press',3],['rail-idle','rail-press',3],['rail-off','rail-press',3],['rail-danger','rail-press',3],
- ['rail-ink','rail-selected-hover',4.5],['rail-ink-2','rail-selected-hover',4.5],['rail-working','rail-selected-hover',3],['rail-waiting-mark','rail-selected-hover',3],['rail-idle','rail-selected-hover',3],['rail-off','rail-selected-hover',3],['rail-danger','rail-selected-hover',3],
- ['rail-ink','rail-selected-press',4.5],['rail-ink-2','rail-selected-press',4.5],['rail-working','rail-selected-press',3],['rail-waiting-mark','rail-selected-press',3],['rail-idle','rail-selected-press',3],['rail-off','rail-selected-press',3],['rail-danger','rail-selected-press',3],
+ ['rail-ink','rail-selected-hover',4.5],['rail-ink-2','rail-selected-hover',4.5],['rail-working','rail-selected-hover',3],['rail-waiting-mark','rail-selected-hover',3],['rail-idle','rail-selected-hover',3],['rail-off','rail-selected-hover',3],['rail-danger','rail-selected-hover',3],['rail-danger-lit','rail-selected-hover',4.5],
+ ['rail-ink','rail-selected-press',4.5],['rail-ink-2','rail-selected-press',4.5],['rail-working','rail-selected-press',3],['rail-waiting-mark','rail-selected-press',3],['rail-idle','rail-selected-press',3],['rail-off','rail-selected-press',3],['rail-danger','rail-selected-press',3],['rail-danger-lit','rail-selected-press',4.5],
  ['ink','sheet',4.5],['ink','sheet-sunken',4.5],['ink-2','sheet',4.5],['ink-2','sheet-sunken',4.5],['ink-3','sheet',4.5],['accent','sheet',4.5],['working','sheet',4.5],
  ['waiting','sheet',4.5],['waiting-mark','sheet',3],['idle','sheet',4.5],['off','sheet',4.5],['danger','sheet',4.5],['line-strong','sheet',3],['ink','sheet-hover',4.5],
  ['ink-2','sheet-hover',4.5],['accent','sheet-hover',4.5],['ink','sheet-press',4.5],['ink-2','sheet-press',4.5],['accent','sheet-press',4.5],['sheet','danger-hover',4.5],['sheet','danger-press',4.5],

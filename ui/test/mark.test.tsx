@@ -333,6 +333,9 @@ test("each shape takes its state's token on the main area and the rail's variant
   assert.deepEqual(coloured.sort(), [".state-word.mark-asks", ".state-word.mark-stuck"]);
   assert.equal(value(".state-word.mark-asks", "color"), "var(--rail-waiting)");
   assert.equal(value(".state-word.mark-stuck", "color"), "var(--rail-danger)");
+  for (const state of [":hover", ":active"]) {
+    assert.equal(value(`.task.selected${state} .state-word.mark-stuck`, "color"), "var(--rail-danger-lit)");
+  }
 });
 
 test("only Waiting on you is gold: its diamond and sign keep one pair of colours on every surface", () => {
