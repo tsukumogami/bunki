@@ -265,10 +265,10 @@ values. These things it doesn't hold, and the person who reads a change has to:
     test that takes it. In api and kotorun the pattern names the tests by the start of
     their names; in needs and fsread it's every test.
 
-  A line on a way no test takes isn't found. Four ways can't be taken by a test today:
-  in `askersInstance` a session with no name, and one that `RaiserTask` found and the
-  same list then lacks; in `fsread`'s `readSmall` a file that was opened and can't be
-  described, or can't be read. The `Result` `run`
+  A line on a way no test takes isn't found. Two ways can't be taken by a test today:
+  in `askersInstance` a session that `RaiserTask` found and the same list then lacks,
+  and in `fsread`'s `readSmall` a file that was opened and can't be described. Nor is a
+  line sent to the system's log found, by these tests or by `readonlycheck`. The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
   no, for as long as the `Result` is kept.
 - The rule on names reads one string at a time, from its start. A name in the middle

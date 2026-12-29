@@ -24,6 +24,8 @@ func Quiet(t *testing.T, pattern string) {
 	wrote := beside(string(out))
 	if err != nil || wrote != "" {
 		t.Errorf("%s ended with %v and wrote this, want nothing:\n%s", pattern, err, wrote[:min(len(wrote), 8000)])
+	} else if !strings.HasPrefix(string(out), "PASS\n") {
+		t.Errorf("%s ended before its tests did", pattern)
 	}
 }
 

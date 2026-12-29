@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -152,6 +153,17 @@ func TestReadSmall(t *testing.T) {
 	}
 	if _, err := ReadSmall(link, 64); err == nil {
 		t.Fatal("ReadSmall followed a final symlink")
+	}
+}
+
+// A file that opens and then can't be read gives an error and no content. Linux has
+// one: a process's own memory, which nothing is mapped at the start of.
+func TestReadPrivateOfAFileThatFailsToRead(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("no such file here")
+	}
+	if got, err := ReadPrivate("/proc/self/mem", 64); err == nil || got != nil {
+		t.Errorf("ReadPrivate = %d bytes, %v; want an error and none", len(got), err)
 	}
 }
 

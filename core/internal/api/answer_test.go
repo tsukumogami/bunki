@@ -328,6 +328,15 @@ func TestAnAskerNiwaDoesntListHasNoButtons(t *testing.T) {
 	}
 }
 
+// koto isn't asked about an asker that has no name.
+func TestAnAskerWithNoNameHasNoInstance(t *testing.T) {
+	koto := &answerKoto{listing: `{"sessions":[]}`}
+	r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
+	if folder := r.srv.askersInstance(context.Background(), askedNeed{}); folder != "" || len(koto.listed) != 0 {
+		t.Fatalf("an asker with no name is in %q, and koto listed %q; want neither", folder, koto.listed)
+	}
+}
+
 // The settings are read again at the press, so one that can't be used by then
 // sends nothing.
 func TestSettingsThatWentAwaySendNothing(t *testing.T) {
@@ -900,7 +909,8 @@ const (
 // That writer, standard output, standard error and the writer of Go's own logger must
 // all stay empty. The ways through this code that a press here doesn't take are
 // TestNothingIsPrinted's, in this package, kotorun, needs and fsread. A line written to
-// a file is readonlycheck's to refuse (write-call).
+// a file is readonlycheck's to refuse (write-call). Neither sees one sent to the
+// system's log.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
 	show := os.Getenv(showEnvironment) != ""
 	EmptyEnvironment(t)
