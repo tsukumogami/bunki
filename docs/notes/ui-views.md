@@ -300,6 +300,29 @@ elements' style objects before the browser draws. `ui/test/frameShape.test.ts`,
 A test that compares two elements says so with `assert.ok(a === b)`: a failed
 `assert.equal` prints both, and through them the whole page, which takes gigabytes.
 
+## The search by name
+
+`nameHolds` in `ui/src/find.ts` is the one place that says whether a name holds what
+was typed. `FindField` (`ui/src/FindField.tsx`) is only the field and keeps nothing, so
+another view can use it with a list of its own. `useFind`, called by App, holds the text
+and the list's place. Frame draws the field between the menu and the part that scrolls,
+and hides it with the list.
+
+While something is sought, `TaskList` draws the sessions that have it with `FlatList`
+and the usual rows, whatever the stored view, and leaves the view and the folded
+branches alone. So there's nothing to put back but the scroll. `useFind` reads that
+before the found rows are drawn, since a browser moves a list that got shorter at once.
+It takes the scrolling element to be the parent of `TaskList`'s own element.
+
+Escape in the field empties it and stops there. Frame hears the key first, so a list laid
+over the page goes away and the text stays.
+
+The found rows are under the guard in `ui/src/settle.tsx` as any row is: typing moves
+them, and typing isn't the person's own scrolling, a space included. An
+Escape that empties the field is the person's own press, so the rows it brings back open at
+once. A window with no workspace has no field. `ui/test/find.test.ts`
+and `findfield.test.tsx` cover this.
+
 ## The window and the new-session form
 
 The window is a top bar over two regions, the rail and the main area, which

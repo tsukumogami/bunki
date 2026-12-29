@@ -138,16 +138,15 @@ func TestUnsent(t *testing.T) {
 func TestUnsure(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	l := testLaunch(t)
-	l.Program = filepath.Join(dir, "claude")
-	queued := filepath.Join(dir, "queued")
-	// It takes the second message and exits without a word.
-	script := "#!/bin/sh\nread -r first\nuntil [ -e '" + queued + "' ]; do sleep 0.05; done\n" +
+	path, queued := filepath.Join(dir, "script"), filepath.Join(dir, "queued")
+	// It takes the second message and exits without a word. The stand-in runs it:
+	// a script that was just written can't always be started itself.
+	script := "read -r first\nuntil [ -e '" + queued + "' ]; do sleep 0.05; done\n" +
 		`echo '{"type":"result","subtype":"success"}'` + "\nread -r second\n"
-	if err := os.WriteFile(l.Program, []byte(script), 0o700); err != nil { //nolint:gosec // a program has to be executable
+	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := begin(t, l)
+	p := begin(t, testLaunch(t, "--fake-script", path))
 	for _, message := range []string{"first", "one", "two"} {
 		if err := p.Send(message); err != nil {
 			t.Fatal(err)

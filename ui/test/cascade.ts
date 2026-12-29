@@ -128,9 +128,10 @@ function readCompound(text: string): { compound: Compound; weight: number } {
   return { compound: c, weight };
 }
 
-// readSelector is null for a ::before or ::after box, which is no element.
+// readSelector is null for a ::before or ::after box or a field's placeholder,
+// none of which is an element.
 function readSelector(text: string): Selector | null {
-  if (/::(before|after)$/.test(text)) {
+  if (/::(before|after|placeholder)$/.test(text)) {
     return null;
   }
   const parts: Selector["parts"] = [];

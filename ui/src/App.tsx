@@ -18,6 +18,7 @@ import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
+import { FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
 import { inHidden } from "./hidden";
@@ -954,6 +955,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
 
   const lost = listFailed;
   // The places the list's menu and its icons lead to.
+  const find = useFind(root ?? null);
   const chat = useChat(selected, lost ? undefined : list?.tasks, root);
   const items: MenuItem[] = [
     { name: "new", label: NEW_SESSION, short: "New", tip: NEW_SESSION, onSelect: openForm, current: formOpen, disabled: withheld, barOnly: true },
@@ -1053,6 +1055,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
       place={`${screen.name} ${selected ?? ""}`}
+      find={root === null ? undefined : <FindField text={find.text} onText={find.onText} />}
       list={(picked) => (
         <TaskList
           list={list}
@@ -1074,6 +1077,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           notificationsOff={notifyOff}
           mayLack={(fullList?.problems.length ?? 0) > 0}
           viewStore={viewStore}
+          find={find}
         />
       )}
     >

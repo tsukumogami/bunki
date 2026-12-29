@@ -719,12 +719,15 @@ func TestTheLastWindowTakesItsAsksBack(t *testing.T) {
 		asks++
 		return func() bool { backs++; return true }
 	}
-	c.kotoHeld = func() int { return c.Loop.koto.out }
+	c.kotoHeld = func() int { return asks - backs }
 	c.working("/ws", "s-a")
 	c.stepWith("koto", 3*time.Second)
 	c.shows()
-	if k := &c.Loop.koto; asks != 1 || backs != 1 || k.out != 0 || k.needs.out != 0 {
-		t.Fatalf("%d asks and %d taken back, with %d out, %d of them for needs", asks, backs, k.out, k.needs.out)
+	c.Loop.mu.Lock()
+	out, forNeeds := c.Loop.koto.out, c.Loop.koto.needs.out
+	c.Loop.mu.Unlock()
+	if asks != 1 || backs != 1 || out != 0 || forNeeds != 0 {
+		t.Fatalf("%d asks and %d taken back, with %d out, %d of them for needs", asks, backs, out, forNeeds)
 	}
 	c.shows("/ws")
 	c.stepWith("koto", 2*Tick)
@@ -746,11 +749,13 @@ func TestATreeThatGoesTakesItsAskBack(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			c := newNeeding(t, "/ws:a", "/ws:b")
 			c.niwa.links["/ws"] = nil
+			var asks int
 			var backs []string
 			c.Loop.koto.Needs = func(_ context.Context, a kotorun.Anchor, _ int, _ func(Read[needs.Answer])) func() bool {
+				asks++
 				return func() bool { backs = append(backs, a.Arg()); return true }
 			}
-			c.kotoHeld = func() int { return c.Loop.koto.out }
+			c.kotoHeld = func() int { return asks - len(backs) }
 			c.working("/ws", "s-a", "s-b")
 			c.stepWith("koto", 3*time.Second)
 			c.niwa.set(func() { row.then(c) })

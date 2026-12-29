@@ -29,6 +29,9 @@ interface Props {
   // items are the places the list's menu and the bar's icons lead to. The one
   // named "new" is the button beside the fold button while the list is there.
   items: MenuItem[];
+  // find is the search field, between the menu and the sessions. It's hidden
+  // with the list and keeps what's typed.
+  find?: ReactNode;
   // list draws the sessions. picked is for it to call as the person picks
   // one: it puts away a list laid over the main area, and says whether there
   // was one.
@@ -53,7 +56,7 @@ function windowWidth(): number {
 // branches, what's typed in it and where it was scrolled to are still there.
 // The fold button is one element in every shape, which keeps its place on the
 // screen and the keyboard's focus.
-export function Frame({ root, storage, top, band, place, items, list, main, children }: Props) {
+export function Frame({ root, storage, top, band, place, items, find, list, main, children }: Props) {
   const [width, setWidth] = useState(windowWidth);
   const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : readFrame(storage, root) }));
   // A window that moves to another workspace takes that one's fold and width.
@@ -201,7 +204,8 @@ export function Frame({ root, storage, top, band, place, items, list, main, chil
   // Escape puts the list away before it does anything else on the page. The
   // listener is there from the start, so it's asked before that of a prompt
   // which opened later. The key held down goes on repeating, and that does
-  // nothing more.
+  // nothing more. An Escape that ends the composing of a letter in the search
+  // field is the keyboard's.
   const escape = useRef(putAway);
   useLayoutEffect(() => {
     escape.current = putAway;
@@ -213,7 +217,7 @@ export function Frame({ root, storage, top, band, place, items, list, main, chil
         return;
       }
       if (!event.repeat) {
-        held = !event.defaultPrevented && escape.current("away");
+        held = !event.defaultPrevented && !event.isComposing && escape.current("away");
       }
       if (held) {
         event.preventDefault();
@@ -278,6 +282,11 @@ export function Frame({ root, storage, top, band, place, items, list, main, chil
           )}
         </div>
         {listShown && <ListMenu items={places} />}
+        {find !== undefined && (
+          <div className="find-row" hidden={!listShown}>
+            {find}
+          </div>
+        )}
         <div className="rail-scroll" hidden={!listShown}>
           {list(picked)}
         </div>
