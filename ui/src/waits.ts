@@ -708,8 +708,9 @@ function leadLine(open: readonly WaitItem[], ctx: WaitContext, max: number = LIN
 export const HEADER_ITEMS = 8;
 
 // whole is the header's list of a wait's items, those that still hold it first,
-// in the line's order, then the met and the settled ones with " (done)", at most HEADER_ITEMS of them and a
-// "+N more" line for the rest, and when it was recorded.
+// in the line's order, then the met and the settled ones with " (done)", at most
+// HEADER_ITEMS of them and a "+N more" line for the rest, and when it was
+// recorded.
 function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
   const open = openItems(ordered, ctx);
   const all = [...open, ...ordered.filter((i) => !open.includes(i))];

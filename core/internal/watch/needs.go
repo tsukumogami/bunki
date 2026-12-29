@@ -96,8 +96,9 @@ type needTree struct {
 
 	// taken are the needs taken over from the entries of trees that joined, with
 	// their raisers, the questions for somebody else and the settled ones, each
-	// where a partial answer since has moved it. They're shown beside held's until a whole answer that began
-	// since the last of them joined, which is compared with them too (took).
+	// where a partial answer since has moved it. They're shown beside held's until
+	// a whole answer that began since the last of them joined, which is compared
+	// with them too (took).
 	taken needs.Answer
 
 	// number is the last read's. status and failed say how it went: failed when
@@ -477,7 +478,8 @@ func (l *Loop) tookNeeds(t *needTree, r Read[needs.Answer]) {
 //
 // An answer koto left part of the tree out of keeps the needs of the last whole
 // one, but for those it says wait on somebody else now or are settled, and says
-// that it's partial. A failed read keeps the needs there are. Both keep those taken over too.
+// that it's partial. A failed read keeps the needs there are. Both keep those
+// taken over too.
 func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 	a, before := r.Answer, t.shows().Needs
 	t.number, t.status, t.slow = r.Number, a.Status, false
