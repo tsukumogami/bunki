@@ -180,7 +180,11 @@ and run shirabe's skills.
 It runs no program but niwa and koto. (The code that will start Claude Code
 itself is in `core/internal/child`; nothing uses it yet.) It asks koto which
 step a session's workflow is at, what a session needs from you, what a stopped
-session is waiting for and whether a session is interactive. It also tells koto you're
+session is waiting for and whether a session is interactive. It can hand koto your
+answer to a question too, though bunki's own page has no button for that yet. For that
+one koto run, and to see whether an answer is possible, it reads where the asking
+session's record is kept from the settings file in that session's own folder. It
+keeps none of it, logs none of it and gives the page none of it. It also tells koto you're
 there while a session is open in the window you're using, and stops once you
 move to another window or touch nothing for five minutes. When koto can't be
 run, the step line reads "The workflow step can't be read." When koto gives a
@@ -195,14 +199,17 @@ and pressing it says why: a session's first read still goes on, a later one does
 and the last answer came over 20 seconds ago, a read failed or left some out, or
 the session list itself may be missing some sessions, because niwa, the window's
 workspace or a session's record couldn't be read.
-Every other koto read is cut at 3 seconds.
+Every other koto read is cut at 3 seconds, but for the look at a question before and
+after your answer to it, which has 20. The answer itself has 45. If koto is stopped
+there, bunki says it isn't known whether the answer was recorded.
 
 It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session, and bunki-core refuses to
 remove one: a niwa older than that can remove a folder that a koto session still
 needs. It reads niwa's version again before each removal, and also refuses when
 it can't read a version number there, as with a development build of niwa. It needs koto 0.56.0 or
-later, the first with `wait show` and `session mode get`.
+later, the first with `wait show` and `session mode get`. Handing over an answer
+needs koto 0.64.0.
 
 ## Build and run it from a clone
 

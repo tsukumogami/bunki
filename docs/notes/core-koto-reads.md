@@ -173,6 +173,72 @@ A label the page shows can differ from koto's own when it holds invisible
 characters, since `shown.Show` writes those out. Whatever sends an answer back
 to koto has to send koto's label, not the one shown.
 
+## Answering a question
+
+`GET /api/tasks/{id}/needs/{session}/{decision}/answer` says whether bunki can hand
+koto a person's answer to one question, `{"schema":"bunki.need-answer/v1",
+"buttons":true}`, and a `POST` there with `{"choice":"<key>"}` hands it over. `{id}`
+is the session whose tree lists the question, and the last two parts are its
+identity. Both routes compare the path with the last needs answer for that tree and
+answer 404 when it isn't there. What koto is given always comes from koto's own
+answer. The code is `core/internal/api/answer.go` and `core/internal/needs/answer.go`.
+
+A page needs two things before it shows a button: the look's yes, and a `key` on the
+option. `needs.Offer` gives the keys, when the needs document or the feed's entry is
+made:
+
+- Only a content that's `read`, with its command shown, or `none` gives any. `none`
+  is koto's clear word that nothing was stored; a read that failed or was cut never
+  counts as it. With `none` the question and every option have to show whole.
+- The options are koto's own when the question has any, else the content's, matched
+  by the label as koto keeps it, which the page never gets. Two options with one
+  label give no keys at all.
+- The option that asks for the person's own words has `own_words` and no key.
+  `needs.OwnWords` is the one place its label is written, from the options shirabe
+  gives a question by default.
+
+The look is made once, when a card first shows, and keeps nothing but the yes or no.
+It finds the instance the asking session runs in and reads that instance's settings
+([core-guards.md](core-guards.md), "The settings an answer runs with"). A session
+niwa lists is known by the session id in its anchor's name. Any other asker is a
+workflow: koto's plain listing of the tree's own instance has to name it exactly
+once, in a folder that lies in one listed instance only, which a worktree below the
+instance's folder does. If the listing fails, or two instances could be meant, the
+look says no. Two looks run at once at most (`AnswerLookSlots`).
+
+A press reads the question first (`koto decisions history`, on the local store) and
+sends nothing when it's closed or can't be read. It then reads the settings again,
+and runs `koto decisions answer` from the instance's folder with them. One press runs
+at a time for a question; a second gets 409. The run goes on when the page goes away.
+koto has 45 seconds for the answer (`kotorun.AnswerTimeout`) and 20 for each read of
+the question, so the page waits about 90.
+
+The answer is `bunki.need-answered/v1`. Only two things make it `recorded`: koto
+exited 0, or the question read again shows this very answer, given through bunki.
+After any other end bunki reads the question again before it says anything
+(`needs.Settle`):
+
+- `not_recorded`, with a `reason`. `try_again` comes only with `unreachable`,
+  `timeout` and `throttled`, while the question is still open, and with
+  `not_checked`, when the read before the press failed. `elsewhere` may name the
+  `machine`. `copied_home` carries the `command` koto's message gives, for the
+  person to run. `other_answer` says that koto was called and another answer stands.
+- `answered`: the question was no longer open before the press, so nothing was sent.
+- `not_known`: koto was stopped at its limit, or ended without a word, or says it
+  applied the answer and the question doesn't show it. bunki never calls that not
+  recorded.
+
+A `recorded` answer with `not_uploaded` is on this machine alone. Its `command` is
+the one koto printed, and is missing when koto named none. A command is passed on only
+when it's plain words; bunki runs none of them. koto's standard error is looked
+through for its "nothing was written" and is never logged or sent.
+
+koto 0.64.0 is the first that takes the answer. An older one refuses the arguments,
+which reads as `refused`. koto reads a config file in the folder it runs from only
+after a person has trusted that file's exact bytes, so running the answer from the
+instance's folder doesn't let a repository's file choose the store. The fake koto has
+no such file, so no test here shows it.
+
 ## A stopped session's wait
 
 `GET /api/tasks/{id}/wait` answers
@@ -496,9 +562,10 @@ told takes the loop's lock, so nothing may call `sharedReads.stop` or
 ## The documents' schemas
 
 The task list,
-conversation, lineage, steps, needs, wait and mode documents' schemas, `schema/bunki.task-list.v1.json`,
+conversation, lineage, steps, needs, answer, wait and mode documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
 `schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json`,
+`schema/bunki.need-answer.v1.json`, `schema/bunki.need-answered.v1.json`,
 `schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, and the feed's lines',
 `schema/bunki.feed.v1.json`, are
 generated from the Go types by
