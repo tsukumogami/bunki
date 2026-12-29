@@ -359,7 +359,7 @@ export class FakeElement extends FakeNode {
   hasClass(name: string): boolean {
     // The layouts ask this many thousand times, mostly of an element without it.
     const all = this.className;
-    return all === name || (all.includes(name) && all.split(/\s+/).includes(name));
+    return all.includes(name) && all.split(/\s+/).includes(name);
   }
 
   // closest finds the nearest element, this one included, with the one class the
