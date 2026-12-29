@@ -675,7 +675,8 @@ and the line under the header says so.
 
 The menu and the question take Escape on the way down, before the page's own
 Escape would go home, and keep taking it while the key stays down
-(`escapeKey.ts`), so one press closes one thing. A line that changes under the
+(`escapeKey.ts`), so one press closes one thing. An Escape that ends the
+composing of a letter is the keyboard's and closes neither. A line that changes under the
 header closes neither and moves no focus. Opened by key the menu puts the focus on
 an item; opened with the mouse it takes the focus itself, without a ring, and the
 first arrow goes to the first item. The question covers the main area only, so the
