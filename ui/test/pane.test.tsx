@@ -225,6 +225,20 @@ test("the focus never stays on something gone: it goes from a folded pane, and f
   });
 });
 
+test("a list laid over the pane by key takes the focus to the fold button, where it stays once the list is away", async () => {
+  await withSession(600, async (page) => {
+    const press = () => page.send(page.root, new FakeEvent("keydown", { key: "b", ctrlKey: true }));
+    await page.click(button(page));
+    size(page).focus();
+    await press();
+    assert.deepEqual([page.left, look(page)], ["over", "over"]);
+    same(page.focused, page.fold, "the focus is in the pane under the list");
+    await press();
+    assert.deepEqual([page.left, look(page)], ["bar", "over"]);
+    same(page.focused, page.fold, "the focus went with the list");
+  });
+});
+
 test("a view that takes the pane and its button away gives the focus to the main area", async () => {
   await withSession(1600, async (page) => {
     button(page).focus();
