@@ -311,6 +311,36 @@ func readSmall(path string, limit int64, check func(fs.FileInfo) error) ([]byte,
 	return data, nil
 }
 
+// ErrSize is returned by Ends for a file that hasn't the size it should have.
+var ErrSize = errors.New("the file has another size")
+
+// Ends reads the first and the last each bytes of the file at path, opened the
+// same way Lines opens a file, or the whole of it as head when it holds no more
+// than both. The file has to hold size bytes: any other gives an error matching
+// ErrSize and no content.
+func Ends(path string, size int64, each int) (head, tail []byte, err error) {
+	f, info, err := openRecord(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	if info.Size() != size {
+		return nil, nil, fmt.Errorf("%s: %w", path, ErrSize)
+	}
+	if size <= 2*int64(each) {
+		head = make([]byte, size)
+	} else {
+		head, tail = make([]byte, each), make([]byte, each)
+	}
+	if _, err := io.ReadFull(io.NewSectionReader(f, 0, size), head); err != nil {
+		return nil, nil, err
+	}
+	if _, err := io.ReadFull(io.NewSectionReader(f, size-int64(len(tail)), int64(len(tail))), tail); err != nil {
+		return nil, nil, err
+	}
+	return head, tail, nil
+}
+
 // List returns the names of the regular files in dir whose names end in
 // suffix, sorted. Symlinks, directories and other entries are left out. A
 // missing dir returns an error that matches fs.ErrNotExist.

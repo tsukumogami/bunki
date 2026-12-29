@@ -94,14 +94,17 @@ type needTree struct {
 	// lack that session's, whose old tree's entry may be gone.
 	joined time.Time
 
-	// taken are the needs taken over from the entries of trees that joined, with
-	// their raisers. They're shown beside held's until a whole answer that began
-	// since the last of them joined, which is compared with them too (took).
+	// taken is what was taken over from the entries of trees that joined: needs
+	// with their raisers, questions for somebody else and settled ones. A partial
+	// answer moves a question among the three. They're shown beside held's until
+	// a whole answer that began since the last of them joined, which is compared
+	// with the needs here too (took).
 	taken needs.Answer
 
 	// number is the last read's. status and failed say how it went: failed when
 	// there's an answer from before it to keep. some is the last good answer,
-	// whole the last one koto left nothing out of, held the one that's shown and
+	// whole the last one koto left nothing out of, with the questions that partial
+	// ones since have moved (needs.Moved), held the one that's shown and
 	// good when the last good one came.
 	number            int
 	status            string
@@ -242,7 +245,7 @@ func (t *needTree) takeOver(old *needTree) {
 			t.raised[need.Identity] = old.raised[need.Identity]
 		}
 	}
-	t.taken = beside(needs.Answer{Needs: from.Needs, Raisers: from.Raisers}, t.taken)
+	t.taken = beside(needs.Answer{Needs: from.Needs, Raisers: from.Raisers, Elsewhere: from.Elsewhere, Settled: from.Settled}, t.taken)
 }
 
 // shows is what t's entry says of its needs: its own, and those taken over.
@@ -254,9 +257,18 @@ func (t *needTree) shows() needs.Answer {
 	return beside(own, t.taken)
 }
 
-// beside is a with the needs and raisers of b that it lacks.
+// tookOver says whether t has any question taken over from a tree that joined.
+func (t *needTree) tookOver() bool {
+	return len(t.taken.Needs)+len(t.taken.Elsewhere)+len(t.taken.Settled) > 0
+}
+
+// beside is a with the needs, the raisers, the questions for somebody else and
+// the settled ones that b has and a lacks. Whom a question waits on, if on
+// anybody, is what a says, if it does.
 func beside(a, b needs.Answer) needs.Answer {
+	b = needs.Moved(b, a)
 	a.Needs, a.Raisers = slices.Clip(a.Needs), slices.Clip(a.Raisers)
+	a.Elsewhere, a.Settled = b.Elsewhere, b.Settled
 	for _, need := range b.Needs {
 		if !slices.ContainsFunc(a.Needs, func(has pagedata.Need) bool { return has.Identity == need.Identity }) {
 			a.Needs = append(a.Needs, need)
@@ -465,8 +477,9 @@ func (l *Loop) tookNeeds(t *needTree, r Read[needs.Answer]) {
 // first read of its own, unless t took needs over, which it's compared with.
 //
 // An answer koto left part of the tree out of keeps the needs of the last whole
-// one, and says that it's partial. A failed read keeps the needs there are. Both
-// keep those taken over too.
+// one, but for those it says wait on somebody else now or are settled, and says
+// that it's partial. A failed read keeps the needs there are. Both keep those
+// taken over too.
 func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 	a, before := r.Answer, t.shows().Needs
 	t.number, t.status, t.slow = r.Number, a.Status, false
@@ -475,18 +488,25 @@ func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 		last = t.some
 	}
 	if a.Status != pagedata.NeedsOK {
-		t.failed, t.held = last != nil || len(t.taken.Needs) > 0, last
+		t.failed, t.held = last != nil || t.tookOver(), last
 		return nil
 	}
-	first := last == nil && len(t.taken.Needs) == 0
+	first := last == nil && !t.tookOver()
 	held := a
 	if !a.Unread {
 		t.whole = &a
 		if t.joined.IsZero() {
 			t.taken = needs.Answer{}
 		}
-	} else if t.whole != nil {
-		held.Needs, held.Raisers = t.whole.Needs, t.whole.Raisers
+	} else {
+		if t.tookOver() {
+			t.taken = needs.Moved(t.taken, a)
+		}
+		if t.whole != nil {
+			whole := needs.Moved(*t.whole, a)
+			t.whole = &whole
+			held.Needs, held.Raisers, held.Elsewhere, held.Settled = whole.Needs, whole.Raisers, whole.Elsewhere, whole.Settled
+		}
 	}
 	t.some, t.held, t.failed, t.good = &a, &held, false, r.Ended.Round(0)
 	after, raised := t.shows().Needs, map[string]string{}
@@ -549,6 +569,11 @@ func (l *Loop) putNeeds(put map[store.Key]store.Value) {
 				RaisedAt: t.raised[need.Identity],
 				Content:  need.Content,
 			})
+		}
+		e.Settled = slices.Clone(shows.Settled)
+		for _, q := range shows.Elsewhere {
+			e.Elsewhere = append(e.Elsewhere, store.Elsewhere{Identity: q.Identity,
+				WaitingOn: store.Addressee{Kind: q.WaitingOn.Kind, Name: q.WaitingOn.Name, ID: needs.AddresseeTask(q.WaitingOn, l.known.tasks)}})
 		}
 		put[store.NeedsKey(top)] = e
 	}

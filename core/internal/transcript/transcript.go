@@ -89,13 +89,18 @@ func NewSource() Source {
 // instancePath: <home>/projects/<instance path, each character other than a
 // letter or digit replaced by "-">/<session id>.jsonl.
 func RecordPath(home, instancePath, sessionID string) string {
+	return recordIn(filepath.Join(home, "projects"), instancePath, sessionID)
+}
+
+// recordIn is RecordPath from the folder of all records.
+func recordIn(projects, instancePath, sessionID string) string {
 	dir := strings.Map(func(r rune) rune {
 		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
 			return r
 		}
 		return '-'
 	}, instancePath)
-	return filepath.Join(home, "projects", dir, sessionID+".jsonl")
+	return filepath.Join(projects, dir, sessionID+".jsonl")
 }
 
 // Conversation reads window w of the record of the session t points at. It
@@ -726,10 +731,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 	// order, and every block after the first gets "#<index>" after the line's
 	// id, so two items never share one.
 	for i, b := range assistantBlocks(l.Message.Content) {
-		bid := id
-		if i > 0 {
-			bid = id + "#" + strconv.Itoa(i)
-		}
+		bid := blockID(id, i)
 		switch b.Type {
 		case "text":
 			if strings.TrimSpace(b.Text) != "" {
@@ -798,6 +800,14 @@ func lineID(l line, at int64) string {
 		return l.UUID
 	}
 	return placeID(at)
+}
+
+// blockID is the id of the block with index i of the line whose id is line.
+func blockID(line string, i int) string {
+	if i == 0 {
+		return line
+	}
+	return line + "#" + strconv.Itoa(i)
 }
 
 // placeID is the id of the line that starts at offset at, by its place alone.

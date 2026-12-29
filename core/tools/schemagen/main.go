@@ -1,6 +1,6 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
-// schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
+// schema/bunki.call.v1.json, schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
 // schema/bunki.needs.v1.json, schema/bunki.need-answer.v1.json,
 // schema/bunki.need-answered.v1.json, schema/bunki.wait.v1.json,
 // schema/bunki.mode.v1.json, schema/bunki.agents.v1.json,
@@ -49,6 +49,7 @@ type Document struct {
 var Documents = []Document{
 	{Path: "schema/bunki.task-list.v1.json", Title: pagedata.TaskListSchema, Type: reflect.TypeOf(pagedata.TaskList{})},
 	{Path: "schema/bunki.conversation.v1.json", Title: pagedata.ConversationSchema, Type: reflect.TypeOf(pagedata.Conversation{})},
+	{Path: "schema/bunki.call.v1.json", Title: pagedata.CallTextSchema, Type: reflect.TypeOf(pagedata.CallText{})},
 	{Path: "schema/bunki.lineage.v1.json", Title: pagedata.LineageSchema, Type: reflect.TypeOf(pagedata.Lineage{})},
 	{Path: "schema/bunki.steps.v1.json", Title: pagedata.StepsSchema, Type: reflect.TypeOf(pagedata.Steps{})},
 	{Path: "schema/bunki.needs.v1.json", Title: pagedata.NeedsSchema, Type: reflect.TypeOf(pagedata.Needs{})},
@@ -139,6 +140,9 @@ var overrides = map[string]map[string]any{
 	"AgentConversation.schema": {"const": pagedata.AgentConversationSchema, "type": "string"},
 	"AgentConversation.status": {"enum": conversationStatuses, "type": "string"},
 
+	"CallText.schema": {"const": pagedata.CallTextSchema, "type": "string"},
+	"CallText.status": {"enum": pagedata.CallTextStatuses, "type": "string"},
+
 	"Lineage.schema":        {"const": pagedata.LineageSchema, "type": "string"},
 	"Lineage.status":        {"enum": pagedata.LineageStatuses, "type": "string"},
 	"Steps.schema":          {"const": pagedata.StepsSchema, "type": "string"},
@@ -155,6 +159,11 @@ var overrides = map[string]map[string]any{
 	"NeedAnswered.schema": {"const": pagedata.NeedAnsweredSchema, "type": "string"},
 	"NeedAnswered.result": {"enum": pagedata.AnswerResults, "type": "string"},
 	"NeedAnswered.reason": {"enum": pagedata.AnswerReasons, "type": "string"},
+
+	"Needs.settled": {"items": map[string]any{"pattern": pagedata.NeedIdentityPattern, "type": "string"}, "type": "array"},
+
+	"Elsewhere.identity": {"pattern": pagedata.NeedIdentityPattern, "type": "string"},
+	"Addressee.kind":     {"enum": pagedata.AddresseeKinds, "type": "string"},
 
 	"NeedContent.status": {"enum": pagedata.ContentStatuses, "type": "string"},
 
