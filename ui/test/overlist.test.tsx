@@ -215,6 +215,15 @@ test("a menu item puts the list away and shows its screen", async () => {
     await page.click(byClass(page.side, "menu-item").find((e) => e.textContent.includes("Overview")) ?? page.fold);
     assert.equal(page.left, "bar");
     assert.equal(page.view, "home");
+    // The count has a row of its own. It puts the list away too when its screen
+    // is there already, so nothing but the press can.
+    for (const before of ["home", "waiting-screen"]) {
+      assert.equal(page.view, before);
+      await open(page);
+      await page.click(one(page.side, "rail-waiting"));
+      assert.equal(page.left, "bar", `from ${before}`);
+      assert.equal(page.view, "waiting-screen");
+    }
   });
 });
 

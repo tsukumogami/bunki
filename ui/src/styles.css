@@ -1765,7 +1765,7 @@ time,
 }
 
 /*
- * The setup band (SetupBand.tsx): across the page under the top bar, what
+ * The setup band (SetupBand.tsx): over the main area, under the top bar, what
  * the setup check found failing or couldn't tell about. It's a standing
  * notice with no gold and no danger colour. Each line of a fix is a block
  * of its own that can be selected and copied, whatever the page around it
@@ -1906,11 +1906,8 @@ time,
   font-weight: 600;
 }
 
-/* As large as the menu's other icons. */
-.rail-waiting-shape {
+.rail-waiting .icon {
   flex: none;
-  width: 20px;
-  height: 20px;
   color: var(--rail-ink-2);
 }
 
