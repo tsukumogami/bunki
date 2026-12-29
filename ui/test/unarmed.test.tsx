@@ -87,8 +87,12 @@ function shown(m: ReadonlyMap<string, ModeRead> = modes): SessionWaits {
 
 function rail(waits: SessionWaits): ReactElement {
   const from = railFor(list, { lineage });
-  const top = <WaitingCount waiting={from.waiting} lost={false} current={false} onOpen={() => {}} />;
-  return <TaskList list={list} rail={from} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} top={top} />;
+  return (
+    <>
+      <WaitingCount waiting={from.waiting} lost={false} current={false} onOpen={() => {}} />
+      <TaskList list={list} rail={from} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} />
+    </>
+  );
 }
 
 async function mounted(ui: ReactElement, body: (root: FakeElement) => Promise<void>): Promise<void> {
