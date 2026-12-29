@@ -31,6 +31,7 @@
     { "file": "src/styles.css", "selector": ".conversation-head", "property": "padding", "value": "10px 10px 10px 20px" },
     { "file": "src/styles.css", "selector": ".head-dot", "property": "margin-left", "value": "6px" },
     { "file": "src/styles.css", "selector": ".head-state .mark-shape", "property": "margin", "value": "2px 6px 0 0" },
+    { "file": "src/styles.css", "selector": ".conversation-column", "property": "padding", "value": "var(--s-3) 20px var(--s-1)" },
     { "file": "src/styles.css", "selector": ".head-lines", "property": "padding", "value": "var(--s-2) 20px" },
     { "file": "src/styles.css", "selector": ".more-menu", "property": "border-radius", "value": "10px" },
     { "file": "src/styles.css", "selector": ".more-item", "property": "padding", "value": "6px 10px" },

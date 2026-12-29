@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
 import { SETTLE_MS } from "./cardPlace";
 import { ContextPanel } from "./ContextPanel";
+import { Covered } from "./covered";
 import { frameOf, listWidth, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
@@ -300,7 +301,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       {band(over)}
       {/* What the list covers can't be reached by the keyboard either. */}
       <main className="column main sheet" ref={main} tabIndex={-1} inert={over}>
-        {children}
+        <Covered value={over}>{children}</Covered>
       </main>
       {/* This column holds nothing yet and takes no space (styles.css). */}
       <aside className="column context">

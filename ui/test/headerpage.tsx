@@ -6,11 +6,11 @@ import { strict as assert } from "node:assert";
 import { act, useRef, useState, type ReactElement } from "react";
 import type { Fetch } from "../src/api";
 import type { Removal } from "../src/Conversation";
-import { ConversationHeader } from "../src/ConversationHeader";
 import { MoreMenu } from "../src/MoreMenu";
 import { useRemoveQuestion } from "../src/RemoveQuestion";
 import type { SessionWait } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { WholeHeader } from "./wholeheader";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -141,7 +141,7 @@ export function Whole({ removal, wait, hasTools = true }: { removal?: Removal | 
   return (
     <div className="column main sheet">
       <div className="under" inert={open}>
-        <ConversationHeader
+        <WholeHeader
           name="fix-report"
           mark="your_turn"
           wait={wait}

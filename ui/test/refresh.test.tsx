@@ -7,10 +7,11 @@ import { act } from "react";
 import { CHANGES_PATH, FETCH_TIMEOUT_MS, TASKS_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, LOST_AFTER_TIMEOUTS, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
-import { toolsLabel } from "../src/Conversation";
+import { HIDE_TOOLS, SHOW_TOOLS } from "../src/MoreMenu";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { columnOf, HEIGHTS, layOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn, dots, menuItem } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -288,12 +289,16 @@ test("every 5 seconds, with no action, new tasks and new conversation items appe
     core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), burst("a2", 2, ["Read", "Edit"])]);
     await page.tick(POLL_MS - 1);
     assert.ok(!page.text().includes("beta"), "nothing new before the 5 seconds are up");
-    assert.ok(!page.text().includes(toolsLabel(false)), "nothing new before the 5 seconds are up");
+    const opener = dots(page.region());
+    assert.ok(opener);
+    await page.click(opener);
+    assert.ok(menuItem(page.region(), SHOW_TOOLS) === undefined, "nothing new before the 5 seconds are up");
+    await page.click(opener);
 
     await page.tick(1);
     assert.ok(page.text().includes("beta"), page.text());
     // Tool calls are hidden at open; the new one is there to show.
-    await page.click(page.button(toolsLabel(false)));
+    await chooseIn(page.region(), SHOW_TOOLS, page.click);
     assert.ok(page.text().includes("2 tool calls: Read, Edit"), page.text());
   });
 });
@@ -622,7 +627,7 @@ test("a refresh keeps the reading position and the rows already shown", async (t
   await withPage(t, core, async (page) => {
     await page.select("alpha");
     // The tool-call line is one of the rows kept, so it's shown.
-    await page.click(page.button(toolsLabel(false)));
+    await chooseIn(page.region(), SHOW_TOOLS, page.click);
     const region = columnOf(page.region());
     region.scrollTop = 240;
     const first = page.rows();
@@ -741,7 +746,7 @@ test("markup in a refreshed response is shown as text", async (t) => {
       { id: "a3", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
     ]);
     await page.tick(POLL_MS);
-    await page.click(page.button(toolsLabel(false)));
+    await chooseIn(page.region(), SHOW_TOOLS, page.click);
 
     const text = page.text();
     for (const shown of ["<em>alpha</em>", "Fix <b>empty</b> reports.", "1 tool call: <img src=x>", "<i>t</i>", "Done <script>alert(1)</script>"]) {
@@ -840,7 +845,7 @@ test("scrolled up into older items, the view stays put as new items arrive below
 
     // Showing the tool calls adds a line above it, and the region scrolls by
     // that line, so "Alpha is done." stays where the person was reading it.
-    await page.click(page.button(toolsLabel(false)));
+    await chooseIn(page.region(), SHOW_TOOLS, page.click);
     assert.equal(region.scrollTop, 240);
 
     // A scroll whose event hasn't come yet, as a scrollIntoView's before the
@@ -849,7 +854,7 @@ test("scrolled up into older items, the view stays put as new items arrive below
     // hiding the tool calls takes their line away above: the view moves up by
     // that line and no more.
     region.scrollTop = 340;
-    await page.click(page.button(toolsLabel(true)));
+    await chooseIn(page.region(), HIDE_TOOLS, page.click);
     assert.equal(region.scrollTop, 240, "a commit between a scroll and its event keeps the reading position");
 
     // Back at the end, new items show there and the view goes with them.
@@ -870,7 +875,7 @@ test("a burst split at a permission line keeps the reading position, and shows n
   t.after(layOut(HEIGHTS, LOW).remove);
   await withPage(t, core, async (page) => {
     await page.select("alpha");
-    await page.click(page.button(toolsLabel(false)));
+    await chooseIn(page.region(), SHOW_TOOLS, page.click);
     const region = columnOf(page.region());
     // The prompt after the burst is the first row in view.
     await scrolled(region, 140);

@@ -1,15 +1,17 @@
 // A conversation's tool calls: hidden when a session's conversation opens,
-// shown and hidden again by one control and by Ctrl+O, the same key on Linux
+// shown and hidden again by one item of the header's menu and by Ctrl+O, the same key on Linux
 // and macOS. What waits on the person, the permission card or the hand-off
 // notice, and the lines a permission request leaves stay in view either way.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
-import { Conversation, isToolsShortcut, TOOLS_SHORTCUT, toolsLabel } from "../src/Conversation";
+import { Conversation, isToolsShortcut, TOOLS_SHORTCUT } from "../src/Conversation";
 import { HandOffNotice } from "../src/HandOffNotice";
+import { HIDE_TOOLS, SHOW_TOOLS } from "../src/MoreMenu";
 import { PermissionCard } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn, dots } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -58,10 +60,20 @@ function byClass(root: FakeElement, name: string): FakeElement[] {
   return elements(root).filter((e) => e.hasClass(name));
 }
 
-function control(root: FakeElement): FakeElement {
-  const found = byClass(root, "tools-control").flatMap((p) => elements(p).filter((e) => e.localName === "button"));
-  assert.equal(found.length, 1, "one tool-call control");
-  return found[0] as FakeElement;
+async function click(el: FakeElement): Promise<void> {
+  await act(async () => {
+    el.dispatchEvent(new FakeEvent("click"));
+  });
+}
+
+// offers opens the header's menu, checks that its one item says label, and closes it.
+async function offers(root: FakeElement, label: string): Promise<void> {
+  const opener = dots(root);
+  assert.ok(opener);
+  await click(opener);
+  const items = elements(root).filter((e) => e.getAttribute("role") === "menuitem");
+  assert.deepEqual(items.map((e) => [e.textContent, e.getAttribute("aria-keyshortcuts")]), [[label, "Control+O"]], "one tool-call control");
+  await click(opener);
 }
 
 // press sends a keydown to the document, as a key pressed anywhere in the
@@ -92,14 +104,11 @@ for (const [what, waiting] of [
       assert.ok(root.textContent.includes("Fix the export.") && root.textContent.includes("The export is fixed."), "the rest of the conversation shows");
       assert.equal(byClass(root, "permission-line").length, 1, "a permission request's line isn't a tool call");
       assert.ok(waitShown(), `${what} shows with tool calls hidden`);
-      assert.equal(control(root).textContent, toolsLabel(false));
-      assert.equal(control(root).getAttribute("aria-pressed"), "false");
-      assert.equal(control(root).getAttribute("aria-keyshortcuts"), "Control+O");
+      await offers(root, SHOW_TOOLS);
 
       assert.equal(await press(ctrlO), true, "the page takes Ctrl+O");
       assert.deepEqual(bursts(root), ["2 tool calls: Read, Grep", "1 tool call: Edit"]);
-      assert.equal(control(root).textContent, toolsLabel(true));
-      assert.equal(control(root).getAttribute("aria-pressed"), "true");
+      await offers(root, HIDE_TOOLS);
       assert.ok(waitShown(), `${what} shows with tool calls shown`);
       // In order, oldest first: each tool call is back where it was.
       const order = elements(root)
@@ -113,9 +122,7 @@ for (const [what, waiting] of [
       assert.ok(waitShown());
 
       // The control does the same.
-      await act(async () => {
-        control(root).dispatchEvent(new FakeEvent("click"));
-      });
+      await chooseIn(root, SHOW_TOOLS, click);
       assert.equal(bursts(root).length, 2, "the control shows them");
 
       // Another session's conversation opens with its tool calls hidden.
@@ -153,7 +160,7 @@ test("only Ctrl+O with no other modifier toggles tool calls, and a key someone e
 test("a conversation with no tool calls shows no control, and the key is still harmless", async () => {
   const quiet: ConversationDoc = { ...doc, items: doc.items.filter((i) => i.kind !== "burst") };
   await mounted(<Conversation name="s" conversation={quiet} state="shown" />, async (root) => {
-    assert.equal(byClass(root, "tools-control").length, 0);
+    assert.ok(dots(root) === undefined, "nor the dots, with nothing else to offer");
     await press(ctrlO);
     assert.equal(byClass(root, "items").length, 1);
     assert.equal(bursts(root).length, 0);

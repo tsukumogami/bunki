@@ -5,12 +5,12 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
-import { ConversationHeader } from "../src/ConversationHeader";
 import { PRESENCE_FAILED } from "../src/presence";
 import { RemoveNotice, REMOVE_UNKNOWN } from "../src/RemoveQuestion";
 import { STALE_TITLE, type SessionWait } from "../src/waits";
 import { FakeElement } from "./dom";
 import { withView, type View } from "./headerpage";
+import { WholeHeader } from "./wholeheader";
 
 const RUNS = [
   { id: "old", state: "entry", last_activity: "2026-12-16T21:00:00Z" },
@@ -50,7 +50,7 @@ async function withWidths(widths: { scroll: number; client: number }, run: (resi
 }
 
 test("the header has the name, then the state's word, a dot and the last active workflow's step in words", async () => {
-  await withView(<ConversationHeader name="fix-report-0" mark="working" steps={{ status: "running", runs: RUNS }} />, async (view) => {
+  await withView(<WholeHeader name="fix-report-0" mark="working" steps={{ status: "running", runs: RUNS }} />, async (view) => {
     assert.equal(view.all("head-name")[0]?.textContent, "fix-report-0");
     assert.equal(view.all("mark-word")[0]?.textContent, "Working");
     assert.equal(view.all("head-mark")[0]?.textContent, "Working· ", "the dot stays with the word, so no line begins with it");
@@ -60,7 +60,7 @@ test("the header has the name, then the state's word, a dot and the last active 
 });
 
 test("the raw name of the step shows while the pointer is on it and while it has the focus", async () => {
-  await withView(<ConversationHeader name="x" mark="working" steps={{ status: "running", runs: RUNS }} />, async (view) => {
+  await withView(<WholeHeader name="x" mark="working" steps={{ status: "running", runs: RUNS }} />, async (view) => {
     const step = view.all("head-step-words")[0];
     assert.ok(step);
     assert.equal(step.getAttribute("tabindex"), "0", "a key reaches it");
@@ -80,12 +80,12 @@ test("the raw name of the step shows while the pointer is on it and while it has
 
 test("without a step there's no dot and no empty place", async () => {
   for (const steps of [undefined, { status: "none" } as const, { status: "unreadable" } as const, { status: "running", runs: [{ id: "a", state: "__", last_activity: "" }] } as const]) {
-    await withView(<ConversationHeader name="x" mark="working" steps={steps === undefined ? undefined : { ...steps, ...("runs" in steps ? { runs: [...steps.runs] } : {}) } as never} />, async (view) => {
+    await withView(<WholeHeader name="x" mark="working" steps={steps === undefined ? undefined : { ...steps, ...("runs" in steps ? { runs: [...steps.runs] } : {}) } as never} />, async (view) => {
       assert.equal(view.all("head-step").length, 0);
       assert.ok(!view.all("conversation-head")[0]?.textContent.includes("·"));
     });
   }
-  await withView(<ConversationHeader name="x" />, async (view) => {
+  await withView(<WholeHeader name="x" />, async (view) => {
     assert.equal(view.all("head-state").length, 0, "nor a second line before the list is read");
     assert.equal(view.all("head-lines").length, 0);
   });
@@ -95,7 +95,7 @@ test("a name cut off can be read in full by pointer and key, and one that fits t
   const widths = { scroll: 100, client: 100 };
   const long = "a-long-name ".repeat(20).trim();
   await withWidths(widths, async (resized) => {
-    await withView(<ConversationHeader name={long} mark="working" />, async (view) => {
+    await withView(<WholeHeader name={long} mark="working" />, async (view) => {
       const name = () => view.all("head-name")[0] as FakeElement;
       await view.send(name(), "pointerover");
       assert.deepEqual(tips(view), [], "nothing to add to a name that fits");
@@ -115,7 +115,7 @@ test("a name cut off can be read in full by pointer and key, and one that fits t
         assert.deepEqual(tips(view), [], off);
       }
       widths.client = 300;
-      await view.draw(<ConversationHeader name="short" mark="working" />);
+      await view.draw(<WholeHeader name="short" mark="working" />);
       assert.equal(name().getAttribute("tabindex"), null, "measured again for another name");
     });
   });
@@ -124,7 +124,7 @@ test("a name cut off can be read in full by pointer and key, and one that fits t
 test("what the header said before is said under its line, in the same order, with nothing left out", async () => {
   const wait: SessionWait = { mark: "waiting", line: "It waits for you.", items: ["one", "two"], recorded: "Recorded at 10:00", stale: true } as unknown as SessionWait;
   await withView(
-    <ConversationHeader name="x" nameId="the-name" mark="your_turn" wait={wait} steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
+    <WholeHeader name="x" nameId="the-name" mark="your_turn" wait={wait} steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
     async (view) => {
       const lines = view.all("head-lines")[0];
       assert.ok(lines);
@@ -142,8 +142,44 @@ test("what the header said before is said under its line, in the same order, wit
   );
 });
 
+test("the lines under the header are a stop for Tab only while their box scrolls, named by the session", async () => {
+  const heights = { scroll: 80, client: 80 };
+  Object.defineProperty(FakeElement.prototype, "scrollHeight", { configurable: true, get: () => heights.scroll });
+  Object.defineProperty(FakeElement.prototype, "clientHeight", { configurable: true, get: () => heights.client });
+  try {
+    await withWidths({ scroll: 100, client: 100 }, async (resized) => {
+      await withView(<WholeHeader name="x" mark="working" presenceFailed />, async (view) => {
+        const { act } = await import("react");
+        const read = () => {
+          const box = view.all("conversation-top")[0];
+          return ["tabindex", "role", "aria-labelledby"].map((name) => box?.getAttribute(name) ?? null);
+        };
+        assert.deepEqual(read(), [null, null, null], "all of it shows");
+        heights.scroll = 200;
+        await act(async () => resized());
+        assert.deepEqual(read(), ["0", "group", "name-id"], "the arrow keys scroll it once Tab reaches it");
+        assert.equal(view.all("head-name")[0]?.getAttribute("id"), "name-id");
+        heights.client = 200;
+        await act(async () => resized());
+        assert.deepEqual(read(), [null, null, null], "on a low window the box is as tall as the lines");
+      });
+    });
+  } finally {
+    Reflect.deleteProperty(FakeElement.prototype, "scrollHeight");
+    Reflect.deleteProperty(FakeElement.prototype, "clientHeight");
+  }
+});
+
+test("the state reads Can't tell when nothing says what the session does, whatever else is known", async () => {
+  for (const known of [{}, { wait: { kind: "agent", mark: "will_resume" } as unknown as SessionWait }]) {
+    await withView(<WholeHeader name="x" mark="your_turn" cantTell {...known} />, async (view) => {
+      assert.equal(view.all("mark-word")[0]?.textContent, "Can't tell");
+    });
+  }
+});
+
 test("a session that can't take messages says why as its state", async () => {
-  await withView(<ConversationHeader name="x" mark="your_turn" gone="instance-gone" />, async (view) => {
+  await withView(<WholeHeader name="x" mark="your_turn" gone="instance-gone" />, async (view) => {
     assert.equal(view.all("mark-word")[0]?.textContent, "Session gone");
   });
 });

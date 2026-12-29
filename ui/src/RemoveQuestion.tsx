@@ -121,6 +121,8 @@ export interface RemoveQuestion {
   open: boolean;
   question: ReactNode;
   notice: ReactNode;
+  // told is the notice's box, for the conversation to scroll to.
+  told: RefObject<HTMLDivElement | null>;
 }
 
 // useRemoveQuestion holds a removal's state. One confirm sends one request; the
@@ -136,6 +138,7 @@ export function useRemoveQuestion(removal: Removal | undefined, opener: RefObjec
   const sending = useRef(false);
   const keep = useRef<HTMLButtonElement | null>(null);
   const card = useRef<HTMLDivElement | null>(null);
+  const told = useRef<HTMLDivElement | null>(null);
   const { shown: covered, cover, ended } = useCover(card);
   const offered = removal !== undefined;
   const confirming = state === "confirming" && offered;
@@ -244,7 +247,13 @@ export function useRemoveQuestion(removal: Removal | undefined, opener: RefObjec
         {covered}
       </>
     ),
-    notice: (state === "refused" || state === "unknown") && offered ? <RemoveNotice state={state} refusal={refusal} /> : null,
+    notice:
+      (state === "refused" || state === "unknown") && offered ? (
+        <div ref={told}>
+          <RemoveNotice state={state} refusal={refusal} />
+        </div>
+      ) : null,
+    told,
   };
 }
 

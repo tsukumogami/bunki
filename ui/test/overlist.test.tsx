@@ -7,9 +7,10 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
 import { SETTLE_MS } from "../src/cardPlace";
-import { elements, FakeEvent } from "./dom";
+import { FakeEvent } from "./dom";
 import { byClass, Core, memory, one, type Page, same, withPage } from "./framepage";
-import { REMOVE_SESSION } from "../src/Conversation";
+import { ASK_REMOVE } from "../src/MoreMenu";
+import { chooseIn, dots, menuItem } from "./menu";
 import type { Bridge } from "../src/notify";
 
 const veiled = (page: Page) => byClass(page.root, "veil").length === 1;
@@ -103,7 +104,7 @@ test("Escape puts the list away before it answers the question whether to remove
     await open(page);
     await page.click(page.row("one"));
     const main = one(page.root, "main");
-    await page.click(elements(main).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION) ?? main);
+    await chooseIn(main, ASK_REMOVE, (el) => page.click(el));
     const asks = () => byClass(main, "remove-danger").length;
     assert.equal(asks(), 1);
     await open(page);
@@ -113,6 +114,31 @@ test("Escape puts the list away before it answers the question whether to remove
     await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
     assert.equal(asks(), 0);
     assert.equal(page.view, "conversation");
+  });
+});
+
+test("a list laid over the header's menu closes it, so one Escape puts the list away and the next goes home", async () => {
+  await withPage({ width: 600 }, async (page) => {
+    await open(page);
+    await page.click(page.row("one"));
+    const main = one(page.root, "main");
+    const opener = dots(main);
+    assert.ok(opener);
+    await page.click(opener);
+    assert.ok(menuItem(main, ASK_REMOVE) !== undefined);
+    // A screen reader's press is a click alone, without the pointer's press and
+    // the move of the focus that close a menu too.
+    await page.click(page.fold);
+    assert.equal(page.left, "over");
+    assert.ok(menuItem(main, ASK_REMOVE) === undefined, "the menu closed as the list came over it");
+    assert.equal(opener.getAttribute("aria-expanded"), "false");
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(page.left, "bar");
+    assert.equal(page.view, "conversation");
+    assert.ok(menuItem(main, ASK_REMOVE) === undefined, "and it doesn't come back");
+    await page.send(page.fold, new FakeEvent("keyup", { key: "Escape" }));
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(page.view, "overview");
   });
 });
 

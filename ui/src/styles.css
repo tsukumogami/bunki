@@ -757,10 +757,16 @@ time,
  * at the end of this part, all three scroll as one instead. The main area never
  * scrolls while a conversation shows: what stands over that, a notice about a
  * start, scrolls in itself when it's long.
+ *
+ * The main area's padding is on its parts instead, so the header's line and what
+ * scrolls run to the sheet's edge: .head-lines, .conversation-column and
+ * .conversation-foot have it, and the notices have a margin. A new part needs its
+ * own.
  */
 .main:has(.conversation) {
   display: flex;
   flex-direction: column;
+  padding: 0;
   overflow-y: hidden;
 }
 
@@ -771,6 +777,7 @@ time,
 .main:has(.conversation) > .notice,
 .main:has(.conversation) > .remove-notice {
   max-height: 40%;
+  margin: var(--s-4) var(--s-4) 0;
   overflow-y: auto;
 }
 
@@ -835,16 +842,20 @@ time,
   overflow-y: auto;
 }
 
-/* The scrolling parts leave room for the focus ring of what stands at their
- * edge, which they'd cut off. */
-.conversation-top,
-.conversation-column,
-.conversation-foot {
-  padding: 0 var(--s-1) var(--s-1);
+/* The room at the sides also keeps the focus ring of what stands at a part's
+ * edge, which the part would cut off. */
+.conversation-column {
+  padding: var(--s-3) 20px var(--s-1);
 }
 
-.conversation-top {
-  padding-bottom: var(--s-2);
+.conversation-foot {
+  padding: 0 var(--s-4) var(--s-4);
+}
+
+/* These two take the focus themselves and reach the sheet's edge. */
+.conversation-top:focus-visible,
+.conversation-column:focus-visible {
+  outline-offset: -2px;
 }
 
 /* The button to the newest end lies over the column's lower edge, at the
@@ -935,11 +946,6 @@ time,
 
 .conversation > .to-newest button {
   bottom: var(--s-1);
-}
-
-.conversation h2 {
-  margin-top: 0;
-  margin-bottom: var(--s-1);
 }
 
 /* What the session waits for, under the title, then every item of its
@@ -2409,11 +2415,6 @@ time,
   font-weight: 700;
 }
 
-.conversation h2 {
-  font-size: var(--t-name);
-  line-height: var(--lh-name);
-}
-
 /* The Waiting screen's column, and what its cards share (WaitingCards.tsx). */
 /*
  * The browser's own scroll anchoring would move a permission card here by
@@ -2703,17 +2704,6 @@ time,
   line-height: var(--lh-title);
 }
 
-/* The control that shows and hides a conversation's tool calls. */
-.tools-control {
-  margin: 0 0 var(--s-3);
-}
-
-.tools-control button {
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  color: var(--ink-2);
-}
-
 /*
  * Earlier messages (Conversation.tsx), at the conversation's old end, over
  * the items.
@@ -2728,18 +2718,9 @@ time,
   color: var(--ink-2);
 }
 
-/*
- * The conversation header's Remove session button, its confirmation and the
- * notice an answer leaves (Conversation.tsx). A refusal takes its danger
- * colour from .refused and .unreadable. The confirmation is drawn over what
- * follows the header, from a place with no height, so opening it moves
- * nothing, but for a scroll to its buttons when they're out of view.
- */
-.remove-session {
-  margin: var(--s-2) 0 var(--s-3) var(--s-2);
-}
-
-.remove-confirm,
+/* The notice a removal's answer leaves under the header (RemoveQuestion.tsx), and
+ * the one of a start's warnings. A refusal takes its danger colour from .refused
+ * and .unreadable. */
 .remove-notice {
   margin: 0 0 var(--s-3);
   padding: var(--s-2) var(--s-3);
@@ -2747,57 +2728,8 @@ time,
   border-radius: var(--r-2);
 }
 
-.remove-place {
-  position: relative;
-}
-
-.remove-confirm {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  right: 0;
-  left: 0;
-  border-color: var(--line-strong);
-  background: var(--surface);
-}
-
-/* Where the prompt stood, for a moment after a press on one of its buttons:
- * nothing to see, and it takes a double click's second click. */
-.remove-cover {
-  position: fixed;
-  z-index: 2;
-}
-
-.remove-confirm p,
 .remove-notice p {
   margin: 0 0 var(--s-2);
-}
-
-/* The sentence names the session, which may be one long word. */
-.remove-confirm p {
-  overflow-wrap: anywhere;
-}
-
-.remove-confirm button {
-  scroll-margin: var(--s-3);
-  margin: 0 var(--s-2) var(--s-1) 0;
-}
-
-/* The ring shows on any focus here, not only :focus-visible's: the page moves
- * the focus to Cancel, and Enter presses it, after a click as after a key. */
-.remove-confirm button:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* The button that removes is filled and Cancel is an outline, so the two
- * differ at a glance and without the colour: the fill holds 3:1 against the
- * surface in both appearances (contrast.json). */
-.remove-danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--surface);
-  font-weight: 700;
 }
 
 .remove-notice .detail {
@@ -2808,10 +2740,10 @@ time,
   overflow-wrap: anywhere;
 }
 
-/* The selected task's workflow step, under the conversation header. */
+/* The session's workflow steps, among the lines under the header. */
 .step-line {
   list-style: none;
-  margin: 0 0 var(--s-3);
+  margin: 0;
   padding: 0;
   font-size: var(--t-row);
   line-height: var(--lh-row);
@@ -2993,7 +2925,8 @@ time,
 }
 
 .head-lines p,
-.head-lines .conversation-wait-items {
+.head-lines .conversation-wait-items,
+.head-lines .remove-notice {
   margin: 0;
 }
 
@@ -3166,11 +3099,13 @@ time,
   scroll-margin: var(--s-3);
 }
 
-/* The fill itself is .remove-danger's, further up, as .remove-notice's look is.
- * It lies under the clear border too, so the edge turns with it under the
- * pointer and while pressed. */
+/* The button that removes is filled and Keep it is an outline, so the two
+ * differ at a glance and without the colour: the fill holds 3:1 against the
+ * surface in both appearances (contrast.json). It lies under the clear border
+ * too, so the edge turns with it under the pointer and while pressed. */
 .remove-acts .remove-danger {
   border-color: transparent;
+  background: var(--danger);
   color: var(--on-danger);
 }
 

@@ -288,7 +288,7 @@ then this one again, so it starts on the latest window.
 ### J5a: Newest last, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, Show tool calls, then Earlier
+- **Expect:** from the top under the header, Earlier
   messages, then the items with the newest at the bottom, then any
   permission card or hand-off notice, and the Message box and Send under them
   all. Earlier messages is out of view until the items are scrolled up.

@@ -117,6 +117,8 @@ interface Rect {
 
 const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button"]);
 const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
+// HEAD is the height of a conversation's header, its two lines in their padding.
+const HEAD = 58;
 
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of
@@ -302,6 +304,9 @@ class Layout {
     const leaf = LEAVES[el.localName];
     if (leaf !== undefined) {
       return leaf;
+    }
+    if (el.hasClass("conversation-head")) {
+      return HEAD;
     }
     if (el.hasClass("conversation") && el.parentNode === this.main) {
       return this.left(this.main, this.view - this.over(), el);
@@ -3942,7 +3947,8 @@ test("a key that scrolls, pressed on the main area, goes to the conversation's c
 });
 
 // On a low window the conversation scrolls as one. LOW_VIEW is such a window's height.
-const LOW_VIEW = 320;
+// What scrolls is 320 pixels high there, under the header.
+const LOW_VIEW = HEAD + 320;
 
 // low opens a conversation in a low window, by pixels further down than its newest
 // end, or at the message box.
@@ -4086,7 +4092,7 @@ for (const name of BUTTONS) {
         const r = page.layout.rect(page.button(name));
         if (!pointed) {
           at = { x: ACROSS[name], y: (r.top + r.bottom) / 2 };
-          assert.ok(at.y > 0, `${name} comes into view, at ${at.y}`);
+          assert.ok(page.layout.hit(at.x, at.y) === page.button(name), `${name} comes into view, at ${at.y}`);
           return;
         }
         assert.ok(roomLeft(page) > 0 && r.bottom < at.y, "the button went up, clear of the pointer");

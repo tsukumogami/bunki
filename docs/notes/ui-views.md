@@ -486,8 +486,7 @@ them too, and drops them when the window changes its workspace. Once it's back e
 is read again, and a session whose wait has no answer yet keeps its group and
 Can't tell until then, so one that will resume doesn't pass through Replied. Its row in the list reads
 Can't tell for as long, and its parent's entry counts it so (`untold`, from
-`useGroups`); the header of an open conversation has no such state and reads
-Replied until the answer. One that was under Waiting on you isn't kept, since that group is the count's. A
+`useGroups`), and so does the header of its open conversation. One that was under Waiting on you isn't kept, since that group is the count's. A
 session that has just stopped, or one on a page that has just opened, does read
 Replied until its first wait read answers, in the list as here.
 
@@ -536,21 +535,23 @@ Overview, the last with the whole page.
 
 A part of the record that's too long to read is an `omitted` item. In the conversation that item is a plain notice, in the `notice` class
 and with no role, saying something is left out there. A conversation opens with its tool
-calls hidden: one control above the items, and Ctrl+O on Linux and macOS
-alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
+calls hidden: an item of the header's menu, there once the conversation has any,
+and Ctrl+O on Linux and macOS
+alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), show and hide the
 lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
 A conversation reads oldest first, as a chat does, with no setting and no other
-order. The header, its notices and the tool-call control stay at the top and the
-message box at the bottom. The notice a refused or unclear removal leaves is one
-of them: the top part scrolls when it's too tall, and the page scrolls it to the
+order. The header, and under it the lines about the session (`.conversation-top`), stay
+at the top and the message box at the bottom. The notice a refused or unclear removal
+leaves is among the lines: their box scrolls when it's too tall, and is a Tab stop only
+then, and the page scrolls it to the
 notice when that comes (`show` in `useReadingPlace`, below). Between them a column scrolls by itself
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
 draws itself (`.conversation-own`), then the permission card, the question card
 or the hand-off notice. The main region never scrolls while a conversation
-shows: the header takes at most 30 percent of the conversation's height, the box 50,
+shows: the lines take at most 30 percent of the conversation's height, the box 50,
 and a notice of a start over it 40 percent of the main area, and each scrolls when it
 needs more. A conversation shorter than the column stands at its lower end, over the
 box.
@@ -577,8 +578,9 @@ While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from
 its start.
-On a low window there's no room for three parts, so the header, the column and the box
-scroll as one, `section.conversation`, and the box doesn't stay in place. A window is
+On a low window there's no room for so many parts, so the lines, the column and the box
+scroll as one, `section.conversation`, and the box doesn't stay in place. The header
+stands beside that section, not in it, so it stays there too. A window is
 low under 640 pixels high when it's narrower than 900, and under 560 otherwise. One
 media query in `ui/src/styles.css` says so and nothing else does: `scrollerOf` in
 `ui/src/conversationOrder.ts` asks the column's style what scrolls. The above
@@ -692,7 +694,7 @@ When the card moves, the conversation notes its reading position again, so a
 refresh doesn't undo the move or scroll back past text Show all opened.
 `ui/test/misclick.test.tsx` covers it with a small layout of its own, since the
 tests' DOM has none.
-The Remove prompt's cover relies on `CardPlace` dropping presses for the first
+The cover left where something was pressed (`pressCover.tsx`) relies on `CardPlace` dropping presses for the first
 700 milliseconds with no buttons inside, so it must hold no button whose class
 starts with `permission-`, which would be measured as a card's.
 Once an answer to a permission request was taken, or bunki-core can't tell yet
@@ -709,7 +711,10 @@ the card then holds a note to read. `ui/test/permission.test.tsx` covers it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
-on the selected session each go home, to Overview. Leaving a session keeps what was typed
+on the selected session each go home, to Overview. Esc closes one thing at a time: a
+list laid over the page first, then the header's menu or the question before a removal,
+and only then does it go home. A list laid over the page closes the menu as it comes,
+since the menu would lie under it (`ui/src/covered.ts`). Leaving a session keeps what was typed
 and not sent in its message box until the page is loaded again or its
 credential is refused, as after a bunki-core restart: `App.tsx` holds every
 session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
@@ -763,12 +768,18 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
-### The conversation's new header
+### The conversation's header
 
 `ConversationHeader.tsx`, `MoreMenu.tsx` and `RemoveQuestion.tsx` are the header,
-its menu and the question before a removal. No view draws them yet: the
-conversation still has its earlier header and `RemoveView`, and the tests draw the
-new parts through `ui/test/headerpage.tsx`.
+its menu and the question before a removal. `Conversation.tsx` draws the header and the
+question beside `section.conversation` in the main area, so neither is in a box that
+scrolls, and the lines (`HeaderLines`) inside it. `ui/test/headerpage.tsx` draws them without
+the rest for the tests that need no more; `remove.test.tsx` and `removeclicks.test.tsx`
+go through the whole conversation.
+
+The state's word and the dot after it are one box that doesn't wrap, so a line never
+begins with the dot. While the connection is lost the state is Can't tell, and after it
+until the session's wait is read again, as in the list.
 
 The step is the last active workflow's state with its separators read as spaces
 (`stepWords.ts`), never a title made up for it. The state's own name shows beside

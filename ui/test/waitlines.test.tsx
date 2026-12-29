@@ -157,12 +157,14 @@ test("the header is named by the session's name, its mark word and its line, and
   const header = /<header[^>]*>.*<\/header>/.exec(html)?.[0] ?? "";
   const ids = (/aria-labelledby="([^"]*)"/.exec(header)?.[1] ?? "").split(" ");
   assert.equal(ids.length, 3);
-  const byId = (id: string) => new RegExp(`id="${id.replace(/[:]/g, "\\$&")}"[^>]*>([^<]*)<`).exec(header)?.[1];
+  // The line and the items stand under the header, in the conversation's top.
+  const lines = /<div class="conversation-top".*/.exec(html)?.[0] ?? "";
+  const byId = (id: string) => new RegExp(`id="${id.replace(/[:]/g, "\\$&")}"[^>]*>([^<]*)<`).exec(header + lines)?.[1];
   assert.deepEqual(ids.map(byId), ["checker", "Will resume", "Waiting on checks: build"]);
   assert.match(header, /role="group"/);
-  const items = [...header.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
+  const items = [...lines.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
   assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5m"]);
-  assert.match(header, /<li class="conversation-wait-recorded">Recorded 5m<\/li>/);
+  assert.match(lines, /<li class="conversation-wait-recorded">Recorded 5m<\/li>/);
 });
 
 test("a header with no wait line is named by its name and mark word alone", () => {

@@ -1106,6 +1106,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           key={selected}
           name={selectedName}
           mark={selectedMark}
+          cantTell={lost || untold.has(selected)}
           gone={selectedGone}
           wait={selected === null ? undefined : rail.waits?.get(selected)}
           conversation={shownConversation}

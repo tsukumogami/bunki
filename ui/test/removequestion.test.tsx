@@ -14,7 +14,7 @@ import { Asked, focusCalls, focused, json, Whole, withView, type View } from "./
 const REFUSAL = {
   result: "refused",
   reason: "unpushed-work",
-  sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.",
+  sentence: "The session wasn't removed: it has work that isn't pushed.",
   detail: "repo bunki: 2 commits not pushed",
   declined: [],
 };

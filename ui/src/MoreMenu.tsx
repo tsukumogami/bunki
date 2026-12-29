@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { Covered } from "./covered";
 import { useEscape } from "./escapeKey";
 import { Icon } from "./Icon";
 import { keepOnePress, useCover } from "./pressCover";
@@ -77,6 +78,15 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
       setOpen(null);
     }
   }, [list.length]);
+
+  // A list laid over the main area leaves the menu out of reach, and the next
+  // Escape has the list to put away.
+  const listOver = useContext(Covered);
+  useEffect(() => {
+    if (listOver) {
+      setOpen(null);
+    }
+  }, [listOver]);
 
   const close = () => {
     setOpen(null);

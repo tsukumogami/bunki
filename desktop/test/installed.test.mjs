@@ -2478,10 +2478,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       [
         ["body", "body"],
         ["row", ".task-list button.task .task-name"],
-        ["word", ".conversation header .mark:not(.compact) .mark-word"],
+        ["word", ".conversation-head .mark:not(.compact) .mark-word"],
         ["waiting", ".rail-waiting .rail-waiting-label"],
         ["talk", ".conversation ol.items .text"],
-        ["name", ".conversation h2"],
+        ["name", ".conversation-head .head-name"],
       ].map(([name, selector]) => {
         const el = document.querySelector(selector);
         const style = el === null ? null : getComputedStyle(el);

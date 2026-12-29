@@ -1748,8 +1748,8 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
 
   // The selected session's title.
-  assert.equal(value(".conversation h2", "font-size"), "var(--t-name)");
-  assert.equal(value(".conversation h2", "line-height"), "var(--lh-name)");
+  assert.equal(value(".conversation-head .head-name", "font-size"), "var(--t-name)");
+  assert.equal(value(".conversation-head .head-name", "line-height"), "var(--lh-name)");
   const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
   const token = (name: string) => tokens.light.get(name)?.value;
   assert.equal(token("--t-name"), "17px");

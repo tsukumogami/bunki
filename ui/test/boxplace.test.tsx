@@ -26,9 +26,13 @@ const { createRoot } = await import("react-dom/client");
 Reflect.set(globalThis, "requestAnimationFrame", () => 1);
 Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
+// HEADER is the header's height. It stands over what scrolls, on a low window too.
+const HEADER = 60;
+
 // HEIGHTS is each part's height, by class.
 const HEIGHTS: [string, number][] = [
-  ["conversation-head", 100],
+  ["conversation-head", HEADER],
+  ["conversation-top", 40],
   ["held", 40],
   ["question-done", 50],
   ["question-card", 500],
@@ -45,9 +49,6 @@ const HEIGHTS: [string, number][] = [
 ];
 
 function kindOf(el: FakeElement): string {
-  if (el.hasClass("conversation-top")) {
-    return "conversation-head";
-  }
   if (el.getAttribute("data-item") !== null) {
     return "item";
   }
@@ -1061,8 +1062,8 @@ for (const [what, lost, says] of [
 const LOW_VIEW = 320;
 const SEEN = LOW_VIEW - STRIP;
 
-// withLow opens a conversation in a low window, where the header, the column and
-// the box scroll as one.
+// withLow opens a conversation in a low window, where the lines, the column and
+// the box scroll as one under the header.
 async function withLow(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>): Promise<void> {
   await withPage(t, start, async (page) => {
     await page.sized(true, LOW_VIEW);
@@ -1092,20 +1093,20 @@ test("on a low window a conversation shows its end over the strip, follows it, a
   });
 });
 
-// The header is as tall as what's in it here, and a removal's notice as tall as
-// the test says.
+// The lines under the header are as tall as what's in them here, and a removal's
+// notice as tall as the test says.
 const withNotice = (tall: number): Heights => (el) => {
   if (el.hasClass("remove-notice")) {
     return tall;
   }
-  return el.hasClass("conversation-top") ? undefined : el.localName === "header" ? 100 : heightOf(el);
+  return el.hasClass("conversation-top") ? undefined : heightOf(el);
 };
 
 for (const [what, answer] of [
-  ["a refusal", { result: "refused", reason: "unpushed-work", sentence: "niwa didn't remove it.", detail: "", declined: [] }],
+  ["a refusal", { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "", declined: [] }],
   ["bunki can't tell", { result: "unreadable", sentence: "x", declined: [] }],
 ] as const) {
-  for (const [where, from] of [["at the header", 0], ["in the middle", 900], ["at the end", undefined]] as const) {
+  for (const [where, from] of [["at the start", 0], ["in the middle", 900], ["at the end", undefined]] as const) {
     for (const tall of [60, 400]) {
       test(`on a low window a removal's notice shows and stays as more arrives: ${what}, ${tall} high, the person ${where}`, async (t) => {
         await withPage(t, { items: items(20) }, async (page) => {
@@ -1114,11 +1115,12 @@ for (const [what, answer] of [
           if (from !== undefined) {
             await page.wholeTo(from);
           }
-          await page.fire(page.shown("remove-session"), "click");
+          await page.fire(page.shown("head-button"), "click");
+          await page.fire(page.shown("more-remove"), "click");
           await page.fire(page.shown("remove-danger"), "click");
           await settle();
           const at = () => page.layout.rect(page.shown("remove-notice"));
-          const shows = (when: string) => assert.ok(tall > SEEN ? at().top === 0 : at().top >= 0 && at().bottom <= SEEN, `${when}: ${JSON.stringify(at())}`);
+          const shows = (when: string) => assert.ok(tall > SEEN - HEADER ? at().top === HEADER : at().top >= HEADER && at().bottom <= SEEN, `${when}: ${JSON.stringify(at())}`);
           shows("as it comes");
           const first = at();
           await page.poll({ items: items(23) });
@@ -1135,12 +1137,13 @@ test("on a low window a removal's notice stays when all of a short conversation 
   await withPage(t, { items: items(1) }, async (page) => {
     await page.sized(true, 600);
     page.answer = { result: "unreadable", sentence: "x", declined: [] };
-    await page.fire(page.shown("remove-session"), "click");
+    await page.fire(page.shown("head-button"), "click");
+    await page.fire(page.shown("more-remove"), "click");
     await page.fire(page.shown("remove-danger"), "click");
     await settle();
     const at = () => page.layout.rect(page.shown("remove-notice"));
     const first = at();
-    assert.ok(first.top >= 0 && page.whole().scrollTop === 0, "all of it shows");
+    assert.ok(first.top >= HEADER && page.whole().scrollTop === 0, "all of it shows");
     await page.poll({ items: items(1) });
     await page.poll({ items: items(8) });
     assert.deepEqual(at(), first, "new messages");
@@ -1156,7 +1159,7 @@ test("on a low window a waiting card taller than what can be seen shows from its
   await withLow(t, { items: items(20) }, async (page) => {
     await page.poll({ items: items(20), card });
     const at = () => page.layout.rect(page.shown("permission-card"));
-    assert.equal(at().top, 0, "it shows from its start");
+    assert.equal(at().top, HEADER, "it shows from its start");
     await page.wholeTo(page.whole().scrollTop + at().bottom - SEEN);
     assert.equal(at().bottom, SEEN);
     await page.poll({ items: items(23), card });
@@ -1171,7 +1174,7 @@ test("on a low window a card that arrives while the person types moves neither t
     dom.document.activeElement = field;
     await page.type("half a");
     const at = page.top(field);
-    assert.ok(at >= 0 && page.layout.rect(field).bottom <= SEEN, "the field is in view");
+    assert.ok(at >= HEADER && page.layout.rect(field).bottom <= SEEN, "the field is in view");
     await page.poll({ items: items(22) });
     assert.equal(page.top(field), at, "messages go up from the box");
     const lines = page.line();
@@ -1194,7 +1197,7 @@ test("on a low window a card that arrives while the person types moves neither t
     assert.deepEqual(page.posted, [], "nothing was answered or sent");
     await page.fire(page.newest()!, "click");
     await settle();
-    assert.equal(page.top(page.shown("permission-card")), 0, "the button leads to the card's start");
+    assert.equal(page.top(page.shown("permission-card")), HEADER, "the button leads to the card's start");
     dom.document.activeElement = dom.document.body;
   });
 });
@@ -1210,7 +1213,7 @@ test("a window dragged lower and higher again while the person types keeps the f
     for (const tall of heights) {
       await page.sized(true, tall);
       const { top, bottom } = page.layout.rect(field);
-      assert.ok(top >= 0 && bottom <= tall - STRIP, `${tall} high: the field is at ${top} to ${bottom}`);
+      assert.ok(top >= HEADER && bottom <= tall - STRIP, `${tall} high: the field is at ${top} to ${bottom}`);
       tops.push(top);
     }
     assert.deepEqual(tops, [...tops].reverse(), "it comes back the way it went");
@@ -1253,7 +1256,7 @@ test("on a low window a person who types after a card over the box went keeps th
     dom.document.activeElement = field;
     await page.type("half a");
     const at = page.top(field);
-    assert.ok(at >= 0 && page.layout.rect(field).bottom <= 580 - STRIP, "the field is in view");
+    assert.ok(at >= HEADER && page.layout.rect(field).bottom <= 580 - STRIP, "the field is in view");
     await page.poll({ items: items(4) });
     assert.equal(page.top(field), at);
     dom.document.activeElement = dom.document.body;
@@ -1282,7 +1285,7 @@ for (const [by, wide] of [
         await page.sized(low, low && by === "height" ? LOW_VIEW : VIEW);
       };
       const seen = (low: boolean) => (low ? page.layout.view - STRIP : page.layout.rect(page.column()).bottom);
-      const edge = (low: boolean) => (low ? 0 : page.layout.rect(page.column()).top);
+      const edge = (low: boolean) => (low ? HEADER : page.layout.rect(page.column()).top);
       const bottom = (el: FakeElement) => page.layout.rect(el).bottom;
       for (const low of [true, false]) {
         await cross(low);
@@ -1322,7 +1325,7 @@ test("a window that gets low while the person types keeps the field in view", as
     await page.type("half a");
     await page.sized(true, LOW_VIEW);
     const { top, bottom } = page.layout.rect(page.field());
-    assert.ok(top >= 0 && bottom <= SEEN, `the field is at ${top} to ${bottom}`);
+    assert.ok(top >= HEADER && bottom <= SEEN, `the field is at ${top} to ${bottom}`);
     dom.document.activeElement = dom.document.body;
   });
 });
@@ -1345,7 +1348,7 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
 });
 
-test("the header takes at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
+test("the lines under the header take at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
   for (const [part, most] of [
     [".conversation-top", "30%"],
     [".conversation-foot", "50%"],

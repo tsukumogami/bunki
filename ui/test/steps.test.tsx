@@ -105,8 +105,8 @@ async function settle(): Promise<void> {
 }
 
 // selected renders the page against fake, selects the fixture's task and
-// returns the parts of the conversation's top, in order, and then the other
-// parts of the section.
+// returns the header, the parts of the lines under it, in order, and then the
+// other parts of the section.
 async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], text: string) => void): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
@@ -125,7 +125,8 @@ async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], t
     const section = elements(container).find((e) => e.hasClass("conversation"));
     assert.ok(section !== undefined, container.textContent);
     const kids = (el: FakeElement) => el.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
-    const children = kids(section).flatMap((el) => (el.hasClass("conversation-top") ? kids(el) : [el]));
+    const header = elements(container).filter((e) => e.hasClass("conversation-head"));
+    const children = [...header, ...kids(section).flatMap((el) => (el.hasClass("conversation-top") ? kids(el).flatMap((lines) => (lines.hasClass("head-lines") ? kids(lines) : [lines])) : [el]))];
     body(children, container.textContent);
   } finally {
     await act(async () => {
@@ -224,7 +225,7 @@ test("the conversation renders without a step line when it's given none", () => 
       steps={{ status: "running", runs: running.runs ?? [] }}
     />,
   );
-  assert.match(shown, /<\/header><ul class="step-line"[^>]*><li><span class="step-run">scope-report-export hop_prd last activity <time/);
+  assert.match(shown, /<div class="conversation-top"[^>]*><div class="head-lines"><ul class="step-line"[^>]*><li><span class="step-run">scope-report-export hop_prd last activity <time/);
 });
 
 // The rest of the file checks that the line stays true to the selected task
@@ -363,6 +364,7 @@ interface StepPage {
   // details are the step history disclosures on the page.
   details(): FakeElement[];
   header(): string;
+  step(): string | undefined;
   tasksText(): string;
   itemsText(): string;
   select(name: string): Promise<void>;
@@ -402,10 +404,17 @@ async function withSteps(
     },
     lists: () => historyLists(container).map((ol) => elements(ol).filter((e) => e.localName === "li").map((li) => li.textContent)),
     details: () => elements(container).filter((e) => e.localName === "details"),
+    // The header names the step too, which a step read changes: this is the rest.
     header() {
-      const h = elements(one("conversation")).find((e) => e.localName === "header");
-      assert.ok(h !== undefined, container.textContent);
-      return h.textContent;
+      const h = one("conversation-head");
+      assert.equal(h.localName, "header");
+      return elements(h)
+        .filter((e) => e.hasClass("head-name") || e.hasClass("mark"))
+        .map((e) => e.textContent)
+        .join(" ");
+    },
+    step() {
+      return byClass("head-step")[0]?.textContent;
     },
     tasksText: () => one("tasks").textContent,
     itemsText: () => one("items").textContent,
@@ -692,13 +701,15 @@ test("a held step read doesn't delay or change the task list or the conversation
     const tasks = page.tasksText();
     const items = page.itemsText();
     const header = page.header();
-    for (const answer of [runsOf(ALPHA, ["other", "x"]), statusOf(ALPHA, "unreadable"), 500] as StepAnswer[]) {
+    const answers: StepAnswer[] = [runsOf(ALPHA, ["other", "x"]), statusOf(ALPHA, "unreadable"), 500];
+    for (const answer of answers) {
       fake.steps.set(ALPHA, answer);
       fake.release(stepsPath(ALPHA));
       await settle();
       assert.equal(page.tasksText(), tasks);
       assert.equal(page.itemsText(), items);
       assert.equal(page.header(), header);
+      assert.equal(page.step(), answer === answers[0] ? "Xx" : undefined);
       fake.hold(stepsPath(ALPHA));
       await page.tick(POLL_MS);
     }

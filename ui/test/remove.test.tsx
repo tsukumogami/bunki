@@ -1,13 +1,14 @@
-// The conversation header's Remove session button: it opens an in-page
-// confirmation, and confirming posts {} to the removal route once. Each answer
+// Removing a session from its conversation: the header's menu opens an in-page
+// question, and confirming posts {} to the removal route once. Each answer
 // is covered: removed goes home and reads the list, refused shows the core's
 // sentence and niwa's detail and leaves the session as it was, and
 // unreadable, a network failure or an answer the page can't read says bunki
 // can't tell and reads the list. Only a refused credential takes the
 // credential path; any other 403 is an answer bunki can't tell from.
-// Cancel and Esc send nothing, the button is disabled while removing, and it
-// isn't there while the connection is lost. The page is rendered into the
-// fake DOM (see dom.ts) against a fake core.
+// Keep it and Esc send nothing, the menu's item is disabled while removing, and
+// it isn't there while the connection is lost. The whole page is rendered into
+// the fake DOM (see dom.ts) against a fake core; removequestion.test.tsx has the
+// question by itself.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -16,9 +17,11 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { removeSession, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { withNeeds } from "./needsfake";
-import { REMOVE_CANCEL, REMOVE_SESSION, REMOVE_UNKNOWN, REMOVING, removeConfirm } from "../src/Conversation";
+import { ASK_REMOVE, MORE } from "../src/MoreMenu";
+import { KEEP, REMOVE_SESSION, REMOVE_TEXT, REMOVE_TITLE, REMOVE_UNKNOWN, REMOVING } from "../src/RemoveQuestion";
 import type { TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn, dots, menuItem } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -32,7 +35,7 @@ function json(doc: unknown, status = 200): Response {
 const REFUSAL = {
   result: "refused",
   reason: "unpushed-work",
-  sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.",
+  sentence: "The session wasn't removed: it has work that isn't pushed.",
   detail: "repo bunki: 2 commits not pushed",
   declined: [],
 };
@@ -103,8 +106,22 @@ async function click(el: FakeElement | undefined): Promise<void> {
   await dispatch(el, new FakeEvent("click"));
 }
 
-function headerButton(container: FakeElement): FakeElement | undefined {
-  return elements(container).find((e) => e.localName === "button" && e.hasClass("remove-session"));
+// ask opens the question from the header's menu.
+async function ask(container: FakeElement): Promise<void> {
+  await chooseIn(container, ASK_REMOVE, click);
+}
+
+// offered is the menu's item for a removal: "none", "disabled" or "offered". A
+// menu with nothing in it has no dots.
+async function offered(container: FakeElement): Promise<string> {
+  const opener = dots(container);
+  if (opener === undefined) {
+    return "none";
+  }
+  await click(opener);
+  const item = menuItem(container, ASK_REMOVE);
+  await click(opener);
+  return item === undefined ? "none" : item.hasAttribute("disabled") ? "disabled" : "offered";
 }
 
 function dialog(container: FakeElement): FakeElement | undefined {
@@ -142,9 +159,9 @@ async function opened(core: Core, run: (container: FakeElement) => Promise<void>
   }
 }
 
-// confirmRemoval presses the header's button and the dialog's Remove session.
+// confirmRemoval opens the question and presses its Remove session.
 async function confirmRemoval(container: FakeElement): Promise<void> {
-  await click(headerButton(container));
+  await ask(container);
   await click(dialogButton(container, REMOVE_SESSION));
 }
 
@@ -187,41 +204,39 @@ test("removeSession posts {} and reads each answer", async () => {
 });
 
 for (const mark of ["your_turn", "gone"] as const) {
-  test(`a listed ${mark} session's header offers Remove session, and the confirmation names it`, async () => {
+  test(`a listed ${mark} session's header offers its removal, and the question names it`, async () => {
     const core = new Core(task({ mark }));
     await opened(core, async (container) => {
-      const button = headerButton(container);
-      assert.ok(button, container.textContent);
-      assert.equal(button.textContent, REMOVE_SESSION);
-      assert.equal(button.parentNode && (button.parentNode as FakeElement).localName, "header");
+      assert.ok(dots(container)?.closest(".conversation-head") != null, "the dots are in the header");
+      assert.equal(await offered(container), "offered");
       assert.equal(dialog(container), undefined, "no dialog before the press");
-      await click(button);
+      await ask(container);
       const d = dialog(container);
       assert.ok(d, container.textContent);
-      assert.ok(d.textContent.includes(removeConfirm("fix-report")), d.textContent);
+      assert.ok(d.textContent.startsWith(REMOVE_TITLE + "fix-report" + REMOVE_TEXT), d.textContent);
       assert.ok(dialogButton(container, REMOVE_SESSION));
-      assert.ok(dialogButton(container, REMOVE_CANCEL));
-      assert.equal(core.removals.length, 0, "opening the confirmation sends nothing");
+      assert.ok(dialogButton(container, KEEP));
+      assert.equal(core.removals.length, 0, "opening the question sends nothing");
     });
   });
 }
 
-test("Cancel closes the confirmation and sends nothing", async () => {
+test("Keep it closes the question and sends nothing", async () => {
   const core = new Core(task());
   await opened(core, async (container) => {
-    await click(headerButton(container));
-    await click(dialogButton(container, REMOVE_CANCEL));
+    await ask(container);
+    await click(dialogButton(container, KEEP));
     assert.equal(dialog(container), undefined);
     assert.equal(core.removals.length, 0);
     assert.ok(conversationShown(container), "the conversation stays");
   });
 });
 
-test("Esc closes the confirmation, sends nothing and stays on the session", async () => {
+test("Esc closes the question, sends nothing and stays on the session", async () => {
   const core = new Core(task());
   await opened(core, async (container) => {
-    await click(headerButton(container));
-    const cancel = dialogButton(container, REMOVE_CANCEL);
+    await ask(container);
+    const cancel = dialogButton(container, KEEP);
     assert.ok(cancel);
     await dispatch(cancel, new FakeEvent("keydown", { key: "Escape" }));
     assert.equal(dialog(container), undefined);
@@ -257,66 +272,67 @@ function declared(selector: string, property: string): string | undefined {
     .at(-1)?.value;
 }
 
-test("the prompt's Remove session button is filled and Cancel is not, so they differ without the colour", async () => {
+test("the question's Remove session button is filled and Keep it is not, so they differ without the colour", async () => {
   await opened(new Core(task()), async (container) => {
-    await click(headerButton(container));
+    await ask(container);
     assert.ok(dialogButton(container, REMOVE_SESSION)?.hasClass("remove-danger"));
-    assert.equal(dialogButton(container, REMOVE_CANCEL)?.className, "", "Cancel stays the plain button");
+    assert.equal(dialogButton(container, KEEP)?.hasClass("remove-danger"), false);
   });
-  assert.equal(declared(".remove-danger", "color"), "var(--surface)");
-  assert.equal(declared(".remove-danger", "border-color"), "var(--danger)");
-  assert.equal(declared(".remove-danger", "background"), "var(--danger)");
+  assert.equal(declared(".remove-acts .remove-danger", "color"), "var(--on-danger)");
+  assert.equal(declared(".remove-acts .remove-danger", "border-color"), "transparent", "the fill lies under its edge");
+  assert.equal(declared(".remove-acts .remove-danger", "background"), "var(--danger)");
   assert.equal(declared("button", "background"), "var(--surface)", "the plain button has the surface's own colour");
   const pairs = JSON.parse(readFileSync("contrast.json", "utf8")).pairs as { fg: string; bg: string; kind: string }[];
   for (const pair of [
     { fg: "--danger", bg: "--surface", kind: "mark" },
-    { fg: "--surface", bg: "--danger", kind: "text" },
+    { fg: "--on-danger", bg: "--danger", kind: "text" },
   ]) {
     assert.ok(
       pairs.some((p) => p.fg === pair.fg && p.bg === pair.bg && p.kind === pair.kind),
       `the contrast check holds ${pair.fg} on ${pair.bg}`,
     );
   }
-  assert.equal(declared(".remove-danger", "font-weight"), "700");
-  assert.equal(declared("button", "font-weight"), undefined, "the plain button isn't bold");
+  assert.equal(declared(".remove-acts button", "background"), undefined, "nor does the question give Keep it a fill");
+  assert.equal(declared(".remove-keep", "background"), undefined);
 });
 
 // A browser draws :focus-visible's ring on focus a script moved only when the
 // keyboard was used last, so the prompt's rule is on :focus, which holds
 // however the prompt was opened.
-test("Cancel shows that it has the focus when the prompt opens: it takes it, and its ring is on any focus", async () => {
+test("Keep it shows that it has the focus when the prompt opens: it takes it, and its ring is on any focus", async () => {
   await recordFocus(async (focused) => {
     await opened(new Core(task()), async (container) => {
-      await click(headerButton(container));
-      assert.ok(focused() !== undefined && focused() === dialogButton(container, REMOVE_CANCEL), "Cancel takes the focus");
+      await ask(container);
+      assert.ok(focused() !== undefined && focused() === dialogButton(container, KEEP), "Keep it takes the focus");
     });
   });
-  assert.equal(declared(".remove-confirm button:focus", "outline"), declared(":focus-visible", "outline"));
-  assert.equal(declared(".remove-confirm button:focus", "outline-offset"), declared(":focus-visible", "outline-offset"));
+  assert.equal(declared(".remove-acts button:focus", "outline"), declared(":focus-visible", "outline"));
+  assert.equal(declared(".remove-acts button:focus", "outline-offset"), declared(":focus-visible", "outline-offset"));
 });
 
 test("opening and cancelling scroll only as far as showing the focused button needs, not as far as a browser's focus would", async () => {
   const own = FakeElement.prototype.focus;
   const calls: unknown[] = [];
   FakeElement.prototype.focus = function (this: FakeElement, ...options: unknown[]) {
-    calls.push(["focus", this.textContent, ...options]);
+    calls.push(["focus", this.getAttribute("aria-label") ?? this.textContent, ...options]);
   };
   Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement, options: unknown) {
-    calls.push(["scrollIntoView", this.textContent, options]);
+    calls.push(["scrollIntoView", this.getAttribute("aria-label") ?? this.textContent, options]);
   });
   try {
     await opened(new Core(task()), async (container) => {
       calls.length = 0;
-      await click(headerButton(container));
-      assert.deepEqual(calls, [
-        ["focus", REMOVE_CANCEL, { preventScroll: true }],
-        ["scrollIntoView", REMOVE_CANCEL, { block: "nearest", inline: "nearest" }],
+      await ask(container);
+      // The menu had the focus before.
+      assert.deepEqual(calls.slice(-2), [
+        ["focus", KEEP, { preventScroll: true }],
+        ["scrollIntoView", KEEP, { block: "nearest", inline: "nearest" }],
       ]);
       calls.length = 0;
-      await click(dialogButton(container, REMOVE_CANCEL));
+      await click(dialogButton(container, KEEP));
       assert.deepEqual(calls, [
-        ["focus", REMOVE_SESSION, { preventScroll: true }],
-        ["scrollIntoView", REMOVE_SESSION, { block: "nearest", inline: "nearest" }],
+        ["focus", MORE, { preventScroll: true }],
+        ["scrollIntoView", MORE, { block: "nearest", inline: "nearest" }],
       ]);
     });
   } finally {
@@ -325,12 +341,12 @@ test("opening and cancelling scroll only as far as showing the focused button ne
   }
 });
 
-test("Enter and Escape on the opened prompt both cancel, and give the focus back to the header's button", async () => {
+test("Enter and Escape on the opened prompt both cancel, and give the focus back to the header's dots", async () => {
   for (const key of ["Enter", "Escape"]) {
     const core = new Core(task());
     await recordFocus(async (focused) => {
       await opened(core, async (container) => {
-        await click(headerButton(container));
+        await ask(container);
         const at = focused();
         assert.ok(at, key);
         const event = new FakeEvent("keydown", { key });
@@ -342,7 +358,7 @@ test("Enter and Escape on the opened prompt both cancel, and give the focus back
         }
         assert.equal(dialog(container), undefined, `${key} closes the prompt`);
         assert.equal(core.removals.length, 0, `${key} removes nothing`);
-        assert.ok(focused() === headerButton(container), `${key} gives the focus back`);
+        assert.ok(focused() !== undefined && focused() === dots(container), `${key} gives the focus back`);
       });
     });
   }
@@ -351,9 +367,9 @@ test("Enter and Escape on the opened prompt both cancel, and give the focus back
 test("Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over", async () => {
   await recordFocus(async (focused) => {
     await opened(new Core(task()), async (container) => {
-      await click(headerButton(container));
+      await ask(container);
       for (const shiftKey of [false, true]) {
-        for (const label of [REMOVE_SESSION, REMOVE_CANCEL]) {
+        for (const label of [REMOVE_SESSION, KEEP]) {
           const at = focused();
           assert.ok(at);
           const event = new FakeEvent("keydown", { key: "Tab", shiftKey });
@@ -373,31 +389,34 @@ test("text typed in the message box is still there after the prompt opens over i
     assert.ok(before !== undefined);
     Reflect.set(before, "value", "half a thought");
     await dispatch(before, new FakeEvent("input"));
-    await click(headerButton(container));
+    await ask(container);
     assert.equal(dialog(container)?.getAttribute("aria-modal"), "true", "what's under the prompt is out of reach");
     assert.equal(Reflect.get(box() ?? {}, "value"), "half a thought", "with the prompt open");
-    await click(dialogButton(container, REMOVE_CANCEL));
+    await click(dialogButton(container, KEEP));
     assert.equal(dialog(container), undefined);
     assert.ok(box() === before, "the same box");
     assert.equal(Reflect.get(before, "value"), "half a thought", "once it's cancelled");
   });
 });
 
-test("opening the prompt moves nothing under it: it's drawn over the conversation from a place with no height", async () => {
+test("opening the question moves nothing under it: it's drawn over the header and the conversation, which it puts out of reach", async () => {
   await opened(new Core(task()), async (container) => {
-    await click(headerButton(container));
-    const place = dialog(container)?.parentNode;
-    assert.ok(place instanceof FakeElement && place.hasClass("remove-place"));
-    assert.equal(elements(place).filter((e) => e.parentNode === place).length, 1, "the place holds the prompt alone");
+    await ask(container);
+    const place = dialog(container)?.closest(".remove-over");
+    assert.ok(place?.parentNode instanceof FakeElement && place.parentNode.hasClass("main"), "it lies over the whole conversation, beside its parts");
+    const parts = elements(container).filter((e) => e.hasClass("conversation-head") || e.hasClass("conversation"));
+    assert.equal(parts.length, 2);
+    for (const part of parts) {
+      assert.ok(part.parentNode === place.parentNode && part.hasAttribute("inert"), `${part.className} is under it and out of reach`);
+    }
+    await click(dialogButton(container, KEEP));
+    assert.ok(parts.every((part) => !part.hasAttribute("inert")), "and within reach once it's gone");
   });
-  assert.equal(declared(".remove-confirm", "position"), "absolute");
-  assert.equal(declared(".remove-confirm p", "overflow-wrap"), "anywhere", "a long name stays inside the prompt");
-  assert.equal(declared(".remove-confirm", "background"), "var(--surface)", "nothing under it shows through");
-  const place = RULES.filter((r) => r.selectors.includes(".remove-place")).flatMap((r) => r.declarations);
-  assert.deepEqual(
-    place.map((d) => `${d.property}: ${d.value}`),
-    ["position: relative"],
-  );
+  assert.equal(declared(".remove-over", "position"), "absolute");
+  assert.equal(declared(".remove-over", "inset"), "0");
+  assert.equal(declared(".column", "position"), "relative", "it follows the main area, not what scrolls in it");
+  assert.equal(declared(".remove-name", "overflow-wrap"), "anywhere", "a long name stays inside the card");
+  assert.equal(declared(".remove-card", "background"), "var(--surface)", "nothing under it shows through");
 });
 
 test("while removing the dialog says so, the button is disabled and one confirm sends one request", async () => {
@@ -405,7 +424,7 @@ test("while removing the dialog says so, the button is disabled and one confirm 
   let answer: (r: Response) => void = () => {};
   core.remove = () => new Promise<Response>((resolve) => (answer = resolve));
   await opened(core, async (container) => {
-    await click(headerButton(container));
+    await ask(container);
     const confirm = dialogButton(container, REMOVE_SESSION);
     assert.ok(confirm);
     await act(async () => {
@@ -417,15 +436,17 @@ test("while removing the dialog says so, the button is disabled and one confirm 
     assert.equal(core.removals[0]?.init?.body, "{}");
     const d = dialog(container);
     assert.ok(d);
-    assert.equal(d.textContent, REMOVING);
-    assert.ok(headerButton(container)?.hasAttribute("disabled"), "the header's button is disabled");
-    await click(headerButton(container));
+    assert.equal(d.textContent, REMOVING + "fix-report");
+    assert.equal(await offered(container), "disabled", "the menu's item is disabled");
+    await click(dots(container));
+    await click(menuItem(container, ASK_REMOVE));
+    await click(dots(container));
     assert.equal(core.removals.length, 1, "still one request");
     await act(async () => {
       answer(json(REFUSAL));
     });
     await settle();
-    assert.ok(!headerButton(container)?.hasAttribute("disabled"));
+    assert.equal(await offered(container), "offered");
   });
 });
 
@@ -484,8 +505,7 @@ test("refused shows the sentence and niwa's detail and leaves the session as it 
     assert.equal(dialog(container), undefined, "the dialog closed");
     assert.ok(conversationShown(container));
     assert.equal(elements(container).filter((e) => e.localName === "textarea").length, 1, "the message box stays");
-    const button = headerButton(container);
-    assert.ok(button && !button.hasAttribute("disabled"), "the button is offered again");
+    assert.equal(await offered(container), "offered", "the removal is offered again");
   });
 });
 
@@ -495,7 +515,7 @@ for (const [name, remove] of [
   ["an answer the page can't read", async () => new Response("<html>", { status: 502 })],
   ["a session list bunki couldn't read", async () => json({ reason: "sessions-unreadable" }, 503)],
 ] as [string, () => Promise<Response>][]) {
-  test(`${name} says bunki can't tell, reads the list and offers the button again`, async () => {
+  test(`${name} says bunki can't tell, reads the list and offers the removal again`, async () => {
     const core = new Core(task());
     core.remove = remove;
     await opened(core, async (container) => {
@@ -505,8 +525,7 @@ for (const [name, remove] of [
       const notice = elements(container).find((e) => e.hasClass("remove-notice"));
       assert.equal(notice?.textContent, REMOVE_UNKNOWN);
       assert.ok(conversationShown(container));
-      const button = headerButton(container);
-      assert.ok(button && !button.hasAttribute("disabled"));
+      assert.equal(await offered(container), "offered");
     });
   });
 }
@@ -552,17 +571,21 @@ for (const [name, answer, top, height, from, scrolled] of [
   });
 }
 
-test("the notice of a removal scrolls with the conversation's header, and the prompt stands outside it", async () => {
+test("the notice of a removal scrolls with the lines under the header, and the header and the question stand outside every box that scrolls", async () => {
   const core = new Core(task());
   core.remove = async () => json(REFUSAL);
   await opened(core, async (container) => {
     const inTop = (el: FakeElement | undefined) => el?.closest(".conversation-top") != null;
-    await click(headerButton(container));
-    assert.ok(dialog(container) !== undefined && !inTop(dialog(container)), "the header's scrolling would cut the prompt off");
+    await ask(container);
+    assert.ok(dialog(container) !== undefined && !inTop(dialog(container)), "the lines' scrolling would cut the question off");
     await click(dialogButton(container, REMOVE_SESSION));
     const notices = elements(container).filter((e) => e.hasClass("remove-notice"));
     assert.equal(notices.length, 1);
-    assert.ok(inTop(notices[0]), "beside the header, it would push the session's name and the button out of a small window");
+    assert.ok(inTop(notices[0]), "beside the lines, it would push the conversation out of a small window");
+    const header = elements(container).find((e) => e.hasClass("conversation-head"));
+    assert.ok(header !== undefined && !inTop(header));
+    // In a low window the whole section scrolls.
+    assert.ok(header.closest(".conversation") === null, "the session's name and the menu would scroll away");
     assert.equal(elements(container).filter((e) => e.getAttribute("role") === "alert").length, 1, "it's announced once");
   });
   assert.equal(declared(".conversation-top", "overflow-y"), "auto");
@@ -577,7 +600,7 @@ test("unreadable for a session no longer listed shows it as no longer listed", a
   await opened(core, async (container) => {
     await confirmRemoval(container);
     assert.ok(container.textContent.includes("This session is no longer listed."), container.textContent);
-    assert.equal(headerButton(container), undefined, "no button for a session not listed");
+    assert.equal(await offered(container), "none", "no removal for a session not listed");
   });
 });
 
@@ -602,16 +625,16 @@ for (const [reason, times] of [
   });
 }
 
-test("the button isn't there while the connection is lost", async () => {
+test("a removal isn't offered while the connection is lost", async () => {
   const core = new Core(task());
   await opened(core, async (container) => {
-    assert.ok(headerButton(container));
+    assert.equal(await offered(container), "offered");
     core.listFails = true;
     const refresh = elements(container).find((e) => e.localName === "button" && e.hasClass("refresh"));
     await click(refresh);
-    assert.equal(headerButton(container), undefined, container.textContent);
+    assert.equal(await offered(container), "none", container.textContent);
     core.listFails = false;
     await click(refresh);
-    assert.ok(headerButton(container), "back once the list answers");
+    assert.equal(await offered(container), "offered", "back once the list answers");
   });
 });
