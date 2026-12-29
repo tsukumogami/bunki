@@ -196,6 +196,23 @@ test("a call bunki-core doesn't know yet is asked for again once its conversatio
   });
 });
 
+test("a call opened long after its conversation was read shows its text once that's read again", async () => {
+  const core = new Core();
+  let read = noop;
+  const refresh = () => new Promise<void>((resolve) => (read = resolve));
+  await withView(tab(core, { refresh }), async (view) => {
+    await core.answer(0, without("c1", "not_in_record"));
+    assert.equal(core.asked.length, 1, "the call waits for the conversation");
+    assert.equal(status(view), SENTENCES.reading, "and the tab isn't empty meanwhile");
+    read();
+    await settle();
+    assert.equal(core.asked.length, 2);
+    await core.answer(1, gave("c1", "3 passed"));
+    assert.deepEqual(boxes(view), ["3 passed", "run c1"]);
+    assert.equal(status(view), SENTENCES.arrived);
+  });
+});
+
 test("a lost connection says so, and the text is read again when it's back", async () => {
   const core = new Core();
   await withView(tab(core), async (view) => {
