@@ -174,6 +174,7 @@ export function WaitingTrees({ trees, asks, waits, lost, figures, inPlace: { con
                     states={asks}
                     stop={item.stop}
                     raiser={item.raiser?.task}
+                    wait={item.raiser === undefined ? undefined : waits?.get(item.raiser.task.id)?.mark}
                     onSelect={() => onSelect(target.task.id)}
                     className="home-need"
                   />

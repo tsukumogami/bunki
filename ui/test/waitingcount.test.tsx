@@ -292,8 +292,8 @@ const openHome = (root: FakeElement) => click(byClass(root, "wordmark")[0]);
 const button = (root: FakeElement, name: string) => elements(root).find((e) => e.localName === "button" && e.textContent === name);
 
 // told is what each of the four places says of who waits: the count, the rows
-// reading Waiting on you, the sentence of the screen that shows, and the
-// sessions its cards and questions belong to.
+// reading Waiting on you, the sentence of the screen that shows, the sessions
+// its cards and questions belong to, and the state its questions say they're in.
 function told(root: FakeElement) {
   return {
     count: text(root, "rail-count")[0] ?? "",
@@ -302,6 +302,7 @@ function told(root: FakeElement) {
     trees: text(root, "home-tree-heading").length,
     cards: byClass(root, "permission-card").length,
     questions: byClass(root, "home-need").length,
+    askers: text(root, "need-raiser-mark"),
   };
 }
 
@@ -328,7 +329,7 @@ test("the count, the rows, the Waiting screen and the home view say the same, an
   ] as const) {
     const core = waitingPage();
     await mounted(<App fetchFn={core.fetch} />, async (root) => {
-      const before = { count: "2", rows: ["asks", "wonders"], sentence: "2 sessions wait on you.", trees: 2, cards: 1, questions: 2 };
+      const before = { count: "2", rows: ["asks", "wonders"], sentence: "2 sessions wait on you.", trees: 2, cards: 1, questions: 2, askers: [WAITING_ON_YOU, WAITING_ON_YOU] };
       await back(root);
       assert.deepEqual(told(root), before, `before, away from ${from}`);
       await there(root);
@@ -337,12 +338,33 @@ test("the count, the rows, the Waiting screen and the home view say the same, an
       await click(button(root, "Allow once"));
       assert.deepEqual(core.posts, ["/api/tasks/asks/requests/r1"]);
       await tick(t);
-      const after = { count: "1", rows: ["wonders"], sentence: "1 session waits on you.", trees: 1, cards: 0, questions: 2 };
+      const after = { count: "1", rows: ["wonders"], sentence: "1 session waits on you.", trees: 1, cards: 0, questions: 2, askers: [WAITING_ON_YOU, WAITING_ON_YOU] };
       assert.deepEqual(told(root), after, `answered on ${from}`);
       await back(root);
       assert.deepEqual(told(root), after, `answered on ${from}, seen on the other`);
     });
   }
+});
+
+test("every button that opens a session, on the Waiting screen and the home view, is under the guard for what moves, by a name of its own", async () => {
+  const core = waitingPage();
+  core.tasks = [...core.tasks, task("done", { mark: "your_turn" })];
+  await mounted(<App fetchFn={core.fetch} />, async (root) => {
+    for (const [open, classes] of [
+      [openWaiting, ["home-tree-heading", "home-entry", "need-raiser"]],
+      [openHome, ["home-tree-heading", "home-entry", "need-raiser"]],
+    ] as const) {
+      await open(root);
+      const buttons = classes.flatMap((name) => {
+        const found = byClass(root, name);
+        assert.ok(found.length > 0, `a ${name} shows`);
+        return found;
+      });
+      const names = buttons.map((b) => b.getAttribute("data-settles"));
+      assert.ok(!names.includes(null), names.join(", "));
+      assert.equal(new Set(names).size, names.length, names.join(", "));
+    }
+  });
 });
 
 test("a question opened on one screen is open on the other, also with the connection lost in between", async (t) => {

@@ -1,4 +1,4 @@
-// RailView is how the rail lists sessions below the band: as a tree per
+// RailView is how the rail lists sessions: as a tree per
 // workspace, or as one flat run.
 export type RailView = "tree" | "flat";
 

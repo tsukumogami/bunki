@@ -1,8 +1,9 @@
 import { useId } from "react";
 import type { AskStates } from "./askStates";
 import { ageSeconds } from "./lineage";
-import { markWord, StopMark, type StopValue } from "./Mark";
+import { markWord, StopMark, type StopValue, type WaitMarkValue } from "./Mark";
 import { OpenAsk } from "./OpenAsk";
+import { settles } from "./settle";
 import type { Need, NeedKind, TaskEntry } from "./types";
 
 // kindWords name what a need asks of the person.
@@ -39,6 +40,9 @@ interface Props {
   stop: StopValue | "none";
   // raiser is the listed session that raised the need, when there is one.
   raiser: TaskEntry | undefined;
+  // wait is the mark the raiser's wait draws in place of its harness mark, as
+  // its row in the list does.
+  wait?: WaitMarkValue | undefined;
   // onSelect selects the raiser, or the top session when the raiser isn't
   // listed.
   onSelect: () => void;
@@ -58,9 +62,9 @@ interface Props {
 //
 // The item is a group named by its kind word, its stop word, what's needed
 // and its question, and Tab stops on it, so a screen reader moving through
-// the Waiting screen or the home view hears what the need is and whether its raiser is
-// stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, stop, raiser, onSelect, className }: Props) {
+// the Waiting screen or the home view hears what the need is and whether its
+// raiser is stopped on it before reaching the controls.
+export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, onSelect, className }: Props) {
   const id = useId();
   const kindId = `${id}-kind`;
   const stopId = `${id}-stop`;
@@ -96,12 +100,13 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, onSelect
         type="button"
         className="need-raiser"
         onClick={onSelect}
+        {...settles(`need:${need.identity}`)}
       >
         <span className="need-raiser-name">{raiser === undefined ? need.raised_by.name : raiser.name}</span>
         {raiser !== undefined && (
           <>
             {" · "}
-            <span className="need-raiser-mark">{markWord(raiser, lost)}</span>
+            <span className="need-raiser-mark">{markWord(raiser, lost, wait)}</span>
           </>
         )}
         {ago !== "" && (

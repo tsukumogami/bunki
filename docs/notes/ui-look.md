@@ -13,17 +13,15 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 `scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Waiting on you
-mark, a need's stop marks, the band and the permission request, and the danger tokens only on error and
+mark, a need's stop marks, the count, a tree's card on the Waiting screen and the permission request, and the danger tokens only on error and
 refusal selectors and the button that removes a session (the class lists are
 `GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
-colour token needs a pair, and the design page has to hold it too. The band's
-items, its wait entries and need items (not its tree headings or Turn
-ended), take the design's gold left edge over `--rail-waiting-tint` (the
-design's 8% gold over the rail, as a hex per mode), its count the design's
-gold pill, and the permission card the design's surface, border, buttons and
+colour token needs a pair, and the design page has to hold it too. The count
+takes the design's gold pill, at `--t-bar`, only while somebody waits, and the
+permission card the design's surface, border, buttons and
 gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
 those rules with the design's. The four `.woff2` files under `ui/src/fonts/` are
 committed subsets; `ui/src/fonts/README.md` records each one's source,
@@ -76,7 +74,7 @@ or record is gone (`goneReasons`), and Can't tell for any other, with the
 reason's sentence in the row's title. A `gone` one reads Session gone whatever
 niwa refused it with. Of the states only Waiting on you is gold (`mark-asks`,
 the class `ui/scripts/css.mjs` lets take a gold token beside a need's stop
-marks, the band's and the permission card's): its diamond and sign (`mark-gold`,
+marks, the count's, a waiting tree's and the permission card's): its diamond and sign (`mark-gold`,
 `mark-sign`) are the same pair on every surface. The parts knocked out of a
 need's stop mark (`mark-knock`) take the surface the mark sits on.
 
@@ -90,8 +88,7 @@ not 8. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.
 Everything else about the session is in the row's title (`rowTitle` in
 `ui/src/TaskList.tsx`). It leaves the state's word to the row, since a screen
-reader reads both, but for Waiting on you, which it says once. A band entry, whose second line says the state, draws its
-mark `wordless` too; a band heading's keeps its word for screen readers only.
+reader reads both, but for Waiting on you, which it says once.
 The list and the top bar are one panel (`--rail`) with no line between them;
 `desktop/src/shared/titlebar.ts` holds the same colours for the window's own
 controls.

@@ -715,6 +715,35 @@ function homeCore(): FakeCore {
   return core;
 }
 
+// On the Waiting screen, which scrolls whole and has no conversation, a card
+// that arrives in the first tree moves the open card under it down.
+for (const name of BUTTONS) {
+  test(`a card arriving at the top of the Waiting screen with the pointer on another card's button: ${name} of either ${MEANT}`, async (t) => {
+    for (const lines of range(1, 8, 1)) {
+      const core = homeCore();
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 6));
+      await withPage(t, core, async (page) => {
+        await page.press(page.all((e) => e.hasClass("rail-waiting"), "count"));
+        page.now += LATER;
+        page.all((e) => e.hasClass("waiting-screen"), "Waiting screen");
+        const button = page.button(name);
+        const at = page.middle(button, ACROSS[name]);
+        await page.point(at);
+        core.cards.set("asks", card("r2", lines));
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("permission-card")).length, 2, "both cards show");
+        assert.ok(page.layout.rect(button).top > at.y, "the card that was there moved down");
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `a card of ${lines} lines above it`);
+      });
+    }
+  });
+}
+
 for (const name of BUTTONS) {
   test(`a card arriving in the home view with the pointer on another session's entry: ${name} ${MEANT}`, async (t) => {
     for (const lines of range(1, 8, 1)) {
