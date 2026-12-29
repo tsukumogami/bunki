@@ -81,14 +81,14 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
     }
   }, [list.length]);
 
-  // A list laid over the main area leaves the menu out of reach, and the next
-  // Escape has the list to put away.
-  const listOver = useContext(Covered);
+  // A list laid over the main area, or a pane in its place, leaves the menu out
+  // of reach, and the next Escape has that to put away.
+  const outOfReach = useContext(Covered);
   useEffect(() => {
-    if (listOver) {
+    if (outOfReach) {
       setOpen(null);
     }
-  }, [listOver]);
+  }, [outOfReach]);
 
   const close = () => {
     setOpen(null);

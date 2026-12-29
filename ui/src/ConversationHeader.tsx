@@ -25,7 +25,7 @@ interface HeaderProps {
   // of the session's own, and the line under the header.
   wait?: SessionWait | undefined;
   // steps is where the session's workflows stand. The header names the step of
-  // the one active last.
+  // the one active last; the pane's Steps tab has them all, with their history.
   steps?: StepLineState | undefined;
   // menu is the three dots and what they open.
   menu?: ReactNode;

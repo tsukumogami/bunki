@@ -56,6 +56,7 @@ test("the header has the name, then the state's word, a dot and the last active 
     assert.equal(view.all("head-mark")[0]?.textContent, "Working· ", "the dot stays with the word, and shows however long the step is");
     assert.equal(view.all("head-step")[0]?.textContent, "Running the testsrunning_the_tests", "the raw name is there for its tip");
     assert.deepEqual(tips(view), [], "and not shown");
+    assert.equal(view.all("head-lines").length, 0, "the workflows and their history stand in the pane alone");
   });
 });
 

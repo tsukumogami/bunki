@@ -881,6 +881,7 @@ test("picking a kind that opens a pull request shows the GitHub notice while gh 
   await win.locator(".tasks button.rail-new").click();
   await form.waitFor({ state: "visible", timeout: 10_000 });
   assert.deepEqual(ghRuns(), [], "gh was asked before a kind was picked");
+  await form.locator("summary", { hasText: "More options" }).click();
   await form.locator("#new-task-run-as").selectOption("shirabe:work-on");
   await notice.waitFor({ state: "visible", timeout: 10_000 });
   assert.deepEqual(await notice.locator("code").allInnerTexts(), ["gh auth login"]);
@@ -894,7 +895,7 @@ test("picking a kind that opens a pull request shows the GitHub notice while gh 
   // The notice is showing, so this press starts the session.
   const before = dispatches();
   await form.locator("#new-task-text").fill("fix the login redirect");
-  await start.click();
+  await pressWhenStill(start);
   assert.ok(await waitFor(() => dispatches() === before + 1, 15_000), "the session didn't start with the notice showing");
   await form.waitFor({ state: "hidden", timeout: 10_000 });
 
@@ -904,9 +905,10 @@ test("picking a kind that opens a pull request shows the GitHub notice while gh 
   const asked = ghRuns().length;
   await win.locator(".tasks button.rail-new").click();
   await form.waitFor({ state: "visible", timeout: 10_000 });
+  await form.locator("summary", { hasText: "More options" }).click();
   await form.locator("#new-task-run-as").selectOption("shirabe:work-on");
   await form.locator("#new-task-text").fill("tidy the notes");
-  await start.click();
+  await pressWhenStill(start);
   assert.ok(await waitFor(() => dispatches() === before + 2, 15_000), "the session didn't start once gh was signed in");
   assert.equal(await notice.count(), 0, "the notice shows with gh signed in");
 
@@ -3138,7 +3140,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   const edges = await win.evaluate(() => {
     const main = document.querySelector("main.main").getBoundingClientRect();
     const rail = document.querySelector("aside.tasks").getBoundingClientRect();
-    const third = document.querySelector(".context");
+    const third = document.querySelector(".pane");
     return {
       left: main.left,
       right: main.right,
@@ -3150,7 +3152,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   });
   assert.ok(Math.abs(edges.right + 8 - edges.window) < 1, `the main area ends at ${edges.right}, not 8 pixels short of the window's ${edges.window}`);
   assert.ok(Math.abs(edges.left - edges.railRight) < 1, "the main area doesn't start where the rail ends");
-  assert.equal(edges.third, 0, "the third column takes space");
+  assert.equal(edges.third, 0, "Overview has a pane beside it");
   assert.equal(edges.sideways, 0, "the page scrolls sideways");
 
   // The keyboard: Tab from the top of the page. The window is told it has
@@ -3301,7 +3303,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   assert.equal(await view(), "form", "the list's New session button, from Overview");
   assert.equal(await win.locator(".tasks .new-task").count(), 0, "the form is drawn in the rail");
   const labels = await win.evaluate(() => [...document.querySelectorAll(".main .new-task-form label.label")].map((l) => l.getAttribute("for")));
-  assert.deepEqual(labels, ["new-task-workspace", "new-task-name", "new-task-run-as", "new-task-text"], "the form's fields aren't Workspace, Name, Run as, Request");
+  assert.deepEqual(labels, ["new-task-text", "new-task-name", "new-task-workspace", "new-task-run-as"], "the form's fields aren't the request, its name, Workspace, Run as");
   // Esc in a field leaves the form open, and Esc on the wordmark closes it.
   await request.fill("a request kept while hidden");
   await request.focus();

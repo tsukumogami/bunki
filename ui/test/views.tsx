@@ -6,7 +6,6 @@ import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
 import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
-import { ContextPanel } from "../src/ContextPanel";
 import { Conversation } from "../src/Conversation";
 import { WaitItems } from "../src/ConversationHeader";
 import { HandOffNotice } from "../src/HandOffNotice";
@@ -23,7 +22,9 @@ import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
 import { SetupBand } from "../src/SetupBand";
+import { PaneButton, SidePane, type PaneTab } from "../src/SidePane";
 import type { StepLineState } from "../src/StepLine";
+import { StepsTab } from "../src/StepsTab";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
@@ -40,6 +41,7 @@ import type {
   Mark,
   Need,
   Question,
+  StepRun,
   TaskList as TaskListDoc,
   Workspaces,
   WorkspacesState,
@@ -418,6 +420,25 @@ const headers: [string, ReactElement][] = [
   ],
 ];
 
+// stepRuns are a workflow with its history, and one whose history can't be read.
+export const stepRuns: StepRun[] = [
+  {
+    id: "work-on-125",
+    state: "running_the_tests",
+    last_activity: "2026-12-16T22:00:00Z",
+    history: [
+      { state: "entry", entered_at: "2026-12-16T21:00:00Z" },
+      { state: "implementation", entered_at: "2026-12-16T21:10:00Z" },
+      { state: "running_the_tests", entered_at: "2026-12-16T21:50:00Z" },
+    ],
+  },
+  { id: "scope-9", state: "review", last_activity: "2026-12-16T20:00:00Z" },
+];
+
+export function stepsTab(steps: StepLineState | undefined, lost = false): [PaneTab] {
+  return [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} now={Date.parse("2026-12-16T22:05:00Z")} timeZone="UTC" /> }];
+}
+
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
 export const views: [string, ReactElement, Place?][] = [
@@ -425,12 +446,20 @@ export const views: [string, ReactElement, Place?][] = [
   ["the page of a window on a workspace", <App fetchFn={noFetch} workspace={{ root: "/ws/tools", choose: noop, open: noop }} />, "page"],
   ["the page of a window with no workspace yet", <App fetchFn={noFetch} workspace={{ root: null, choose: noop, open: noop }} />, "page"],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
-  ["the context panel", <ContextPanel />],
+  ["the pane beside a conversation, one workflow", <SidePane tabs={stepsTab({ status: "running", runs: [stepRuns[0]!] })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane beside a conversation, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={false} onSize={noop} />, "panel"],
+  ["the enlarged pane, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={true} onSize={noop} />, "panel"],
+  ["the pane, no workflow", <SidePane tabs={stepsTab({ status: "none" })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, steps that can't be read", <SidePane tabs={stepsTab({ status: "unreadable" })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, connection lost", <SidePane tabs={stepsTab({ status: "none" }, true)} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, before the first read", <SidePane tabs={stepsTab(undefined)} session="x" over={false} onSize={noop} />, "panel"],
   ["Overview, before the first read", <Overview list={null} rail={railFor(null)} onSelect={noop} onNew={noop} />],
   ["Overview, no sessions", <Overview list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />],
   ["Overview, sessions waiting", <Overview list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["Overview, nothing waiting", <Overview list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
   ["Overview, connection lost", <Overview list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
+  ["the title bar's button while the pane is open", <PaneButton open={true} onPress={noop} button={{ current: null }} />, "rail"],
+  ["the title bar's button while the pane is folded", <PaneButton open={false} onPress={noop} button={{ current: null }} />, "rail"],
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],
@@ -488,31 +517,6 @@ export const views: [string, ReactElement, Place?][] = [
       footer={<MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="your_turn" />}
     />,
   ],
-  [
-    "a conversation with its step line, a step history and one that can't be read",
-    <Conversation
-      name="fix-report-0"
-      mark="working"
-      conversation={conversation("ok")}
-      state="shown"
-      steps={{
-        status: "running",
-        runs: [
-          {
-            id: "work-on-125",
-            state: "analysis",
-            last_activity: "2026-12-16T22:52:03.101Z",
-            history: [
-              { state: "entry", entered_at: "2026-12-16T22:46:48.956Z" },
-              { state: "analysis", entered_at: "2026-12-16T22:51:18.253Z" },
-            ],
-          },
-          { id: "release-0", state: "draft", last_activity: "2026-12-16T22:00:00Z" },
-        ],
-      }}
-    />,
-  ],
-  ["a conversation whose step can't be read", <Conversation name="fix-report-0" mark="working" conversation={conversation("ok")} state="shown" steps={{ status: "unreadable" }} />],
   [
     "a conversation whose session can be removed",
     <Conversation

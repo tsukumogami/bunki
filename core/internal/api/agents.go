@@ -6,6 +6,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // agentReads is how many reads of an agent's conversation may run at once. They
@@ -25,10 +26,13 @@ const noSuchAgent = "that session has no such agent"
 //
 // List lists them. live says the session is working or waiting on the person,
 // and what it reads in the background ends with life. Conversation reads a window
-// of the conversation of agent id, false when the session has no such agent.
+// of the conversation of agent id and says where its calls are, and CallText the
+// text of one of them, with where it is now. Both are false when the session has no
+// such agent.
 type AgentReader interface {
 	List(life context.Context, t tasks.Task, live bool) pagedata.Agents
-	Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, bool)
+	Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, []transcript.CallPlace, bool)
+	CallText(ctx context.Context, t tasks.Task, id string, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace, bool)
 }
 
 // SetAgents has the server read the sessions' agents through a.
@@ -89,14 +93,16 @@ func (s *Server) agentConversation(w http.ResponseWriter, r *http.Request) {
 		busy(w)
 		return
 	}
-	doc, ok := func() (pagedata.AgentConversation, bool) {
+	agent := r.PathValue("agent")
+	doc, calls, ok := func() (pagedata.AgentConversation, []transcript.CallPlace, bool) {
 		// The place is for the read, not for as long as the answer takes.
 		defer release(s.agentSlots)
-		return s.agents.Conversation(t, r.PathValue("agent"), window)
+		return s.agents.Conversation(t, agent, window)
 	}()
 	if !ok {
 		http.Error(w, noSuchAgent, http.StatusNotFound)
 		return
 	}
+	s.watch.NoteCalls(t, agent, calls)
 	writeJSON(w, doc)
 }
