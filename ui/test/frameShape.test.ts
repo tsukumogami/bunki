@@ -61,26 +61,26 @@ function store(first?: string) {
 
 test("each workspace gets its own fold and width back, and one never seen the usual", () => {
   const storage = store();
-  writeFrame(storage, "/a", { folded: true, width: 260 });
+  writeFrame(storage, "/a", { folded: true, width: 290 });
   writeFrame(storage, "/b", { folded: false, width: 390 });
-  assert.deepEqual(readFrame(storage, "/a"), { folded: true, width: 260 });
+  assert.deepEqual(readFrame(storage, "/a"), { folded: true, width: 290 });
   assert.deepEqual(readFrame(storage, "/b"), { folded: false, width: 390 });
   assert.deepEqual(readFrame(storage, "/c"), USUAL);
 });
 
 test("a stored value that doesn't read gives the usual choice, and the next write puts it right", () => {
-  for (const item of ["", "{", "null", "7", "[]", '{"v":2,"roots":{"/a":{"folded":true,"width":260}}}', '{"v":1}', '{"v":1,"roots":[]}', '{"v":1,"roots":{"/a":null}}', '{"v":1,"roots":{"/a":{"folded":"yes","width":"260"}}}']) {
+  for (const item of ["", "{", "null", "7", "[]", '{"v":2,"roots":{"/a":{"folded":true,"width":290}}}', '{"v":1}', '{"v":1,"roots":[]}', '{"v":1,"roots":{"/a":null}}', '{"v":1,"roots":{"/a":{"folded":"yes","width":"290"}}}']) {
     const storage = store(item);
     assert.deepEqual(readFrame(storage, "/a"), USUAL, item);
-    writeFrame(storage, "/a", { folded: true, width: 260 });
-    assert.deepEqual(readFrame(storage, "/a"), { folded: true, width: 260 }, item);
+    writeFrame(storage, "/a", { folded: true, width: 290 });
+    assert.deepEqual(readFrame(storage, "/a"), { folded: true, width: 290 }, item);
   }
   assert.deepEqual(readFrame(store('{"v":1,"roots":{"/a":{"folded":true,"width":9000}}}'), "/a"), { folded: true, width: 400 });
 });
 
 test("fields this version doesn't know are skipped when read and still there after a write", () => {
-  const storage = store('{"v":1,"later":[1],"roots":{"/a":{"folded":true,"width":260,"pane":"open"},"/b":{"pane":"shut"}}}');
-  assert.deepEqual(readFrame(storage, "/a"), { folded: true, width: 260 });
+  const storage = store('{"v":1,"later":[1],"roots":{"/a":{"folded":true,"width":290,"pane":"open"},"/b":{"pane":"shut"}}}');
+  assert.deepEqual(readFrame(storage, "/a"), { folded: true, width: 290 });
   writeFrame(storage, "/a", { folded: false, width: 300 });
   assert.deepEqual(storage.doc(), { v: 1, later: [1], roots: { "/b": { pane: "shut" }, "/a": { folded: false, width: 300, pane: "open" } } });
 });
@@ -100,7 +100,7 @@ test("the twenty workspaces used last are kept, and one used again counts as use
 
 test("a window with no workspace stores nothing, and storage that throws loses nothing but the memory", () => {
   const storage = store();
-  writeFrame(storage, null, { folded: true, width: 260 });
+  writeFrame(storage, null, { folded: true, width: 290 });
   assert.equal(storage.getItem(FRAME_KEY), null);
   assert.deepEqual(readFrame(storage, null), USUAL);
   const refusing = {
@@ -112,5 +112,5 @@ test("a window with no workspace stores nothing, and storage that throws loses n
     },
   };
   assert.deepEqual(readFrame(refusing, "/a"), USUAL);
-  writeFrame(refusing, "/a", { folded: true, width: 260 });
+  writeFrame(refusing, "/a", { folded: true, width: 290 });
 });

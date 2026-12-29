@@ -93,7 +93,7 @@ bunki started.
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 88b5756e4a8c
 - test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
 - test: `desktop/test/installed.test.mjs` "Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core" e6529b17fc78
-- test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 8f1df57fd47e
+- test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 3dcac814d81e
 - test: `ui/test/setup.test.tsx` "a window opened later asks for one check as it opens and draws what it found" 03f70d86ea52
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" ac5d732de044
 - test: `desktop/test/toolcheck.test.mjs` "an unreadable version says why" 44f4e19ecd66
@@ -225,12 +225,12 @@ it and it changes again. Nothing moves or resizes meanwhile, and a button that's
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
 Space. Outside a field, Escape goes back to the summary of every session; a list laid over the page
-is put away first, and while bunki asks whether to remove a session,
-Escape cancels that and Tab keeps to its two answers.
+is put away first, and while bunki asks whether to remove a session, Escape cancels that and Tab
+keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 20de9f8d4a9e
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" e4da46c30b41
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 
@@ -304,24 +304,25 @@ Fold the session list into a narrow bar of icons and bring it back with the same
 starts a session, goes back to the conversation last open, with the number of replies it has given
 since, and shows the summary of every session. In a window too narrow for both, the list folds by
 itself, and the button lays it over the page until a session is picked, Escape is pressed or the
-page beside it is pressed.
+page beside it is pressed. A message half written stays as it is.
 
-- test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 000000000000
-- test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" 000000000000
-- test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 000000000000
-- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 000000000000
-- test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" 000000000000
-- test: `ui/test/overlist.test.tsx` "a press outside puts the list away, and the layer takes the presses after it for 700 ms" 000000000000
-- test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 000000000000
+- test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
+- test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" c26d7d4ceb13
+- test: `ui/test/fold.test.tsx` "a message half written stays in its box as the list folds, comes back and lies over the conversation" fb0a3bc0be13
+- test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 1b006c4fb4a7
+- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
+- test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
+- test: `ui/test/overlist.test.tsx` "a press outside puts the list away, and the layer takes the presses after it for 700 ms" 0a3c1423e51b
+- test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
 
 ### set-the-list-width
 
 Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
 whether it's folded, are the same at the next start, for each workspace.
 
-- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 288 and 400, and stops where the main area would get too narrow" 000000000000
-- test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" 000000000000
-- test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 000000000000
+- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 288 and 400, and stops where the main area would get too narrow" dd888dc38904
+- test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" a21c82fc72bc
+- test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 088b2621f170
 
 ### tell-session-state
 

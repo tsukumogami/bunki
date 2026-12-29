@@ -152,6 +152,32 @@ test("the folded list stays there, hidden, so it's unfolded as it was", async ()
   });
 });
 
+test("a message half written stays in its box as the list folds, comes back and lies over the conversation", async () => {
+  await withPage({ width: 1600 }, async (page) => {
+    await page.click(page.row("one"));
+    const find = () => elements(one(page.root, "main")).filter((e) => e.localName === "textarea" && shown(e));
+    const box = find()[0] as FakeElement;
+    Reflect.set(box, "value", "half a mess");
+    await page.send(box, new FakeEvent("input"));
+    const kept = (as: string) => {
+      assert.equal(page.left, as);
+      assert.equal(find().length, 1);
+      same(find()[0], box, `the box is another one with the ${as}`);
+      assert.equal(Reflect.get(box, "value"), "half a mess");
+    };
+    await page.click(page.fold);
+    kept("bar");
+    await page.click(page.fold);
+    kept("list");
+    await page.resize(600);
+    kept("bar");
+    await page.click(page.fold);
+    kept("over");
+    await page.resize(1600);
+    kept("list");
+  });
+});
+
 test("the list's edge follows the arrow keys between 288 and 400, and stops where the main area would get too narrow", async () => {
   await withPage({ width: 1600 }, async (page) => {
     const grip = edge(page);
