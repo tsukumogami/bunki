@@ -2675,11 +2675,6 @@ time,
   border-radius: 10px;
 }
 
-/* Opened with the mouse, the menu itself has the focus, which shows nothing. */
-.more-menu:focus {
-  outline: none;
-}
-
 .more-item {
   display: block;
   width: 100%;

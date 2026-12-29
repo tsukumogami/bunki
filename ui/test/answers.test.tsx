@@ -122,9 +122,12 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // What an answer may change: the fill, and the parts of a mark that are cut
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
-// A control drawn in grey may turn to the text's ink as well.
-function inked(property: string, from: string | undefined, to: string | undefined): boolean {
-  return property === "color" && from === "var(--ink-2)" && to === "var(--ink)";
+// The controls drawn in grey that turn to the text's ink as well. No other
+// control may.
+const TURNS_TO_INK = ["head-button"];
+
+function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
+  return TURNS_TO_INK.some((c) => e.classes.has(c)) && property === "color" && from === "var(--ink-2)" && to === "var(--ink)";
 }
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
@@ -156,7 +159,7 @@ function problems(on: Sheet, e: El): string[] {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        if (rest.get(property) !== now.get(property) && (isOff(e) || !(mayChange.has(property) || inked(property, rest.get(property), now.get(property))))) {
+        if (rest.get(property) !== now.get(property) && (isOff(e) || !(mayChange.has(property) || inked(part, property, rest.get(property), now.get(property))))) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
       }
@@ -352,8 +355,11 @@ test("a control with a look missing, one that never answers, and a look that cha
     assert.match(row(`.task:hover {\n ${property}: ${value};\n}`), new RegExp(`under the pointer, its ${property} goes from`), property);
     assert.match(row(`.task:active {\n ${property}: ${value};\n}`), new RegExp(`pressed, its ${property} goes from`), property);
   }
-  // Only grey turns to the text's ink, and to nothing else.
+  // Only the listed grey controls turn to the text's ink, and to nothing else.
   assert.match(row(".task:hover {\n color: var(--ink);\n}"), /under the pointer, its color goes from/);
+  const grey = (on: string) => row(`.other {\n color: var(--ink-2);\n}\n.other:${on} {\n color: var(--ink);\n}`, <button className="other">a</button>, "main");
+  assert.match(grey("hover"), /under the pointer, its color goes from var\(--ink-2\) to var\(--ink\)/);
+  assert.match(grey("active"), /pressed, its color goes from var\(--ink-2\) to var\(--ink\)/);
   const dots = (extra: string) => row(extra, <button className="head-button">a</button>, "main");
   assert.equal(dots(""), "");
   assert.match(dots(":root .head-button:enabled:hover {\n color: var(--accent);\n}"), /under the pointer, its color goes from/);

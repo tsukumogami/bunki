@@ -157,7 +157,6 @@ test("the name is one line that ends in an ellipsis, and the header closes with 
   assert.deepEqual([name.get("white-space"), name.get("text-overflow"), name.get("overflow")], ["nowrap", "ellipsis", "hidden"]);
   assert.equal(of(".conversation-head").get("border-bottom"), "1px solid var(--line)");
   assert.equal(of(".head-step-words:focus-visible").get("outline-offset"), "0", "the step's ring stays off the dot before it");
-  assert.equal(of(".more-menu:focus").get("outline"), "none", "a menu opened with the mouse shows no ring");
   assert.equal(of(".head-mark").get("white-space"), "nowrap", "the dot never leaves the word's line");
   assert.equal(of(".head-dot").get("white-space"), "pre", "and keeps the space after it");
   assert.equal(of(".conversation-head").get("align-items"), "center");

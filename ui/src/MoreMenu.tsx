@@ -40,7 +40,7 @@ interface Item {
 // key. What changes in the header while it's open leaves it open.
 export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, removing = false }: Props) {
   // open is what takes the focus as the menu opens: the item at one of its
-  // ends, or, after a press with the mouse, the menu itself, which shows no ring.
+  // ends, or, after a press with the mouse, the menu itself.
   const [open, setOpen] = useState<"first" | "last" | "menu" | null>(null);
   const menu = useRef<HTMLDivElement | null>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);

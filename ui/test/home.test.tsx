@@ -1722,10 +1722,9 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "outline" || d.property === "outline-width" || d.property === "outline-style") {
-        // The main area and a menu opened with the mouse take focus only from
-        // the page, to hand it on; a menu's items keep their ring.
+        // The main area takes focus only from the page, to hand it on.
         assert.ok(
-          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus" || s === ".more-menu:focus"),
+          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus"),
           `${r.selectors.join(", ")} takes the outline away`,
         );
       }
