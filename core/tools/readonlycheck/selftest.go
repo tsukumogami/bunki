@@ -566,6 +566,9 @@ const token = "KOTO_SESSION_CLOUD_TOKEN"
 	{"a store setting named in another file of its package", RuleKotoBackend, source(storePkg, "other.go", `package kotostore
 const secret = "KOTO_SESSION_CLOUD_SECRET_KEY"
 `)},
+	{"a store setting named in another package's settings file", RuleKotoBackend, source(apiPkg, "settings.go", `package api
+const secret = "KOTO_SESSION_CLOUD_SECRET_KEY"
+`)},
 	{"a store setting named in kotorun", RuleKotoBackend, source(kotoPkg, "names.go", `package kotorun
 const secret = "KOTO_SESSION_CLOUD_SECRET_KEY"
 `)},
@@ -608,6 +611,46 @@ var s = kotostore.Settings{nil}
 	{"an answer given other settings than its own", RuleStoreSettings, answerPlant("otherstore.go", answerCall(answerWords, `, store: []string{"x"}`))},
 	{"an answer for another person", RuleRunnerShape, answerPlant("person.go", answerCall(`subDecisions, subAnswer, flagProgram, programBunki, flagBy, personOther`, `, store: s.StoreEnv()`))},
 	{"an answer under another program's name", RuleRunnerShape, answerPlant("program.go", answerCall(`subDecisions, subAnswer, flagProgram, programOther, flagBy, personHandle`, `, store: s.StoreEnv()`))},
+	{"a store setting filled in with os.LookupEnv", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+import "os"
+const region = "KOTO_SESSION_CLOUD_REGION"
+func f() (string, bool) { return os.LookupEnv(region) }
+`)},
+	{"a store setting filled in with os.Environ", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+import "os"
+const region = "KOTO_SESSION_CLOUD_REGION"
+func f() []string { return os.Environ() }
+`)},
+	{"a store setting filled in with os.ExpandEnv", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+import "os"
+const region = "KOTO_SESSION_CLOUD_REGION"
+func f() string { return os.ExpandEnv(region) }
+`)},
+	{"an invocation's store settings set where koto is started", RuleStoreSettings, answerPlant("setinrun.go", `type second struct{}
+func (second) run(ctx context.Context, inv invocation, env []string) { inv.store = env }
+`)},
+	{"the address of an invocation's store settings taken where koto is started", RuleStoreSettings, answerPlant("addressinrun.go", `type second struct{}
+func (second) run(ctx context.Context, inv invocation) *[]string { return &inv.store }
+`)},
+	{"an answer given settings that aren't its caller's", RuleStoreSettings, answerPlant("globalstore.go", `var kept kotostore.Settings
+`+answerCall(answerWords, `, store: kept.StoreEnv()`))},
+	{"an answer given what another method of its settings returns", RuleStoreSettings, answerPlant("othermethod.go", answerCall(answerWords, `, store: s.Names()`))},
+	{"an option built without its constructor", RuleValidatedLit, answerPlant("optionlit.go", `func f(s string) Option { return Option{s} }
+`)},
+	{"a decision built without its constructor", RuleValidatedLit, answerPlant("decisionlit.go", `func f(s string) Decision { return Decision{s} }
+`)},
+	{"an answer whose last value isn't a decision", RuleRunnerShape, answerPlant("notdecision.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), n.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+}
+`)},
+	{"an answer whose session isn't a session's name", RuleRunnerShape, answerPlant("notsession.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, d.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+}
+`)},
+	{"an answer without the end of its flags", RuleRunnerShape, answerPlant("noend.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+}
+`)},
 	{"an answer with a flag added", RuleRunnerShape, answerPlant("flag.go", answerCall(answerWords+`, flagText`, `, store: s.StoreEnv()`))},
 	{"an answer whose option is a plain string", RuleRunnerArgs, answerPlant("plain.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o string, n SessionName, d Decision) error {
 	return r.run(ctx, invocation{args: []string{`+answerWords+`, o, endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
