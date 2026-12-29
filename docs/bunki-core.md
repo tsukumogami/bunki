@@ -153,6 +153,17 @@ showed about 30 seconds after the window went. bunki's own page opens no feed ye
 it still asks for each thing by the clock, so for now koto is asked when the page
 asks, and none of those records is looked at or read for a window.
 
+A conversation, however it's read, the page's own read every 5 seconds included,
+also carries facts about each tool call: what it did in a few words, the file it
+read or changed, whether it's at work or how it ended, when, and the size of its
+result. The page doesn't show them yet. The few words for a command or an agent are
+the description it was given, exactly as written up to 200 characters; a command
+without one is told by its program's name at most. So a command of one word can be
+there whole, and so can one that its description repeats. Nothing else a call was
+given is there, nor what it answered, and a file is named without its folder unless
+it's clearly in the session's. A line about a permission request still shows the
+command it asked about, as before.
+
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there

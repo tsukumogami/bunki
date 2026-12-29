@@ -327,8 +327,10 @@ test(`a row that has just arrived takes no press for ${SETTLED} ms, though no ot
     for (const later of [0, SETTLED - 1]) {
       page.now = arrived + later;
       await page.clickAt(TOP + 3 * ROW + 5);
+      // Checked between the two: a second press would close what the first opened.
+      assert.equal(page.opened(), undefined, `a click, ${later} ms after`);
       await page.strike(page.row("older"), "Enter");
-      assert.equal(page.opened(), undefined, `${later} ms after`);
+      assert.equal(page.opened(), undefined, `Enter, ${later} ms after`);
     }
     page.now = arrived + SETTLED + 1;
     await page.clickAt(TOP + 3 * ROW + 5);
