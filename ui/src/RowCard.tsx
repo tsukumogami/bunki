@@ -44,6 +44,8 @@ export function cardPlace(row: Box, height: number, window: { width: number; hei
 
 // The events of a press by pointer. A click that a key made is none.
 const PRESSES = ["pointerdown", "mousedown", "click", "dblclick", "auxclick", "contextmenu"] as const;
+// The events that say where the pointer is.
+const POINTER = ["pointerover", "pointermove", "pointerdown", "pointerup", "pointercancel"] as const;
 // Keys that press nothing by themselves. Tab takes the focus along, and with it
 // a card that the focus opened.
 const NO_PRESS = new Set(["Shift", "Control", "Alt", "Meta", "Tab", "Escape"]);
@@ -79,8 +81,10 @@ export interface RowCards {
 // useRowCards holds which row's card is there, one at most, and guards the place
 // it covered. The clear layer of Frame.tsx can't do that here: it takes the
 // wheel too, and a card comes and goes all the time as the pointer moves over the
-// list. So for SETTLE_MS after a card went, moved or got smaller, a press by
-// pointer in that place is stopped before anything on the page has it.
+// list. So for SETTLE_MS after a card went, moved or got smaller under the
+// pointer, or was pressed, a press by pointer in that place is stopped before
+// anything on the page has it. A card that went because the pointer left its row
+// guards nothing, wherever the pointer lands: nobody was aiming at the card.
 export function useRowCards(): RowCards {
   const [open, setOpen] = useState<Open | null>(null);
   const shown = useRef<Open | null>(null);
@@ -91,9 +95,14 @@ export function useRowCards(): RowCards {
     // A row that went while the pointer rested on it has no card to open.
     const drawn = card.current === null ? null : open;
     shown.current = drawn;
+    leaving.current = false;
     setOpen(drawn);
   }, [open]);
   const covered = useRef<{ box: Box; until: number }[]>([]);
+  // pointer is where the pointer is, and leaving says that it left the row whose
+  // card is still drawn.
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const leaving = useRef(false);
 
   const close = useCallback(() => {
     clearTimeout(rest.current);
@@ -143,12 +152,24 @@ export function useRowCards(): RowCards {
         event.preventDefault();
       }
     };
+    // A press moves it too, before onPress closes the card. A finger let go of is
+    // nowhere.
+    const onPointer = (event: globalThis.PointerEvent) => {
+      const lifted = event.pointerType === "touch" && (event.type === "pointerup" || event.type === "pointercancel");
+      pointer.current = lifted ? null : { x: event.clientX, y: event.clientY };
+    };
+    for (const type of POINTER) {
+      document.addEventListener(type, onPointer, true);
+    }
     for (const type of PRESSES) {
       document.addEventListener(type, onPress as EventListener, true);
     }
     document.addEventListener("keydown", onKey, true);
     return () => {
       clearTimeout(rest.current);
+      for (const type of POINTER) {
+        document.removeEventListener(type, onPointer, true);
+      }
       for (const type of PRESSES) {
         document.removeEventListener(type, onPress as EventListener, true);
       }
@@ -171,6 +192,9 @@ export function useRowCards(): RowCards {
       },
       onPointerLeave: () => {
         clearTimeout(rest.current);
+        if (shown.current?.id === id && shown.current.by === "pointer") {
+          leaving.current = true;
+        }
         leave(id, "pointer");
       },
       onFocus: (event) => {
@@ -183,8 +207,11 @@ export function useRowCards(): RowCards {
     }),
     gone: useCallback((id: string) => setOpen((was) => (was?.id === id ? null : was)), []),
     left: useCallback((box: Box) => {
+      if (leaving.current || pointer.current === null || !holds(box, pointer.current.x, pointer.current.y)) {
+        return;
+      }
       const now = performance.now();
-      covered.current = [...covered.current.filter((c) => now < c.until), { box, until: now + SETTLE_MS }];
+      covered.current =[...covered.current.filter((c) => now < c.until), { box, until: now + SETTLE_MS }];
     }, []),
     row,
     card,

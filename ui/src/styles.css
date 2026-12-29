@@ -849,6 +849,11 @@ time,
   outline-offset: -2px;
 }
 
+/* It's round on the selected row too, and covers the line drawn there. */
+.task.selected ~ .tree-toggle:focus-visible {
+  border-radius: var(--r-2);
+}
+
 .tree-toggle svg {
   width: var(--arrow);
   height: var(--arrow);
@@ -915,7 +920,7 @@ time,
 
 /* Dashes drawn twice wouldn't meet, so here the arrow's fill stays inside the
  * row's line. A mask, unlike a clip, leaves the whole button to press. */
-.task.holds-selected ~ .tree-toggle:not(:focus-visible) {
+.task.holds-selected:not(:focus-visible) ~ .tree-toggle:not(:focus-visible) {
   border: 1px solid transparent;
   border-left: 0;
   border-radius: 0 var(--r-2) var(--r-2) 0;
