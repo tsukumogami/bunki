@@ -2628,12 +2628,15 @@ test("the browser's own scroll anchoring, which could bring a button under a sti
   }
 });
 
-test("a card's two buttons wrap in a conversation, in their order, and only there", () => {
+test("a card's two buttons wrap in a conversation and on the Waiting screen, in their order, and only there", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
   const wrapping = rules.filter((r) => r.selectors.some((s) => /actions$/.test(s)) && r.declarations.some((d) => d.property === "flex-wrap"));
   assert.deepEqual(
     wrapping.map((r) => [r.media, r.selectors, r.declarations.map((d) => [d.property, d.value])]),
-    [[null, [".conversation-cards .actions", ".conversation-cards .question-actions"], [["flex-wrap", "wrap"]]]],
+    [
+      [null, [".conversation-cards .actions", ".conversation-cards .question-actions"], [["flex-wrap", "wrap"]]],
+      [null, [".waiting-card .permission-card .actions"], [["flex-wrap", "wrap"]]],
+    ],
   );
 });
 
