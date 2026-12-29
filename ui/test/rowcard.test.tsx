@@ -23,8 +23,8 @@ function placed(starter: Starter | null = { kind: "person" }, of: Partial<Placed
   return { task: task("one", "your_turn", { created: ago(40), ...of }), workspace: "harbor", ...(starter !== null && { starter }) };
 }
 
-function sentences(over: Partial<RowFacts> = {}): string {
-  return rowSentences({ placed: placed(), cantTell: false, several: false, hidden: false, holds: false, stuck: 0, now: NOW, ...over });
+function sentences(over: Partial<RowFacts> = {}, form: "short" | "full" = "short"): string {
+  return rowSentences({ placed: placed(), cantTell: false, several: false, hidden: false, holds: false, stuck: 0, now: NOW, ...over }, form);
 }
 
 const wait = (over: Partial<SessionWait>): SessionWait => ({ kind: "other", mark: "wait", ...over });
@@ -32,39 +32,55 @@ const wait = (over: Partial<SessionWait>): SessionWait => ({ kind: "other", mark
 test("the sentences say what a session waits for, and who started it and when", () => {
   const goesOn = "Goes on by itself when the checks finish.";
   const by = placed({ kind: "session", name: "release 2.4" } as Starter);
-  assert.equal(sentences({ placed: by, wait: wait({ sentence: goesOn, line: "Waiting on checks: build" }) }), `${goesOn} Started by release 2.4, 40m ago.`);
-  assert.equal(sentences({ wait: wait({ line: "Waiting on an event" }) }), "Waiting on an event. Started by you, 40m ago.", "a vague wait has its line");
-  assert.equal(sentences(), "Started by you, 40m ago.");
+  assert.equal(sentences({ placed: by, wait: wait({ sentence: goesOn, line: "Waiting on checks: build" }) }), `${goesOn} Started by release 2.4, 40 min ago.`);
+  assert.equal(sentences({ wait: wait({ line: "Waiting on an event" }) }), "Waiting on an event. Started by you, 40 min ago.", "a vague wait has its line");
+  assert.equal(sentences(), "Started by you, 40 min ago.");
   assert.equal(sentences({ placed: placed(undefined, { created: ago(0) }) }), "Started by you, just now.");
   assert.equal(sentences({ placed: placed(undefined, { created: null }) }), "Started by you.");
-  assert.equal(sentences({ placed: placed(null) }), "Started 40m ago.");
+  assert.equal(sentences({ placed: placed(null) }), "Started 40 min ago.");
   assert.equal(sentences({ placed: placed(null, { created: null }) }), "", "what the page doesn't know is left out");
 });
 
 test("a Stuck session's sentences say what the person can do, and a session that replied says how long ago", () => {
   assert.equal(STUCK_ADVICE, "It stopped partway, and nothing is set to start it again. Write to it to get it going.");
-  assert.equal(sentences({ wait: wait({ kind: "unarmed", mark: "unarmed", line: "Stopped", sentence: "Nothing will wake it." }) }), `${STUCK_ADVICE} Started by you, 40m ago.`);
+  assert.equal(sentences({ wait: wait({ kind: "unarmed", mark: "unarmed", line: "Stopped", sentence: "Nothing will wake it." }) }), `${STUCK_ADVICE} Started by you, 40 min ago.`);
   const next = { kind: "next", mark: "your_turn", line: "Your next message" } as const;
-  assert.equal(sentences({ wait: wait({ ...next, since: ago(12) }) }), "Replied 12m ago. Started by you, 40m ago.");
-  assert.equal(sentences({ wait: wait(next) }), "Your next message. Started by you, 40m ago.");
+  assert.equal(sentences({ wait: wait({ ...next, since: ago(12) }) }), "Replied 12 min ago. Started by you, 40 min ago.");
+  assert.equal(sentences({ wait: wait(next) }), "Your next message. Started by you, 40 min ago.");
+});
+
+test("the times are short in the card and in full for a screen reader", () => {
+  for (const [minutes, short, full] of [
+    [1, "1 min ago", "1 minute ago"],
+    [40, "40 min ago", "40 minutes ago"],
+    [60, "1 h ago", "1 hour ago"],
+    [180, "3 h ago", "3 hours ago"],
+    [2880, "2 d ago", "2 days ago"],
+    [0, "just now", "just now"],
+  ] as const) {
+    const started = { placed: placed(undefined, { created: ago(minutes) }), wait: wait({ kind: "next", mark: "your_turn", since: ago(minutes) }) };
+    assert.equal(sentences(started), `Replied ${short}. Started by you, ${short}.`);
+    assert.equal(sentences(started, "full"), `Replied ${full}. Started by you, ${full}.`);
+  }
+  assert.equal(sentences({ placed: placed(undefined, { created: "no time" }) }), "Started by you.", "a time the page can't read is left out");
 });
 
 test("a wait kept from an earlier read says so, and with the connection lost no wait is told", () => {
   const stale = wait({ line: "Waiting on an event", stale: true });
-  assert.equal(sentences({ wait: stale }), `Waiting on an event. ${STALE_TITLE}. Started by you, 40m ago.`);
-  assert.equal(sentences({ wait: stale, cantTell: true }), "Started by you, 40m ago.");
+  assert.equal(sentences({ wait: stale }), `Waiting on an event. ${STALE_TITLE}. Started by you, 40 min ago.`);
+  assert.equal(sentences({ wait: stale, cantTell: true }), "Started by you, 40 min ago.");
 });
 
 test("the sentences say why a session takes no messages, its workspace among several, and what's under it", () => {
   const refused = placed(undefined, { can_message: false, message_sentence: "Its folder is gone." });
-  assert.equal(sentences({ placed: refused }), "Its folder is gone. Started by you, 40m ago.");
-  assert.equal(sentences({ several: true }), "Started by you, 40m ago. In harbor.");
+  assert.equal(sentences({ placed: refused }), "Its folder is gone. Started by you, 40 min ago.");
+  assert.equal(sentences({ several: true }), "Started by you, 40 min ago. In harbor.");
   const working = placed(undefined, { mark: "working" });
-  assert.equal(sentences({ placed: working, under: 3 }), "Started by you, 40m ago. Three sessions under it.");
-  assert.equal(sentences({ under: 3 }), "Started by you, 40m ago.", "only a session with nothing else to say counts them");
-  assert.equal(sentences({ under: 1, hidden: true }), "Started by you, 40m ago. One session hidden under it.");
-  assert.equal(sentences({ under: 12, hidden: true, holds: true, stuck: 2 }), "Started by you, 40m ago. 12 sessions hidden under it, the selected one among them, two stuck.");
-  assert.equal(sentences({ under: 12, hidden: true, stuck: 11 }), "Started by you, 40m ago. 12 sessions hidden under it, 11 stuck.");
+  assert.equal(sentences({ placed: working, under: 3 }), "Started by you, 40 min ago. Three sessions under it.");
+  assert.equal(sentences({ under: 3 }), "Started by you, 40 min ago.", "only a session with nothing else to say counts them");
+  assert.equal(sentences({ under: 1, hidden: true }), "Started by you, 40 min ago. One session hidden under it.");
+  assert.equal(sentences({ under: 12, hidden: true, holds: true, stuck: 2 }), "Started by you, 40 min ago. 12 sessions hidden under it, the selected one among them, two stuck.");
+  assert.equal(sentences({ under: 12, hidden: true, stuck: 11 }), "Started by you, 40 min ago. 12 sessions hidden under it, 11 stuck.");
 });
 
 test("the card stands beside its row, and inside the window at every width from 480 up", () => {
@@ -249,7 +265,7 @@ test("the card has the shape, the word and the time of its session's wait, and w
       };
       assert.ok((await reads("stopped", "Stuck", "mark-stuck")).includes(STUCK_ADVICE));
       assert.ok((await reads("later", "Will resume", "mark-wait")).includes("Goes on by itself when the checks finish."));
-      assert.ok((await reads("done", "Replied", "mark-replied")).includes("Replied 12m ago."), "how long ago is the wait's own time");
+      assert.ok((await reads("done", "Replied", "mark-replied")).includes("Replied 12 min ago."), "how long ago is the wait's own time");
       core.gone = true;
       await page.click(one(page.root, "refresh"));
       assert.ok(!(await reads("stopped", "Can't tell", "mark-unknown")).includes(STUCK_ADVICE));
@@ -321,7 +337,8 @@ test("a screen reader has the card's sentences once, as the row's description, a
     const card = cardOf();
     assert.equal(card.getAttribute("aria-hidden"), "true");
     const said = row.getAttribute("aria-description") ?? "";
-    assert.ok(said !== "" && card.textContent.endsWith(said), said);
+    assert.match(said, / days ago\.$/, "its times in full");
+    assert.ok(card.textContent.endsWith(said.replace(/ days ago\.$/, " d ago.")), said);
     const titled = [row, ...elements(row)].filter((e) => e.hasAttribute("title"));
     assert.equal(titled.length, 0, "a title on the row or in it");
     assert.equal(row.getAttribute("aria-describedby"), null);
