@@ -46,9 +46,9 @@ test("a time in a line has its day when that isn't today, and one the page can't
   assert.equal(timeWords("soon", now), "soon");
 });
 
-test("nothing else in the page writes a time of day itself", () => {
+test("no other file of the page turns a date into a time of day itself", () => {
   for (const file of readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && f !== "times.ts")) {
-    const found = /toLocale(Time|Date)String\(|DateTimeFormat|getHours\(|getUTCHours\(/.exec(readFileSync(join("src", file), "utf8"));
+    const found = /toLocale(Time|Date)String\(|to(Time|ISO)String\(|DateTimeFormat|get(UTC)?(Hours|Minutes)\(/.exec(readFileSync(join("src", file), "utf8"));
     assert.equal(found, null, `src/${file} has ${found?.[0]}`);
   }
 });

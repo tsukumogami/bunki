@@ -79,6 +79,21 @@ test("each message names who wrote it for a screen reader, and shows no name of 
   }
 });
 
+test("the messages stand 700 wide in the middle, scroll to the sheet's edge, and lists, tables and heard words keep their form", () => {
+  const rules = readStylesheet(css, STYLES).filter((n) => n.type === "rule" && n.media === null);
+  // The value a selector's own rules give a property, the last one winning.
+  const of = (selector: string, property: string) =>
+    rules.flatMap((n) => (n.type === "rule" && n.selectors.includes(selector) ? n.declarations : [])).filter((d) => d.property === property).at(-1)?.value;
+  assert.deepEqual(["width", "max-width", "margin"].map((p) => of(".conversation-flow", p)), ["100%", "700px", "0 auto"]);
+  assert.deepEqual(["max-width", "margin"].map((p) => of(".waiting-screen", p)), ["700px", "0 auto"], "the Waiting screen is as wide");
+  assert.equal(of(".main:has(.conversation)", "padding"), "0", "what scrolls runs to the edge");
+  assert.equal(of(".markdown ul.md-list", "list-style-type"), "disc");
+  for (const cell of [".markdown th", ".markdown td"]) {
+    assert.equal(of(cell, "overflow-wrap"), "break-word", `${cell}: a wide table scrolls and its words stay whole`);
+  }
+  assert.deepEqual(["clip-path", "position", "display"].map((p) => of(".only-heard", p)), ["inset(50%)", "absolute", undefined], "a card's age in full words is heard and not seen");
+});
+
 test("what was sent stands at the right on its own shade as typed, and what the session wrote has no shape", () => {
   const root = readMarkup(renderToStaticMarkup(<body>{show(TALK)}</body>));
   const sheet = readSheet(css, STYLES);
