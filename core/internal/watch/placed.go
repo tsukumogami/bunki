@@ -117,7 +117,8 @@ func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallP
 	now := l.now()
 	l.placed.forget(now)
 	// An answer that took long can be of a session niwa no longer lists, or of its
-	// harness session before. Nobody can ask for the calls of either.
+	// harness session before. This table has no answer for either, so they take no
+	// place in it. An open conversation still gets them below.
 	if of, listed := l.known.byID[task.Entry.ID]; listed && sameRecord(of, task) {
 		l.placed.note(now, task, agent, calls)
 	}
