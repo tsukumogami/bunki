@@ -38,8 +38,9 @@ func (s *Server) callText(w http.ResponseWriter, r *http.Request) {
 	unreadable := pagedata.CallText{Schema: pagedata.CallTextSchema, Session: id, Agent: agent, Call: call, Status: pagedata.CallTextUnreadable}
 	t, place, open := s.watch.Call(id, agent, call)
 	if !open {
-		// No call of it can be found now. The session is looked up, and its record read
-		// below, only to say which it is: no such session, no record or no such call.
+		// No call of it can be found now. The session is looked up, and its record looked
+		// for below but not read, only to say which it is: no such session, no record or
+		// no such call.
 		read := s.lookupRead(ctx)
 		if read == nil {
 			writeCallText(w, r, unreadable)

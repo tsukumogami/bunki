@@ -600,7 +600,7 @@ type CallInput struct {
 
 // CallPart is one field of a call's input. Label is the field's name, but "file" for
 // the file a call names, and "removed" and "added" for the two texts of each edit;
-// "input" labels one that isn't an object, or that has more than 2000 parts and is
+// "input" labels an input that isn't an object, or has more than 2000 parts and is
 // given as its JSON. A name of more than 100 characters is shortened. Tail is the end
 // of a text that isn't all there, and LeftOut how many bytes are missing between Text
 // and Tail, those of whole parts left out after this one included.
