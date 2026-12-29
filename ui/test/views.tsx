@@ -22,7 +22,9 @@ import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
 import { SetupBand } from "../src/SetupBand";
+import { SidePane, type PaneTab } from "../src/SidePane";
 import type { StepLineState } from "../src/StepLine";
+import { StepsTab } from "../src/StepsTab";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
@@ -39,6 +41,7 @@ import type {
   Mark,
   Need,
   Question,
+  StepRun,
   TaskList as TaskListDoc,
   Workspaces,
   WorkspacesState,
@@ -391,6 +394,25 @@ const headers: [string, ReactElement][] = [
   ],
 ];
 
+// stepRuns are a workflow with its history, and one whose history can't be read.
+export const stepRuns: StepRun[] = [
+  {
+    id: "work-on-125",
+    state: "running_the_tests",
+    last_activity: "2026-12-16T22:00:00Z",
+    history: [
+      { state: "entry", entered_at: "2026-12-16T21:00:00Z" },
+      { state: "implementation", entered_at: "2026-12-16T21:10:00Z" },
+      { state: "running_the_tests", entered_at: "2026-12-16T21:50:00Z" },
+    ],
+  },
+  { id: "scope-9", state: "review", last_activity: "2026-12-16T20:00:00Z" },
+];
+
+export function stepsTab(steps: StepLineState | undefined, lost = false): [PaneTab] {
+  return [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} now={Date.parse("2026-12-16T22:05:00Z")} timeZone="UTC" /> }];
+}
+
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
 export const views: [string, ReactElement, Place?][] = [
@@ -403,6 +425,13 @@ export const views: [string, ReactElement, Place?][] = [
   ["the home view, sessions waiting", <Home list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["the home view, nothing waiting", <Home list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
   ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
+  ["the pane beside a conversation, one workflow", <SidePane tabs={stepsTab({ status: "running", runs: [stepRuns[0]!] })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane beside a conversation, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={false} onSize={noop} />, "panel"],
+  ["the enlarged pane, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={true} onSize={noop} />, "panel"],
+  ["the pane, no workflow", <SidePane tabs={stepsTab({ status: "none" })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, steps that can't be read", <SidePane tabs={stepsTab({ status: "unreadable" })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, connection lost", <SidePane tabs={stepsTab({ status: "none" }, true)} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, before the first read", <SidePane tabs={stepsTab(undefined)} session="x" over={false} onSize={noop} />, "panel"],
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],

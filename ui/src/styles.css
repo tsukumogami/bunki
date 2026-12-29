@@ -52,6 +52,30 @@
   --press: var(--sheet-press);
 }
 
+/* The pane beside a conversation is panel, with the panel's grounds and inks.
+ * The words that float over it have the ground of a picked row. */
+.pane.beside {
+  --surface: var(--rail-selected);
+  --line: var(--rail-line);
+  --ink: var(--rail-ink);
+  --ink-2: var(--rail-ink-2);
+  --accent: var(--rail-working);
+  --working: var(--rail-working);
+  --off: var(--rail-off);
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
+  --picked: var(--rail-selected);
+}
+
+.pane.over {
+  --picked: var(--accent-tint);
+}
+
+.pane.beside .current {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+}
+
 /* A held message's button keeps the main surfaces' white fill on the rail. */
 .held-task button {
   --hover: var(--main-hover);
@@ -2694,6 +2718,175 @@ time,
   line-height: var(--lh-word);
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+
+/*
+ * The pane of a conversation (SidePane.tsx): its tabs over what the picked one
+ * shows, which scrolls. Beside the conversation it's part of the panel. In the
+ * conversation's place it's the sheet, with the text at a conversation's size.
+ */
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-row: 3;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink);
+}
+
+.pane.beside {
+  grid-column: 3;
+  padding-left: 2px;
+}
+
+.pane.over {
+  grid-column: 2;
+  overflow: hidden;
+  margin: 0 var(--s-2) var(--s-2) 0;
+}
+
+.pane-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 6px var(--s-2);
+}
+
+.pane-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pane-tab {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink-2);
+}
+
+.pane-tab.current {
+  background: var(--picked);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pane.beside .pane-tab.current {
+  box-shadow: 0 0 0 1px var(--rail-selected-line);
+}
+
+.pane-back {
+  flex: none;
+  padding: 5px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 14px 14px;
+}
+
+.pane-text {
+  max-width: 700px;
+  margin: 0 auto;
+}
+
+.pane-note {
+  margin: 7px var(--s-2);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.step-run-list {
+  margin-bottom: var(--s-4);
+}
+
+.step-run-name {
+  margin: 2px var(--s-2) var(--s-1);
+  font-size: var(--t-row);
+  font-weight: 600;
+  line-height: var(--lh-row);
+  overflow-wrap: anywhere;
+}
+
+.step-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row is no button. Its ground shows which one the words in full are for. */
+.step-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: 7px var(--s-2);
+  border-radius: var(--r-2);
+}
+
+.step-row.told {
+  background: var(--hover);
+}
+
+.step-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.step-row .mark-shape {
+  display: block;
+  margin: 3px 0;
+}
+
+.step-done {
+  color: var(--off);
+}
+
+.step-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.step-time {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.step-tip {
+  left: 30px;
+}
+
+.step-tip.up {
+  top: auto;
+  bottom: 100%;
+}
+
+.step-full {
+  display: block;
+}
+
+.pane.over .pane-note,
+.pane.over .step-words,
+.pane.over .step-run-name {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.pane.over .step-row .mark-shape {
+  margin: 5px 0;
+}
+
+.pane.over .step-time {
+  margin: 2px 0;
 }
 
 /*
