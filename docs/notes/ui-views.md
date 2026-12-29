@@ -222,7 +222,9 @@ took away goes to the main area after a pick and to the fold button otherwise.
 A press never reaches what the change has just put under the pointer. The laid-over
 list has a clear layer beside it (`.veil`), which takes the press that puts the list
 away, and stays for `SETTLE_MS` after that; the left side takes no pointer press for
-as long after any change of shape. The main area and the setup band are `inert` while
+as long after any change of shape. The fold button alone takes one when it was itself
+pressed last, so a second press undoes the first; after a change that came by itself it
+waits as the rest does. The main area and the setup band are `inert` while
 the list covers them.
 
 The menu's rows and the bar's icons draw one array of `MenuItem` (`ui/src/Menu.tsx`),

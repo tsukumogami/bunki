@@ -45,16 +45,41 @@ test("the columns have the widths of the shape that's drawn", async () => {
   });
 });
 
-test("a double-click folds once, and two presses by key fold and unfold", async (t) => {
+test("a second press on the fold button undoes the first, however soon it comes, by pointer and by key", async (t) => {
   t.mock.method(performance, "now", () => 5000);
   await withPage({ width: 1600 }, async (page) => {
     const byKey = () => page.send(page.fold, new FakeEvent("click", { timeStamp: 5000, detail: 0 }));
     await page.click(page.fold);
-    await page.click(page.fold, 5000 + SETTLE_MS - 1);
-    assert.equal(page.left, "bar", "the second click of a double-click unfolded the list");
+    assert.equal(page.left, "bar");
+    await page.click(page.fold, 5200);
+    assert.equal(page.left, "list", "the second press didn't count");
+    await byKey();
+    assert.equal(page.left, "bar");
     await byKey();
     assert.equal(page.left, "list");
-    await byKey();
+    // Where there's no room the button lays the list over the page.
+    await page.resize(600);
+    await page.click(page.fold, 5000 + SETTLE_MS);
+    assert.equal(page.left, "over");
+    await page.click(page.fold, 5200);
+    assert.equal(page.left, "bar", "the second press didn't put the list away");
+  });
+});
+
+test("the fold button takes no press right after the list folded or came back by itself", async (t) => {
+  t.mock.method(performance, "now", () => 5000);
+  await withPage({ width: 1600 }, async (page) => {
+    // A press of the person's own before it changes nothing about that.
+    await page.click(page.fold);
+    await page.click(page.fold, 5200);
+    await page.resize(600);
+    assert.equal(page.left, "bar");
+    await page.click(page.fold, 5000 + SETTLE_MS - 1);
+    assert.equal(page.left, "bar", "a press meant for the list opened it");
+    await page.resize(1600);
+    await page.click(page.fold, 5000 + SETTLE_MS - 1);
+    assert.equal(page.left, "list");
+    await page.click(page.fold, 5000 + SETTLE_MS);
     assert.equal(page.left, "bar");
   });
 });

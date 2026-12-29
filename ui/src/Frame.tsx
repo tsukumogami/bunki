@@ -231,9 +231,12 @@ export function Frame({ root, storage, top, band, place, items, list, main, chil
   }, [veiled]);
 
   // After a change of shape the left side has something else under the
-  // pointer, so it takes no press for SETTLE_MS. That also keeps the second
-  // press of a double-click from undoing the first.
+  // pointer, so it takes no press for SETTLE_MS. The fold button is still where
+  // it was: a press on it that comes right after another one undoes that one.
+  // When the shape changed for any other reason, the button waits too.
   const changed = useRef(Number.NEGATIVE_INFINITY);
+  const folding = useRef(false);
+  const folded = useRef(false);
   const drawn = useRef<Left>(frame.left);
   useLayoutEffect(() => {
     if (drawn.current === frame.left) {
@@ -242,6 +245,8 @@ export function Frame({ root, storage, top, band, place, items, list, main, chil
     const wasOver = drawn.current === "over";
     drawn.current = frame.left;
     changed.current = performance.now();
+    folded.current = folding.current;
+    folding.current = false;
     if (!focused.current) {
       return;
     }
@@ -254,6 +259,9 @@ export function Frame({ root, storage, top, band, place, items, list, main, chil
   // A press by key has a detail of 0 and lands on the control with the focus,
   // which hasn't moved.
   const guard = (event: MouseEvent) => {
+    if (folded.current && fold.current?.contains(event.target as Node)) {
+      return;
+    }
     if (event.detail > 0 && event.timeStamp - changed.current < SETTLE_MS) {
       event.preventDefault();
       event.stopPropagation();
@@ -294,6 +302,7 @@ export function Frame({ root, storage, top, band, place, items, list, main, chil
   }, [place, putAway]);
 
   const toggle = () => {
+    folding.current = true;
     noteFocus();
     gone.current = "away";
     if (frame.room) {
