@@ -3825,6 +3825,17 @@ code,
   background: var(--surface);
 }
 
+/* The space the column leaves above the head: nothing scrolled shows in it. */
+.agent-head::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: var(--s-4);
+  background: inherit;
+}
+
 .agent-head .agent-name {
   margin: 0;
   font-size: inherit;
