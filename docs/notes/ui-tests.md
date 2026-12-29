@@ -80,7 +80,8 @@ On an interrupt the runner halts `node --test`, lists what is under it and ends
 all of it. When it can't, because the list can't be read or the runner itself
 was ended with `kill -9`, each test process ends itself: a thread that
 `testsetup.mjs` starts looks every second whether the runner is still there. A
-process that a test started isn't covered by that last case.
+process that a test started isn't covered by that last case, nor when it
+outlives its own test file.
 
 `ui/test/runnercopy.ts` runs a copy of the runner in a folder of its own, with
 limits of its own. The tests of the runner use it (`testscript.test.ts`,

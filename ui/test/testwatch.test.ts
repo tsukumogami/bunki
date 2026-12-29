@@ -1,6 +1,7 @@
 // How npm test looks after its test processes: one that holds too much memory
-// or takes too long is ended and named, no other process is touched, and a run
-// leaves nothing behind however it ends. Each run here is a copy of the script
+// or takes too long is ended and named, no other process is touched, an
+// interrupted run leaves nothing behind, and no test process outlives its
+// runner. Each run here is a copy of the script
 // (runnercopy.ts) with limits of its own, and each file that grows stops by
 // itself at 1000 MB.
 import { strict as assert } from "node:assert";

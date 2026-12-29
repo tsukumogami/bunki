@@ -115,10 +115,14 @@ function endAll() {
   }
   ended = true;
   signal(node.pid, "SIGSTOP");
+  let all = [];
   try {
-    for (const pid of under(parents(), node.pid)) signal(pid, "SIGKILL");
+    all = under(parents(), node.pid);
   } catch (error) {
     console.error(`npm test: the test processes couldn't be listed, so they end themselves. ${error.message}`);
+  }
+  try {
+    for (const pid of all) signal(pid, "SIGKILL");
   } finally {
     signal(node.pid, "SIGKILL");
   }
