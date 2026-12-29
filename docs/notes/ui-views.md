@@ -983,6 +983,37 @@ tell and Stopped's hollow circle are the session marks' own; Failed is that circ
 with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
 `ui/test/agentstab.test.tsx` cover all of this.
 
+### An agent opened
+
+Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with the
+way back, the whole name and the state, stays at the top of whatever scrolls it.
+Under it stands what the agent was asked at its start and by whom, then its
+conversation, drawn by the main conversation's own `Items` and `WorkingLine`, and a
+last line that says where to write, since an agent takes no messages. Going back
+gives the focus to the row that was pressed and puts the list where it was.
+
+`AgentTalk` (`ui/src/agentTalk.ts`) reads the conversation from
+`GET /api/tasks/{id}/agents/{agent}/conversation`, one second and a half from one
+start to the next, so what's recorded shows within 2 seconds. It asks for nothing
+while the window is hidden or no agent is opened. Each poll reads from the first
+message held to the record's end. Earlier messages moves that start back, so a call
+at work in them is read again with the rest.
+
+The core reads two of these conversations at once and answers 503 to a third. The
+polls take one place. The other is for Earlier messages and for one look, up to 500
+items back, for what the agent was asked at its start. When that's further back
+still, the box says so.
+
+The core answers 404 both for an agent it doesn't know and for a session that left
+its list. So the page says that a record is no longer on this computer only when
+the core says there's none, or answers 404 for an agent whose conversation was read
+before while the session's agents can still be read. A read that failed says that it
+couldn't be read. What was read before stays on the page in both cases.
+
+What an agent was asked later (the item kind `asked`) stands where it came, in the
+same box (`ui/src/Asked.tsx`), and never looks like the person's own message.
+`ui/test/agentTalk.test.ts` and `ui/test/agentview.test.tsx` cover this.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
