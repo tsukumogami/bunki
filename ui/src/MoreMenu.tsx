@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { useEscape } from "./escapeKey";
 import { Icon } from "./Icon";
-import { useCover } from "./pressCover";
+import { keepOnePress, useCover } from "./pressCover";
 
 // The menu's words.
 export const MORE = "More";
@@ -29,6 +29,8 @@ interface Item {
   className: string;
   onSelect: () => void;
   disabled: boolean;
+  // keys is the shortcut that does the same. The menu only names it: the
+  // conversation listens for it, open or closed.
   keys?: string;
 }
 
@@ -179,12 +181,4 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
       {covered}
     </>
   );
-}
-
-// keepOnePress keeps a key held down from pressing again: what one press opens
-// would take the next one.
-export function keepOnePress(event: ReactKeyboardEvent): void {
-  if (event.repeat && (event.key === "Enter" || event.key === " ")) {
-    event.preventDefault();
-  }
 }

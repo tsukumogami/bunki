@@ -242,9 +242,9 @@ test("where the card stood nothing takes a click for a moment, and what takes th
     await asked(new Asked(), async (view) => {
       await act(async () => t.mock.timers.tick(700));
       await view.press(KEEP);
-      assert.equal(view.all("press-cover").length, 1, "Keep it");
+      assert.equal(view.covers().length, 1, "Keep it");
       await act(async () => t.mock.timers.tick(700));
-      assert.equal(view.all("press-cover").length, 0);
+      assert.equal(view.covers().length, 0);
     });
     for (const [answer, event] of [
       [json(REMOVED), "removed"],
@@ -254,7 +254,7 @@ test("where the card stood nothing takes a click for a moment, and what takes th
       await asked(core, async (view) => {
         await act(async () => t.mock.timers.tick(700));
         await view.press(REMOVE_SESSION);
-        assert.equal(view.all("press-cover").length, 1, "Remove session");
+        assert.equal(view.covers().length, 1, "Remove session");
         await core.answer(answer);
         assert.deepEqual(core.events, [], "not while the second click may come");
         await act(async () => t.mock.timers.tick(700));

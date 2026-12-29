@@ -245,19 +245,21 @@ test("where the menu stood, a double click's second click reaches nothing for a 
   t.mock.timers.enable({ apis: ["setTimeout"] });
   Reflect.set(FakeElement.prototype, "getBoundingClientRect", () => ({ top: 50, left: 300, width: 200, height: 74 }));
   try {
-    await withView(<Menu onRemove={noop} />, async (view) => {
+    await withView(<Whole removal={new Asked().removal()} />, async (view) => {
       await view.press(MORE);
       await view.press(ASK_REMOVE);
-      const cover = view.all("press-cover")[0];
+      const cover = view.covers()[0];
       assert.ok(cover);
-      assert.ok(view.all("press-place")[0]?.contains(cover), "out of the header's row");
+      const under = view.all("under")[0];
+      assert.ok(under?.hasAttribute("inert"), "the header is under the question");
+      assert.ok(!view.root.contains(cover), "no part of the page that turns inert has the cover");
       const style = Reflect.get(cover, "style") as Record<string, string>;
       assert.deepEqual([style.top, style.left, style.width, style.height], ["50px", "300px", "200px", "74px"]);
       const { act } = await import("react");
       await act(async () => t.mock.timers.tick(699));
-      assert.equal(view.all("press-cover").length, 1);
+      assert.equal(view.covers().length, 1);
       await act(async () => t.mock.timers.tick(1));
-      assert.equal(view.all("press-cover").length, 0);
+      assert.equal(view.covers().length, 0);
     });
   } finally {
     Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");

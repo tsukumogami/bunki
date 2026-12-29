@@ -695,7 +695,8 @@ list stays usable; what draws it has to make everything under it `inert` while
 `open` is true, and to put it in a box that doesn't scroll itself, or the dimming
 scrolls away. After a press on an item or a button, `pressCover.tsx` keeps an
 empty box in the same place for a moment, so a double click's second click reaches
-nothing, and an answer that takes the conversation away waits for that box to go.
+nothing. The box is drawn at the end of the page's body, since the header turns
+`inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.
 
 A refusal, or an answer that can't be read, closes the question and is said under
 the header, after the wait's lines and before the step history, so a long history

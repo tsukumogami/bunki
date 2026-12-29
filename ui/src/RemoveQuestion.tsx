@@ -2,8 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { removeSession } from "./api";
 import type { Removal } from "./Conversation";
 import { useEscape } from "./escapeKey";
-import { keepOnePress } from "./MoreMenu";
-import { useCover } from "./pressCover";
+import { keepOnePress, useCover } from "./pressCover";
 
 // RemoveState is where a removal stands. "refused" and "unknown" leave a notice
 // under the header and offer the removal again.

@@ -56,6 +56,12 @@ export class View {
     return elements(this.root).filter((e) => e.hasClass(name));
   }
 
+  // covers are the boxes that stand where something was pressed, which are at the
+  // end of the page's body and not in the view.
+  covers(): FakeElement[] {
+    return elements(dom.document.body).filter((e) => e.hasClass("press-cover"));
+  }
+
   button(label: string): FakeElement {
     const found = this.find((e) => e.localName === "button" && (e.textContent === label || e.getAttribute("aria-label") === label));
     assert.ok(found, `a button ${label}`);
@@ -126,21 +132,24 @@ export async function withView(view: ReactElement, body: (view: View) => Promise
 }
 
 // Whole is the header as a conversation has it: the menu opens the question,
-// and the question's notice stands under the header.
+// the question's notice stands under the header, and what's under the question
+// is inert while it's open.
 export function Whole({ removal, wait, hasTools = true }: { removal?: Removal | undefined; wait?: SessionWait | undefined; hasTools?: boolean }) {
   const dots = useRef<HTMLButtonElement | null>(null);
   const [toolsShown, setToolsShown] = useState(true);
-  const { ask, removing, question, notice } = useRemoveQuestion(removal, dots);
+  const { ask, removing, open, question, notice } = useRemoveQuestion(removal, dots);
   return (
     <div className="column main sheet">
-      <ConversationHeader
-        name="fix-report"
-        mark="your_turn"
-        wait={wait}
-        notice={notice}
-        menu={<MoreMenu button={dots} hasTools={hasTools} toolsShown={toolsShown} onTools={() => setToolsShown(!toolsShown)} onRemove={ask} removing={removing} />}
-      />
-      <textarea />
+      <div className="under" inert={open}>
+        <ConversationHeader
+          name="fix-report"
+          mark="your_turn"
+          wait={wait}
+          notice={notice}
+          menu={<MoreMenu button={dots} hasTools={hasTools} toolsShown={toolsShown} onTools={() => setToolsShown(!toolsShown)} onRemove={ask} removing={removing} />}
+        />
+        <textarea />
+      </div>
       {question}
     </div>
   );

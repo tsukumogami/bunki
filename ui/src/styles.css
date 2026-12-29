@@ -182,7 +182,9 @@ time,
 /* With no room beside the main area the list lies over it, from the bar's
  * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
  * up, over the edge the sheet draws outside itself and the top of its own edge,
- * so the title bar and the list stay one surface. It ends where the sheet ends. */
+ * so the title bar and the list stay one surface. It ends where the sheet ends.
+ * It and the veil lie over the question and the cover (.remove-over,
+ * .press-cover), since the list stays usable while the question is open. */
 .tasks.over {
   z-index: 9;
   margin-bottom: var(--s-2);
@@ -2661,6 +2663,8 @@ time,
   }
 }
 
+/* It opens 3 pixels under the dots, whose button is 32 pixels high and stands
+ * in the middle of the header, however many lines the step takes. */
 .more-menu {
   position: absolute;
   z-index: 4;
@@ -2775,7 +2779,8 @@ time,
   scroll-margin: var(--s-3);
 }
 
-/* The fill lies under the clear border too, so the edge turns with it under the
+/* The fill itself is .remove-danger's, further up, as .remove-notice's look is.
+ * It lies under the clear border too, so the edge turns with it under the
  * pointer and while pressed. */
 .remove-acts .remove-danger {
   border-color: transparent;
@@ -2789,8 +2794,8 @@ time,
   outline-offset: 2px;
 }
 
-/* The box around the cover is out of the flow, or it would take a gap in the
- * header's row and move the dots for as long as the cover stands. */
+/* The box around the cover is out of the flow, so the page stays as it is for as
+ * long as the cover stands. */
 .press-place {
   position: absolute;
 }
