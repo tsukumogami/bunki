@@ -300,7 +300,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, the icon bar's number, Overview's search field and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -308,6 +308,8 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb { background: var(--rail-line); }",
     // The line in the edge of the list or the pane, also while it's dragged.
     ".list-edge:hover::after, .list-edge:active::after, .pane-edge:hover::after, .pane-edge:active::after { background: var(--accent); }",
+    // The icon bar's number has its button's own fill, whatever that is.
+    ".icon-item:hover .rail-count:not(.someone), .icon-item.current .rail-count:not(.someone) { background: inherit; }",
     ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
     ".tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible { --arrow: 14px; justify-items: center; color: var(--rail-ink); }",

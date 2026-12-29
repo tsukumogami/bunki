@@ -572,7 +572,7 @@ code,
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: var(--rail);
+  background: none;
   color: var(--rail-ink-2);
 }
 
@@ -631,6 +631,11 @@ code,
 
 /* A number with no fill of its own covers the icon's lines behind it. */
 .icon-item .rail-count:not(.someone) {
+  background: var(--rail);
+}
+
+.icon-item:hover .rail-count:not(.someone),
+.icon-item.current .rail-count:not(.someone) {
   background: inherit;
 }
 
