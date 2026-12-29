@@ -326,8 +326,8 @@ where it is. `items_with_lines` is `items` with each such line whose call is in
 that part put right after the call, under the id it has ahead of the later window
 and without the mark. The field is left out when no line is added. To use it, a
 page draws that list for the part and hides the line it holds under the same id.
-A line can end after the page loaded the part its call is in, so the page
-reads that part again to get it. A session bunki runs itself never has the list:
+A line can end after the page loaded the part its call is in, so such a page
+has to read that part again to get it. A session bunki runs itself never has the list:
 its lines are placed by time alone, and none is marked.
 
 A group's `list` of calls is split with it. Each piece lists the latest 200 of

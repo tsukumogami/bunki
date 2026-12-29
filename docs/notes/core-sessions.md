@@ -363,9 +363,9 @@ burst split by a permission request gives each part its own calls. All of it is 
 - `about` and `files` are all that's told of what a call was given. A command or an
   agent is named by its own `description`, exactly as written; a command without one
   by its program's name, and as "a command" when its first word isn't a plain name,
-  since `TOKEN=... npm test` would show the token. No other tool's `description` is read: it can be what the
-  tool sends. A file is named by its path in the session's folder and, anywhere
-  else, by its name alone. The paths are compared as text; no file is looked at.
+  since `TOKEN=... npm test` would show the token. No other tool's `description` is
+  read: it can be what the tool sends. A file is named by its path in the session's
+  folder and, anywhere else, by its name alone. The paths are compared as text; no file is looked at.
   When it isn't clear where a path leads, it counts as outside. An absolute one is
   clear. Any other is taken from where the session was only when it starts with a
   letter, a digit, `.`, `_` or `-` and has no colon, so `~/a`, `~name/a`, `$HOME/a`

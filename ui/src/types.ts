@@ -163,18 +163,23 @@ export interface CallFact {
   // about says in at most 200 characters what the call did.
   about: string;
   // files are the files a read or a change names: the path in the session's
-  // folder, or the name alone when a file isn't clearly in it.
+  // folder, or the name alone when a file isn't clearly in it. Absent when they
+  // aren't known, as a command's are.
   files?: string[];
-  // file_count is how many files the call names.
+  // file_count is how many files the call names. Absent means not known, not none.
   file_count?: number;
-  // state is whether the call is at work or how it ended; unknown when the
-  // record doesn't say.
+  // state is whether the call is at work or how it ended. A background call may
+  // have ended when it's in an earlier part: its end isn't looked for there.
+  // Unknown means that bunki-core can't tell from what it read of the record.
+  // docs/notes/core-sessions.md says how sure denied, failed and stopped are, and
+  // what to settle before a page shows them.
   state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
   // at is when the call started.
   at?: string;
   // ended_at is when it ended, absent while it's at work or not known.
   ended_at?: string;
-  // size is the result's, in bytes, absent when there's no result or no text in it.
+  // size is the result's, in bytes. Absent means not known or no text: a call that
+  // ended in the background has none, whatever it answered.
   size?: number;
 }
 
