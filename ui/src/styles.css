@@ -675,29 +675,42 @@ time,
 }
 
 /*
- * The toggle is the row's last 8 pixels, after its words: any wider, it would
- * hide the end of the state's word and take its presses. An open node's shows
- * under the pointer and with the focus alone; the keyboard and a screen reader
- * reach it all the same. A collapsed node's always shows, since it hides
- * something, and so does every one where nothing can hover, or a tap meant for
- * the row would land on an arrow nobody sees.
+ * The toggle is the row's last 24 pixels, as tall as the row. With the pointer
+ * or the keyboard's focus on the row or the toggle, its arrow stands in their
+ * middle and the state's word gives way to it, from sight alone. At rest the
+ * word is whole, and a collapsed node, which hides something, has a small arrow
+ * in the 8 pixels after it. An open node has none then; the keyboard and a
+ * screen reader reach it all the same.
  */
 .tree-toggle {
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
+  --arrow: 8px;
+
   position: absolute;
-  top: 1px;
+  top: 0;
   right: 0;
   display: grid;
-  justify-items: center;
+  justify-items: end;
   align-items: center;
-  width: 8px;
-  height: 28px;
+  width: 24px;
+  height: 30px;
   opacity: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--r-1);
+  border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink-2);
   cursor: pointer;
+}
+
+/* It draws the selected row's line again where its fill lies over it. */
+.task.selected ~ .tree-toggle {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+
+  border: 1px solid var(--rail-selected-line);
+  border-left: 0;
 }
 
 .tree-node:hover > .tree-toggle,
@@ -707,10 +720,18 @@ time,
   opacity: 1;
 }
 
-@media (hover: none) {
-  .tree-toggle {
-    opacity: 1;
-  }
+.tree-node:hover > .tree-toggle,
+.task:focus-visible ~ .tree-toggle,
+.tree-toggle:focus-visible {
+  --arrow: 14px;
+
+  justify-items: center;
+  color: var(--rail-ink);
+}
+
+.branch:hover .state-word,
+.branch:has(:focus-visible) .state-word {
+  opacity: 0;
 }
 
 /* The ring lies inside the button: outside it the part that scrolls would cut
@@ -720,13 +741,33 @@ time,
 }
 
 .tree-toggle svg {
+  width: var(--arrow);
+  height: var(--arrow);
   transition: transform 120ms;
 }
 
-/* Turned, the arrow is wider, so it's drawn smaller and a little to the right:
- * as far from the row's word as when it's closed. */
 .tree-toggle[aria-expanded="true"] svg {
-  transform: translateX(0.6px) rotate(90deg) scale(0.8);
+  transform: rotate(90deg);
+}
+
+/* A finger can't rest on a row, so there the arrow always shows, and has room of
+ * its own after the word. */
+@media (hover: none), (any-pointer: coarse) {
+  .tree-toggle {
+    --arrow: 14px;
+
+    justify-items: center;
+    opacity: 1;
+  }
+
+  .branch > .task {
+    padding-right: var(--s-5);
+  }
+
+  .branch:hover .state-word,
+  .branch:has(:focus-visible) .state-word {
+    opacity: 1;
+  }
 }
 
 .task.selected {

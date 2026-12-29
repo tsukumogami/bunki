@@ -106,7 +106,7 @@ function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const holds = hidden?.some((n) => n.task.id === fold.selected) === true;
   const stuck = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
   return (
-    <div className="tree-node">
+    <div className={parent ? "tree-node branch" : "tree-node"}>
       {row(node.task, undefined, hidden?.length, holds, stuck)}
       {parent && <Toggle node={node} open={open} fold={fold} />}
     </div>
