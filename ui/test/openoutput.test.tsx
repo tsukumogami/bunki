@@ -3,10 +3,12 @@
 // bunki-core no longer knows the call.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { act } from "react";
 import type { Fetch } from "../src/api";
 import { BACK as TO_CONVERSATION } from "../src/SidePane";
-import { NOTHING_OPEN } from "../src/OutputTab";
+import { NOTHING_OPEN, RUNNING_MS, TRY_AGAIN } from "../src/OutputTab";
 import { SENTENCES } from "../src/output";
+import { countRedraws, REDRAWS_KEY, type Redraws } from "../src/redraws";
 import type { CallFact, Item } from "../src/types";
 import { byClass, Core, memory, one, same, withPage, type Page } from "./framepage";
 import { elements, type FakeElement } from "./dom";
@@ -43,10 +45,13 @@ class Records extends Core {
     Reflect.set(this, "fetch", own);
   }
 
+  // cut says that the record no longer starts where the page's window does.
+  cut = false;
+
   private part(id: string, query: URLSearchParams) {
     const n = this.record.length;
-    const end = Number(query.get("before") ?? n);
-    const start = Number(query.get("from") ?? Math.max(0, end - 2));
+    const end = this.cut ? n : Number(query.get("before") ?? n);
+    const start = this.cut || query.get("from") === null ? Math.max(0, end - 2) : Number(query.get("from"));
     const items = this.record.slice(start, end);
     items.forEach((item) => item.list?.forEach((c) => this.known.add(c.id)));
     return { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items, start: String(start), end: String(end), ...(start > 0 ? { earlier: true } : {}) };
@@ -146,6 +151,148 @@ test("a running call shows its result once it has ended, without a press", async
     core.record = [says("m0", "One."), burst("b1", { ...RUNNING, state: "done", ended_at: "2026-12-01T10:00:09Z" })];
     await page.click(one(page.root, "refresh"));
     assert.ok(text(page).includes("run gave xylophone"), text(page));
+  });
+});
+
+test("a running call's result shows without a new read of the conversation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new Records();
+  core.record = [says("m0", "One."), burst("b1", RUNNING)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the slow tests"));
+    core.record = [says("m0", "One."), burst("b1", { ...RUNNING, state: "done", ended_at: "2026-12-01T10:00:09Z" })];
+    core.asked = [];
+    await act(async () => t.mock.timers.tick(RUNNING_MS));
+    await page.click(row(page, "Ran the slow tests"));
+    assert.ok(text(page).includes("run gave xylophone"), text(page));
+    assert.deepEqual(core.asked, ["calls/run"]);
+  });
+});
+
+test("a call that the record lost says so, and one whose part couldn't be read can be tried again", async () => {
+  const core = new Records();
+  await opened(core, async (page) => {
+    core.known.clear();
+    core.record = [...core.record.slice(0, 2), says("m1", "Two."), says("m2", "Three.")];
+    await press(page, row(page, "Ran the import tests"));
+    assert.ok(text(page).includes(SENTENCES.notInRecord), text(page));
+    assert.ok(!text(page).includes(TRY_AGAIN));
+  });
+  // The latest window instead of the one asked for says nothing of a call before it.
+  const other = new Records();
+  await opened(other, async (page) => {
+    other.known.clear();
+    other.cut = true;
+    other.record = [...other.record, says("m1", "Two."), says("m2", "Three.")];
+    await press(page, row(page, "Ran the import tests"));
+    assert.ok(text(page).includes(SENTENCES.unreadable), text(page));
+    assert.ok(text(page).includes(TRY_AGAIN));
+  });
+});
+
+test("Try again keeps the focus in the pane", async () => {
+  const core = new Records();
+  await opened(core, async (page) => {
+    core.known.clear();
+    core.cut = true;
+    core.record = [...core.record, says("m1", "Two."), says("m2", "Three.")];
+    await press(page, row(page, "Ran the import tests"));
+    await press(page, one(page.root, "output-again"));
+    assert.equal(page.focused.textContent, "Output");
+  });
+});
+
+test("a row that others join stays open on its call, and one press more doesn't close it", async () => {
+  const core = new Records();
+  const files = [...FILES, fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 })];
+  const shows = (...list: CallFact[]) => (core.record = [says("m0", "One."), burst("b1", ...list)]);
+  shows(...files.slice(0, 1));
+  await opened(core, async (page) => {
+    await press(page, row(page, "src/a.ts"));
+    assert.ok(text(page).includes("r0 gave xylophone"), text(page));
+    shows(...files.slice(0, 2));
+    await page.click(one(page.root, "refresh"));
+    assert.ok(text(page).includes("r0 gave xylophone"), "its text gave way to the list");
+    core.asked = [];
+    await press(page, row(page, "Read 2 files"));
+    assert.ok(text(page).includes("r0 gave xylophone"), "the press opened the row anew");
+    assert.deepEqual(core.asked, []);
+  });
+});
+
+test("a row that lost its first call is still the open one", async () => {
+  const core = new Records();
+  const files = [...FILES, fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 })];
+  const shows = (...list: CallFact[]) => (core.record = [says("m0", "One."), burst("b1", ...list)]);
+  shows(...files);
+  await opened(core, async (page) => {
+    await press(page, row(page, "Read 3 files"));
+    await page.click(byClass(page.root, "output-call")[1] as FakeElement);
+    assert.ok(text(page).includes("r1 gave xylophone"));
+    shows(...files.slice(1));
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(marked(page), ["Read 2 files"]);
+    assert.ok(text(page).includes("r1 gave xylophone"));
+    await press(page, row(page, "Read 2 files"));
+    assert.ok(text(page).includes("r1 gave xylophone"), "the press opened the row anew");
+  });
+});
+
+test("a running call that left what the page holds keeps its words, and isn't said to run", async () => {
+  const core = new Records();
+  core.record = [says("m0", "One."), burst("b1", RUNNING)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the slow tests"));
+    core.record = [says("m0", "One."), burst("b1", NEW)];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(marked(page), []);
+    assert.ok(text(page).includes("Ran the slow tests"), text(page));
+    assert.ok(!text(page).includes(SENTENCES.running), text(page));
+  });
+});
+
+test("a row that left what the page holds stands as it was last seen", async () => {
+  const core = new Records();
+  const shows = (...list: CallFact[]) => (core.record = [says("m0", "One."), burst("b1", ...list)]);
+  shows(...FILES.slice(0, 1));
+  await opened(core, async (page) => {
+    await press(page, row(page, "src/a.ts"));
+    shows(...FILES);
+    await page.click(one(page.root, "refresh"));
+    shows(NEW);
+    await page.click(one(page.root, "refresh"));
+    assert.ok(text(page).includes("Read 2 files"), text(page));
+  });
+});
+
+test("a folded pane that comes back shows the same row, read again", async () => {
+  const core = new Records();
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the import tests"));
+    core.asked = [];
+    const fold = elements(one(page.root, "topbar")).filter((e) => e.localName === "button").at(-1) as FakeElement;
+    await page.click(fold);
+    assert.equal(byClass(page.root, "pane").length, 0);
+    assert.deepEqual(core.asked, []);
+    await page.click(fold);
+    assert.equal(tab(page), "Output");
+    assert.ok(text(page).includes("new gave xylophone"));
+    assert.deepEqual(core.asked, ["calls/new"]);
+  });
+});
+
+test("a press draws no item again but the row's", async (t) => {
+  const counting: { localStorage: Pick<Storage, "getItem">; bunkiRedraws?: () => Redraws } = { localStorage: { getItem: (key) => (key === REDRAWS_KEY ? "1" : null) } };
+  countRedraws(counting);
+  t.after(() => countRedraws({ localStorage: { getItem: () => null } }));
+  const core = new Records();
+  await opened(core, async (page) => {
+    const items = () => ({ ...counting.bunkiRedraws?.()["item"] });
+    const before = items();
+    assert.deepEqual(Object.keys(before).sort(), ["b1", "b2"]);
+    await press(page, row(page, "Ran the import tests"));
+    const now = items();
+    assert.deepEqual(Object.keys(now).filter((id) => now[id] !== before[id]), ["b1"]);
   });
 });
 

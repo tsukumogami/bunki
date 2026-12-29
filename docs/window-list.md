@@ -860,6 +860,8 @@ to it. Where the pane has no room it covers the conversation, and going back lea
 - test: `ui/test/openoutput.test.tsx` "a row of several files lists them, and one of them opens" b05138a540fd
 - test: `ui/test/openoutput.test.tsx` "a call of an earlier part has that part read again, not the newest" d718630f70f4
 - test: `ui/test/openoutput.test.tsx` "a running call shows its result once it has ended, without a press" 6490d6ae44e5
+- test: `ui/test/openoutput.test.tsx` "a running call's result shows without a new read of the conversation" 380b0c638138
+- test: `ui/test/openoutput.test.tsx` "a call that the record lost says so, and one whose part couldn't be read can be tried again" 5e0e344c3ddd
 - test: `ui/test/openoutput.test.tsx` "another session shows none of it, and the first one's row is open again on the way back" caefd661153b
 - test: `ui/test/openoutput.test.tsx` "a lost connection keeps the row open and says that it may have changed" bce6a14edb46
 - test: `ui/test/openoutput.test.tsx` "where the pane has no room it covers the conversation, and the way back leads to the row" e88256f17c32

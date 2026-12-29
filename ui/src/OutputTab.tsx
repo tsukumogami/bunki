@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, statusSentence, type CallAnswer, type CallResult, type CallText, type OutputWords, type Piece } from "./output";
 import type { CallFact } from "./types";
 
@@ -36,8 +36,14 @@ export const BACK = "All calls of this row";
 export type ReadCall = (session: string, call: string, agent: string | undefined, signal: AbortSignal) => Promise<CallAnswer>;
 
 // Refresh reads again the part of the conversation, or of the agent's, that holds
-// the call. It says whether that part was read and still holds it.
-export type Refresh = (call: string) => Promise<boolean>;
+// the call, and ends when signal does. It says whether that part was read, so that
+// bunki-core knows its calls.
+export type Refresh = (call: string, signal: AbortSignal) => Promise<boolean>;
+
+// RUNNING_MS is how long after an answer a running call is asked for again. The
+// issue gives its result 2 seconds to show, and the conversation, which tells that
+// the call ended, is read less often than that.
+export const RUNNING_MS = 1000;
 
 function WordsOf({ words }: { words: OutputWords }) {
   return (
@@ -122,22 +128,28 @@ interface CallViewProps {
   connected: boolean;
   read: ReadCall;
   refresh: Refresh | undefined;
+  onGone: (() => void) | undefined;
 }
 
 // CallView reads one call's text and shows it. Each call has a view of its own
 // (its key), so no answer can show under another call and the text goes with the
 // view.
-function CallView({ session, agent, call, live, connected, read, refresh }: CallViewProps) {
+function CallView({ session, agent, call, live, connected, read, refresh, onGone }: CallViewProps) {
   const [doc, setDoc] = useState<CallText | undefined>();
   const [reading, setReading] = useState(true);
   const [asked, setAsked] = useState(0);
+  // behind says that the text is from before the connection was lost.
+  const [behind, setBehind] = useState(false);
   const latest = useRef({ read, refresh });
-  latest.current = { read, refresh };
+  useLayoutEffect(() => {
+    latest.current = { read, refresh };
+  });
 
   // A call that ends is read again, and so is every call once the connection is
   // back.
   useEffect(() => {
     if (!connected) {
+      setBehind(true);
       return;
     }
     const ending = new AbortController();
@@ -150,7 +162,7 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
         // conversation, so that part is read again and the call asked for once
         // more. Only then does the same answer say that the record lost the call.
         // Without that read it may only mean that bunki-core doesn't know it.
-        const known = (await latest.current.refresh?.(call.id)) === true;
+        const known = (await latest.current.refresh?.(call.id, ending.signal)) === true;
         if (!ending.signal.aborted) {
           answer = known ? await ask() : { ok: false, reason: "lost" };
         }
@@ -158,20 +170,50 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
       if (!ending.signal.aborted) {
         setDoc(answer.ok ? answer.doc : undefined);
         setReading(false);
+        setBehind(false);
       }
     })().catch(() => {
       if (!ending.signal.aborted) {
         setDoc(undefined);
         setReading(false);
+        setBehind(false);
       }
     });
     return () => ending.abort();
   }, [session, agent, call.id, call.state, call.endedAt, call.size, connected, asked]);
 
+  // A running call is asked for until it has a result, while the window can be
+  // seen. Any other answer waits for what the conversation tells of the call.
+  const waits = connected && live && call.state === "running" && doc?.status === "no_result";
+  useEffect(() => {
+    if (!waits) {
+      return;
+    }
+    const ending = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = () => {
+      timer = setTimeout(() => void ask().catch(() => {}).then(() => !ending.signal.aborted && later()), RUNNING_MS);
+    };
+    const ask = async () => {
+      if (document.hidden) {
+        return;
+      }
+      const answer = await latest.current.read(session, call.id, agent, ending.signal);
+      if (!ending.signal.aborted && answer.ok && answer.doc.status === "ok") {
+        setDoc(answer.doc);
+      }
+    };
+    later();
+    return () => {
+      ending.abort();
+      clearTimeout(timer);
+    };
+  }, [waits, session, agent, call.id]);
+
   let said: string | undefined;
   if (!connected) {
     said = doc === undefined ? SENTENCES.lostEmpty : SENTENCES.lost;
-  } else if (reading && doc?.result === undefined && !(doc !== undefined && call.state === "running")) {
+  } else if (reading && (behind || (doc?.result === undefined && !(doc !== undefined && call.state === "running")))) {
     said = SENTENCES.reading;
   } else if (doc === undefined) {
     said = SENTENCES.unreadable;
@@ -179,22 +221,54 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
     said = statusSentence(doc.status, call.state, live);
   }
   const again = connected && !reading && (doc === undefined || doc.status === "unreadable");
-  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked(asked + 1) : undefined} />;
+  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked(asked + 1) : undefined} onGone={onGone} />;
+}
+
+// Again is the button that reads a call again. A press takes it away, and so does
+// the connection when it's lost, so it hands on the focus.
+function Again({ onAgain, onGone }: { onAgain: () => void; onGone: (() => void) | undefined }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const gone = useRef(onGone);
+  useLayoutEffect(() => {
+    gone.current = onGone;
+  });
+  // The cleanup runs while the button is still on the page.
+  useLayoutEffect(() => {
+    const el = button.current;
+    return () => {
+      if (el !== null && document.activeElement === el) {
+        gone.current?.();
+      }
+    };
+  }, []);
+  return (
+    <button type="button" className="output-again" ref={button} onClick={onAgain}>
+      {TRY_AGAIN}
+    </button>
+  );
 }
 
 // CallBody is a call's part of the tab as it stands: what is said of it, and its
 // texts where there are any. Without onAgain there's nothing to try again.
-export function CallBody({ said, doc, call, onAgain }: { said: string | undefined; doc: CallText | undefined; call: ShownCall; onAgain?: (() => void) | undefined }) {
+export function CallBody({
+  said,
+  doc,
+  call,
+  onAgain,
+  onGone,
+}: {
+  said: string | undefined;
+  doc: CallText | undefined;
+  call: ShownCall;
+  onAgain?: (() => void) | undefined;
+  onGone?: (() => void) | undefined;
+}) {
   return (
     <>
       <p className={said === undefined ? "output-arrived" : "output-note"} role="status">
         {said ?? SENTENCES.arrived}
       </p>
-      {onAgain !== undefined && (
-        <button type="button" className="output-again" onClick={onAgain}>
-          {TRY_AGAIN}
-        </button>
-      )}
+      {onAgain !== undefined && <Again onAgain={onAgain} onGone={onGone} />}
       {doc !== undefined && <Texts doc={doc} call={call} />}
     </>
   );
@@ -204,7 +278,8 @@ export function CallBody({ said, doc, call, onAgain }: { said: string | undefine
 // what came back. A row with several calls lists their files, and onPick opens one, or
 // with undefined goes back to the list. live says the session is at work and the
 // page hears from it, connected that the page hears from bunki at all. refresh
-// reads the part of the conversation that the calls are in, or their agent's.
+// reads the part of the conversation that the calls are in, or their agent's. onGone
+// is called when what has the focus is about to go (SidePane.tsx).
 export function OutputTab({
   open,
   live,
@@ -212,6 +287,7 @@ export function OutputTab({
   read,
   refresh,
   onPick,
+  onGone,
 }: {
   open: OpenOutput | undefined;
   live: boolean;
@@ -219,6 +295,7 @@ export function OutputTab({
   read: ReadCall;
   refresh?: Refresh | undefined;
   onPick: (call: string | undefined) => void;
+  onGone?: (() => void) | undefined;
 }) {
   const back = useRef<HTMLButtonElement | null>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
@@ -280,6 +357,7 @@ export function OutputTab({
         connected={connected}
         read={read}
         refresh={refresh}
+        onGone={onGone}
       />
     );
   }

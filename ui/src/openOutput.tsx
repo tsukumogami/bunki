@@ -42,10 +42,31 @@ function windowOf({ start, parts }: Parts, call: string): ConversationWindow {
   return part !== undefined ? { before: part.end } : start !== undefined ? { from: start } : {};
 }
 
+// wasRead says whether an answer is the window that was asked for. bunki-core gives
+// its latest one instead when the record has no such window any more, which tells
+// of a call only when it lists it or is the whole record.
+function wasRead(asked: ConversationWindow, call: string, { status, items, start, end, earlier }: ConversationDoc): boolean {
+  const same = (asked.from !== undefined && asked.from === start) || (asked.before !== undefined && asked.before === end);
+  return status === "ok" && (same || earlier !== true || holds(items, call));
+}
+
 // rowOf finds the row that holds a call, as the conversation draws it.
 function rowOf(items: readonly Item[], call: string): CallRow | undefined {
   const list = items.find((item) => item.list?.some((c) => c.id === call) === true)?.list;
   return list && joinCalls(list).find((row) => row.calls.some((c) => c.id === call));
+}
+
+// rowNow is the open row in what the page holds, and at the call it was found by. A
+// long run of calls loses its first ones (types.ts), so any call the row had will
+// do, but a row without the call whose text is shown is no use.
+function rowNow(items: readonly Item[], { call, picked, row }: Opened): { at: string; row: CallRow } | undefined {
+  for (const at of [call, ...row.calls.map((c) => c.id)]) {
+    const now = rowOf(items, at);
+    if (now !== undefined) {
+      return picked === undefined || now.calls.some((c) => c.id === picked) ? { at, row: now } : undefined;
+    }
+  }
+  return undefined;
 }
 
 // outputOf is what the tab is told of a row. A call that isn't in what the page
@@ -80,8 +101,8 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
   const [all, setAll] = useState<ReadonlyMap<string, Opened>>(new Map());
   const opened = session === null ? undefined : all.get(session);
   const items = conversation?.items;
-  const found = useMemo(() => (opened === undefined || items === undefined ? undefined : rowOf(items, opened.call)), [items, opened]);
-  const row = found ?? opened?.row;
+  const found = useMemo(() => (opened === undefined || items === undefined ? undefined : rowNow(items, opened)), [items, opened]);
+  const row = found?.row ?? opened?.row;
   const running = live && found !== undefined;
   const open = useMemo(() => (session === null || opened === undefined || row === undefined ? undefined : outputOf(session, opened, row, running)), [session, opened, row, running]);
 
@@ -90,7 +111,7 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
     latest.current = { session, items, opened };
     // The row as last seen is for when the conversation no longer holds it.
     if (opened !== undefined && found !== undefined) {
-      opened.row = found;
+      opened.row = found.row;
     }
   });
 
@@ -98,7 +119,7 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
     ({ ids: [call] }: Pressed) => {
       const { session: id, items: now, opened: was } = latest.current;
       const pressed = call === undefined || now === undefined ? undefined : rowOf(now, call);
-      if (id === null || call === undefined || pressed === undefined || (was !== undefined && pressed.calls.some((c) => c.id === was.call))) {
+      if (id === null || call === undefined || pressed === undefined || (was !== undefined && pressed.calls.some((c) => was.row.calls.some((had) => had.id === c.id)))) {
         return;
       }
       // A row of one call names it, so that its text stays when more join the row.
@@ -115,17 +136,17 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
   }, []);
   const read = useCallback<ReadCall>((id, call, agent, signal) => getCall(fetchFn, id, call, agent, signal), [fetchFn]);
   const refresh = useCallback<Refresh>(
-    async (call) => {
+    async (call, signal) => {
       const { session: id, opened: was } = latest.current;
       if (id === null || was === undefined) {
         return false;
       }
-      const r = await getConversation(fetchFn, id, was.window);
-      return r.ok && r.value.status === "ok" && holds(r.value.items, call);
+      const r = await getConversation(fetchFn, id, was.window, signal);
+      return r.ok && wasRead(was.window, call, r.value);
     },
     [fetchFn],
   );
-  return { open, live: running, call: opened?.call, read, refresh, onPick, onPress };
+  return { open, live: running, call: found?.at ?? opened?.call, read, refresh, onPick, onPress };
 }
 
 // OpensRows is a session's conversation whose rows open the pane on the tab for

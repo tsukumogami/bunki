@@ -1130,7 +1130,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           ? undefined
           : { session: selected, tabs: [
                 { name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> },
-                { name: OUTPUT_TAB, label: "Output", draw: () => <OutputTab open={output.open} live={output.live} connected={!lost} read={output.read} refresh={output.refresh} onPick={output.onPick} /> },
+                { name: OUTPUT_TAB, label: "Output", draw: (onGone) => <OutputTab open={output.open} live={output.live} connected={!lost} read={output.read} refresh={output.refresh} onPick={output.onPick} onGone={onGone} /> },
               ],
             }
       }

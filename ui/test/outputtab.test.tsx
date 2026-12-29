@@ -1,8 +1,9 @@
 // The pane's Output tab: what it shows of the open row, and when it reads.
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { act } from "react";
 import { SENTENCES, type CallAnswer, type CallText } from "../src/output";
-import { BACK, NOTHING_OPEN, OutputTab, TRY_AGAIN, type OpenOutput, type OutputCall } from "../src/OutputTab";
+import { BACK, NOTHING_OPEN, OutputTab, RUNNING_MS, TRY_AGAIN, type OpenOutput, type OutputCall } from "../src/OutputTab";
 import { focused, settle, withView, type View } from "./headerpage";
 
 const noop = () => {};
@@ -57,11 +58,12 @@ interface Shown {
   open?: OpenOutput | undefined;
   live?: boolean;
   connected?: boolean;
-  refresh?: (call: string) => Promise<boolean>;
+  refresh?: (call: string, signal: AbortSignal) => Promise<boolean>;
   onPick?: (id: string | undefined) => void;
+  onGone?: () => void;
 }
-const tab = (core: Core, { open = row(), live = true, connected = true, refresh, onPick = noop }: Shown = {}) => (
-  <OutputTab open={open} live={live} connected={connected} read={core.read} refresh={refresh} onPick={onPick} />
+const tab = (core: Core, { open = row(), live = true, connected = true, refresh, onPick = noop, onGone }: Shown = {}) => (
+  <OutputTab open={open} live={live} connected={connected} read={core.read} refresh={refresh} onPick={onPick} onGone={onGone} />
 );
 const status = (view: View) => view.role("status")?.textContent;
 const boxes = (view: View) => view.all("output-text").map((e) => e.textContent);
@@ -155,6 +157,88 @@ test("a running call shows what it was given, and its result once it ends", asyn
   });
 });
 
+// clock moves the timers on, and lets what they started go as far as it can.
+function clock(t: TestContext): (ms: number) => Promise<void> {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  return async (ms) => {
+    await act(async () => t.mock.timers.tick(ms));
+    await settle();
+  };
+}
+
+test("a running call is asked for until it has a result, one read at a time", async (t) => {
+  assert.ok(RUNNING_MS < 2000, "a result shows within 2 seconds of its end");
+  const pass = clock(t);
+  const core = new Core();
+  const running = row({ calls: [call("c1", { state: "running" })] });
+  await withView(tab(core, { open: running }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    assert.equal(core.asked.length, 2);
+    await pass(10 * RUNNING_MS);
+    assert.equal(core.asked.length, 2, "not while one is under way");
+    await core.answer(1, { ok: false, reason: "lost" });
+    assert.equal(status(view), SENTENCES.running, "a read that failed changes nothing");
+    assert.deepEqual(boxes(view), ["run c1"]);
+    await pass(RUNNING_MS);
+    await core.answer(2, gave("c1", "done"));
+    assert.deepEqual(boxes(view), ["done", "run c1"], "before the conversation tells of the end");
+    assert.equal(status(view), SENTENCES.arrived);
+    await pass(10 * RUNNING_MS);
+    assert.equal(core.asked.length, 3, "and no more once it's there");
+  });
+});
+
+test("a running call isn't asked for with no connection, in a window nobody sees, once it can't be said to run, or after it's closed", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const running = row({ calls: [call("c1", { state: "running" })] });
+  await withView(tab(core, { open: running }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    Reflect.set(document, "hidden", true);
+    try {
+      await pass(3 * RUNNING_MS);
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+    assert.equal(core.asked.length, 1, "hidden");
+    await view.draw(tab(core, { open: running, live: false }));
+    await pass(3 * RUNNING_MS);
+    assert.equal(core.asked.length, 1, "not at work");
+    await view.draw(tab(core, { open: running }));
+    await pass(RUNNING_MS);
+    assert.equal(core.asked.length, 2, "at work again");
+    await view.draw(tab(core, { open: running, connected: false }));
+    assert.ok(core.asked[1]?.signal.aborted);
+    await pass(3 * RUNNING_MS);
+    assert.equal(core.asked.length, 2, "no connection");
+    await view.draw(tab(core, { open: running }));
+    await core.answer(2, without("c1", "no_result"));
+    await view.draw(<></>);
+    await pass(3 * RUNNING_MS);
+    assert.equal(core.asked.length, 3, "closed");
+  });
+});
+
+test("the focus is handed on when Try again goes, by a press or with the connection", async () => {
+  for (const how of ["press", "lost"]) {
+    const core = new Core();
+    let gone = 0;
+    const onGone = () => void gone++;
+    await withView(tab(core, { onGone }), async (view) => {
+      await core.answer(0, without("c1", "unreadable"));
+      view.find((e) => e.textContent === TRY_AGAIN && e.localName === "button")?.focus();
+      if (how === "press") {
+        await view.press(TRY_AGAIN);
+      } else {
+        await view.draw(tab(core, { onGone, connected: false }));
+      }
+      assert.equal(view.has(TRY_AGAIN), false);
+      assert.equal(gone, 1, how);
+    });
+  }
+});
+
 test("a read that failed can be tried again, and other reasons can't", async () => {
   for (const failed of [without("c1", "unreadable"), { ok: false, reason: "lost" } as CallAnswer]) {
     const core = new Core();
@@ -199,7 +283,7 @@ test("a call bunki-core doesn't know yet is asked for again once its conversatio
 
 test("a call that's still not known isn't said to have left the record, and its part can be read again", async () => {
   const unread: [string, (() => Promise<boolean>) | undefined][] = [
-    ["the part wasn't read, or doesn't hold it", () => Promise.resolve(false)],
+    ["the part wasn't read", () => Promise.resolve(false)],
     ["the read broke off", () => Promise.reject(new Error("broke off"))],
     ["there's no way to read it", undefined],
   ];
@@ -256,12 +340,29 @@ test("a lost connection says so, and the text is read again when it's back", asy
     assert.deepEqual(boxes(view), ["old", "run c1"]);
     await view.draw(tab(core));
     assert.equal(core.asked.length, 2);
+    assert.equal(status(view), SENTENCES.reading, "the old text isn't told to be how it stands");
     await core.answer(1, gave("c1", "new"));
     assert.deepEqual(boxes(view), ["new", "run c1"]);
+    assert.equal(status(view), SENTENCES.arrived);
   });
   await withView(tab(core, { connected: false }), async (view) => {
     assert.equal(status(view), SENTENCES.lostEmpty);
     assert.equal(core.asked.length, 2, "nothing is asked without a connection");
+  });
+});
+
+test("reading a call's part ends with the call's view", async () => {
+  const core = new Core();
+  let signal: AbortSignal | undefined;
+  const refresh = (_: string, s: AbortSignal) => {
+    signal = s;
+    return new Promise<boolean>(() => {});
+  };
+  await withView(tab(core, { refresh }), async (view) => {
+    await core.answer(0, without("c1", "not_in_record"));
+    assert.equal(signal?.aborted, false);
+    await view.draw(<></>);
+    assert.equal(signal?.aborted, true);
   });
 });
 

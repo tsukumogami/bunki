@@ -1082,9 +1082,10 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
 
 - `useOutput` remembers each session's open row until the page is closed: the call that was
   pressed, the row as last seen and the window of the conversation it's in, never a text. The
-  row's words and states come from the conversation shown, so a call's end reaches the tab
-  with the conversation's next read. A call the page no longer holds keeps its last words,
-  but isn't said to run.
+  row's words and states come from the conversation shown. A call the page no longer holds
+  keeps its last words, but isn't said to run.
+- The page holds at most the latest 200 calls of a burst, so an open row can lose its first
+  ones. It's found by any call it had, as long as the one whose text is shown is in it.
 - `refresh` asks for that window again, `from` its start for the newest part and `before` its
   end for an older one. It changes nothing the conversation shows.
 - `OpensRows` is inside the frame, since `OpenPane` is only there. A call that started an
@@ -1095,15 +1096,23 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   names another session, agent or call is refused, so no answer shows under another call.
   The text is in the view's state alone and goes with it.
 - A call is read again when it ends or its size changes, and once the connection is back.
-  While that's lost the tab says so above what it had.
+  While that's lost the tab says so above what it had, and until the new read is there it
+  says that it's reading.
+- The result of a running call has to show within 2 seconds, and the conversation is read
+  every 5. So while its text says `no_result`, the tab asks for the call itself again,
+  `RUNNING_MS` after each answer, as long as the session is at work and the window can be
+  seen. bunki-core reads the record from the call's line on for it.
 - bunki-core finds a call only in a conversation it has read since it started. On
   `not_in_record` the tab runs `refresh` once, which has to read the part of the
   conversation, or the agent's conversation, that holds the call, and then asks again.
-  `refresh` says whether that part was read and holds the call. Only then does a second
-  `not_in_record` say that the record lost the call. Otherwise the tab says that the
-  output couldn't be read, and "Try again" reads the part again.
+  `refresh` says whether that part was read, whether or not the call was in it. Only then
+  does a second `not_in_record` say that the record lost the call. Otherwise the tab says
+  that the output couldn't be read, and "Try again" reads the part again. bunki-core gives
+  its latest window where the record has none at the place asked for. That one isn't the
+  part, so it counts only when it lists the call or is the whole record.
 - "Try again" is there only when another try can help: for `unreadable`, and when no answer
-  came. A status the page doesn't know gets a sentence too.
+  came. A status the page doesn't know gets a sentence too. A press takes the button away,
+  so the focus goes to the tab's own button.
 - The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
   "+" before each line, unless something was left out at the end of the first: then the
   second starts a box of its own, so the gap isn't taken for the other's.
