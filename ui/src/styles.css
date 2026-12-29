@@ -38,6 +38,11 @@
   --press: var(--rail-selected-press);
 }
 
+/* It keeps its fill under the pointer: its edge answers there. */
+.rail-new {
+  --hover: var(--accent-tint);
+}
+
 /* Tree and Flat lie on the fill other buttons turn to. Under the pointer the
  * one that isn't chosen keeps it, and its word gets the full ink. */
 .rail-view-part {
@@ -62,6 +67,30 @@
   --sunken: var(--sheet-sunken);
   --hover: var(--sheet-hover);
   --press: var(--sheet-press);
+}
+
+/* The pane beside a conversation is panel, with the panel's grounds and inks.
+ * The words that float over it have the ground of a picked row. */
+.pane.beside {
+  --surface: var(--rail-selected);
+  --line: var(--rail-line);
+  --ink: var(--rail-ink);
+  --ink-2: var(--rail-ink-2);
+  --accent: var(--rail-working);
+  --working: var(--rail-working);
+  --off: var(--rail-off);
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
+  --picked: var(--rail-selected);
+}
+
+.pane.over {
+  --picked: var(--accent-tint);
+}
+
+.pane.beside .current {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
 }
 
 /* A held message's button keeps the main surfaces' white fill on the rail. */
@@ -218,10 +247,10 @@ code,
 }
 
 /*
- * The sheet: what the window shows lies on the one element that has this class,
- * and nothing else has its colours and its shadow. Its edge is drawn as a
- * shadow, since a border would take room from what lies on it. The top line and the far shadow show in dark alone, where a
- * shadow says little.
+ * The sheet: what the window shows lies on the element that has this class, one
+ * at a time, and nothing else has its colours and its shadow. Its edge is drawn as a
+ * shadow, since a border would take room from what lies on it. The top line and the
+ * far shadow show in dark alone, where a shadow says little.
  */
 .sheet {
   border-radius: var(--r-3);
@@ -235,7 +264,8 @@ code,
  * its column: placed by itself it would go beside the layer below, in a third
  * column, and leave the second one no width.
  */
-.main {
+.main,
+.pane.over {
   grid-column: 2;
   margin: 0 var(--s-2) var(--s-2) 0;
 }
@@ -243,6 +273,7 @@ code,
 /* A window at most 420 pixels high gives its height to the text. */
 @media (max-height: 420px) {
   .main,
+  .pane.over,
   .tasks.over {
     margin-bottom: 0;
     border-bottom-right-radius: 0;
@@ -250,12 +281,17 @@ code,
   }
 }
 
-/* What the list covered takes no press while the list is there and for a
- * moment after it has gone: this lies over it, with nothing to see. */
+/* What the list covered takes no press while the list is there: this lies over
+ * it, with nothing to see. For a moment after the list has gone, all of it stays
+ * when the list went by itself, and only the spot the person pressed otherwise. */
 .veil {
   z-index: 8;
   grid-row: 2 / -1;
-  grid-column: 2;
+  grid-column: 2 / -1;
+}
+
+.veil.spot {
+  position: fixed;
 }
 
 /*
@@ -330,6 +366,7 @@ code,
   height: 34px;
   padding: 0;
   border: 0;
+  border-radius: var(--r-6);
   background: none;
   color: var(--rail-ink-2);
 }
@@ -389,29 +426,61 @@ code,
   background: var(--rail-line);
 }
 
+/* The scroll box under the fold button has room of its own over the first item,
+ * for the line round it. */
+.tasks.bar .fold-row {
+  padding-bottom: var(--s-1);
+}
+
 /* The bar is narrow, and its words need the width. */
 .tasks.bar .rail-scroll {
   padding-inline: var(--s-1);
 }
 
-/* The menu stays where it is while the sessions under it scroll. */
+/* The menu stays where it is while the sessions under it scroll. It's a grid so
+ * that an item can lie over its neighbours by its z-index alone. */
 .menu {
+  display: grid;
   flex: none;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0 var(--s-2) var(--s-1);
 }
 
-/* The list's edge, for a drag or the arrow keys. It lies clear of the rows and
- * of all but a pixel of the scrollbar. */
-.list-edge {
+/* The list's edge and the pane's, for a drag or the arrow keys. A line in the
+ * middle shows under the pointer and through a drag. */
+.list-edge,
+.pane-edge {
   position: absolute;
   z-index: 1;
   top: 0;
-  right: -8px;
   bottom: 0;
   width: 9px;
   cursor: col-resize;
   user-select: none;
   touch-action: none;
+}
+
+.list-edge::after,
+.pane-edge::after {
+  content: "";
+  position: absolute;
+  top: var(--s-3);
+  bottom: var(--s-3);
+  left: 4px;
+  width: 2px;
+  border-radius: var(--r-1);
+}
+
+.list-edge:hover::after,
+.list-edge:active::after,
+.pane-edge:hover::after,
+.pane-edge:active::after {
+  background: var(--accent);
+}
+
+/* Clear of the rows and of all but a pixel of the scrollbar. */
+.list-edge {
+  right: -8px;
 }
 
 .menu-item {
@@ -420,8 +489,8 @@ code,
   gap: 10px;
   width: 100%;
   height: 32px;
-  padding: 0 7px;
-  border: 1px solid transparent;
+  padding: 0 var(--s-2);
+  border: 0;
   border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink);
@@ -483,21 +552,25 @@ code,
   outline-offset: -1px;
 }
 
+/* The column keeps the bar's width: "Workspaces" in bold is as wide as its
+ * item, and would widen the whole bar's items otherwise. */
 .icon-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-1);
 }
 
 .icon-item {
   position: relative;
   display: grid;
-  align-content: center;
+  place-content: center;
   justify-items: center;
+  gap: 2px;
   width: 100%;
   height: 52px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--r-2);
+  border: 0;
+  border-radius: 10px;
   background: var(--rail);
   color: var(--rail-ink-2);
 }
@@ -507,9 +580,20 @@ code,
   line-height: var(--lh-bar);
 }
 
+/* The line lies round the item, outside its fill, and over the item below, whose
+ * fill would cover its lowest pixel under the pointer. */
+.menu-item.current {
+  position: relative;
+}
+
+/* The focus ring reaches over the items beside it, the current one too. */
+.menu :focus-visible {
+  z-index: 1;
+}
+
 .menu-item.current,
 .icon-item.current {
-  border-color: var(--rail-selected-line);
+  box-shadow: 0 0 0 1px var(--rail-selected-line);
   background: var(--rail-selected);
   color: var(--rail-ink);
   font-weight: 600;
@@ -539,7 +623,7 @@ code,
 .icon-item .menu-badge {
   position: absolute;
   top: 2px;
-  left: 36px;
+  left: 38px;
 }
 
 /* A number with no fill of its own covers the icon's lines behind it. */
@@ -547,22 +631,29 @@ code,
   background: inherit;
 }
 
-/* The third column holds nothing yet and takes no space. */
-.context {
-  display: none;
-}
-
+/* An icon in the middle of a square. The button's word comes after it, past the
+ * square's edge, where only a screen reader finds it. */
 .refresh,
 .new-window {
-  padding: var(--s-1) var(--s-3);
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-1);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0 0 0 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-2);
   background: none;
-  color: inherit;
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  cursor: pointer;
+  color: var(--rail-ink-2);
+  white-space: nowrap;
+}
+
+.topbar .icon,
+.chooser .icon {
+  flex: none;
 }
 
 /* The list's own sentences start where its rows' marks do. */
@@ -2544,9 +2635,9 @@ code,
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: var(--s-4);
+  gap: 6px;
   padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4));
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
   color: var(--rail-ink);
   -webkit-app-region: drag;
   user-select: none;
@@ -2629,14 +2720,32 @@ code,
   color: var(--ink-2);
 }
 
+/* The workspace's name, which leads to the workspaces. A long one is cut, never
+ * the arrow after it. */
 .topbar-workspace {
-  margin: 0;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
   color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.topbar-name {
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.topbar-workspace .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
 }
 
 .topbar-fill {
@@ -2838,22 +2947,26 @@ code,
 }
 
 /*
- * Overview (Overview.tsx): one column in the middle of the main area, and in it
- * an entry of two lines for each session, under a heading for its state.
+ * Overview (Overview.tsx) and the workspaces (Chooser.tsx): one column in the
+ * middle of the main area, and in it an entry of two lines for each session,
+ * under a heading for its state, or for each workspace.
  */
-.overview {
+.overview,
+.chooser {
   max-width: 44rem;
   margin: 0 auto;
 }
 
-.overview h2 {
+.overview h2,
+.chooser h2 {
   margin: 0 0 2px;
   font-size: var(--t-title);
   line-height: var(--lh-title);
   font-weight: 600;
 }
 
-.overview-lead {
+.overview-lead,
+.chooser-lead {
   margin: 0 0 18px;
   color: var(--ink-2);
   font-size: var(--t-row);
@@ -2867,7 +2980,8 @@ code,
   font-weight: 600;
 }
 
-.overview-entry {
+.overview-entry,
+.chooser-choice {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3194,54 +3308,52 @@ code,
   margin: var(--s-1) 0 0;
 }
 
-/* The chooser: a window with no workspace, or one niwa no longer lists. */
-.chooser h2 {
-  font-size: var(--t-title);
-  line-height: var(--lh-title);
-}
-
+/* The workspaces. Their column and lines are Overview's, further up. */
 .chooser-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-  margin: var(--s-4) 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.chooser-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-1);
-  width: 100%;
-  padding: var(--s-3) var(--s-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-1);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.chooser-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.chooser-name {
-  font-weight: 600;
+.chooser-name,
+.chooser-root,
+.chooser-state {
+  display: block;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
 }
 
-.chooser-root {
+.chooser-root,
+.chooser-state {
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
 }
 
+.chooser-root.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .chooser-make {
-  padding: var(--s-1) var(--s-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-1);
+  margin-top: var(--s-3);
+  padding: 5px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
   background: none;
   color: var(--ink);
-  font: inherit;
-  cursor: pointer;
+  font-weight: 600;
 }
 
 /*
@@ -3571,6 +3683,214 @@ code,
 }
 
 /*
+ * The pane of a conversation (SidePane.tsx): its tabs over what the picked one
+ * shows, which scrolls. Beside the conversation it's part of the panel. In the
+ * conversation's place it's the sheet, placed as .main is, with the text at a
+ * conversation's size.
+ */
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-row: 3;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink);
+}
+
+/* The setup band is over the conversation alone, so the pane starts beside it. */
+.pane.beside {
+  grid-row: 2 / -1;
+  grid-column: 3;
+  padding-left: 2px;
+}
+
+/* The panel shows between the sheet and the pane by the sheet's edge alone. */
+.main.paned {
+  margin-right: 0;
+}
+
+/* The conversation under the pane keeps its size and where it's scrolled to. */
+.main.covered {
+  visibility: hidden;
+}
+
+/* Clear of what the pane shows and of all but a pixel of the conversation's
+ * scrollbar. The list's edge has the rest. */
+.pane-edge {
+  left: -1px;
+}
+
+/* The title bar's button for the pane, blue while the pane is there. */
+.pane-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.pane-button[aria-pressed="true"] {
+  color: var(--rail-working);
+}
+
+.pane.over {
+  overflow: hidden;
+}
+
+.pane-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 6px var(--s-2);
+}
+
+.pane-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pane-tab {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink-2);
+}
+
+.pane-tab.current {
+  background: var(--picked);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pane.beside .pane-tab.current {
+  box-shadow: 0 0 0 1px var(--rail-selected-line);
+}
+
+.pane-back {
+  flex: none;
+  padding: 5px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 14px 14px;
+}
+
+.pane-text {
+  max-width: 700px;
+  margin: 0 auto;
+}
+
+.pane-note {
+  margin: 7px var(--s-2);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.step-run-list {
+  margin-bottom: var(--s-4);
+}
+
+.step-run-name {
+  margin: 2px var(--s-2) var(--s-1);
+  font-size: var(--t-row);
+  font-weight: 600;
+  line-height: var(--lh-row);
+  overflow-wrap: anywhere;
+}
+
+.step-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row is no button. Its ground shows which one the words in full are for. */
+.step-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: 7px var(--s-2);
+  border-radius: var(--r-2);
+}
+
+.step-row.told {
+  background: var(--hover);
+}
+
+.step-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.step-row .mark {
+  line-height: 0;
+}
+
+.step-row .mark-shape {
+  margin: 3px 0;
+  vertical-align: top;
+}
+
+.step-done {
+  color: var(--off);
+}
+
+.step-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.step-time {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.step-tip {
+  left: 30px;
+}
+
+.step-tip.up {
+  top: auto;
+  bottom: 100%;
+}
+
+.step-full {
+  display: block;
+}
+
+.pane.over .pane-note,
+.pane.over .step-words,
+.pane.over .step-run-name {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.pane.over .step-row .mark-shape {
+  margin: 5px 0;
+}
+
+.pane.over .step-time {
+  margin: 2px 0;
+}
+
+/*
  * The question before a session is removed (RemoveQuestion.tsx). It covers the
  * main area, whose edge cuts the dimming at its corners. A card taller than that
  * area scrolls in .remove-room, so the dimming stays put.
@@ -3668,8 +3988,9 @@ code,
 
 /*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill changes, and the ink of the header's grey dots
- * and of a row for what a session ran, so nothing moves or resizes. Other
+ * place that says how: the fill changes, so nothing moves or resizes. The ink
+ * of the header's grey dots and of a row for what a session ran goes with it,
+ * and two looks further down. Other
  * controls with a rule of their own, such as Tree and Flat in the list, have it
  * beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
@@ -3697,6 +4018,20 @@ code,
 :root summary:active,
 :root a:active {
   background: var(--press);
+}
+
+/* Around the sheet, a grey icon turns to ink, and New session's edge to
+ * the accent. The workspace's name stays grey. */
+:root .rail-fold:enabled:hover,
+:root .icon-item:enabled:hover,
+:root .refresh:enabled:hover,
+:root .new-window:enabled:hover,
+:root .pane-button[aria-pressed="false"]:enabled:hover {
+  color: var(--rail-ink);
+}
+
+:root .rail-new:enabled:hover {
+  border-color: var(--accent);
 }
 
 /*

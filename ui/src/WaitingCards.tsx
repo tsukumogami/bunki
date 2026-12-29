@@ -14,7 +14,7 @@ import { WAITING_ON_YOU, waitedWords, type SessionWaits } from "./waits";
 export const OPEN_SESSION = "Open the session";
 // STOPPED_ON_QUESTION is true whether that question is the recorded one or not,
 // and STOPPED_ON_SOMETHING when nobody knows what the session is stopped on.
-export const STOPPED_ON_QUESTION = "The session is stopped on a question in its conversation.";
+export const STOPPED_ON_QUESTION = "The session is stopped on a question in its conversation. It may be another one.";
 export const STOPPED_ON_SOMETHING = "The session is stopped on something in its conversation.";
 
 interface Props {
