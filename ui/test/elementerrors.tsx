@@ -72,6 +72,7 @@ test("a failed comparison of values that hold elements is as short", () =>
       ["a long list", Array.from({ length: 500 }, () => main), [tasks]],
       ["lists in lists", [[main]], [[tasks]]],
       ["objects", { at: main }, { at: tasks }],
+      ["objects with getters", { get at() { return main; } }, { get at() { return tasks; } }],
       ["maps", new Map([["at", main]]), new Map([["at", tasks]])],
       ["sets", new Set([main]), new Set([tasks])],
       ["an event", click, new FakeEvent("click")],

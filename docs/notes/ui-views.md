@@ -385,8 +385,7 @@ listener that used the press calls `preventDefault`, and the next one leaves a p
 the document, so they're asked in the order they were added. The search field comes only once
 the window has a workspace, so App adds its own anew then, after the field's.
 
-A test that compares two elements says so with `assert.ok(a === b)`: a failed
-`assert.equal` prints both, and through them the whole page, which takes gigabytes.
+How a test compares two elements is in [ui-tests.md](ui-tests.md).
 
 ## The search by name
 

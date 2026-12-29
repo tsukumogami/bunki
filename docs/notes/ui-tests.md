@@ -16,16 +16,19 @@ npm test -- rail.test.tsx --test-name-pattern=gone  # tests whose name matches
 ```
 
 Keep the `--` before the arguments: npm otherwise takes a setting for its own
-and drops it without a word. The runner refuses a file that isn't in `test/` and
-any setting it doesn't know, before it builds anything. The settings:
+and drops it without a word. The runner refuses a name that isn't a test file in
+`test/`, and any setting it doesn't know, before it builds anything. Run it once
+at a time in a checkout: each run builds into `ui/.test-build`, and a second one
+deletes the files of the first. The settings:
 
 - `--test-concurrency=<n>`: how many files run at once. Without it node picks
   the number.
 - `--memory-limit=<MB>`: how much memory one file's process may hold, 8192
   unless given.
 - `--test-timeout=<ms>`: how long one file may take, 1800000 (30 minutes) unless
-  given. This one is node's own. The longest file takes about 4 minutes on an
-  ordinary hosted run and has come to 10 on a slow one.
+  given. It's that long because the longest file, about 4 minutes on an ordinary
+  hosted run, has taken more than 10 on a slow hosted Linux machine. node gets
+  the same limit, and the runner holds each file to it as well (below).
 
 node counts a file with no test that matches the name pattern as passed, so
 look at the count of tests in a filtered run.
@@ -43,7 +46,9 @@ elements by tag and class instead: `strictEqual: got <main class="main">,
 expected <nav class="tasks">`. It covers `equal`, `strictEqual`, `deepEqual`,
 `deepStrictEqual`, `partialDeepStrictEqual` and the `not` forms, for elements
 and for lists and objects that hold them. What passes and what fails stays
-node's own answer. Don't get the same effect by hiding an element's links:
+node's own answer. The setup knows an element by its `nodeType` and `nodeName`,
+which have to stay plain fields in `ui/test/dom.ts`: it doesn't see them behind a
+getter. Don't get the same effect by hiding an element's links:
 `deepEqual` would then call two different elements equal.
 
 The setup covers only those comparisons, and only in files the runner built. An
@@ -59,6 +64,13 @@ together with its file, the output names the file, and the run fails. node's own
 test runner is held to the same limit, and ends the whole run. A file's process
 that grew before it noted its name is ended too, and the output says that the
 file isn't known.
+
+The runner times each file too. node's own report of a timeout comes first where
+it works, but some versions (26.15) name only the test that hung, not its file.
+So a file whose process is still there 5 seconds after the limit is ended with
+everything under it, and the output says `test/<file> took longer than <limit>
+and was ended.` A file that passes the limit and then ends by itself is named as
+well. Either way the run fails.
 
 The memory has to include what the system compressed or swapped out: the text of
 a failed comparison compresses so well that the resident size stays small. On
@@ -81,8 +93,14 @@ On an interrupt, or when `npm` itself was ended, the runner halts `node --test`,
 lists what is under it and ends all of it. When it can't, because the list can't
 be read or the runner itself was ended with `kill -9`, each test process ends
 itself: a thread that `testsetup.mjs` starts looks every second whether the
-runner is still there. A process that a test started isn't covered by that last
-case, nor when it outlives its own test file.
+runner is still there.
+
+Some processes that a test starts get past all of this, so a test ends what it
+starts. The runner finds a process through the one that started it. When that
+one is gone, because the test's file has ended or because a shell put the process
+in the background and left, nobody measures the process or ends it, even while the
+file still runs. And where each test process has to end itself, as above, the
+ones that tests started go on.
 
 `ui/test/runnercopy.ts` runs a copy of the runner in a folder of its own, with
 limits of its own. The tests of the runner use it (`testscript.test.ts`,
