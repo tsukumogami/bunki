@@ -209,6 +209,18 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     return () => layer.removeEventListener("mousedown", stay);
   }, [veiled, spot]);
 
+  // The page's CSP takes no style attribute, so the widths are set here,
+  // before the browser draws. This comes before the effect that looks where the
+  // fold button is now: the widths can move it.
+  const layout = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (layout.current === null || side.current === null) {
+      return;
+    }
+    side.current.style.width = `${listShown ? frame.list : frame.column}px`;
+    layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
+  }, [frame.column, frame.list, listShown]);
+
   // After a change of shape that came by itself, as with the window's width, the
   // left side has something else under the pointer and takes no press for
   // SETTLE_MS, the fold button included. After the person's own act it takes one
@@ -329,17 +341,6 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     },
   }));
   const start = places.find((item) => item.name === "new");
-
-  // The page's CSP takes no style attribute, so the widths are set here,
-  // before the browser draws.
-  const layout = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (layout.current === null || side.current === null) {
-      return;
-    }
-    side.current.style.width = `${listShown ? frame.list : frame.column}px`;
-    layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
-  }, [frame.column, frame.list, listShown]);
 
   return (
     <div className="layout" ref={layout} onClickCapture={notePress}>

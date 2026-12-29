@@ -385,10 +385,11 @@ conversation last open, with the number of replies it has given since, and shows
 every session. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
 is pressed. After each of these the next press works at once. Only the spot where the person picked
-something in the laid-over list, or pressed beside it, takes no second press within 700 ms. When
-the list folds or comes back by itself, everything it changed waits that long. In a conversation
-scrolled up, the first item whose top is in view stays where it was, or the line at the upper edge
-when one item fills the view. One at its end stays there. A message half written stays as it is.
+something in the laid-over list, or pressed beside it, takes no second press within 700 ms, nor does
+that of a press on the button when folding moved it, as zoomed in on a low window. When the list
+folds or comes back by itself, everything it changed waits that long. In a conversation scrolled up,
+the first item whose top is in view stays where it was, or the line at the upper edge when one item
+fills the view. One at its end stays there. A message half written stays as it is.
 
 - test: `ui/test/boxplace.test.tsx` "scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is" 4069772d10fa
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb

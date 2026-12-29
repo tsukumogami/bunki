@@ -123,20 +123,22 @@ test("a list put away by a key, or by what stays where it was, leaves nothing ov
 
 test("the fold button leaves nothing where it was pressed while it keeps its place, and the square when folding moved it", async (t) => {
   const tick = clock(t);
-  // Zoomed in on a low window the page scrolls under the list, and the bar ends that.
+  // Zoomed in on a low window the page scrolls under the list, and the bar's
+  // width, once it's set, ends that.
   let scrolled = 0;
-  Reflect.set(FakeElement.prototype, "getBoundingClientRect", () => ({ top: 48 - scrolled }));
+  let side: FakeElement | undefined;
+  Reflect.set(FakeElement.prototype, "getBoundingClientRect", () => ({ top: side?.style["width"] === "304px" ? 48 - scrolled : 48 }));
   try {
     for (const width of [600, 1600]) {
       await withPage({ width }, async (page) => {
+        side = page.side;
         for (const from of [0, 34]) {
           if (page.left === "bar") {
             await page.click(page.fold);
           }
+          assert.equal(page.side.style["width"], "304px");
           scrolled = from;
-          const pressed = page.send(page.fold, at(40, 31));
-          scrolled = 0;
-          await pressed;
+          await page.send(page.fold, at(40, 31));
           assert.equal(page.left, "bar");
           assert.deepEqual(covers(page), from === 0 ? "nothing" : [`${40 - HALF}px`, `${31 - HALF}px`, `${SPOT}px`, `${SPOT}px`], `${width} wide, scrolled ${from}`);
           await tick(SETTLE_MS);
@@ -160,6 +162,14 @@ test("the layer stays while the list is there, and a list opened again keeps it"
     await open(page);
     await tick(SETTLE_MS);
     assert.ok(veiled(page));
+    // Opened again while the square was still there, the layer is another one.
+    await page.send(one(page.root, "veil"), at(200, 300));
+    assert.notEqual(covers(page), "nothing");
+    await open(page);
+    assert.equal(covers(page), "all");
+    const down = new FakeEvent("mousedown");
+    await page.send(one(page.root, "veil"), down);
+    assert.ok(down.defaultPrevented, "a press beside the list opened again takes the focus from it");
   });
 });
 
