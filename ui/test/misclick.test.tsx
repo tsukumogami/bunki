@@ -118,7 +118,7 @@ interface Rect {
 const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button"]);
 const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 // HEAD is the height of a conversation's header, its two lines in their padding.
-const HEAD = 58;
+const HEAD = 63;
 
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of

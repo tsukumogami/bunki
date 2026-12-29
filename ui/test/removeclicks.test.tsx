@@ -6,8 +6,8 @@
 // places it for a window of a given width, so a click is made at a point and
 // lands on whatever the page has there by then.
 //
-// Layout's sizes are taken from the page in headless Chrome at 1280, 640 and
-// 480 pixels wide, beside a list of 304 pixels.
+// Layout's sizes are taken from the page in headless Chrome; the header's, the
+// menu's and the card's at 1200 and 480 pixels wide. The list is 304 pixels wide.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
@@ -47,7 +47,7 @@ interface Rect {
 const RAIL = 304;
 const TOP = 44;
 const LINE = 22;
-const HEAD = 58;
+const HEAD = 63;
 const LETTER = 6.1;
 const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button"]);
 // How tall these are with the room round them, whatever their text.
@@ -55,9 +55,9 @@ const TALL: Record<string, number> = { textarea: 76, button: 32, legend: 104, la
 const LABEL_OVER_BOX = 54;
 // The question's card: its width at most, the room between it and the main area's
 // edges, its own padding, its text's lines and letters, and its buttons across.
-const CARD = { width: 420, room: 16, top: 12, side: 14, line: 24, letter: 6.9, gap: 8, button: 32 };
-const BUTTON_WIDTH: Record<string, number> = { [REMOVE_SESSION]: 133, [KEEP]: 75 };
-const MENU = { width: 200, right: 10, padding: 4, item: 32 };
+const CARD = { width: 420, room: 16, top: 13, side: 15, line: 24, letter: 6.5, gap: 8, button: 32 };
+const BUTTON_WIDTH: Record<string, number> = { [REMOVE_SESSION]: 138, [KEEP]: 77 };
+const MENU = { width: 200, right: 10, padding: 5, item: 32 };
 
 function px(value: string | undefined): number {
   return Number.parseFloat(value ?? "") || 0;
@@ -166,7 +166,7 @@ class Layout {
     const area = this.area();
     const items = elements(el).filter((e) => e.getAttribute("role") === "menuitem");
     const height = 2 * MENU.padding + MENU.item * items.length;
-    return { top: area.top + HEAD - 8, left: area.left + area.width - MENU.right - MENU.width, width: MENU.width, height };
+    return { top: area.top + HEAD - 13, left: area.left + area.width - MENU.right - MENU.width, width: MENU.width, height };
   }
 
   private menuItems(el: FakeElement): { el: FakeElement; rect: Rect }[] {

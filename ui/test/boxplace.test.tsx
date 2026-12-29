@@ -27,7 +27,7 @@ Reflect.set(globalThis, "requestAnimationFrame", () => 1);
 Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
 // HEADER is the header's height. It stands over what scrolls, on a low window too.
-const HEADER = 60;
+const HEADER = 63;
 
 // HEIGHTS is each part's height, by class.
 const HEIGHTS: [string, number][] = [
