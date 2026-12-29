@@ -522,7 +522,9 @@ So a workspace renamed while its window keeps the focus has its old name there u
 reads. One more comes when the window's last session leaves the list (`useReadOnceEmptied`), since the
 session list doesn't say that niwa no longer lists the workspace: once per change, not for an empty
 list with a problem, and in a hidden page only once it's in sight. A window whose workspace had no
-sessions hears of it with the next of the other reads.
+sessions hears of it with the next of the other reads. And one comes when a workspace that niwa couldn't
+read, and so left out, can be read again (`askWorkspaces` in `ui/src/unread.ts`), in a hidden page also
+only once it's in sight. After a failure the timer makes it again, not each session list.
 A read that nobody asked for and that finds niwa not ready leaves an open form as it is
 (`keepsForm` in NewTask.tsx). These reads say nothing by themselves: an answer equal to the last
 changes nothing on the page, and one that misses no workspace the last one had doesn't ask for a new

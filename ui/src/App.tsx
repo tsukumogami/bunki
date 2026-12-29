@@ -308,7 +308,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // once the page is in sight.
   const askedAgainOver = useRef<Workspaces | null>(null);
   useEffect(() => {
-    if (askWorkspaces && askedAgainOver.current !== workspaces && presence?.hidden() !== true) {
+    if (!askWorkspaces) {
+      // The next one that can be read again is another matter, also over the
+      // same document.
+      askedAgainOver.current = null;
+    } else if (askedAgainOver.current !== workspaces && presence?.hidden() !== true) {
       askedAgainOver.current = workspaces;
       readByItself();
     }

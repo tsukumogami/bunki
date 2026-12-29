@@ -372,6 +372,38 @@ test("the read made for a workspace that can be read again waits while the windo
   });
 });
 
+test("a workspace that can't be read once more, and then can, has the workspaces read again each time", async () => {
+  await withSessions(async (page, core, host) => {
+    const all = core.workspaces;
+    const unread = [{ subject: WREN, error: "couldn't read it" }];
+    core.problems = unread;
+    core.workspaces = all.filter((w) => w.root !== WREN);
+    await page.poll();
+    await host.event("focus");
+    core.reads = 0;
+    // The read made for it is still out as the workspace can't be read again.
+    let come = () => {};
+    core.late = new Promise((resolve) => (come = resolve));
+    core.problems = [];
+    await page.poll();
+    assert.equal(core.reads, 1);
+    core.problems = unread;
+    await page.poll();
+    core.late = null;
+    await act(async () => come());
+    await settle();
+    core.problems = [];
+    core.workspaces = all;
+    await page.poll();
+    assert.equal(core.reads, 2);
+    await page.poll();
+    await host.pass(3 * WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 2, "and no more");
+    await page.click(name(page));
+    entry(page, "wren");
+  });
+});
+
 test("after a read that brought no list the workspaces are read every few seconds on any screen, until one does", async () => {
   for (const what of ["failing", "unready"] as const) {
     const [core, host] = [new Counting(), new Host()];
