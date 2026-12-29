@@ -360,10 +360,10 @@ burst split by a permission request gives each part its own calls. All of it is 
 
 - A call's id is a hash of the harness's own, so it stays the same wherever a read
   starts. A call with none goes by its line's id.
-- `about` and `files` are all that's told of what a call was given. A command or an agent is
-  named by its own `description`, exactly as written; a command without one by its program's name, and
-  as "a command" when its first word isn't a plain name, since `TOKEN=... npm test`
-  would show the token. No other tool's `description` is read: it can be what the
+- `about` and `files` are all that's told of what a call was given. A command or an
+  agent is named by its own `description`, exactly as written; a command without one
+  by its program's name, and as "a command" when its first word isn't a plain name,
+  since `TOKEN=... npm test` would show the token. No other tool's `description` is read: it can be what the
   tool sends. A file is named by its path in the session's folder and, anywhere
   else, by its name alone. The paths are compared as text; no file is looked at.
   When it isn't clear where a path leads, it counts as outside. An absolute one is
@@ -372,10 +372,10 @@ burst split by a permission request gives each part its own calls. All of it is 
   and `C:/a` give the last part alone, and so does every path with a backslash.
   The cost is that a relative `(group)/a`, `@scope/a` or `[id]/a` in the folder
   shows only `a`. When the path of the folder the session was in takes more than
-  4,096 bytes in the record it isn't used, since reading it costs its length for every call,
-  and the file shows its name alone. Space around a path is dropped first. The words are cut at 200 characters and a
-  file's name at 1,024. A command has no files at all, not a count of zero, because
-  nobody knows.
+  4,096 bytes in the record, it isn't used, since reading it costs its length for
+  every call, and the file shows its name alone. Space around a path is dropped
+  first. The words are cut at 200 characters and a file's name at 1,024. A command
+  has no files at all, not a count of zero, because nobody knows.
 - Nothing is taken from what a result says but its size. How the call ended comes
   from the marks beside it.
 - None of it changes with time alone: no age and no growing size, since the store

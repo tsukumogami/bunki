@@ -532,10 +532,11 @@ const (
 var CallStates = []string{CallRunning, CallBackground, CallDone, CallFailed, CallDenied, CallStopped, CallUnknown}
 
 // CallFact is what a burst's list tells the page of one tool call: nothing else of
-// what the call was given or answered is in it. About, at most 200 characters, can
-// be a command's or an agent's description exactly as it was given, or the name of
-// a command's program, so a command of one word can be there whole, and so can one
-// its description repeats. A permission line, an item of its own, still says what
+// what the call was given or answered is in it. About, at most 200 characters, says
+// what a read or a change was of, or which other tool was used. For a command or an
+// agent it can be the description exactly as it was given, or the name of a
+// command's program, so a command of one word can be there whole, and so can one its
+// description repeats. A permission line, an item of its own, still says what
 // its request was about, a command itself included. ID is a hash of the harness's
 // id. Files are the files it names, one at most with today's tools, each at most
 // 1,024 characters: the path in the session's folder or, when a file isn't clearly

@@ -147,6 +147,35 @@ export interface Item {
   tool?: string;
   outcome?: PermissionOutcome;
   reason?: string;
+  // list is a burst's calls in the record's order, its latest 200.
+  list?: CallFact[];
+  // more is how many calls of the burst came before those in list.
+  more?: number;
+}
+
+// CallFact is what a burst's list tells of one tool call. The page doesn't use
+// it yet.
+export interface CallFact {
+  // id is a hash of the harness's id for the call.
+  id: string;
+  // kind is what the call was.
+  kind: "command" | "read" | "change" | "agent" | "other";
+  // about says in at most 200 characters what the call did.
+  about: string;
+  // files are the files a read or a change names: the path in the session's
+  // folder, or the name alone when a file isn't clearly in it.
+  files?: string[];
+  // file_count is how many files the call names.
+  file_count?: number;
+  // state is whether the call is at work or how it ended; unknown when the
+  // record doesn't say.
+  state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
+  // at is when the call started.
+  at?: string;
+  // ended_at is when it ended, absent while it's at work or not known.
+  ended_at?: string;
+  // size is the result's, in bytes, absent when there's no result or no text in it.
+  size?: number;
 }
 
 export interface Conversation {
