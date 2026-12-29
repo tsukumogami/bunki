@@ -2687,7 +2687,7 @@ const SCROLLING_KEYS = [
 ] as const;
 
 for (const name of BUTTONS) {
-  // scrolled shows a settled card in a long conversation, part of the way down.
+  // scrolled shows a settled card in a conversation that scrolls, part of the way down.
   const scrolled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
     const core = new FakeCore();
     core.tasks = [task("alpha", 0, PERMISSION)];
@@ -3073,7 +3073,8 @@ test("typing in a question's own answer goes on as a permission card arrives abo
 });
 
 // asked opens a conversation with a question of four choices, long enough to
-// scroll, and gives its radios.
+// scroll, and gives its radios. before is how many messages stand above it: the
+// fewer, the faster it draws.
 async function asked(t: TestContext, body: (page: Page, core: FakeCore, radios: FakeElement[]) => Promise<void>, before = 40): Promise<void> {
   const core = waitingCore();
   core.items.set("other", messages(before));
