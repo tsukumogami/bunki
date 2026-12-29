@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 process.env.TZ = "Europe/Berlin";
-const { clock, dayWords, sameDay, timeWords } = await import("../src/times");
+const { clock, dayWords, fullWords, sameDay, timeWords } = await import("../src/times");
 const { waitedWords } = await import("../src/waits");
 
 const at = (...parts: [number, number, number, number, number]) => new Date(...parts).getTime();
@@ -44,6 +44,13 @@ test("a time in a line has its day when that isn't today, and one the page can't
   assert.equal(timeWords("2026-12-17T08:05:00Z", now), "9:05");
   assert.equal(timeWords("2026-12-16T08:05:00Z", now), "16 Dec 9:05");
   assert.equal(timeWords("soon", now), "soon");
+});
+
+test("a time in full has its date, year and seconds, in the zone it's read in", () => {
+  assert.equal(fullWords("2026-12-16T08:12:00Z"), "16 December 2026, 9:12:00");
+  assert.equal(fullWords("2026-12-16T23:30:05.9Z"), "17 December 2026, 0:30:05", "the day is the reader's too");
+  assert.equal(fullWords("2026-01-01T03:04:59Z", "America/New_York"), "31 December 2025, 22:04:59");
+  assert.equal(fullWords("soon"), "soon");
 });
 
 test("no other file of the page turns a date into a time of day itself", () => {

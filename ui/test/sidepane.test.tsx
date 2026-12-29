@@ -94,7 +94,7 @@ test("none, unreadable and a lost connection are each said in a sentence, and no
 test("a step's name as koto has it and its full time show by pointer and by key", async () => {
   await withView(steps(running(RUN)), async (view) => {
     const row = view.all("step-row")[2]!;
-    const words = "running_the_tests2026-12-16T21:50:00Z";
+    const words = "running_the_tests16 December 2026, 21:50:00";
     assert.deepEqual(shownTips(view), []);
     assert.equal(row.getAttribute("tabindex"), "0");
     await view.send(row, "pointerover");
@@ -111,14 +111,23 @@ test("a step's name as koto has it and its full time show by pointer and by key"
   });
 });
 
+test("a step's short time and its full one are the same moment, in the reader's zone", async () => {
+  const late: StepRun = { ...BARE, history: [{ state: "review", entered_at: "2026-12-16T02:30:07Z" }] };
+  await withView(<StepsTab steps={running(late)} lost={false} onGone={noop} now={NOW} timeZone="America/New_York" />, async (view) => {
+    assert.deepEqual(rows(view), [["now", "Review", "15 Dec 21:30"]]);
+    await view.send(view.all("step-row")[0]!, "focusin");
+    assert.deepEqual(shownTips(view), ["review15 December 2026, 21:30:07"]);
+  });
+});
+
 test("one row at a time shows its words, the pointer's before the focus's", async () => {
   await withView(steps(running(RUN)), async (view) => {
     const [first, second] = view.all("step-row");
     await view.send(first!, "focusin");
     await view.send(second!, "pointerover");
-    assert.deepEqual(shownTips(view), ["implementation2026-12-16T21:10:00Z"]);
+    assert.deepEqual(shownTips(view), ["implementation16 December 2026, 21:10:00"]);
     await view.send(second!, "pointerout");
-    assert.deepEqual(shownTips(view), ["entry2026-12-15T21:00:00Z"]);
+    assert.deepEqual(shownTips(view), ["entry15 December 2026, 21:00:00"]);
   });
 });
 
@@ -128,7 +137,7 @@ test("a step that goes from under the pointer leaves the words to the focus", as
     await view.draw(steps(running(RUN)));
     assert.deepEqual(shownTips(view), []);
     await view.send(view.all("step-row")[0]!, "focusin");
-    assert.deepEqual(shownTips(view), ["entry2026-12-15T21:00:00Z"]);
+    assert.deepEqual(shownTips(view), ["entry15 December 2026, 21:00:00"]);
   });
 });
 

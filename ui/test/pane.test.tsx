@@ -632,7 +632,7 @@ test("where the pane was, the conversation takes no press for 700 ms, and all of
   });
 });
 
-test("the stylesheet: the covered conversation is hidden and keeps its size, and the pane starts under the title bar", () => {
+test("the stylesheet: the covered conversation is hidden but still laid out, and the pane starts under the title bar", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const value = (selector: string, property: string) =>
     rules

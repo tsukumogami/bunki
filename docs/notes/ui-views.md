@@ -973,10 +973,16 @@ The pane keeps the width it's shown at while the person moves the list's edge, w
 stops where the conversation has its 400 pixels. A pane that the window had narrowed is
 shown at less than its chosen width, and would take what a narrower list leaves, so the
 list couldn't have it back. So a move of the list's edge makes the shown width the
-chosen one there. A press that moves nothing and a drag that's called off don't. One
-case is left: in a window 960 to 1023 pixels wide a narrower list can bring the pane
-back, and then only folding the pane lets the list be 304 wide again. The drag that
-brought the pane back can still go to where it began.
+chosen one there. A press that moves nothing and a drag that's called off don't.
+
+Two cases are left. The pane has no room when the window is narrower than the list's
+width and 720. A narrower list can bring it back, from a window 960 wide on, and then
+only folding the pane lets the list be as wide as it was: that's up to 1023 with the list
+at 304, and up to 1119 with the list at its widest, 400. The drag that brought the pane
+back can still go to where it began. And while the pane is enlarged the list can be made
+wider than leaves the pane its 320: in a window 1100 wide a list of 400 leaves it 300, so
+"Back to the conversation" shows the conversation with the pane folded. A narrower list
+brings the pane back there too.
 
 Both edges show one line, drawn by one rule, under the pointer and through a drag.
 
@@ -986,8 +992,9 @@ rule for the sheet's place or its corners names `.pane.over` beside `.main`.
 
 The Steps tab (`ui/src/StepsTab.tsx`) reads what the step line reads and lists each
 workflow's steps, oldest first and the current one last. A state's name is put in
-words by `stepWords`, with koto's own name and the full time in a box that shows by
-pointer and by key. That box opens upwards but for the first two rows, so it never
+words by `stepWords`, with koto's own name and the full time (`fullWords` in
+`times.ts`, in the computer's zone like the short one) in a box that shows by pointer and
+by key. That box opens upwards but for the first two rows, so it never
 makes the pane scroll. A workflow without `history` says "The step history can't be
 read." over the one step that's known, its state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed

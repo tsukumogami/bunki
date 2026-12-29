@@ -2,8 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Mark } from "./Mark";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP, type StepLineState } from "./StepLine";
 import { stepWords } from "./stepWords";
+import { fullWords, timeWords } from "./times";
 import type { StepRun } from "./types";
-import { timeWords } from "./waits";
 
 export const NO_STEPS = "No workflow is running in this session.";
 export const STEPS_LOST = "The connection is lost, so the steps can't be read.";
@@ -114,7 +114,7 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
       )}
       <span className={up ? "head-tip step-tip up" : "head-tip step-tip"} role="tooltip" id={`${id}raw`} hidden={!told}>
         {state}
-        {at !== undefined && <span className="step-full">{at}</span>}
+        {at !== undefined && <span className="step-full">{fullWords(at, timeZone)}</span>}
       </span>
     </li>
   );

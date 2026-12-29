@@ -3594,7 +3594,9 @@ code,
   margin-right: 0;
 }
 
-/* The conversation under the pane keeps its size and where it's scrolled to. */
+/* Hidden this way the conversation under the pane is still laid out, so it keeps
+ * where it's scrolled to. Without the pane beside it it's wider, and holds the
+ * place being read as at any change of its width. */
 .main.covered {
   visibility: hidden;
 }
