@@ -2714,7 +2714,9 @@ code,
   outline-color: var(--rail-ink);
 }
 
+/* Beside a long workspace name the wordmark keeps its width and its one line. */
 .wordmark-heading {
+  flex: none;
   margin: 0;
   font-size: inherit;
   line-height: inherit;
@@ -2733,6 +2735,7 @@ code,
   font-size: var(--t-wordmark);
   line-height: var(--lh-wordmark);
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
