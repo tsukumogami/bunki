@@ -542,9 +542,10 @@ func TestWhereARunBelongsReachesThePage(t *testing.T) {
 
 // storesKoto is a script that stands in for koto and for the stores it writes to:
 // a folder for the local store and one for the shared one, under a made-up home.
-// Beside each session it keeps the settings the session was opened with. An answer
-// that comes with any others is refused as koto refuses another store, and one that
-// comes with the same is written into the folder of the store they name.
+// Beside each session it keeps the settings the session was opened with. A session
+// opened on the shared store refuses an answer that comes with any others. One
+// opened on the local store takes it there, and a copy goes into the shared store
+// when the answer's settings name that.
 const storesKoto = `#!/bin/sh
 home=HOME
 given() { env | grep '^KOTO_SESSION_' | sort; }

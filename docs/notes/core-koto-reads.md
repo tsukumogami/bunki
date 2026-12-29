@@ -251,13 +251,15 @@ After any other end bunki reads the question again before it says anything
     an answer, with the `command` for that.
   - `other_answer`: koto was called and another answer stands. `not_taken`: koto
     takes no answer to the question any more, and this machine's own store doesn't
-    show why.
+    show why. `closed`: koto was called, didn't say it applied the answer, and the
+    question is closed without one.
 - `answered`: the question was no longer open before the press, so nothing was sent.
   With an `answer` that's what stands. With the reason `closed` nobody answered it:
   its asker took it back, or it was settled without an answer.
 - `not_known`: koto was stopped at its limit, or ended without a word, or says it
-  applied the answer and the question doesn't show it. bunki never calls that not
-  recorded.
+  applied the answer, and the question read again settles nothing. If it shows
+  another answer, that's `other_answer`. If it's closed without one, that's `closed`,
+  unless koto said it applied the answer: then it stays `not_known`.
 
 A `recorded` answer with `not_uploaded` is on this machine alone. Its `command` is
 the one koto printed, and is missing when koto named none or bunki withheld it
