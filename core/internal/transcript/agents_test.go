@@ -1,0 +1,583 @@
+package transcript
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// agentsHome is a made-up session with agents.
+type agentsHome struct {
+	t      *testing.T
+	task   tasks.Task
+	record string
+	dir    string
+	r      *Agents
+}
+
+func newAgentsHome(t *testing.T) *agentsHome {
+	t.Helper()
+	src, task, record := setupBytes(t, []byte(jsonLine(t, sessionLine("user", 0, map[string]any{
+		"origin": map[string]any{"kind": "human"}, "message": map[string]any{"content": "Tidy the report."},
+	}))))
+	h := &agentsHome{t: t, task: task, record: record, r: NewAgents(src)}
+	h.dir = filepath.Join(strings.TrimSuffix(record, ".jsonl"), "subagents")
+	if err := os.MkdirAll(h.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// at is a time n seconds into the made-up session.
+func at(n float64) string {
+	start := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	return start.Add(time.Duration(n * float64(time.Second))).Format(time.RFC3339Nano)
+}
+
+func jsonLine(t *testing.T, l map[string]any) string {
+	t.Helper()
+	raw, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw) + "\n"
+}
+
+func sessionLine(typ string, n float64, more map[string]any) map[string]any {
+	l := map[string]any{"type": typ, "sessionId": fixtureSession, "timestamp": at(n)}
+	for k, v := range more {
+		l[k] = v
+	}
+	return l
+}
+
+// agentLine is a line of agent id's own record.
+func agentLine(id, typ string, n float64, more map[string]any) map[string]any {
+	l := sessionLine(typ, n, more)
+	l["agentId"], l["isSidechain"] = id, true
+	if l["message"] == nil {
+		l["message"] = map[string]any{"content": "Look at the module."}
+	}
+	return l
+}
+
+func (h *agentsHome) add(path string, lines ...map[string]any) {
+	h.t.Helper()
+	var out string
+	for _, l := range lines {
+		out += jsonLine(h.t, l)
+	}
+	appendTo(h.t, path, []byte(out))
+}
+
+// agent writes the record of an agent at work from second from to second to, and
+// its small file, unless small is nil.
+func (h *agentsHome) agent(id string, from, to float64, small map[string]any) {
+	h.t.Helper()
+	path := filepath.Join(h.dir, "agent-"+id+".jsonl")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+	h.add(path, agentLine(id, "user", from, nil), agentLine(id, "assistant", to, nil))
+	if small != nil {
+		h.small(id, small)
+	}
+}
+
+func (h *agentsHome) small(id string, small map[string]any) {
+	h.t.Helper()
+	raw, err := json.Marshal(small)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, "agent-"+id+".meta.json"), raw, 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func about(id string) map[string]any {
+	return map[string]any{"agentType": "helper", "description": "job of " + id, "toolUseId": "toolu_" + id}
+}
+
+func with(m map[string]any, k string, v any) map[string]any { m[k] = v; return m }
+
+// notice is the harness's notice of agent id's end. One with no status has no
+// line for it.
+func notice(id, status string) string {
+	if status != "" {
+		status = "<status>" + status + "</status>\n"
+	}
+	return "<task-notification>\n<task-id>" + id + "</task-id>\n<tool-use-id>toolu_other</tool-use-id>\n" +
+		"<output-file>/x</output-file>\n" + status + "<summary>done <status>failed</status></summary>\n</task-notification>"
+}
+
+// The four lines a notice can be on.
+func queuedNotice(n float64, id, status string) map[string]any {
+	return sessionLine("queue-operation", n, map[string]any{"operation": "enqueue", "content": notice(id, status)})
+}
+
+func userNotice(n float64, id, status string) map[string]any {
+	return sessionLine("user", n, map[string]any{
+		"origin": map[string]any{"kind": "task-notification"}, "message": map[string]any{"content": notice(id, status)},
+	})
+}
+
+func attachedNotice(n float64, id, status string) map[string]any {
+	return sessionLine("attachment", n, map[string]any{"attachment": map[string]any{
+		"type": "queued_command", "commandMode": "task-notification", "prompt": notice(id, status),
+	}})
+}
+
+func noticeToAgent(starter string, n float64, id, status string) map[string]any {
+	return agentLine(starter, "user", n, map[string]any{
+		"isMeta": true, "origin": map[string]any{"kind": "task-notification"},
+		"message": map[string]any{"content": "[SYSTEM NOTIFICATION - NOT USER INPUT]\n" + notice(id, status)},
+	})
+}
+
+// launch is the result of the call that started agent id.
+func launch(n float64, id string, waited bool) map[string]any {
+	result := map[string]any{"agentId": id, "status": "async_launched", "isAsync": true}
+	if waited {
+		result = map[string]any{"agentId": id, "status": "completed"}
+	}
+	return sessionLine("user", n, map[string]any{
+		"toolUseResult": result,
+		"message":       map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_" + id, "content": "ok"}}},
+	})
+}
+
+func (h *agentsHome) list(live bool) pagedata.Agents {
+	h.t.Helper()
+	return h.r.List(context.Background(), h.task, live)
+}
+
+// settled lists until the background read is done.
+func (h *agentsHome) settled() pagedata.Agents {
+	h.t.Helper()
+	for {
+		if doc := h.list(true); doc.Status != pagedata.AgentsReading {
+			return doc
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (h *agentsHome) want(live bool, want map[string]string) {
+	h.t.Helper()
+	doc := h.list(live)
+	if doc.Status != pagedata.AgentsRead {
+		h.t.Fatalf("the list's status is %q", doc.Status)
+	}
+	got := map[string]string{}
+	for _, a := range doc.Agents {
+		got[a.ID] = a.State
+	}
+	if len(got) != len(want) {
+		h.t.Fatalf("listed %v, want %v", got, want)
+	}
+	for id, state := range want {
+		if got[id] != state {
+			h.t.Errorf("agent %s is %q, want %q", id, got[id], state)
+		}
+	}
+}
+
+func listedIDs(doc pagedata.Agents) (out []string) {
+	for _, a := range doc.Agents {
+		out = append(out, a.ID)
+	}
+	return out
+}
+
+func TestAgentsStates(t *testing.T) {
+	h := newAgentsHome(t)
+	for _, id := range []string{"queued", "user", "attached", "failed", "stopped", "killed", "waited", "working", "nostatus"} {
+		h.agent(id, 1, 9, about(id))
+	}
+	h.agent("bare", 1, 9, nil)
+	h.agent("marked", 1, 9, with(about("marked"), "finished", true))
+	h.agent("byhand", 1, 9, with(about("byhand"), "stoppedByUser", true))
+	h.agent("errored", 1, 9, about("errored"))
+	errored := launch(10, "errored", false)
+	delete(errored, "toolUseResult")
+	errored["toolUseResult"] = "Error"
+	errored["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["is_error"] = true
+	// Started 1 second before its last line, so an end there would count.
+	h.add(h.record, launch(8, "working", false), queuedNotice(10, "queued", "completed"), userNotice(10, "user", "completed"),
+		attachedNotice(10, "attached", "completed"), queuedNotice(10, "failed", "failed"), queuedNotice(10, "stopped", "stopped"),
+		queuedNotice(10, "killed", "killed"), launch(10, "waited", true), errored, queuedNotice(10, "nostatus", ""))
+
+	want := map[string]string{
+		"queued": "finished", "user": "finished", "attached": "finished", "failed": "failed", "stopped": "stopped",
+		"killed": "stopped", "waited": "finished", "working": "working", "nostatus": "working", "bare": "working",
+		"marked": "finished", "byhand": "stopped", "errored": "unknown",
+	}
+	h.want(true, want)
+	for id, state := range want {
+		if state == "working" {
+			want[id] = "unknown"
+		}
+	}
+	h.want(false, want)
+
+	for _, a := range h.list(true).Agents {
+		if a.ID == "bare" {
+			if a.Name != "bare" || a.Kind != "" || a.Call != "" {
+				t.Errorf("an agent with no small file is %+v", a)
+			}
+			continue
+		}
+		if a.Name != "job of "+a.ID || a.Kind != "helper" || a.Call != pageCallID("toolu_"+a.ID) || a.At != at(1) || a.Parent != "" {
+			t.Errorf("listed %+v", a)
+		}
+		if a.ID == "failed" && a.EndedAt != at(10) || a.ID == "working" && a.EndedAt != "" {
+			t.Errorf("agent %s ended at %q", a.ID, a.EndedAt)
+		}
+	}
+}
+
+func TestAgentsOddSmallFile(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, map[string]any{"description": strings.Repeat("\u00e9", 201), "parentAgentId": "../one"})
+	a := h.list(true).Agents[0]
+	if a.Name != strings.Repeat("\u00e9", 200) || a.Parent != "" {
+		t.Errorf("listed %+v", a)
+	}
+}
+
+func TestAgentsTheNoticeDecides(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, with(about("one"), "finished", true))
+	h.add(h.record, queuedNotice(10, "one", "failed"))
+	h.want(true, map[string]string{"one": "failed"})
+}
+
+func TestAgentsWorkAgain(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("late", 1, 16, about("late"))
+	h.agent("soon", 1, 15, about("soon"))
+	h.agent("again", 1, 30, about("again"))
+	// The second copy, as the notice is delivered, isn't another end.
+	h.add(h.record, queuedNotice(10, "late", "completed"), queuedNotice(10, "soon", "completed"), userNotice(20, "late", "completed"),
+		queuedNotice(10, "again", "failed"), sessionLine("queue-operation", 31, map[string]any{
+			"operation": "enqueue", "content": strings.Replace(notice("again", "completed"), "done", "done again", 1)}))
+	want := map[string]string{"late": "working", "soon": "finished", "again": "finished"}
+	h.want(true, want)
+	h.r = NewAgents(h.r.src)
+	h.want(true, want)
+
+	h.add(filepath.Join(h.dir, "agent-soon.jsonl"), agentLine("soon", "assistant", 40, nil))
+	want["soon"] = "working"
+	h.want(true, want)
+	want["soon"], want["late"] = "unknown", "unknown"
+	h.want(false, want)
+}
+
+func TestAgentsOfAgents(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("top", 1, 9, about("top"))
+	h.agent("inner", 2, 5, with(about("inner"), "parentAgentId", "top"))
+	h.agent("viasession", 3, 5, with(about("viasession"), "parentAgentId", "top"))
+	h.agent("other", 4, 9, about("other"))
+	h.add(filepath.Join(h.dir, "agent-top.jsonl"), noticeToAgent("top", 6, "inner", "failed"),
+		noticeToAgent("another", 7, "other", "failed"))
+	h.add(h.record, queuedNotice(6, "viasession", "completed"), queuedNotice(10, "top", "completed"))
+	h.want(true, map[string]string{"top": "finished", "inner": "failed", "viasession": "finished", "other": "working"})
+	doc := h.list(true)
+	if got := listedIDs(doc); !slices.Equal(got, []string{"other", "top", "viasession", "inner"}) {
+		t.Errorf("listed in the order %v", got)
+	}
+	if doc.Agents[3].Parent != "top" {
+		t.Errorf("the inner agent's starter is %q", doc.Agents[3].Parent)
+	}
+}
+
+func TestAgentsTakeOnlyWhatTheHarnessSays(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, about("one"))
+	typed := userNotice(10, "one", "failed")
+	typed["origin"] = map[string]any{"kind": "human"}
+	elsewhere := queuedNotice(10, "one", "failed")
+	elsewhere["sessionId"] = "another"
+	taken := queuedNotice(10, "one", "failed")
+	taken["operation"] = "remove"
+	quoted := sessionLine("assistant", 10, map[string]any{"message": map[string]any{"content": notice("one", "failed")}})
+	h.add(h.record, typed, elsewhere, taken, quoted)
+	h.want(true, map[string]string{"one": "working"})
+}
+
+func TestAgentsAreCutAtTheLimit(t *testing.T) {
+	var all []pagedata.AgentFact
+	add := func(id, parent, state string, n int) {
+		all = append(all, pagedata.AgentFact{ID: id, Parent: parent, State: state, At: at(float64(n))})
+	}
+	add("holder", "", "finished", 0)
+	add("deep", "holder", "working", 1)
+	add("early", "", "working", 2)
+	for i := range 202 {
+		add(fmt.Sprintf("done%03d", i), "early", "finished", 10+i)
+	}
+	got, more := arrange(all)
+	if len(got) != 200 || more != 5 {
+		t.Fatalf("listed %d and %d more, want 200 and 5", len(got), more)
+	}
+	order := listedIDs(pagedata.Agents{Agents: got})
+	want := []string{"early", "done201", "done200"}
+	if !slices.Equal(order[:3], want) || !slices.Equal(order[198:], []string{"holder", "deep"}) {
+		t.Errorf("listed %v ... %v", order[:3], order[198:])
+	}
+	if slices.Contains(order, "done004") || !slices.Contains(order, "done005") {
+		t.Error("the ones left out aren't those started first")
+	}
+
+	// Two that name each other as starters are listed, once each.
+	got, more = arrange([]pagedata.AgentFact{{ID: "a", Parent: "b", State: "working"}, {ID: "b", Parent: "a"}})
+	if len(got) != 2 || more != 0 {
+		t.Errorf("listed %v", got)
+	}
+}
+
+func TestAgentsNoneOrUnreadable(t *testing.T) {
+	h := newAgentsHome(t)
+	status := func(want string) {
+		t.Helper()
+		if doc := h.list(true); doc.Status != want || len(doc.Agents) != 0 {
+			t.Errorf("the list is %+v, want status %q and no agent", doc, want)
+		}
+	}
+	status(pagedata.AgentsNone)
+	if err := os.Remove(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	status(pagedata.AgentsNone)
+	// The files of an agent it started are nowhere, or under another session.
+	h.add(h.record, launch(1, "gone", false))
+	status(pagedata.AgentsUnreadable)
+	if err := os.Mkdir(h.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	status(pagedata.AgentsUnreadable)
+
+	h.task.Session.Agent = "other"
+	status(pagedata.AgentsNone)
+	h.task.Session.Agent = "claude"
+	if err := os.Remove(h.record); err != nil {
+		t.Fatal(err)
+	}
+	status(pagedata.AgentsNone)
+}
+
+func TestAgentsFollowNoLink(t *testing.T) {
+	outside := t.TempDir()
+	secret := map[string]any{"description": "planted"}
+	raw, _ := json.Marshal(secret)
+	if err := os.WriteFile(filepath.Join(outside, "small"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := func(h *agentsHome, to, from string) {
+		t.Helper()
+		if err := os.Symlink(to, from); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, nil)
+	h.agent("two", 1, 9, about("two"))
+	link(h, filepath.Join(outside, "small"), filepath.Join(h.dir, "agent-one.meta.json"))
+	link(h, filepath.Join(h.dir, "agent-two.jsonl"), filepath.Join(h.dir, "agent-linked.jsonl"))
+	for _, name := range []string{"agent-a.b.jsonl", "agent-.jsonl", "agent-a_b.jsonl", "agent-..jsonl", "one.jsonl"} {
+		if err := os.WriteFile(filepath.Join(h.dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := h.list(true)
+	if got := listedIDs(doc); !slices.Equal(got, []string{"one", "two"}) || doc.Agents[0].Name != "one" {
+		t.Errorf("listed %+v", doc.Agents)
+	}
+
+	for _, folder := range []string{"subagents", ""} {
+		h := newAgentsHome(t)
+		h.agent("one", 1, 9, about("one"))
+		from := filepath.Join(strings.TrimSuffix(h.record, ".jsonl"), folder)
+		to := filepath.Join(t.TempDir(), "moved")
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+		link(h, to, from)
+		if doc := h.list(true); doc.Status != pagedata.AgentsUnreadable || len(doc.Agents) != 0 {
+			t.Errorf("with a link at %q the list is %+v", folder, doc)
+		}
+	}
+}
+
+func TestAgentsOneUnreadableFile(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("big", 1, 9, with(about("big"), "more", strings.Repeat("x", smallLimit)))
+	h.agent("torn", 1, 9, nil)
+	if err := os.WriteFile(filepath.Join(h.dir, "agent-torn.meta.json"), []byte(`{"description":"to`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.agent("fine", 1, 9, about("fine"))
+	h.agent("starter", 1, 9, about("starter"))
+	h.agent("under", 1, 9, with(about("under"), "parentAgentId", "starter"))
+	h.add(h.record, queuedNotice(10, "big", "completed"))
+	if os.Getuid() != 0 {
+		if err := os.Chmod(filepath.Join(h.dir, "agent-starter.jsonl"), 0); err != nil {
+			t.Fatal(err)
+		}
+		// Its starter's record would say how it ended.
+		h.want(true, map[string]string{"big": "finished", "torn": "working", "fine": "working", "starter": "working", "under": "unknown"})
+	}
+	for _, a := range h.list(true).Agents {
+		if named := a.Name != a.ID; named != (a.ID != "big" && a.ID != "torn") {
+			t.Errorf("agent %s is named %q", a.ID, a.Name)
+		}
+	}
+}
+
+func TestAgentsReadInTheBackground(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, about("one"))
+	filler := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 1<<20)}})
+	h.add(h.record, filler, filler, filler, filler, filler, queuedNotice(10, "one", "failed"))
+
+	h.r.place <- struct{}{} // another session's read
+	for range 3 {
+		doc := h.list(true)
+		if doc.Status != pagedata.AgentsReading || len(doc.Agents) != 1 || doc.Agents[0].State != "" || doc.Agents[0].Name != "job of one" {
+			t.Fatalf("while it reads the list is %+v", doc)
+		}
+	}
+	<-h.r.place
+	if doc := h.settled(); doc.Status != pagedata.AgentsRead || doc.Agents[0].State != "failed" {
+		t.Fatalf("after the read the list is %+v", doc)
+	}
+
+	// A read that's stopped, or that fails, says so once, and the next request
+	// reads again.
+	h.r = NewAgents(h.r.src)
+	h.r.place <- struct{}{}
+	life, stop := context.WithCancel(context.Background())
+	if doc := h.r.List(life, h.task, true); doc.Status != pagedata.AgentsReading {
+		t.Fatalf("the list is %+v", doc)
+	}
+	stop()
+	if doc := h.settled(); doc.Status != pagedata.AgentsUnreadable || len(doc.Agents) != 0 {
+		t.Fatalf("after a read that was stopped the list is %+v", doc)
+	}
+	<-h.r.place
+	if doc := h.settled(); doc.Status != pagedata.AgentsRead || doc.Agents[0].State != "failed" {
+		t.Fatalf("read again, the list is %+v", doc)
+	}
+}
+
+// However many requests come while a session's records are read, one read runs.
+func TestAgentsReadASessionOnceAtATime(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, about("one"))
+	filler := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 1<<20)}})
+	h.add(h.record, filler, filler, filler, filler, filler)
+	h.r.place = make(chan struct{}) // a read starts, and ends, when the test takes part
+	for range 20 {
+		h.list(true)
+	}
+	<-h.r.place
+	for range 20 {
+		h.list(true)
+	}
+	h.r.place <- struct{}{}
+	h.settled()
+	select {
+	case <-h.r.place:
+		t.Error("a second read of the session was waiting")
+	default:
+	}
+}
+
+func TestAgentsStopInTheMiddleOfARead(t *testing.T) {
+	h := newAgentsHome(t)
+	h.add(h.record, queuedNotice(10, "one", "failed"))
+	life, stop := context.WithCancel(context.Background())
+	stop()
+	e := newAgentEnds()
+	if err := e.readAll(life, []starter{{path: h.record}}, fixtureSession); err == nil || e.read[""].info != nil {
+		t.Error("a read went on after bunki-core was told to stop")
+	}
+}
+
+func TestAgentsRecordLongerThanOneRead(t *testing.T) {
+	was := agentCaps
+	defer func() { agentCaps = was }()
+	agentCaps = fsread.Caps{MaxBytes: 2 << 10, MaxLine: 1 << 20}
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, about("one"))
+	h.agent("two", 1, 9, about("two"))
+	long := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 9<<10)}})
+	h.add(h.record, launch(2, "one", false), long, queuedNotice(10, "one", "completed"), long, queuedNotice(10, "two", "failed"))
+	h.want(true, map[string]string{"one": "finished", "two": "failed"})
+}
+
+// What a record grew by is read, a line only once it's whole, and what was read
+// before isn't read again.
+func TestAgentsReadWhatWasAdded(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, about("one"))
+	h.want(true, map[string]string{"one": "working"})
+	line := jsonLine(t, queuedNotice(10, "one", "completed"))
+	appendTo(t, h.record, []byte(line[:len(line)/2]))
+	h.want(true, map[string]string{"one": "working"})
+	appendTo(t, h.record, []byte(line[len(line)/2:]))
+	h.want(true, map[string]string{"one": "finished"})
+
+	marks := h.r.marksOf(mustResolve(t, h.record))
+	info, err := os.Stat(h.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := marks.ends.read[""]; r.next != info.Size() || marks.ends.behind([]starter{{path: h.record}}) != 0 {
+		t.Errorf("read to %d of %d", r.next, info.Size())
+	}
+
+	h.agent("new", 11, 12, about("new"))
+	h.small("one", with(about("one"), "description", "another job"))
+	doc := h.list(true)
+	if got := listedIDs(doc); !slices.Equal(got, []string{"new", "one"}) || doc.Agents[1].Name != "another job" {
+		t.Errorf("listed %+v", doc.Agents)
+	}
+}
+
+func mustResolve(t *testing.T, path string) string {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return real
+}
+
+func TestAgentsKeepsFewSessions(t *testing.T) {
+	r := NewAgents(Source{})
+	first := r.marksOf("0")
+	for i := 1; i < maxMarks; i++ {
+		r.marksOf(fmt.Sprint(i))
+	}
+	if r.marksOf("0") != first {
+		t.Error("a session's marks went while there was room")
+	}
+	r.marksOf("more")
+	if len(r.kept) != maxMarks || r.kept["1"] != nil || r.kept["0"] != first {
+		t.Error("the session asked for longest ago isn't the one that went")
+	}
+}

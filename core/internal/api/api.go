@@ -87,6 +87,7 @@ type Server struct {
 	guard         *guard.Guard
 	messenger     Messenger
 	conversations ConversationSource
+	agents        AgentLister
 	page          fs.FS
 	convSlots     chan struct{}
 
@@ -354,6 +355,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/changes", s.changes)
 	mux.HandleFunc("GET /api/lineage", s.lineageDoc)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
+	mux.HandleFunc("GET /api/tasks/{id}/agents", s.taskAgents)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
 	mux.HandleFunc("GET /api/tasks/{id}/wait", s.taskWait)

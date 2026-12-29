@@ -153,6 +153,12 @@ showed about 30 seconds after the window went. bunki's own page opens no feed ye
 it still asks for each thing by the clock, so for now koto is asked when the page
 asks, and none of those records is looked at or read for a window.
 
+bunki-core can also list the agents a session started, with how each stands. It
+reads that only when it's asked: which files the harness keeps for the session's
+agents, the small file about each, and what says how they ended in the session's
+record and in those of the agents that started others. bunki's own page doesn't
+ask for it yet.
+
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there
