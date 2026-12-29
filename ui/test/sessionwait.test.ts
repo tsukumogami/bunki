@@ -157,15 +157,15 @@ test("a harness hold's sentence names what it asks, and a stop with nothing to w
   assert.equal(sessionWaits([task("a")], new Map([["a", stopped]]), ctx, modes as never).get("a")?.sentence, STUCK_SENTENCE);
 });
 
-test("a time reads HH:MM today and D Mon HH:MM on another day, in the viewer's zone", () => {
+test("a time reads H:MM today and D Mon H:MM on another day, in the viewer's zone", () => {
   assert.equal(line([{ kind: "time", at: "2026-12-17T14:30:00Z", met: false }]), "Waiting until 14:30");
   assert.equal(line([{ kind: "time", at: "2026-12-18T14:30:00Z", met: false }]), "Waiting until 18 Dec 14:30");
   // The zone decides the hour and the day: 19:30 UTC is 14:30 in New York,
   // and 03:00 UTC on the 18th is still the 17th there.
   assert.equal(timeWords("2026-12-17T19:30:00Z", NOW, "America/New_York"), "14:30");
   assert.equal(timeWords("2026-12-18T03:00:00Z", NOW, "America/New_York"), "22:00");
-  assert.equal(timeWords("2026-12-18T03:00:00Z", NOW, ZONE), "18 Dec 03:00");
-  assert.equal(timeWords("2026-01-02T08:05:00Z", NOW, ZONE), "2 Jan 08:05");
+  assert.equal(timeWords("2026-12-18T03:00:00Z", NOW, ZONE), "18 Dec 3:00");
+  assert.equal(timeWords("2026-01-02T08:05:00Z", NOW, ZONE), "2 Jan 8:05");
   assert.equal(timeWords("soon", NOW, ZONE), "soon", "a time the page can't read shows as koto gave it");
 });
 

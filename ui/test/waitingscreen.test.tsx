@@ -282,7 +282,7 @@ test("three sessions that wait show three cards and the count 3, each named; nee
     assert.equal(lines(b), "3 sessions wait on you.");
     assert.deepEqual(cards(b), ["perm 1", "deep 1", "ender 1"], "the one that's answered here first, then the longest wait");
     assert.deepEqual(byClass(b, "waiting-under").map((e) => e.textContent), ["under lead", "under second"], "each says whose it is, unless it's a top session");
-    assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["now", "2m", "1m"], "how long each has waited");
+    assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["now", "2 min", "1 min"], "how long each has waited");
     // The rows say it of the same three.
     const saying = byClass(root, "task").filter((row) => part(row, "state-word") === "Waiting on you");
     assert.deepEqual(saying.map((row) => part(row, "task-name")).sort(), ["deep", "ender", "perm"]);
@@ -293,8 +293,8 @@ test("three sessions that wait show three cards and the count 3, each named; nee
     // Closed, a card says its session's name, its age and what it asks, each once.
     assert.equal(first.textContent, "Question lead/1?");
     assert.deepEqual(byClass(b, "waiting-card").slice(1).map((c) => c.textContent), [
-      " Waiting on you deep 2munder leadQuestion lead/1?Open the session",
-      " Waiting on you ender 1munder secondQuestion second/1?Open the session",
+      " Waiting on you deep 2 min2 minutesunder leadQuestion lead/1?Open the session",
+      " Waiting on you ender 1 min1 minuteunder secondQuestion second/1?Open the session",
     ]);
     // The fake core reads no raiser (404), so neither need can tell whether
     // its raiser is stopped on it, and each says so. The card names the raiser.
@@ -525,7 +525,7 @@ test("a card opens its session, by its name and by its button, and a question no
       await click(b);
     }
     assert.deepEqual(picked, ["child", "top", "child", "top"]);
-    assert.equal(raiserLine(s), "anchor-far · 1m", "koto's name for a raiser that isn't listed");
+    assert.equal(raiserLine(s), "anchor-far · 1 min1 minute", "koto's name for a raiser that isn't listed");
     await click(one(byClass(s, "need-raiser"), "raiser"));
     assert.equal(picked.at(-1), "top");
   });

@@ -1,6 +1,7 @@
 import { memo, useRef, useState } from "react";
 import { answerRequest, type Answer, type Fetch } from "./api";
 import type { Card } from "./types";
+import { askWords } from "./toolWords";
 
 // ENDED says a press answered nothing, bunki-core having refused it as ended. It
 // doesn't say the request has ended: a later permission wait can make the same
@@ -92,6 +93,33 @@ function unseen(text: string, full: string): string {
   return `${more}${where} ${characters === 1 ? "isn't" : "aren't"} shown yet.`;
 }
 
+// Asks says what the session wants to do. A tool bunki has no words for is
+// named in readable form, and its own name shows over that on hover and with
+// the focus on it; a screen reader hears both. For the others the name is the
+// sentence's title alone, so they add no Tab stop before Allow once.
+function Asks({ tool }: { tool: string }) {
+  const { words, name } = askWords(tool);
+  if (name === undefined) {
+    return (
+      <p className="label" title={tool}>
+        {words}
+      </p>
+    );
+  }
+  return (
+    <p className="label">
+      {words}{" "}
+      <span className="tool-name" tabIndex={0}>
+        {name}
+        <span className="tool-raw">
+          <span className="tool-gap">, </span>
+          {tool}
+        </span>
+      </span>
+    </p>
+  );
+}
+
 // PermissionCard shows a permission request the task's session is waiting
 // on, with Allow once and Deny. The command or input goes in as a text
 // child, which React escapes. A shortened card says how much isn't shown yet
@@ -174,7 +202,7 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
 
   return (
     <section className="permission-card" aria-label="Permission request" ref={section}>
-      <p className="label">Asks to use {card.tool}</p>
+      <Asks tool={card.tool} />
       {card.touches_bunki && <p className="warning">This touches bunki's own files.</p>}
       <CardText key={card.id} text={card.text} whole={text} />
       {/* The line stays once all is shown, unseen but taking the room it

@@ -11,7 +11,7 @@ import { App, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { EARLIER_FAILED, EARLIER_LOADING, EARLIER_MESSAGES } from "../src/Conversation";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
-import { columnOf, layOut, type LaidOut } from "./column";
+import { columnOf, HEIGHTS, layOut, type LaidOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -153,8 +153,8 @@ async function withPage(t: TestContext, core: WindowCore, body: (page: Page) => 
         return [];
       }
       return list.childNodes
-        .filter((n): n is FakeElement => n instanceof FakeElement)
-        .map((li) => /Item \d+/.exec(li.textContent)?.[0] ?? li.textContent);
+        .filter((n): n is FakeElement => n instanceof FakeElement && n.hasAttribute("data-item"))
+        .map((li) => elements(li).find((e) => e.hasClass("text"))?.textContent ?? li.textContent);
     },
     control: () => all().find((e) => e.hasClass("earlier-control")),
     controlBeforeItems() {
@@ -292,7 +292,7 @@ function laidOut(t: TestContext): void {
 
 // topOf is how far the item naming text is under the column's upper edge.
 function topOf(text: string): number {
-  const li = elements(dom.document.body).find((e) => e.getAttribute("data-item") !== null && /Item \d+/.exec(e.textContent)?.[0] === text);
+  const li = elements(dom.document.body).find((e) => e.getAttribute("data-item") !== null && elements(e).some((c) => c.hasClass("text") && c.textContent === text));
   assert.ok(li !== undefined, `${text} is shown`);
   return layout.rect(li).top - layout.rect(region()).top;
 }
@@ -333,6 +333,25 @@ test("Earlier messages keeps the reading position, at the end of the view and sc
     assert.equal(topOf("Item 15"), -60, KEPT);
     assert.equal(region().scrollTop, 1560);
   });
+});
+
+test("the day over the first message goes to an earlier one that loads, and the message being read stays put", async (t) => {
+  // A day line's row and the gap under it are 26 pixels.
+  layout = layOut((el) => (el.hasClass("day-line") ? 26 : HEIGHTS(el)));
+  t.after(layout.remove);
+  // Item 55 is the first loaded, under the control's 40 and its day. The
+  // person reads it part of the way down, or has its day at the view's top.
+  for (const [scrolled, top] of [[96, -30], [50, 16]] as const) {
+    await withPage(t, new WindowCore(95, 40), async (page) => {
+      const days = () => elements(dom.document.body).filter((e) => e.hasClass("day-line")).length;
+      await scrollTo(scrolled);
+      assert.deepEqual([topOf("Item 55"), days()], [top, 1]);
+      await page.earlier();
+      assert.deepEqual(page.texts(), range(15, 95));
+      assert.deepEqual([topOf("Item 55"), days()], [top, 1], KEPT);
+    });
+    t.mock.timers.reset();
+  }
 });
 
 test("reading back when a poll adds items during and after an Earlier load, the item being read stays put", async (t) => {
