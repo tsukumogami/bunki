@@ -94,11 +94,11 @@ type needTree struct {
 	// lack that session's, whose old tree's entry may be gone.
 	joined time.Time
 
-	// taken are the needs taken over from the entries of trees that joined, with
-	// their raisers, the questions for somebody else and the settled ones, each
-	// where a partial answer since has moved it. They're shown beside held's until
+	// taken is what was taken over from the entries of trees that joined: needs
+	// with their raisers, questions for somebody else and settled ones. A partial
+	// answer moves a question among the three. They're shown beside held's until
 	// a whole answer that began since the last of them joined, which is compared
-	// with them too (took).
+	// with the needs here too (took).
 	taken needs.Answer
 
 	// number is the last read's. status and failed say how it went: failed when

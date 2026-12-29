@@ -591,6 +591,35 @@ func TestRunRecordsEachShownNeedsRaiserOnce(t *testing.T) {
 	}
 }
 
+// A question that moves takes its raiser along: the raiser goes with the last
+// need it raised, and comes back with one that comes to the person.
+func TestMovedKeepsTheRaisersOfItsNeeds(t *testing.T) {
+	read := func(on map[string]string) Answer {
+		t.Helper()
+		var items []string
+		for _, raiser := range []string{"anchor-one", "anchor-two"} {
+			if on[raiser] != "" {
+				items = append(items, kotoItem(map[string]string{"identity": `"` + raiser + `/000000000001"`, "raised_by": `"` + raiser + `"`, "waiting_on": `"` + on[raiser] + `"`}))
+			}
+		}
+		a := Run(context.Background(), &fakeKoto{res: kotorun.Result{Stdout: []byte(okAnswer(items...))}}, kotorun.Anchor{})
+		if a.Status != pagedata.NeedsOK {
+			t.Fatalf("Run = %+v, want ok", a)
+		}
+		return a
+	}
+	const me, session = "person:owner", "session:anchor-x"
+	both := read(map[string]string{"anchor-one": me, "anchor-two": me})
+	away := Moved(both, read(map[string]string{"anchor-one": session}))
+	if got, want := raiserArgs(away), []string{"anchor-two"}; !reflect.DeepEqual(got, want) || len(away.Needs) != 1 || len(away.Elsewhere) != 1 {
+		t.Fatalf("with one gone to a session, raisers = %q of %+v, want %q", got, away, want)
+	}
+	back := Moved(away, read(map[string]string{"anchor-one": me}))
+	if got, want := raiserArgs(back), []string{"anchor-two", "anchor-one"}; !reflect.DeepEqual(got, want) || len(back.Needs) != 2 || len(back.Elsewhere) != 0 {
+		t.Fatalf("with that one back, raisers = %q of %+v, want %q", got, back, want)
+	}
+}
+
 // A read that isn't ok records no raiser, whatever koto printed.
 func TestRunRecordsNoRaiserUnlessOk(t *testing.T) {
 	for name, res := range map[string]kotorun.Result{

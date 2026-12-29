@@ -885,19 +885,28 @@ func TestNeedsTakenOverMoveToASession(t *testing.T) {
 	}
 }
 
-// A tree that took over nothing but a question for a session still has an answer
-// to keep when its own first read fails.
+// A tree that took over nothing but questions that aren't the person's still has
+// an answer to keep when its own first read fails.
 func TestFailedReadKeepsATakenOverQuestion(t *testing.T) {
-	c, join := newJoining(t, "/ws:c")
-	c.tell("s-b", asks(strings.Replace(need("report-check", 1, "one", 0), "person:owner", "session:anchor-s-c", 1)))
-	c.working("/ws", "s-a", "s-b", "s-c")
-	c.goes(6 * time.Second)
-	c.tell("s-a", "")
-	join()
-	c.goes(8 * time.Second)
-	e, _ := c.needsOf("d-a")
-	if !e.ReadFailed || len(e.Elsewhere) != 1 {
-		t.Errorf("after a failed read, read_failed is %t and the questions for somebody else are %+v, want the one kept", e.ReadFailed, e.Elsewhere)
+	one := need("report-check", 1, "one", 0)
+	for _, row := range []struct {
+		name, tells        string
+		elsewhere, settled int
+	}{
+		{"for a session", strings.Replace(one, "person:owner", "session:anchor-s-c", 1), 1, 0},
+		{"settled", strings.Replace(one, `"kind":"open"`, `"kind":"settled-on-intent"`, 1), 0, 1},
+	} {
+		c, join := newJoining(t, "/ws:c")
+		c.tell("s-b", asks(row.tells))
+		c.working("/ws", "s-a", "s-b", "s-c")
+		c.goes(6 * time.Second)
+		c.tell("s-a", "")
+		join()
+		c.goes(8 * time.Second)
+		e, _ := c.needsOf("d-a")
+		if !e.ReadFailed || len(e.Elsewhere) != row.elsewhere || len(e.Settled) != row.settled {
+			t.Errorf("%s, after a failed read, read_failed is %t, elsewhere %+v and settled %q, want the one kept", row.name, e.ReadFailed, e.Elsewhere, e.Settled)
+		}
 	}
 }
 

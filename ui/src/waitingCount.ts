@@ -154,7 +154,7 @@ export function answerSentence(name: string): string {
 // do. A wait on a question that counts for another session goes on by itself
 // once that one is answered, so it reads Will resume, and one on a question that
 // no answer of koto's holds can't be told. A question that waits on somebody else,
-// or on nobody, has no say in either. Neither lists what was asked: the line
+// or on nobody, has no say in either. Neither lists a question as the person's: the line
 // says another thing, and the session that waits lists it.
 export function rowWaits(waits: SessionWaits, waiting: Waiting, reads: WaitsBySession, ctx: WaitContext): SessionWaits {
   const counted = new Set(waiting.ids);

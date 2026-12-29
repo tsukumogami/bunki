@@ -314,7 +314,8 @@ export const LEAD_ORDER = ["need", "next-instruction", "session", "checks", "tas
 // anything else armed, and the Stuck fault for a session that isn't
 // interactive and stopped with nothing that will wake it. unknown, Can't tell,
 // is for an armed wait on a question when nothing says whom it waits on, or when
-// koto lists it as settled.
+// koto lists it as settled. rowWaits (waitingCount.ts) sets it too, for a
+// question of the person's that no session is counted for.
 export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 
 // SessionWait is what the page draws for a stopped session's wait. kind

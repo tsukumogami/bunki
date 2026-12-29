@@ -409,15 +409,15 @@ Waiting deep in the tree, and in a narrow list on a session that counts stuck on
 ### see-what-it-waits-for
 
 When a stopped session waits for something, such as checks, another session or a time, read what
-that is, in short on resting the pointer on its line in the list and in full on opening it. When it
-has asked another session something, that session's name is there, and Waiting on you never is; when
-nothing says whom a question is for, it says so.
+that is, in short on resting the pointer on its line in the list and in full on opening it. A
+question it asked another session shows that session's name, or "another session" when that one isn't
+in the list, and never reads Waiting on you; when nothing says whom a question is for, it says so.
 
 - test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 8d5144b302ea
 - test: `ui/test/elsewhere.test.tsx` "the header's list names the session a question waits on" e5605f513bff
 - test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 9c3b3d125fc8
 - test: `ui/test/elsewhere.test.tsx` "a question to another session never reads Waiting on you, in any state, and is never counted" 289e5e63e53c
-- test: `ui/test/elsewhere.test.tsx` "a question no answer says the addressee of can't be told, and never reads Waiting on you" 4eb5a2066de0
+- test: `ui/test/elsewhere.test.tsx` "a question no answer says the addressee of can't be told, and never reads Waiting on you" 819b656d136f
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1
 - test: `ui/test/waitlines.test.tsx` "a rail row says its wait line in its title, not on the row, with the wait's mark" 91a9980b7c0e
 - test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" 6cbad4b731d4

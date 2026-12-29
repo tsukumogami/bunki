@@ -184,6 +184,26 @@ test("one item with questions to several others counts them, each once", () => {
   assert.deepEqual(words(to(toKeeper, toKeeper)), ["Waiting on port-keeper"]);
   assert.deepEqual(words(to(toKeeper, { kind: "session", name: RUN })), ["Waiting on 2 sessions"]);
   assert.deepEqual(words(to(toKeeper, { kind: "person", name: RUN })), ["Waiting on 2 others"]);
+  const after = (over: Partial<Needs>) => drawn([asks(PORT, COLOUR)], over).wait.sentence;
+  assert.equal(after(to(toKeeper, { kind: "session", name: RUN })), "Goes on by itself when 2 sessions answer.");
+  assert.equal(after(to(toKeeper, { kind: "person", name: RUN })), "Goes on by itself when 2 others answer.");
+});
+
+test("one item with a question to the person and one to another session is the person's", () => {
+  for (const item of [asks(PORT, COLOUR), asks(COLOUR, PORT)]) {
+    const page = drawn([item], { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour")] });
+    assert.deepEqual(page.header, ["Waiting on you: Ask Pick a colour"]);
+    assert.deepEqual(page.rail.waiting.ids, ["asker"]);
+  }
+});
+
+test("a question to another session leads one nobody can say the addressee of", () => {
+  for (const items of [[asks(PORT), asks(COLOUR)], [asks(COLOUR), asks(PORT)]]) {
+    const page = drawn(items, elsewhere(toKeeper));
+    assert.match(page.row, /Waiting on port-keeper \+1 more/);
+    assert.deepEqual(page.header, ["Waiting on port-keeper", "Can't tell whom it waits on"]);
+    uncounted(page, "neither is the person's");
+  }
 });
 
 test("a question no answer says the addressee of can't be told, and never reads Waiting on you", () => {
@@ -204,7 +224,11 @@ test("a question no answer says the addressee of can't be told, and never reads 
     const stopped = drawn([asks(PORT)], over, "no signal");
     assert.match(stopped.row, /Can't tell whom it waits on, but nothing will wake it/, why);
     assert.doesNotMatch(stopped.all, /Waiting on you/, why);
-    assert.deepEqual(armed.rail.waiting.ids, [], why);
+    for (const { rail } of [armed, stopped]) {
+      assert.deepEqual(rail.waiting.ids, [], why);
+      assert.deepEqual(cardsOf(rail.band.trees), [], why);
+      assert.deepEqual(notifyBatch(rail.band).needs, [], why);
+    }
   }
 });
 
@@ -223,6 +247,7 @@ test("a settled question waits on nobody: it's done in the header's list, and le
     uncounted(page, state);
   }
   assert.match(drawn([asks(PORT)], settled).row, /Can't tell what it waits for/);
+  assert.match(drawn([asks(PORT)], settled, "no signal").row, /Its wait is over, but nothing woke it/);
   const more = drawn([asks(PORT), { kind: "checks", checks: ["build"], met: false }], settled);
   assert.match(more.row, /Waiting on checks: build/);
   assert.doesNotMatch(more.row, /\+1 more/, "nor does it count as more");
@@ -236,6 +261,7 @@ test("with one question to the person and one to another session, only the first
     assert.deepEqual(page.header, ["Waiting on you: Ask Pick a colour", "Waiting on port-keeper"], "and in the header's list");
     assert.deepEqual(page.rail.waiting.ids, ["asker"]);
     assert.equal(cardsOf(page.rail.band.trees).flatMap((c) => c.items).length, 1, "one card, for the person's");
+    assert.deepEqual(notifyBatch(page.rail.band).needs.map((n) => n.identity), [COLOUR], "one notification, for the person's");
   }
 });
 
@@ -301,7 +327,7 @@ test("a question passed up to the person, and one that comes back, changes its w
   await read({ unread: true });
   assert.deepEqual(words(), ["Waiting on port-keeper", 0], "and stays that session's while it's missing");
   const moved = await read({ ...forMe, unread: true });
-  assert.deepEqual([moved.needs.length, moved.elsewhere], [1, undefined],"back to the person, it's nobody else's");
+  assert.deepEqual([moved.needs.length, moved.elsewhere], [1, undefined], "back to the person, it's nobody else's");
   await read({ settled: [PORT], unread: true });
   assert.deepEqual(words(), ["Question (done)", 0], "one it lists as settled is taken out");
   await read({ unread: true });
