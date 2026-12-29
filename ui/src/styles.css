@@ -2767,12 +2767,11 @@ code,
  * itself, so a button could come to rest under a still pointer.
  */
 .home {
-  max-width: 44rem;
   overflow-anchor: none;
 }
 
 .home-empty {
-  margin: 0 0 var(--s-5);
+  margin: 0 0 18px;
   color: var(--ink-2);
 }
 
@@ -2838,7 +2837,7 @@ code,
  */
 .overview,
 .chooser {
-  max-width: 44rem;
+  max-width: 700px;
   margin: 0 auto;
 }
 
@@ -2878,7 +2877,7 @@ code,
 
 .overview-find .find input {
   height: 36px;
-  padding: 0 10px 0 34px;
+  padding: 0 10px 2px 36px;
   border-color: var(--line-strong);
   color: var(--ink);
   text-overflow: ellipsis;
@@ -2913,7 +2912,7 @@ code,
   width: 100%;
   padding: var(--s-2);
   border: 0;
-  border-radius: var(--r-2);
+  border-radius: var(--r-6);
   background: none;
   text-align: left;
 }
@@ -3094,7 +3093,7 @@ code,
  * While another view shows it stays mounted and hidden.
  */
 .main .new-task {
-  max-width: 44rem;
+  max-width: 700px;
   margin: 0 auto;
 }
 
@@ -3474,7 +3473,7 @@ code,
   margin-top: var(--s-3);
   padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: var(--r-6);
   background: none;
   color: var(--ink);
   font-weight: 600;

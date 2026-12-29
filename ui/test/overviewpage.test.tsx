@@ -108,7 +108,7 @@ class Page {
         if (e.localName === "h3") {
           return [`# ${e.textContent}`];
         }
-        return e.hasClass("overview-entry") ? [`${this.id(e)}: ${elements(e).find((w) => (w.hasClass("mark-word") || w.hasClass("overview-line")) && w.textContent !== "")?.textContent.split(". ")[0]}`] : [];
+        return e.hasClass("overview-entry") ? [`${this.id(e)}: ${elements(e).find((w) => (w.hasClass("mark-word") || w.hasClass("overview-line")) && w.textContent !== "")?.textContent.split(/\.(?: |$)/)[0]}`] : [];
       });
   }
 

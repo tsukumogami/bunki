@@ -226,7 +226,10 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
     const { shown, rest } = untold || group === "found"
       ? { shown: true, rest: "" }
       : secondLine(word, wait, group === "replied" ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits, held));
-    const line = !shown ? rest : rest === "" ? word : `${word}. ${rest}`;
+    // Beside lines that are sentences Working is one too. A session that was
+    // found, and one with any other state alone, has the bare word.
+    const alone = word === WORKING && group !== "found" ? `${word}.` : word;
+    const line = !shown ? rest : rest === "" ? alone : `${word}. ${rest}`;
     return (
       <button key={`session:${id}`} type="button" className="overview-entry" onClick={() => onSelect(id)} {...settles(`overview:${id}`)}>
         <Mark task={task} lost={untold} compact wordless={shown} wait={wait?.mark} />{" "}
