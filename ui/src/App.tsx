@@ -14,11 +14,13 @@ import {
 } from "./api";
 import { useAskStates, useShownTrees } from "./askStates";
 import { Chooser } from "./Chooser";
-import { ContextPanel } from "./ContextPanel";
 import { CardPlace, usePointer } from "./cardPlace";
+import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
+import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
+import { inHidden } from "./hidden";
 import { Home, NEW_SESSION } from "./Home";
 import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
@@ -26,6 +28,7 @@ import { PermissionCard } from "./PermissionCard";
 import { answerable, QuestionSlot } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
+import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
@@ -37,7 +40,7 @@ import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
 import { hear, NOTHING_HEARD, standing } from "./unread";
 import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
-import { WaitingCount, WaitingScreen } from "./WaitingScreen";
+import { waitingItem, WaitingScreen } from "./WaitingScreen";
 import { rowWaits, waitingOf } from "./waitingCount";
 import type { WindowWorkspace } from "./windowWorkspace";
 
@@ -96,6 +99,8 @@ export const NEW_WINDOW = "New window";
 export const SESSION_GONE = "This session was removed from Claude Code, so it can't be resumed or messaged.";
 
 interface Props {
+  // frameStorage keeps the list's fold and width for each workspace.
+  frameStorage?: FrameStorage | undefined;
   // fetchFn sends the page's credential with every request.
   fetchFn: Fetch;
   // onRefused is called when the core no longer takes the credential.
@@ -164,20 +169,7 @@ function unasked(conversation: ConversationDoc): ConversationDoc {
   return rest;
 }
 
-// inHidden says whether an element is inside a subtree the hidden attribute
-// takes off the page, as the new-session form is while it's closed. A
-// browser keeps such an element as the focused one until it next draws, and
-// then drops focus to the body.
-function inHidden(element: Element): boolean {
-  for (let n: Node | null = element; n !== null; n = n.parentNode) {
-    if ((n as Partial<Element>).hasAttribute?.("hidden") === true) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
+export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, bridge, presence, checkOnOpen = false }: Props) {
   usePointer();
   useSettle();
   // The last session list and the last workspaces document, with the order they
@@ -959,6 +951,27 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     }
   }, [asked, formOpen, choosing]);
 
+  const lost = listFailed;
+  // The places the list's menu and its icons lead to.
+  const chat = useChat(selected, lost ? undefined : list?.tasks, root);
+  const items: MenuItem[] = [
+    { name: "new", label: NEW_SESSION, short: "New", tip: NEW_SESSION, onSelect: openForm, current: formOpen, disabled: withheld, barOnly: true },
+    // A window with no workspace has no Waiting screen to open.
+    ...(choosing ? [] : [waitingItem(rail.waiting, lost, screen.name === "waiting", () => go(WAITING))]),
+    {
+      name: "chat",
+      label: "Chat",
+      short: "Chat",
+      tip: "Chat, back to the conversation",
+      onSelect: () => chat !== null && show(chat.id),
+      current: screen.name === "conversation",
+      disabled: chat === null || choosing || (list !== null && !list.tasks.some((t) => t.id === chat.id)),
+      barOnly: true,
+      badge: chat === null || chat.replies === 0 ? undefined : { text: String(chat.replies), says: chat.replies === 1 ? "1 new reply" : `${chat.replies} new replies`, kind: "replies" },
+    },
+    { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: goHome, current: screen.name === "overview", disabled: choosing },
+  ];
+
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const question = conversation?.question;
   const asking = question !== undefined && answerable(question);
@@ -970,7 +983,6 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setAskedIn(slotFor);
   }
   const selectedTask = list?.tasks.find((t) => t.id === selected);
-  const lost = listFailed;
   const noticed = conversation?.card === undefined && !asking && !lost ? conversation?.notice : undefined;
   // With nothing to show, the conversation gets no card at all rather than an
   // empty one: it keeps the reading position by whether there is one. Once the
@@ -1010,36 +1022,49 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         };
 
   return (
-    <div className="layout">
-      <header className="topbar">
-        <h1 className="wordmark-heading">
-          <button type="button" className="wordmark" aria-label={WORDMARK_NAME} onClick={goHome}>
-            {WORDMARK}
+    <Frame
+      root={root ?? null}
+      storage={frameStorage}
+      main={region}
+      items={items}
+      top={
+        <>
+          <h1 className="wordmark-heading">
+            <button type="button" className="wordmark" aria-label={WORDMARK_NAME} onClick={goHome}>
+              {WORDMARK}
+            </button>
+          </h1>
+          {rootName !== null && (
+            <p className="topbar-workspace" title={root ?? undefined}>
+              {rootName}
+            </p>
+          )}
+          <span className="topbar-fill" />
+          {workspace !== undefined && (
+            <button type="button" className="new-window" onClick={() => workspace.open(null)}>
+              {NEW_WINDOW}
+            </button>
+          )}
+          <button type="button" className="refresh" onClick={() => void refresh()}>
+            Refresh
           </button>
-        </h1>
-        {rootName !== null && (
-          <p className="topbar-workspace" title={root ?? undefined}>
-            {rootName}
-          </p>
-        )}
-        <span className="topbar-fill" />
-        {workspace !== undefined && (
-          <button type="button" className="new-window" onClick={() => workspace.open(null)}>
-            {NEW_WINDOW}
-          </button>
-        )}
-        <button type="button" className="refresh" onClick={() => void refresh()}>
-          Refresh
-        </button>
-      </header>
-      <SetupBand items={setup} onCheckAgain={checkAgain} />
-      <aside className="column tasks">
+        </>
+      }
+      band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
+      place={`${screen.name} ${selected ?? ""}`}
+      list={(picked) => (
         <TaskList
           list={list}
           selected={selected}
           failed={conversationFailed && !workspaceUnread}
           lost={lost}
-          onSelect={select}
+          onSelect={(id) => {
+            // The open session's row, in a list laid over its conversation,
+            // goes back to the conversation.
+            if (!picked() || id !== selected) {
+              select(id);
+            }
+          }}
           fetchFn={fetchFn}
           onRefused={onRefused}
           onChanged={started}
@@ -1048,126 +1073,110 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           notificationsOff={notifyOff}
           mayLack={(fullList?.problems.length ?? 0) > 0}
           viewStore={viewStore}
-          top={
-            <>
-              {offerForm !== undefined && (
-                <button type="button" className="rail-new" onClick={offerForm}>
-                  {NEW_SESSION}
-                </button>
-              )}
-              {/* A window with no workspace has no Waiting screen to open. */}
-              {!choosing && <WaitingCount waiting={rail.waiting} lost={lost} current={screen.name === "waiting"} onOpen={() => go(WAITING)} />}
-            </>
+        />
+      )}
+    >
+      {startedNotice !== null && !formOpen && <StartNoticeView notice={{ kind: "started" }} />}
+      {shownWarnings !== undefined && !choosing && !formOpen && (
+        <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
+      )}
+      {/* The home view shows only while nothing is selected, so an entry
+          always shows its session: there's no second click to send home. */}
+      {screen.name === "workspaces" && (
+        <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
+      )}
+      {screen.name === "waiting" && (
+        <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
+      )}
+      {screen.name === "overview" && (
+        <Home
+          list={list}
+          rail={rail}
+          trees={trees}
+          asks={asks}
+          onSelect={show}
+          onNew={offerForm}
+          fetchFn={fetchFn}
+          tick={tick}
+          onRefused={onRefused}
+          onAnswered={started}
+        />
+      )}
+      {!choosing && selected !== null && (
+        <Conversation
+          key={selected}
+          name={selectedName}
+          mark={selectedMark}
+          gone={selectedGone}
+          wait={selected === null ? undefined : rail.waits?.get(selected)}
+          conversation={shownConversation}
+          state={conversationState}
+          earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
+          steps={steps}
+          scroller={region}
+          removal={removal}
+          presenceFailed={presenceFailed}
+          card={
+            carded ? (
+              <>
+                {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
+                {conversation?.card !== undefined && (
+                  <CardPlace key={conversation.card.id}>
+                    <PermissionCard
+                      taskId={selected}
+                      card={conversation.card}
+                      fetchFn={fetchFn}
+                      onRefused={onRefused}
+                      onAnswered={started}
+                    />
+                  </CardPlace>
+                )}
+                <QuestionSlot question={question} items={conversation?.items} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
+                {noticed !== undefined && <HandOffNotice notice={noticed} />}
+              </>
+            ) : undefined
+          }
+          footer={
+            <MessageBox
+              taskId={selected}
+              fetchFn={fetchFn}
+              onRefused={onRefused}
+              mark={selectedMark}
+              held={selectedMark === "gone" ? undefined : selectedTask?.held}
+              lost={lost}
+              blocked={selectedMark === "gone" ? SESSION_GONE : selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
+              gone={selectedMark === "gone"}
+              onChanged={started}
+              drafts={drafts}
+              waits={conversation?.card !== undefined ? "permission" : asking ? "question" : undefined}
+            />
           }
         />
-      </aside>
-      <main className="column main" ref={region} tabIndex={-1}>
-        {startedNotice !== null && !formOpen && <StartNoticeView notice={{ kind: "started" }} />}
-        {shownWarnings !== undefined && !choosing && !formOpen && (
-          <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
-        )}
-        {/* The home view shows only while nothing is selected, so an entry
-            always shows its session: there's no second click to send home. */}
-        {screen.name === "workspaces" && (
-          <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
-        )}
-        {screen.name === "waiting" && (
-          <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
-        )}
-        {screen.name === "overview" && (
-          <Home
-            list={list}
-            rail={rail}
-            trees={trees}
-            asks={asks}
-            onSelect={show}
-            onNew={offerForm}
-            fetchFn={fetchFn}
-            tick={tick}
-            onRefused={onRefused}
-            onAnswered={started}
-          />
-        )}
-        {!choosing && selected !== null && (
-          <Conversation
-            key={selected}
-            name={selectedName}
-            mark={selectedMark}
-            gone={selectedGone}
-            wait={selected === null ? undefined : rail.waits?.get(selected)}
-            conversation={shownConversation}
-            state={conversationState}
-            earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
-            steps={steps}
-            scroller={region}
-            removal={removal}
-            presenceFailed={presenceFailed}
-            card={
-              carded ? (
-                <>
-                  {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
-                  {conversation?.card !== undefined && (
-                    <CardPlace key={conversation.card.id}>
-                      <PermissionCard
-                        taskId={selected}
-                        card={conversation.card}
-                        fetchFn={fetchFn}
-                        onRefused={onRefused}
-                        onAnswered={started}
-                      />
-                    </CardPlace>
-                  )}
-                  <QuestionSlot question={question} items={conversation?.items} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
-                  {noticed !== undefined && <HandOffNotice notice={noticed} />}
-                </>
-              ) : undefined
-            }
-            footer={
-              <MessageBox
-                taskId={selected}
-                fetchFn={fetchFn}
-                onRefused={onRefused}
-                mark={selectedMark}
-                held={selectedMark === "gone" ? undefined : selectedTask?.held}
-                lost={lost}
-                blocked={selectedMark === "gone" ? SESSION_GONE : selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
-                gone={selectedMark === "gone"}
-                onChanged={started}
-                drafts={drafts}
-                waits={conversation?.card !== undefined ? "permission" : asking ? "question" : undefined}
-              />
-            }
-          />
-        )}
-        {/*
-          The form stays mounted while another view shows: its fields, a
-          make's progress and the workspaces document the rail names its
-          workspaces from all live in it. hidden takes it out of the tab
-          order and away from assistive technology. While a setup item is
-          failing it draws nothing (NewTask.tsx).
-        */}
-        <div className="form-view" hidden={!formOpen}>
-          <NewTask
-            fetchFn={fetchFn}
-            onRefused={onRefused}
-            onStarted={startedSession}
-            lost={lost}
-            onWorkspaces={gotWorkspaces}
-            hidden={!formOpen}
-            workspace={root}
-            none={none}
-            problems={fullList?.problems}
-            turn={listTurn}
-            setupReads={setupReads}
-            onSetupRead={gotSetup}
-            bridge={bridge}
-          />
-        </div>
-      </main>
-      {/* The third column holds nothing yet and takes no space (styles.css). */}
-      <aside className="column context">
-        <ContextPanel />
-      </aside>
-    </div>
+      )}
+      {/*
+        The form stays mounted while another view shows: its fields, a
+        make's progress and the workspaces document the rail names its
+        workspaces from all live in it. hidden takes it out of the tab
+        order and away from assistive technology. While a setup item is
+        failing it draws nothing (NewTask.tsx).
+      */}
+      <div className="form-view" hidden={!formOpen}>
+        <NewTask
+          fetchFn={fetchFn}
+          onRefused={onRefused}
+          onStarted={startedSession}
+          lost={lost}
+          onWorkspaces={gotWorkspaces}
+          hidden={!formOpen}
+          workspace={root}
+          none={none}
+          problems={fullList?.problems}
+          turn={listTurn}
+          setupReads={setupReads}
+          onSetupRead={gotSetup}
+          bridge={bridge}
+        />
+      </div>
+    </Frame>
   );
 }

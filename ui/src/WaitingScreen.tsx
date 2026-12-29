@@ -3,7 +3,9 @@ import type { Fetch } from "./api";
 import type { AskStates } from "./askStates";
 import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, BAND_HEADING } from "./Band";
 import { useCardOrder } from "./cardOrder";
+import { Icon } from "./Icon";
 import type { BandTree, NeedsBand, Rail } from "./lineage";
+import type { MenuItem } from "./Menu";
 import { WaitingCards } from "./WaitingCards";
 import { cardsOf, countName, howMany, type Waiting } from "./waitingCount";
 import { useInPlace } from "./WaitingTrees";
@@ -22,15 +24,28 @@ export function WaitingCount({ waiting, lost, current, onOpen }: { waiting: Wait
       title={waiting.why.join(" ") || undefined}
       onClick={onOpen}
     >
-      <svg className="rail-waiting-shape" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <path d="M8 1.6 14.4 8 8 14.4 1.6 8Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M8 5v3.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        <circle cx="8" cy="10.8" r="0.9" fill="currentColor" />
-      </svg>
+      <Icon name="waiting" />
       <span className="rail-waiting-label">{BAND_HEADING}</span>
       {waiting.text !== "" && <span className={waiting.ids.length > 0 ? "rail-count someone" : "rail-count"}>{waiting.text}</span>}
     </button>
   );
+}
+
+// waitingItem is the count's place in the menu: that button in the open list,
+// and an icon with the same number and name on the bar the list folds into.
+export function waitingItem(waiting: Waiting, lost: boolean, current: boolean, onOpen: () => void): MenuItem {
+  const { ids, text, why } = waiting;
+  return {
+    name: "waiting",
+    label: BAND_HEADING,
+    short: "Waiting",
+    tip: why.length === 0 ? BAND_HEADING : `${BAND_HEADING}. ${why.join(" ")}`,
+    spoken: countName(waiting, lost),
+    onSelect: onOpen,
+    current,
+    badge: text === "" ? undefined : { text, kind: ids.length > 0 ? "waiting" : "unsure" },
+    row: (onSelect) => <WaitingCount waiting={waiting} lost={lost} current={current} onOpen={onSelect} />,
+  };
 }
 
 // WaitingWords says in sentences how many sessions wait, or that nobody does,

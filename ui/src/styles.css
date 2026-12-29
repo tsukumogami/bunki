@@ -33,6 +33,11 @@
   --press: var(--rail-selected-press);
 }
 
+.tasks .current {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+}
+
 /* A held message's button keeps the main surfaces' white fill on the rail. */
 .held-task button {
   --hover: var(--main-hover);
@@ -110,10 +115,10 @@ time,
 
 /*
  * The window (App.tsx): a top bar over two regions, the rail and the main
- * area. The rail keeps its width in every window, since a narrower one has no
- * room for a row's name and the whole of its state's word. The main area takes
- * all the width the rail leaves, up to the window's right edge. Each region
- * scrolls on its own under the bar.
+ * area. Frame.tsx sets the rail's width as it's folded, opened or dragged, and
+ * the one below is what it starts from; no window's width narrows it. The main
+ * area takes all the width the rail leaves, up to the window's right edge. Each
+ * region scrolls on its own under the bar.
  *
  * A region is positioned so it holds every box drawn in it, the
  * absolutely positioned ones too (hidden mark words). A box laid
@@ -142,11 +147,186 @@ time,
 /* The rail: one panel with the top bar, with no line between them, light in
  * the light setting and deep blue in the dark one. It has its own inks. */
 .tasks {
-  padding-left: var(--s-2);
-  padding-right: var(--s-2);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-row: 2 / -1;
+  grid-column: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
   border-right: 1px solid var(--rail-line);
   background: var(--rail);
   color: var(--rail-ink);
+}
+
+/* With no room beside the main area the list lies over it, from the bar's
+ * own place, so the button that folds it hasn't moved. */
+.tasks.over {
+  z-index: 4;
+}
+
+/* Its shadow shows that it lies on top. It falls on the main area alone: the
+ * title bar above is one surface with the list. */
+.tasks.over::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-shadow: 0 0 26px var(--shadow);
+  clip-path: inset(0 -52px 0 0);
+  content: "";
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+/* The main area names its column: placed by itself it would go beside the
+ * layer below, in a third column, and leave the second one no width. */
+.main {
+  grid-column: 2;
+}
+
+/* What the list covered takes no press while the list is there and for a
+ * moment after it has gone: this lies over it, with nothing to see. */
+.veil {
+  z-index: 3;
+  grid-row: 2 / -1;
+  grid-column: 2;
+}
+
+/* The row with the fold button is at the same place over the list and over
+ * the bar, and doesn't scroll. */
+.fold-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+}
+
+.rail-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.rail-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-1) var(--s-2) var(--s-4);
+}
+
+/* The bar is narrow, and its words need the width. */
+.tasks.bar .rail-scroll {
+  padding-inline: var(--s-1);
+}
+
+/* The menu stays where it is while the sessions under it scroll. */
+.menu {
+  flex: none;
+  padding: 0 var(--s-2) var(--s-1);
+}
+
+/* The list's edge, for a drag or the arrow keys. */
+.list-edge {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink);
+  text-align: left;
+}
+
+.menu-label {
+  flex: 1;
+}
+
+.icon-bar {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.icon-item {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  height: 52px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: var(--rail);
+  color: var(--rail-ink-2);
+}
+
+.icon-word {
+  font-size: var(--t-bar);
+  line-height: var(--lh-bar);
+}
+
+.menu-item.current,
+.icon-item.current {
+  border-color: var(--rail-selected-line);
+  background: var(--rail-selected);
+  color: var(--rail-ink);
+  font-weight: 600;
+}
+
+.menu-item:disabled,
+.icon-item:disabled {
+  color: var(--rail-off);
+}
+
+.menu-badge {
+  box-sizing: border-box;
+  min-width: 20px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-3);
+  font-size: var(--t-bar);
+  font-weight: 700;
+  line-height: var(--lh-bar);
+  text-align: center;
+}
+
+.menu-badge.replies {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.icon-item .menu-badge {
+  position: absolute;
+  top: 2px;
+  left: 36px;
+}
+
+/* A number with no fill of its own covers the icon's lines behind it. */
+.icon-item .rail-count:not(.someone) {
+  background: inherit;
 }
 
 /* The third column holds nothing yet and takes no space. */
@@ -1523,8 +1703,14 @@ time,
   -webkit-app-region: no-drag;
 }
 
+/* A bar that drags the window takes no press for the page. While the list lies
+ * over the main area, a press here puts it away, so then the bar drags nothing. */
+.topbar.over {
+  -webkit-app-region: no-drag;
+}
+
 /*
- * The setup band (SetupBand.tsx): across the page under the top bar, what
+ * The setup band (SetupBand.tsx): over the main area, under the top bar, what
  * the setup check found failing or couldn't tell about. It's a standing
  * notice with no gold and no danger colour. Each line of a fix is a block
  * of its own that can be selected and copied, whatever the page around it
@@ -1532,7 +1718,7 @@ time,
  */
 .setup-band {
   grid-row: 2;
-  grid-column: 1 / -1;
+  grid-column: 2;
   padding: var(--s-2) var(--s-4);
   border-bottom: 1px solid var(--line-strong);
   background: var(--sunken);
@@ -1643,10 +1829,9 @@ time,
 .rail-waiting {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: var(--s-3);
   width: 100%;
   height: 32px;
-  margin-top: var(--s-2);
   padding: 0 var(--s-2);
   border: 1px solid transparent;
   border-radius: var(--r-2);
@@ -1666,7 +1851,7 @@ time,
   font-weight: 600;
 }
 
-.rail-waiting-shape {
+.rail-waiting .icon {
   flex: none;
   color: var(--rail-ink-2);
 }
@@ -1698,12 +1883,20 @@ time,
   color: var(--on-waiting-fill);
 }
 
+/* As high as the fold button beside it, which keeps its place in the bar. It
+ * has a fill of its own, so it doesn't look like the row that's selected. */
 .rail-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
   width: 100%;
-  padding: var(--s-2) var(--s-3);
+  height: 34px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-2);
   border: 1px solid var(--rail-line);
-  background: var(--rail-selected);
-  color: var(--rail-ink);
+  background: var(--accent-tint);
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -1761,10 +1954,9 @@ time,
   text-align: left;
 }
 
-/* The name asks for 10rem, at least the width an entry has in a window 480
- * pixels wide, and its line wraps, so there it gets a line of its own rather
- * than what its neighbours leave. It wraps between
- * words, and a longer word ends in an ellipsis; its title has all of it. */
+/* The name asks for 10rem and its line wraps, so a neighbour that would leave it
+ * less goes to the next line instead. It wraps between words, and a longer word
+ * ends in an ellipsis; its title has all of it. */
 .home-name {
   flex: 1 1 10rem;
   min-width: 0;
