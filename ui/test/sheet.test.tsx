@@ -69,19 +69,17 @@ test("the title bar and the left side show the layout's own ground, with no line
     assert.deepEqual([of(selector)["position"], of(selector)["z-index"]], ["relative", "1"], selector);
   }
   assert.equal(of(".tasks.over")["background"], "var(--rail)", "the page shows through the list that lies over it");
-  // The sheet's edge lies a pixel above the sheet, where the list would leave it.
-  // The list's own edge comes second, so its top is covered too.
-  assert.equal(of(".tasks.over")["box-shadow"], "0 -2px 0 var(--rail), 0 0 0 1px var(--rail-line)");
-  assert.equal(of(".tasks.over")["margin-bottom"], "var(--s-2)", "the list doesn't end where the sheet ends");
+  // It has an edge where it isn't the window's own, down to the window's lower end.
+  assert.deepEqual([of(".tasks.over")["border"], of(".tasks.over")["border-left"]], ["1px solid var(--rail-line)", "0"]);
+  assert.equal(of(".tasks.over")["margin-bottom"], undefined, "the list ends before the window does");
   // Its shadow is an element of its own, and has the same corners.
   assert.equal(of(".tasks.over")["border-radius"], "0 var(--r-3) var(--r-3) 0");
   assert.equal(of(".tasks.over::before")["border-radius"], "inherit");
 });
 
-test("the sheet's edge takes no room, and the panel shows beside and below it", () => {
-  const { border, "border-radius": radius, "box-shadow": shadow, background, overflow } = of(".sheet");
-  assert.deepEqual({ border, radius, background, overflow }, { border: undefined, radius: "var(--r-3)", background: "var(--sheet)", overflow: undefined });
-  assert.ok(shadow?.includes("0 0 0 1px var(--sheet-line)"), "the sheet has no edge line");
+test("the sheet's edge takes a pixel of room, so nothing on the sheet covers it, and the panel shows beside and below it", () => {
+  const { border, "border-radius": radius, background, overflow } = of(".sheet");
+  assert.deepEqual({ border, radius, background, overflow }, { border: "1px solid var(--sheet-line)", radius: "var(--r-3)", background: "var(--sheet)", overflow: undefined });
   assert.equal(of(".main")["margin"], "0 var(--s-2) var(--s-2) 0");
   assert.equal(of(".main")["border"], undefined);
   // frameOf counts the margin when it decides whether the list has room.
@@ -90,7 +88,7 @@ test("the sheet's edge takes no room, and the panel shows beside and below it", 
 
 test("in a low window the sheet, the pane in its place and a list laid over it reach the window's lower edge, and nothing else changes", () => {
   for (const selector of [".main", ".pane.over", ".tasks.over"]) {
-    assert.deepEqual(of(selector, LOW), { "margin-bottom": "0", "border-bottom-right-radius": "0", "border-bottom-left-radius": "0" }, selector);
+    assert.deepEqual(of(selector, LOW), { "margin-bottom": "0", "border-bottom-width": "0", "border-bottom-right-radius": "0", "border-bottom-left-radius": "0" }, selector);
   }
   assert.deepEqual(
     rules.filter((r) => r.media === LOW).flatMap((r) => r.selectors),
@@ -123,16 +121,18 @@ test("no other rule gives a region of the window an edge, corners, a shadow or a
     r.selectors.filter((s) => regions.test(s)).flatMap((s) => r.declarations.filter((d) => drawn.test(d.property)).map((d) => `${r.media ?? ""}${s} ${d.property}`)),
   );
   assert.deepEqual(found.sort(), [
-    ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`]),
+    ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`, `${LOW}${s} border-bottom-width`]),
     ".column overflow-y",
     ".main:focus outline",
     // A conversation's own parts scroll, and the sheet still cuts them off at its corners.
     ".main:has(.conversation) overflow-y",
+    ".sheet border",
     ".sheet border-radius",
     ".sheet box-shadow",
     ".tasks overflow",
+    ".tasks.over border",
+    ".tasks.over border-left",
     ".tasks.over border-radius",
-    ".tasks.over box-shadow",
     ".tasks.over::before border-radius",
     ".tasks.over::before box-shadow",
   ].sort());

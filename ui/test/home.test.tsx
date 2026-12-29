@@ -1720,13 +1720,12 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
     return found;
   };
 
-  // The keyboard's outline: 2 pixels of the accent everywhere, and the
-  // rail's ink on the rail and the top bar, where the accent wouldn't show.
+  // The keyboard's outline: 2 pixels of the accent everywhere, on the rail and
+  // the top bar too.
   const outline = /^(\d+(?:\.\d+)?)px solid var\(--accent\)$/.exec(value(":focus-visible", "outline") ?? "");
   assert.ok(outline !== null, "the page-wide outline is a solid accent line");
   assert.ok(Number(outline[1]) >= 2, "at least 2 pixels wide");
-  assert.equal(value(".tasks :focus-visible", "outline-color"), "var(--rail-ink)");
-  assert.equal(value(".topbar :focus-visible", "outline-color"), "var(--rail-ink)");
+  assert.deepEqual(rules.filter((r) => r.declarations.some((d) => d.property === "outline-color")).flatMap((r) => r.selectors), [], "nothing gives it another colour");
   // These fields' outline is clear, since the box around each shows the focus
   // with its edge and its ring. It isn't none: where the system forces its
   // colours the ring isn't drawn, and the outline is.

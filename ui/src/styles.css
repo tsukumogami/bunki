@@ -120,14 +120,10 @@ body {
   line-height: var(--lh-row);
 }
 
-/* The outline is the accent on the main surfaces and the rail's ink on the rail. */
+/* The outline is the accent everywhere. */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-.tasks :focus-visible {
-  outline-color: var(--rail-ink);
 }
 
 button,
@@ -196,7 +192,7 @@ code,
 .column {
   grid-row: 3;
   position: relative;
-  padding: var(--s-4);
+  padding: 22px 20px;
   overflow-y: auto;
   min-height: 0;
   box-sizing: border-box;
@@ -220,17 +216,16 @@ code,
 }
 
 /* With no room beside the main area the list lies over it, from the bar's
- * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
- * up, over the edge the sheet draws outside itself and the top of its own edge,
- * so the title bar and the list stay one surface. It ends where the sheet ends.
+ * own place, so the button that folds it moves by the edge's pixel alone. It goes
+ * down to the window's lower end, and has an edge where it isn't the window's own.
  * It and the veil lie over the question and the cover (.remove-over,
  * .press-cover), since the list stays usable while the question is open. */
 .tasks.over {
   z-index: 9;
-  margin-bottom: var(--s-2);
+  border: 1px solid var(--rail-line);
+  border-left: 0;
   border-radius: 0 var(--r-3) var(--r-3) 0;
   background: var(--rail);
-  box-shadow: 0 -2px 0 var(--rail), 0 0 0 1px var(--rail-line);
 }
 
 /* Its shadow shows that it lies on top. It falls on the main area alone: the
@@ -249,14 +244,16 @@ code,
 
 /*
  * The sheet: what the window shows lies on the element that has this class, one
- * at a time, and nothing else has its colours and its shadow. Its edge is drawn as a
- * shadow, since a border would take room from what lies on it. The top line and the
- * far shadow show in dark alone, where a shadow says little.
+ * at a time, and nothing else has its colours and its shadow. Its edge takes a
+ * pixel of room on each side, so nothing that lies or scrolls on the sheet covers
+ * it. The top line, under the edge, and the far shadow show in dark alone, where a
+ * shadow says little.
  */
 .sheet {
+  border: 1px solid var(--sheet-line);
   border-radius: var(--r-3);
   background: var(--sheet);
-  box-shadow: inset 0 1px 0 var(--sheet-top), 0 0 0 1px var(--sheet-line), 0 1px 3px var(--sheet-shade), 0 10px 28px var(--sheet-shade-far);
+  box-shadow: inset 0 1px 0 var(--sheet-top), 0 1px 2px var(--sheet-shade), 0 10px 28px var(--sheet-shade-far);
 }
 
 /*
@@ -277,6 +274,7 @@ code,
   .pane.over,
   .tasks.over {
     margin-bottom: 0;
+    border-bottom-width: 0;
     border-bottom-right-radius: 0;
     border-bottom-left-radius: 0;
   }
@@ -2652,10 +2650,6 @@ code,
   flex: 1;
 }
 
-.topbar :focus-visible {
-  outline-color: var(--rail-ink);
-}
-
 /* Beside a long workspace name the wordmark keeps its width and its one line. */
 .wordmark-heading {
   flex: none;
@@ -3727,8 +3721,8 @@ code,
   visibility: hidden;
 }
 
-/* Clear of what the pane shows and of all but a pixel of the conversation's
- * scrollbar. The list's edge has the rest. */
+/* Clear of what the pane shows and of the conversation's scrollbar. The list's
+ * edge has the rest. */
 .pane-edge {
   left: -1px;
 }

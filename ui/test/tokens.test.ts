@@ -95,11 +95,10 @@ test("contrast.json holds each mark colour on every surface it shows on", () => 
 });
 
 test("contrast.json holds the focus outline on the rail and on each main surface", () => {
-  for (const bg of ["--canvas", "--surface", "--sunken", "--sheet", "--sheet-sunken"]) {
+  const main = ["--canvas", "--surface", "--sunken", "--sheet", "--sheet-sunken"];
+  const rail = ["--rail", "--rail-hover", "--rail-press", "--rail-selected", "--rail-selected-hover", "--rail-selected-press"];
+  for (const bg of [...main, ...rail]) {
     assert.ok(has({ fg: "--accent", bg, kind: "mark" }), `contrast.json lacks the focus pair --accent on ${bg}`);
-  }
-  for (const bg of ["--rail", "--rail-selected"]) {
-    assert.ok(has({ fg: "--rail-ink", bg, kind: "mark" }), `contrast.json lacks the focus pair --rail-ink on ${bg}`);
   }
 });
 

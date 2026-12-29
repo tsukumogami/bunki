@@ -288,7 +288,8 @@ export function readSheet(css: string, file: string): Sheet {
     }
     // Nothing here asks about these, so readSheet leaves them out:
     // - what LOW_RULES lists;
-    // - the room and the sheet's corners in a narrow or a low window;
+    // - the room and the sheet's lower edge and corners in a narrow or a low
+    //   window;
     // - the shadows of what floats (the menu, the words over the header, the
     //   removal question), in the dark setting, which are boxes before and after
     //   it, and no element's;
@@ -300,7 +301,7 @@ export function readSheet(css: string, file: string): Sheet {
     // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {
       const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
-      const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
+      const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(width|(left|right)-radius))$/.test(d.property));
       const shadows =
         node.media === "(prefers-color-scheme: dark)" &&
         node.selectors.every((text) => /^\.(more-menu|head-tip|remove-card)::(before|after)$/.test(text)) &&
