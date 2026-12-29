@@ -189,27 +189,27 @@ function parts(entry: FakeElement): [string, string][] {
   });
 }
 
-test("a closed ask is two lines, what's needed and the closing question, and nothing else until it's pressed", async () => {
+test("a closed ask is its question alone, on the button that opens it", async () => {
   await drawn(<Asks entries={[{ need: need("a") }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
     const entry = askOf(root, 0);
-    assert.equal(byClass(entry, "ask-needed")[0]?.textContent, "Add the settings for the window test");
-    assert.equal(byClass(entry, "ask-question")[0]?.textContent, "Have you run the command?");
-    assert.equal(entry.textContent, "Add the settings for the window testHave you run the command?");
-    assert.equal(buttons(entry).length, 1, "the first line is the one control");
+    assert.equal(entry.textContent, "Have you run the command?");
+    assert.equal(buttons(entry).length, 1);
+    assert.equal(toggle(entry).textContent, "Have you run the command?");
     assert.equal(toggle(entry).getAttribute("aria-expanded"), "false");
   });
 });
 
-test("the first line is there whatever the read of the details came to, and only its words differ", async () => {
-  const lines: [NeedContent | undefined, string][] = [
-    [{ status: "reading" }, "Reading the details"],
-    [{ status: "none" }, "No details came with this ask"],
-    [{ status: "unreadable" }, "The details couldn't be read"],
-    [undefined, "The details couldn't be read"],
-    [{ status: "not_shown" }, "bunki can't show the details of this ask"],
-    [content(), "Add the settings for the window test"],
-    [{ status: "read", label: said("window settings") }, "window settings"],
-    [{ status: "read" }, "Details"],
+test("a closed ask is the same whatever the read of the details came to, and the open one says why it has none", async () => {
+  // Each content, the line in place of the details, and what's needed.
+  const lines: [NeedContent | undefined, string | undefined, string | undefined][] = [
+    [{ status: "reading" }, "Reading the details", undefined],
+    [{ status: "none" }, "No details came with this ask", undefined],
+    [{ status: "unreadable" }, "The details couldn't be read", undefined],
+    [undefined, "The details couldn't be read", undefined],
+    [{ status: "not_shown" }, "bunki can't show the details of this ask", undefined],
+    [content(), undefined, "Add the settings for the window test"],
+    [{ status: "read", label: said("window settings") }, undefined, "window settings"],
+    [{ status: "read" }, undefined, undefined],
   ];
   const clipboard = new FakeClipboard();
   const withContent = (c: NeedContent | undefined): Need => {
@@ -219,11 +219,15 @@ test("the first line is there whatever the read of the details came to, and only
   const shape = (root: FakeElement) => elements(root).map((e) => `${e.localName}.${e.getAttribute("class") ?? ""}`);
   await drawn(<Asks entries={[{ need: withContent({ status: "reading" }) }]} clipboard={clipboard} />, async ({ root, draw }) => {
     const first = shape(root);
-    for (const [c, line] of lines) {
+    for (const [c, line, needed] of lines) {
+      const what = line ?? needed ?? "nothing of what's needed";
       await draw(<Asks entries={[{ need: withContent(c) }]} clipboard={clipboard} />);
-      assert.equal(byClass(root, "ask-needed")[0]?.textContent, line);
-      assert.equal(byClass(root, "ask-question")[0]?.textContent, "Have you run the command?", line);
-      assert.deepEqual(shape(root), first, `${line}: the same elements, so nothing below moves`);
+      assert.equal(askOf(root, 0).textContent, "Have you run the command?", what);
+      assert.deepEqual(shape(root), first, `${what}: the same elements, so nothing below moves`);
+      await click(toggle(askOf(root, 0)));
+      assert.equal(byClass(root, "ask-missing")[0]?.textContent, line, what);
+      assert.deepEqual(parts(askOf(root, 0)).filter(([heading]) => heading === "What's needed"), needed === undefined ? [] : [["What's needed", needed]], what);
+      await click(toggle(askOf(root, 0)));
     }
     // One that has nothing to say of itself still opens, on where to answer.
     await draw(<Asks entries={[{ need: withContent({ status: "none" }) }]} clipboard={clipboard} />);
@@ -231,10 +235,6 @@ test("the first line is there whatever the read of the details came to, and only
     assert.deepEqual(parts(askOf(root, 0)), [["Possible answers", "Yes confirmsNo declines"]]);
     assert.ok(named(askOf(root, 0), "Copy /shirabe:pending"));
   });
-  // The line is one line high however long its text is, closed.
-  const css = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
-  assert.equal(declared(css, ".ask-needed")["white-space"], "nowrap");
-  assert.equal(declared(css, ".ask-needed")["text-overflow"], "ellipsis");
 });
 
 // declared is what the sheet's plain rule for selector declares.
@@ -256,6 +256,7 @@ test("an open ask shows the whole of it, and where to answer, with no control th
     await click(toggle(entry));
     assert.equal(toggle(entry).getAttribute("aria-expanded"), "true");
     assert.deepEqual(parts(entry), [
+      ["What's needed", "Add the settings for the window test"],
       ["Background", "The window test reads two settings."],
       ["Problem", "Neither is set."],
       ["Command", `${COMMAND}Copy`],
@@ -271,7 +272,7 @@ test("an open ask shows the whole of it, and where to answer, with no control th
     );
     assert.deepEqual(
       buttons(entry).map((b) => b.getAttribute("aria-label") ?? b.textContent),
-      ["Add the settings for the window test", "Copy the command", "Copy /shirabe:pending"],
+      ["Have you run the command?", "Copy the command", "Copy /shirabe:pending"],
       "it opens, and it copies two lines",
     );
     assert.equal(elements(entry).filter((e) => ["a", "input", "select", "form"].includes(e.localName)).length, 0);
@@ -285,7 +286,7 @@ test("the content's own question shows in the open ask only when it says somethi
   await drawn(<Asks entries={[{ need: need("a") }, { need: other }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
     for (const at of [0, 1]) {
       await click(toggle(askOf(root, at)));
-      assert.equal(byClass(askOf(root, at), "ask-question")[0]?.textContent, "Have you run the command?");
+      assert.equal(toggle(askOf(root, at)).textContent, "Have you run the command?");
     }
     const question = (at: number) => parts(askOf(root, at)).filter(([heading]) => heading === "Question in full");
     assert.deepEqual(question(0), []);
@@ -300,11 +301,11 @@ test("text shows as its characters, and a shortened one shows whole after Show a
   await drawn(<Asks entries={[{ need: n }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
     const entry = askOf(root, 0);
     await click(toggle(entry));
-    assert.equal(byClass(entry, "ask-needed")[0]?.textContent, text);
+    assert.equal(parts(entry)[0]?.[1], text);
     assert.equal(elements(entry).filter((e) => ["b", "strong", "a"].includes(e.localName)).length, 0, "no markup is drawn");
-    assert.equal(parts(entry)[0]?.[1], "The first part (shortened)");
+    assert.equal(parts(entry)[1]?.[1], "The first part (shortened)");
     await click(named(entry, "Show all"));
-    assert.equal(parts(entry)[0]?.[1], "The first part and the rest of it");
+    assert.equal(parts(entry)[1]?.[1], "The first part and the rest of it");
     assert.equal(named(entry, "Show all"), undefined);
   });
 });
@@ -344,7 +345,7 @@ test("a command bunki-core can't give isn't shown or copied, and the ask says so
   await drawn(<Asks entries={[{ need: n }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
     const entry = askOf(root, 0);
     await click(toggle(entry));
-    assert.deepEqual(parts(entry)[2], ["Command", "A command came with this ask, but bunki can't show it."]);
+    assert.deepEqual(parts(entry)[3], ["Command", "A command came with this ask, but bunki can't show it."]);
     assert.equal(named(entry, "Copy the command"), undefined);
   });
 });
@@ -523,7 +524,8 @@ test("an ask takes its width from what holds it: no rule of its own sets one, an
   }
   assert.equal(declared(css, ".ask-copy")["flex-wrap"], "wrap");
   assert.equal(declared(css, ".ask-copy code")["overflow-wrap"], "anywhere");
-  assert.equal(declared(css, ".ask-open .ask-needed")["overflow-wrap"], "anywhere");
+  assert.equal(declared(css, ".ask-toggle")["overflow-wrap"], "anywhere");
+  assert.equal(declared(css, ".need-text")["white-space"], "pre-wrap");
   assert.equal(declared(css, ".need-item")["overflow-wrap"], "anywhere");
 });
 
@@ -557,11 +559,14 @@ test("on the Waiting screen an open ask alone stays while the connection is lost
   const read = (...needs: Need[]): NeedsByTop => new Map([["top", { state: "ok", needs, unread: false, familyUnread: false }], NEW]);
   const listed = (id: string) => need(id, { raised_by: RAISED_BY });
   const both = read(listed("a"), listed("b"));
-  const unknown = STOP_UNKNOWN.replace(" · ", "");
-  // said is the raiser's state and whether a stop mark shows.
+  // said is the raiser's state and whether every ask says it isn't stopped on
+  // it: in sight where it's open, else on being hovered.
   const said = (root: FakeElement) => [
     [...byClass(root, "need-raiser-mark"), ...byClass(root, "waiting-word")][0]?.textContent,
-    root.textContent.includes("Session isn't stopped on this") && !root.textContent.includes(unknown),
+    byClass(root, "ask").every((a) => {
+      const about = toggle(a).getAttribute("title") ?? byClass(a, "need-kind")[0]?.textContent ?? "";
+      return about.includes("Session isn't stopped on this") && !about.includes(STOP_UNKNOWN);
+    }),
   ];
   await drawn(waitingScreen(both), async ({ root, draw }) => {
     assert.deepEqual(said(root), ["Working", true]);
@@ -576,7 +581,7 @@ test("on the Waiting screen an open ask alone stays while the connection is lost
     assert.ok(root.textContent.includes(COUNT_LOST));
     // Nothing tells then what its session does.
     assert.deepEqual(said(root), ["Can't tell", false]);
-    assert.ok(root.textContent.includes(unknown));
+    assert.ok(root.textContent.includes(STOP_UNKNOWN));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));
     assert.ok(askOf(root, 0) === entry);

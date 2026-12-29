@@ -2737,7 +2737,7 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 // Sessions often have long names that begin alike, and the ones that wait are
 // often deep in the tree. The page's reads of the list and of who started whom
 // get a made-up tree for an answer; the row drawn is the page's own.
-test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it", async (t) => {
+test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and the card beside it all of it", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2754,14 +2754,24 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   }
   const rows = await win.evaluate(deepRows);
   assert.deepEqual(rows.map((r) => r.name).sort(), DEEP_NAMES.map((n) => n.name).sort(), "the third level's rows");
-  for (const { name, shown, wordWhole, word, title, height, list } of rows) {
+  for (const { name, shown, wordWhole, word, height, list } of rows) {
     assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}, in a list ${list} pixels wide inside`);
     assert.ok(wordWhole, `${name}: its state's word is cut`);
     assert.equal(height, 30, `${name}: the row's height`);
-    assert.equal(title[0], name, `${name}: the title's first line`);
+    // The card comes once the pointer has rested on the row, and holds the name
+    // and the state in full.
+    const row = win.locator('.task-list li[aria-level="3"] button.task').filter({ has: win.getByText(name, { exact: true }) });
+    await row.hover();
+    const card = win.locator(".row-card").filter({ has: win.getByText(name, { exact: true }) });
+    await card.waitFor({ state: "visible", timeout: 5_000 });
+    const [whole, state] = await card.evaluate((el) => {
+      const said = el.querySelector(".row-card-name");
+      return [said.scrollWidth <= said.clientWidth && said.scrollHeight <= said.clientHeight, el.querySelector(".row-card-state").textContent];
+    });
+    assert.ok(whole, `${name}: the card cuts the name`);
     if (DEEP_NAMES.find((n) => n.name === name).mark === "waiting") {
       assert.equal(word, "Waiting on you", `${name}: the word in the row's text`);
-      assert.ok(title.some((line) => line.startsWith("Waiting on you")), `${name}: the title doesn't say Waiting on you`);
+      assert.equal(state, "Waiting on you", `${name}: the state in the card`);
     }
   }
   await closeAndCheckGone(t, app, exited);

@@ -1,13 +1,13 @@
 import type { Fetch } from "./api";
 import { notChecked, type AskStates } from "./askStates";
-import { itemKey, waitWord } from "./Band";
+import { itemKey, waitSentence } from "./Band";
 import { waitedFor } from "./cardOrder";
 import { ageSeconds } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
-import { WaitedOn, waitOf, type InPlace } from "./inPlace";
+import { showsWaitedOn, WaitedOn, waitOf, type InPlace } from "./inPlace";
 import { WAITING_ON_YOU, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
@@ -48,6 +48,11 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const ago = ageSeconds(waitedFor(card, inPlace.conversations, now));
         const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
+        // A dialog's question that the session also recorded is the question
+        // under it, so the wait has nothing of its own to say. A permission
+        // prompt is something else, and always stands.
+        const asked = items.some(({ item }) => item.kind === "need" && item.raiser?.task.id === id);
+        const shown = items.filter(({ item }) => item.kind !== "wait" || !asked || showsWaitedOn(item.entry, inPlace, fetchFn) || (item.entry.task.wait?.kind ?? "question") !== "question");
         return (
           <li key={id} className="waiting-card">
             <button type="button" className="waiting-card-heading" onClick={() => onSelect(id)} {...settles(`card:${id}`)}>
@@ -65,14 +70,13 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
             </button>
             {where !== "" && <p className="waiting-under">{where}</p>}
             <ul className="home-items">
-              {items.map(({ item, tree }, i) => {
+              {shown.map(({ item, tree }, i) => {
                 const placed = waitOf(item);
                 const below = placed !== undefined && <WaitedOn placed={placed} inPlace={inPlace} fetchFn={fetchFn} onRefused={onRefused} />;
                 if (item.kind === "wait") {
                   return (
                     <li key={itemKey(item)} className={i === 0 ? "waiting-item" : "waiting-item after"}>
-                      {!answerable({ item, tree }) && <p className="home-wait">{waitWord(item.entry.task)}</p>}
-                      {below}
+                      {showsWaitedOn(item.entry, inPlace, fetchFn) ? below : <p className="home-wait">{waitSentence(item.entry.task)}</p>}
                     </li>
                   );
                 }
@@ -87,7 +91,7 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
                       stop={item.stop}
                       raiser={raiser?.task}
                       wait={raiser === undefined ? undefined : waits?.get(raiser.task.id)?.mark}
-                      named={raiser?.task.id === id ? { aged: items.length > 1 } : undefined}
+                      named={raiser?.task.id === id ? { aged: shown.length > 1 } : undefined}
                       target={raiser?.task.id ?? id}
                       onSelect={onSelect}
                       className="home-need"

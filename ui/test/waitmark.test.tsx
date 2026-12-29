@@ -30,7 +30,7 @@ function row(html: string, name: string): string {
 // checkDiamond fails unless html draws the Waiting mark on the gold diamond,
 // with none of the old Waiting icon's class or attribute.
 function checkDiamond(where: string, html: string) {
-  assert.ok(html.includes("Waiting on you"), `${where}: no Waiting on you word in ${html}`);
+  assert.ok(html.replace(/<[^>]*>/g, "").includes("Waiting on you"),`${where}: no Waiting on you word in ${html}`);
   assert.ok(html.includes(DIAMOND), `${where}: waiting is not drawn as the gold diamond: ${html}`);
   assert.ok(!html.includes("mark-waiting"), `${where}: waiting still carries mark-waiting: ${html}`);
   assert.ok(!html.includes('data-icon="waiting"'), `${where}: waiting still carries the WaitingIcon: ${html}`);

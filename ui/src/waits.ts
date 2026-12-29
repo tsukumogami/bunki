@@ -454,7 +454,7 @@ const needSentences: Record<NeedKind, string> = {
   check: "Asks you to check something.",
   review: "Asks you for a review.",
 };
-const holdSentences: Record<string, string> = {
+export const holdSentences: Record<string, string> = {
   permission: "Asks for permission.",
   question: "Asks you a question.",
   dialog: "Shows a dialog that waits for your answer.",

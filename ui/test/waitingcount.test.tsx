@@ -135,7 +135,8 @@ test("one session's questions share a card, and it says how long it has waited a
     const cards = byClass(root, "waiting-card");
     assert.deepEqual(cards.map((c) => [text(c, "home-name")[0], byClass(c, "home-need").length, text(c, "home-age")[0]]), [["a", 2, "2h"], ["b", 1, "1m"]]);
     assert.deepEqual(text(root, "home-empty"), ["2 sessions wait on you."]);
-    assert.deepEqual(byClass(cards[0] as FakeElement, "need-last").map((e) => e.textContent.split(" · ")[0]).sort(), ["1m", "2h"], "with two, each has its own age");
+    assert.deepEqual(byClass(cards[0] as FakeElement, "need-last").map((e) => e.textContent).sort(), ["1m", "2h"], "with two, each has its own age");
+    assert.equal(byClass(cards[1] as FakeElement, "need-last").length, 0, "with one, the card's is the only age");
     assert.equal(byClass(root, "waiting-under").length, 0);
   });
 });
@@ -508,6 +509,37 @@ test("a question asked in a dialog shows once, with the dialog's notice under it
   });
 });
 
+test("what a harness wait asks stands on its card only while nothing else there says it", async () => {
+  const wait = (kind: "permission" | "question") => ({ mark: "waiting", wait: { kind, card: false } }) as const;
+  const cardOf = async (over: Partial<TaskEntry>, needs: Need[]) => {
+    let said: string[] = [];
+    const rail = railOf(doc(task("a", over), task("b")), [["a", ok(...needs)]]);
+    await mounted(<WaitingScreen rail={rail} onSelect={noop} now={NOW} />, async (root) => {
+      const items = byClass(root, "waiting-item");
+      said = items.map((i) => `${i.hasClass("after") ? "after " : ""}${i.textContent}`);
+    });
+    return said;
+  };
+  assert.deepEqual(await cardOf(wait("question"), []), ["Asks you a question."], "all there is to say");
+  assert.deepEqual(await cardOf({ mark: "waiting" }, []), [WAITING_ON_YOU], "its kind isn't known");
+  assert.deepEqual(await cardOf(wait("question"), [need("q1", "a")]), ["Question q1?"], "its own question says it, with no line over it and one age");
+  assert.deepEqual(await cardOf(wait("question"), [need("q1", "elsewhere")]), ["Asks you a question.", "after Question q1?anchor-elsewhere · 1m"], "somebody else's question doesn't");
+  assert.deepEqual(await cardOf(wait("permission"), [need("q1", "a")]), ["Asks for permission.", "after Question q1?1m"], "a permission prompt is another thing than the question");
+
+  // A notice says it in its own words, and stays beside a recorded question.
+  const core = waitingPage();
+  core.tasks = [task("wonders", wait("question"))];
+  core.cards.clear();
+  core.notices.set("wonders", { kind: "question", attach: "claude attach abc" });
+  for (const asked of [[], [need("q1", "wonders")]]) {
+    core.needs.set("wonders", asked);
+    await mounted(<App fetchFn={core.fetch} />, async (root) => {
+      await openWaiting(root);
+      assert.deepEqual([byClass(root, "home-wait").length, byClass(root, "hand-off").length, byClass(root, "home-need").length], [0, 1, asked.length]);
+    });
+  }
+});
+
 test("every button that opens a session, on the Waiting screen and Overview, is under the guard for what moves, by a name of its own", async () => {
   const core = waitingPage();
   core.tasks = [...core.tasks, task("done", { mark: "your_turn" })];
@@ -605,7 +637,7 @@ test("on the open Waiting screen a new question comes last in its card, and ever
   const at = (id: string, minutes: number, over: Partial<TaskEntry> = {}) => task(id, { created: new Date(NOW - minutes * 60_000).toISOString(), ...over });
   const railWith = (more: TaskEntry[], needs: Need[], lost = false) => railOf(doc(...more, at("asker", 30), at("other", 20, asks())), [["asker", ok(...needs)]], [], new Map(), lost);
   const view = (rail: Rail) => <WaitingScreen rail={rail} onSelect={noop} now={NOW} />;
-  const seen = (root: FakeElement) => byClass(root, "waiting-card").map((c) => [text(c, "home-name")[0], ...text(c, "ask-question")].join(" "));
+  const seen = (root: FakeElement) => byClass(root, "waiting-card").map((c) => [text(c, "home-name")[0], ...text(c, "ask-toggle")].join(" "));
   const two = [aged("q1", 20), aged("q2", 10)];
   await mounted(view(railWith([], two)), async (root, draw) => {
     const opened = seen(root);

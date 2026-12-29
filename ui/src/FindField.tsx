@@ -41,7 +41,7 @@ export function FindField({ text, onText }: { text: string; onText: (text: strin
         // work.
         held = !event.defaultPrevented && !event.isComposing && !other && now.current.text !== "" && !inHidden(el);
         if (held) {
-          if (el.closest(".tasks")?.contains(document.activeElement) === true) {
+          if (el.closest(".column")?.contains(document.activeElement) === true) {
             el.focus();
           }
           now.current.onText("");
@@ -60,7 +60,8 @@ export function FindField({ text, onText }: { text: string; onText: (text: strin
       <input
         ref={field}
         type="text"
-        title={`${FIND} (${keyName("K")})`}        value={text}
+        title={`${FIND} (${keyName("K")})`}
+        value={text}
         placeholder={FIND}
         aria-label={FIND}
         autoComplete="off"

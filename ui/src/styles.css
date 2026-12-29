@@ -308,6 +308,10 @@ time,
   font-weight: 600;
 }
 
+.row-card .mark-knock {
+  fill: var(--sheet);
+}
+
 /* The row with the fold button is at the same place over the list and over
  * the bar, and doesn't scroll. */
 .fold-row {
@@ -2108,9 +2112,8 @@ time,
 }
 
 /*
- * The ask in a need (OpenAsk.tsx). Closed, its first line is one line cut
- * with an ellipsis whatever it says, so the entry is as tall before its
- * content arrives as after. Everything else wraps, so it fits any width.
+ * The ask in a need (OpenAsk.tsx). Closed, it's the question alone, the button
+ * that opens it. Everything wraps, so it fits any width.
  */
 .ask-toggle {
   display: block;
@@ -2120,22 +2123,9 @@ time,
   background: none;
   color: inherit;
   font: inherit;
-  font-weight: 700;
   text-align: left;
-  cursor: pointer;
-}
-
-.ask-needed {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ask-open .ask-needed {
-  overflow: visible;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  cursor: pointer;
 }
 
 .ask-part h4 {
@@ -2145,6 +2135,7 @@ time,
   line-height: var(--lh-word);
 }
 
+.ask-missing,
 .ask-unchecked,
 .ask-where {
   margin: var(--s-2) 0 var(--s-1);
@@ -2615,6 +2606,7 @@ time,
 }
 
 .home-need .ask-part h4,
+.home-need .ask-missing,
 .home-need .ask-unchecked,
 .home-need .ask-where,
 .home-need .ask-copied,
