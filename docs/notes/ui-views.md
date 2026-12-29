@@ -1101,6 +1101,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   has the agent's conversation read (`AgentTalk`) for as long as the call shows, takes the
   row's words and states from it, and reads it again with `again`. A call that isn't in it
   is gone from the record only when nothing earlier is left out before it.
+- A hidden window reads nothing of an agent's, so what was asked for in one is asked for
+  again once it shows.
 - The reader comes from `OneTalk`, which ends it once its agent isn't the opened one. The
   row stays open in the Output tab when the person goes on to another agent or to the list,
   so then the tab makes a reader of its own.
@@ -1134,8 +1136,10 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   its latest window where the record has none at the place asked for. That one isn't the
   part, so it counts only when it lists the call or is the whole record.
 - "Try again" is there only when another try can help: for `unreadable`, and when no answer
-  came. A status the page doesn't know gets a sentence too. A press takes the button away,
-  so the focus goes to the tab's own button.
+  came. A status the page doesn't know gets a sentence too. When bunki-core has no such
+  session or agent any more, the tab says that the record is gone.
+- What had the focus and goes (that button, a text's box, the way back, a name of the
+  list) hands it to the tab's own button, unless a press in the tab says where it goes.
 - The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
   "+" before each line, unless something was left out at the end of the first: then the
   second starts a box of its own, so the gap isn't taken for the other's.
@@ -1145,6 +1149,7 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   gets its box, since the title can't tell it from one elsewhere, which it names by its last
   part alone.
 - What a change that went well answered is left out, since it says nothing the lines don't.
+  One that failed, was refused or didn't finish shows it: the lines alone would read as made.
   The answer can come before the conversation tells how the change went, and waits for that.
 - A row of several calls has their files' names in one box, each name a button on a line of
   the drawing's height.

@@ -173,17 +173,20 @@ agents, the small file about each, and what says how they ended in the session's
 record and in those of the agents that started others. Asked for one agent of that
 list, it reads the agent's record and answers with its conversation as it does for a
 session's: what the agent was asked, what it wrote, and the same few facts about each
-call. bunki's own page asks for neither yet.
+call. bunki's own page asks for the list while the pane's Agents tab or an agent's
+call shows, and for one agent's conversation while that agent is open there or a call of
+its shows.
 
-Asked for one call of a conversation that a window has open, a session's or one of
-its agents', bunki-core reads the record again and answers with all the call was
+Asked for one call of a conversation that was read in the last 30 seconds, a session's
+or one of its agents', bunki-core reads the record again and answers with all the call was
 given and what it answered, tokens and passwords included if they were there. A
 text of more than 256 KiB is given as its first and last 128 KiB. A result the
 harness kept in a file of its own is read from the folder it keeps for that
 session, and from nowhere else. When that file is gone, the answer has the part the
 record holds and says that the rest is missing. The text is in this one answer: bunki-core keeps
 none of it, logs none and writes none to a file. When the record is gone or can't
-be read, the answer says so. bunki's own page doesn't ask for it yet.
+be read, the answer says so. bunki's own page asks when a person opens a row of the
+conversation, and drops the text once the Output tab shows something else or goes.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

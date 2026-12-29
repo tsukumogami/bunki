@@ -43,7 +43,7 @@ export interface CallText {
 
 // CallAnswer is a read's outcome. lost is no usable answer: the connection is
 // gone, or bunki-core said no.
-export type CallAnswer = { ok: true; doc: CallText } | { ok: false; reason: "lost" | "refused" };
+export type CallAnswer = { ok: true; doc: CallText } | { ok: false; reason: "lost" | "refused" | "gone" };
 
 // CALL_TIMEOUT_MS outlasts the 10 seconds after which bunki-core itself answers
 // that it couldn't read the call.
@@ -55,14 +55,15 @@ export function callPath(session: string, call: string, agent?: string): string 
 }
 
 // getCall reads one call's text. An answer that names another call is refused:
-// the page never shows one call's text as another's.
+// the page never shows one call's text as another's. gone is bunki-core's word that it
+// has no such session, or that the session has no such agent.
 export async function getCall(fetchFn: Fetch, session: string, call: string, agent?: string, signal?: AbortSignal): Promise<CallAnswer> {
   const isIt = (d: object) => {
     const doc = d as Partial<CallText>;
     return doc.schema === "bunki.call/v1" && doc.session === session && doc.call === call && doc.agent === agent && typeof doc.status === "string";
   };
   const r = await readTimed<CallText>(fetchFn, callPath(session, call, agent), isIt, CALL_TIMEOUT_MS, false, signal);
-  return r.ok ? { ok: true, doc: r.value } : { ok: false, reason: r.reason === "refused" ? "refused" : "lost" };
+  return r.ok ? { ok: true, doc: r.value } : { ok: false, reason: r.reason === "refused" || r.reason === "gone" ? r.reason : "lost" };
 }
 
 export const SENTENCES = {

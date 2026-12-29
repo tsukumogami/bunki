@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, statusSentence, type CallAnswer, type CallResult, type CallText, type OutputWords, type Piece } from "./output";
 import { settles } from "./settle";
 import type { CallFact } from "./types";
@@ -61,9 +61,32 @@ function WordsOf({ words }: { words: OutputWords }) {
   );
 }
 
+// HandOn is told when what has the focus is about to go from the page.
+const HandOn = createContext<(() => void) | undefined>(undefined);
+
+// useHandOn hands on the focus when it's on the element of box as that goes.
+function useHandOn<E extends HTMLElement>(box: RefObject<E | null>): void {
+  const handOn = useRef<(() => void) | undefined>(undefined);
+  const now = useContext(HandOn);
+  useLayoutEffect(() => {
+    handOn.current = now;
+  });
+  // The cleanup runs while the element is still on the page.
+  useLayoutEffect(() => {
+    const el = box.current;
+    return () => {
+      if (el !== null && document.activeElement === el) {
+        handOn.current?.();
+      }
+    };
+  }, [box]);
+}
+
 // TextBox is one box of a call's text. It takes the focus, so that a key can
 // reach it, select in it and scroll it.
 function TextBox({ label, name, pieces }: { label: string | undefined; name: string; pieces: readonly Piece[] }) {
+  const box = useRef<HTMLPreElement>(null);
+  useHandOn(box);
   return (
     <>
       {label !== undefined && (
@@ -71,7 +94,7 @@ function TextBox({ label, name, pieces }: { label: string | undefined; name: str
           {label}
         </p>
       )}
-      <pre className="output-text" dir="ltr" tabIndex={0} role="group" aria-label={name}>
+      <pre className="output-text" ref={box} dir="ltr" tabIndex={0} role="group" aria-label={name}>
         {pieces.map((p, i) =>
           "text" in p ? (
             <code key={i}>{p.text}</code>
@@ -107,11 +130,11 @@ function Answer({ result, label }: { result: CallResult; label?: string }) {
 // Texts are a call's texts, what it gave before what it was given. The lines of a
 // change come first of all, and what a change that went well answered says nothing
 // they don't, so it's left out, also while the conversation doesn't tell yet how the
-// change went.
+// change went. One that was refused, didn't finish or can't be told of has its answer.
 function Texts({ doc, call }: { doc: CallText; call: ShownCall }) {
   const blocks = inputBlocks(doc.input?.parts ?? [], call.words);
   const lines = blocks.filter((b) => b.label === undefined);
-  const result = call.kind === "change" && call.state !== "failed" ? undefined : doc.result;
+  const result = call.kind === "change" && (call.state === "done" || call.state === "running") ? undefined : doc.result;
   return (
     <>
       {lines.map((b, i) => (
@@ -131,13 +154,12 @@ interface CallViewProps {
   connected: boolean;
   read: ReadCall;
   refresh: Refresh | undefined;
-  onGone: (() => void) | undefined;
 }
 
 // CallView reads one call's text and shows it. Each call has a view of its own
 // (its key), so no answer can show under another call and the text goes with the
 // view.
-function CallView({ session, agent, call, live, connected, read, refresh, onGone }: CallViewProps) {
+function CallView({ session, agent, call, live, connected, read, refresh }: CallViewProps) {
   const [doc, setDoc] = useState<CallText | undefined>();
   const [reading, setReading] = useState(true);
   const [asked, setAsked] = useState(0);
@@ -171,7 +193,7 @@ function CallView({ session, agent, call, live, connected, read, refresh, onGone
         }
       }
       if (!ending.signal.aborted) {
-        setDoc(answer.ok ? answer.doc : undefined);
+        setDoc(answer.ok ? answer.doc : answer.reason === "gone" ? { schema: "bunki.call/v1", session, call: call.id, status: "record_gone" } : undefined);
         setReading(false);
         setBehind(false);
       }
@@ -205,10 +227,14 @@ function CallView({ session, agent, call, live, connected, read, refresh, onGone
         return;
       }
       const answer = await latest.current.read(session, call.id, agent, ending.signal);
-      if (ending.signal.aborted || !answer.ok) {
+      if (ending.signal.aborted) {
         return;
       }
-      if (answer.doc.status === "ok" || answer.doc.status === "record_gone") {
+      if (!answer.ok) {
+        if (answer.reason === "gone") {
+          setAsked((n) => n + 1);
+        }
+      } else if (answer.doc.status === "ok" || answer.doc.status === "record_gone") {
         setDoc(answer.doc);
       } else if (answer.doc.status === "not_in_record") {
         setAsked((n) => n + 1);
@@ -232,26 +258,14 @@ function CallView({ session, agent, call, live, connected, read, refresh, onGone
     said = statusSentence(doc.status, call.state, live);
   }
   const again = connected && !reading && !behind && (doc === undefined || doc.status === "unreadable");
-  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked((n) => n + 1) : undefined} onGone={onGone} />;
+  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked((n) => n + 1) : undefined} />;
 }
 
 // Again is the button that reads a call again. A press takes it away, and so does
-// the connection when it's lost, so it hands on the focus.
-function Again({ onAgain, onGone }: { onAgain: () => void; onGone: (() => void) | undefined }) {
+// the connection when it's lost.
+function Again({ onAgain }: { onAgain: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
-  const gone = useRef(onGone);
-  useLayoutEffect(() => {
-    gone.current = onGone;
-  });
-  // The cleanup runs while the button is still on the page.
-  useLayoutEffect(() => {
-    const el = button.current;
-    return () => {
-      if (el !== null && document.activeElement === el) {
-        gone.current?.();
-      }
-    };
-  }, []);
+  useHandOn(button);
   return (
     <button type="button" className="output-again" ref={button} onClick={onAgain}>
       {TRY_AGAIN}
@@ -266,22 +280,55 @@ export function CallBody({
   doc,
   call,
   onAgain,
-  onGone,
 }: {
   said: string | undefined;
   doc: CallText | undefined;
   call: ShownCall;
   onAgain?: (() => void) | undefined;
-  onGone?: (() => void) | undefined;
 }) {
   return (
     <>
       <p className={said === undefined ? "output-arrived" : "output-note"} role="status">
         {said ?? SENTENCES.arrived}
       </p>
-      {onAgain !== undefined && <Again onAgain={onAgain} onGone={onGone} />}
+      {onAgain !== undefined && <Again onAgain={onAgain} />}
       {doc !== undefined && <Texts doc={doc} call={call} />}
     </>
+  );
+}
+
+// WayBack is the button before the title. It goes when the row is left with the one
+// call that's shown.
+function WayBack({ label, button, onClick }: { label: string; button: RefObject<HTMLButtonElement | null>; onClick: () => void }) {
+  useHandOn(button);
+  return (
+    <button type="button" className="head-button" ref={button} aria-label={label} title={label} onClick={onClick} {...settles(`output:${label}`)}>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M12 5 7 10l5 5" />
+      </svg>
+    </button>
+  );
+}
+
+// CallName is one call in the list of its row's. names are the buttons by their calls.
+function CallName({ call, names, onClick }: { call: OutputCall; names: RefObject<Map<string, HTMLButtonElement>>; onClick: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useHandOn(button);
+  useLayoutEffect(() => {
+    const el = button.current;
+    const all = names.current;
+    if (el !== null) {
+      all.set(call.id, el);
+    }
+    return () => void all.delete(call.id);
+  }, [names, call.id]);
+  return (
+    <button type="button" className="output-call" ref={button} onClick={onClick} {...settles(`output:${call.id}`)}>
+      <code className="output-call-name">
+        <bdi>{call.words.file ?? call.words.text}</bdi>
+      </code>
+      {call.note !== "" && <span className="output-call-note">{call.note}</span>}
+    </button>
   );
 }
 
@@ -345,30 +392,19 @@ export function OutputTab({
     from.current = id;
     onPick(to);
   };
+  // After a press here the focus has its next place already.
+  const handOn = () => {
+    if (from.current === undefined) {
+      onGone?.();
+    }
+  };
   let body: ReactNode;
   if (picked === undefined) {
     body = (
       <ul className="output-calls">
         {open.calls.map((c) => (
           <li key={c.id}>
-            <button
-              type="button"
-              className="output-call"
-              ref={(el) => {
-                if (el === null) {
-                  rows.current.delete(c.id);
-                } else {
-                  rows.current.set(c.id, el);
-                }
-              }}
-              onClick={() => press(c.id, c.id)}
-              {...settles(`output:${c.id}`)}
-            >
-              <code className="output-call-name">
-                <bdi>{c.words.file ?? c.words.text}</bdi>
-              </code>
-              {c.note !== "" && <span className="output-call-note">{c.note}</span>}
-            </button>
+            <CallName call={c} names={rows} onClick={() => press(c.id, c.id)} />
           </li>
         ))}
       </ul>
@@ -384,25 +420,20 @@ export function OutputTab({
         connected={connected}
         read={read}
         refresh={refresh}
-        onGone={onGone}
       />
     );
   }
   return (
-    <div className="output">
-      <div className="output-title">
-        {goBack !== undefined && (
-          <button type="button" className="head-button" ref={back} aria-label={label} title={label} onClick={goBack} {...settles(`output:${label}`)}>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-              <path d="M12 5 7 10l5 5" />
-            </svg>
-          </button>
-        )}
-        <span className="output-title-words">
-          <WordsOf words={picked === undefined ? open.words : picked.words} />
-        </span>
+    <HandOn value={handOn}>
+      <div className="output">
+        <div className="output-title">
+          {goBack !== undefined && <WayBack label={label} button={back} onClick={goBack} />}
+          <span className="output-title-words">
+            <WordsOf words={picked === undefined ? open.words : picked.words} />
+          </span>
+        </div>
+        {body}
       </div>
-      {body}
-    </div>
+    </HandOn>
   );
 }

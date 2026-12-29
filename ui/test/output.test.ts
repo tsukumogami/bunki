@@ -28,6 +28,7 @@ test("an answer for another call, session or agent is no answer", async () => {
   }
   assert.deepEqual(await getCall(answering(doc).fetchFn, "s 1", "c1", "a1"), { ok: false, reason: "lost" });
   assert.deepEqual(await getCall(answering("nothing", 500).fetchFn, "s 1", "c1"), { ok: false, reason: "lost" });
+  assert.deepEqual(await getCall(answering("no such agent", 404).fetchFn, "s 1", "c1", "a1"), { ok: false, reason: "gone" });
 });
 
 test("each reason has its sentence, and one the page doesn't know a plain one", () => {

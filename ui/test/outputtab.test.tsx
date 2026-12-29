@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { SENTENCES, type CallAnswer, type CallText } from "../src/output";
 import { BACK, NOTHING_OPEN, OutputTab, RUNNING_MS, TRY_AGAIN, type OpenOutput, type OutputCall } from "../src/OutputTab";
+import type { FakeElement } from "./dom";
 import { focused, settle, withView, type View } from "./headerpage";
 
 const noop = () => {};
@@ -24,8 +25,8 @@ function gave(id: string, head: string, over: Partial<CallText> = {}): CallAnswe
     },
   };
 }
-const without = (id: string, status: string): CallAnswer => {
-  const a = gave(id, "");
+const without = (id: string, status: string, over: Partial<CallText> = {}): CallAnswer => {
+  const a = gave(id, "", over);
   assert.ok(a.ok);
   const { result: _, ...doc } = a.doc;
   return { ok: true, doc: { ...doc, status } };
@@ -116,7 +117,10 @@ test("a change shows its lines, and what it answered only when it didn't go well
   };
   const lines = "- stop+ go on";
   assert.equal(await seen("done", "reader/rows"), `Changed reader/rows${SENTENCES.arrived}${lines}`);
-  assert.equal(await seen("failed", "reader/rows"), `Changed reader/rows${SENTENCES.arrived}${lines}OutputIt answered.`);
+  assert.equal(await seen("running", "reader/rows"), `Changed reader/rows${SENTENCES.arrived}${lines}`);
+  for (const state of ["failed", "denied", "stopped", "unknown"] as const) {
+    assert.equal(await seen(state, "reader/rows"), `Changed reader/rows${SENTENCES.arrived}${lines}OutputIt answered.`, state);
+  }
   assert.equal(await seen("done", "rows"), `Changed rows${SENTENCES.arrived}${lines}File/made-up/reader/rows`);
 });
 
@@ -303,6 +307,57 @@ test("the focus is handed on when Try again goes, by a press or with the connect
       assert.equal(gone, 1, how);
     });
   }
+});
+
+test("the focus is handed on when the box, the way back or the name it's on goes", async () => {
+  const calls = [call("c1"), call("c2")];
+  const left = { calls: [call("c1")] };
+  const goes: Record<string, { from: OpenOutput; on: (view: View) => FakeElement | undefined; to: OpenOutput; reread?: CallAnswer }> = {
+    "a box": { from: row(left), on: (v) => v.all("output-text")[0], to: row(left), reread: { ok: false, reason: "lost" } },
+    "a box whose record goes": { from: row(left), on: (v) => v.all("output-text")[0], to: row(left), reread: without("c1", "record_gone", { input: { parts: [] } }) },
+    "the way back": { from: row({ calls, picked: "c1" }), on: (v) => v.all("head-button")[0], to: row({ ...left, picked: "c1" }) },
+    "a name": { from: row({ calls }), on: (v) => v.all("output-call")[1], to: row(left) },
+  };
+  for (const [what, { from, on, to, reread }] of Object.entries(goes)) {
+    const core = new Core();
+    let gone = 0;
+    const onGone = () => void gone++;
+    await withView(tab(core, { open: from, onGone }), async (view) => {
+      if (from.picked !== undefined || from.calls.length === 1) {
+        await core.answer(0, gave("c1", "text"));
+      }
+      const el = on(view);
+      assert.ok(el, what);
+      el.focus();
+      if (reread !== undefined) {
+        await view.draw(tab(core, { open: from, onGone, connected: false }));
+        await view.draw(tab(core, { open: from, onGone }));
+        assert.equal(gone, 0, `${what} is still there`);
+        await core.answer(1, reread);
+      } else {
+        await view.draw(tab(core, { open: to, onGone }));
+      }
+      assert.equal(gone, 1, what);
+    });
+  }
+});
+
+test("a session or an agent that bunki-core no longer has is said to have no record", async (t) => {
+  const core = new Core();
+  await withView(tab(core), async (view) => {
+    await core.answer(0, { ok: false, reason: "gone" });
+    assert.equal(status(view), SENTENCES.recordGone);
+    assert.equal(view.has(TRY_AGAIN), false);
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const open = row({ calls: [call("c1", { state: "running" })] });
+  await withView(tab(core, { open }), async (view) => {
+    await core.answer(1, without("c1", "no_result"));
+    await act(async () => t.mock.timers.tick(RUNNING_MS));
+    await core.answer(2, { ok: false, reason: "gone" });
+    await core.answer(3, { ok: false, reason: "gone" });
+    assert.equal(status(view), SENTENCES.recordGone, "a running call's too");
+  });
 });
 
 test("a read that failed can be tried again, and other reasons can't", async () => {

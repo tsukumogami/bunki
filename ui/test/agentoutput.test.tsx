@@ -7,7 +7,7 @@ import type { Fetch } from "../src/api";
 import { SENTENCES } from "../src/output";
 import { BACK, TO_AGENT, TRY_AGAIN } from "../src/OutputTab";
 import type { AgentFact, CallFact, Item } from "../src/types";
-import type { FakeElement } from "./dom";
+import { FakeEvent, type FakeElement } from "./dom";
 import { byClass, Core, one, same, withPage, type Page } from "./framepage";
 
 const fact = (id: string, kind: CallFact["kind"], about: string, over: Partial<CallFact> = {}): CallFact => ({ id, kind, about, state: "done", ...over });
@@ -158,6 +158,23 @@ test("a call that bunki-core no longer knows shows once the agent's conversation
   });
 });
 
+test("an agent's call whose reading fell in a hidden window shows once the window does", async () => {
+  const core = new AgentCalls();
+  await opened(core, async (page) => {
+    core.known.clear();
+    Reflect.set(document, "hidden", true);
+    try {
+      await press(page, rowIn(inside(page), "Ran the reader's tests"));
+      assert.ok(inside(page).textContent.includes(SENTENCES.reading), inside(page).textContent);
+      assert.ok(!core.asked.includes("conversation of a1"), "nothing is read while it's hidden");
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+    await page.send(document as unknown as FakeElement, new FakeEvent("visibilitychange"));
+    assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+  });
+});
+
 test("an agent's call that left its record says so, and one that may be further back can be tried again", async () => {
   for (const earlier of [false, true]) {
     const core = new AgentCalls();
@@ -216,7 +233,18 @@ test("the way back leads to the row also when the agent has gone on and newer ca
   await opened(core, async (page) => {
     await press(page, rowIn(inside(page), "Ran step 1."));
     await goesOn(t, page, core, burst("x2", ...steps(12)));
-    await press(page, back(page));
+    // The tests' page scrolls nothing, so what is brought into view is noted here.
+    const all = Object.getPrototypeOf(inside(page)) as object;
+    const seen: string[] = [];
+    Reflect.set(all, "scrollIntoView", function (this: FakeElement) {
+      seen.push(this.textContent.trim());
+    });
+    try {
+      await press(page, back(page));
+    } finally {
+      Reflect.deleteProperty(all, "scrollIntoView");
+    }
+    assert.deepEqual(seen, ["Ran step 1."], "the row is brought into view");
     assert.deepEqual(marked(inside(page)), ["Ran step 1."]);
     same(page.focused, rowIn(inside(page), "Ran step 1."), "the focus is on the row");
   });

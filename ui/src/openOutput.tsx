@@ -1,5 +1,5 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ContextType, type RefObject } from "react";
-import { agentState, useAgents } from "./agents";
+import { agentState, browserView, useAgents } from "./agents";
 import { AGENTS_TAB, AgentsHere, type Here } from "./agentsHere";
 import { AgentsTab } from "./AgentsTab";
 import { AgentTalk, type TalkReads } from "./agentTalk";
@@ -225,8 +225,13 @@ function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { her
   const working = !lost && (list.kind === "reading" || (fact !== undefined && agentState(fact) === "working"));
   const { open, live, at } = useOpenRow(session.id, opened, items ?? undefined, working);
   const refresh = useCallback<Refresh>(
-    async (call) => {
-      const r = await talk.again();
+    async (call, signal) => {
+      let r = await talk.again();
+      // Nothing is read while the window is hidden, so it's asked for again once it shows.
+      while (!r.ok && browserView.hidden() && !signal.aborted) {
+        await windowShown(signal);
+        r = await talk.again();
+      }
       // The window that's held may begin after the call.
       return r.ok && (holds(r.items, call) || !talk.get().earlier);
     },
@@ -250,6 +255,22 @@ function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { her
     opens.current(AGENTS_TAB, null);
   };
   return <OutputTab open={open} live={live} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} onBack={onBack} takesFocus={takesFocus} />;
+}
+
+// windowShown resolves once the window can be seen, or as signal ends.
+function windowShown(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      if (!browserView.hidden() || signal.aborted) {
+        unfollow();
+        signal.removeEventListener("abort", look);
+        resolve();
+      }
+    };
+    const unfollow = browserView.onChange(look);
+    signal.addEventListener("abort", look);
+    look();
+  });
 }
 
 const watchNothing = () => () => {};
