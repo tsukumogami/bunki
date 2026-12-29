@@ -95,16 +95,17 @@ jobs:
           }
 
       # A normal release's tag sits on the commit prepare-release.yml checked,
-      # so it passes these two again, unless it was cut from a branch other than
-      # main, or the record ran out or Claude Code had a new minor version in
-      # between. scripts/release-tag-checks_test.sh holds the steps of this job,
-      # and that nothing else runs when one refuses.
+      # so it passes these two again, unless it was cut from a branch that's
+      # neither main nor release/<major>.<minor>, or the record ran out or Claude
+      # Code had a new minor version in between.
+      # scripts/release-tag-checks_test.sh holds the steps of this job, and that
+      # nothing else runs when one refuses.
       - name: CI is green on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-ci-green.sh || {
-            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise, if ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every listed job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and tag a commit of main that is green, a normal release through prepare-release.yml"
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise, if ci.yml is still running on this commit for its push, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every listed job there is green. If the commit needs a change, or is on a branch other than main and a maintenance branch, release/<major>.<minor>, where no run counts, delete this tag and tag a commit of one of those that is green, a normal release through prepare-release.yml"
             exit 1
           }
 

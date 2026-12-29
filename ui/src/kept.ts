@@ -18,7 +18,7 @@ export interface Opened {
   // talk is null until the feed has brought it.
   talk: Talk | null;
   // anchor is the item the person was reading and where it stood; null at the
-  // top.
+  // end, where a conversation opens.
   anchor: Anchor | null;
   // tools says the lines of tool calls show.
   tools: boolean;

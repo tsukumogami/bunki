@@ -7,9 +7,10 @@
 #
 # The jobs asked for are the required-checks prepare-release.yml names, read
 # from that file, so there's one list. Each has to have succeeded in ci.yml's
-# newest run for a push of the commit, which ci.yml makes for main alone: a
-# pull request's run tests a merge with main, not the commit. A job that
-# failed, was cancelled or skipped, or hasn't finished refuses the release, and
+# newest run for a push of the commit to main or to a maintenance branch, named
+# release/<major>.<minor>. A run for any other branch doesn't count: the name is
+# checked here, whatever ci.yml's trigger lets by. Nor does a pull request's run,
+# which tests a merge with its base, not the commit. A job that failed, was cancelled or skipped, or hasn't finished refuses the release, and
 # so does a commit with no such run.
 #
 # The jobs are read from ci.yml's own run and never looked up by name among all
@@ -45,10 +46,12 @@ unread() {
   exit 1
 }
 
-run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&branch=main&event=push&per_page=100" \
-  --jq '[.workflow_runs[].id] | max // empty') || unread runs
+run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&event=push&per_page=100" \
+  --jq '[.workflow_runs[]
+    | select(.head_branch // "" | test("^(main|release/(0|[1-9][0-9]*)[.](0|[1-9][0-9]*))$"))
+    | .id] | max // empty') || unread runs
 if [ -z "$run" ]; then
-  echo "check-ci-green: ci.yml never ran on $commit for a push to main, and no other run counts, so a commit of another branch is always refused, a maintenance branch's too; tag a commit of main" >&2
+  echo "check-ci-green: ci.yml never ran on $commit for a push to main or to a maintenance branch, release/<major>.<minor>, and no other run counts, so a commit of any other branch is always refused; tag a commit of one of those" >&2
   exit 1
 fi
 # One line per job of the run's latest attempt: how it ended, or its state

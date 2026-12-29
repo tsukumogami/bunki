@@ -71,6 +71,8 @@ interface Compound {
   attrs: [string, string | null][];
   pseudos: string[];
   not: Compound[];
+  // has is what the element has to hold: as a child, or at any depth.
+  has: { compound: Compound; child: boolean }[];
 }
 
 interface Selector {
@@ -81,15 +83,17 @@ interface Selector {
 const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child", ":empty"]);
 
 function readCompound(text: string): { compound: Compound; weight: number } {
-  const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [] };
+  const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [], has: [] };
   let weight = 0;
   let rest = text;
   while (rest !== "") {
     const m =
       /^([a-z][a-z0-9]*)/.exec(rest) ??
+      /^\*/.exec(rest) ??
       /^\.([\w-]+)/.exec(rest) ??
       /^\[([\w-]+)(?:="([^"]*)")?\]/.exec(rest) ??
       /^:not\(([^()]+)\)/.exec(rest) ??
+      /^:has\(\s*(>?)\s*([^\s()>]+)\s*\)/.exec(rest) ??
       /^:[a-z-]+/.exec(rest);
     if (m === null) {
       throw new Error(`the selector part "${text}" is outside what this reads`);
@@ -105,13 +109,17 @@ function readCompound(text: string): { compound: Compound; weight: number } {
       const inner = readCompound(m[1] ?? "");
       c.not.push(inner.compound);
       weight += inner.weight;
+    } else if (found.startsWith(":has(")) {
+      const inner = readCompound(m[2] ?? "");
+      c.has.push({ compound: inner.compound, child: m[1] === ">" });
+      weight += inner.weight;
     } else if (found.startsWith(":")) {
       if (!PSEUDO.has(found)) {
         throw new Error(`the selector part "${text}" is outside what this reads`);
       }
       c.pseudos.push(found);
       weight += 100;
-    } else {
+    } else if (found !== "*") {
       c.tag = found;
       weight += 1;
     }
@@ -129,7 +137,8 @@ function readSelector(text: string): Selector | null {
   const parts: Selector["parts"] = [];
   let weight = 0;
   let child = false;
-  for (const token of text.replace(/\s*>\s*/g, " > ").trim().split(/\s+/)) {
+  // What's in brackets stays with its part, a ">" of :has() included.
+  for (const token of text.match(/(?:\([^()]*\)|[^\s>()])+|>|[()]/g) ?? []) {
     if (token === ">") {
       child = true;
       continue;
@@ -187,7 +196,8 @@ function fits(e: El, c: Compound, state: State | null): boolean {
     c.classes.every((n) => e.classes.has(n)) &&
     c.attrs.every(([n, v]) => (v === null ? e.attrs.has(n) : e.attrs.get(n) === v)) &&
     c.pseudos.every(pseudo) &&
-    !c.not.some((n) => fits(e, n, state))
+    !c.not.some((n) => fits(e, n, state)) &&
+    c.has.every((h) => (h.child ? e.children : all(e)).some((inside) => fits(inside, h.compound, state)))
   );
 }
 
@@ -234,16 +244,44 @@ const SAME: Record<string, RegExp> = {
   border: /^border-(?!radius|collapse)/,
 };
 
+// LOW_RULES are the page's own rules for a low window, whole, by condition and
+// selector. readSheet skips them, so what they set isn't seen here: a rule is
+// listed once it's sure that it hides no part and changes no colour, with the
+// reason. Any other rule, property or value under these two conditions fails.
+const LOW_RULES: Record<string, Record<string, string>> = {
+  "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)": {
+    // The conversation scrolls as one, and what gets the focus stops above the strip.
+    ".main:has(.conversation) > .conversation": "overflow-y: auto; scroll-padding-bottom: 2.5rem",
+    // So its parts stand at their full height, with nothing cut off.
+    ".conversation-top, .conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
+    // The messages take up the empty room, and never less than they need.
+    ".conversation-view": "flex: 1 0 auto; min-height: 0",
+    ".conversation-column": "display: flex; flex-direction: column",
+    ".conversation-flow": "flex: 1 0 auto; min-height: 0",
+    // Empty room after Send, which holds no words.
+    ".conversation-foot::after": 'flex: none; height: 2.5rem; content: ""',
+  },
+  "(max-height: 30rem)": {
+    // Less room around the field, and one line of text in it, which scrolls.
+    ".message-box": "gap: var(--s-1); padding-top: var(--s-1)",
+    ".message-box textarea": "height: 2.25rem",
+    // The one part that does leave the view: the field's caption, while the
+    // choice of how to send shows. It still names the field.
+    ".message-box:has(.send-mode) > .label": "position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)",
+  },
+};
+
 export function readSheet(css: string, file: string): Sheet {
   const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion, and the window here is a tall one. Any
-    // other condition could change what an element looks like, so it's added
-    // here before the page uses it. The narrow and the low window's rules may
-    // set only room and the sheet's corners, which nothing here reads.
+    // Nothing here asks about motion, what LOW_RULES lists, or the room and the
+    // sheet's corners in a narrow or a low window. Any other condition, and any
+    // other property in such a window, could change what an element looks like,
+    // so it's added here before the page uses it.
     if (node.media !== null) {
+      const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       // The dark setting may change the shadows of what floats, which are boxes
       // before and after it, and no element's.
@@ -251,8 +289,8 @@ export function readSheet(css: string, file: string): Sheet {
         node.media === "(prefers-color-scheme: dark)" &&
         node.selectors.every((text) => /::(before|after)$/.test(text) && readSelector(text) === null) &&
         node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
-      if (node.media !== "(prefers-reduced-motion: reduce)" && !room && !shadows) {
-        throw new Error(`${file}: @media ${node.media} is outside what this reads`);
+      if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)") {
+        throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
       }
       return [];
     }

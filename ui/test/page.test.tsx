@@ -113,10 +113,10 @@ test("the conversation names the task and shows its request as text", () => {
   assert.ok(!html.includes("<b>empty</b>"), "the request must be rendered as text, not HTML");
   const request = html.indexOf("Request");
   const prompt = html.indexOf("Also note the fix");
-  assert.ok(prompt >= 0 && request > prompt, "the request, the oldest item, comes last, marked as the request");
+  assert.ok(request >= 0 && prompt > request, "the request, the oldest item, comes first, marked as the request");
 });
 
-test("a conversation shows prompts, bursts, messages, closings and missing closings, newest first", () => {
+test("a conversation shows prompts, bursts, messages, closings and missing closings, oldest first", () => {
   const doc: ConversationDoc = {
     ...conversation,
     items: [
@@ -131,13 +131,13 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
   };
   const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
   const order = [
-    "No closing message yet.",
-    "3 tool calls: Grep, Edit",
-    "Note it in the changelog.",
-    "The export is fixed.",
-    "1 tool call: Read",
-    "Reading the export code first.",
     "Fix the export.",
+    "Reading the export code first.",
+    "1 tool call: Read",
+    "The export is fixed.",
+    "Note it in the changelog.",
+    "3 tool calls: Grep, Edit",
+    "No closing message yet.",
   ];
   let at = -1;
   for (const text of order) {
