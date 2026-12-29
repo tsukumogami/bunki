@@ -326,6 +326,37 @@ test("an agent's call is read again, and its row followed, also with another age
   }
 });
 
+test("the tab's own reader ends with the call, with another tab and with the pane folded", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ways: Record<string, (page: Page) => Promise<void>> = {
+    "another call": (page) => press(page, rowIn(one(page.root, "main"), "Ran the session's tests")),
+    "another tab": (page) => page.click(tab(page, "Steps")),
+    "the agents": (page) => page.click(tab(page, "Agents")),
+    "a folded pane": (page) => page.click(one(page.root, "pane-button")),
+  };
+  for (const [name, end] of Object.entries(ways)) {
+    const core = new AgentCalls();
+    await opened(core, async (page) => {
+      const read = async () => {
+        core.asked = [];
+        for (let i = 0; i < 4; i++) {
+          t.mock.timers.tick(1000);
+          await page.click(one(page.root, "refresh"));
+        }
+        return new Set(core.asked.filter((a) => a.startsWith("conversation of")));
+      };
+      await press(page, rowIn(inside(page), "Ran the reader's tests"));
+      await page.click(tab(page, "Agents"));
+      await press(page, one(inside(page), "head-button"));
+      await press(page, byClass(page.root, "agent-row")[1] as FakeElement);
+      await page.click(tab(page, "Output"));
+      assert.deepEqual(await read(), new Set(["conversation of a1"]), name);
+      await end(page);
+      assert.ok(!(await read()).has("conversation of a1"), name);
+    });
+  }
+});
+
 test("a call that started an agent the page can't match opens the list of agents", async () => {
   const core = new AgentCalls();
   await opened(core, async (page) => {

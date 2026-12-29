@@ -1107,8 +1107,10 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
 - From an agent's call the way back leads to that agent, at the line that was being read. A
   press between the two takes its own button away, so `way` says that one has just been
   made: the focus goes to the way back, and from there to the row. With the row gone it goes
-  to the tab's button. A row that newer calls have folded away is unfolded for it. A tab
-  picked by hand moves no focus.
+  to the tab's button. A row that newer calls have folded away is unfolded for it. An agent
+  that isn't the opened one any more is opened anew: its row is marked once it's read, and the
+  focus is on the way to all agents, as after any press that opens an agent. A tab picked by
+  hand moves no focus.
 - A row of one call names it in `picked`. Without that name the view goes to the list when
   more calls join the row.
 - Each call has a view of its own, by its key. A read ends with its view, and an answer that

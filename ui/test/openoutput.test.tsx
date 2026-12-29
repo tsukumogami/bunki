@@ -169,6 +169,39 @@ test("a running call's result shows without a new read of the conversation", asy
   });
 });
 
+test("a running call isn't asked for with another tab open, the pane folded or the window hidden", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new Records();
+  core.record = [says("m0", "One."), burst("b1", RUNNING)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the slow tests"));
+    const asks = async () => {
+      core.asked = [];
+      for (let i = 0; i < 3; i++) {
+        await act(async () => t.mock.timers.tick(RUNNING_MS));
+      }
+      return core.asked.includes("calls/run");
+    };
+    const pick = (name: string) => page.click(byClass(page.root, "pane-tab").find((e) => e.textContent === name) as FakeElement);
+    const fold = () => page.click(elements(one(page.root, "topbar")).filter((e) => e.localName === "button").at(-1) as FakeElement);
+    assert.equal(await asks(), true, "shown");
+    await pick("Steps");
+    assert.equal(await asks(), false, "another tab");
+    await pick("Output");
+    assert.equal(await asks(), true, "shown again");
+    await fold();
+    assert.equal(await asks(), false, "folded");
+    await fold();
+    assert.equal(await asks(), true, "unfolded");
+    Reflect.set(document, "hidden", true);
+    try {
+      assert.equal(await asks(), false, "hidden");
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+  });
+});
+
 test("a call that the record lost says so, and one whose part couldn't be read can be tried again", async () => {
   const core = new Records();
   await opened(core, async (page) => {

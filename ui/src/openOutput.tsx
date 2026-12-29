@@ -292,6 +292,10 @@ export function AgentsPane({ output, onGone }: PaneProps) {
         gone.current();
       } else {
         row.focus({ preventScroll: true });
+        // Newer calls may have moved it out of sight. The tests' DOM has no scrollIntoView.
+        if (typeof row.scrollIntoView === "function") {
+          row.scrollIntoView({ block: "nearest" });
+        }
       }
     }
     way.current = null;
