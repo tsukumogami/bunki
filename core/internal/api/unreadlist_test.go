@@ -344,7 +344,8 @@ func TestAnActThatEndsBeforeTheListing(t *testing.T) {
 
 // A message waits for a listing that will fail. A session starts meanwhile, a
 // newer listing has it, and only then does the older one end. The message goes
-// by the newer one.
+// by the newer one. It's sent as "Decline and send", since the stage has a
+// request open for that session.
 func TestAnOlderFailedListingDoesntTurnAnActAway(t *testing.T) {
 	s := newUnreadStage(t, "a")
 	s.n.breakReads(true)
@@ -352,7 +353,7 @@ func TestAnOlderFailedListingDoesntTurnAnActAway(t *testing.T) {
 	defer release()
 	got := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		got <- send(t, s.srv.Handler(), "POST", "/api/tasks/d-b/messages", `{"text":"go on","mode":"now"}`, acting)
+		got <- send(t, s.srv.Handler(), "POST", "/api/tasks/d-b/messages", `{"text":"go on","mode":"decline"}`, acting)
 	}()
 	<-s.n.entered
 	s.n.breakReads(false)

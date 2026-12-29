@@ -156,8 +156,9 @@ func (s *Server) ownTask(id hostlib.DispatchID, session hostlib.SessionID, works
 //
 //  1. Whether the session can take a message at all.
 //  2. "Send when the turn ends": the text is held.
-//  3. A request or a question is open: it's declined, and the text sent, whatever
-//     the mode. A message held earlier stays held, and goes after this one's turn.
+//  3. A request or a question is open: "Decline and send" declines it, and the text
+//     is sent. A message held earlier stays held, and goes after this one's turn.
+//     Any other send is held, and declines nothing.
 //  4. An interrupt: the turn in flight is stopped, and the text sent.
 //  5. The session is working, or this is a plain send and an earlier message is
 //     still held: the text is held, joined to that one. Such a send to one of
@@ -206,13 +207,16 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	defer release()
 
 	var send func(context.Context, hostlib.SessionID, string) (sessions.Sent, error)
-	switch {
-	case s.asksPerson(id):
+	switch asks := s.asksPerson(id); {
+	case asks && mode != modeDecline:
+		s.holdFor(w, r, task, text, refusal.Waiting)
+		return
+	case asks:
 		send = s.manager.DeclineAndSend
 	case mode == modeInterrupt:
 		send = s.manager.InterruptAndSend
 	case own.Working || mode == modeNow && s.isHolding(id):
-		s.holdBusy(w, r, task, text)
+		s.holdFor(w, r, task, text, reasonBusy)
 		return
 	default:
 		send = s.plain
@@ -230,7 +234,7 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		}
 		writeJSON(w, res)
 	case errors.As(err, &no) && passes(no.Reason):
-		s.holdBusy(w, r, task, text)
+		s.holdFor(w, r, task, text, reasonBusy)
 	case errors.As(err, &no):
 		s.turnAway(w, r, task, text, ownRefusal(no.Reason))
 	default:
@@ -288,17 +292,6 @@ func (s *Server) tellOwn(ctx context.Context, id hostlib.SessionID, text string,
 		return result{sent, err}
 	})
 	return got.sent, got.err, ok
-}
-
-// holdBusy holds text for a session that's working. Where it can't be held, the
-// answer is that the session is working.
-func (s *Server) holdBusy(w http.ResponseWriter, r *http.Request, t held.Task, text string) {
-	busy := niwarun.Answer{Outcome: niwarun.Refused, Reason: reasonBusy}
-	if s.held == nil {
-		writeJSON(w, actResult(busy))
-		return
-	}
-	s.hold(w, r, t, text, &busy)
 }
 
 // isHolding reports whether a message for task id waits for a turn's end, or is

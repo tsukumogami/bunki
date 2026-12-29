@@ -14,7 +14,7 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Waiting on you
 mark, a need's stop marks, the count, a card of the Waiting screen and the permission request, and the danger tokens only on error and
-refusal selectors and the button that removes a session (the class lists are
+refusal selectors, the button that removes a session and the menu item before it (the class lists are
 `GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
@@ -39,11 +39,21 @@ off the machine values and the wordmark.
 
 One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
-fill turns to `--hover`, then `--press`, and nothing else changes. Two rules after it
-are the only exceptions: a grey icon or word around the sheet (the fold button, the icon bar and the
-title bar's workspace, Refresh and New window) turns to ink under the pointer, and New session's edge to the
-accent. New session keeps its own fill then, so its edge alone answers the pointer, and
-a press changes the fill. `TO_INK` and its test in `answers.test.tsx` hold that list. A link in
+fill turns to `--hover`, then `--press`, and nothing else changes, but for
+controls with a rule of their own. The three dots in a conversation's header
+(`.head-button`), drawn in `--ink-2`, turn to `--ink` too, by a rule beside the
+shared one. They're grey so that they stay behind the session's name, and take
+the text's ink once a person reaches for them. A grey icon or word around the
+sheet (the fold button, the icon bar and the title bar's workspace, Refresh and
+New window) does the same with the rail's inks, and New session's edge turns to
+the accent. New session keeps its own fill then, so its edge alone answers the
+pointer, and a press changes the fill. `TURNS_TO_INK`, `TO_INK` and their tests
+in `answers.test.tsx` hold which controls may. Of Tree and Flat
+(`.rail-view-part`), the one that isn't chosen keeps its fill under the pointer,
+and its word turns to `--rail-ink`. The button that removes a session has
+`--danger-hover` and `--danger-press`: `--danger` 8% lighter under the pointer
+and 8% darker while pressed, in light and dark alike, so that a press never
+looks like more of the same. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
@@ -117,5 +127,9 @@ Scrollbars have no track: where they take room a square one would cover the
 sheet's corners. The colour leaves the bars macOS lays over the page as they are.
 `ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
 how the shadows' colours were worked out.
+What floats over a conversation, the header's menu, its two hints and the card of
+the removal's question, has shadows with an opacity. They're two empty boxes of its
+own, before and after it, since a solid colour can't be worked out over text. The
+dimming under the card is a box of its own for the same reason, in `--dim`.
 `ui/test/mark.test.tsx` fails when two of the drawings are equal
 once class and colour are taken away, or differ from the design page's symbols.
