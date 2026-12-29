@@ -725,9 +725,14 @@ the date. The time of any other message shows with the pointer on it or the keyb
 
 ### copy-a-message
 
-Copy one message, as it was written, and be told that it was copied or that it couldn't be.
+Copy one message, as it was written, and be told that it was copied or that it couldn't be. A
+press within 700 ms after the button came or moved does nothing, so the second click of a
+double-click on a session copies no message.
 
 - test: `ui/test/messagelook.test.tsx` "Copy gives the message as it was written, says so for a while, and says when it couldn't" 03eac9c61a09
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry copies no message that came under it" 441d75088268
+- test: `ui/test/settle.test.tsx` "a message's Copy that moved by itself takes ${how} only after ${SETTLED} ms" 7147d3803bce
+- test: `ui/test/settle.test.tsx` "a message's Copy that ${who} scrolled into view takes a press ${when}" 8a607f63891d
 
 ### read-back-to-the-start
 

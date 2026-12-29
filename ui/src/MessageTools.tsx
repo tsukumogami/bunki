@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { browserClipboard, COPIED } from "./HandOffNotice";
+import { settles } from "./settle";
 import { clock } from "./times";
 
 export const MESSAGE_COPY_FAILED = "Couldn't copy. Select the text and copy it.";
@@ -14,6 +15,7 @@ export const COPIED_MS = 4_000;
 // end for the same reason.
 export function MessageTools({ time, text }: { time?: string | undefined; text: string }) {
   const [said, setSaid] = useState("");
+  const id = useId();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
   useEffect(() => {
@@ -48,7 +50,7 @@ export function MessageTools({ time, text }: { time?: string | undefined; text: 
   return (
     <div className="message-tools">
       {time !== undefined && time !== "" && <time dateTime={time}>{Number.isNaN(at) ? time : clock(at)}</time>}
-      <button type="button" className="message-copy" onClick={() => void copy()}>
+      <button type="button" className="message-copy" onClick={() => void copy()} {...settles(`message:${id}`)}>
         Copy
       </button>
       <span className="message-copied" role="status">

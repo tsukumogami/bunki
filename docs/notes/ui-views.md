@@ -153,14 +153,19 @@ pointer.
 A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
 press there may be meant for that one. Only buttons count, no link or text field, and
-none under the list laid over a narrow window (`inert`). A message's Copy
-(`message-copy`) doesn't count either: there's one for each message, and measuring
-them all on every scroll costs more the longer the conversation. Anywhere else it takes a
-press at once: in the first list after
+none under the list laid over a narrow window (`inert`), and not a message's Copy either.
+Anywhere else it takes a press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`: a workspace to choose has none, and the second click of
 a double-click on it opens no session. A list that was read while the person chose comes with
 their pick, as their own doing, and there too the entry under the pointer waits.
+
+A message's Copy is guarded too: the second click of a double-click on a session in
+Overview would otherwise copy the message that came under it. There's one Copy for each
+message, and measuring them all on every scroll costs more the longer the conversation,
+so the guard finds the first one in view by halving and measures only those in view.
+That holds as long as they stand one under the other in the page's order. One the person
+scrolls into view takes a press at once.
 
 A button that stays where it is and gets wider or taller over a place another one
 left, or whose neighbour goes from over it, takes no press by pointer in that place

@@ -31,7 +31,8 @@ const TEXT_FIELDS = new Set(["input", "textarea"]);
 const LET_GO_MS = 1000;
 
 // Place is where a button is on the screen, and how far everything around it was
-// scrolled then. Every button's is kept, guarded or not, but a message's Copy's.
+// scrolled then. Every button's is kept, guarded or not, but of the messages'
+// Copy buttons only those in view.
 interface Place {
   top: number;
   bottom: number;
@@ -63,6 +64,10 @@ const onEdge = (target: EventTarget | null) => (target as Partial<Element> | nul
 // wherever it arrives.
 const AT_ONCE = /^(row|toggle|overview):/;
 
+// COPY are the messages' Copy buttons, one under each message.
+const COPY = /^message:/;
+const isCopy = (name: Name) => typeof name === "string" && COPY.test(name);
+
 // Name tells a button from the others: what it's for when it's guarded, and
 // the button itself when it isn't.
 type Name = string | Element;
@@ -83,9 +88,12 @@ type Name = string | Element;
 // second click of a double-click on a button that stood in its place. Only
 // buttons count, no link or text field, and none under the list laid over a
 // narrow window, where nobody could press it. A message's Copy doesn't count
-// either: there is one for each message, and measuring them all would make every
-// scroll dearer as a conversation grows. So a row that comes where a Copy just
-// was takes a press at once.
+// either, so a row that comes where a Copy just was takes a press at once.
+//
+// A message's Copy is guarded, but there is one for each message, and measuring
+// them all would make every scroll dearer as a conversation grows. They stand
+// one under the other, so the first in view is found by halving, and only those
+// in view are measured. One the person scrolled into view takes a press at once.
 //
 // A guarded button that stays where it is can still take over another's place:
 // it gets wider or taller over it, or what lay over it goes, as a branch's arrow
@@ -116,6 +124,9 @@ export function useSettle(): void {
     // where that was; a key's press has no place.
     let own: { x: number; y: number } | "key" | null = null;
     let clear: ReturnType<typeof setTimeout> | undefined;
+    // known are the messages' Copy buttons there were at the last look, in view
+    // or not.
+    let known = new Set<string>();
     // held is what the pointer is pressed on.
     let held: EventTarget | null = null;
 
@@ -142,25 +153,53 @@ export function useSettle(): void {
         }
         return sum;
       };
+      const add = (name: Name, button: Element, { top, bottom, left, right }: DOMRect) => {
+        if (bottom > top) {
+          found.set(name, { top, bottom, left, right, ...around(button.parentElement ?? null) });
+        }
+      };
+      const copies = new Map<string, Element>();
       for (const button of Array.from(document.querySelectorAll("button"))) {
-        if (button.getAttribute("class") === "message-copy" || typeof button.getBoundingClientRect !== "function") {
+        if (typeof button.getBoundingClientRect !== "function") {
           continue;
         }
-        const { top, bottom, left, right } = button.getBoundingClientRect();
-        if (bottom > top) {
-          found.set(button.getAttribute(SETTLES) ?? button, { top, bottom, left, right, ...around(button.parentElement ?? null) });
+        const name = button.getAttribute(SETTLES) ?? button;
+        if (typeof name === "string" && isCopy(name)) {
+          copies.set(name, button);
+        } else {
+          add(name, button, button.getBoundingClientRect());
         }
       }
-      return found;
+      const all = [...copies];
+      let first = 0;
+      for (let end = all.length; first < end; ) {
+        const middle = (first + end) >> 1;
+        if ((all[middle] as [string, Element])[1].getBoundingClientRect().bottom <= 0) {
+          first = middle + 1;
+        } else {
+          end = middle;
+        }
+      }
+      for (const [name, button] of all.slice(first)) {
+        const rect = button.getBoundingClientRect();
+        if (rect.top >= window.innerHeight) {
+          break;
+        }
+        add(name, button, rect);
+      }
+      return { found, copies: new Set(copies.keys()) };
     };
 
     const look = () => {
       const now = performance.now();
-      const at = places();
+      const { found: at, copies } = places();
       const byPerson = now - scrolledAt < SCROLLED_MS;
       left = left.filter((gone) => now - gone.at < SETTLE_MS);
       parts = parts.filter((part) => now - part.at < SETTLE_MS);
       for (const [name, place] of last) {
+        if (isCopy(name)) {
+          continue;
+        }
         const is = at.get(name);
         if (is === undefined || differ(is.top, place.top) || differ(is.bottom, place.bottom) || differ(is.left, place.left) || differ(is.right, place.right)) {
           left.push({ name, place, at: now });
@@ -168,7 +207,7 @@ export function useSettle(): void {
       }
       // The last look's buttons count too, those that stay among them, but not
       // this look's: a toggle that comes with its row lies over it from the start.
-      const stood = [...left, ...Array.from(last, ([name, place]) => ({ name, place }))];
+      const stood = [...left, ...Array.from(last, ([name, place]) => ({ name, place })).filter(({ name }) => !isCopy(name))];
       const taken = (key: string, place: Place) => stood.some((other) => other.name !== key && !other.place.covered && overlap(other.place, place));
       for (const [key, place] of at) {
         if (typeof key !== "string") {
@@ -195,7 +234,7 @@ export function useSettle(): void {
           if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
             continue;
           }
-        } else if (AT_ONCE.test(key) && !taken(key, place)) {
+        } else if (AT_ONCE.test(key) ? !taken(key, place) : byPerson && known.has(key)) {
           continue;
         }
         if (by !== null && (by === "key" || !inside(place, by))) {
@@ -209,6 +248,7 @@ export function useSettle(): void {
         }
       }
       last = at;
+      known = copies;
     };
 
     const wheel = (e: Event) => {

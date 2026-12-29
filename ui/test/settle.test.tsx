@@ -38,6 +38,13 @@ for (const how of ["addEventListener", "removeEventListener"] as const) {
   });
 }
 
+// VIEW is the window's height, and copied what was put on its clipboard.
+const VIEW = 900;
+Reflect.set(dom.window, "innerHeight", VIEW);
+const copied: string[] = [];
+const noClipboard = globalThis.navigator;
+const clipboard = { writeText: async (text: string) => void copied.push(text) };
+
 const WS = "/work/ws";
 const ROW = 30;
 const TOP = 100;
@@ -91,6 +98,9 @@ class Page {
   beside = false;
   // width is a row's.
   width = 304;
+  // spoken lays the messages' Copy buttons where Overview's entries were, each a
+  // row lower.
+  spoken = false;
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -132,6 +142,14 @@ class Page {
     return this.find((e) => e.localName === "button" && e.hasClass("task"));
   }
 
+  copies(): FakeElement[] {
+    return this.find((e) => e.hasClass("message-copy"));
+  }
+
+  column(): FakeElement | undefined {
+    return this.find((e) => e.hasClass("conversation-column"))[0];
+  }
+
   list(): FakeElement {
     const found = this.find((e) => e.hasClass("task-list"))[0];
     assert.ok(found, "the list shows");
@@ -149,6 +167,10 @@ class Page {
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
     // Each kind on the card has a place of its own, so none moves as others come.
+    if (this.spoken && el.hasClass("message-copy")) {
+      const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
+      return { top, bottom: top + ROW, left: this.main, right: 800 };
+    }
     const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
     const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
@@ -273,6 +295,7 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
     });
     container.remove();
     delete proto.getBoundingClientRect;
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: noClipboard });
     t.mock.timers.reset();
     t.mock.restoreAll();
   }
@@ -992,26 +1015,97 @@ test("a window resized moves its rows too", async (t) => {
   });
 });
 
-test("a message's Copy isn't measured, however many messages there are", async (t) => {
+// says gives session one this many messages, and their Copy buttons a place.
+const says = (count: number) => (page: Page) => {
+  page.spoken = true;
+  page.said = Array.from({ length: count }, (_, i) => ({ id: `m${i}`, kind: "message", text: `Message ${i}.` }));
+  copied.length = 0;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard } });
+};
+
+test("the second click of a double-click on an entry copies no message that came under it", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 600, clientY: TOP + ROW / 2 };
+      await page.send(page.entry("one"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one");
+      const copy = page.copies()[0] as FakeElement;
+      assert.equal(page.rect(copy).top, TOP, "a Copy came where the entry was");
+      page.now += 180;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, [], "the second click");
+      page.now += SETTLED;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, ["Message 0."]);
+    },
+    says(3),
+  );
+});
+
+for (const how of STRIKES) {
+  test(`a message's Copy that moved by itself takes ${how} only after ${SETTLED} ms`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await page.press(page.row("one"), "a click");
+        page.now += SETTLED;
+        page.main = 500;
+        await act(async () => void resizes.dispatchEvent(new Event("resize")));
+        page.now += SETTLED - 1;
+        await page.press(page.copies()[1] as FakeElement, how);
+        assert.deepEqual(copied, []);
+        page.now += 1;
+        await page.press(page.copies()[1] as FakeElement, how);
+        assert.deepEqual(copied, ["Message 1."]);
+      },
+      says(3),
+    );
+  });
+}
+
+for (const [who, wheel, when] of [["the person", true, "at once"], ["the page", false, `only after ${SETTLED} ms`]] as const) {
+  test(`a message's Copy that ${who} scrolled into view takes a press ${when}`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await page.press(page.row("one"), "a click");
+        page.now += 5000;
+        const last = page.copies()[99] as FakeElement;
+        const column = page.column() as FakeElement;
+        assert.ok(page.rect(last).top > VIEW, "it's below the window's edge");
+        if (wheel) {
+          await page.send(column, ["wheel"]);
+        }
+        column.scrollTop = 90 * ROW;
+        await page.send(column, ["scroll"]);
+        await page.press(last, "a click");
+        assert.deepEqual(copied, wheel ? ["Message 99."] : []);
+      },
+      says(100),
+    );
+  });
+}
+
+test("only the Copy buttons in view are measured, however many messages there are", async (t) => {
   await withPage(
     t,
     async (page) => {
       await page.clickAt(TOP + ROW / 2);
       assert.equal(page.opened(), "one");
-      const copies = page.find((e) => e.localName === "button" && e.textContent === "Copy");
-      assert.equal(copies.length, 3, "every message has its Copy");
-      const measured = new Set<unknown>();
+      const column = page.column() as FakeElement;
+      assert.equal(page.copies().length, 300, "every message has its Copy");
+      column.scrollTop = 150 * ROW;
+      let measured = 0;
       const rect = page.rect.bind(page);
       page.rect = (el) => {
-        measured.add(el);
+        measured += el.hasClass("message-copy") ? 1 : 0;
         return rect(el);
       };
-      await page.send(page.list(), ["scroll"]);
-      assert.ok(measured.has(page.row("one")), "the guard looked");
-      assert.equal(copies.filter((copy) => measured.has(copy)).length, 0);
+      await page.send(column, ["scroll"]);
+      assert.ok(measured >= VIEW / ROW, "those in view are");
+      assert.ok(measured <= VIEW / ROW + 20, `${measured} were measured`);
     },
-    (page) => {
-      page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
-    },
+    says(300),
   );
 });
