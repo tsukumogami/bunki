@@ -49,12 +49,13 @@ export function frameOf(width: number, choice: FrameChoice, over: boolean): Fram
 }
 
 // The choices are kept per workspace, by its root, in one item of the storage
-// every window of bunki shares: {v: 1, roots: {<root>: {folded, width}}}. The
-// workspace used last is the last in roots.
+// every window of bunki shares: {v: 1, roots: {<root>: {folded, width, paneOpen,
+// paneWidth}}}, the last two being the pane's (paneShape.ts). The workspace used
+// last is the last in roots.
 export const FRAME_KEY = "bunki.frame";
 export const ROOTS_KEPT = 20;
 
-type Fields = Record<string, unknown>;
+export type Fields = Record<string, unknown>;
 
 function fields(value: unknown): Fields | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : undefined;
@@ -75,22 +76,29 @@ function entries(doc: Fields): Map<string, unknown> {
   return new Map(Object.entries(fields(doc["roots"]) ?? {}));
 }
 
-// readFrame gives the choice kept for a workspace. Whatever doesn't read, and
-// a window with no workspace, gives the usual one.
+// kept is what's stored for a workspace, unread. A window with no workspace
+// has none.
+export function kept(storage: Pick<Storage, "getItem">, root: string | null): Fields | undefined {
+  return root === null ? undefined : fields(entries(stored(storage)).get(root));
+}
+
+// readFrame gives the choice kept for a workspace. Whatever doesn't read gives
+// the usual one.
 export function readFrame(storage: Pick<Storage, "getItem">, root: string | null): FrameChoice {
-  const kept = root === null ? undefined : fields(entries(stored(storage)).get(root));
-  const width = kept?.["width"];
+  const mine = kept(storage, root);
+  const width = mine?.["width"];
   return {
-    folded: typeof kept?.["folded"] === "boolean" ? kept["folded"] : USUAL.folded,
+    folded: typeof mine?.["folded"] === "boolean" ? mine["folded"] : USUAL.folded,
     width: typeof width === "number" ? listWidth(width) : USUAL.width,
   };
 }
 
-// writeFrame keeps a workspace's choice. It reads what's stored again first,
+// keep stores some of a workspace's fields. It reads what's stored again first,
 // so two windows writing in turn lose nothing of another workspace's, and it
-// leaves fields it doesn't know as they are, which a later version may have
-// written. A storage that can't be written keeps nothing.
-export function writeFrame(storage: Pick<Storage, "getItem" | "setItem">, root: string | null, choice: FrameChoice): void {
+// leaves every other field as it is: the pane's when the list's are written, the
+// other way round, and one a later version may have written. A storage that
+// can't be written keeps nothing.
+export function keep(storage: Pick<Storage, "getItem" | "setItem">, root: string | null, some: Fields): void {
   if (root === null) {
     return;
   }
@@ -98,10 +106,14 @@ export function writeFrame(storage: Pick<Storage, "getItem" | "setItem">, root: 
   const roots = entries(doc);
   const before = fields(roots.get(root));
   roots.delete(root);
-  roots.set(root, { ...before, folded: choice.folded, width: listWidth(choice.width) });
+  roots.set(root, { ...before, ...some });
   try {
     storage.setItem(FRAME_KEY, JSON.stringify({ ...doc, v: 1, roots: Object.fromEntries([...roots].slice(-ROOTS_KEPT)) }));
   } catch {
     // The choice then holds until the window closes.
   }
+}
+
+export function writeFrame(storage: Pick<Storage, "getItem" | "setItem">, root: string | null, choice: FrameChoice): void {
+  keep(storage, root, { folded: choice.folded, width: listWidth(choice.width) });
 }

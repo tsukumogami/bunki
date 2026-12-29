@@ -56,6 +56,7 @@ test("the header has the name, then the state's word, a dot and the last active 
     assert.equal(view.all("head-mark")[0]?.textContent, "Working· ", "the dot stays with the word, so no line begins with it");
     assert.equal(view.all("head-step")[0]?.textContent, "Running the testsrunning_the_tests", "the raw name is there for its tip");
     assert.deepEqual(tips(view), [], "and not shown");
+    assert.equal(view.all("head-lines").length, 0, "the workflows and their history stand in the pane alone");
   });
 });
 
@@ -121,7 +122,7 @@ test("a name cut off can be read in full by pointer and key, and one that fits t
   });
 });
 
-test("what the header said before is said under its line, in the same order, with nothing left out", async () => {
+test("what the header said before is said under its line, in the same order", async () => {
   const wait: SessionWait = { mark: "waiting", line: "It waits for you.", items: ["one", "two"], recorded: "Recorded at 10:00", stale: true } as unknown as SessionWait;
   await withView(
     <ConversationHeader name="x" nameId="the-name" mark="your_turn" wait={wait} steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
@@ -129,11 +130,12 @@ test("what the header said before is said under its line, in the same order, wit
       const lines = view.all("head-lines")[0];
       assert.ok(lines);
       let at = -1;
-      for (const said of ["It waits for you.", "one", "two", "Recorded at 10:00", REMOVE_UNKNOWN, "The workflow step can't be read.", PRESENCE_FAILED, "This session is no longer listed.", "Loading..."]) {
+      for (const said of ["It waits for you.", "one", "two", "Recorded at 10:00", REMOVE_UNKNOWN, PRESENCE_FAILED, "This session is no longer listed.", "Loading..."]) {
         const next = lines.textContent.indexOf(said, at + 1);
         assert.ok(next > at, `${said} is there, in its order`);
         at = next;
       }
+      assert.ok(!lines.textContent.includes("The workflow step can't be read."), "which the pane says");
       assert.equal(view.all("conversation-wait")[0]?.getAttribute("title"), STALE_TITLE);
       const names = view.role("group")?.getAttribute("aria-labelledby")?.split(" ") ?? [];
       assert.equal(names[0], "the-name");

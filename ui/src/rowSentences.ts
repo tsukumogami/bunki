@@ -28,8 +28,8 @@ export interface RowFacts {
 }
 
 // ago is how long ago something was, as the end of a sentence. Every time in the
-// card comes from here.
-function ago(then: string | null, now: number, form: keyof Waited): string | undefined {
+// card comes from here, and the one in the hover text of Overview's names.
+export function ago(then: string | null, now: number, form: keyof Waited): string | undefined {
   const words = then === null ? undefined : waitedWords((now - Date.parse(then)) / 1000)?.[form];
   return words === undefined ? undefined : words === "now" ? "just now" : `${words} ago`;
 }

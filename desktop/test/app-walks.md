@@ -133,12 +133,12 @@ first-open prompts are recorded in the section's setup notes.
   moment." across both windows, in one window, which then opens the
   session. None, or one in each window, doesn't read held.
 
-## J1d: The workflow step line
+## J1d: The workflow's steps
 
 - **Setup:** J1c's session, open.
-- **Expect:** under the session's header, the step line reading
-  `<workflow> <state> last activity <time>`. "The workflow step can't be
-  read." isn't a step line.
+- **Expect:** in the pane at the conversation's right, the Steps tab listing
+  the workflow's steps with the current one last and marked as working. "The
+  workflow step can't be read." isn't a list of steps.
 
 ## J2a: Deny a permission card
 
