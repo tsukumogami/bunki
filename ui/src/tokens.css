@@ -69,8 +69,10 @@
   --sheet-shade: #D9DEE8;
   --sheet-shade-far: #E8ECF5;
   --sheet-sunken: #F1F4F9;
+  --sheet-bubble: #E6ECFA;
   --sheet-hover: #EFF2F9;
   --sheet-press: #E0E6F2;
+  --sheet-card-shade: #E0E0E0;
   --knock: var(--surface);
 
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
@@ -170,7 +172,9 @@
     --sheet-shade: #050811;
     --sheet-shade-far: #050811;
     --sheet-sunken: #111932;
+    --sheet-bubble: #2D3B68;
     --sheet-hover: #222E52;
     --sheet-press: #141D37;
+    --sheet-card-shade: #161F37;
   }
 }

@@ -196,6 +196,11 @@ function selfTest() {
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.waiting-card \.mark-wait \.mark-shape" is not/],
     },
     {
+      name: "a gold token on a question's words",
+      sheets: one(".question-words {\n  border-color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.question-words" is not/],
+    },
+    {
       name: "a gold token on the Will resume mark inside a need",
       sheets: one(".home-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.home-need \.mark-wait \.mark-shape" is not/],

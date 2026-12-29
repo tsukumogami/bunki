@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation, permissionLine } from "../src/Conversation";
+import { askWords } from "../src/toolWords";
 import type { Item } from "../src/types";
 
 const QUESTION = "AskUserQuestion";
@@ -12,16 +13,16 @@ const QUESTION = "AskUserQuestion";
 // The words of each end, as [outcome, reason, question's line, Bash request's
 // line], up to the text of what was asked.
 const LINES: [string, string | undefined, string, string][] = [
-  ["allowed", undefined, "Allowed AskUserQuestion", "Allowed Bash"],
-  ["denied", undefined, "Denied AskUserQuestion", "Denied Bash"],
-  ["answered", undefined, "You answered the question", "You answered the Bash request"],
-  ["dismissed", undefined, "You closed the question without an answer", "You closed the Bash request without an answer"],
-  ["declined", undefined, "Question closed by your message", "Bash request declined by your message"],
+  ["allowed", undefined, "Allowed a question", "Allowed a command"],
+  ["denied", undefined, "Denied a question", "Denied a command"],
+  ["answered", undefined, "You answered the question", "You answered the request to run a command"],
+  ["dismissed", undefined, "You closed the question without an answer", "You closed the request to run a command without an answer"],
+  ["declined", undefined, "Question closed by your message", "Request to run a command declined by your message"],
   [
     "withdrawn",
     undefined,
     "The session took back its question before an answer reached it",
-    "The session took back its Bash request before an answer reached it",
+    "The session took back its request to run a command before an answer reached it",
   ],
   ...(
     [
@@ -37,7 +38,7 @@ const LINES: [string, string | undefined, string, string][] = [
     "refused",
     reason,
     `bunki refused the question because ${why}`,
-    `bunki refused the Bash request because ${why}`,
+    `bunki refused the request to run a command because ${why}`,
   ]),
 ];
 
@@ -56,7 +57,28 @@ test("each end of a request or a question has its own words", () => {
     assert.equal(permissionLine(ended("Bash", outcome, reason)), `${request}: Which <one>?`);
   }
   assert.equal(permissionLine(ended(QUESTION, "refused", "exited")), `${EXITED} The question was: Which <one>?`);
-  assert.equal(permissionLine(ended("Bash", "refused", "exited")), `${EXITED} The Bash request was: Which <one>?`);
+  assert.equal(permissionLine(ended("Bash", "refused", "exited")), `${EXITED} The request to run a command was: Which <one>?`);
+});
+
+test("a tool is named in the words of its card", () => {
+  const said: [string, string, string][] = [
+    ["Bash", "Allowed a command", "Request to run a command"],
+    ["Read", "Allowed reading a file", "Request to read a file"],
+    ["Edit", "Allowed changing a file", "Request to change a file"],
+    ["Grep", "Allowed searching in files", "Request to search in files"],
+    ["Glob", "Allowed finding files", "Request to find files"],
+    ["WebSearch", "Allowed searching the web", "Request to search the web"],
+    ["mcp__calendar__create_event", "Allowed create event (calendar)", "Request to use create event (calendar)"],
+    ["ExitPlanMode", "Allowed exit plan mode", "Request to use exit plan mode"],
+  ];
+  for (const [tool, allowed, request] of said) {
+    const { words, name } = askWords(tool);
+    const asks = request.replace("Request", "Asks permission");
+    assert.equal(name === undefined ? words : `${words} ${name}`, name === undefined ? `${asks}:` : asks);
+    assert.equal(permissionLine(ended(tool, "allowed")), `${allowed}: Which <one>?`);
+    assert.equal(permissionLine(ended(tool, "denied")), `${allowed.replace("Allowed", "Denied")}: Which <one>?`);
+    assert.equal(permissionLine(ended(tool, "declined")), `${request} declined by your message: Which <one>?`);
+  }
 });
 
 test("a call without a tool's name leaves no gap in its line", () => {
@@ -85,25 +107,25 @@ test("a line without a text, as one read back from the log, ends after its words
   assert.equal(bare(QUESTION, "refused", "exited"), EXITED);
   assert.equal(bare("Bash", "refused", "exited"), EXITED);
   assert.equal(bare(QUESTION, "new_one"), "Question ended.");
-  assert.equal(bare("Bash", "new_one"), "Bash request ended.");
+  assert.equal(bare("Bash", "new_one"), "Request to run a command ended.");
   assert.equal(bare(QUESTION, "refused", "new_one"), "bunki refused the question.");
-  assert.equal(bare("Bash", "refused", "new_one"), "bunki refused the Bash request.");
+  assert.equal(bare("Bash", "refused", "new_one"), "bunki refused the request to run a command.");
 });
 
 // constructor is a name every object has, so a plain object's lookup finds it.
 test("an outcome or a reason the page doesn't know says only that it ended or was refused", () => {
   for (const outcome of ["new_one", "constructor", "", undefined]) {
     assert.equal(permissionLine(ended(QUESTION, outcome)), "Question ended: Which <one>?");
-    assert.equal(permissionLine(ended("Bash", outcome)), "Bash request ended: Which <one>?");
+    assert.equal(permissionLine(ended("Bash", outcome)), "Request to run a command ended: Which <one>?");
   }
   for (const reason of ["new_one", "constructor", "", undefined]) {
     assert.equal(permissionLine(ended(QUESTION, "refused", reason)), "bunki refused the question: Which <one>?");
-    assert.equal(permissionLine(ended("Bash", "refused", reason)), "bunki refused the Bash request: Which <one>?");
+    assert.equal(permissionLine(ended("Bash", "refused", reason)), "bunki refused the request to run a command: Which <one>?");
   }
 });
 
 test("a request or a question that ended in its terminal says so", () => {
-  assert.equal(permissionLine(ended("Bash", "ended_in_session")), "Bash request answered or ended in the session: Which <one>?");
+  assert.equal(permissionLine(ended("Bash", "ended_in_session")), "Request to run a command answered or ended in the session: Which <one>?");
   assert.equal(permissionLine(ended(QUESTION, "ended_in_session")), "Question ended in the session: Which <one>?");
 });
 
@@ -120,7 +142,7 @@ test("the conversation draws the line with its reason, as text", () => {
       state="shown"
     />,
   );
-  assert.ok(html.includes(">bunki refused the question because nobody answered in time: Which &lt;one&gt;? <time "), html);
+  assert.ok(html.includes(">bunki refused the question because nobody answered in time: Which &lt;one&gt;?</span> <time "), html);
 });
 
 test("every outcome and reason bunki-core names has words here", () => {
