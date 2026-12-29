@@ -655,8 +655,9 @@ sessions have had such lines since.
 ### read-back-to-the-start
 
 However long a conversation is, go back through it to the first message, with nothing missing or
-shown twice. When earlier messages can't be read, the window says so and they can be asked for
-again.
+shown twice. The first message stands at the top, and a button over the earliest one shown brings
+in those before it. When earlier messages can't be read, the window says so and they can be asked
+for again.
 
 - test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" 8c0cc9facced
 - test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" 82ed4f6b9e35

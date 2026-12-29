@@ -457,6 +457,16 @@ function notDrawn(found: Written[]): string[] {
     .map((w) => `${w.where}: no view draws this ${w.tag}${w.classes.length > 0 ? ` (${w.classes.map((way) => way.join(" ")).join(", ")})` : ""}`);
 }
 
+test("a rule for a low window that hides a part is refused, and one that lays it out isn't", () => {
+  for (const media of ["(max-height: 30rem)", "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)"]) {
+    const low = (value: string): string => `${css}\n@media ${media} {\n  .conversation-top {\n    display: ${value};\n  }\n}\n`;
+    assert.doesNotThrow(() => readSheet(low("flex"), "plant.css"));
+    for (const value of ["none", "contents"]) {
+      assert.throws(() => readSheet(low(value), "plant.css"), /is outside what this reads/, `display: ${value}`);
+    }
+  }
+});
+
 test("every control written in src/ is a button, a link or a summary, and some view draws it", () => {
   const found = readdirSync("src")
     .filter((f) => f.endsWith(".tsx"))

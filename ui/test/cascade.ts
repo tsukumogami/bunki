@@ -248,7 +248,8 @@ const SAME: Record<string, RegExp> = {
 const SIZES = /^(gap|padding(-\w+)?|margin(-\w+)?|(min-|max-)?(width|height)|position|overflow|clip-path)$/;
 
 // LOW are the low windows' conditions, for the message box and for what scrolls,
-// and SCROLLS the properties that say the latter.
+// and SCROLLS the properties that say the latter. Of display only flex is read,
+// since another value could hide a part.
 const LOW = ["(max-height: 30rem)", "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)"];
 const SCROLLS = /^(display|flex|flex-direction|overflow-y|scroll-padding-bottom|content)$/;
 
@@ -263,7 +264,7 @@ export function readSheet(css: string, file: string): Sheet {
     // could change what an element looks like, so it's added here before the
     // page uses it.
     if (node.media !== null) {
-      const sizes = LOW.includes(node.media) && node.declarations.every((d) => SIZES.test(d.property) || SCROLLS.test(d.property));
+      const sizes = LOW.includes(node.media) && node.declarations.every((d) => (d.property === "display" ? d.value === "flex" : SIZES.test(d.property) || SCROLLS.test(d.property)));
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       if (!sizes && !room && node.media !== "(prefers-reduced-motion: reduce)") {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
