@@ -264,6 +264,27 @@ var ErrTooLarge = errors.New("file is larger than the read limit")
 // Lines opens a file. A file holding more than limit bytes returns an error
 // matching ErrTooLarge and no content.
 func ReadSmall(path string, limit int64) ([]byte, error) {
+	return readSmall(path, limit, func(fs.FileInfo) error { return nil })
+}
+
+// ErrNotPrivate is returned by ReadPrivate when the file's mode lets its group
+// or everyone read, change or run it.
+var ErrNotPrivate = errors.New("other users can read or change the file")
+
+// ReadPrivate is ReadSmall for a file only its owner may use: any other returns
+// an error matching ErrNotPrivate and no content. The mode is the opened file's
+// own, so a file put in its place meanwhile isn't read in its name.
+func ReadPrivate(path string, limit int64) ([]byte, error) {
+	return readSmall(path, limit, func(info fs.FileInfo) error {
+		if info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("%s: %w", path, ErrNotPrivate)
+		}
+		return nil
+	})
+}
+
+// readSmall is ReadSmall for a file whose description check accepts.
+func readSmall(path string, limit int64, check func(fs.FileInfo) error) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -276,6 +297,9 @@ func ReadSmall(path string, limit int64) ([]byte, error) {
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
+	}
+	if err := check(info); err != nil {
+		return nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {

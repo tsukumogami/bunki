@@ -155,6 +155,35 @@ func TestReadSmall(t *testing.T) {
 	}
 }
 
+func TestReadPrivateReadsOnlyAFileOfItsOwnersAlone(t *testing.T) {
+	path := writeFile(t, "{}")
+	for mode, private := range map[os.FileMode]bool{0o600: true, 0o400: true, 0o640: false, 0o604: false, 0o620: false, 0o601: false} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ReadPrivate(path, 64)
+		if private && (err != nil || string(got) != "{}") {
+			t.Errorf("mode %o: %q, %v", mode, got, err)
+		}
+		if !private && (!errors.Is(err, ErrNotPrivate) || got != nil) {
+			t.Errorf("mode %o: %q, %v; want ErrNotPrivate", mode, got, err)
+		}
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPrivate(path, 1); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over the limit: %v", err)
+	}
+	link := filepath.Join(t.TempDir(), "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPrivate(link, 64); err == nil {
+		t.Error("ReadPrivate followed a final symlink")
+	}
+}
+
 func TestListKeepsRegularFilesWithTheSuffix(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"b.json", "a.json", "notes.txt"} {
