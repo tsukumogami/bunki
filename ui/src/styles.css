@@ -3071,19 +3071,17 @@ code,
   font-weight: 600;
 }
 
-/* Each button is named, so a new one doesn't take this padding unasked. Start, Make,
-   Back and the two that answer whether to forget a workspace have no class of their
-   own, so they're reached by their place. */
+/* Each button by its name, so a new one doesn't take this padding unasked. */
 .new-task-acts .primary,
 .make-open,
 .make-retry,
 .make-record-open,
-.make-buttons .primary,
-.make-buttons .primary + button,
+.make-start,
+.make-back,
 .make-go-on,
 .make-dismiss-open,
-.make-dismiss p + button,
-.make-dismiss p + button + button {
+.make-forget,
+.make-keep {
   padding: 5px 14px;
 }
 

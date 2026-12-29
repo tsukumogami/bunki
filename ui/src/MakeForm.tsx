@@ -456,10 +456,10 @@ export function MakeFormView({
           </>
         )}
         <div className="make-buttons">
-          <button type="submit" className="primary" disabled={!canMake(making, lost)}>
+          <button type="submit" className="primary make-start" disabled={!canMake(making, lost)}>
             {making ? MAKING : "Make"}
           </button>
-          <button type="button" disabled={making} onClick={onBack}>
+          <button type="button" className="make-back" disabled={making} onClick={onBack}>
             Back
           </button>
         </div>
