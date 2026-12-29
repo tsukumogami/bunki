@@ -285,8 +285,10 @@ time,
   color: var(--rail-ink-2);
 }
 
+/* The box carries the focus outline of the field in it, over its own edge. */
 .find:focus-within {
-  border-color: var(--rail-ink);
+  outline: 2px solid var(--rail-ink);
+  outline-offset: -1px;
 }
 
 .find input {
@@ -303,7 +305,6 @@ time,
   opacity: 1;
 }
 
-/* The box's edge shows the focus. */
 .find input:focus-visible {
   outline: 0;
 }

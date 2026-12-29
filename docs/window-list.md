@@ -246,7 +246,7 @@ keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 385e2f7f1ef4
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the control and the rows, then into the main area" cece17fbedc7
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 3f2bd7e03310
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 454866315d02
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 
@@ -320,6 +320,7 @@ Type part of a name above the list and see only the sessions that have it, in an
 one list in the usual order, those under another session or in a hidden branch too. When none has
 it, the list says so. Emptying the field, or pressing Escape in it, brings the list back as it was,
 with the same branches hidden and at the same place. What's typed stays when a session is picked.
+A result that just came or moved opens nothing for 700 ms.
 
 - test: `ui/test/findfield.test.tsx` "typing a name draws one flat run of the sessions that have it, those under others too, in the list's order" 72affb9ce3b8
 - test: `ui/test/findfield.test.tsx` "a branch folded away is searched too, and is still folded once the field is empty" f2d426cbe91e
@@ -328,6 +329,9 @@ with the same branches hidden and at the same place. What's typed stays when a s
 - test: `ui/test/findfield.test.tsx` "Escape empties the field and does nothing else, and in an empty field it does what it did" 7fe4ec97be3f
 - test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" ecc44b7edb77
 - test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
+- test: `ui/test/findfield.test.tsx` "${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does" 0f7fe1b806b7
+- test: `ui/test/findfield.test.tsx` "${strike} on a result that a space in the field scrolled away under the pointer opens nothing" 5edbb1689895
+- test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
 
 ### fold-the-list
 
@@ -492,8 +496,8 @@ questions can't be read, are still being read or may be out of date, or the list
 lack some, the number has a plus after it, and its name and both screens say why. So it does when
 a session that asked something can't be sent a message: that one isn't counted, and still shows. On
 the screen the count opens, the sessions whose request is answered right there come first, then the
-rest, and the longest wait is on top in both. That order is settled within a second of opening the
-screen, and not once the person has begun to use it. Then what's there keeps its place while it's
+rest, and the longest wait is on top in both. That order is settled within a second of the first
+cards, and not once the person has begun to use it. Then what's there keeps its place while it's
 open, and new things come last. An answer given in one place is settled in the others. On the home view a top-level session that finished its turn, with nothing
 else to wait for and nothing under it waiting on a person, is listed apart and isn't counted.
 

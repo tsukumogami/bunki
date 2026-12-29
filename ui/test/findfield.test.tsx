@@ -1,7 +1,8 @@
 // The search by name above the list, in the whole page (framepage.tsx).
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { act } from "react";
+import { SETTLE_MS } from "../src/cardPlace";
 import { FIND, FindField, FOUND_NONE, useFind } from "../src/FindField";
 import { elements, FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, one, type Page, same, settle, shown, task, withPage, WS } from "./framepage";
@@ -221,4 +222,95 @@ test("a window that moves to another workspace starts with an empty field", asyn
     await act(async () => drawn.unmount());
     container.remove();
   }
+});
+
+// ROW is how high a row is drawn where the tests below lay the list out.
+const ROW = 32;
+
+// laidOut draws the rows one under the other, scrolled as the list is, on a
+// clock the test moves.
+async function laidOut(t: TestContext, body: (page: Page, clock: { now: number }) => Promise<void>): Promise<void> {
+  const clock = { now: 10_000 };
+  t.mock.method(performance, "now", () => clock.now);
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    Object.defineProperty(proto, "parentElement", {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.parentNode instanceof FakeElement ? this.parentNode : null;
+      },
+    });
+    proto.getBoundingClientRect = function () {
+      const at = byClass(page.side, "task").findIndex((e) => e === this);
+      const top = at < 0 ? 0 : 200 + at * ROW - scroller(page).scrollTop;
+      return { top, bottom: at < 0 ? 0 : top + ROW, left: 0, right: 280 };
+    };
+    try {
+      await body(page, clock);
+    } finally {
+      delete proto.getBoundingClientRect;
+      Reflect.deleteProperty(proto, "parentElement");
+    }
+  });
+}
+
+const STRIKES: Record<string, string[]> = { "a click": ["pointerdown", "pointerup", "click"], Enter: ["keydown", "click", "keyup"] };
+
+for (const [strike, events] of Object.entries(STRIKES)) {
+  const hit = async (page: Page, clock: { now: number }, name: string) => {
+    for (const type of events) {
+      await page.send(page.row(name), new FakeEvent(type, { timeStamp: clock.now, clientX: 50, clientY: 210, ...(type.startsWith("key") ? { key: "Enter" } : {}) }));
+    }
+  };
+
+  test(`${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does`, async (t) => {
+    for (const [after, opens] of [
+      [0, false],
+      [SETTLE_MS - 1, false],
+      [SETTLE_MS, true],
+    ] as const) {
+      await laidOut(t, async (page, clock) => {
+        await type(page, "u");
+        clock.now += 5000;
+        // Under the first place stood another session until the name was typed.
+        const first = names(page)[0];
+        await type(page, "upload guide");
+        assert.notEqual(first, "Upload guide");
+        clock.now += after;
+        await hit(page, clock, "Upload guide");
+        assert.equal(page.view === "conversation", opens, `${after} ms after`);
+      });
+      t.mock.restoreAll();
+    }
+  });
+
+  test(`${strike} on a result that a space in the field scrolled away under the pointer opens nothing`, async (t) => {
+    await laidOut(t, async (page, clock) => {
+      await type(page, "upload");
+      scroller(page).scrollTop = ROW;
+      await page.send(scroller(page), new FakeEvent("wheel", { timeStamp: clock.now }));
+      await page.send(scroller(page), new FakeEvent("scroll", { timeStamp: clock.now }));
+      clock.now += 5000;
+      await page.send(box(page), new FakeEvent("keydown", { key: " ", timeStamp: clock.now }));
+      await type(page, "upload ");
+      await page.send(box(page), new FakeEvent("keyup", { key: " ", timeStamp: clock.now }));
+      assert.equal(scroller(page).scrollTop, 0);
+      clock.now += 100;
+      await hit(page, clock, "upload tests");
+      assert.equal(page.view, "home");
+      clock.now += SETTLE_MS;
+      await hit(page, clock, "upload tests");
+      assert.equal(page.view, "conversation");
+    });
+  });
+}
+
+test("a result that stays where it was can be opened at once", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    await type(page, "upload");
+    clock.now += 5000;
+    await type(page, "upload t");
+    await page.click(page.row("upload tests"), clock.now);
+    assert.equal(page.view, "conversation");
+  });
 });

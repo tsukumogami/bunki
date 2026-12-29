@@ -315,8 +315,11 @@ before the found rows are drawn, since a browser moves a list that got shorter a
 It takes the scrolling element to be the parent of `TaskList`'s own element.
 
 Escape in the field empties it and stops there. Frame hears the key first, so a list laid
-over the page goes away and the text stays. `ui/test/find.test.ts` and
-`findfield.test.tsx` cover this.
+over the page goes away and the text stays.
+
+The found rows are under the guard in `ui/src/settle.tsx` as any row is: typing moves
+them, and typing isn't the person's own scrolling, a space included. `ui/test/find.test.ts`
+and `findfield.test.tsx` cover this.
 
 ## The window and the new-session form
 
