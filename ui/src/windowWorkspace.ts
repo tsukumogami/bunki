@@ -89,7 +89,7 @@ export function windowAddress(origin: string, root: string | null): string {
 // workspace takes it when its page loads, if it opens for the start, or on
 // the storage event, if it was open already. Taking a start removes it, so
 // it opens once. Storage that throws hands nothing over; the other window
-// still opens, on its home view.
+// still opens, on Overview.
 export function addressWorkspace(win: Window, now: () => number = Date.now): WindowWorkspace {
   const take = (root: string): string | null => {
     try {
@@ -115,7 +115,7 @@ export function addressWorkspace(win: Window, now: () => number = Date.now): Win
         try {
           win.localStorage.setItem(STARTED_KEY, handOff(root, started, now()));
         } catch {
-          // The window still opens, on its home view.
+          // The window still opens, on Overview.
         }
       }
       win.open(windowAddress(win.location.origin, root), "_blank");

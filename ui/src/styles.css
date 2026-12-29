@@ -1564,7 +1564,7 @@ time,
 }
 
 /*
- * A need (NeedItem.tsx), on the Waiting screen or the home view: its kind as a word,
+ * A need (NeedItem.tsx), on the Waiting screen: its kind as a word,
  * the ask, whose first line is a button that opens it in place (OpenAsk.tsx),
  * then the line naming who raised it, the one control that selects a session.
  */
@@ -2011,7 +2011,7 @@ time,
   line-height: var(--lh-name);
 }
 
-/* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
+/* The Waiting screen's column, and what its cards share (WaitingCards.tsx). */
 /*
  * The browser's own scroll anchoring would move a permission card here by
  * itself, so a button could come to rest under a still pointer.
@@ -2021,36 +2021,9 @@ time,
   overflow-anchor: none;
 }
 
-.home-counts {
-  margin: 0 0 var(--s-5);
-  color: var(--ink-2);
-}
-
-.home-heading {
-  margin: 0 0 var(--s-2);
-  color: var(--ink-3);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
 .home-empty {
   margin: 0 0 var(--s-5);
   color: var(--ink-2);
-}
-
-.home-entry {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s-3);
-  width: 100%;
-  padding: var(--s-3) var(--s-1);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-  text-align: left;
 }
 
 /* The name asks for 10rem and its line wraps, so a neighbour that would leave it
@@ -2064,31 +2037,12 @@ time,
   text-overflow: ellipsis;
 }
 
-.home-workspace {
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
 .home-age {
   color: var(--ink-2);
   font-family: var(--f-mono);
   font-size: var(--t-mono);
   line-height: var(--lh-mono);
   font-variant-numeric: tabular-nums;
-}
-
-/* A session at its turn: its closing message's last line, under its name. */
-.home-entry {
-  flex-wrap: wrap;
-}
-
-.home-line {
-  flex-basis: 100%;
-  color: var(--ink-2);
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  overflow-wrap: anywhere;
 }
 
 /* A Waiting session's permission card or hand-off notice, in place under
@@ -2098,51 +2052,13 @@ time,
   border-bottom: 1px solid var(--line);
 }
 
-/* The home view's trees: a heading per tree, its lines, then its items. */
-.home-trees,
-.home-items,
-.home-turn-entries {
+.home-items {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.home-trees {
-  margin-bottom: var(--s-5);
-}
-
-.home-tree-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-3);
-  width: 100%;
-  margin-top: var(--s-3);
-  padding: var(--s-2) var(--s-1);
-  border: 0;
-  border-bottom: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: none;
-  text-align: left;
-}
-
 .home-wait {
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.home-figure {
-  color: var(--ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
-}
-
-.home-note {
-  margin: 0;
-  padding: var(--s-2) var(--s-1);
-  border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -2164,29 +2080,74 @@ time,
   color: var(--ink-2);
 }
 
-.home-turn-heading {
-  margin: 0 0 var(--s-2);
-  color: var(--ink-3);
+/*
+ * Overview (Overview.tsx): one column in the middle of the main area, and in it
+ * an entry of two lines for each session, under a heading for its state.
+ */
+.overview {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.overview h2 {
+  margin: 0 0 2px;
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+}
+
+.overview-lead {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.overview h3 {
+  margin: 18px 0 6px;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  font-weight: 600;
+}
+
+.overview-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  text-align: left;
+}
+
+.overview-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Each line stays one line, so an entry is as high whatever it says. The title
+ * has all of a line that is cut. */
+.overview-name,
+.overview-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-name {
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+/* The line keeps its room while a closing message is still to come. */
+.overview-line {
+  min-height: var(--lh-word);
+  color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.home-turn-entries {
-  margin-bottom: var(--s-5);
-  border-top: 1px solid var(--line);
-}
-
-.home-new {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-3);
-}
-
-.home-or {
-  color: var(--ink-2);
 }
 
 /*

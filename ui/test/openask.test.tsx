@@ -23,7 +23,7 @@ import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { STOP_UNKNOWN } from "../src/NeedItem";
 import { COUNT_LOST } from "../src/waitingCount";
 import { raiserKey, type RaiserAnswers } from "../src/waits";
-import { Home, WaitingScreen } from "./homeview";
+import { WaitingScreen } from "./homeview";
 import { railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -382,7 +382,7 @@ test("an open ask a read couldn't check stays with its text and says so, until a
     const entry = askOf(root, 0);
     const whole = parts(entry);
     await draw(<Asks entries={[{ need: need("a"), unchecked: true }]} clipboard={clipboard} />);
-    assert.equal(askOf(root, 0), entry);
+    assert.ok(askOf(root, 0) === entry);
     assert.deepEqual(parts(entry), whole);
     assert.equal(byClass(entry, "ask-unchecked")[0]?.textContent, "bunki couldn't check this ask again. This is what it said last.");
     await draw(<Asks entries={[{ need: need("a") }]} clipboard={clipboard} />);
@@ -398,7 +398,7 @@ test("an open ask settled elsewhere goes, and the one that takes its place isn't
     const next = askOf(root, 1);
     await draw(<Asks entries={[{ need: need("b") }]} clipboard={clipboard} />);
     assert.equal(byClass(root, "ask").length, 1);
-    assert.equal(askOf(root, 0), next);
+    assert.ok(askOf(root, 0) === next);
     assert.ok(!next.hasClass("ask-open"));
     assert.equal(byClass(root, "ask-details").length, 0);
   });
@@ -549,84 +549,71 @@ const LINEAGE = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]])
 const RAISED_BY = { name: "anchor-top", task_id: "top" };
 const RAISERS: RaiserAnswers = new Map([[raiserKey("top", RAISED_BY.name), { state: "read", doc: { status: "ok", armed: true, wait: null, needs: [] }, at: Date.now() }]]);
 
-const VIEWS: Record<string, (needs: NeedsByTop, lost?: boolean) => ReactElement> = {
-  "Waiting on you": (needs, lost = false) => (
-    <WaitingScreen rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />
-  ),
-  "the home view": (needs, lost = false) => (
-    <Home list={list("top", "new")} rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />
-  ),
-};
+function waitingScreen(needs: NeedsByTop, lost = false): ReactElement {
+  return <WaitingScreen rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />;
+}
 
-// number is what the heading says of two asks: a session's card gives none.
-async function openAskStays(number: string | undefined, bandOf: (needs: NeedsByTop, lost?: boolean) => ReactElement): Promise<void> {
+test("on the Waiting screen an open ask alone stays while the connection is lost, and goes when a whole read no longer has it", async () => {
   const read = (...needs: Need[]): NeedsByTop => new Map([["top", { state: "ok", needs, unread: false, familyUnread: false }], NEW]);
   const listed = (id: string) => need(id, { raised_by: RAISED_BY });
   const both = read(listed("a"), listed("b"));
   const unknown = STOP_UNKNOWN.replace(" · ", "");
-  // said is the raiser's state, whether a stop mark shows, and the heading's
-  // number.
+  // said is the raiser's state and whether a stop mark shows.
   const said = (root: FakeElement) => [
     [...byClass(root, "need-raiser-mark"), ...byClass(root, "waiting-word")][0]?.textContent,
     root.textContent.includes("Session isn't stopped on this") && !root.textContent.includes(unknown),
-    byClass(root, "home-figure")[0]?.textContent,
   ];
-  await drawn(bandOf(both), async ({ root, draw }) => {
-    assert.deepEqual(said(root), ["Working", true, number]);
+  await drawn(waitingScreen(both), async ({ root, draw }) => {
+    assert.deepEqual(said(root), ["Working", true]);
     await click(toggle(askOf(root, 0)));
     const entry = askOf(root, 0);
     const whole = parts(entry);
-    await draw(bandOf(both, true));
+    await draw(waitingScreen(both, true));
     assert.equal(byClass(root, "ask").length, 1);
-    assert.equal(askOf(root, 0), entry);
+    assert.ok(askOf(root, 0) === entry);
     assert.deepEqual(parts(entry), whole);
     assert.equal(unchecked(root), 1);
     assert.ok(root.textContent.includes(COUNT_LOST));
-    // Nothing tells then what its session does, or how many asks there are.
-    assert.deepEqual(said(root), ["Can't tell", false, undefined]);
+    // Nothing tells then what its session does.
+    assert.deepEqual(said(root), ["Can't tell", false]);
     assert.ok(root.textContent.includes(unknown));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));
-    assert.equal(askOf(root, 0), entry);
+    assert.ok(askOf(root, 0) === entry);
     assert.ok(!entry.hasClass("ask-open"));
     await click(toggle(entry));
     assert.deepEqual(parts(entry), whole);
-    await draw(bandOf(both));
+    await draw(waitingScreen(both));
     assert.equal(byClass(root, "ask").length, 2);
     assert.equal(unchecked(root), 0);
     assert.ok(!root.textContent.includes(COUNT_LOST));
-    assert.deepEqual(said(root), ["Working", true, number]);
+    assert.deepEqual(said(root), ["Working", true]);
 
-    // While a session that has just started has no answer yet, both stay, with
-    // no number on the heading.
+    // While a session that has just started has no answer yet, both stay.
     const starting = new Map([...both].filter(([id]) => id !== "new"));
-    await draw(bandOf(starting));
+    await draw(waitingScreen(starting));
     assert.equal(byClass(root, "ask").length, 2);
     assert.deepEqual(parts(askOf(root, 0)), whole);
-    assert.deepEqual(said(root), ["Working", true, undefined]);
+    assert.deepEqual(said(root), ["Working", true]);
     // When the connection goes then, the open one alone stays, and both are
     // back with it.
-    await draw(bandOf(both, true));
+    await draw(waitingScreen(both, true));
     assert.equal(byClass(root, "ask").length, 1);
-    await draw(bandOf(starting));
+    await draw(waitingScreen(starting));
     assert.equal(byClass(root, "ask").length, 2);
     assert.deepEqual(parts(askOf(root, 0)), whole);
-    await draw(bandOf(both));
+    await draw(waitingScreen(both));
 
     // A failed read keeps both, and the open one says it wasn't checked.
-    await draw(bandOf(new Map([["top", { state: "ok", needs: [listed("a"), listed("b")], unread: false, familyUnread: false, held: "failed" }], NEW])));
+    await draw(waitingScreen(new Map([["top", { state: "ok", needs: [listed("a"), listed("b")], unread: false, familyUnread: false, held: "failed" }], NEW])));
     assert.equal(byClass(root, "ask").length, 2);
     assert.equal(unchecked(root), 1);
 
-    await draw(bandOf(read(listed("b"))));
+    await draw(waitingScreen(read(listed("b"))));
     assert.equal(byClass(root, "ask").length, 1);
     assert.equal(byClass(root, "ask-details").length, 0);
   });
-}
-
-for (const [view, bandOf] of Object.entries(VIEWS)) {
-  test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(view === "the home view" ? "2" : undefined, bandOf));
-}
+});
 
 test("an ask kept while the connection is lost has no notice of the question it was merged with", async () => {
   const shown: boolean[] = [];
