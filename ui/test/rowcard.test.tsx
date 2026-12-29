@@ -249,10 +249,10 @@ test("the card has the shape, the word and the time of its session's wait, and w
       };
       assert.ok((await reads("stopped", "Stuck", "mark-stuck")).includes(STUCK_ADVICE));
       assert.ok((await reads("later", "Will resume", "mark-wait")).includes("Goes on by itself when the checks finish."));
-      assert.ok((await reads("done", "Replied", "mark")).includes("Replied 12m ago."), "how long ago is the wait's own time");
+      assert.ok((await reads("done", "Replied", "mark-replied")).includes("Replied 12m ago."), "how long ago is the wait's own time");
       core.gone = true;
       await page.click(one(page.root, "refresh"));
-      assert.ok(!(await reads("stopped", "Can't tell", "mark")).includes(STUCK_ADVICE));
+      assert.ok(!(await reads("stopped", "Can't tell", "mark-unknown")).includes(STUCK_ADVICE));
     },
     { core },
   );

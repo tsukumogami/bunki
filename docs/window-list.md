@@ -410,8 +410,8 @@ tell. However long the session's name is, the word shows whole, but for Waiting 
 Waiting deep in the tree. In a narrow list a session whose branch is hidden gives up its word, then
 the count of hidden ones, before its name gets shorter than six letters; the shape stays, and the
 number of stuck ones. Resting the pointer on a line, or reaching it with the keyboard, opens a card
-beside it with the whole name, the state in full, what the session waits for, how long ago one that
-waits for the next message replied, what to do about a stuck one, and who started it and when. The card goes with the pointer
+beside it with the whole name, the state in full, what the session waits for or how long ago it
+replied, what to do about a stuck one, and who started it and when. The card goes with the pointer
 or the focus, on any press and on Escape. The line keeps its height when what the session waits for changes.
 
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
@@ -423,7 +423,7 @@ or the focus, on any press and on Escape. The line keeps its height when what th
 - test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 8523fe9589bd
 - test: `ui/test/rowcard.test.tsx` "the card stands beside its row, and inside the window at every width from 480 up" 544b6d589373
 - test: `ui/test/rowcard.test.tsx` "the card stays inside the window it's in: with the list laid over at 480, and when the window gets lower" 57c848c8a4dd
-- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 6ac6f7b9c124
+- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" a3e01c53f59a
 - test: `ui/test/rowcard.test.tsx` "Escape closes a card the pointer opened too, and only that" 1d4184f3a638
 - test: `ui/test/rowcard.test.tsx` "any press closes the card, and one elsewhere does what it's for" e36a75f0acf4
 - test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went, its place takes no press, and other places do" 86127e91a7e8
