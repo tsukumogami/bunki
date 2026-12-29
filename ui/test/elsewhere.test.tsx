@@ -33,12 +33,12 @@ function task(id: string, name: string, minute: number, extra: Partial<TaskEntry
 }
 
 // asker is the session whose wait each test sets, and keeper the listed session
-// its question goes to.
+// its question goes to. reader only raises a question of its own.
 const list: TaskListDoc = {
   schema: "bunki.task-list/v1",
   mode: "listing",
   problems: [],
-  tasks: [task("asker", "write-guide", 1), task("keeper", "port-keeper", 2, { mark: "working" })],
+  tasks: [task("asker", "write-guide", 1), task("keeper", "port-keeper", 2, { mark: "working" }), task("reader", "read-logs", 3, { mark: "working" })],
 };
 
 const toKeeper: Elsewhere["waiting_on"] = { kind: "session", name: "anchor-keeper", task_id: "keeper" };
@@ -51,11 +51,12 @@ function answer(id: string, over: Partial<Needs> = {}): NeedsResult {
   return { ok: true, value: { schema: "bunki.needs/v1", task_id: id, status: "ok", needs: [], unread: false, ...over } };
 }
 
-// needsOf reads what bunki-core answered for asker's tree, and nothing for keeper's.
+// needsOf reads what bunki-core answered for asker's tree, and nothing for the others.
 function needsOf(over: Partial<Needs>): NeedsByTop {
   return new Map([
     ["asker", treeRead("asker", answer("asker", over))],
     ["keeper", treeRead("keeper", answer("keeper"))],
+    ["reader", treeRead("reader", answer("reader"))],
   ]);
 }
 
@@ -66,14 +67,15 @@ const asks = (...needs: string[]): WaitItem => ({ kind: "need", needs, met: fals
 type State = "armed" | "ended" | "no signal" | "all met";
 const STATES: readonly State[] = ["armed", "ended", "no signal", "all met"];
 
-function waitOf(items: WaitItem[], state: State): Exclude<WaitRead, { state: "failed" }> {
+// open are the questions koto's wait lists as open.
+function waitOf(items: WaitItem[], state: State, open: readonly string[]): Exclude<WaitRead, { state: "failed" }> {
   const doc: WaitDoc = {
     status: "ok",
     armed: state === "armed",
     reason: { armed: "koto", ended: "none-declared", "no signal": "no-signal", "all met": "all-met" }[state],
     session: "anchor-asker",
     wait: { recorded_at: "2026-12-17T09:55:00Z", activity_hook: "seen", items, ended_at: state === "ended" ? "2026-12-17T09:58:00Z" : null },
-    needs: [],
+    needs: open.map((identity) => ({ identity, need_kind: "ask", blocking: true })),
   };
   return { state: "read", doc, at: NOW };
 }
@@ -94,9 +96,9 @@ function plain(html: string): string {
 }
 
 // drawn is the page's three places for asker, its wait being of items.
-function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", interactive = false, keeper = "port-keeper", stale = false): Drawn {
+function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", interactive = false, keeper = "port-keeper", stale = false, open: readonly string[] = []): Drawn {
   const needs = needsOf(over);
-  const read = waitOf(items, state);
+  const read = waitOf(items, state, open);
   const reads = new Map<string, WaitRead>([["asker", stale ? { state: "failed", last: read } : read]]);
   const modes = new Map<string, ModeRead>([["asker", { state: "read", doc: { status: interactive ? "interactive" : "not_interactive" } }]]);
   const names = new Map(list.tasks.map((t) => [t.id, t.id === "keeper" ? keeper : t.name]));
@@ -241,6 +243,29 @@ test("one item with a question to the person and one to another session is the p
     const page = drawn([item], { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour")] });
     assert.deepEqual(page.header, ["Waiting on you: Ask Pick a colour"]);
     assert.deepEqual(page.rail.waiting.ids, ["asker"]);
+  }
+});
+
+test("once the person's question in an item is settled, the other session it names is all the page says", () => {
+  const both = { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour", "reader")] };
+  const settled = { ...elsewhere(toKeeper), settled: [COLOUR] };
+  // What koto's wait lists as open: both, or only the one for port-keeper.
+  for (const open of [[COLOUR, PORT], [PORT]]) {
+    for (const state of ["armed", "no signal"] as const) {
+      const why = `${state}, ${open.length} listed as open`;
+      const before = drawn([asks(COLOUR, PORT)], both, state, false, "port-keeper", false, open);
+      assert.deepEqual(before.header, state === "armed" ? [] : ["Waiting on you: Ask Pick a colour"], `${why}: an armed one has its line alone`);
+      assert.deepEqual(before.rail.waiting.ids, ["reader"], `${why}: the one that asked is counted`);
+      const line = state === "no signal" ? "Waiting on you: Ask Pick a colour, but nothing will wake it" : open.length === 2 ? "Waiting on your answer to read-logs" : "Can't tell what it waits for";
+      assert.equal(before.wait.line, line, why);
+
+      const after = drawn([asks(COLOUR, PORT)], settled, state, false, "port-keeper", false, [PORT]);
+      assert.equal(after.wait.line, state === "armed" ? "Waiting on port-keeper" : "Waiting on port-keeper, but nothing will wake it", why);
+      assert.ok(after.row.startsWith(state === "armed" ? "Goes on by itself when port-keeper answers. " : "Waiting on port-keeper, but nothing will wake it. "), after.row);
+      assert.deepEqual(after.header, ["Waiting on port-keeper"], why);
+      assert.doesNotMatch(after.all, /Waiting on you/, why);
+      uncounted(after, why);
+    }
   }
 });
 
