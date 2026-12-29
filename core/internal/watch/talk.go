@@ -758,7 +758,7 @@ func (t *talk) notes(agent string, calls []transcript.CallPlace) {
 }
 
 // NoteCalls notes where the record of task's session has calls, or with agent set
-// that agent's, for a conversation that's open: those of an earlier part or of an
+// that agent's, for a conversation that's open or still kept: those of an earlier part or of an
 // agent, which the Loop doesn't read, or one that was found elsewhere than it was.
 func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallPlace) {
 	l.mu.Lock()
@@ -771,7 +771,7 @@ func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallP
 // Call says where the record has a call of session id's conversation, or with agent
 // set of that agent's, by the id the page has for it, and which task the session is,
 // or was when niwa last listed it. The place is empty for a call that isn't known of.
-// open is false when no window has the conversation open.
+// open is false when no window has the conversation open and it's no longer kept.
 func (l *Loop) Call(id, agent, call string) (task tasks.Task, place transcript.CallPlace, open bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

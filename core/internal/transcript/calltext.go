@@ -172,7 +172,8 @@ type finding struct {
 	result *resultBlock
 	beside json.RawMessage
 
-	// short is set when the search ended at the limit of one read, and lost when a
+	// short is set when the search couldn't tell: it ended at the limit of one read, or
+	// the call's line no longer starts where it did. lost is set when a
 	// line after the call that could hold its result couldn't be read.
 	short, lost bool
 }
@@ -351,12 +352,10 @@ func keptFile(beside json.RawMessage) (name string, size int64, ok bool) {
 const anySize = -1
 
 // keptOf is the name of the file of the call with the harness's id use when nothing
-// else says it. It's empty for an id that can't be part of a file's name alone.
+// else says it. It's empty for an id that can't be part of a file's name alone: one
+// that isn't plain, as an agent's id is, but for its underscores.
 func keptOf(use string) string {
-	plain := func(r rune) bool {
-		return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' || r == '_'
-	}
-	if use == "" || len(use) > 128 || strings.ContainsFunc(use, func(r rune) bool { return !plain(r) }) {
+	if len(use) > 128 || !plainID(strings.ReplaceAll(use, "_", "")) {
 		return ""
 	}
 	return use + ".txt"

@@ -626,7 +626,8 @@ agent's. `{call}` is the id the conversation has for it.
 - A link below the harness's home on the way to the record isn't followed: the answer
   is `unreadable`, though the conversation route reads a record when `projects/` is a
   link, or a project folder is one to another folder under it. The home itself can be
-  a link.
+  a link. When it's the agents' folder that is a link, an agent's call is
+  `record_gone`, or a 404, as if the agent weren't there.
 - `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
   limit of one read (256 MiB), a result that could be in a line too long to read, and
@@ -642,7 +643,9 @@ agent's. `{call}` is the id the conversation has for it.
   fields. What the record has then starts with `<persisted-output>`, and the file is
   named after the call: its harness id and `.txt`. Only that name is looked for, in the
   same folder, whatever the text says, and no size is compared. If it isn't there, the
-  answer has `rest_gone`, also for a command that only printed that mark.
+  answer has `rest_gone`, also for a command that only printed that mark. A line with
+  several results goes the same way: its fields don't say whose they are, so they
+  aren't used.
 - The harness's records have `api-request-blob` lines too, which repeat results without
   the fields. They aren't lines of the conversation, so don't count them.
 - An input is given in parts, `removed` and `added` for each edit in turn. In one over

@@ -579,8 +579,8 @@ var CallTextStatuses = []string{CallTextOK, CallTextNoResult, CallTextRecordGone
 // CallText is the bunki.call/v1 document. Session and Call are bunki's own ids, as
 // the conversation has them, and Agent is the agent of the session's whose call it is,
 // absent for one of the session's own. Result is there with CallTextOK alone, and
-// Input with that and CallTextNoResult, and with CallTextUnreadable when only the
-// result couldn't be read.
+// Input with that and CallTextNoResult. With CallTextUnreadable it may be there, when
+// the call was read and a line that could hold its result couldn't be.
 type CallText struct {
 	Schema  string      `json:"schema"`
 	Session string      `json:"session"`
@@ -600,10 +600,10 @@ type CallInput struct {
 
 // CallPart is one field of a call's input. Label is the field's name, but "file" for
 // the file a call names, and "removed" and "added" for the two texts of each edit;
-// "input" labels an input given as the JSON it is, since it has no fields or more than
-// 2000. A name of more than 100 characters is shortened. Tail is the end of a text that isn't
-// all there, and LeftOut how many bytes are missing between Text and Tail, those of
-// whole parts left out after this one included.
+// "input" labels one that isn't an object, or that has more than 2000 parts and is
+// given as its JSON. A name of more than 100 characters is shortened. Tail is the end
+// of a text that isn't all there, and LeftOut how many bytes are missing between Text
+// and Tail, those of whole parts left out after this one included.
 type CallPart struct {
 	Label   string `json:"label"`
 	Text    string `json:"text"`

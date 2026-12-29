@@ -208,13 +208,13 @@ Every `/api/` request but the start-code exchange needs the per-start credential
 in `X-Bunki-Credential`, and requests that change something need the page's
 exact Origin; `core/internal/guard` holds those rules.
 
-## The feed
-
 `GET /api/tasks/{id}/calls/{call}` is the one route that answers with all a call was
 given and answered. Its rules, which hold that no request names a file or a text to
 look for, are in [core-sessions.md](core-sessions.md#what-one-call-was-given-and-answered).
 `TestACallsTextGoesNowhereElse` and `TestAgentsWordsStayWhereTheyBelong` hold that
 the text is in no other answer, log line or file.
+
+## The feed
 
 `core/internal/api/feed.go` tells a page of changes over one answer that doesn't
 end. What the page says its windows show decides what the watch loop reads
