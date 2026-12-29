@@ -21,12 +21,8 @@ import (
 // one place bunki names it.
 const OwnWords = "Do it another way"
 
-// program is the name an answer from the page is recorded under, and byProgram
-// how koto says that a program recorded it for the person.
-const (
-	program   = "bunki"
-	byProgram = "person-program"
-)
+// byProgram is how koto says that a program recorded an answer for the person.
+const byProgram = "person-program"
 
 // Offer gives each option of n the page may answer with its key, and marks the
 // one that needs the person's own words. koto takes an answer by the options it
@@ -196,7 +192,7 @@ func Stands(ctx context.Context, koto Historian, id kotorun.NeedID) Standing {
 		if a.Option != nil {
 			s.Option = *a.Option
 		}
-		s.Ours = a.SettledBy != nil && *a.SettledBy == byProgram && a.Program != nil && *a.Program == program
+		s.Ours = a.SettledBy != nil && *a.SettledBy == byProgram && a.Program != nil && *a.Program == kotorun.Program
 	}
 	return s
 }

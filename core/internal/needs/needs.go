@@ -10,6 +10,10 @@
 // pass through core/internal/shown, and a need's raiser is matched to a
 // listed task only by the session id in its anchor name, never by a name a
 // session chose.
+//
+// answer.go is the person's side of a need: which options the page may answer
+// with (Offer), what stands on a need before and after a press (Stands, through
+// `koto decisions history`), and what came of the press (Settle).
 package needs
 
 import (
@@ -56,7 +60,7 @@ const (
 const formatVersion = 1
 
 // owner is the waiting_on of a need waiting on the person.
-const owner = "person:owner"
+const owner = kotorun.Person
 
 // The lifecycle kinds of an item that still waits: raised and open, or
 // carried up the tree. A settled one, settled-on-intent among them, is left
@@ -127,16 +131,19 @@ type Answer struct {
 	// session-name form gives none, so its needs get no stop mark rather
 	// than a wrong one. They never reach the page: Doc leaves them out.
 	Raisers []kotorun.SessionName
-	// Asks are Needs' identities in the form koto's content read takes, with
-	// each need's age, in the same order (core/internal/api/contents.go).
-	// They never reach the page either.
+	// Asks are Needs as reads of their content and presses take them
+	// (core/internal/api/contents.go). They never reach the page either.
 	Asks []Ask
 }
 
-// Ask names one need whose content may be read.
+// Ask is one need whose content may be read and which may be answered: its
+// identity as koto takes it, its age, the need itself, and the session that
+// raised it, empty when its name isn't one koto takes.
 type Ask struct {
-	ID  kotorun.NeedID
-	Age time.Duration
+	ID     kotorun.NeedID
+	Age    time.Duration
+	Need   pagedata.Need
+	Raiser kotorun.SessionName
 }
 
 // Doc is the needs document of the task with id taskID, each need's raiser
@@ -298,15 +305,16 @@ func parse(stdout []byte) Answer {
 		if err != nil {
 			return Answer{Status: pagedata.NeedsUnreadable}
 		}
-		out.Asks = append(out.Asks, Ask{ID: id, Age: time.Duration(*it.AgeSeconds) * time.Second})
 		out.Needs = append(out.Needs, n)
 		// This is the one place a SessionName is built (readonlycheck's
 		// ctor-caller rule): from the raised_by koto itself wrote for a need
 		// it says waits on the person, so a name the raiser route can read
 		// is always one koto named as a raiser of this tree.
-		if sn, err := kotorun.NewSessionName(*it.RaisedBy); err == nil && !slices.Contains(out.Raisers, sn) {
+		sn, err := kotorun.NewSessionName(*it.RaisedBy)
+		if err == nil && !slices.Contains(out.Raisers, sn) {
 			out.Raisers = append(out.Raisers, sn)
 		}
+		out.Asks = append(out.Asks, Ask{ID: id, Age: time.Duration(*it.AgeSeconds) * time.Second, Need: n, Raiser: sn})
 	}
 	return out
 }

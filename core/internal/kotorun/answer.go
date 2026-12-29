@@ -40,6 +40,13 @@ const answerErrors = 64 << 10
 // maxOption is the longest option koto takes, in bytes.
 const maxOption = 4 << 10
 
+// Program is the name an answer from the page is recorded under, and Person the
+// one it's recorded for, as koto writes both back.
+const (
+	Program = programBunki
+	Person  = personHandle
+)
+
 // ErrNotStarted is returned when koto was found and couldn't be started, so it
 // did nothing.
 var ErrNotStarted = errors.New("koto couldn't be started")
