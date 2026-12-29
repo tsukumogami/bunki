@@ -957,9 +957,10 @@ func TestStartCommandNeedsAnEnvironment(t *testing.T) {
 // Code started by itself, has no turn's number, and no interrupt can name it.
 func TestARequestOfNoMessagesTurn(t *testing.T) {
 	t.Parallel()
-	c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(shell(t,
+	l := shell(t,
 		`echo '{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
-exec sleep 600`)))
+exec sleep 600`)
+	c, err := Start(l, sessionID(t), testOwn(t), nil, withProgram(scripted))
 	if err != nil {
 		t.Fatal(err)
 	}
