@@ -1523,6 +1523,20 @@ test("nothing stands under the message field, and the styles give 20 pixels unde
   assert.deepEqual(given, [["padding", "6px 20px 20px", null]]);
 });
 
+test("the buttons under a waiting message stand 16 pixels apart in every window", () => {
+  const given = STYLES.flatMap((node) =>
+    node.type === "rule" && node.selectors.some((selector) => selector.endsWith(".held-buttons"))
+      ? node.declarations.filter((d) => d.property.endsWith("gap")).map((d) => [d.property, d.value, node.media])
+      : [],
+  );
+  // The first is the row's own, with the words beside them. The last one counts.
+  assert.deepEqual(given, [
+    ["gap", "var(--s-2)", null],
+    ["gap", "var(--s-4)", null],
+  ]);
+  assert.match(readFileSync("src/tokens.css", "utf8"), /--s-4: 16px;/);
+});
+
 test("the header takes at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
   for (const [part, most] of [
     [".conversation-top", "30%"],

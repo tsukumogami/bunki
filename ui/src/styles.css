@@ -1749,6 +1749,11 @@ code,
   line-height: var(--lh-word);
 }
 
+/* One interrupts or declines, the other loses nothing, so they stand further apart. */
+.held-buttons {
+  gap: var(--s-4);
+}
+
 .held-when p {
   margin: 0;
 }
