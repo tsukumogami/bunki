@@ -942,7 +942,7 @@ drew.
   `StopMark`.
 - `ui/src/TaskList.tsx`, `SessionTree.tsx`, `Conversation.tsx`, `Band.tsx`,
   `Home.tsx` and `NeedItem.tsx`: lines, marks, the collapsed node's unarmed
-  count, the header's full list, the stop marks and "Notifications are off".
+  count, the selected session's full list, the stop marks and "Notifications are off".
 - `ui/src/App.tsx`: the rail memo `{arranged, waits, band}`, the pollers,
   and an optional `bridge` prop (injected as `workspace` is) that sends
   `observe` and `listed` and takes `onSelect` and `onNotificationsOff`. With
