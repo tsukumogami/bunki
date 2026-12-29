@@ -49,8 +49,9 @@ export function frameOf(width: number, choice: FrameChoice, over: boolean): Fram
 }
 
 // The choices are kept per workspace, by its root, in one item of the storage
-// every window of bunki shares: {v: 1, roots: {<root>: {folded, width}}}. The
-// workspace used last is the last in roots.
+// every window of bunki shares: {v: 1, roots: {<root>: {folded, width, paneOpen,
+// paneWidth}}}, the last two being the pane's (paneShape.ts). The workspace used
+// last is the last in roots.
 export const FRAME_KEY = "bunki.frame";
 export const ROOTS_KEPT = 20;
 

@@ -949,7 +949,7 @@ the pointer, since something else is under it then. Another session keeps the pi
 tab and starts its content anew. A tab calls `onGone` when what holds the focus in it
 is about to go, and the focus then moves to the tab's button.
 
-`Frame.tsx` is the only caller of `paneOf`, as of `frameOf`, and App gives it the tabs
+`Frame.tsx` is the only component that calls `paneOf` or `frameOf`, and App gives it the tabs
 while a conversation is open. Without them there's no pane and no title bar button.
 Beside the conversation the pane has the layout's third column. While it's in the
 conversation's place the main area stays mounted, `inert` and with `visibility: hidden`,
@@ -977,8 +977,8 @@ chosen one there. A press that moves nothing and a drag that's called off don't.
 
 Two cases are left. The pane has no room when the window is narrower than the list's
 width and 720. A narrower list can bring it back, from a window 960 wide on, and then
-only folding the pane lets the list be as wide as it was: that's up to 1023 with the list
-at 304, and up to 1119 with the list at its widest, 400. The drag that brought the pane
+the list can be as wide as it was only once the pane is folded or enlarged: that's up to
+1023 with the list at 304, and up to 1119 with the list at its widest, 400. The drag that brought the pane
 back can still go to where it began. And while the pane is enlarged the list can be made
 wider than leaves the pane its 320: in a window 1100 wide a list of 400 leaves it 300, so
 "Back to the conversation" shows the conversation with the pane folded. A narrower list
@@ -994,8 +994,10 @@ The Steps tab (`ui/src/StepsTab.tsx`) reads what the step line reads and lists e
 workflow's steps, oldest first and the current one last. A state's name is put in
 words by `stepWords`, with koto's own name and the full time (`fullWords` in
 `times.ts`, in the computer's zone like the short one) in a box that shows by pointer and
-by key. That box opens upwards but for the first two rows, so it never
-makes the pane scroll. A workflow without `history` says "The step history can't be
+by key. That box opens upwards, so it never makes the pane scroll, but under the row
+where the scrolled pane would cut it off at its top. The side is measured as the box
+comes and while the pane scrolls. Where neither side has room, it lies over the row,
+wholly inside what the pane shows. A workflow without `history` says "The step history can't be
 read." over the one step that's known, its state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
 read and a lost connection each have a sentence, and no list.

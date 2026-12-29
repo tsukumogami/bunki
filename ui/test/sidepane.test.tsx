@@ -7,7 +7,7 @@ import { BACK, ENLARGE, SidePane, type PaneTab } from "../src/SidePane";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP, type StepLineState } from "../src/StepLine";
 import { NO_STEPS, STEPS_LOST, StepsTab } from "../src/StepsTab";
 import type { StepRun } from "../src/types";
-import { elements, type FakeElement } from "./dom";
+import { elements, FakeElement } from "./dom";
 import { focused, withView, type View } from "./headerpage";
 
 const NOW = Date.parse("2026-12-16T22:05:00Z");
@@ -141,9 +141,73 @@ test("a step that goes from under the pointer leaves the words to the focus", as
   });
 });
 
-test("only the two rows at the top have their words under them, so the last never makes the pane scroll", async () => {
+test("before anything is measured only the two rows at the top have their words under them", async () => {
   await withView(steps(running(RUN, BARE)), async (view) => {
     assert.deepEqual(view.all("step-tip").map((e) => e.hasClass("up")), [false, false, true, true]);
+  });
+});
+
+// placed draws the steps in the pane's scrolling part, from top to bottom in the
+// window, and runs the body with the last row at a place it sets. The box is 58
+// high, as two lines are.
+async function placed(top: number, bottom: number, rowHeight: number, body: (view: View, row: FakeElement, put: (at: number) => void) => Promise<void>): Promise<void> {
+  let at = 0;
+  Reflect.set(FakeElement.prototype, "getBoundingClientRect", function (this: FakeElement) {
+    const [from, height] = this.hasClass("pane-body") ? [top, bottom - top] : this.hasClass("step-tip") ? [0, 58] : [at, rowHeight];
+    return { top: from, bottom: from + height, height };
+  });
+  try {
+    await withView(<div className="pane-body">{steps(running(RUN))}</div>, async (view) => {
+      await body(view, view.all("step-row")[2]!, (to) => {
+        at = to;
+      });
+    });
+  } finally {
+    Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");
+  }
+}
+
+const boxOf = (row: FakeElement): FakeElement => within(row, "step-tip")!;
+const styleOf = (row: FakeElement) => Reflect.get(boxOf(row), "style") as { top?: string; bottom?: string };
+
+for (const [size, bottom, height] of [["a window 500 high", 500, 34], ["480x320", 320, 38]] as const) {
+  test(`in ${size} a step's words stand under a row at the top of the scrolled list, and over every row with room there`, async () => {
+    await placed(88, bottom, height, async (view, row, put) => {
+      const places = [[88, false], [88 - 10, false], [88 + 57, false], [88 + 58, true], [bottom - height, true]] as const;
+      for (const [come, go] of [["pointerover", "pointerout"], ["focusin", "focusout"]] as const) {
+        for (const [at, over] of places) {
+          put(at);
+          await view.send(row, come);
+          assert.equal(boxOf(row).hasClass("up"), over, `${come} at ${at}`);
+          assert.equal(styleOf(row).top ?? "", "", "the side is enough");
+          await view.send(row, go);
+        }
+      }
+      // By key the row has the focus first and is scrolled to after.
+      put(bottom - height);
+      await view.send(row, "focusin");
+      put(88);
+      await view.send(view.all("pane-body")[0]!, "scroll");
+      assert.ok(!boxOf(row).hasClass("up"), "scrolled to the top");
+      put(bottom - height);
+      await view.send(view.all("pane-body")[0]!, "scroll");
+      assert.ok(boxOf(row).hasClass("up"), "and back down");
+    });
+  });
+}
+
+test("where neither side of a row has room, a step's words lie over the row, inside what the list shows", async () => {
+  await placed(100, 200, 34, async (view, row, put) => {
+    // The box is 100 to 158 in the first case and 142 to 200 in the second.
+    for (const [at, top] of [[140, "-40px"], [120, "22px"]] as const) {
+      put(at);
+      await view.send(row, "pointerover");
+      assert.deepEqual([styleOf(row).top, styleOf(row).bottom], [top, "auto"], `at ${at}`);
+      await view.send(row, "pointerout");
+    }
+    put(166);
+    await view.send(row, "pointerover");
+    assert.deepEqual([styleOf(row).top, styleOf(row).bottom], ["", ""], "with room over it, it goes back there");
   });
 });
 

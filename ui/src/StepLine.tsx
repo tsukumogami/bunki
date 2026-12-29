@@ -1,9 +1,9 @@
 import { timeWords } from "./times";
 import type { StepRun, StepsStatus } from "./types";
 
-// StepLineState is what the step line shows: nothing (no running workflow,
-// no folder, or no answer yet), the running workflows, or the sentence for
-// a read that failed.
+// StepLineState is what the step line shows: nothing (no running workflow or no
+// folder), the running workflows, or the sentence for a read that failed. Before
+// the first answer there is none, which the pane tells from no workflow.
 export type StepLineState = { status: "none" } | { status: "running"; runs: StepRun[] } | { status: "unreadable" };
 
 // UNREADABLE_STEP is the sentence shown when the step can't be read.

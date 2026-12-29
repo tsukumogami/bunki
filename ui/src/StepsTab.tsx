@@ -70,8 +70,9 @@ function Run({ run, first, several, rows }: { run: StepRun; first: boolean; seve
 
 // Row is one step: a tick, or the working mark for the current one, the step in
 // words and when it was entered. Its name as koto has it and the time in full
-// show by pointer and by key, over the row but for the two at the top, so they
-// never make the pane scroll.
+// show by pointer and by key, over the row where they have room there, so they
+// never make the pane scroll, and else under it. Where neither side has room they
+// lie over the row, inside what the pane shows.
 function Row({ state, at, current, up, rows }: { state: string; at: string | undefined; current: boolean; up: boolean; rows: Rows }) {
   const { pointed, setPointed, onGone, now, timeZone } = rows;
   const id = useId();
@@ -92,6 +93,41 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
       setPointed((was) => (was === id ? null : was));
     };
   }, [id, setPointed]);
+  // The pane cuts off what stands out of its top, so the side is measured, as the
+  // words come and while the pane scrolls: a browser scrolls to a row by key only
+  // after it has the focus. Until then it's the side the row's number says.
+  const tip = useRef<HTMLSpanElement>(null);
+  const [side, setSide] = useState(up);
+  useLayoutEffect(() => {
+    if (!told) {
+      return;
+    }
+    const look = () => {
+      if (row.current === null || tip.current === null || typeof row.current.getBoundingClientRect !== "function") {
+        return;
+      }
+      const pane = row.current.closest(".pane-body");
+      if (pane !== null) {
+        const [at, room] = [row.current.getBoundingClientRect(), pane.getBoundingClientRect()];
+        const [over, under] = [at.top - room.top, room.bottom - at.bottom];
+        const { height } = tip.current.getBoundingClientRect();
+        setSide(over >= height || (under < height && over > under));
+        // The page's CSP takes no style attribute, so the place is set here.
+        const { style } = tip.current;
+        const neither = over < height && under < height;
+        const top = over > under ? room.top : Math.max(room.top, room.bottom - height);
+        style.top = neither ? `${top - at.top}px` : "";
+        style.bottom = neither ? "auto" : "";
+      }
+    };
+    look();
+    document.addEventListener("scroll", look, true);
+    window.addEventListener("resize", look);
+    return () => {
+      document.removeEventListener("scroll", look, true);
+      window.removeEventListener("resize", look);
+    };
+  }, [told]);
   const words = stepWords(state);
   return (
     <li
@@ -112,7 +148,7 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
           {timeWords(at, now, timeZone)}
         </time>
       )}
-      <span className={up ? "head-tip step-tip up" : "head-tip step-tip"} role="tooltip" id={`${id}raw`} hidden={!told}>
+      <span className={side ? "head-tip step-tip up" : "head-tip step-tip"} ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
         {state}
         {at !== undefined && <span className="step-full">{fullWords(at, timeZone)}</span>}
       </span>

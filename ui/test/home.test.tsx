@@ -1696,9 +1696,9 @@ test("an entry of Overview is two lines high at any width, and a name that's cut
 });
 
 // What the browser computes is checked in the installed-app test. Here the
-// stylesheet's own rules are read, so a rule that drops the outline, gives
-// the third column its width back or puts gold on Overview fails
-// without a window.
+// stylesheet's own rules are read, so a rule that drops the outline, declares
+// more than the layout's two columns or puts gold on Overview fails without a
+// window. The pane's column is Frame.tsx's to set.
 test("the stylesheet: outlines, the two columns, the title's size, and no gold on the wordmark or Overview", () => {
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
