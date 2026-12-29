@@ -961,7 +961,7 @@ test("the page names workspaces from the document the new-session form reads, wi
 // The page: a stopped session's row says what it waits for, from
 // the wait read the page makes for it; a Working session's says nothing of the
 // kind and isn't read.
-test("a stopped session waiting on checks says so in its row's description and reads Will resume; a Working row's doesn't and it isn't read",async () => {
+test("a stopped session waiting on checks says so in its row's description and reads Will resume; a Working row's doesn't and it isn't read", async () => {
   const calls: string[] = [];
   const tasks = [task("turn", { mark: "your_turn" }), task("busy", { mark: "working" })];
   const checks = {
