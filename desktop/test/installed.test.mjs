@@ -2157,9 +2157,37 @@ test("a conversation opens on its last message over the box, which stays put, an
   await sleep(CARD_STILL_MS);
   await newest.click();
   await newest.waitFor({ state: "detached", timeout: 5_000 });
-  const end = await boxStays("as the button went to the end");
-  assert.ok(end.toEnd <= 1, `the button left the conversation ${end.toEnd} pixels short of its end`);
-  await inView(card, "after the button was pressed");
+  await boxStays("as the button was pressed");
+  // Neither card has been seen. When everything from the request's start on
+  // fits, the end shows. Otherwise the request shows from its start, so that
+  // it's read before its buttons are reached.
+  const went = await win.evaluate(() => {
+    const column = document.querySelector(".conversation-column");
+    const { top, bottom } = column.getBoundingClientRect();
+    const last = (name) => {
+      const buttons = document.querySelectorAll(`${name} button`);
+      const at = buttons[buttons.length - 1].getBoundingClientRect();
+      return { top: at.top - top, under: bottom - at.bottom };
+    };
+    const start = document.querySelector(".permission-card").getBoundingClientRect().top - top;
+    return {
+      height: column.clientHeight,
+      needs: column.scrollHeight - column.scrollTop - start,
+      start,
+      toEnd: column.scrollHeight - column.clientHeight - column.scrollTop,
+      request: last(".permission-card"),
+      question: last(".question-card:not(.question-done)"),
+    };
+  });
+  const saw = JSON.stringify(went);
+  if (went.needs <= went.height) {
+    assert.ok(went.toEnd <= 1, `both cards fit, and the button left the conversation short of its end: ${saw}`);
+  } else {
+    assert.ok(Math.abs(went.start) <= 1, `the cards don't fit, and the button didn't show the request from its start: ${saw}`);
+  }
+  for (const name of ["request", "question"]) {
+    assert.ok(went[name].top >= -1 && went[name].under >= -1, `the ${name}'s last button isn't in view after the button was pressed: ${saw}`);
+  }
   assert.equal(request.output() + asks.output(), "", "going to the end answered something");
 
   await closeAndCheckGone(t, app, exited);
