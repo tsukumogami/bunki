@@ -427,8 +427,9 @@ and `findfield.test.tsx` cover this.
 
 The window is a top bar over two regions, the rail and the main area, which
 takes the width the rail leaves, but for 8 pixels. A conversation's pane is a
-third region: beside the conversation it takes its width, and those 8 pixels,
-from the main area, and folded it isn't in the markup. The window itself never
+third region: beside the conversation it reaches the window's edge, without those
+8 pixels, and the main area has what the list and the pane leave. Folded it isn't in
+the markup. The window itself never
 scrolls: each region scrolls on its own, but for the main area while a
 conversation shows, whose own column scrolls then, or on a low window the whole
 conversation. Each is positioned (`.rail-scroll` and `.column` in

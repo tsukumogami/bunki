@@ -246,6 +246,7 @@ test("where neither side of a row has room, a step's words lie over the row, ins
   });
   const css = readFileSync("src/styles.css", "utf8");
   assert.match(/\n\.head-tip \{([^}]*)\}/.exec(css)?.[1] ?? "", /pointer-events: none;/, "the pointer goes through it to the row, so it doesn't come and go");
+  assert.doesNotMatch(/\n\.step-tip \{([^}]*)\}/.exec(css)?.[1] ?? "pointer-events", /pointer-events/);
 });
 
 test("a step's words move with the list when another workflow comes on top, and with the pane's size", async () => {
@@ -299,6 +300,9 @@ test("measuring where a step's words stand comes to rest: with nothing changed i
     assert.deepEqual([drawn, sets], [2, 1], "one drawing, which the test asked for");
     await at.scroll(2, 88);
     assert.deepEqual([drawn, sets], [2, 2], "another place is set without a drawing");
+    await at.view.send(row, "focusout");
+    await at.scroll(2, 300);
+    assert.equal(sets, 2, "a row whose words are hidden again isn't measured any more");
   });
 });
 
