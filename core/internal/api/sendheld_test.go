@@ -6,20 +6,25 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/sessions"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // slowNiwa takes each retask, says so on entered, and answers once let is closed or
@@ -188,6 +193,83 @@ func TestSendHeldNow(t *testing.T) {
 	}
 }
 
+// opensWhileRead marks the session, and has request r2 open during the last read a
+// send makes. The first tells whether the session is gone.
+type opensWhileRead struct {
+	markedAs
+	reqs  *requests
+	reads int
+}
+
+func (m *opensWhileRead) Read(ts []tasks.Task) []marks.Mark {
+	if m.reads++; m.reads == 2 {
+		m.reqs.card = &pagedata.Card{ID: "r2", Tool: "Bash", Text: "make release"}
+	}
+	return m.markedAs.Read(ts)
+}
+
+// A request that opens while bunki-core reads the session's mark isn't declined by a
+// press that was for something else.
+func TestSendHeldMeetsARequestThatOpensMeanwhile(t *testing.T) {
+	for _, c := range []struct{ mode, request, mark string }{
+		{modeDecline, "r1", pagedata.MarkWaiting},
+		{modeDecline, "", pagedata.MarkWaiting},
+		{modeInterrupt, "", pagedata.MarkWorking},
+	} {
+		t.Run(c.mode+" "+c.request, func(t *testing.T) {
+			niwa := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+			srv, st := storeServer(t, openData(t), niwa)
+			reqs := &requests{}
+			if c.request != "" {
+				reqs.card = &pagedata.Card{ID: c.request, Tool: "Bash", Text: "make test"}
+			}
+			srv.SetRequests(reqs)
+			opens := &opensWhileRead{markedAs: markedAs(c.mark), reqs: reqs}
+			srv.SetMarks(opens)
+			got := acted(t, press(t, srv, "d1", holdText(t, st, "heron"), c.mode, c.request))
+			if got.Result != resultHeld || got.Reason != refusal.Waiting {
+				t.Errorf("answer %+v, want held", got)
+			}
+			if opens.reads != 2 {
+				t.Errorf("the mark was read %d times, want 2", opens.reads)
+			}
+			if m := st.All()["d1"]; m.State != pagedata.HeldWaiting || len(niwa.calls) != 0 || len(reqs.declined) != 0 {
+				t.Errorf("the message is %+v, with retask calls %q and declined %q", m, niwa.calls, reqs.declined)
+			}
+		})
+	}
+}
+
+// A message whose file can't be marked as being sent isn't sent, and waits on.
+func TestSendHeldNotKeptSendsNothing(t *testing.T) {
+	niwa := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	root := filepath.Join(t.TempDir(), "data")
+	dir, err := appdata.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dir.Close() })
+	srv, st := storeServer(t, dir, niwa)
+	var log strings.Builder
+	srv.SetLog(&log)
+	id := holdText(t, st, "heron")
+	folder := filepath.Join(root, "held")
+	if err := os.Chmod(folder, 0o500); err != nil { //nolint:gosec // a folder
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(folder, 0o700) }() //nolint:gosec // a folder
+	rec := press(t, srv, "d1", id, modeInterrupt, "")
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), reasonHeldNotKept) {
+		t.Errorf("answer %d %s, want 500 and %s", rec.Code, rec.Body.String(), reasonHeldNotKept)
+	}
+	if strings.Contains(rec.Body.String()+log.String(), "heron") {
+		t.Errorf("the text is in the answer %s or the log %q", rec.Body.String(), log.String())
+	}
+	if m := st.All()["d1"]; m.ID != id || m.State != pagedata.HeldWaiting || len(niwa.calls) != 0 {
+		t.Errorf("the message is %+v, with retask calls %q", m, niwa.calls)
+	}
+}
+
 // Only a message this session holds, and only while it waits. Each other id gets a
 // 404, and nothing changes.
 func TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage(t *testing.T) {
@@ -205,6 +287,10 @@ func TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	withdrawn := holdText(t, st, "avocet")
+	if _, err := st.WithdrawMessage("d1", withdrawn); err != nil {
+		t.Fatal(err)
+	}
 	holdText(t, st, "heron")
 	before := st.Both()
 
@@ -212,6 +298,7 @@ func TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage(t *testing.T) {
 		"nobody's":            strings.Repeat("0", 32),
 		"another session's":   theirs.ID,
 		"one handed back":     back.ID,
+		"one taken back":      withdrawn,
 		"no message's at all": "x",
 	} {
 		for _, mode := range []string{modeInterrupt, modeDecline} {
@@ -219,7 +306,7 @@ func TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage(t *testing.T) {
 			if rec.Code != 404 {
 				t.Errorf("%s, %s: %d %s, want 404", name, mode, rec.Code, rec.Body.String())
 			}
-			for _, text := range []string{"heron", "plover", "egret"} {
+			for _, text := range []string{"heron", "plover", "egret", "avocet"} {
 				if strings.Contains(rec.Body.String()+log.String(), text) {
 					t.Errorf("%s: %q is in the answer or the log", name, text)
 				}

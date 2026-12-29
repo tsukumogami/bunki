@@ -106,13 +106,13 @@ func (s *Server) sendHeldNiwa(w http.ResponseWriter, task tasks.Task, m held.Mes
 		return
 	}
 	defer done()
-	if meetsAnother(mode, request, s.openFor(id), s.waiting(task)) {
+	// What's open is read once, after the mark, which takes longer: a request that opens
+	// while the mark is read is seen, and only the one compared here is declined.
+	waiting := s.waiting(task)
+	open := s.openFor(id)
+	if meetsAnother(mode, request, open, waiting) {
 		writeHeldOn(w, refusal.Waiting)
 		return
-	}
-	pending := ""
-	if s.requests != nil {
-		pending = s.requests.Pending(id)
 	}
 	// Text that joined the message since it was looked up goes with it.
 	m, err := s.held.BeginMessage(id, m.ID)
@@ -133,8 +133,8 @@ func (s *Server) sendHeldNiwa(w http.ResponseWriter, task tasks.Task, m held.Mes
 		return
 	}
 	res := actResult(answer)
-	if answer.Outcome == niwarun.Delivered && pending != "" {
-		res.RequestDeclined = s.requests.Decline(id, pending)
+	if answer.Outcome == niwarun.Delivered && open != "" && s.requests != nil {
+		res.RequestDeclined = s.requests.Decline(id, open)
 	}
 	writeJSON(w, res)
 }

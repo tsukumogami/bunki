@@ -234,6 +234,10 @@ file before niwa has it, so of any number of presses one sends:
 | meets a `busy` or a `concurrency`, or a bunki-core that's stopping | `held`: it waits on, under the loop's rules |
 | gets any other refusal, or an answer that can't be read | as for a message sent at once, and the message is handed back with the reason |
 
+What's open is read once, after the session's mark, which takes longer to read, and
+only that request is ended as declined. A request that opens after it, while niwa
+starts, can't be told from here.
+
 Text held during that send is kept as during one of the loop's. `Store.end` closes
 only the attempt it's given the id of: an own session's process that ends can have
 the message handed back meanwhile (`HandBackNotGot`), with another one on its way by

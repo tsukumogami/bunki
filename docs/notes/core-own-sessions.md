@@ -329,7 +329,9 @@ A held message sent before its turn's end (`sendHeldOwn`, whose route is in
 [core-sessions.md](core-sessions.md#held-messages)) goes by the same table, but it's
 never held anew, only left waiting. A decline that finds something else open than it
 names leaves it so too, and one that finds nothing open any more sends the message
-when the turn has ended.
+when the turn has ended. The one compared is the one that stands first on
+the page; a second one open behind it is declined with it, since both belong to the
+turn that stops.
 
 A request's context ends when bunki-core is told to stop, as it does when the page
 goes away. Neither may lose the text, so the look for the session then gets a second
