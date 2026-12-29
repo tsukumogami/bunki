@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   answerQuestion,
   getChanges,
@@ -12,7 +13,6 @@ import {
   type QuestionReply,
   type StartWarnings,
 } from "./api";
-import { flushSync } from "react-dom";
 import { useAskStates, useShownTrees } from "./askStates";
 import { Chooser, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
@@ -1005,7 +1005,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // down after it closed something else, it does nothing more. It's asked after
   // the search fields, so it listens anew once one may have come: the list's
   // comes with the workspace, and Overview's with its screen. A text that's
-  // still in Overview's field then is hidden beside the open list, and stays.
+  // still in Overview's field then is hidden beside the open list, and stays:
+  // going home empties it, so it's put back.
   const onOverview = screen.name === "overview";
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

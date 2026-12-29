@@ -1018,6 +1018,30 @@ test("a row that moved by itself goes on waiting through a key that changes the 
   });
 });
 
+test("a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      page.tasks = [...page.tasks, task("new", 2)];
+      await page.refresh();
+      assert.equal(page.at(TOP + 3 * ROW + 5).getAttribute("data-settles"), "row:three", "a new session pushed it down");
+      page.now += 100;
+      const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      const y = TOP + 2 * ROW + 5;
+      assert.equal(page.at(y).getAttribute("data-settles"), "row:three", "folding the branch moved it up");
+      await page.clickAt(y);
+      assert.equal(page.opened(), undefined);
+      page.now += SETTLED;
+      await page.clickAt(y);
+      assert.equal(page.opened(), "three");
+    },
+    (page) => {
+      page.links = [{ id: "two", parent: "one" }];
+    },
+  );
+});
+
 test("a key typed in a text field is no scroll of the person's: what the page then scrolls under the pointer takes no press", async (t) => {
   for (const field of ["input", "textarea"]) {
     for (const key of [" ", "Home", "End", "ArrowUp", "ArrowDown"]) {

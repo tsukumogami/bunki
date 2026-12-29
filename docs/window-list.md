@@ -301,6 +301,7 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" eb7015418928
 - test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 461cb5c43dbb
 - test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't" e37734c3a1ed
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again" 4af96fa1a465
 - test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting through a key that changes the page but doesn't move it" c187b8fa68a5
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
 - test: `ui/test/workspaces.test.tsx` "a line that has just moved takes no press for a moment, by click, Enter or Space, and one a list first shows does" 21d8f1b5ae29
@@ -434,7 +435,8 @@ session, and type part of a name in the field there. The sessions that have it t
 the headings, the same ones in the same order as the field above the list finds, each with its
 state. Pressing one opens it. When none has the name, the page says so. Escape empties the field
 first, and only the next press does anything else. The text goes when a session is opened, on
-going to another screen and with another workspace, and it's never the list's own. A result that
+going to another screen, with another workspace, and on pressing Find, the summary's own icon or
+bunki's name, and it's never the list's own. A result that
 moved as the name was typed opens nothing for 700 ms. Once the name is deleted, or Escape pressed,
 everything can be opened at once. While the list is open or lies over the page, its own field is there instead.
 

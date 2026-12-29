@@ -2954,6 +2954,7 @@ code,
   padding: 0 10px 0 34px;
   border-color: var(--line-strong);
   color: var(--ink);
+  text-overflow: ellipsis;
 }
 
 .overview-find .find input::placeholder {
