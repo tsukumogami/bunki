@@ -615,8 +615,8 @@ type CallPart struct {
 // of more than 256 KiB, with the last 128 KiB in Tail and the bytes between counted
 // in LeftOut. Images counts the images it held, and Others what was neither an image
 // nor text; neither is given. RestGone is set when the harness kept the text in a
-// file of its own and that can't be read, or its record doesn't say which file it is,
-// so that Head is only what the record has of it.
+// file of its own and that can't be read, so that Head is only what the record has of
+// it. A command that prints the harness's own words for that sets it too.
 type CallResult struct {
 	Head     string `json:"head"`
 	Tail     string `json:"tail"`

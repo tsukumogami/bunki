@@ -469,8 +469,62 @@ func TestAResultInAFileOfItsOwn(t *testing.T) {
 	}
 }
 
+// What the harness kept without saying where is in a file named after the call.
+func TestAResultInAFileNamedAfterItsCall(t *testing.T) {
+	const whole = "all of the result"
+	marked := keptMark + "\nFull output saved to: /planted/b2.txt"
+	for name, c := range map[string]struct {
+		use, text string
+		set       func(t *testing.T, dir string)
+		want      pagedata.CallResult
+	}{
+		"as it was written": {"toolu_01-a", marked, func(t *testing.T, dir string) {
+			writes(t, filepath.Join(dir, "toolu_01-a.txt"), whole)
+		}, pagedata.CallResult{Head: whole}},
+		"not marked": {"toolu_01-a", "Saved.", func(t *testing.T, dir string) {
+			writes(t, filepath.Join(dir, "toolu_01-a.txt"), whole)
+		}, pagedata.CallResult{Head: "Saved."}},
+		"gone, with another's there": {"toolu_01-a", marked, func(t *testing.T, dir string) {
+			writes(t, filepath.Join(dir, "b2.txt"), "planted")
+		}, pagedata.CallResult{Head: marked, RestGone: true}},
+		"a link": {"toolu_01-a", marked, func(t *testing.T, dir string) {
+			writes(t, filepath.Join(dir, "b2.txt"), "planted")
+			if err := os.Symlink(filepath.Join(dir, "b2.txt"), filepath.Join(dir, "toolu_01-a.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}, pagedata.CallResult{Head: marked, RestGone: true}},
+		"a folder": {"toolu_01-a", marked, func(t *testing.T, dir string) {
+			if err := os.Mkdir(filepath.Join(dir, "toolu_01-a.txt"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, pagedata.CallResult{Head: marked, RestGone: true}},
+		"of an id that climbs": {"../up", marked, func(t *testing.T, dir string) {
+			writes(t, filepath.Join(filepath.Dir(dir), "up.txt"), "planted")
+		}, pagedata.CallResult{Head: marked, RestGone: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, task, path := setupLines(t)
+			real, err := fsread.Resolve(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(strings.TrimSuffix(real, ".jsonl"), keptResults)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			c.set(t, dir)
+			writes(t, path, promptAt("p1", 0), callAt(c.use, "Grep", 1, `{"pattern":"x"}`), answerAt(c.use, 2, strconv.Quote(c.text), `,"toolUseResult":{"mode":"content"}`))
+			doc, _ := src.CallText(t.Context(), task, placed(t, src, task, c.use))
+			wantStatus(t, doc, pagedata.CallTextOK)
+			if *doc.Result != c.want {
+				t.Errorf("the result is %+v, want %+v", *doc.Result, c.want)
+			}
+		})
+	}
+}
+
 // No file is read for what a result's text says of one, though it's the file of another
-// call of the session, and what the harness kept without saying where is marked so.
+// call of the session.
 func TestAResultThatNamesAnotherCallsFile(t *testing.T) {
 	src, task, path := setupLines(t)
 	other := filepath.Join(strings.TrimSuffix(path, ".jsonl"), keptResults, "b2.txt")

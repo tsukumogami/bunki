@@ -311,19 +311,22 @@ func (b resultBlock) text(own string, beside json.RawMessage) *pagedata.CallResu
 		s := text.String()
 		out.Head, out.Tail = wholeEnd(s[:halfText]), wholeStart(s[len(s)-halfText:])
 	}
-	if name, kept, ok := keptFile(beside); ok {
-		if head, tail, err := readKept(own, name, kept); err != nil {
+	name, kept, ok := keptFile(beside)
+	if !ok && strings.HasPrefix(out.Head, keptMark) {
+		// The harness kept it and set nothing beside it to say where. It names such a
+		// file after the call. A command can print the mark too, which leads to its own
+		// call's file alone, and to none when there isn't one.
+		name, kept, ok = keptOf(b.Use), anySize, true
+	}
+	if ok {
+		if head, tail, held, err := readKept(own, name, kept); err != nil {
 			out.RestGone = true
 		} else {
-			out.Head, out.Tail, size = string(head), string(tail), kept
+			out.Head, out.Tail, size = string(head), string(tail), held
 			if len(tail) > 0 {
 				out.Head, out.Tail = wholeEnd(out.Head), wholeStart(out.Tail)
 			}
 		}
-	} else if strings.HasPrefix(out.Head, keptMark) {
-		// The harness kept the rest and set nothing beside the result to say where. A
-		// command can print the mark too, which then says no more than this.
-		out.RestGone = true
 	}
 	out.LeftOut = size - int64(len(out.Head)) - int64(len(out.Tail))
 	return out
@@ -344,24 +347,49 @@ func keptFile(beside json.RawMessage) (name string, size int64, ok bool) {
 	return fields.Path[strings.LastIndexByte(fields.Path, '/')+1:], fields.Size, fields.Path != "" || fields.Size > 0
 }
 
+// anySize is the size of a kept file whose size the record doesn't say.
+const anySize = -1
+
+// keptOf is the name of the file of the call with the harness's id use when nothing
+// else says it. It's empty for an id that can't be part of a file's name alone.
+func keptOf(use string) string {
+	plain := func(r rune) bool {
+		return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' || r == '_'
+	}
+	if use == "" || len(use) > 128 || strings.ContainsFunc(use, func(r rune) bool { return !plain(r) }) {
+		return ""
+	}
+	return use + ".txt"
+}
+
 var errNotKept = errors.New("not a file the harness kept for this session")
 
-// readKept reads both ends of the file name of size bytes in the folder where the
-// harness keeps results of the session whose own folder is own, a path with no link up
-// to its last part. The folder may have none either: resolved, it has to be the same.
-func readKept(own, name string, size int64) (head, tail []byte, err error) {
-	if name == "" || name == "." || name == ".." || size < 0 {
-		return nil, nil, errNotKept
+// readKept reads both ends of the file name of size bytes, or of anySize, in the
+// folder where the harness keeps results of the session whose own folder is own, a path
+// with no link up to its last part. The folder may have none either: resolved, it has to
+// be the same. held is the size.
+func readKept(own, name string, size int64) (head, tail []byte, held int64, err error) {
+	if name == "" || name == "." || name == ".." || size < anySize {
+		return nil, nil, 0, errNotKept
 	}
 	dir := filepath.Join(own, keptResults)
 	real, err := fsread.Resolve(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	if real != dir {
-		return nil, nil, errNotKept
+		return nil, nil, 0, errNotKept
 	}
-	return fsread.Ends(filepath.Join(dir, name), size, halfText)
+	path := filepath.Join(dir, name)
+	if size == anySize {
+		info, err := fsread.Lstat(path)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		size = info.Size()
+	}
+	head, tail, err = fsread.Ends(path, size, halfText)
+	return head, tail, size, err
 }
 
 // partsOf is a call's input with all its text: a part for each field, in the order

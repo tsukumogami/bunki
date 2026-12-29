@@ -178,7 +178,8 @@ its agents', bunki-core reads the record again and answers with all the call was
 given and what it answered, tokens and passwords included if they were there. A
 text of more than 256 KiB is given as its first and last 128 KiB. A result the
 harness kept in a file of its own is read from the folder it keeps for that
-session, and from nowhere else. That text is in this one answer: bunki-core keeps
+session, and from nowhere else. When that file is gone, the answer has the part the
+record holds and says that the rest is missing. The text is in this one answer: bunki-core keeps
 none of it, logs none and writes none to a file. When the record is gone or can't
 be read, the answer says so. bunki's own page doesn't ask for it yet.
 
