@@ -87,6 +87,8 @@ func TestTheInputOfACall(t *testing.T) {
 			parts("file", "/ws/a.go", "removed", "a", "added", "b", "removed", "c", "added", "d", "replace_all", "true")},
 		"edits that aren't objects": {"MultiEdit", `{"edits":["a",{"old_string":"c"}]}`,
 			parts("edits", "a", "removed", "c")},
+		"a list of edits in an edit": {"MultiEdit", `{"edits":[{"old_string":"a","edits":[{"old_string":"b"}]}]}`,
+			parts("removed", "a", "edits", `[{"old_string":"b"}]`)},
 		"a write":     {"Write", `{"file_path":"/ws/a.go","content":"package a\n"}`, parts("file", "/ws/a.go", "added", "package a\n")},
 		"a notebook":  {"NotebookEdit", `{"notebook_path":"/ws/a.ipynb","new_source":"1"}`, parts("file", "/ws/a.ipynb", "added", "1")},
 		"an agent":    {"Agent", `{"description":"Look","prompt":"Look around."}`, parts("description", "Look", "prompt", "Look around.")},
@@ -322,6 +324,20 @@ func TestARecordThatChanged(t *testing.T) {
 
 // A search that couldn't reach far enough to tell says so, and so does one that
 // passed a line too long to read where the result could be.
+// No result can name a call without an id, so nothing after its line is read for one.
+func TestACallWithNoIDEndsTheRead(t *testing.T) {
+	call := recordLine("assistant", "l1", 1, `[{"type":"tool_use","name":"Bash","input":{"command":"none"}}]`, "")
+	src, task, path := setupLines(t, promptAt("p1", 0), call)
+	p := placed(t, src, task, "")
+	capsOf(t, fsread.Caps{MaxBytes: 2000, MaxLine: 1000})
+	for name, before := range map[string]string{"at its place": promptAt("p1", 0), "at another place": textAt("t", 1)} {
+		writes(t, path, before, call, strings.Repeat(textAt("t", 1), 20))
+		if doc, _ := src.CallText(t.Context(), task, p); doc.Status != pagedata.CallTextNoResult {
+			t.Errorf("%s, the status is %q, want %q", name, doc.Status, pagedata.CallTextNoResult)
+		}
+	}
+}
+
 func TestASearchThatStops(t *testing.T) {
 	filler := strings.Repeat(textAt("t", 1), 20)
 	call, result := callAt("a", "Bash", 1, bash), resultAt("a", 2, false, "")

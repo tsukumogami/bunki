@@ -614,8 +614,10 @@ agent's. `{call}` is the id the conversation has for it.
   its agents a page read), and an id that isn't in it reads no record. The loop fills
   it for what it reads, and the two conversation routes for the parts and agents they
   answered with. It goes when no window has the conversation open any more, 30 seconds
-  after the last, so a call asked for later is `not_in_record`. Read the conversation
-  again first.
+  after the last, or at once when a window opens the conversation again in those 30
+  seconds. The loop then fills it only for the window it reads itself. So a call asked
+  for later, or one of an earlier part or of an agent, can be `not_in_record`, or for
+  an agent that's gone a 404. Read that part or that agent's conversation again first.
 - The table has the harness's id for the call and two places, never any text.
 - A place can hold something else by the time it's read. The line there has to have
   the harness's id, and a result has to name it. If it doesn't, the record is searched

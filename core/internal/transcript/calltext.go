@@ -178,6 +178,11 @@ type finding struct {
 	short, lost bool
 }
 
+// done says whether there's nothing left to find: no result names a call without an id.
+func (f *finding) done() bool {
+	return f.result != nil || f.input != nil && f.place.use == ""
+}
+
 // find looks for the call and its result at their places in the record at path, and
 // searches for what isn't there: for a result from its call's line on, since it
 // can't come before, and for a call from the record's start.
@@ -195,6 +200,9 @@ func (f *finding) find(ctx context.Context, path string) error {
 	start := f.place.call
 	if err := at(start); err != nil {
 		return err
+	}
+	if f.done() {
+		return nil
 	}
 	if f.input == nil {
 		start = 0
@@ -222,7 +230,7 @@ func (f *finding) search(ctx context.Context, path string, start int64) error {
 		if bytes.Contains(raw, id) {
 			f.take(raw, at)
 		}
-		return f.result == nil
+		return !f.done()
 	}, func(int64) bool {
 		f.lost = f.lost || f.input != nil
 		return ctx.Err() == nil
@@ -234,7 +242,7 @@ func (f *finding) search(ctx context.Context, path string, start int64) error {
 		return nil
 	case err != nil || ctx.Err() != nil:
 		return errors.Join(err, ctx.Err())
-	case f.result != nil:
+	case f.done():
 		return nil
 	}
 	// After the read, so that a record that grew past the limit during it counts.
@@ -411,13 +419,15 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 		names["old_string"], names["new_string"] = "removed", "added"
 		names["content"], names["new_source"] = "added", "added"
 	}
-	var fields func(object json.RawMessage) bool
-	fields = func(object json.RawMessage) bool {
+	var fields func(object json.RawMessage, top bool) bool
+	fields = func(object json.RawMessage, top bool) bool {
 		return eachField(object, func(name string, value json.RawMessage) {
 			var edits []json.RawMessage
-			if change && name == "edits" && json.Unmarshal(value, &edits) == nil {
+			// Only the call's own list of edits is one. A list in an edit is given as
+			// it is: each level more would have all the text below it read again.
+			if top && change && name == "edits" && json.Unmarshal(value, &edits) == nil {
 				for _, edit := range edits {
-					if !fields(edit) {
+					if !fields(edit, false) {
 						add(name, edit)
 					}
 				}
@@ -429,7 +439,7 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 			add(name, value)
 		})
 	}
-	if !fields(input) || len(parts) > maxParts {
+	if !fields(input, true) || len(parts) > maxParts {
 		parts = nil
 		add("input", input)
 	}
