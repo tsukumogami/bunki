@@ -280,7 +280,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, and only a tree node's toggle, the two grey controls, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -299,8 +299,8 @@ test("one rule paints the pointer's look and one the press, and only a tree node
     ".tool-name:hover > .tool-raw, .tool-name:focus > .tool-raw { opacity: 1; }",
     ".rail-view-part:hover { color: var(--rail-ink); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
-    ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root .call-row:enabled:hover { color: var(--ink); }",
+    ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",

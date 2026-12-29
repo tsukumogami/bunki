@@ -376,6 +376,20 @@ const menuItems: MenuItem[] = [
   { name: "workspaces", label: "Workspaces", short: "Workspaces", tip: "Workspaces", onSelect: noop, disabled: true },
 ];
 
+// ran is what a session ran: every kind of call, in every state one can have.
+// ranIn is the part of it in one state, the agent first.
+const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
+const ranIn = (state: CallFact["state"]): CallFact[] => [
+  call("agent", "check the other readers", state),
+  call("command", "Run the import tests", state),
+  call("other", "Used Grep", state),
+  read("reader/rows/read.go", state),
+  read("reader/cells/read.go"),
+  change("reader/rows/rows.go", state),
+  change("reader/rows/blank.go"),
+];
+const ran = callStates.flatMap(ranIn);
+
 // headers has the conversation's new header, its menu and the question before a
 // removal, in each state.
 const refused = { sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" };
@@ -431,20 +445,6 @@ const talkOf = (more: Partial<Talk> = {}): Talk => ({
 const agentView = (id: string, talk: Talk, more: { read?: AgentsRead; lost?: boolean; callsShown?: boolean } = {}) => (
   <AgentView id={id} session="fix-report" read={agents} talk={{ watch: () => noop, get: () => talk, loadEarlier: noop }} onBack={noop} {...more} />
 );
-
-// ran is what a session ran: every kind of call, in every state one can have.
-// ranIn is the part of it in one state, the agent first.
-const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
-const ranIn = (state: CallFact["state"]): CallFact[] => [
-  call("agent", "check the other readers", state),
-  call("command", "Run the import tests", state),
-  call("other", "Used Grep", state),
-  read("reader/rows/read.go", state),
-  read("reader/cells/read.go"),
-  change("reader/rows/rows.go", state),
-  change("reader/rows/blank.go"),
-];
-const ran = callStates.flatMap(ranIn);
 
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.

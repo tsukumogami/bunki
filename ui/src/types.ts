@@ -173,8 +173,7 @@ export interface CallFact {
   // state is whether the call is at work or how it ended. A background call may
   // have ended when it's in an earlier part: its end isn't looked for there.
   // Unknown means that bunki-core can't tell from what it read of the record.
-  // docs/notes/core-sessions.md says how sure denied, failed and stopped are, and
-  // what to settle before a page shows them.
+  // docs/notes/core-sessions.md says how sure denied, failed and stopped are.
   state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
   // at is when the call started.
   at?: string;
