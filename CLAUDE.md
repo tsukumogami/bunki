@@ -72,7 +72,7 @@ the commit, and the hand-run record is current. A tag runs the `release.yml` of
 its own commit, so one on an older commit, or on a branch cut before these checks,
 isn't held to them all: commits up to v0.9.9 check none of the three, and those from
 v0.10.0 to v0.14.0 only the README. Where they are there, a tag on any branch but main
-is refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
+or a maintenance branch, `release/<major>.<minor>`, is refused.
 
 ## Conventions
 
