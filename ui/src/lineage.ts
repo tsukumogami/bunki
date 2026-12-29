@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getLineage, type Fetch } from "./api";
-import type { LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
+import type { Elsewhere, LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
 import { raiserSource, stopRead, waitNames, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
 import type { Waiting } from "./waitingCount";
 
@@ -427,9 +427,10 @@ export function arrange(
 // with held set is the last good answer, kept because the latest read
 // failed (or said update koto): the tree keeps the place that answer gave
 // it, and the failure is only a note. One held slow is old, and the read
-// after it isn't done. reading is a first read that isn't done.
+// after it isn't done. reading is a first read that isn't done. elsewhere and
+// settled are the document's, only for the words of a wait: nothing counts them.
 export type TreeRead =
-  | { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" | "slow" }
+  | { state: "ok"; needs: Need[]; elsewhere?: Elsewhere[]; settled?: string[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" | "slow" }
   | { state: "reading" }
   | { state: "update_koto" }
   | { state: "failed" };
