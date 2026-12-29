@@ -3,7 +3,7 @@ import type { AskStates } from "./askStates";
 import { itemKey } from "./Band";
 import type { Conversation } from "./types";
 import type { WaitingCard } from "./waitingCount";
-import { waitOf } from "./WaitingTrees";
+import { waitOf } from "./inPlace";
 
 // The order of the Waiting screen's cards. It's set when the screen opens and
 // kept until it's opened again, so no card moves while the person reads.

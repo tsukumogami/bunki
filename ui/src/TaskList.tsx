@@ -138,7 +138,7 @@ interface Props {
   onChanged?: (() => void) | undefined;
   // rail is the list arranged in the rail's order (railOrder) and what waits
   // on the person, which App works out once per draw for the rail and the
-  // home view alike.
+  // Overview alike.
   rail: Rail;
   // waits holds what each stopped session's wait says, by session id: the
   // mark it draws in place of the harness mark and the line in its title.

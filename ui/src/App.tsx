@@ -19,7 +19,6 @@ import { CardPlace, usePointer } from "./cardPlace";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
 import { HandOffNotice } from "./HandOffNotice";
-import { Home, NEW_SESSION } from "./Home";
 import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
@@ -28,6 +27,8 @@ import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
+import { useGroups } from "./groups";
+import { NEW_SESSION, Overview } from "./Overview";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, type Go, type Screen } from "./screen";
@@ -224,7 +225,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // What niwa warned of as it started sessions, shown over each session's
   // conversation until dismissed. The browser's storage keeps them across
   // loads. A start whose answer named no session has its warnings under "",
-  // over the home view, and only in this load.
+  // over Overview, and only in this load.
   const [warned, setWarned] = useState<KeptWarnings[]>(keptWarnings);
   const setWarnings = useCallback((id: string, warnings: StartWarnings | null) => {
     if (id !== "") {
@@ -274,9 +275,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // What the desktop app's setup check found failing or couldn't tell about,
   // from the same document: the band under the top bar draws it. While an
   // item is failing no session can start, so the page offers no way to the
-  // new-session form (the rail's button, the home view's, the chooser's
+  // new-session form (the rail's button, Overview's, the chooser's
   // Make a workspace, which opens the same form) and doesn't draw the form;
-  // one that was open gives way to the home view. An item that can't be told
+  // one that was open gives way to Overview. An item that can't be told
   // withholds nothing. The list, a conversation and its message box never
   // look at this.
   const setup = useMemo(() => setupItems(workspaces), [workspaces]);
@@ -338,7 +339,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   }, [withheld]);
 
   // The rail arranged once per draw, in the rail's order, for the rail and
-  // the home view alike.
+  // Overview alike.
   const arranged = useMemo(() => arrange(list?.tasks ?? [], lineage, names, listFailed, railOrder), [list, lineage, names, listFailed]);
   // Each top session's needs, read on the needs poller's own cycle
   // of 5 to 7 seconds, two at a time, once the rail is settled. While the connection is
@@ -410,6 +411,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     const names = new Map([...arranged.placed.values()].map((p) => [p.task.id, p.task.name]));
     return { arranged, waits: rowWaits(saidWaits, waiting, waits, { needs, names, now }), band, waiting };
   }, [arranged, needs, saidWaits, waits, raisers, listShort, root, choosing, list]);
+  // Overview's groups, worked out whatever screen shows: one opened after the
+  // connection is lost then still has the groups from before.
+  const groups = useGroups(rail, root);
   // Which questions the person has open, and the trees as drawn, kept here so
   // that both outlive the screen that shows them.
   const asks = useAskStates(root);
@@ -821,7 +825,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // A start closes the form and shows the new session, whose row is selected
   // as soon as the list read that follows names it, with the start's
   // "Started." notice over it. An answer that names no session still closes
-  // the form, to the home view with the notice: the list read shows what
+  // the form, to Overview with the notice: the list read shows what
   // was started. The notice is set after goHome and show, which clear it.
   const openStarted = useCallback(
     (id: string) => {
@@ -985,7 +989,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
   // The person can be present only in a conversation the window shows, and
-  // only once the list names its workspace: the home view, the form and the
+  // only once the list names its workspace: Overview, the form and the
   // chooser open none.
   const openSession = useMemo(
     () => (choosing || selectedTask === undefined ? null : { workspace: selectedTask.workspace_root, task: selectedTask.id }),
@@ -1066,7 +1070,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         {shownWarnings !== undefined && !choosing && !formOpen && (
           <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
         )}
-        {/* The home view shows only while nothing is selected, so an entry
+        {/* Overview shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
         {screen.name === "workspaces" && (
           <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
@@ -1075,18 +1079,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
         )}
         {screen.name === "overview" && (
-          <Home
-            list={list}
-            rail={rail}
-            trees={trees}
-            asks={asks}
-            onSelect={show}
-            onNew={offerForm}
-            fetchFn={fetchFn}
-            tick={tick}
-            onRefused={onRefused}
-            onAnswered={started}
-          />
+          <Overview list={list} rail={rail} groups={groups} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} />
         )}
         {!choosing && selected !== null && (
           <Conversation

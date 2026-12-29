@@ -67,7 +67,7 @@ interface Props {
 //
 // The item is a group named by its kind word, its stop word, what's needed
 // and its question, and Tab stops on it, so a screen reader moving through
-// the Waiting screen or the home view hears what the need is and whether its
+// the Waiting screen hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
 export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, named, target, onSelect, className }: Props) {
   const id = useId();

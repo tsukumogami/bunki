@@ -4,7 +4,7 @@ import { CANT_TELL, neededBy, needLine, WAITING_ON_YOU, type SessionWait, type S
 
 // Which sessions wait on the person, and the count of them. needsBand decides
 // what is open and what was read; this only reads its answer. The rows, the
-// count over the list, the Waiting screen and the home view's first line all
+// count over the list, the Waiting screen and Overview's first line all
 // take it from here, so none of them can say another number.
 
 // The sentences for what the count may lack, each a whole sentence, since

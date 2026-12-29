@@ -7,9 +7,8 @@ import { test, type TestContext } from "node:test";
 import { act, type ComponentProps } from "react";
 import type { Fetch } from "../src/api";
 import { groupsOf, useGroups } from "../src/groups";
-import { NEW_SESSION, NO_SESSIONS } from "../src/Home";
 import { NOTIFICATIONS_OFF } from "../src/notify";
-import { CLOSING_TICKS, countsLine, LOADING_SESSIONS, Overview } from "../src/Overview";
+import { childrenLine, CLOSING_TICKS, countsLine, LOADING_SESSIONS, NEW_SESSION, NO_SESSIONS, Overview, secondLine } from "../src/Overview";
 import { TREE_UNREADABLE } from "../src/SessionTree";
 import { HELD_UNREADABLE, LOST, REQUESTS_IN_TERMINAL } from "../src/TaskList";
 import type { Need, TaskEntry, TaskList } from "../src/types";
@@ -62,17 +61,18 @@ test("Overview draws a heading for each group that has a session, then its entri
   const page = await draw(t, { list: doc([task("one", 1), task("two", 2, { mark: "your_turn" }), task("three", 3, { mark: "not_running" })]) });
   assert.deepEqual(
     elements(page.at).filter((e) => e.localName === "h3" || e.localName === "button").map((e) => (e.localName === "h3" ? e.textContent : (e.getAttribute("data-settles") ?? ""))),
-    ["Replied", "overview:two", "In progress", "overview:one", "Not running", "overview:three"],
+    ["In progress", "overview:one", "Replied", "overview:two", "Not running", "overview:three"],
   );
   assert.equal(page.lead(), "1 working, 0 waiting on you.");
 });
 
-test("an entry is its state's shape, its name, its age and its state's word, and pressing it opens the session", async (t) => {
+test("an entry is its state's shape, its name and its state's word, its age in the title, and pressing it opens the session", async (t) => {
   const opened: string[] = [];
   const page = await draw(t, { list: doc([task("one", 0)]), onSelect: (id) => opened.push(id) });
   const [entry] = page.entries();
   assert.ok(entry !== undefined);
-  assert.equal(entry.textContent.replace(/\s+/g, " ").trim(), "one 2h Working");
+  assert.equal(entry.textContent.replace(/\s+/g, " ").trim(), "one Working");
+  assert.equal(page.all("span", "overview-name")[0]?.getAttribute("title"), "one, started 2h ago");
   assert.equal(elements(entry).filter((e) => e.localName === "svg").length, 1);
   await act(async () => {
     entry.dispatchEvent(new FakeEvent("click"));
@@ -100,7 +100,7 @@ test("a session that works and asked something is in the second number alone, as
   const needs = new Map([...allNeedsRead(list.tasks), ["asks", { state: "ok" as const, needs: [need], unread: false, familyUnread: false }]]);
   const waits = sessionWaits(list.tasks, new Map(), { needs, names: new Map(), now: NOW });
   const page = await draw(t, { list, rail: answeredRail(list, { needs, waits }) });
-  assert.deepEqual(page.all("span", "state-word").map((w) => w.textContent), ["Waiting on you", "Working"]);
+  assert.deepEqual(page.all("span", "overview-line").map((w) => w.textContent), ["Waiting on you", "Working"]);
   assert.equal(page.lead(), "1 working, 1 waiting on you.");
 });
 
@@ -145,12 +145,12 @@ test("with the connection lost each entry reads Can't tell under the heading it 
   const before = groupsOf(answeredRail(list));
   const rail = answeredRail(list, { lost: true });
   const page = await draw(t, { list, rail, groups: groupsOf(rail, before) });
-  assert.deepEqual(page.all("h3").map((h) => h.textContent), ["Replied", "In progress"]);
-  assert.deepEqual(page.all("span", "state-word").map((w) => w.textContent), ["Can't tell", "Can't tell"]);
+  assert.deepEqual(page.all("h3").map((h) => h.textContent), ["In progress", "Replied"]);
+  assert.deepEqual(page.all("span", "overview-line").map((w) => w.textContent), ["Can't tell", "Can't tell"]);
   assert.equal(page.lead(), LOST);
 });
 
-test("a reply's closing message comes after its word, in the same entry, and is read again only every few refreshes", async (t) => {
+test("a reply's closing message takes its word's place, in the same entry, and is read again only every few refreshes", async (t) => {
   let reads = 0;
   let says = "First line.\n\nShall I go on?";
   const fetchFn: Fetch = async () => {
@@ -160,14 +160,16 @@ test("a reply's closing message comes after its word, in the same entry, and is 
   const list = doc([task("one", 1), task("two", 2, { mark: "your_turn" })]);
   const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 20)));
   const page = await draw(t, { list });
-  const [entry] = page.entries();
-  const line = page.all("span", "overview-line")[0];
-  assert.equal(line?.textContent, "Replied", "the line is there before the message is");
+  const entry = page.entries()[1];
+  const line = page.all("span", "overview-line")[1];
+  assert.equal(line?.textContent, "", "the line is there before the message is");
+  assert.equal(entry?.textContent.replace(/\s+/g, " ").trim(), "Replied two");
   await page.draw({ fetchFn });
   await settle();
-  assert.ok(page.entries()[0] === entry, "the entry is the same element");
-  assert.ok(page.all("span", "overview-line")[0] === line, "and so is its second line");
-  assert.equal(line?.textContent, "Replied Shall I go on?");
+  assert.ok(page.entries()[1] === entry, "the entry is the same element");
+  assert.ok(page.all("span", "overview-line")[1] === line, "and so is its second line");
+  assert.equal(line?.textContent, "Shall I go on?");
+  assert.equal(entry?.textContent.replace(/\s+/g, " ").trim(), "Replied two Shall I go on?", "a screen reader still hears the state");
   assert.equal(reads, 1);
   says = "Done.";
   for (let tick = 1; tick < CLOSING_TICKS; tick++) {
@@ -177,15 +179,19 @@ test("a reply's closing message comes after its word, in the same entry, and is 
   assert.equal(reads, 1);
   await page.draw({ tick: CLOSING_TICKS });
   await settle();
-  assert.equal(line?.textContent, "Replied Done.");
+  assert.equal(line?.textContent, "Done.");
   assert.equal(reads, 2);
 });
 
 test("an entry that goes to another group is the same element there", async (t) => {
   const page = await draw(t, { list: doc([task("one", 1), task("two", 2)]) });
   const one = page.entries()[1];
+  assert.ok(one !== undefined);
   await page.draw({ list: doc([task("one", 1, { mark: "your_turn" }), task("two", 2)]) });
-  assert.deepEqual(page.all("h3").map((h) => h.textContent), ["Replied", "In progress"]);
+  assert.deepEqual(page.all("h3").map((h) => h.textContent), ["In progress", "Replied"]);
+  assert.ok(page.entries()[1] === one);
+  await page.draw({ list: doc([task("one", 1, { mark: "waiting", wait: { kind: "question", card: false } }), task("two", 2)]) });
+  assert.deepEqual(page.all("h3").map((h) => h.textContent), ["Waiting on you", "In progress"]);
   assert.ok(page.entries()[0] === one);
 });
 
@@ -205,9 +211,53 @@ test("useGroups keeps the groups through a lost connection, and drops them with 
   await show(here, false, WS);
   await show(here, true, WS);
   await show(here, true, WS);
-  assert.deepEqual(seen.at(-1), ["replied: two", "progress: one"]);
+  assert.deepEqual(seen.at(-1), ["progress: one", "replied: two"]);
   await show(doc([task("three", 3)]), true, "/work/other");
   assert.deepEqual(seen.at(-1), ["unknown: three"], "nothing of the workspace before it");
   await show(here, true, WS);
   assert.deepEqual(seen.at(-1), ["unknown: two one"], "and what was known of that one is gone too");
+});
+
+test("the second line is a reply's closing line, a stuck session's sentence, or the state's word with its wait and its children", () => {
+  const cases: [Parameters<typeof secondLine>, boolean, string][] = [
+    [["Working", "", "", ""], true, ""],
+    [["Working", "", "", "1 working, 1 will resume"], true, "1 working, 1 will resume."],
+    [["Replied", "Turn ended", "", "1 working"], false, ""],
+    [["Replied", "Turn ended", "Shall I go on?", "1 working"], false, "Shall I go on?"],
+    [["Will resume", "Waiting until 14:30", "", "1 working"], true, "Waiting until 14:30. 1 working."],
+    [["Will resume", "", "", ""], true, ""],
+    [["Stuck", "Stopped with nothing declared", "", ""], false, "Stopped, and nothing is set to wake it."],
+    // What it asks is on the Waiting screen.
+    [["Waiting on you", "Waiting on you: Review the guide", "", ""], true, ""],
+  ];
+  for (const [given, shown, rest] of cases) {
+    assert.deepEqual(secondLine(...given), { shown, rest });
+  }
+});
+
+test("a parent's entry counts the sessions right under it by the word each reads", async (t) => {
+  const list = doc([
+    task("top", 1),
+    task("works", 2),
+    task("asks", 3, { mark: "waiting", wait: { kind: "permission", card: true } }),
+    task("ended", 4, { mark: "not_running" }),
+    task("below", 5),
+  ]);
+  const links = ["works", "asks", "ended"].map((id) => ({ id, parent: "top" })).concat({ id: "below", parent: "works" });
+  const rail = railFor(list, { lineage: new Map([[WS, { state: "ok", links }]]) });
+  const page = await draw(t, { list, rail });
+  const line = (id: string) => elements(page.entries().find((e) => e.getAttribute("data-settles") === `overview:${id}`) ?? page.at).find((e) => e.hasClass("overview-line"))?.textContent;
+  assert.equal(line("top"), "Working · 1 working, 1 waiting on you, 1 not running.");
+  assert.equal(line("works"), "Working · 1 working.");
+  assert.equal(line("below"), "Working");
+  const every = ["working", "waiting", "your_turn", "not_running", "unknown", "gone"].map((mark, i) => task(`t${i}`, i, { mark: mark as TaskEntry["mark"] }));
+  const waits = new Map([
+    ["stuck", { kind: "unarmed" as const, mark: "unarmed" as const }],
+    ["resumes", { kind: "other" as const, mark: "wait" as const }],
+  ]);
+  assert.equal(
+    childrenLine([...every, task("stuck", 7, { mark: "your_turn" }), task("resumes", 8, { mark: "your_turn" })], waits),
+    "1 working, 1 waiting on you, 1 stuck, 1 replied, 1 will resume, 1 not running, 1 can't tell, 1 gone",
+    "every word a session can read is counted",
+  );
 });

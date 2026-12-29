@@ -50,7 +50,7 @@ const eightWaits = new Map([
   ["resumes", wait("wait")],
 ]);
 
-test("a session in each of the eight states is in its group, in the design's order", () => {
+test("a session in each of the eight states is in its group, in the drawing's order", () => {
   const rail = answeredRail(eight, { waits: eightWaits });
   const words = eight.tasks.map((t) => markWord(t, false, rail.waits?.get(t.id)?.mark));
   assert.equal(new Set(words).size, 8, "the list has every state once");
@@ -58,9 +58,9 @@ test("a session in each of the eight states is in its group, in the design's ord
   assert.deepEqual(groups.map((g) => g.name), GROUP_ORDER);
   assert.deepEqual(Object.entries(named(groups)), [
     ["Waiting on you", ["on-you"]],
-    ["Needs a look", ["stuck"]],
-    ["Replied", ["replied"]],
     ["In progress", ["resumes", "working"]],
+    ["Replied", ["replied"]],
+    ["Needs a look", ["stuck"]],
     ["Not running", ["ended"]],
     ["Can't tell or gone", ["cant-tell", "gone"]],
   ]);
@@ -78,7 +78,7 @@ test("every session is in one group, a child too, newest first, and an empty gro
   assert.deepEqual(groupsOf(answeredRail(doc())), []);
 });
 
-test("Waiting on you holds the count's own sessions, one at work and one that reads another word included", () => {
+test("Waiting on you holds the count's own sessions, one at work included, and a refused one that asked isn't among them", () => {
   const list = doc(task("works", 1), task("refused", 2, { can_message: false, message_reason: "instance-gone" }), task("other", 3));
   const needs: NeedsByTop = new Map([
     ...allNeedsRead(list.tasks),
@@ -87,9 +87,9 @@ test("Waiting on you holds the count's own sessions, one at work and one that re
   ]);
   const rail = answeredRail(list, { needs });
   const groups = groupsOf(rail);
-  assert.equal(rail.waiting.ids.length, 2);
+  assert.deepEqual(rail.waiting.ids, ["works"]);
   assert.deepEqual([...(groups[0]?.ids ?? [])].sort(), [...rail.waiting.ids].sort());
-  assert.deepEqual(named(groups), { "Waiting on you": ["refused", "works"], "In progress": ["other"] });
+  assert.deepEqual(named(groups), { "Waiting on you": ["works"], "In progress": ["other"], "Can't tell or gone": ["refused"] });
 });
 
 test("a refused session is gone or can't be told, whatever its wait says", () => {

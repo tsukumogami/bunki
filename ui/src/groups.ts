@@ -8,9 +8,9 @@ import { markWord } from "./Mark";
 
 export type GroupName = "waiting" | "look" | "replied" | "progress" | "stopped" | "unknown";
 
-// GROUP_ORDER is the order the groups are drawn in: what needs the person comes
-// first and what's over comes last, so a long page is read from the top.
-export const GROUP_ORDER: readonly GroupName[] = ["waiting", "look", "replied", "progress", "stopped", "unknown"];
+// GROUP_ORDER is the order the groups are drawn in: what waits on the person,
+// then what goes on, what's done and what's stuck, and what's over last.
+export const GROUP_ORDER: readonly GroupName[] = ["waiting", "progress", "replied", "look", "stopped", "unknown"];
 
 export const groupHeadings: Record<GroupName, string> = {
   waiting: "Waiting on you",
@@ -40,8 +40,8 @@ export interface OverviewGroup {
 }
 
 // groupsOf puts every listed session in one group, and leaves out a group with
-// none. Waiting on you is the count's own set of sessions, whatever else they
-// read, so the two can't differ. While the connection is lost nothing says what
+// none. Waiting on you is the count's own set of sessions, so the two can't
+// differ. While the connection is lost nothing says what
 // a session does now, so each stays in the group that `before` has it in, and
 // one that `before` doesn't hold can't be told.
 export function groupsOf({ arranged, waits, waiting }: Pick<Rail, "arranged" | "waits" | "waiting">, before: readonly OverviewGroup[] = []): OverviewGroup[] {

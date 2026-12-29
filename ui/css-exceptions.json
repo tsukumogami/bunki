@@ -1,5 +1,9 @@
 {
   "exceptions": [
+    { "file": "src/styles.css", "selector": ".overview h2", "property": "margin", "value": "0 0 2px" },
+    { "file": "src/styles.css", "selector": ".overview-lead", "property": "margin", "value": "0 0 18px" },
+    { "file": "src/styles.css", "selector": ".overview h3", "property": "margin", "value": "18px 0 6px" },
+    { "file": "src/styles.css", "selector": ".overview-entry", "property": "gap", "value": "10px" },
     { "file": "src/styles.css", "selector": ".task-list .task-children", "property": "padding-left", "value": "14px" },
     { "file": "src/styles.css", "selector": ".permission-card .text-line.tabbed", "property": "padding-left", "value": "8ch" },
     { "file": "src/styles.css", "selector": ".topbar", "property": "padding-left", "value": "calc(env(titlebar-area-x, 0px) + var(--s-4))" },
