@@ -2527,8 +2527,10 @@ time,
   white-space: nowrap;
 }
 
-/* The name's own box cuts what's drawn outside it, its outline too. */
-.conversation-head .head-name:focus-visible {
+/* The name's own box cuts what's drawn outside it, its outline too, and the
+ * step's would touch the dot before it. */
+.conversation-head .head-name:focus-visible,
+.head-step-words:focus-visible {
   outline-offset: 0;
 }
 
@@ -2658,6 +2660,11 @@ time,
   border-radius: 10px;
 }
 
+/* Opened with the mouse, the menu itself has the focus, which shows nothing. */
+.more-menu:focus {
+  outline: none;
+}
+
 .more-item {
   display: block;
   width: 100%;
@@ -2777,7 +2784,8 @@ time,
 
 /*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill alone changes, so nothing moves or resizes.
+ * place that says how: the fill changes, and the ink of a control drawn in
+ * grey, so nothing moves or resizes.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
@@ -2785,6 +2793,10 @@ time,
 :root summary:hover,
 :root a:hover {
   background: var(--hover);
+}
+
+:root .head-button:enabled:hover {
+  color: var(--ink);
 }
 
 :root button:enabled:active,

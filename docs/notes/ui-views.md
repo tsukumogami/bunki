@@ -621,7 +621,9 @@ and the line under the header says so.
 
 The menu and the question take Escape on the way down, before the page's own
 Escape would go home. A line that changes under the header closes neither and
-moves no focus. The question covers the main area only, so the list stays usable;
+moves no focus. Opened by key the menu puts the focus on an item; opened with
+the mouse it takes the focus itself, without a ring, and the first arrow goes to
+the first item. The question covers the main area only, so the list stays usable;
 what draws it has to make everything under it `inert` while `open` is true. After
 a press on an item or a button, `pressCover.tsx` keeps an empty box in the same
 place for a moment, so a double click's second click reaches nothing, and an

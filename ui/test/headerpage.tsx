@@ -77,8 +77,9 @@ export class View {
     return event;
   }
 
+  // press is a click made by a key, which counts no presses of the mouse.
   async press(label: string): Promise<void> {
-    await this.send(this.button(label), "click");
+    await this.send(this.button(label), "click", { detail: 0 });
   }
 
   // key goes to what has the focus, or to the page.

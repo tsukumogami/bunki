@@ -122,6 +122,10 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // What an answer may change: the fill, and the parts of a mark that are cut
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
+// A control drawn in grey may turn to the text's ink as well.
+function inked(property: string, from: string | undefined, to: string | undefined): boolean {
+  return property === "color" && from === "var(--ink-2)" && to === "var(--ink)";
+}
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
 
@@ -152,7 +156,7 @@ function problems(on: Sheet, e: El): string[] {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        if (rest.get(property) !== now.get(property) && (isOff(e) || !mayChange.has(property))) {
+        if (rest.get(property) !== now.get(property) && (isOff(e) || !(mayChange.has(property) || inked(property, rest.get(property), now.get(property))))) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
       }
@@ -250,12 +254,13 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a link in running text has rules of its own", () => {
+test("one rule paints the pointer's look and one the press, and only a grey control and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
+    ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
@@ -347,6 +352,11 @@ test("a control with a look missing, one that never answers, and a look that cha
     assert.match(row(`.task:hover {\n ${property}: ${value};\n}`), new RegExp(`under the pointer, its ${property} goes from`), property);
     assert.match(row(`.task:active {\n ${property}: ${value};\n}`), new RegExp(`pressed, its ${property} goes from`), property);
   }
+  // Only grey turns to the text's ink, and to nothing else.
+  assert.match(row(".task:hover {\n color: var(--ink);\n}"), /under the pointer, its color goes from/);
+  const dots = (extra: string) => row(extra, <button className="head-button">a</button>, "main");
+  assert.equal(dots(""), "");
+  assert.match(dots(":root .head-button:enabled:hover {\n color: var(--accent);\n}"), /under the pointer, its color goes from/);
   // A part cut out of a mark inside a control has to follow the fill, or it
   // shows as a square. No control holds such a mark today, so the stylesheet
   // has no rule for it, and one drawn without its rules is reported.

@@ -155,6 +155,8 @@ test("the name is one line that ends in an ellipsis, and the header closes with 
   const name = of(".conversation-head .head-name");
   assert.deepEqual([name.get("white-space"), name.get("text-overflow"), name.get("overflow")], ["nowrap", "ellipsis", "hidden"]);
   assert.equal(of(".conversation-head").get("border-bottom"), "1px solid var(--line)");
+  assert.equal(of(".head-step-words:focus-visible").get("outline-offset"), "0", "the step's ring stays off the dot before it");
+  assert.equal(of(".more-menu:focus").get("outline"), "none", "a menu opened with the mouse shows no ring");
   const lines = of(".head-lines");
   for (const property of ["height", "max-height", "overflow", "overflow-y"]) {
     assert.equal(lines.get(property), undefined, `the lines get no ${property} of their own`);

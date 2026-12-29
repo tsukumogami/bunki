@@ -36,8 +36,9 @@ interface Item {
 // press elsewhere closes it too; opening it, moving in it and choosing work by
 // key. What changes in the header while it's open leaves it open.
 export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, removing = false }: Props) {
-  // open is the end of the menu that takes the focus as it opens.
-  const [open, setOpen] = useState<"first" | "last" | null>(null);
+  // open is what takes the focus as the menu opens: the item at one of its
+  // ends, or, after a press with the mouse, the menu itself, which shows no ring.
+  const [open, setOpen] = useState<"first" | "last" | "menu" | null>(null);
   const menu = useRef<HTMLDivElement | null>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
@@ -57,7 +58,12 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
   // It runs again when an item comes or goes, since the focus may have been on
   // the one that went.
   useLayoutEffect(() => {
-    if (isOpen && focused() === -1) {
+    if (!isOpen || focused() !== -1) {
+      return;
+    }
+    if (open === "menu") {
+      menu.current?.focus();
+    } else {
       focusItem(open === "last" ? count - 1 : 0);
     }
   }, [isOpen, open, count]);
@@ -108,6 +114,8 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
       return;
     }
     const now = focused();
+    // From the menu itself, where now is -1, either arrow goes to the first item:
+    // there are never more than two.
     const next: Record<string, number> = { ArrowDown: (now + 1) % count, ArrowUp: (now - 1 + count) % count, Home: 0, End: count - 1 };
     const to = next[event.key];
     if (to !== undefined) {
@@ -140,7 +148,8 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
-        onClick={() => setOpen(isOpen ? null : "first")}
+        // A click that a key or a screen reader made counts no presses.
+        onClick={(event) => setOpen(isOpen ? null : event.detail === 0 ? "first" : "menu")}
         onKeyDown={(event) => {
           keepOnePress(event);
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -152,7 +161,7 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
         <Icon name="more" />
       </button>
       {isOpen && (
-        <div className="more-menu" id={id} ref={menu} role="menu" aria-label={MORE} onKeyDown={onMenuKey} onBlur={onLeave}>
+        <div className="more-menu" id={id} ref={menu} role="menu" tabIndex={-1} aria-label={MORE} onKeyDown={onMenuKey} onBlur={onLeave}>
           {list.map((item, i) => (
             <button
               key={item.className}

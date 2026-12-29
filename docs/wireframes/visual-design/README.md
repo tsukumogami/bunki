@@ -64,7 +64,8 @@ two bundled faces are open-licensed. The scale is on the page, as are spacing
 smaller than 12 pixels.
 
 **Answers.** Every button and row changes its fill under the pointer and again
-while it's pressed, and nothing else about it changes. Each surface has its own
+while it's pressed, and nothing else about it changes, but that a control
+drawn in grey turns to the text's ink too. Each surface has its own
 pair of fills (`--main-hover` and `--main-press`, `--rail-hover` and
 `--rail-press`), and so do each filled button and the rail's selected row
 (`--rail-selected-hover` and `--rail-selected-press`), which still reads as

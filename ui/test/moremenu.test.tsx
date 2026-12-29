@@ -81,6 +81,27 @@ test("an arrow on the dots opens the menu at that end", async () => {
   }
 });
 
+test("opened with the mouse the menu itself has the focus, and the first arrow goes to the first item", async () => {
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    await withView(<Menu onRemove={noop} />, async (view) => {
+      await view.send(view.button(MORE), "click", { detail: 1 });
+      assert.ok(focused() !== undefined && focused() === view.role("menu"), "no item has the focus");
+      assert.equal(view.role("menu")?.getAttribute("tabindex"), "-1", "a browser gives the focus only to what can take it");
+      await view.draw(<Menu />);
+      assert.ok(focused() === view.role("menu"), "nor once an item has gone");
+      await view.draw(<Menu onRemove={noop} />);
+      await view.key(key);
+      onItem(HIDE_TOOLS);
+    });
+  }
+  await withView(<Menu onRemove={noop} />, async (view) => {
+    await view.send(view.button(MORE), "click", { detail: 1 });
+    assert.equal((await view.key("Escape")).defaultPrevented, true);
+    closed(view, "Escape");
+    assert.ok(focused() === view.button(MORE));
+  });
+});
+
 test("Escape closes only the menu, and it and Tab give the focus back to the dots", async () => {
   await withView(<Menu onRemove={noop} />, async (view) => {
     for (const [key, init, taken] of [
