@@ -376,12 +376,10 @@ waiting on you", with the count's own text for M and its sentences as hover text
 A short list with no session reads "0 working · 0+ waiting on you" rather than
 "No sessions yet.". This line may wrap in a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
 one read at a time and those with no answer yet
-first, with a second one beside a read that takes longer than a quarter of a
-second, since bunki-core answers 503 to a conversation read past its two
-slots (`useConversations` in `ui/src/conversations.ts`). Leaving the view ends
-its reads. A session opened while two slow ones run is asked for just before that
-and turned down, so it says bunki isn't responding until the next refresh (bunki#579). On the home view a
-session with a permission request bunki holds shows its `PermissionCard` in place under its item, answerable there, any
+first, since bunki-core answers 503 to a conversation read past its two
+slots and the session opened next needs the other one (`useConversations` in
+`ui/src/conversations.ts`; bunki#579 has the case of another window). Leaving the
+view ends its read. On the home view a session with a permission request bunki holds shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows
 the last line with words of its last closing
 message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in

@@ -314,26 +314,25 @@ function three(page: Page): void {
 }
 const AS_LISTED = ["one", "two", "three", "asks"];
 
-test("a read that hangs holds back no other: the order is settled a second after the opening, a request without a time last in its part, and a late answer moves nothing", async (t) => {
+test("a read that hangs doesn't hold up the order: it's settled a second after the opening, a request without a time last in its part, and a late answer moves nothing", async (t) => {
   await withPage(
     t,
     (page) => {
       three(page);
-      page.hung.add("one");
+      page.hung.add("three");
     },
     async (page) => {
       assert.deepEqual(page.names(), AS_LISTED);
       await page.pass(ORDER_WAIT_MS / 2);
-      assert.deepEqual(page.asked, ["one", "two", "three"], "the others are read beside it");
-      assert.equal(page.filled(), 2, "and can be answered");
-      assert.ok(page.button("one", "Open the session") !== undefined, "and the one that hangs can be opened");
+      assert.equal(page.filled(), 2, "those read before it can be answered");
+      assert.ok(page.button("three", "Open the session") !== undefined, "and the one that hangs can be opened");
       assert.equal(page.button("two", "Open the session"), undefined);
       assert.deepEqual(page.names(), AS_LISTED, "nothing moves before the order is settled");
       await page.pass(ORDER_WAIT_MS / 2);
-      const settled = ["three", "two", "one", "asks"];
+      const settled = ["two", "one", "three", "asks"];
       assert.deepEqual(page.names(), settled);
-      page.raised.set("one", 60);
-      await page.answer("one");
+      page.raised.set("three", 60);
+      await page.answer("three");
       assert.equal(page.filled(), 3, "the late one can be answered too");
       assert.deepEqual(page.names(), settled, "where it stood");
       await page.pass(LONG_AFTER);
@@ -550,31 +549,29 @@ test("a hand-off notice's Copy takes no press for 700 ms after its card moved", 
   }
 });
 
-test("the conversations are read one at a time, two when one is slow and never three, and leaving the screen ends them, so a session opened meanwhile shows by the next refresh", async (t) => {
-  await withPage(t, three, async (page) => {
-    assert.equal(page.most, 1);
+for (const from of ["the Waiting screen", "the home view"]) {
+  test(`${from} reads one conversation at a time, a slow one too, so a session opened meanwhile shows at once, and leaving ends the read`, async (t) => {
+    await withPage(
+      t,
+      (page) => {
+        three(page);
+        page.slots = 2;
+        page.hung = new Set(["one", "two", "three"]);
+      },
+      async (page) => {
+        if (from === "the home view") {
+          await page.press(byClass(page.root, "wordmark")[0]);
+        }
+        await page.pass(ORDER_WAIT_MS);
+        await page.pass(ORDER_WAIT_MS);
+        assert.equal(page.reading, 1);
+        assert.equal(page.most, 1);
+        await page.press(elements(page.root).find((e) => e.hasClass("task") && e.textContent.includes("asks")));
+        assert.equal(page.asked.at(-1), "asks");
+        assert.ok(!page.root.textContent.includes("bunki isn't responding."), page.root.textContent);
+        assert.ok(!page.root.textContent.includes("Loading..."), page.root.textContent);
+        assert.equal(page.reading, 0, "the read of the screen that's gone is over");
+      },
+    );
   });
-  await withPage(
-    t,
-    (page) => {
-      three(page);
-      page.slots = 2;
-      page.hung = new Set(["one", "two", "three"]);
-    },
-    async (page) => {
-      await page.pass(ORDER_WAIT_MS);
-      await page.pass(ORDER_WAIT_MS);
-      assert.equal(page.most, 2);
-      assert.deepEqual([...new Set(page.asked)], ["one", "two"], "nor is a third asked for");
-      const lost = () => page.root.textContent.includes("bunki isn't responding.");
-      await page.press(byClass(page.card("asks"), "waiting-card-heading")[0]);
-      await page.pass(300);
-      assert.equal(page.reading, 0, "the reads of the screen that's gone are over");
-      assert.equal(page.asked.at(-1), "asks");
-      // Its own first read went out while both places were still taken.
-      await page.pass(5000);
-      assert.equal(lost(), false);
-      assert.equal(elements(page.root).some((e) => e.textContent === "Loading..."), false);
-    },
-  );
-});
+}

@@ -2,18 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { getConversation, type Fetch } from "./api";
 import type { Conversation as ConversationDoc } from "./types";
 
-// AT_ONCE is how many conversation reads bunki-core takes at once, and SLOW_MS
-// how long one goes on alone before the next starts beside it.
-const AT_ONCE = 2;
-const SLOW_MS = 250;
-
-// orSlow waits for a read, or for SLOW_MS when that's sooner.
-async function orSlow(reading: Promise<void>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([reading, new Promise<void>((done) => (timer = setTimeout(done, SLOW_MS)))]);
-  clearTimeout(timer);
-}
-
 // useConversations reads the conversation of each id when the ids change
 // and again on each tick, as the open conversation is read, keeping the
 // last answer for each and dropping those no longer asked for. A failed
@@ -21,9 +9,8 @@ async function orSlow(reading: Promise<void>): Promise<void> {
 //
 // The reads go one at a time, those with no answer yet first: bunki-core
 // takes two conversation reads at once and answers 503 to the rest, and the
-// open conversation's poll may hold the other slot. Only beside one that takes
-// longer than SLOW_MS does the next one start, so one that hangs doesn't hold
-// back all the others. A tick that comes while the reads are going makes one
+// open conversation's poll, or that of the session opened from here, needs the
+// other slot. A tick that comes while the reads are going makes one
 // more pass once they end rather than starting a second run beside them.
 export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick: number, onRefused?: () => void): Map<string, ConversationDoc> {
   const [read, setRead] = useState<Map<string, ConversationDoc>>(() => new Map());
@@ -40,9 +27,8 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
   const refusedNow = useRef<(() => void) | undefined>(undefined);
   const busy = useRef(false);
   const again = useRef(false);
-  // left ends the reads when the view goes, so they give up bunki-core's two
-  // places. The conversation opened then is asked for just before, and is
-  // turned down if both were taken; the next refresh reads it.
+  // left ends the read when the view goes, so it gives up its place in
+  // bunki-core.
   const left = useRef(new AbortController());
   useEffect(() => {
     const leaving = new AbortController();
@@ -88,7 +74,6 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
       try {
         do {
           again.current = false;
-          const going = new Set<Promise<void>>();
           const now = wantedNow.current;
           const order = [...now.filter((id) => !answered.current.has(id)), ...now.filter((id) => answered.current.has(id))];
           for (const id of order) {
@@ -99,13 +84,8 @@ export function useConversations(fetchFn: Fetch | undefined, ids: string[], tick
             if (!wantedNow.current.includes(id)) {
               continue;
             }
-            const reading = readOne(f, id).then(() => {
-              going.delete(reading);
-            });
-            going.add(reading);
-            await (going.size < AT_ONCE ? orSlow(reading) : Promise.race(going));
+            await readOne(f, id);
           }
-          await Promise.all(going);
         } while (again.current && !left.current.signal.aborted && fetchNow.current !== undefined);
       } finally {
         // A throw would otherwise leave busy set, and no later tick would
