@@ -624,7 +624,7 @@ The record doesn't say who sent a message, and another session can, so it never 
 goes to an earlier message once that loads. Only messages begin a day. The row under
 a message with its time and Copy (`ui/src/MessageTools.tsx`) always takes its room
 and only its opacity changes, so nothing moves under the pointer; its Copy is a
-Tab stop on each message. The row reaches a little below the message, and the
+Tab stop on each message. Under what the session wrote the row reaches a little below the message, and the
 column's lower padding holds that, or a conversation that fits would scroll.
 Every time of day in the page comes from `ui/src/times.ts`, and
 `useToday` there draws the days anew past midnight; `ui/test/times.test.ts` fails on

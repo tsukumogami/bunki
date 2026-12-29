@@ -479,7 +479,7 @@ usually be brought back from a terminal until about 30 days after it was last
 used. Sessions it started stay, and nothing is removed if it has work that
 isn't pushed." with "Keep it" and "Remove session"; Keep it and Escape close
 it with no request. After confirming, the dialog becomes "Removing the
-session…" until the answer, and Escape does nothing.
+session…" until the answer, and Escape doesn't close it.
 
 On `removed` the window calls `goHome()` and starts a list read at once. On
 `refused` a notice under the header shows the core's sentence and, under it

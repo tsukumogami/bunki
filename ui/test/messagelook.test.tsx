@@ -227,12 +227,14 @@ function lower(style: Map<string, string>, side: "margin" | "padding"): number {
   return Number(px[1]);
 }
 
-// What reaches below the padding of the box that scrolls makes it scroll, with a
-// bar where bars take room, though everything in it is in view.
+// This adds the room up from the styles and lays nothing out, so it's no proof
+// that the page doesn't scroll: only a browser shows that. The reason for it is
+// that what reaches below the padding of the box that scrolls makes it scroll,
+// with a bar where bars take room, though everything in it is in view.
 for (const [width, height] of [[1200, 800], [480, 800]] as const) {
-  test(`a conversation that fits doesn't scroll, since the row under its last message stays in the column's room: ${width}x${height}`, () => {
+  test(`the styles leave the column enough room for the row under its last message: ${width}x${height}`, () => {
     const sheet = readSheet(sizeRules(width, height), STYLES);
-    for (const id of ["m1", "c1"]) {
+    for (const id of ["p1", "m1", "c1"]) {
       const last = TALK.slice(0, TALK.findIndex((item) => item.id === id) + 1);
       const root = readMarkup(renderToStaticMarkup(<body>{show(last)}</body>));
       const li = all(root).filter((e) => e.attrs.has("data-item")).at(-1);
@@ -241,7 +243,10 @@ for (const [width, height] of [[1200, 800], [480, 800]] as const) {
       let room = lower(sheet.style(row), "margin");
       let box = row.parent;
       while (box !== null && !box.classes.has("conversation-column")) {
-        room += lower(sheet.style(box), "margin") + lower(sheet.style(box), "padding");
+        const own = lower(sheet.style(box), "margin") + lower(sheet.style(box), "padding");
+        // The flow is as high as the column before any room of its own, which would make it higher.
+        assert.ok(own === 0 || !box.classes.has("conversation-flow"), "the flow has room at its lower end");
+        room += own;
         box = box.parent;
       }
       assert.ok(box !== null, "the column holds the messages");
