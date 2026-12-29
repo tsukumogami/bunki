@@ -176,7 +176,10 @@ test("the page sends the unfiltered ids after each task list whose ids changed, 
   mockTimers(t);
   await withPage(t, new FakeBridge(), async (page) => {
     assert.deepEqual(page.bridge.listings, [["top", "r", "far"]], "the first list, the other workspace's session included");
+    const lists = () => page.asked.filter((path) => path === "/api/tasks").length;
+    const before = lists();
     await page.tick(POLL_MS);
+    assert.equal(lists(), before + 1, "the list was read again");
     assert.equal(page.bridge.listings.length, 1, "the same ids again send nothing");
     page.tasks = [...page.tasks, task("new", "working", "2026-12-18T09:30:00Z")];
     await page.tick(POLL_MS);

@@ -221,6 +221,8 @@ needs is missing.
 - test: `ui/test/workspacemenu.test.tsx` "with no list the menu says so, and New window and All workspaces still work" 99927c4ef701
 - test: `ui/test/workspacemenu.test.tsx` "the keys move over every entry, and Escape closes the menu alone" cb5137155058
 - test: `ui/test/workspacemenu.test.tsx` "the menu closes when the window loses the focus, and follows it only while it's open" 9ca983a9108c
+- test: `ui/test/workspacemenu.test.tsx` "a screen reader hears why the menu has no workspaces as it opens, and nothing more once it has them" fedb3e93ab1d
+- test: `ui/test/workspacemenu.test.tsx` "the menu ends inside the window at every width, with and without room for the window's controls" 7e49194fcf79
 - test: `ui/test/workspacereads.test.tsx` "the menu reads the workspaces as it opens and every few seconds while it's open, and nothing does once it's closed" 3c75be072a1a
 - test: `ui/test/workspacereads.test.tsx` "an entry a new list has just moved takes no press for a moment" ed0778e0cfa5
 - test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" 0dcfce12a6eb
@@ -787,7 +789,7 @@ When the system refuses notifications, the window says they're off.
 - test: `desktop/test/notify.test.mjs` "while a bunki window has the focus the group counts as notified and nothing shows" d0d9d3f21542
 - test: `ui/test/bridge.test.tsx` "the list says notifications are off once a refusal turns them off, and a page opened later asks" 726f971cfd55
 - test: `ui/test/bridge.test.tsx` "at the end of each wait cycle the page sends a snapshot of the band it drew, never before" 977e9c2ba304
-- test: `ui/test/bridge.test.tsx` "the page sends the unfiltered ids after each task list whose ids changed, and only then" ba07017e638d
+- test: `ui/test/bridge.test.tsx` "the page sends the unfiltered ids after each task list whose ids changed, and only then" 054061c33450
 - test: `desktop/test/bridge.test.mjs` "the page's batches and listings go on their channels as they are" 0c6d778d2abb
 - test: `desktop/test/notify.test.mjs` "a refusal turns notifications off once, until the app restarts" c7cbfcd95d63
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" 6024b27ce892

@@ -31,7 +31,7 @@ import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
-import { NEW_WINDOW } from "../src/WorkspaceMenu";
+import { ALL_WORKSPACES, NEW_WINDOW } from "../src/WorkspaceMenu";
 import type {
   Card,
   Conversation as ConversationDoc,
@@ -451,31 +451,41 @@ export const views: [string, ReactElement, Place?][] = [
   // Written out like the header's menu above.
   [
     "the workspace's name and its open menu, written out",
-    <div className="topbar-place">
-      <button type="button" className="topbar-workspace">
-        <span className="topbar-name">heron</span>
-      </button>
-      <div className="more-menu workspace-menu" role="menu" aria-label={WORKSPACES_HEADING}>
-        <p className="menu-sentence" role="status">
-          {READING_WORKSPACES}
-        </p>
-        <div className="menu-workspaces" role="group" aria-label={WORKSPACES_HEADING}>
-          <button type="button" role="menuitemradio" aria-checked className="more-item">
-            <span className="menu-check">
-              <Icon name="check" />
-            </span>
-            <span className="menu-text">
-              heron <span className="menu-root">/work/heron</span>
-            </span>
+    <header className="topbar">
+      <div className="topbar-place">
+        <button type="button" className="topbar-workspace">
+          <span className="topbar-name">heron</span>
+        </button>
+        <div className="more-menu workspace-menu" role="menu" aria-label={WORKSPACES_HEADING}>
+          <p className="menu-sentence" role="status">
+            {READING_WORKSPACES}
+          </p>
+          <div className="menu-workspaces" role="group" aria-label={WORKSPACES_HEADING}>
+            <button type="button" role="menuitemradio" aria-checked className="more-item">
+              <span className="menu-check">
+                <Icon name="check" />
+              </span>
+              <span className="menu-text">
+                heron <span className="menu-root">/work/heron</span>
+              </span>
+            </button>
+            <button type="button" role="menuitemradio" aria-checked={false} className="more-item">
+              <span className="menu-check" />
+              <span className="menu-text">wren</span>
+            </button>
+          </div>
+          <div className="menu-line" role="separator" />
+          <button type="button" role="menuitem" className="more-item">
+            <span className="menu-check" />
+            <span className="menu-text">{NEW_WINDOW}</span>
+          </button>
+          <button type="button" role="menuitem" className="more-item">
+            <span className="menu-check" />
+            <span className="menu-text">{ALL_WORKSPACES}</span>
           </button>
         </div>
-        <div className="menu-line" role="separator" />
-        <button type="button" role="menuitem" className="more-item">
-          <span className="menu-check" />
-          <span className="menu-text">{NEW_WINDOW}</span>
-        </button>
       </div>
-    </div>,
+    </header>,
     "rail",
   ],
   ["the Waiting screen, sessions waiting", <WaitingScreen rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} />],

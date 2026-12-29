@@ -26,6 +26,10 @@ async function settle(): Promise<void> {
 interface Page {
   // lists is when each task list was asked for, in ms since the page opened.
   lists: number[];
+  // recent is the same for the lists asked of bunki-core's last reading.
+  recent: number[];
+  // seq is bunki-core's change count.
+  seq: number;
   // pass moves the clock and the timers on by ms.
   pass(ms: number): Promise<void>;
 }
@@ -36,14 +40,38 @@ async function withPage(t: TestContext, tookMs: number, body: (page: Page) => Pr
   let now = 0;
   t.mock.method(performance, "now", () => now);
   const lists: number[] = [];
+  const recent: number[] = [];
+  const json = (doc: unknown) => new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+  const list: TaskList = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [] };
   const fetchFn: Fetch = async (input) => {
+    if (input === "/api/changes") {
+      return json({ schema: "bunki.changes/v1", seq: page.seq });
+    }
+    if (input === "/api/tasks?recent=1") {
+      recent.push(now);
+      return json(list);
+    }
     if (input !== "/api/tasks") {
       return new Response("not found", { status: 404 });
     }
     lists.push(now);
     await new Promise<void>((resolve) => setTimeout(resolve, tookMs));
-    const doc: TaskList = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [] };
-    return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+    return json(list);
+  };
+  const step = 100;
+  const page: Page = {
+    lists,
+    recent,
+    seq: 1,
+    async pass(ms) {
+      for (let left = ms; left > 0; left -= step) {
+        now += step;
+        await act(async () => {
+          t.mock.timers.tick(step);
+        });
+        await settle();
+      }
+    },
   };
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
@@ -52,20 +80,8 @@ async function withPage(t: TestContext, tookMs: number, body: (page: Page) => Pr
     root.render(<App fetchFn={withNeeds(fetchFn)} />);
   });
   await settle();
-  const step = 100;
   try {
-    await body({
-      lists,
-      async pass(ms) {
-        for (let left = ms; left > 0; left -= step) {
-          now += step;
-          await act(async () => {
-            t.mock.timers.tick(step);
-          });
-          await settle();
-        }
-      },
-    });
+    await body(page);
   } finally {
     await act(async () => {
       root.unmount();
@@ -99,4 +115,17 @@ test("a list about as slow as the timer is never read back to back", async (t) =
       });
     });
   }
+});
+
+test("a change of the change count is read during the timer's rest", async (t) => {
+  await withPage(t, 4500, async (page) => {
+    await page.pass(5500);
+    assert.deepEqual([page.lists, page.recent], [[0], []], "the tick at 5 seconds waits out the rest");
+    page.seq++;
+    await page.pass(1000);
+    assert.equal(page.recent.length, 1, "the next check of the count reads the list");
+    assert.deepEqual(page.lists, [0], "and the rest isn't over yet");
+    await page.pass(1000);
+    assert.deepEqual(page.lists, [0, 6800], "the timer's own read comes after it");
+  });
 });

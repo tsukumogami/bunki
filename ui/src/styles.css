@@ -3588,13 +3588,17 @@ code,
  * The menu under the workspace's name (WorkspaceMenu.tsx): the header's menu,
  * under the start of the name. A long name takes more lines. In a low window
  * the workspaces scroll, and what's under the line stays in sight.
+ * --menu-room is what's right of the name's start, less 8 pixels: the wordmark
+ * ends 120 pixels after the room of macOS's window controls. Where that's less
+ * than the menu's 200 pixels, it starts further left.
  */
 .workspace-menu {
+  --menu-room: calc(100vw - env(titlebar-area-x, 0px) - 128px);
   top: calc(100% + 3px);
   right: auto;
-  left: 0;
+  left: min(0px, calc(var(--menu-room) - 200px));
   width: max-content;
-  max-width: min(340px, calc(100vw - 120px));
+  max-width: max(200px, min(340px, var(--menu-room)));
 }
 
 .menu-workspaces {

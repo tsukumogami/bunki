@@ -15,7 +15,7 @@ import { goneSentence, NO_WORKSPACES, READING_WORKSPACES, UNREAD_WORKSPACES } fr
 import { CANT_START_UNLISTED, CANT_START_UNREAD } from "../src/NewTask";
 import { HELD_NO_LONGER_LISTED, HELD_NOT_IN_LIST, NOT_RESPONDING } from "../src/TaskList";
 import type { PresenceHost } from "../src/presence";
-import type { HeldTask,TaskEntry, TaskList, Workspaces } from "../src/types";
+import type { HeldTask, TaskEntry, TaskList, Workspaces } from "../src/types";
 import { hear, NOTHING_HEARD, standing, type Heard } from "../src/unread";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeEvent, installDom, selectedValue, type FakeElement } from "./dom";

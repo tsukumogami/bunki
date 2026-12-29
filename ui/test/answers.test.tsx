@@ -383,6 +383,51 @@ test("a grey icon or word around the sheet turns to ink under the pointer and Ne
   assert.match(planted(".task:hover {\n border-color: var(--accent);\n}"), /under the pointer, its border-color goes from/);
 });
 
+// restingMenu is what's wrong with the workspace's menu while nothing is under
+// the pointer, and with the ring of the entry that has the focus.
+function restingMenu(extra = ""): string[] {
+  const wrong: string[] = [];
+  const [on, focused] = [css + extra, (css + extra).replaceAll(":focus-visible", ":enabled")].map((text) => readSheet(text, "menu.css")) as [Sheet, Sheet];
+  const menu = pages.flatMap(([, page]) => all(page)).find((e) => e.classes.has("workspace-menu"));
+  assert.ok(menu, "no view draws the menu");
+  const seen: Record<string, number> = { "more-item": 0, "menu-text": 0, "menu-root": 0, "menu-sentence": 0, icon: 0 };
+  for (const e of [menu, ...all(menu)]) {
+    if (fill(on, e, null) !== "--sheet") {
+      wrong.push(`${describe(e)} lies on ${fill(on, e, null)}`);
+    }
+    const kind = Object.keys(seen).find((c) => e.classes.has(c));
+    if (kind === undefined) {
+      continue;
+    }
+    seen[kind] = (seen[kind] ?? 0) + 1;
+    const ink = token(on, e, on.inherited(e, "color") ?? "", null);
+    if (ink !== (kind === "menu-root" || kind === "menu-sentence" ? "--ink-2" : "--ink") || !hasPair(ink, "--sheet", kind === "icon" ? "mark" : "text")) {
+      wrong.push(`${describe(e)} is ${ink}`);
+    }
+    const ring = focused.style(e).get("outline-color") ?? "";
+    if (kind === "more-item" && !(ring === "var(--accent)" && ["--sheet", "--sheet-hover", "--sheet-press"].every((bg) => hasPair("--accent", bg, "mark")))) {
+      wrong.push(`${describe(e)} has a ring of ${ring}`);
+    }
+  }
+  assert.deepEqual(seen, { "more-item": 4, "menu-text": 4, "menu-root": 1, "menu-sentence": 1, icon: 1 });
+  return wrong;
+}
+
+test("the workspace's menu, every entry of it, its mark, its sentence and the ring of the focus have their colours at rest, each a checked pair", () => {
+  assert.deepEqual(restingMenu(), []);
+  for (const [rule, found] of [
+    [".topbar .workspace-menu {\n background: var(--rail);\n}", /lies on --rail/],
+    [".workspace-menu .more-item:last-child {\n background: var(--rail);\n}", /more-item lies on --rail/],
+    [".workspace-menu .more-item:last-child {\n color: var(--rail);\n}", /more-item is --rail/],
+    [".menu-sentence {\n color: var(--rail);\n}", /menu-sentence is --rail/],
+    [".menu-check .icon {\n color: var(--rail);\n}", /icon is --rail/],
+    [".menu-root {\n color: var(--rail);\n}", /menu-root is --rail/],
+    [".workspace-menu .more-item:focus-visible {\n outline-color: var(--rail);\n}", /has a ring of var\(--rail\)/],
+  ] as const) {
+    assert.match(restingMenu(`\n${rule}`).join("\n"), found, rule);
+  }
+});
+
 // steps is how far two colours are apart, over the three channels.
 function steps(mode: "light" | "dark", a: string, b: string): number {
   const channels = (name: string) => [1, 3, 5].map((i) => parseInt((colours[mode].get(name) ?? "").slice(i, i + 2), 16));

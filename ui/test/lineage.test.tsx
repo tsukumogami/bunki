@@ -10,7 +10,7 @@ import { withNeeds } from "./needsfake";
 import { arrange, lineageRoots, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
 import { TREE_UNREADABLE } from "../src/SessionTree";
 import type { Lineage, LineageLink, TaskEntry, TaskList as TaskListDoc } from "../src/types";
-import { elements, FakeElement,installDom } from "./dom";
+import { elements, FakeElement, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();

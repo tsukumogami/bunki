@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { listSentence, WORKSPACES_HEADING } from "./Chooser";
 import { Icon } from "./Icon";
 import { useOpenMenu } from "./openMenu";
@@ -32,6 +32,7 @@ interface Props {
 // closes and is moved in is useOpenMenu's.
 export function WorkspaceMenu({ name, root, workspaces, notRead, none, onShown, onChoose, onNewWindow, onAll }: Props) {
   const button = useRef<HTMLButtonElement | null>(null);
+  const sentenceId = useId();
   const sentence = listSentence(workspaces, notRead, none);
   const rows = sentence === null ? (workspaces?.workspaces ?? []) : [];
   const ways = [
@@ -57,9 +58,11 @@ export function WorkspaceMenu({ name, root, workspaces, notRead, none, onShown, 
         <Icon name="down" />
       </button>
       {isOpen && (
-        <div className="more-menu workspace-menu" aria-label={WORKSPACES_HEADING} {...menuProps}>
+        // The sentence is there as the menu opens, which a screen reader doesn't
+        // take for a change, so it describes the menu too.
+        <div className="more-menu workspace-menu" aria-label={WORKSPACES_HEADING} aria-describedby={sentence === null ? undefined : sentenceId} {...menuProps}>
           {sentence !== null && (
-            <p className="menu-sentence" role="status">
+            <p className="menu-sentence" role="status" id={sentenceId}>
               {sentence}
             </p>
           )}
