@@ -288,6 +288,8 @@ interface Props {
   // onWorkspaces is called with each workspaces document the box reads, so
   // the rail can name workspaces from the reads the box makes anyway.
   onWorkspaces?: ((doc: Workspaces) => void) | undefined;
+  // onNotRead is called when the form's first read of it got none.
+  onNotRead?: (() => void) | undefined;
   // none stands in for the document's own sentence when it lists no workspace
   // and that may not be the whole truth (standing in unread.ts).
   none?: string | undefined;
@@ -321,7 +323,7 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, none, problems = [], turn = 0, setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], turn = 0, setupReads = 0, onSetupRead, bridge }: Props) {
   // readWorkspaces reads the workspaces document. An answer older than one
   // already taken gives that one instead, so it undoes nothing. out counts the
   // reads under way.
@@ -343,10 +345,12 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }, [fetchFn]);
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
-    if (workspaces !== null && workspaces !== "failed") {
+    if (workspaces === "failed") {
+      onNotRead?.();
+    } else if (workspaces !== null) {
       onWorkspaces?.(workspaces);
     }
-  }, [workspaces, onWorkspaces]);
+  }, [workspaces, onWorkspaces, onNotRead]);
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
   // here is the workspace the window shows, as the form keeps what's entered.
   // An answer that may come after the window changed it says whose it is.

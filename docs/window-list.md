@@ -167,8 +167,9 @@ leads to, and a window saved under the link opens on it.
 Open the list of workspaces from any screen: by the workspace's name in the title bar, which says
 the whole name and its folder on resting the pointer on it, or by Workspaces in the list's menu and
 in the bar of icons. The list is read again each time. A window without a workspace shows it by
-itself.
+itself. If the list couldn't be read, the screen says so, and Refresh reads it again.
 
+- test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Refresh reads them again" da7d7dbbe2ba
 - test: `ui/test/workspaces.test.tsx` "the title bar's workspace is a button with an arrow that leads to the workspaces, its name whole in its tooltip" 63eb4a9fb78e
 - test: `ui/test/workspaces.test.tsx` "the list's menu and the icon bar have Workspaces right after Overview, marked while the screen shows" 0d10e75812a1
 - test: `ui/test/workspaces.test.tsx` "the screen reads the workspaces again as it's opened, and says while it has read none yet" 0b8c88abc664

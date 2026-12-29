@@ -548,6 +548,7 @@ export const views: [string, ReactElement, Place?][] = [
   ],
   ["a hand-off notice", <HandOffNotice notice={{ kind: "dialog", attach: "claude attach 1" }} />],
   ["the workspaces, the window's own gone", <Chooser workspaces={workspaces("ready")} current="/ws/old" gone onChoose={noop} onMake={noop} />],
+  ["the workspaces, none read", <Chooser workspaces={null} notRead onChoose={noop} onMake={noop} />],
   ["the workspaces of a window with none", <Chooser workspaces={workspaces("ready")} onChoose={noop} onMake={noop} />],
   [
     "the setup band",

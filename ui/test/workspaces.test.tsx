@@ -10,9 +10,10 @@ import { readStylesheet } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App, NEW_WINDOW, POLL_MS, REFRESH } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
-import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORKSPACES, WORKSPACES_HEADING, WORKSPACES_LEAD } from "../src/Chooser";
+import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORKSPACES, TRY_AGAIN, WORKSPACES_HEADING, WORKSPACES_LEAD } from "../src/Chooser";
 import { FIND } from "../src/FindField";
 import { FRAME_KEY } from "../src/frameShape";
+import { NOT_READ } from "../src/NewTask";
 import type { TaskEntry, Workspace, Workspaces } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
@@ -384,6 +385,36 @@ test("the screen reads the workspaces again as it's opened, and says while it ha
     assert.equal(page.lines.length, 4);
   });
 });
+
+for (const { root, kind } of [
+  { root: HERON, kind: "a window with a workspace" },
+  { root: null, kind: "a window without one" },
+]) {
+  test(`${kind} says that the workspaces couldn't be read, and Refresh reads them again`, async (t) => {
+    const core = new Core();
+    core.gone = true;
+    await withPage(t, { core, root }, async (page) => {
+      const says = () => byClass(one(page.main, "chooser"), "notice").map((e) => e.textContent);
+      const asks = root === null ? [CHOOSE_HEADING] : [];
+      if (root !== null) {
+        await page.click(one(page.root, "topbar-workspace"));
+      }
+      assert.deepEqual(says(), [...asks, `${NOT_READ} ${TRY_AGAIN}`]);
+      assert.equal(page.lines.length, 0);
+      // Still nothing: it says it's reading while it is, then the same again.
+      const second = heldUp();
+      core.held.set("GET /api/workspaces", second.until);
+      await page.click(one(page.root, "refresh"));
+      assert.deepEqual(says(), [...asks, READING_WORKSPACES]);
+      await second.answer();
+      assert.deepEqual(says(), [...asks, `${NOT_READ} ${TRY_AGAIN}`]);
+      core.gone = false;
+      await page.click(one(page.root, "refresh"));
+      assert.deepEqual(says(), asks);
+      assert.equal(page.lines.length, 3);
+    });
+  });
+}
 
 // ---- The ways to it
 

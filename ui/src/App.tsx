@@ -306,7 +306,16 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       setSetupReads((n) => n + 1);
     }
   }, [askWorkspaces, workspaces, fullList]);
+  // notRead says the last read of the workspaces got no document. The
+  // Workspaces screen says so while the page has none at all.
+  const [notRead, setNotRead] = useState(false);
+  const gotNoWorkspaces = useCallback(() => setNotRead(true), []);
+  const readWorkspaces = useCallback(() => {
+    setNotRead(false);
+    setSetupReads((n) => n + 1);
+  }, []);
   const gotSetup = useCallback((doc: Workspaces | null) => {
+    setNotRead(doc === null);
     if (doc === null) {
       askedAgainOver.current = null;
     }
@@ -964,8 +973,16 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // so they're read again.
   const openWorkspaces = useCallback(() => {
     go(WORKSPACES);
-    setSetupReads((n) => n + 1);
-  }, [go]);
+    readWorkspaces();
+  }, [go, readWorkspaces]);
+  // The Refresh control reads what the screen shows, so there the workspaces
+  // too.
+  const pressRefresh = () => {
+    void refresh();
+    if (screen.name === "workspaces") {
+      readWorkspaces();
+    }
+  };
 
   const rootName = root === undefined || root === null ? null : (names.get(root) ?? root.split("/").filter(Boolean).pop() ?? root);
 
@@ -1098,7 +1115,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           )}
           <span className="topbar-fill" />
           {/* Each word is the button's name, and its CSS keeps it out of sight. */}
-          <button type="button" className="refresh" title={REFRESH} onClick={() => void refresh()}>
+          <button type="button" className="refresh" title={REFRESH} onClick={pressRefresh}>
             <Icon name="refresh" />
             {REFRESH}
           </button>
@@ -1146,7 +1163,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {/* Overview shows only while nothing is selected, so an entry
           always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
-        <Chooser workspaces={workspaces} current={root} gone={gone} none={none} onChoose={choose} onMake={offerForm} />
+        <Chooser workspaces={workspaces} notRead={notRead} current={root} gone={gone} none={none} onChoose={choose} onMake={offerForm} />
       )}
       {screen.name === "waiting" && (
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
@@ -1219,6 +1236,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           onStarted={startedSession}
           lost={lost}
           onWorkspaces={gotWorkspaces}
+          onNotRead={gotNoWorkspaces}
           hidden={!formOpen}
           workspace={root}
           none={none}

@@ -362,7 +362,9 @@ there. A start handed over from another window always opens its session.
 `ui/src/Chooser.tsx` draws the screen in both kinds of window. App opens it with
 `openWorkspaces`, which also reads the workspaces again. A window that has no workspace, or whose
 workspace is gone, shows it by itself (`choosing`), with "Which workspace should this window show?"
-or the sentence that says it's gone. The menu has Workspaces there too.
+or the sentence that says it's gone. The menu has Workspaces there too. Refresh reads the workspaces
+again while the screen shows. A read that fails before the page has had any is said on the screen
+(`notRead`); one that fails later leaves the last lines.
 
 `choose` in App.tsx changes the workspace without loading the page again, so what a session or a
 start left behind outlives it. An answer that comes late must look at what the window shows by

@@ -11,6 +11,8 @@ export const OPEN_HERE = "Open in this window";
 // CHOOSE_HEADING is what a window with no workspace asks.
 export const CHOOSE_HEADING = "Which workspace should this window show?";
 export const READING_WORKSPACES = "Reading niwa's list of workspaces...";
+// TRY_AGAIN follows NOT_READ, and says what reads the list again.
+export const TRY_AGAIN = "Press Refresh to try again.";
 export const NO_WORKSPACES = "niwa lists no workspaces yet.";
 // UNREAD_WORKSPACES stands in for NO_WORKSPACES while niwa has a workspace it
 // can't read.
@@ -37,6 +39,8 @@ export function listedState(doc: Workspaces | null, root: string): "listed" | "g
 interface Props {
   // workspaces is the latest workspaces document, null until one is read.
   workspaces: Workspaces | null;
+  // notRead says the last read got none, so nothing is being read any more.
+  notRead?: boolean | undefined;
   // current is the workspace the window shows, none while it has none.
   current?: string | null | undefined;
   // gone says niwa no longer lists the window's workspace.
@@ -55,10 +59,15 @@ interface Props {
 // which one the window shows. A window with no workspace, at the first start,
 // and one whose workspace niwa no longer lists show nothing else until one is
 // chosen.
-export function Chooser({ workspaces, current = null, gone = false, none = NO_WORKSPACES, onChoose, onMake }: Props) {
+export function Chooser({ workspaces, notRead = false, current = null, gone = false, none = NO_WORKSPACES, onChoose, onMake }: Props) {
   let body;
   if (workspaces === null) {
-    body = <p className="notice">{READING_WORKSPACES}</p>;
+    // One element for both, so a screen reader hears the change.
+    body = (
+      <p className="notice" role="status">
+        {notRead ? `${NOT_READ} ${TRY_AGAIN}` : READING_WORKSPACES}
+      </p>
+    );
   } else if (workspaces.state !== "ready" && workspaces.state !== "none") {
     body = <p className="notice">{workspaces.sentence ?? NOT_READ}</p>;
   } else if (workspaces.workspaces.length === 0) {
