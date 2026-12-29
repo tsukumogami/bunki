@@ -557,12 +557,20 @@ case "$1 $2" in
 	printf '{"v":1,"identity":"%s","open":%s,"addressee":{"kind":"person","handle":"owner"},"answer":null,"unread":[]}' "$4" "$open" ;;
 "decisions answer")
 	raiser=$9
-	if [ "$(given)" != "$(cat "$home/$raiser.opened")" ]; then
-		printf '{"error":"nothing was written","code":"store_mismatch","applied":false}'
-		exit 3
+	if grep -q '^KOTO_SESSION_BACKEND=cloud$' "$home/$raiser.opened"; then
+		if [ "$(given)" != "$(cat "$home/$raiser.opened")" ]; then
+			printf '{"error":"nothing was written","code":"store_mismatch","applied":false}'
+			exit 3
+		fi
+		stores=shared
+	elif [ "$KOTO_SESSION_BACKEND" = cloud ]; then
+		stores="local shared"
+	else
+		stores=local
 	fi
-	case "$KOTO_SESSION_BACKEND" in cloud) store=shared ;; *) store=local ;; esac
-	printf '%s %s' "$7" "$KOTO_SESSION_CLOUD_BUCKET" > "$home/$store/$raiser.answer" ;;
+	for store in $stores; do
+		printf '%s %s' "$7" "$KOTO_SESSION_CLOUD_BUCKET" > "$home/$store/$raiser.answer"
+	done ;;
 esac
 `
 
@@ -579,9 +587,10 @@ func (treesKoto) Content(context.Context, kotorun.NeedID) (kotorun.Result, error
 
 // One session was opened on a shared store and one on the local store. Each is
 // answered through the page's own requests and the real runner, and each answer has
-// to come to the store its session was opened with. A third session's instance has
-// other settings than it was opened with: its answer comes to no store, and the page
-// is told so.
+// to come to the store its session was opened with. Two more sessions have an
+// instance that names the other store now. The one opened on the shared store gets
+// no answer anywhere, and the page is told so. The one opened on the local store
+// gets it there, and the shared store gets a copy. Both are what koto 0.65.0 does.
 func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 	const local = `{"env": {"KOTO_SESSION_BACKEND": "local"}}`
 	home, bin := realFolder(t), t.TempDir()
@@ -609,9 +618,10 @@ func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 	}
 	openedWith("onshared", madeUpSettings)
 	openedWith("onlocal", local)
-	openedWith("moved", madeUpSettings)
+	openedWith("nowlocal", madeUpSettings)
+	openedWith("nowshared", local)
 
-	folders := map[string]string{"onshared": instanceWith(t, madeUpSettings), "onlocal": instanceWith(t, local), "moved": instanceWith(t, local)}
+	folders := map[string]string{"onshared": instanceWith(t, madeUpSettings), "onlocal": instanceWith(t, local), "nowlocal": instanceWith(t, local), "nowshared": instanceWith(t, madeUpSettings)}
 	srv := testServer(nil, instanceSource{folders}, &conversations{}, nil)
 	srv.SetNeeds(treesKoto{})
 	srv.SetContents(treesKoto{})
@@ -621,7 +631,8 @@ func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 	for _, c := range []struct{ session, want string }{
 		{"onshared", `{"schema":"bunki.need-answered/v1","result":"recorded"}`},
 		{"onlocal", `{"schema":"bunki.need-answered/v1","result":"recorded"}`},
-		{"moved", `{"schema":"bunki.need-answered/v1","result":"not_recorded","reason":"store_mismatch"}`},
+		{"nowlocal", `{"schema":"bunki.need-answered/v1","result":"not_recorded","reason":"store_mismatch"}`},
+		{"nowshared", `{"schema":"bunki.need-answered/v1","result":"recorded"}`},
 	} {
 		var need pagedata.Need
 		eventually(t, "the content of the question of "+c.session, func() bool {
@@ -656,7 +667,13 @@ func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 			kept[d+"/"+f.Name()] = string(b)
 		}
 	}
-	if want := map[string]string{"shared/anchor-onshared.answer": "--option=Yes made-up-bucket", "local/anchor-onlocal.answer": "--option=Yes "}; !reflect.DeepEqual(kept, want) {
+	want := map[string]string{
+		"shared/anchor-onshared.answer":  "--option=Yes made-up-bucket",
+		"local/anchor-onlocal.answer":    "--option=Yes ",
+		"local/anchor-nowshared.answer":  "--option=Yes made-up-bucket",
+		"shared/anchor-nowshared.answer": "--option=Yes made-up-bucket",
+	}
+	if !reflect.DeepEqual(kept, want) {
 		t.Errorf("the stores hold %q, want %q", kept, want)
 	}
 }

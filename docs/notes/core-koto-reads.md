@@ -243,6 +243,9 @@ After any other end bunki reads the question again before it says anything
     when koto does.
   - `store_mismatch`: that session belongs to another store than its instance's
     settings name. koto's own message names both, so none of it is passed on.
+    A session opened on the local store while the settings name a shared one isn't
+    refused: koto 0.65.0 records the answer in the local store, where the session
+    reads it, and puts a copy into the shared one.
   - `copied_home` carries the `command` koto's message gives, for the person to run.
   - `upload_owed`: koto has to upload something it recorded earlier before it takes
     an answer, with the `command` for that.
