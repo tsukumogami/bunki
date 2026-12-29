@@ -15,10 +15,11 @@ import type { NeedsByTop, Rail } from "../src/lineage";
 import { NEEDS_CYCLE_MS, NeedsPoller, treeRead } from "../src/needsPoll";
 import { notifyBatch } from "../src/notify";
 import { Overview } from "../src/Overview";
+import { STUCK_ADVICE } from "../src/rowSentences";
 import { TaskList } from "../src/TaskList";
 import type { Elsewhere, Need, Needs, TaskEntry, TaskList as TaskListDoc, WaitDoc, WaitItem } from "../src/types";
 import { cardsOf } from "../src/waitingCount";
-import { sessionWaits, type ModeRead, type SessionWait, type WaitRead } from "../src/waits";
+import { LINE_MAX, sessionWaits, type ModeRead, type SessionWait, type WaitRead } from "../src/waits";
 import { answered } from "./answered";
 import { railFor } from "./railfor";
 
@@ -80,7 +81,7 @@ function waitOf(items: WaitItem[], state: State): WaitRead {
 interface Drawn {
   wait: SessionWait;
   rail: Rail;
-  // row is what the row's hover text says, header the header's list, overview
+  // row is what the row's card and description say, header the header's list, overview
   // the session's entry on Overview.
   row: string;
   header: string[];
@@ -93,11 +94,11 @@ function plain(html: string): string {
 }
 
 // drawn is the page's three places for asker, its wait being of items.
-function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", interactive = false): Drawn {
+function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", interactive = false, keeper = "port-keeper"): Drawn {
   const needs = needsOf(over);
   const reads = new Map([["asker", waitOf(items, state)]]);
   const modes = new Map<string, ModeRead>([["asker", { state: "read", doc: { status: interactive ? "interactive" : "not_interactive" } }]]);
-  const names = new Map(list.tasks.map((t) => [t.id, t.name]));
+  const names = new Map(list.tasks.map((t) => [t.id, t.id === "keeper" ? keeper : t.name]));
   const waits = sessionWaits(list.tasks, reads, { needs, names, now: NOW, timeZone: "UTC" }, modes);
   const rail = railFor(list, { lineage: answered(list), needs, waits, reads, now: NOW });
   const wait = rail.waits?.get("asker");
@@ -105,18 +106,19 @@ function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", 
   const rows = renderToStaticMarkup(<TaskList list={list} rail={rail} waits={rail.waits} selected={null} failed={false} onSelect={() => {}} now={NOW} />);
   const head = renderToStaticMarkup(<Conversation name="write-guide" mark="your_turn" wait={wait} conversation={null} state="loading" />);
   const home = renderToStaticMarkup(<Overview list={list} rail={rail} groups={groupsOf(rail)} untold={new Set()} onSelect={() => {}} now={NOW} />);
-  const title = [...rows.matchAll(/ title="([^"]*)"/g)].map((m) => plain(m[1] ?? "")).find((t) => t.includes("write-guide"));
-  assert.ok(title !== undefined, "the row has a hover text");
+  const button = [...rows.matchAll(/<button[^>]*class="task[ "].*?<\/button>/g)].map((m) => m[0]).find((b) => b.includes("write-guide"));
+  const said = / aria-description="([^"]*)"/.exec(button ?? "")?.[1];
+  assert.ok(said !== undefined, "the row has a description");
   const header = /<ul class="conversation-wait-items[^"]*">.*?<\/ul>/.exec(head)?.[0] ?? "";
   const entry = [...home.matchAll(/<button[^>]*class="[^"]*overview-entry[^"]*"[^>]*>.*?<\/button>/g)].map((m) => plain(m[0])).find((t) => t.includes("write-guide"));
   assert.ok(entry !== undefined, "Overview has an entry");
   return {
     wait,
     rail,
-    row: title,
+    row: plain(said),
     header: [...header.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => plain(m[1] ?? "")).slice(0, -1),
     overview: entry,
-    all: [rows, head, home].map((h) => plain(h.replace(/ (?:title|aria-label)="([^"]*)"/g, ">$1<i "))).join(" "),
+    all: [rows, head, home].map((h) => plain(h.replace(/ (?:title|aria-label|aria-description)="([^"]*)"/g, ">$1<i "))).join(" "),
   };
 }
 
@@ -131,7 +133,8 @@ function uncounted({ rail }: Drawn, why: string): void {
 
 test("the row of a session armed on a question to another session names that session", () => {
   const page = drawn([asks(PORT)], elsewhere(toKeeper));
-  assert.match(page.row, /Waiting on port-keeper/);
+  assert.match(page.row, /^Goes on by itself when port-keeper answers\./);
+  assert.equal(page.wait.line, "Waiting on port-keeper");
   assert.equal(page.wait.mark, "wait", "Will resume: the answer wakes it");
   assert.doesNotMatch(page.row, /Can't tell/);
 });
@@ -142,8 +145,44 @@ test("the header's list names the session a question waits on", () => {
 
 test("the row of a session that stopped with nothing armed names the session its question waits on", () => {
   const page = drawn([asks(PORT)], elsewhere(toKeeper), "no signal");
-  assert.match(page.row, /Waiting on port-keeper, but nothing will wake it/);
+  assert.match(page.row, /^Waiting on port-keeper, but nothing will wake it\. Write to it to get it going\. /);
   assert.equal(page.wait.mark, "unarmed");
+});
+
+test("the row of a session that stopped with nothing armed says so of an addressee that isn't listed", () => {
+  const page = drawn([asks(PORT)], elsewhere({ kind: "session", name: RUN }), "no signal");
+  assert.match(page.row, /^Waiting on another session, but nothing will wake it\. Write to it to get it going\. /);
+});
+
+test("the row of a session that stopped with nothing armed says when nobody can say whom its question waits on", () => {
+  assert.match(drawn([asks(PORT)], {}, "no signal").row, /^Can't tell whom it waits on, but nothing will wake it\. Write to it to get it going\. /);
+});
+
+test("every other session that stopped with nothing armed keeps the one sentence", () => {
+  const checks: WaitItem = { kind: "checks", checks: ["build"], met: false };
+  // A session that asked the person itself reads Waiting on you, never Stuck, so
+  // the person's question that leads here is one keeper asked.
+  const keepers = { needs: [mine(COLOUR, "Pick a colour", "keeper")] };
+  const cases: [string, WaitItem[], Partial<Needs>, State][] = [
+    ["the person's question leads", [asks(COLOUR)], keepers, "no signal"],
+    ["it leads one for another session", [asks(PORT), asks(COLOUR)], { ...elsewhere(toKeeper), ...keepers }, "no signal"],
+    ["checks lead", [checks], elsewhere(toKeeper), "no signal"],
+    ["its question is settled", [asks(PORT)], { settled: [PORT] }, "no signal"],
+    ["its wait ended", [asks(PORT)], elsewhere(toKeeper), "ended"],
+    ["all it waited for is there", [asks(PORT)], elsewhere(toKeeper), "all met"],
+  ];
+  for (const [why, items, over, state] of cases) {
+    const page = drawn(items, over, state);
+    assert.equal(page.wait.mark, "unarmed", why);
+    assert.ok(page.row.startsWith(`${STUCK_ADVICE} `), `${why}: ${page.row}`);
+  }
+});
+
+test("a long session name stands whole in the row's sentence, though the header's line is cut", () => {
+  const long = `port keeper for ${"every harbor and ".repeat(12)}the last one`;
+  const { wait, row } = drawn([asks(PORT)], elsewhere(toKeeper), "no signal", false, long);
+  assert.ok(row.startsWith(`Waiting on ${long}, but nothing will wake it. `), row);
+  assert.equal([...(wait.line ?? "")].length, LINE_MAX);
 });
 
 test("Overview says what a session with a question to another session goes on after", () => {
@@ -171,7 +210,7 @@ test("an addressee that isn't listed is another session, another person is named
   for (const [to, words, after] of cases) {
     const page = drawn([asks(PORT)], elsewhere(to));
     assert.deepEqual(page.header, [words]);
-    assert.ok(page.row.includes(words));
+    assert.ok(page.row.includes(after), page.row);
     assert.ok(page.overview.includes(after), page.overview);
     assert.doesNotMatch(page.all, new RegExp(`${RUN}|Waiting on you`));
     uncounted(page, words);
@@ -247,17 +286,18 @@ test("a settled question waits on nobody: it's done in the header's list, and le
     uncounted(page, state);
   }
   assert.match(drawn([asks(PORT)], settled).row, /Can't tell what it waits for/);
-  assert.match(drawn([asks(PORT)], settled, "no signal").row, /Its wait is over, but nothing woke it/);
+  assert.equal(drawn([asks(PORT)], settled, "no signal").wait.line, "Its wait is over, but nothing woke it");
   const more = drawn([asks(PORT), { kind: "checks", checks: ["build"], met: false }], settled);
-  assert.match(more.row, /Waiting on checks: build/);
-  assert.doesNotMatch(more.row, /\+1 more/, "nor does it count as more");
+  assert.equal(more.wait.line, "Waiting on checks: build", "nor does it count as more");
+  assert.match(more.row, /^Goes on by itself when the checks finish\./);
   assert.deepEqual(more.header, ["Waiting on checks: build", "Question (done)"], "it's listed after what still holds the wait");
 });
 
 test("with one question to the person and one to another session, only the first reads Waiting on you", () => {
   for (const items of [[asks(PORT), asks(COLOUR)], [asks(COLOUR), asks(PORT)]]) {
     const page = drawn(items, { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour")] });
-    assert.match(page.row, /Waiting on you: Ask Pick a colour \+1 more/, "the person's leads, whatever koto's order");
+    assert.equal(page.wait.line, "Waiting on you: Ask Pick a colour +1 more", "the person's leads, whatever koto's order");
+    assert.match(page.row, /^Asks you a question\./);
     assert.deepEqual(page.header, ["Waiting on you: Ask Pick a colour", "Waiting on port-keeper"], "and in the header's list");
     assert.deepEqual(page.rail.waiting.ids, ["asker"]);
     assert.equal(cardsOf(page.rail.band.trees).flatMap((c) => c.items).length, 1, "one card, for the person's");
@@ -267,7 +307,8 @@ test("with one question to the person and one to another session, only the first
 
 test("a session that waits on the person's answer to another's question still says so beside one for somebody else", () => {
   const page = drawn([asks(PORT), asks(COLOUR)], { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour", "keeper")] });
-  assert.match(page.row, /Waiting on your answer to port-keeper/);
+  assert.equal(page.wait.line, "Waiting on your answer to port-keeper");
+  assert.match(page.row, /^Goes on by itself when port-keeper has your answer\./);
   assert.deepEqual(page.rail.waiting.ids, ["keeper"]);
 });
 

@@ -252,7 +252,8 @@ card beside it with what it leaves out: 500 ms (`REST_MS`) after the pointer cam
 finger never, and at once when it gets the focus from the keyboard. The card holds the
 whole name, the state's shape and word, and the sentences of `rowSentences`
 (`ui/src/rowSentences.ts`): what the session waits for or how long ago it stopped, what to do
-about a Stuck one, why it takes no messages, who started it and when, its workspace in a
+about a Stuck one (after whom it waits on, uncut, when a question that isn't known to be the
+person's leads its wait: `notForYou` in `ui/src/waits.ts`), why it takes no messages, who started it and when, its workspace in a
 list of several, and what's under it. A fact the page doesn't have is left out, and the
 time of a state only stands there where a recorded wait gives it. The row's button has the
 same sentences as its `aria-description`, so a screen reader hears them once, and the card

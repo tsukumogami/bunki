@@ -461,9 +461,9 @@ that is, in short in the card beside its line in the list and in full on opening
 question it asked another session shows that session's name, or "another session" when that one isn't
 in the list, and never reads Waiting on you; when nothing says whom a question is for, it says so.
 
-- test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 8d5144b302ea
+- test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
 - test: `ui/test/elsewhere.test.tsx` "the header's list names the session a question waits on" e5605f513bff
-- test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 9c3b3d125fc8
+- test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6
 - test: `ui/test/elsewhere.test.tsx` "a question to another session never reads Waiting on you, in any state, and is never counted" 289e5e63e53c
 - test: `ui/test/elsewhere.test.tsx` "a question no answer says the addressee of can't be told, and never reads Waiting on you" 819b656d136f
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1

@@ -353,6 +353,10 @@ export interface SessionWait {
   // since is when a session that waits for the person's next message recorded
   // that, which is when it replied.
   since?: string;
+  // notForYou is the line of a Stuck session, never cut, when what leads it is a
+  // question for somebody else or one nobody can say whom it's for. The row's
+  // card has it (rowSentences.ts), so the name is there too.
+  notForYou?: string;
   stale?: boolean;
 }
 
@@ -729,7 +733,7 @@ function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContex
 // with nothing armed, from koto's reason. A wait that's null or ended has
 // nothing declared whatever the reason says. A no-signal wait names its
 // lead, cut so the ending still fits.
-function unarmedLine(doc: WaitDoc, ctx: WaitContext): string {
+function unarmedLine(doc: WaitDoc, ctx: WaitContext, max: number = LINE_MAX): string {
   const wait = doc.wait;
   if (wait === null || wait === undefined || wait.ended_at !== null) {
     return UNARMED_NONE;
@@ -738,7 +742,7 @@ function unarmedLine(doc: WaitDoc, ctx: WaitContext): string {
     return UNARMED_ALL_MET;
   }
   if (doc.reason === "no-signal") {
-    const lead = leadLine(openItems(inLeadOrder(wait.items), ctx), ctx, LINE_MAX - [...UNARMED_NO_SIGNAL].length);
+    const lead = leadLine(openItems(inLeadOrder(wait.items), ctx), ctx, max - [...UNARMED_NO_SIGNAL].length);
     if (lead !== undefined) {
       return `${lead}${UNARMED_NO_SIGNAL}`;
     }
@@ -748,6 +752,17 @@ function unarmedLine(doc: WaitDoc, ctx: WaitContext): string {
     }
   }
   return UNARMED_NONE;
+}
+
+// notForYou is that line whole, when what leads it is a question that isn't
+// known to be the person's.
+function notForYou(doc: WaitDoc, ctx: WaitContext): Pick<SessionWait, "notForYou"> {
+  const wait = doc.wait;
+  if (doc.reason !== "no-signal" || wait === null || wait === undefined || wait.ended_at !== null) {
+    return {};
+  }
+  const lead = openItems(inLeadOrder(wait.items), ctx)[0];
+  return lead?.kind === "need" && itemAsked(lead, ctx).on !== "person" ? { notForYou: unarmedLine(doc, ctx, Infinity) } : {};
 }
 
 // modeWait is rule 5: an ok wait answer with nothing armed, decided by the
@@ -771,7 +786,7 @@ function modeWait(doc: WaitDoc, mode: ModeRead | undefined, ctx: WaitContext): S
     case "interactive":
       return { kind: "owner_turn", mark: "your_turn", line: OWNER_TURN, ...header };
     case "not_interactive":
-      return { kind: "unarmed", mark: "unarmed", line: unarmedLine(doc, ctx), sentence: STUCK_SENTENCE, ...header };
+      return { kind: "unarmed", mark: "unarmed", line: unarmedLine(doc, ctx), sentence: STUCK_SENTENCE, ...notForYou(doc, ctx), ...header };
   }
   return PENDING;
 }
