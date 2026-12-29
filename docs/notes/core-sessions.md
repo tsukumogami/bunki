@@ -861,7 +861,8 @@ How an agent stands: its newest end decides. A line in its record more than 5
 seconds after that, by the times on the lines, means it's at work again. With no
 end read, `stoppedByUser` gives stopped, `finished` finished, and an error as the
 result of the call that started it unknown. Any other is working while its session
-is working or waiting on the person, and unknown otherwise.
+is working or waiting on the person, and unknown otherwise. It's unknown too when the
+record of the agent that started it can't be read, since that may hold its end.
 
 What isn't known, and what follows:
 
@@ -871,6 +872,9 @@ What isn't known, and what follows:
 - An agent with no small file, or one that's torn or too big, isn't known to be
   another agent's. When it is, and its notice is only in that agent's record, that
   record isn't read for it, and the agent can read working.
+- An agent's agent whose notices are only in its starter's record can't be told to
+  have ended twice in the same words: a delivered copy can come late, so only a text
+  queued twice counts. Whether that happens isn't known.
 - With no notice, `finished` or `stoppedByUser` also hides that an agent was given
   more and works again.
 - With no agents' folder at all, a session whose only launch still waits for its
@@ -895,8 +899,9 @@ What isn't known, and what follows:
 How it reads:
 
 - Only the route reads any of this, the loop doesn't. What's kept, for the 32
-  sessions asked for last, is how far each starter's record was read and when each
-  agent ended, never a text. So an answer has what was recorded before it was asked
+  sessions asked for last, is how far each starter's record was read, when each
+  agent started and ended, and what the small files say, an agent's description
+  included. No text of a record or a notice is kept. So an answer has what was recorded before it was asked
   for.
 - A request reads what the records grew by itself, up to 4 MiB (`atOnce`). More is
   read in the background, one session at a time, in a place of its own: a
@@ -910,6 +915,8 @@ How it reads:
 - With more than 200 agents, ones that aren't at work are left out first. An agent
   counts as at work while one it started is, so the cut never leaves an agent
   without the listed one that started it.
+- A session that's dropped from the 32 while its read in the background goes on, or
+  waits, is read again when it's asked for.
 - Four lists are read at once, in places of their own. With all taken the answer is
   the 503 a conversation gives then.
 - The first and the last line with a time are looked for in 16 MiB of a record. With
@@ -939,6 +946,11 @@ the records hold, and what the rule makes of it:
   `unreadable`. `Agents.recordOf` checks that
   and gives the record's path with the rule for its lines. Whatever else reads one
   agent starts there, and reads the lines through `whose.classify`.
+- A link in place of a folder on the way makes the list `unreadable`, since something
+  is there that isn't read, and an agent asked for by its id a 404, since it isn't one
+  of the session's.
+- The windows kept between polls are 32 for sessions and agents together. One that's
+  pushed out is read again from its start.
 - Two such reads run at once, in places of their own, so they never take one from a
   session's conversation. Neither the list nor an agent's conversation is on the
   feed.

@@ -257,7 +257,7 @@ func TestAgentsOddSmallFile(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("one", 1, 9, map[string]any{"description": strings.Repeat("\u00e9", 201), "parentAgentId": "../one"})
 	a := h.list(true).Agents[0]
-	if a.Name != strings.Repeat("\u00e9", 200) || a.Parent != "" {
+	if a.Name != strings.Repeat("\u00e9", 199)+"\u2026" || a.Parent != "" {
 		t.Errorf("listed %+v", a)
 	}
 }
@@ -419,7 +419,7 @@ func TestAgentsFollowNoLink(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "small"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	link := func(h *agentsHome, to, from string) {
+	link := func(to, from string) {
 		t.Helper()
 		if err := os.Symlink(to, from); err != nil {
 			t.Fatal(err)
@@ -429,8 +429,8 @@ func TestAgentsFollowNoLink(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("one", 1, 9, nil)
 	h.agent("two", 1, 9, aboutAgent("two"))
-	link(h, filepath.Join(outside, "small"), filepath.Join(h.dir, "agent-one.meta.json"))
-	link(h, filepath.Join(h.dir, "agent-two.jsonl"), filepath.Join(h.dir, "agent-linked.jsonl"))
+	link(filepath.Join(outside, "small"), filepath.Join(h.dir, "agent-one.meta.json"))
+	link(filepath.Join(h.dir, "agent-two.jsonl"), filepath.Join(h.dir, "agent-linked.jsonl"))
 	for _, name := range []string{"agent-a.b.jsonl", "agent-.jsonl", "agent-a_b.jsonl", "agent-..jsonl", "one.jsonl"} {
 		if err := os.WriteFile(filepath.Join(h.dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -449,10 +449,36 @@ func TestAgentsFollowNoLink(t *testing.T) {
 		if err := os.Rename(from, to); err != nil {
 			t.Fatal(err)
 		}
-		link(h, to, from)
+		link(to, from)
 		if doc := h.list(true); doc.Status != pagedata.AgentsUnreadable || len(doc.Agents) != 0 {
 			t.Errorf("with a link at %q the list is %+v", folder, doc)
 		}
+	}
+}
+
+// Taking a file's permission away and giving it back leaves it looking the same.
+func TestAgentsReadAFileThatCameBack(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	h := newAgentsHome(t)
+	h.agent("one", 1, 30, aboutAgent("one"))
+	h.add(h.record, queuedNotice(10, "one", "completed"))
+	set := func(mode os.FileMode) {
+		t.Helper()
+		for _, name := range []string{"agent-one.jsonl", "agent-one.meta.json"} {
+			if err := os.Chmod(filepath.Join(h.dir, name), mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	set(0)
+	if a := h.list(true).Agents[0]; a.Name != "one" || a.At != "" || a.State != "finished" {
+		t.Errorf("with files that can't be read the agent is %+v", a)
+	}
+	set(0o600)
+	if a := h.list(true).Agents[0]; a.Name != "job of one" || a.At != at(1) || a.State != "working" {
+		t.Errorf("once they can be read it is %+v", a)
 	}
 }
 

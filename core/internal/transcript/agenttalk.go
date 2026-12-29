@@ -104,8 +104,9 @@ var errNoAgent = errors.New("no such agent")
 
 // recordOf is the record of agent id of the session t points at and the rule for
 // its lines. The error is errNoAgent when that session has no such agent, and
-// another when that can't be told, since a folder can't be read. Every read of one agent
-// starts here: the id becomes part of a path only once it's one of a file in the
+// another when that can't be told, since a folder can't be read. A link where a folder
+// should be is no folder of the session's, so there's no such agent. Every read of
+// one agent starts here: the id becomes part of a path only once it's one of a file in the
 // session's own agents' folder, and no folder on the way there is a link. The
 // readers in fsread refuse a record that is one.
 func (a *Agents) recordOf(t tasks.Task, id string) (path string, who whose, err error) {

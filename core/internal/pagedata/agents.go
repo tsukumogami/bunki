@@ -67,6 +67,7 @@ const AgentConversationSchema = "bunki.agent/v1"
 // KindAsked is a prompt an agent was given, its first or a later one, by whoever
 // started it or by another agent. Only an agent's conversation has it, and has no
 // KindPrompt.
+// The schemas share one list of kinds, so each allows some that it never has.
 const KindAsked = "asked"
 
 // AgentConversation is a window of the conversation of one agent of a session.

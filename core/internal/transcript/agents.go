@@ -61,7 +61,8 @@ func NewAgents(src Source) *Agents {
 	return &Agents{src: src, place: make(chan struct{}, 1), kept: map[string]*agentMarks{}}
 }
 
-// agentMarks is what's kept of one session: when its agents ended, never a text.
+// agentMarks is what's kept of one session: when its agents started and ended and
+// what their small files say, never a text of a record's.
 type agentMarks struct {
 	used uint64 // guarded by Agents.mu
 
@@ -322,6 +323,7 @@ func sameLook(a, b fs.FileInfo) bool {
 
 // lookAt brings what's kept of the agents' own files up to date. A file that
 // can't be read leaves its agent with less said of it, and the others as they are.
+// It's tried again on the next request, since it can come back looking the same.
 func (m *agentMarks) lookAt(dir string, ids []string) {
 	small, at := map[string]smallFile{}, map[string]times{}
 	for _, id := range ids {
@@ -332,6 +334,8 @@ func (m *agentMarks) lookAt(dir string, ids []string) {
 				kept = smallFile{info: info}
 				if raw, err := fsread.ReadSmall(path, smallLimit); err == nil {
 					_ = json.Unmarshal(raw, &kept.fields)
+				} else {
+					kept.info = nil
 				}
 				if !plainID(kept.Parent) {
 					kept.Parent = ""
@@ -346,6 +350,9 @@ func (m *agentMarks) lookAt(dir string, ids []string) {
 				kept.info, kept.last = info, lastLineTime(path)
 				if kept.began == "" {
 					kept.began = firstLineTime(path)
+				}
+				if !opens(path) {
+					kept.info = nil
 				}
 			}
 			at[id] = kept
@@ -521,7 +528,9 @@ type endLine struct {
 	} `json:"message"`
 }
 
-// take keeps what line raw of a starter's record says of an agent's end.
+// take keeps what line raw of a starter's record says of an agent's end. It has
+// its own rule for whose line that is, not whose.classify: a queue-operation line
+// is no item of a conversation, and most lines are passed over undecoded.
 func (e *agentEnds) take(raw []byte, starter, session string) {
 	notice := bytes.Contains(raw, []byte("task-notification"))
 	result := bytes.Contains(raw, []byte(`"toolUseResult"`))
@@ -548,7 +557,9 @@ func (e *agentEnds) take(raw []byte, starter, session string) {
 }
 
 // takeNotice keeps the harness's notice that an agent ended. The id and the
-// status are the harness's own and stand ahead of any text of the agent's.
+// status are the harness's own and stand ahead of any text of the agent's. What
+// noticeOf reads from the same notice is the call it's about; a status the harness
+// adds has to go in both.
 func (e *agentEnds) takeNotice(l endLine, at time.Time) {
 	var text string
 	switch l.Type {
@@ -673,7 +684,7 @@ func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.Agent
 			call = callID(f.Call, "")
 		}
 		fact := pagedata.AgentFact{
-			ID: id, Name: cutTo(f.Description, agentNameLength), Kind: cutTo(f.AgentType, agentNameLength),
+			ID: id, Name: shorten(strings.TrimSpace(f.Description), agentNameLength), Kind: shorten(strings.TrimSpace(f.AgentType), agentNameLength),
 			Parent: f.Parent, Call: call, At: m.times[id].began,
 		}
 		if fact.Name == "" {
@@ -689,7 +700,8 @@ func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.Agent
 
 // state is how agent id stands, and when it ended. Its newest end decides. The
 // small file's mark says only that it finished, also of one that failed, so it
-// counts when no end was read.
+// counts when no end was read. When its starter's record can't be read, that may
+// hold its end, so it isn't said to be working.
 func (m *agentMarks) state(id string, f fields, live bool) (state, ended string) {
 	atWork := pagedata.AgentUnknown
 	if live && !m.ends.read[f.Parent].bad {
@@ -710,18 +722,6 @@ func (m *agentMarks) state(id string, f fields, live bool) (state, ended string)
 		return pagedata.AgentUnknown, ""
 	}
 	return atWork, ""
-}
-
-func cutTo(s string, most int) string {
-	s = strings.TrimSpace(s)
-	n := 0
-	for i := range s {
-		if n == most {
-			return s[:i]
-		}
-		n++
-	}
-	return s
 }
 
 // arrange puts each agent after the one that started it. Among those with the

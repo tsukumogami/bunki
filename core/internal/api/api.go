@@ -101,7 +101,8 @@ type Server struct {
 	// reads of waits and modes are waited for through WaitReads. The routes'
 	// koto reads, and the loop's of needs and steps, which are the same ones,
 	// are waited for by their sharedReads, or needContents for what an ask
-	// says, through StopRuns.
+	// says, through StopRuns. Nothing waits for a background read of a session's
+	// agents: it runs no program and writes nothing.
 	life context.Context
 	// log takes what the server has to say and no page is there to be told.
 	// nil says nothing.

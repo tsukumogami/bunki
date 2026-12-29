@@ -113,6 +113,9 @@ func TestAgentsRoute(t *testing.T) {
 	}
 	asks := &agentAsks{}
 	srv.SetAgents(asks)
+	if code, _ := get("a"); code != http.StatusOK || asks.life == nil {
+		t.Errorf("a server with no life of its own gives %d", code)
+	}
 	life, stop := context.WithCancel(context.Background())
 	srv.life = life
 	for _, c := range []struct {
