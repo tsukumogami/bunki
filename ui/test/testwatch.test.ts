@@ -5,7 +5,7 @@
 // (runnercopy.ts) with limits of its own, and each file that grows stops by
 // itself at 1000 MB.
 import { strict as assert } from "node:assert";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { memory, parents, readParents, readStatus, readTop, under } from "../scripts/testwatch.mjs";
@@ -46,10 +46,11 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 }
 
 // stranger starts a process that belongs to this test and to no runner.
-function stranger(t: TestContext, code: string): number {
+function stranger(t: TestContext, code: string): ChildProcess & { pid: number } {
   const child = spawn(process.execPath, ["-e", code], { stdio: "ignore" });
   t.after(() => child.kill("SIGKILL"));
-  return child.pid as number;
+  assert.ok(child.pid !== undefined, "the process never started");
+  return child as ChildProcess & { pid: number };
 }
 
 test("top's memory column is read in every unit", () => {
@@ -70,20 +71,20 @@ test("the processes under one are its own and theirs, and no others", () => {
 });
 
 test("a look sees all the memory a process has filled, and who started it", async (t) => {
-  const pid = stranger(t, `const held = Buffer.alloc(300 * ${MB}, "<li class=row>"); setInterval(() => held.length, 1000);`);
+  const { pid } = stranger(t, `const held = Buffer.alloc(300 * ${MB}, "<li class=row>"); setInterval(() => held.length, 1000);`);
   await until("the process never held 300 MB", () => (memory([pid]).get(pid) ?? 0) >= 300 * MB);
   assert.ok((memory([pid]).get(pid) as number) < 600 * MB);
   assert.equal(parents().get(pid), process.pid);
 });
 
-test("a test file that holds too much memory is ended and named, and the others go on", (t) => {
+test("a test file that holds too much memory is ended and named, and the others go on", async (t) => {
   const copy = copyWith(t, { "a.test.ts": GROWS, "b.test.ts": PASSES });
   const run = copy.run(["--memory-limit=300"]);
   assert.equal(run.status, 1);
   const says = /^npm test: test\/a\.test\.ts held \d+ MB of memory, over the limit of 300 MB, and was ended\.$/gm;
   assert.equal(run.stderr.match(says)?.length, 2, `not said at once and at the end: ${run.stderr}`);
   assert.match(run.stdout, /^(#|ℹ) pass 1$/m);
-  assert.ok(!alive(Number(copy.file("pid.txt"))), "the process is still there");
+  await until("the process is still there", () => !alive(Number(copy.file("pid.txt"))));
 });
 
 test("one that grows before its file is known is ended too", (t) => {
@@ -105,18 +106,21 @@ test("a process that a test started is ended for its memory with the test", asyn
   await until("the process is still there", () => !alive(Number(copy.file("pid.txt"))));
 });
 
-test("a process whose number was a test's a moment ago is left alone", (t) => {
-  // The first list says that a process of this test's is a test file's, and
-  // every process holds too much. The next list is the real one.
-  const pid = stranger(t, "setInterval(() => {}, 1000)");
-  const copy = copyWith(t, { "a.test.ts": lasts(3000) });
+test("a process whose number was a test's a moment ago is left alone", async (t) => {
+  // The first list with a test file's process in it says that a process of this
+  // test's is that one, and that it holds too much. The next list is the real
+  // one.
+  const other = stranger(t, "setInterval(() => {}, 1000)");
+  const { pid } = other;
+  const copy = copyWith(t, { "a.test.ts": lasts(6500) });
   copy.watchWith(`import * as real from "./real.mjs";
+    import { existsSync, writeFileSync } from "node:fs";
     export const under = real.under;
-    let lists = 0;
     export function parents() {
       const found = real.parents();
-      if (++lists === 1) {
-        const node = [...found].find(([pid, parent]) => parent === process.pid && [...found.values()].includes(pid))[0];
+      const node = [...found].find(([pid, parent]) => parent === process.pid && [...found.values()].includes(pid))?.[0];
+      if (node !== undefined && !existsSync("swapped.txt")) {
+        writeFileSync("swapped.txt", "yes");
         for (const [pid, parent] of found) if (parent === node) found.delete(pid);
         found.set(${pid}, node);
       }
@@ -125,7 +129,10 @@ test("a process whose number was a test's a moment ago is left alone", (t) => {
     export const memory = (pids) => new Map(pids.slice(1).map((pid) => [pid, pid === ${pid} ? 2 ** 40 : 1]));`);
   const run = copy.run([]);
   assert.equal(run.status, 0, run.stderr);
-  assert.ok(alive(pid), "a process of somebody else's was ended");
+  assert.equal(copy.file("swapped.txt"), "yes", "the runner never saw the other process");
+  // This test's own process hears that a child has ended only once it waits.
+  await wait(200);
+  assert.ok(other.exitCode === null && other.signalCode === null, "a process of somebody else's was ended");
 });
 
 // A look that fails, by its count, and one that works.
@@ -140,14 +147,14 @@ const looksThatFail = (fails: string) => `import * as real from "./real.mjs";
     return real.memory(pids);
   }`;
 
-test("three looks that fail in a row end the run and its tests", (t) => {
+test("three looks that fail in a row end the run and its tests", async (t) => {
   const copy = copyWith(t, { "a.test.ts": lasts(20000) });
   copy.watchWith(looksThatFail("true"));
   const run = copy.run([]);
   assert.equal(run.status, 1);
   assert.match(run.stderr, /^npm test: the memory of the tests couldn't be read 3 times in a row, so the run was ended\. no answer$/m);
   assert.equal(copy.file("looks.txt"), "xxx");
-  assert.ok(!alive(Number(copy.file("pid.txt"))), "the test process is still there");
+  await until("the test process is still there", () => !alive(Number(copy.file("pid.txt"))));
 });
 
 test("two looks that fail, one that works and two more don't end the run", (t) => {
@@ -159,10 +166,10 @@ test("two looks that fail, one that works and two more don't end the run", (t) =
 });
 
 test("a test file that takes longer than the time limit fails the run", (t) => {
-  const run = copyWith(t, { "a.test.ts": lasts(20000), "b.test.ts": PASSES }).run(["--test-timeout=1500"]);
+  const run = copyWith(t, { "a.test.ts": lasts(20000), "b.test.ts": PASSES }).run(["--test-timeout=5000"]);
   assert.equal(run.status, 1);
   assert.match(run.stdout, /^not ok \d+ - .*a\.test\.mjs$/m);
-  assert.match(run.stdout, /timed out after 1500ms/);
+  assert.match(run.stdout, /timed out after 5000ms/);
   assert.match(run.stdout, /^(#|ℹ) pass 1$/m);
 });
 
@@ -218,6 +225,7 @@ test("a run ends with its tests when what started it is gone", async (t) => {
   const env = { ...process.env };
   delete env["NODE_TEST_CONTEXT"];
   const shell = spawn("/bin/sh", ["-c", '"$0" scripts/test.mjs & wait', process.execPath], { cwd: copy.root, env, stdio: "ignore" });
+  t.after(() => shell.kill("SIGKILL"));
   await until("the test never started", () => copy.file("pid.txt") !== "");
   const all = under(parents(), shell.pid as number);
   assert.ok(all.includes(Number(copy.file("pid.txt"))), "the test's process isn't under the shell");
