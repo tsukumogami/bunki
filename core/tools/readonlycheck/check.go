@@ -29,6 +29,7 @@ const (
 	apiPkg     = Module + "/core/internal/api"
 	needsPkg   = Module + "/core/internal/needs"
 	permreqPkg = Module + "/core/internal/permreq"
+	storePkg   = Module + "/core/internal/kotostore"
 	toolsPkg   = Module + "/core/tools"
 )
 
@@ -69,6 +70,7 @@ const (
 	RuleReflectImport  = "reflect-import"
 	RuleRunnerCmd      = "runner-cmd"
 	RuleByPerson       = "by-person"
+	RuleStoreSettings  = "store-settings"
 )
 
 // niwaModule is niwa's Go module, the only one outside the standard library
@@ -114,7 +116,8 @@ const testProgramField = "testProgram"
 // the shape and dir rules unchecked. An empty literal is the zero value,
 // which every runner refuses or treats as nothing to run, and is allowed.
 var validatedTypes = map[string]map[string]string{
-	kotoPkg:  {"Anchor": "AnchorFor", "Dir": "NewDir", "NeedID": "NewNeedID", "HarnessID": "HarnessIDFor", "SessionName": "NewSessionName", "Holder": "HolderFor", "LaunchTime": "LaunchTimeOf"},
+	kotoPkg:  {"Anchor": "AnchorFor", "Dir": "NewDir", "NeedID": "NewNeedID", "HarnessID": "HarnessIDFor", "SessionName": "NewSessionName", "Holder": "HolderFor", "LaunchTime": "LaunchTimeOf", "Option": "NewOption", "Decision": "DecisionOf"},
+	storePkg: {"Settings": "Read"},
 	niwaPkg:  {"SessionID": "NewSessionID", "Folder": "NewFolder"},
 	childPkg: {"Args": "NewArgs", "Program": "NewProgram"},
 }
@@ -126,10 +129,33 @@ var validatedTypes = map[string]map[string]string{
 // needs answer's raised_by, make one: a reference anywhere else, a call or
 // a function value, and in kotorun itself outside the declaration, is
 // refused. kotorun.NewNeedID is held the same way, to the identities of a
-// needs answer. Test files aren't in the binary, so they may build one.
+// needs answer, and kotorun.NewOption to the labels koto itself keeps for a
+// need. Test files aren't in the binary, so they may build one.
 var ctorCallers = map[string]map[string]string{
-	kotoPkg: {"NewSessionName": needsPkg, "NewNeedID": needsPkg},
+	kotoPkg: {"NewSessionName": needsPkg, "NewNeedID": needsPkg, "NewOption": needsPkg},
 }
+
+// The store settings an answer to a question runs with. storeFile is the one
+// file that may name koto's session variables, storeNames the ones it may
+// name, and storeEnvMethod the one way to take their values out, which only
+// the exact shape with a store may do. storeField is the field of a kotorun
+// invocation that carries them, and storeRunner the one function that reads
+// it, to start koto.
+const (
+	storeFile      = "settings.go"
+	storeEnvMethod = "StoreEnv"
+	storeField     = "store"
+	storeRunner    = "run"
+)
+
+var storeNames = []string{
+	"KOTO_SESSION_BACKEND", "KOTO_SESSION_CLOUD_ENDPOINT", "KOTO_SESSION_CLOUD_BUCKET", "KOTO_SESSION_CLOUD_REGION",
+	"KOTO_SESSION_CLOUD_PATH_STYLE", "KOTO_SESSION_CLOUD_ACCESS_KEY", "KOTO_SESSION_CLOUD_SECRET_KEY",
+}
+
+// environReads are os's reads of bunki-core's own environment, which the
+// store settings' package may not make: a missing setting is never filled in.
+var environReads = []string{"Getenv", "LookupEnv", "Environ", "ExpandEnv"}
 
 // The one outbound connection bunki-core's binary makes: the permission
 // hook's dial of the hook socket, by its fixed name, relative to the data
@@ -146,6 +172,14 @@ const (
 var answerMethods = []string{"ApplyAnswer", "AnswerQuestion"}
 
 const answerHandler = "answerRequest"
+
+// needAnswerMethod is the method that answers a question koto holds, and
+// needAnswerHandler the one function that may refer to it: the handler of a
+// person's press in core/internal/api.
+const (
+	needAnswerMethod  = "AnswerNeed"
+	needAnswerHandler = "pressAnswer"
+)
 
 // tcpNetworks are the networks a listen outside the data-directory package
 // may name: bunki-core's loopback page server.
@@ -315,8 +349,9 @@ type runner struct {
 // exactShape is a command a runner may run only one way: its words, then
 // exactly one value, the Arg() of a parameter declared with the type named
 // value, then, with value2 set, the constant words of mid and the Arg() of
-// a parameter declared with the type named value2, then the constant words
-// of after and nothing else, in a keyed args: literal of an invocation
+// a parameter declared with the type named value2, then, with value3 set, the
+// Arg() of a parameter declared with the type named value3, then the constant
+// words of after and nothing else, in a keyed args: literal of an invocation
 // (never appended to or spread). A type is named by its plain name in the
 // runner's own package, or by its package path, a dot and its name in
 // another, as niwaPkg + ".SessionID". Several shapes may share their words;
@@ -329,12 +364,16 @@ type runner struct {
 // be assigned, redeclared or have its address taken in the function,
 // closures included. A runner with exact shapes also takes the dir rules of
 // a runner with exact: an invocation's dir is set only in its literal and an
-// exec.Cmd's Dir only from an invocation's dir.
+// exec.Cmd's Dir only from an invocation's dir. With store set, the literal's
+// store: is the StoreEnv() of the function's unchanged parameter of the type
+// named store; no other literal may set store:.
 type exactShape struct {
 	words      []string
 	value      string
 	mid        []string
 	value2     string
+	value3     string
+	store      string
 	after      []string
 	dir        string
 	dirIsValue bool
@@ -346,7 +385,7 @@ type exactShape struct {
 // designs' eight shapes, the dispatch in two forms, with --interactive and,
 // for the auto launch, without it, and the one exact removal, `cleanup
 // --json -- <session-id>` from the session's workspace root; kotorun runs
-// koto in ten exact shapes only, `session list --steps --execution-dir
+// koto in twelve exact shapes only, `session list --steps --execution-dir
 // <folder>` and `session list --execution-dir <folder>`, each with <folder>
 // a Dir parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
@@ -368,7 +407,13 @@ type exactShape struct {
 // takes nothing after the id: a --caller-* flag would have koto write a
 // caller record. No other `session mode` command, a `set`, an `activity` or
 // a launch in another mode, by another actor or under another label among
-// them, is a shape. child runs claude in one shape, the stream protocol's
+// them, is a shape. The last two are for a person's answer to a question: the
+// read of what stands, `decisions history -- <identity>`, from RootDir, and the
+// answer itself, `decisions answer --program bunki --by person:owner
+// --option=<label> -- <session> <decision id>`, with an Option, a SessionName
+// and a Decision parameter's Arg(), run from a Dir parameter's Arg(). The answer
+// alone runs with the store settings of the session that asked
+// (core/internal/kotostore); every other shape stays on the local store. child runs claude in one shape, the stream protocol's
 // flags followed by a launch's checked arguments.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
@@ -406,6 +451,11 @@ var runners = []runner{
 		{words: []string{"session", "mode", "launch"}, value: niwaPkg + ".SessionID",
 			mid: []string{"--mode", "auto", "--by", "person", "--at"}, value2: "LaunchTime",
 			after: []string{"--label", "dispatch"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"decisions", "history", "--"}, value: "NeedID",
+			dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"decisions", "answer", "--program", "bunki", "--by", "person:owner"}, value: "Option",
+			mid: []string{"--"}, value2: "SessionName", value3: "Decision",
+			dir: "Dir", store: storePkg + ".Settings"},
 	}},
 	{pkg: childPkg, program: "claude", spread: "Args", shapes: [][]string{
 		{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"},
@@ -486,6 +536,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string, valid
 	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts, validated: validated, allowed: map[token.Pos]bool{}, exactArg: map[*ast.CompositeLit]bool{}}
 	c.runner, c.isRunner = runnerOf(pkgPath)
 	c.mayUnsafe = pkgPath == childPkg && name == sysctlFile
+	c.mayStoreNames = pkgPath == storePkg && name == storeFile
 
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
@@ -540,6 +591,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string, valid
 		ast.Inspect(decl, func(n ast.Node) bool {
 			c.testProgram(n)
 			c.byPerson(n)
+			c.storeSettings(n)
 			switch n := n.(type) {
 			case *ast.SelectorExpr:
 				c.selector(n)
@@ -590,6 +642,8 @@ type fileChecker struct {
 
 	mayUnsafe bool          // the file is the one that may import unsafe
 	sysctl    *ast.CallExpr // its one allowed system call, once seen
+
+	mayStoreNames bool // the file is the one that may name koto's session variables
 }
 
 // runnerPkgs names the packages that may start a program.
@@ -838,9 +892,10 @@ const (
 )
 
 // kotoBackend reports a string literal naming a koto session variable
-// anywhere but kotorun's KOTO_SESSION_BACKEND=local: koto reads only its
-// local session store, so no cloud setting, credential or pass-through
-// prefix of the core's own environment can reach it, and niwa gets none.
+// anywhere but kotorun's KOTO_SESSION_BACKEND=local and the seven names of
+// storeFile: every koto run but an answer reads only the local session store,
+// so no cloud setting, credential or pass-through prefix of the core's own
+// environment can reach it, and niwa gets none.
 func (c *fileChecker) kotoBackend(lit *ast.BasicLit) {
 	if lit.Kind != token.STRING {
 		return
@@ -849,10 +904,64 @@ func (c *fileChecker) kotoBackend(lit *ast.BasicLit) {
 	if err != nil || !strings.HasPrefix(v, kotoSessionPrefix) {
 		return
 	}
-	if c.pkg == kotoPkg && v == kotoLocalBackend {
+	if c.pkg == kotoPkg && v == kotoLocalBackend || c.mayStoreNames && slices.Contains(storeNames, v) {
 		return
 	}
-	c.add(RuleKotoBackend, lit.Pos(), fmt.Sprintf("%q names a koto session variable; only %s may set one, and only to %q", v, kotoPkg, kotoLocalBackend))
+	c.add(RuleKotoBackend, lit.Pos(), fmt.Sprintf("%q names a koto session variable; only %s may set one, and only to %q, and only %s's %s may name the settings of an answer", v, kotoPkg, kotoLocalBackend, storePkg, storeFile))
+}
+
+// storeSettings holds the values of the store settings to the one koto run
+// that may have them. Nothing takes them out of their type but the store: of
+// the exact shape that has one (exactLit allows that call), nothing else sets
+// or reads an invocation's store but the function that starts koto, and the
+// settings' own package never reads bunki-core's environment.
+func (c *fileChecker) storeSettings(n ast.Node) {
+	const only = "the store settings are for the answer to a question alone; "
+	isField := func(e ast.Expr) bool {
+		sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
+		return ok && sel.Sel.Name == storeField
+	}
+	switch n := n.(type) {
+	case *ast.SelectorExpr:
+		if n.Sel.Name == storeEnvMethod && !c.allowed[n.Pos()] {
+			c.add(RuleStoreSettings, n.Pos(), only+storeEnvMethod+" may be called only as the store: of that koto run")
+		}
+		if c.pkg == kotoPkg && n.Sel.Name == storeField && c.fn != storeRunner {
+			c.add(RuleStoreSettings, n.Pos(), only+"only "+storeRunner+" may read an invocation's "+storeField)
+		}
+		if p, name, ok := c.qualified(n); ok && c.pkg == storePkg && p == "os" && slices.Contains(environReads, name) {
+			c.add(RuleStoreSettings, n.Pos(), "a missing store setting is never filled in from bunki-core's own environment")
+		}
+	case *ast.AssignStmt:
+		if c.pkg == kotoPkg && slices.ContainsFunc(n.Lhs, isField) {
+			c.add(RuleStoreSettings, n.Pos(), only+"an invocation's "+storeField+" is set only in its literal")
+		}
+	case *ast.UnaryExpr:
+		if c.pkg == kotoPkg && n.Op == token.AND && isField(n.X) {
+			c.add(RuleStoreSettings, n.Pos(), only+"an invocation's "+storeField+" is set only in its literal")
+		}
+	}
+}
+
+// storeOf checks the store: of a runner's literal, whose args are of the exact
+// shape es when shaped. A shape with a store must have it, the StoreEnv() of
+// the function's unchanged parameter of its type, and nothing else may.
+func (c *fileChecker) storeOf(lit *ast.CompositeLit, store ast.Expr, es exactShape, shaped bool) {
+	if !shaped || es.store == "" {
+		if store != nil {
+			c.add(RuleStoreSettings, store.Pos(), "only the answer to a question runs with the store settings; every other koto run stays on the local store")
+		}
+		return
+	}
+	if call, ok := store.(*ast.CallExpr); ok && len(call.Args) == 0 {
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == storeEnvMethod {
+			if id, ok := sel.X.(*ast.Ident); ok && c.isParam(id.Name, es.store) {
+				c.allowed[sel.Pos()] = true
+				return
+			}
+		}
+	}
+	c.add(RuleStoreSettings, lit.Pos(), fmt.Sprintf("%s command %q must have store: set to the %s() of the function's unchanged %s parameter", c.runner.program, strings.Join(es.words, " "), storeEnvMethod, shortType(es.store)))
 }
 
 func (c *fileChecker) add(rule string, pos token.Pos, msg string) {
@@ -1056,6 +1165,9 @@ func (c *fileChecker) listen(call *ast.CallExpr) {
 // answer reports a reference to a method that answers a permission request or
 // a question anywhere but the answer endpoint's handler.
 func (c *fileChecker) answer(sel *ast.SelectorExpr) {
+	if sel.Sel.Name == needAnswerMethod && (c.pkg != apiPkg || c.fn != needAnswerHandler) {
+		c.add(RulePermAnswer, sel.Pos(), needAnswerMethod+" answers a question for the person; only "+apiPkg+"'s "+needAnswerHandler+" may call it")
+	}
 	if !slices.Contains(answerMethods, sel.Sel.Name) {
 		return
 	}
@@ -1452,12 +1564,15 @@ func (c *fileChecker) exactShapeFor(elts []ast.Expr) (exactShape, bool) {
 
 // hasExactShape reports whether elts are es whole: its words, the Arg() of
 // the function's unchanged parameter of its value type, with value2 its mid
-// words and the Arg() of the unchanged parameter of its value2 type, then
-// its after words and nothing else.
+// words and the Arg() of the unchanged parameter of its value2 type, with
+// value3 that of its value3 type, then its after words and nothing else.
 func (c *fileChecker) hasExactShape(elts []ast.Expr, es exactShape) bool {
 	want := len(es.words) + 1 + len(es.after)
 	if es.value2 != "" {
 		want += len(es.mid) + 1
+	}
+	if es.value3 != "" {
+		want++
 	}
 	if len(elts) != want {
 		return false
@@ -1477,6 +1592,12 @@ func (c *fileChecker) hasExactShape(elts []ast.Expr, es exactShape) bool {
 		}
 		i++
 	}
+	if es.value3 != "" {
+		if name, ok := argCall(elts[i]); !ok || !c.isParam(name, es.value3) {
+			return false
+		}
+		i++
+	}
 	return slices.Equal(c.leadWords(elts[i:]), es.after) && len(elts[i:]) == len(es.after)
 }
 
@@ -1485,6 +1606,9 @@ func (c *fileChecker) describeShape(es exactShape) string {
 	s := fmt.Sprintf("one Arg() of the function's unchanged %s parameter", shortType(es.value))
 	if es.value2 != "" {
 		s += fmt.Sprintf(", then %q and one Arg() of the function's unchanged %s parameter", strings.Join(es.mid, " "), shortType(es.value2))
+	}
+	if es.value3 != "" {
+		s += fmt.Sprintf(", then one Arg() of the function's unchanged %s parameter", shortType(es.value3))
 	}
 	if len(es.after) > 0 {
 		return s + fmt.Sprintf(", then %q and nothing else", strings.Join(es.after, " "))
@@ -1513,7 +1637,7 @@ func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
 		return
 	}
 	var args *ast.CompositeLit
-	var dir ast.Expr
+	var dir, store ast.Expr
 	for _, el := range lit.Elts {
 		kv, ok := el.(*ast.KeyValueExpr)
 		if !ok {
@@ -1525,10 +1649,16 @@ func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
 			args, _ = kv.Value.(*ast.CompositeLit)
 		case key.Name == "dir":
 			dir = kv.Value
+		case key.Name == storeField && c.pkg == kotoPkg:
+			store = kv.Value
 		}
 	}
-	if args != nil && isStringSlice(args.Type) {
-		if es, ok := c.exactShapeFor(args.Elts); ok {
+	if args == nil || !isStringSlice(args.Type) {
+		c.storeOf(lit, store, exactShape{}, false)
+	} else {
+		es, ok := c.exactShapeFor(args.Elts)
+		c.storeOf(lit, store, es, ok)
+		if ok {
 			c.exactArg[args] = true
 			switch {
 			case es.dirConst != "":

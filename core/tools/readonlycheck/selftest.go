@@ -120,6 +120,45 @@ func launchPlant(file, body string) Package {
 	return source(kotoPkg, file, launchPrelude+body)
 }
 
+// answerPrelude is what each planted answer to a question shares: kotorun's
+// words, its invocation with the store settings' field, its validated types,
+// the pinned run folder and a run to hand the invocation to.
+const answerPrelude = `package kotorun
+import ("context"; "os/exec"; "github.com/tsukumogami/bunki/core/internal/kotostore")
+const (subDecisions = "decisions"; subAnswer = "answer"; subHistory = "history"; subContent = "content"; subRead = "read"; flagProgram = "--program"; programBunki = "bunki"; flagBy = "--by"; personHandle = "person:owner"; endOfFlags = "--"; RootDir = "/")
+const (programOther = "other"; personOther = "person:someone"; flagText = "--text=x")
+type invocation struct{ args []string; dir string; store []string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+type NeedID struct{ s string }
+func (n NeedID) Arg() string { return n.s }
+type SessionName struct{ s string }
+func (n SessionName) Arg() string { return n.s }
+type Option struct{ s string }
+func (o Option) Arg() string { return o.s }
+type Decision struct{ s string }
+func (d Decision) Arg() string { return d.s }
+type Runner struct{}
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; _ = inv.store; return nil }
+`
+
+// answerPlant is a kotorun file holding the answer prelude and body.
+func answerPlant(file, body string) Package {
+	return source(kotoPkg, file, answerPrelude+body)
+}
+
+// answerCall is an answer whose args are words and then its three values, and
+// whose literal ends in rest.
+func answerCall(words, rest string) string {
+	return `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o Option, n SessionName, d Decision) error {
+	return r.run(ctx, invocation{args: []string{` + words + `, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg()` + rest + `})
+}
+`
+}
+
+// answerWords are the words of the one answer kotorun may run.
+const answerWords = `subDecisions, subAnswer, flagProgram, programBunki, flagBy, personHandle`
+
 // dispatchPrelude is what each planted niwa dispatch shares.
 const dispatchPrelude = `package niwarun
 type invocation struct{ args []string }
@@ -520,6 +559,92 @@ func f(kv string) bool { return strings.HasPrefix(kv, "KOTO_SESSION_") }
 	{"kotorun choosing the cloud backend", RuleKotoBackend, source(kotoPkg, "cloud.go", "package kotorun\nconst backend = `KOTO_SESSION_BACKEND=cloud`\n")},
 	{"the local backend set outside kotorun", RuleKotoBackend, source(niwaPkg, "kotolocal.go", `package niwarun
 const backend = "KOTO_SESSION_BACKEND=local"
+`)},
+	{"an eighth koto session variable named among the store settings", RuleKotoBackend, source(storePkg, "settings.go", `package kotostore
+const token = "KOTO_SESSION_CLOUD_TOKEN"
+`)},
+	{"a store setting named in another file of its package", RuleKotoBackend, source(storePkg, "other.go", `package kotostore
+const secret = "KOTO_SESSION_CLOUD_SECRET_KEY"
+`)},
+	{"a store setting named in kotorun", RuleKotoBackend, source(kotoPkg, "names.go", `package kotorun
+const secret = "KOTO_SESSION_CLOUD_SECRET_KEY"
+`)},
+	{"a store setting filled in from the core's environment", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+import "os"
+const region = "KOTO_SESSION_CLOUD_REGION"
+func f() string { return os.Getenv(region) }
+`)},
+	{"the store settings taken out in the page's server", RuleStoreSettings, source(apiPkg, "takeout.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+func f(s kotostore.Settings) []string { return s.StoreEnv() }
+`)},
+	{"the store settings taken out as a function value", RuleStoreSettings, source(needsPkg, "takeout.go", `package needs
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+var f = kotostore.Settings.StoreEnv
+`)},
+	{"the store settings taken out in kotorun beside the answer", RuleStoreSettings, answerPlant("beside.go", `func f(s kotostore.Settings) []string { return s.StoreEnv() }
+`)},
+	{"store settings built outside their package", RuleValidatedLit, source(apiPkg, "built.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/kotostore"
+var s = kotostore.Settings{nil}
+`)},
+	{"the read of a question's history given the store settings", RuleStoreSettings, answerPlant("historystore.go", `func (r Runner) History(ctx context.Context, s kotostore.Settings, id NeedID) error {
+	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, endOfFlags, id.Arg()}, dir: RootDir, store: s.StoreEnv()})
+}
+`)},
+	{"the content read given the store settings", RuleStoreSettings, answerPlant("contentstore.go", `func (r Runner) Content(ctx context.Context, env []string, id NeedID) error {
+	return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id.Arg()}, dir: RootDir, store: env})
+}
+`)},
+	{"another koto run given the store settings by assignment", RuleStoreSettings, answerPlant("assignstore.go", `func (r Runner) other(ctx context.Context, env []string) error {
+	var inv invocation
+	inv.store = env
+	return r.run(ctx, inv)
+}
+`)},
+	{"an invocation's store settings read outside the start of koto", RuleStoreSettings, answerPlant("readstore.go", `func f(inv invocation) []string { return inv.store }
+`)},
+	{"an answer without the store settings", RuleStoreSettings, answerPlant("nostore.go", answerCall(answerWords, ""))},
+	{"an answer given other settings than its own", RuleStoreSettings, answerPlant("otherstore.go", answerCall(answerWords, `, store: []string{"x"}`))},
+	{"an answer for another person", RuleRunnerShape, answerPlant("person.go", answerCall(`subDecisions, subAnswer, flagProgram, programBunki, flagBy, personOther`, `, store: s.StoreEnv()`))},
+	{"an answer under another program's name", RuleRunnerShape, answerPlant("program.go", answerCall(`subDecisions, subAnswer, flagProgram, programOther, flagBy, personHandle`, `, store: s.StoreEnv()`))},
+	{"an answer with a flag added", RuleRunnerShape, answerPlant("flag.go", answerCall(answerWords+`, flagText`, `, store: s.StoreEnv()`))},
+	{"an answer whose option is a plain string", RuleRunnerArgs, answerPlant("plain.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, dir Dir, o string, n SessionName, d Decision) error {
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o, endOfFlags, n.Arg(), d.Arg()}, dir: dir.Arg(), store: s.StoreEnv()})
+}
+`)},
+	{"an answer run from another folder", RuleRunDir, answerPlant("folder.go", `func (r Runner) AnswerNeed(ctx context.Context, s kotostore.Settings, o Option, n SessionName, d Decision) error {
+	return r.run(ctx, invocation{args: []string{`+answerWords+`, o.Arg(), endOfFlags, n.Arg(), d.Arg()}, dir: RootDir, store: s.StoreEnv()})
+}
+`)},
+	{"a question koto holds answered by another handler", RulePermAnswer, source(apiPkg, "press.go", `package api
+type answerer interface{ AnswerNeed(label string) string }
+func lookAtAnswer(a answerer) { _ = a.AnswerNeed("Yes") }
+`)},
+	{"a question koto holds answered outside the page's server", RulePermAnswer, source(needsPkg, "press.go", `package needs
+type answerer interface{ AnswerNeed(label string) string }
+func pressAnswer(a answerer) { _ = a.AnswerNeed("Yes") }
+`)},
+	{"a question koto holds answered on a person's press (control)", "", source(apiPkg, "press.go", `package api
+type answerer interface{ AnswerNeed(label string) string }
+func pressAnswer(a answerer) { _ = a.AnswerNeed("Yes") }
+`)},
+	{"the page's server building an option of its own", RuleCtorCaller, source(apiPkg, "option.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/kotorun"
+func f(s string) { _, _ = kotorun.NewOption(s) }
+`)},
+	{"a history read with a flag added", RuleRunnerShape, answerPlant("historyflag.go", `func (r Runner) History(ctx context.Context, id NeedID) error {
+	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, flagText, endOfFlags, id.Arg()}, dir: RootDir})
+}
+`)},
+	{"the answer to a question and the read of its history (control)", "", answerPlant("answer.go", answerCall(answerWords, `, store: s.StoreEnv()`)+`func (r Runner) History(ctx context.Context, id NeedID) error {
+	return r.run(ctx, invocation{args: []string{subDecisions, subHistory, endOfFlags, id.Arg()}, dir: RootDir})
+}
+`)},
+	{"the store settings' own names (control)", "", source(storePkg, "settings.go", `package kotostore
+const (backend = "KOTO_SESSION_BACKEND"; endpoint = "KOTO_SESSION_CLOUD_ENDPOINT"; bucket = "KOTO_SESSION_CLOUD_BUCKET"; region = "KOTO_SESSION_CLOUD_REGION"; pathStyle = "KOTO_SESSION_CLOUD_PATH_STYLE"; access = "KOTO_SESSION_CLOUD_ACCESS_KEY"; secret = "KOTO_SESSION_CLOUD_SECRET_KEY")
+type Settings struct{ env func() []string }
+func Read() Settings { return Settings{env: func() []string { return nil }} }
 `)},
 	{"a test-only environment variable in a raw string", RuleTestEnv, source(plantPkg, "testenvraw.go", "package planted\nimport \"os\"\nfunc f() (string, bool) { return os.LookupEnv(`BUNKI_TEST_ANYTHING`) }\n")},
 	{"a cgo file", RuleCgo, Package{ImportPath: plantPkg, Module: Module, CgoFiles: []string{"x.go"}, Sources: map[string][]byte{}}},

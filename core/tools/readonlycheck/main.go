@@ -12,7 +12,7 @@
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
 // aren't one of the runner's shapes (for niwa: --version, sessions --json, workspace
 // list --json, dispatch, retask --json, workspace make --json, workspace retry --json
-// and lineage list --json; for koto only ten exact shapes: session list
+// and lineage list --json; for koto only twelve exact shapes: session list
 // --steps --execution-dir and session list --execution-dir, each followed
 // by exactly one unchanged Dir parameter's Arg(), which must also be the
 // run's working folder, and, each run from the pinned constant RootDir,
@@ -27,12 +27,17 @@
 // Holder parameter's Arg(), then either --for 120 or --release, and session
 // mode launch, followed by one unchanged niwarun.SessionID parameter's
 // Arg(), --mode auto --by person --at, one unchanged LaunchTime parameter's
-// Arg() and --label dispatch; for claude one shape, the stream protocol's
+// Arg() and --label dispatch, decisions history --, followed by exactly one
+// unchanged NeedID parameter's Arg(), and, run from an unchanged Dir
+// parameter's Arg(), a person's answer to a question: decisions answer
+// --program bunki --by person:owner, followed by one unchanged Option
+// parameter's Arg(), --, and the Arg() of one unchanged SessionName and one
+// unchanged Decision parameter; for claude one shape, the stream protocol's
 // flags and then the Args() of one unchanged Args parameter), on a literal
 // of a runner's validated type (kotorun's Anchor, Dir, NeedID, HarnessID,
-// SessionName, Holder and LaunchTime, niwarun's SessionID and Folder,
+// SessionName, Holder, LaunchTime, Option and Decision, kotostore's Settings, niwarun's SessionID and Folder,
 // child's Args and Program) holding a value outside the type's own
-// constructor, on a reference to kotorun.NewSessionName or NewNeedID outside
+// constructor, on a reference to kotorun.NewSessionName, NewNeedID or NewOption outside
 // core/internal/needs, on an
 // exec.Cmd's Path set from anything but the runner's own
 // lookup of its program, on an *exec.Cmd a runner names or keeps in a package
@@ -43,7 +48,14 @@
 // may read, and on a string literal naming a koto session variable
 // (KOTO_SESSION_...) other than KOTO_SESSION_BACKEND=local in
 // core/internal/kotorun, so koto reads only its local session store and no
-// cloud setting of the core's own reaches it. The data-directory package
+// cloud setting of the core's own reaches it. That has one exception, for the
+// answer to a question: core/internal/kotostore's settings.go may name the
+// seven variables that say where a session's record is kept, which it reads from
+// the settings file of the session that asked and never from bunki-core's own
+// environment, and kotostore.Settings' StoreEnv(), the one way to take the
+// values out, may be called only as the store: of the answer's invocation. No
+// other koto run may be given one, and only the function that starts koto may
+// read it. The data-directory package
 // (core/internal/appdata) is the one broad exception: it may create its
 // directory and set its mode, and import syscall for its lock. The
 // workspace-trust package (core/internal/wstrust) is the one narrow one: it
@@ -60,7 +72,8 @@
 // request or a question may say that a person gave it (child.Answer's ByPerson)
 // only in permreq's Hosted.ApplyAnswer and Hosted.AnswerQuestion, by name or in a
 // literal without field names, and only the answer endpoint's handler may call
-// either.
+// either. Only the handler of a person's press on a question's option,
+// core/internal/api's pressAnswer, may call kotorun's AnswerNeed.
 //
 // child is held one way more, since rules on syntax can be got around by code
 // written to: pinned.go holds the SHA-256 of its command.go, which alone may

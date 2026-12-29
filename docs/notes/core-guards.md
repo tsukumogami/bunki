@@ -25,7 +25,7 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in ten
+directories (niwa refuses a search path holding any other). koto runs in twelve
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
 session list --execution-dir <folder>`, each run from that folder, and `koto
 decisions open --person owner --at <anchor> --format v1`, `koto decisions
@@ -35,9 +35,14 @@ content read -- <identity>`, `koto wait show
 session mode lease <session-id> --holder <holder> --for 120` and the same
 with `--release` in place of `--for 120`, and the auto launch, `koto session
 mode launch <session-id> --mode auto --by person --at <time> --label
-dispatch`, which nothing calls yet, each run from `/`, with
+dispatch`, which nothing calls yet, and the read of what stands on a question,
+`koto decisions history -- <identity>`, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
-`KOTO_SESSION_` variable. One more package may start a program:
+`KOTO_SESSION_` variable. The twelfth is a person's answer to a question, `koto
+decisions answer --program bunki --by person:owner --option=<label> --
+<session> <decision id>`, run from the instance folder of the session that asked
+and with that session's own store settings in place of the local ones
+("The settings an answer runs with", below). One more package may start a program:
 `core/internal/child`, which starts, feeds, interrupts and ends one Claude
 Code process for a session. Only `core/internal/hostproc` calls it, for the session
 manager, which bunki-core opens only when it's given niwa's library
@@ -91,7 +96,7 @@ dial, only `core/internal/niwarun` may
 run niwa, only `core/internal/kotorun` may run koto and only
 `core/internal/child` may run claude), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to ten exact shapes, the lease's take and release and
+values and koto's to twelve exact shapes, the lease's take and release and
 the auto launch among them, each built from a `niwarun.SessionID` and a
 `kotorun.Holder` or `kotorun.LaunchTime` with `dir:` `RootDir`: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
@@ -188,6 +193,37 @@ adds them there. Every package under `core/internal` is checked, whether or
 not the binary holds it yet, but `core/internal/lintfixture`. The sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
+
+## The settings an answer runs with
+
+One koto run, the answer to a question, gets the settings that say where the
+asking session's record is kept, since koto refuses an answer whose record it
+can't reach. `core/internal/kotostore` reads them from `.claude/settings.json` in
+that session's own instance folder, only when a person presses an answer or a
+card asks once whether it can have buttons, and keeps nothing. It refuses a file
+that lies outside the instance once links are followed, one other users can read,
+and one that lacks a name koto needs. It never fills a missing one in.
+
+`readonlycheck` holds this to one narrow way (rules `koto-backend`,
+`store-settings`, `runner-shape`, `perm-answer`):
+
+- Only `core/internal/kotostore/settings.go` may name the seven variables, and
+  no other `KOTO_SESSION_` name. That package never reads bunki-core's own
+  environment.
+- `Settings.StoreEnv()` is the one way to take the values out, and may stand only
+  as the `store:` of the answer's invocation in kotorun. No other koto run may
+  have a `store:`, the history read included, and only `run` may read it.
+- The answer has one shape, with one person, one program name and a validated
+  option, session name and decision id. `kotorun.NewOption` is called only from
+  `core/internal/needs`, on the labels koto keeps for the question.
+- Only `pressAnswer` in `core/internal/api`, the handler of a person's press, may
+  call `AnswerNeed`.
+
+`Settings` prints as a fixed word in every `fmt` form and in JSON, and its
+errors say only which kind of thing was wrong. Two limits stand: another program
+of the same user can read koto's environment while koto runs, and Go can't
+promise that a key is wiped from memory once it was read. A niwa command that
+gives an answer these settings itself could one day replace reading the file.
 
 ## The page's address
 
