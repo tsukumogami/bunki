@@ -6,10 +6,13 @@
 // itself at 1000 MB.
 import { strict as assert } from "node:assert";
 import { spawn, type ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { memory, parents, readParents, readStatus, readTop, under } from "../scripts/testwatch.mjs";
-import { copyWith, PASSES } from "./runnercopy";
+import { copyWith, PASSES, type Copy } from "./runnercopy";
 
 const MB = 2 ** 20;
 
@@ -165,12 +168,50 @@ test("two looks that fail, one that works and two more don't end the run", (t) =
   assert.ok(copy.file("looks.txt").length >= 5, `${copy.file("looks.txt").length} looks`);
 });
 
-test("a test file that takes longer than the time limit fails the run", (t) => {
-  const run = copyWith(t, { "a.test.ts": lasts(20000), "b.test.ts": PASSES }).run(["--test-timeout=5000"]);
+// Loaded into the runner before it starts: node's test runner gets no time limit,
+// so what a run says about one is the runner's own, whatever this node does.
+const NODE_TIMES_NOTHING = `import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) => spawn(command, args.filter((arg) => !arg.startsWith("--test-timeout=")), options);
+syncBuiltinESMExports();`;
+
+function timedByTheRunner(copy: Copy, args: string[]) {
+  writeFileSync(join(copy.root, "notimes.mjs"), NODE_TIMES_NOTHING);
+  return copy.run(args, ["--import", pathToFileURL(join(copy.root, "notimes.mjs")).href]);
+}
+
+// Each would go on for two minutes, far past the limit and the grace.
+const HANGS = {
+  "inside a test": lasts(120_000),
+  "before its first test": `${NOTES_PID}
+    await new Promise((done) => setTimeout(done, 120000));`,
+  "and keeps its process busy": `${NOTES_PID}
+    import { test } from "node:test"; test("is busy", () => { const end = Date.now() + 120000; while (Date.now() < end); });`,
+};
+for (const [how, text] of Object.entries(HANGS)) {
+  test(`a test file that hangs ${how} is ended and named, and the others go on`, async (t) => {
+    const copy = copyWith(t, { "a.test.ts": text, "b.test.ts": PASSES });
+    const run = timedByTheRunner(copy, ["--test-timeout=5000"]);
+    assert.equal(run.status, 1);
+    const says = /^npm test: test\/a\.test\.ts took longer than 5 s and was ended\.$/gm;
+    assert.equal(run.stderr.match(says)?.length, 2, `not said at once and at the end: ${run.stderr}`);
+    assert.match(run.stdout, /^(#|ℹ) pass 1$/m);
+    await until("the process is still there", () => !alive(Number(copy.file("pid.txt"))));
+  });
+}
+
+test("a test file that ends by itself after the time limit fails the run and is named", (t) => {
+  const run = timedByTheRunner(copyWith(t, { "a.test.ts": lasts(5500) }), ["--test-timeout=5000"]);
   assert.equal(run.status, 1);
-  assert.match(run.stdout, /^not ok \d+ - .*a\.test\.mjs$/m);
-  assert.match(run.stdout, /timed out after 5000ms/);
   assert.match(run.stdout, /^(#|ℹ) pass 1$/m);
+  assert.match(run.stderr, /^npm test: test\/a\.test\.ts took longer than 5 s\.$/m);
+});
+
+test("node gets the time limit too, and its own report says which test hung", (t) => {
+  const run = copyWith(t, { "a.test.ts": lasts(120_000) }).run(["--test-timeout=5000"]);
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /timed out after 5000ms/);
 });
 
 for (const [name, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129], ["SIGALRM", 142]] as const) {

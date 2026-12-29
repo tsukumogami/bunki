@@ -21,7 +21,14 @@ import { Worker } from "node:worker_threads";
 const started = process.env.BUNKI_TEST_STARTED;
 const runner = Number(process.env.BUNKI_TEST_RUNNER);
 if (started !== undefined) {
-  writeFileSync(join(started, String(process.pid)), basename(fileURLToPath(import.meta.url)));
+  const bundle = basename(fileURLToPath(import.meta.url));
+  writeFileSync(join(started, String(process.pid)), bundle);
+  // A file that ends by itself after its time limit says so.
+  process.on("exit", () => {
+    if (process.uptime() * 1000 > Number(process.env.BUNKI_TEST_LIMIT)) {
+      writeFileSync(join(started, `late-${process.pid}`), bundle);
+    }
+  });
 }
 
 // A test process whose runner is gone has nobody left to stop it, so it ends

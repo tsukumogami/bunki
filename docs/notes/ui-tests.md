@@ -24,8 +24,9 @@ any setting it doesn't know, before it builds anything. The settings:
 - `--memory-limit=<MB>`: how much memory one file's process may hold, 8192
   unless given.
 - `--test-timeout=<ms>`: how long one file may take, 1800000 (30 minutes) unless
-  given. This one is node's own. The longest file takes about 4 minutes on an
-  ordinary hosted run and has come to 10 on a slow one.
+  given. It's that long because the longest file, about 4 minutes on an ordinary
+  hosted run, has taken more than 10 on a slow hosted Linux machine. node gets
+  the same limit, and the runner holds each file to it as well (below).
 
 node counts a file with no test that matches the name pattern as passed, so
 look at the count of tests in a filtered run.
@@ -59,6 +60,13 @@ together with its file, the output names the file, and the run fails. node's own
 test runner is held to the same limit, and ends the whole run. A file's process
 that grew before it noted its name is ended too, and the output says that the
 file isn't known.
+
+The runner times each file too. node's own report of a timeout comes first where
+it works, but some versions (26.15) name only the test that hung, not its file.
+So a file whose process is still there 5 seconds after the limit is ended with
+everything under it, and the output says `test/<file> took longer than <limit>
+and was ended.` A file that passes the limit and then ends by itself is named as
+well. Either way the run fails.
 
 The memory has to include what the system compressed or swapped out: the text of
 a failed comparison compresses so well that the resident size stays small. On

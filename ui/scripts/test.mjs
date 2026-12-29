@@ -4,7 +4,8 @@
 // refused before a test runs, so a mistyped argument can't pass unnoticed.
 //
 // It puts testsetup.mjs into every bundle, and while the tests run it looks at
-// their processes every two seconds and ends one that holds too much memory.
+// their processes every two seconds and ends one that holds too much memory or
+// takes too long.
 // docs/notes/ui-tests.md says why.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -26,6 +27,9 @@ const LOOK_EVERY_MS = 2000;
 // row the run ends: nobody would see a test process grow.
 const LOOK_AGAIN_MS = 500;
 const FAILED_LOOKS = 3;
+// How long past the time limit a file is left to node, whose own report says
+// which test was running. Not every version of node ends or names the file.
+const GRACE_MS = 5000;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, ".test-build");
@@ -69,6 +73,7 @@ options.delete("--memory-limit");
 if (!options.has("--test-timeout")) {
   options.set("--test-timeout", "1800000");
 }
+const timeLimit = Number(options.get("--test-timeout"));
 
 rmSync(out, { recursive: true, force: true });
 await esbuild.build({
@@ -93,7 +98,11 @@ const bundleOf = (file) => file.replace(/\.tsx?$/, ".mjs");
 const node = spawn(
   process.execPath,
   ["--test", ...[...options].map(([name, value]) => `${name}=${value}`), ...files.map((f) => join(out, bundleOf(f)))],
-  { stdio: "inherit", cwd: root, env: { ...process.env, BUNKI_TEST_STARTED: started, BUNKI_TEST_RUNNER: String(process.pid) } },
+  {
+    stdio: "inherit",
+    cwd: root,
+    env: { ...process.env, BUNKI_TEST_STARTED: started, BUNKI_TEST_RUNNER: String(process.pid), BUNKI_TEST_LIMIT: String(timeLimit) },
+  },
 );
 
 function signal(pid, name) {
@@ -115,14 +124,14 @@ function endAll() {
   }
   ended = true;
   signal(node.pid, "SIGSTOP");
-  let all = [];
+  let below = [];
   try {
-    all = under(parents(), node.pid);
+    below = under(parents(), node.pid);
   } catch (error) {
     console.error(`npm test: the test processes couldn't be listed, so they end themselves. ${error.message}`);
   }
   try {
-    for (const pid of all) signal(pid, "SIGKILL");
+    for (const pid of below) signal(pid, "SIGKILL");
   } finally {
     signal(node.pid, "SIGKILL");
   }
@@ -149,12 +158,50 @@ function fileOf(pid) {
   return files.find((f) => bundleOf(f) === bundle);
 }
 
+const nameOf = (file) => (file === undefined ? "a test process whose file isn't known" : `test/${file}`);
 const size = (bytes) => `${Math.round(bytes / 2 ** 20)} MB`;
+const tookLonger = `took longer than ${timeLimit % 60_000 === 0 ? `${timeLimit / 60_000} min` : `${timeLimit / 1000} s`}`;
+
+// endFile ends a file's process and what its tests started, and says whether it
+// did. A number can belong to somebody else's process by now, so it looks again.
+function endFile(pid, because = pid) {
+  const now = parents();
+  const below = under(now, pid);
+  if (now.get(pid) !== node.pid || !(because === pid || below.includes(because))) {
+    return false;
+  }
+  for (const each of [pid, ...below]) signal(each, "SIGKILL");
+  return true;
+}
+
+// When a look first saw each file's process.
+const since = new Map();
+
+function lookAtTime(pids) {
+  for (const pid of since.keys()) if (!pids.includes(pid)) since.delete(pid);
+  for (const pid of pids) {
+    if (!since.has(pid)) since.set(pid, performance.now());
+    if (performance.now() - since.get(pid) > timeLimit + GRACE_MS && endFile(pid)) {
+      problem(`${nameOf(fileOf(pid))} ${tookLonger} and was ended.`);
+    }
+  }
+}
+
+// A file can also pass the limit and still end by itself, within the grace: in
+// some versions node ends only the test that hangs. testsetup.mjs notes those.
+function endedLate() {
+  return readdirSync(started)
+    .filter((name) => name.startsWith("late-"))
+    .map((name) => readFileSync(join(started, name), "utf8"))
+    .map((bundle) => `${nameOf(files.find((f) => bundleOf(f) === bundle))} ${tookLonger}.`);
+}
 
 function look() {
   const seen = parents();
+  const pids = [...seen].filter(([, parent]) => parent === node.pid).map(([pid]) => pid);
+  lookAtTime(pids);
   // Each file's process, and the ones its tests started.
-  const mine = [...seen].filter(([, parent]) => parent === node.pid).map(([pid]) => [pid, ...under(seen, pid)]);
+  const mine = pids.map((pid) => [pid, ...under(seen, pid)]);
   const held = memory([node.pid, ...mine.flat()]);
   const over = (pid) => (held.get(pid) ?? 0) > limit;
   const says = (pid) => `held ${size(held.get(pid))} of memory, over the limit of ${size(limit)}, and was ended`;
@@ -164,18 +211,10 @@ function look() {
   }
   for (const [pid, ...below] of mine) {
     const large = [pid, ...below].find(over);
-    if (large === undefined) {
+    if (large === undefined || !endFile(pid, large)) {
       continue;
     }
-    // A number can belong to somebody else's process by now.
-    const now = parents();
-    const still = under(now, pid);
-    if (now.get(pid) !== node.pid || !(large === pid || still.includes(large))) {
-      continue;
-    }
-    for (const each of [pid, ...still]) signal(each, "SIGKILL");
-    const file = fileOf(pid);
-    const what = file === undefined ? "a test process whose file isn't known" : `test/${file}`;
+    const what = nameOf(fileOf(pid));
     problem(`${large === pid ? what : `a process started by ${what}`} ${says(large)}.`);
   }
 }
@@ -209,6 +248,7 @@ node.on("error", (error) => {
 node.on("exit", (code) => {
   ended = true;
   clearTimeout(next);
+  problems.push(...endedLate());
   for (const text of problems) console.error(`npm test: ${text}`);
   process.exit(problems.length > 0 ? 1 : (code ?? 1));
 });
