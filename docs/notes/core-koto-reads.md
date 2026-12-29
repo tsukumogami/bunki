@@ -458,6 +458,7 @@ trees there are.
 - A read that failed keeps the needs of the last good one, with `read_failed`.
   One koto left part of the tree out of keeps those of the last whole one, with
   `unread`, but for the ones it names in `elsewhere` or `settled` (`needs.Moved`).
+  One that was in either and that it names as the person's is a need again.
   `slow` is set when the answer is over 20 seconds old and the next is
   over 3 seconds late. There are no tries between cycles.
 - The entry holds when a need was raised, not its age: the read's end less koto's

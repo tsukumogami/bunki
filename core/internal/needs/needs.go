@@ -179,8 +179,9 @@ func AddresseeTask(on pagedata.Addressee, listed []tasks.Task) string {
 // Moved takes in what now, a later answer that may lack part of the tree,
 // says for certain of before's questions: one that now waits on somebody else
 // or is settled leaves before's needs, one that came to the person or is settled
-// leaves its Elsewhere, and one that's open again its Settled. What now merely
-// leaves out stays.
+// leaves its Elsewhere, and one that's open again its Settled. One that came to
+// the person is among the needs then. What now merely leaves out stays, and a need
+// that before had nowhere isn't added.
 func Moved(before, now Answer) Answer {
 	needs, raisers := []pagedata.Need{}, []kotorun.SessionName(nil)
 	for _, n := range before.Needs {
@@ -188,8 +189,13 @@ func Moved(before, now Answer) Answer {
 			needs = append(needs, n)
 		}
 	}
-	for _, r := range before.Raisers {
-		if slices.ContainsFunc(needs, func(n pagedata.Need) bool { return n.RaisedBy.Name == r.Arg() }) {
+	for _, n := range now.Needs {
+		if names(before.Elsewhere, n.Identity) || slices.Contains(before.Settled, n.Identity) {
+			needs = append(needs, n)
+		}
+	}
+	for _, r := range slices.Concat(before.Raisers, now.Raisers) {
+		if !slices.Contains(raisers, r) && slices.ContainsFunc(needs, func(n pagedata.Need) bool { return n.RaisedBy.Name == r.Arg() }) {
 			raisers = append(raisers, r)
 		}
 	}

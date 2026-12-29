@@ -829,6 +829,10 @@ func TestNeedsNameWhomAnotherQuestionWaitsOn(t *testing.T) {
 		{"partly read, that one not named", partly(two), "ok, unread: two", "1 settled"},
 		{"open again, for a session", partly(to(one, "session:anchor-s-b")), "ok, unread: two", "1 session anchor-s-b d-b"},
 		{"for a session, then settled", partly(settled(to(one, "session:anchor-s-b"))), "ok, unread: two", "1 settled"},
+		{"partly read, back to the person", partly(one), "ok, unread: two one", ""},
+		{"partly read, settled again", partly(settled(one)), "ok, unread: two", "1 settled"},
+		{"partly read, open for the person again", partly(one), "ok, unread: two one", ""},
+		{"partly read, a need nobody named before", partly(need("report-check", 3, "three", 0)), "ok, unread: two one", ""},
 		{"both for the person once more", asks(one, two), "ok: one two", ""},
 		{"for a session that isn't listed", asks(one, to(two, "session:anchor-gone")), "ok: one", "2 session anchor-gone "},
 		{"for another person", asks(one, to(two, "person:someone")), "ok: one", "2 person someone "},
@@ -862,9 +866,38 @@ func TestNeedsTakenOverMoveToASession(t *testing.T) {
 	c.tell("s-a", partly(strings.Replace(one, "person:owner", "session:anchor-s-c", 1)))
 	join()
 	c.goes(8 * time.Second)
-	c.wantNeeds("partly read", "d-a", "ok, unread: two")
-	if e, _ := c.needsOf("d-a"); len(e.Elsewhere) != 1 || e.Elsewhere[0].WaitingOn.ID != "d-c" {
-		t.Errorf("the questions for somebody else are %+v, want the one for d-c", e.Elsewhere)
+	forC := func(when, want string) {
+		t.Helper()
+		c.wantNeeds(when, "d-a", want)
+		if e, _ := c.needsOf("d-a"); len(e.Elsewhere) != 1 || e.Elsewhere[0].WaitingOn.ID != "d-c" {
+			t.Errorf("%s, the questions for somebody else are %+v, want the one for d-c", when, e.Elsewhere)
+		}
+	}
+	forC("partly read", "ok, unread: two")
+	c.tell("s-a", partly())
+	c.goes(8 * time.Second)
+	forC("partly read, neither named", "ok, unread: two")
+	c.tell("s-a", partly(one))
+	c.goes(8 * time.Second)
+	c.wantNeeds("partly read, back to the person", "d-a", "ok, unread: one two")
+	if e, _ := c.needsOf("d-a"); len(e.Elsewhere) != 0 {
+		t.Errorf("back to the person, the questions for somebody else are %+v, want none", e.Elsewhere)
+	}
+}
+
+// A tree that took over nothing but a question for a session still has an answer
+// to keep when its own first read fails.
+func TestFailedReadKeepsATakenOverQuestion(t *testing.T) {
+	c, join := newJoining(t, "/ws:c")
+	c.tell("s-b", asks(strings.Replace(need("report-check", 1, "one", 0), "person:owner", "session:anchor-s-c", 1)))
+	c.working("/ws", "s-a", "s-b", "s-c")
+	c.goes(6 * time.Second)
+	c.tell("s-a", "")
+	join()
+	c.goes(8 * time.Second)
+	e, _ := c.needsOf("d-a")
+	if !e.ReadFailed || len(e.Elsewhere) != 1 {
+		t.Errorf("after a failed read, read_failed is %t and the questions for somebody else are %+v, want the one kept", e.ReadFailed, e.Elsewhere)
 	}
 }
 

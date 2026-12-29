@@ -95,13 +95,15 @@ type needTree struct {
 	joined time.Time
 
 	// taken are the needs taken over from the entries of trees that joined, with
-	// their raisers. They're shown beside held's until a whole answer that began
+	// their raisers, the questions for somebody else and the settled ones, each
+	// where a partial answer since has moved it. They're shown beside held's until a whole answer that began
 	// since the last of them joined, which is compared with them too (took).
 	taken needs.Answer
 
 	// number is the last read's. status and failed say how it went: failed when
 	// there's an answer from before it to keep. some is the last good answer,
-	// whole the last one koto left nothing out of, held the one that's shown and
+	// whole the last one koto left nothing out of, with the questions that partial
+	// ones since have moved (needs.Moved), held the one that's shown and
 	// good when the last good one came.
 	number            int
 	status            string
@@ -252,6 +254,11 @@ func (t *needTree) shows() needs.Answer {
 		own = *t.held
 	}
 	return beside(own, t.taken)
+}
+
+// tookOver says whether t has any question taken over from a tree that joined.
+func (t *needTree) tookOver() bool {
+	return len(t.taken.Needs)+len(t.taken.Elsewhere)+len(t.taken.Settled) > 0
 }
 
 // beside is a with the needs, the raisers, the questions for somebody else and
@@ -479,20 +486,25 @@ func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 		last = t.some
 	}
 	if a.Status != pagedata.NeedsOK {
-		t.failed, t.held = last != nil || len(t.taken.Needs) > 0, last
+		t.failed, t.held = last != nil || t.tookOver(), last
 		return nil
 	}
-	first := last == nil && len(t.taken.Needs) == 0
+	first := last == nil && !t.tookOver()
 	held := a
 	if !a.Unread {
 		t.whole = &a
 		if t.joined.IsZero() {
 			t.taken = needs.Answer{}
 		}
-	} else if t.whole != nil {
-		whole := needs.Moved(*t.whole, a)
-		t.whole = &whole
-		held.Needs, held.Raisers, held.Elsewhere, held.Settled = whole.Needs, whole.Raisers, whole.Elsewhere, whole.Settled
+	} else {
+		if t.tookOver() {
+			t.taken = needs.Moved(t.taken, a)
+		}
+		if t.whole != nil {
+			whole := needs.Moved(*t.whole, a)
+			t.whole = &whole
+			held.Needs, held.Raisers, held.Elsewhere, held.Settled = whole.Needs, whole.Raisers, whole.Elsewhere, whole.Settled
+		}
 	}
 	t.some, t.held, t.failed, t.good = &a, &held, false, r.Ended.Round(0)
 	after, raised := t.shows().Needs, map[string]string{}

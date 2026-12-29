@@ -707,11 +707,12 @@ function leadLine(open: readonly WaitItem[], ctx: WaitContext, max: number = LIN
 // can't push the conversation down the window.
 export const HEADER_ITEMS = 8;
 
-// whole is the header's list of a wait's items, unmet first, then met with
-// " (done)", each group in lead order, at most HEADER_ITEMS of them and a
+// whole is the header's list of a wait's items, those that still hold it first,
+// in the line's order, then the met and the settled ones with " (done)", at most HEADER_ITEMS of them and a
 // "+N more" line for the rest, and when it was recorded.
 function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
-  const all = [...ordered.filter(unmet), ...ordered.filter((i) => !unmet(i))];
+  const open = openItems(ordered, ctx);
+  const all = [...open, ...ordered.filter((i) => !open.includes(i))];
   const items = all.slice(0, HEADER_ITEMS).map((i) => {
     const words = itemWords(i, ctx);
     return cutLine(unmet(i) || words === QUESTION_DONE ? words : `${words} ${DONE}`);

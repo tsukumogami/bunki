@@ -226,13 +226,14 @@ test("a settled question waits on nobody: it's done in the header's list, and le
   const more = drawn([asks(PORT), { kind: "checks", checks: ["build"], met: false }], settled);
   assert.match(more.row, /Waiting on checks: build/);
   assert.doesNotMatch(more.row, /\+1 more/, "nor does it count as more");
+  assert.deepEqual(more.header, ["Waiting on checks: build", "Question (done)"], "it's listed after what still holds the wait");
 });
 
 test("with one question to the person and one to another session, only the first reads Waiting on you", () => {
   for (const items of [[asks(PORT), asks(COLOUR)], [asks(COLOUR), asks(PORT)]]) {
     const page = drawn(items, { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour")] });
     assert.match(page.row, /Waiting on you: Ask Pick a colour \+1 more/, "the person's leads, whatever koto's order");
-    assert.deepEqual([...page.header].sort(), ["Waiting on port-keeper", "Waiting on you: Ask Pick a colour"]);
+    assert.deepEqual(page.header, ["Waiting on you: Ask Pick a colour", "Waiting on port-keeper"], "and in the header's list");
     assert.deepEqual(page.rail.waiting.ids, ["asker"]);
     assert.equal(cardsOf(page.rail.band.trees).flatMap((c) => c.items).length, 1, "one card, for the person's");
   }
