@@ -14,7 +14,7 @@ import {
   type StartWarnings,
 } from "./api";
 import { useAskStates, useShownTrees } from "./askStates";
-import { Chooser, WORKSPACES_HEADING } from "./Chooser";
+import { Chooser, listedState, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
@@ -299,13 +299,15 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // over, with the items it found, or null when there's no new answer: the
   // app refused or failed the check, or the read got no document. Only that
   // read settles it (gotSetup), not another one that was under way.
-  const [setupReads, setSetupReads] = useState(0);
+  // keepsForm marks a read nobody asked for.
+  const [{ setupReads, keepsForm }, setSetupReads] = useState({ setupReads: 0, keepsForm: false });
   // setupOut says that read is out.
   const [setupOut, setSetupOut] = useState(false);
-  const askSetup = useCallback(() => {
+  const askSetup = useCallback((byItself = false) => {
     setSetupOut(true);
-    setSetupReads((n) => n + 1);
+    setSetupReads((was) => ({ setupReads: was.setupReads + 1, keepsForm: byItself }));
   }, []);
+  const readByItself = useCallback(() => askSetup(true), [askSetup]);
   const awaitingSetup = useRef<((items: SetupItem[] | null) => void)[]>([]);
   // askedAgainOver is the document a workspace that reads again has had the
   // form read once more for. A read that got none is asked for again with the
@@ -349,22 +351,31 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           },
     [bridge, askSetup],
   );
-  // While the title bar's menu or the Workspaces screen shows the workspaces,
-  // they're read again by themselves (workspaceReads.ts), which says nothing
-  // unless the answer does. The page's first read is out until it has one.
+  // The workspaces are read again and again by themselves (workspaceReads.ts)
+  // while the title bar's menu, the Workspaces screen or the new-session form
+  // shows them, and while something is wrong: the last read brought no list, or
+  // a list without the window's workspace. That says nothing unless the answer
+  // does. The page's first read is out until it has one.
   const [menuShown, setMenuShown] = useState(false);
   const reading = setupOut || (workspaces === null && !notRead);
-  useWorkspaceReads(presence, menuShown || screen.name === "workspaces", reading, askSetup);
+  const own = listedState(workspaces, root ?? "");
+  const amiss = notRead || (workspaces !== null && (own === "unknown" || (own === "gone" && typeof root === "string")));
+  const resting = useWorkspaceReads(presence, menuShown || screen.name === "workspaces" || formOpen || amiss, reading, readByItself);
+  // The form's own reads, one a turn while its workspace is missing, rest too.
+  const formTurn = useRef(listTurn);
+  if (!resting.current) {
+    formTurn.current = listTurn;
+  }
   const readingNow = useRef(reading);
   readingNow.current = reading;
   const showMenu = useCallback(
     (shown: boolean) => {
       setMenuShown(shown);
       if (shown && !readingNow.current) {
-        askSetup();
+        readByItself();
       }
     },
-    [askSetup],
+    [readByItself],
   );
   const askedOnOpen = useRef(false);
   useEffect(() => {
@@ -1148,6 +1159,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   return (
     <Frame
       root={root ?? null}
+      menuOpen={menuShown}
       storage={frameStorage}
       main={region}
       // The pane beside the open conversation, which other views don't have.
@@ -1299,8 +1311,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           workspace={root}
           none={none}
           problems={fullList?.problems}
-          turn={listTurn}
+          turn={formTurn.current}
           setupReads={setupReads}
+          keepsForm={keepsForm}
           onSetupRead={gotSetup}
           bridge={bridge}
         />

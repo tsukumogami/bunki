@@ -416,7 +416,14 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   // The title bar's menu, while it's open, lies over all of them.
   const over = [".veil", ".tasks.over", ".row-card", ".topbar:has(.workspace-menu)"];
   assert.ok(Number(of(".row-card")["z-index"]) > Number(of(".tasks.over")["z-index"]));
-  assert.ok(Number(of(".topbar:has(.workspace-menu)")["z-index"]) > Number(of(".row-card")["z-index"]));
+  const bar = Number(of(".topbar:has(.workspace-menu)")["z-index"]);
+  assert.ok(bar > Number(of(".row-card")["z-index"]));
+  // The pane, its fold button and the sheet are there too: whatever has a level
+  // of its own, the bar's open menu has a higher one.
+  const levels = rules.flatMap((r) => (r.type === "rule" ? r.declarations.filter((d) => d.property === "z-index").map((d) => [r.selectors.join(", "), Number(d.value)] as const) : []));
+  assert.deepEqual(levels.filter(([selector, level]) => level >= bar && selector !== ".topbar:has(.workspace-menu)"), []);
+  assert.equal(of(".topbar")["position"], "relative", "without it the bar's level counts for nothing");
+  assert.equal(of(".topbar")["overflow"], undefined, "the bar cuts its menu off");
   // Nothing in the main area is drawn over the layer.
   const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => over.includes(s)) ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
   assert.ok(Math.max(...others) < Number(of(".veil")["z-index"]));

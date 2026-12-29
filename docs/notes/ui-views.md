@@ -495,12 +495,18 @@ changes through, so the arrow keys open the menu with a click on its button. The
 only closes the menu. The bar lies over the page while the menu is open (`.topbar:has(.workspace-menu)`),
 and can't be dragged then, since a drag region takes the press that would close the menu.
 
-While the menu or the screen shows, `ui/src/workspaceReads.ts` has the workspaces read again 5 seconds
-after each read has ended. Each read runs `niwa workspace list` once. The reads go on in a window
-without the focus. They rest while the page is hidden, and from `IDLE_MS` (`presence.ts`) after the
-last input or focus. The next one, or the page coming back into sight, reads at once. Chromium doesn't
-call every minimized window's page hidden, so one left with the menu or the screen open may read
-for up to those five minutes more. These reads say nothing by themselves: an answer equal to the last
+`ui/src/workspaceReads.ts` has the workspaces read again 5 seconds after each read has ended, while
+the menu, the screen or the new-session form shows, and on any screen while the last read brought no
+list or one without the window's own workspace (`amiss` in App.tsx). Each read runs
+`niwa workspace list` once. The reads go on in a window without the focus. They rest while the page is
+hidden, and from `IDLE_MS` (`presence.ts`) after the last input or focus. The next one, or the page
+coming back into sight, reads at once. The desktop app's windows aren't throttled in the background,
+so a minimized one counts as in sight, and it's the five minutes that end its reads. At all other
+times the workspaces are read once as the window gets the focus or comes back into sight, if the last
+read is 5 seconds old, and on no timer: a window with nothing wrong has no niwa process started for it.
+So a workspace renamed while its window keeps the focus has its old name there until the next of these
+reads. One that nobody asked for and that finds niwa not ready leaves an open form as it is
+(`keepsForm` in NewTask.tsx). These reads say nothing by themselves: an answer equal to the last
 changes nothing on the page, and one that misses no workspace the last one had doesn't ask for a new
 session list (`hear` in `ui/src/unread.ts`), or "niwa no longer lists the workspace" would go and come
 back with each of them.

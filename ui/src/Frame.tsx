@@ -27,6 +27,9 @@ interface Props {
   // top is what the title bar holds, and band what runs over the main area
   // without scrolling with it. covered says that a list lies over the band.
   top: ReactNode;
+  // menuOpen says a menu of the title bar is open. It lies over all the rest,
+  // so Escape closes it first, and the frame leaves that one to it.
+  menuOpen?: boolean | undefined;
   band: (covered: boolean) => ReactNode;
   // place names what the main area shows. A list laid over it goes when that
   // changes, whoever changed it: a notification, say.
@@ -94,7 +97,7 @@ function windowWidth(): number {
 // The fold button is one element in every shape, which keeps its place on the
 // screen and the keyboard's focus. The main area stays mounted under a pane in its
 // place, so a conversation keeps where it was scrolled to and what's typed in it.
-export function Frame({ root, storage, top, band, place, items, find, list, main, pane: held, children }: Props) {
+export function Frame({ root, storage, top, menuOpen = false, band, place, items, find, list, main, pane: held, children }: Props) {
   const [width, setWidth] = useState(windowWidth);
   const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : read(storage, root) }));
   // A window that moves to another workspace takes that one's folds and widths.
@@ -344,6 +347,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const escape = useRef<(event: globalThis.KeyboardEvent) => boolean>(() => false);
   useLayoutEffect(() => {
     escape.current = (event) => {
+      if (menuOpen) {
+        return false;
+      }
       const text = (event.target as { value?: unknown } | null)?.value;
       return putAway("away") || ((typeof text !== "string" || text === "") && uncover());
     };

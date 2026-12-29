@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { IDLE_MS, type InputEvent, type PresenceHost } from "./presence";
 
-// The list of workspaces is read again by itself while the page shows it, in the
-// title bar's menu or on the Workspaces screen, and at no other time. Each read
-// has bunki-core run `niwa workspace list` once.
+// The list of workspaces is read again by itself, again and again while the page
+// shows it or something is wrong with it, and otherwise once as the person comes
+// back to the window. App.tsx says when. Each read has bunki-core run
+// `niwa workspace list` once, so with nothing wrong and nobody coming a window
+// starts none.
 
 // WORKSPACES_AGAIN_MS is how long after one read's end the next one begins.
 export const WORKSPACES_AGAIN_MS = 5000;
@@ -18,26 +20,58 @@ interface Reads {
   out(is: boolean): void;
 }
 
-// useWorkspaceReads calls read again and again while shown is true, each time
+// useWorkspaceReads calls read again and again while often is true, each time
 // WORKSPACES_AGAIN_MS after the last read ended; reading says one is out. It
 // rests while the page is hidden, and once IDLE_MS have gone by since the last
 // input or focus, so a window that was left reads nothing for hours. The first
 // input or focus, or the page coming back into sight, has it read at once and go
 // on. A minimized window whose page doesn't count as hidden rests only after
-// IDLE_MS. With no host, as in tests of other views, nothing is read by itself.
-export function useWorkspaceReads(host: PresenceHost | undefined, shown: boolean, reading: boolean, read: () => void): void {
+// IDLE_MS. While often is false it reads once when the window gets the focus or
+// comes back into sight, unless the last read ended less than
+// WORKSPACES_AGAIN_MS ago. What it gives says whether it rests, for reads the
+// page makes besides. With no host, as in tests of other views, nothing is read
+// by itself.
+export function useWorkspaceReads(host: PresenceHost | undefined, often: boolean, reading: boolean, read: () => void): RefObject<boolean> {
   const latest = useRef(read);
   latest.current = read;
   const reads = useRef<Reads | null>(null);
+  const rests = useRef(false);
+  const out = useRef(reading);
+  out.current = reading;
+  // endedAt is when the last read ended.
+  const endedAt = useRef(0);
+  useEffect(() => {
+    if (host !== undefined && !reading) {
+      endedAt.current = host.now();
+    }
+  }, [host, reading]);
 
   useEffect(() => {
-    if (host === undefined || !shown) {
+    if (host === undefined || often) {
       return;
     }
-    // What shows the list is nearly always a press just now.
+    const back = () => {
+      if (!out.current && !host.hidden() && host.now() - endedAt.current >= WORKSPACES_AGAIN_MS) {
+        // Both events can come at once, before the page has heard of the read.
+        endedAt.current = host.now();
+        latest.current();
+      }
+    };
+    host.addEventListener("focus", back, false);
+    host.addEventListener("visibilitychange", back, false);
+    return () => {
+      host.removeEventListener("focus", back, false);
+      host.removeEventListener("visibilitychange", back, false);
+    };
+  }, [host, often]);
+
+  useEffect(() => {
+    if (host === undefined || !often) {
+      return;
+    }
+    // What starts these reads is nearly always a press just now.
     let seenAt = host.now();
     let timer: unknown = null;
-    let resting = false;
     let pointer: { x: number; y: number } | null = null;
     const stop = () => {
       if (timer !== null) {
@@ -49,15 +83,15 @@ export function useWorkspaceReads(host: PresenceHost | undefined, shown: boolean
     const due = () => {
       timer = null;
       if (host.now() - seenAt >= IDLE_MS) {
-        resting = true;
+        rests.current = true;
       } else {
         latest.current();
       }
     };
     const seen = () => {
       seenAt = host.now();
-      if (resting && !host.hidden()) {
-        resting = false;
+      if (rests.current && !host.hidden()) {
+        rests.current = false;
         latest.current();
       }
     };
@@ -83,16 +117,17 @@ export function useWorkspaceReads(host: PresenceHost | undefined, shown: boolean
         seen();
       } else if (timer !== null) {
         stop();
-        resting = true;
+        rests.current = true;
       }
     };
     reads.current = {
       out: (is) => {
         stop();
         // A read somebody asked for ends the rest, and its end starts the timer.
-        resting = !is && host.hidden();
-        if (!is && !resting) {
-          timer = host.setTimeout(due, WORKSPACES_AGAIN_MS);
+        // Where the last read is old, as when the form opens, it's due now.
+        rests.current = !is && host.hidden();
+        if (!is && !rests.current) {
+          timer = host.setTimeout(due, Math.max(0, endedAt.current + WORKSPACES_AGAIN_MS - host.now()));
         }
       },
     };
@@ -104,16 +139,18 @@ export function useWorkspaceReads(host: PresenceHost | undefined, shown: boolean
     return () => {
       stop();
       reads.current = null;
+      rests.current = false;
       for (const type of INPUTS) {
         host.removeEventListener(type, onInput, true);
       }
       host.removeEventListener("focus", seen, false);
       host.removeEventListener("visibilitychange", onVisibility, false);
     };
-  }, [host, shown]);
+  }, [host, often]);
 
   // After the effect above, so the timer is there to be told.
   useEffect(() => {
     reads.current?.out(reading);
-  }, [host, shown, reading]);
+  }, [host, often, reading]);
+  return rests;
 }

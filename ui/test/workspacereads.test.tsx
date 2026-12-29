@@ -6,13 +6,14 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
+import { POLL_MS } from "../src/App";
 import { goneSentence, NO_WORKSPACES, READING_WORKSPACES, TRY_AGAIN } from "../src/Chooser";
 import { NOT_READ } from "../src/NewTask";
 import { SETTLE_MS } from "../src/cardPlace";
 import { IDLE_MS, type InputEvent, type PresenceHost } from "../src/presence";
 import { ALL_WORKSPACES, NEW_WINDOW } from "../src/WorkspaceMenu";
 import { WORKSPACES_AGAIN_MS } from "../src/workspaceReads";
-import { FakeElement, FakeEvent } from "./dom";
+import { elements, FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, one, settle, withPage, WS, type Page } from "./framepage";
 
 const WREN = "/work/wren";
@@ -70,6 +71,12 @@ class Host implements PresenceHost {
     await settle();
   }
 
+  // events sends several before the page draws anything anew.
+  async events(...types: string[]): Promise<void> {
+    await act(async () => types.forEach((type) => [...this.heard].forEach(([t, fn]) => void (t === type && fn({ type, isTrusted: true })))));
+    await settle();
+  }
+
   async hide(away: boolean): Promise<void> {
     this.away = away;
     await this.event("visibilitychange");
@@ -82,6 +89,8 @@ class Counting extends Core {
   reads = 0;
   lists = 0;
   failing = false;
+  // unready has bunki-core answer that niwa gave it no list it can read.
+  unready = false;
   late: Promise<void> | null = null;
   constructor() {
     super();
@@ -93,6 +102,9 @@ class Counting extends Core {
         await this.late;
         if (this.failing) {
           return new Response("{}", { status: 500 });
+        }
+        if (this.unready) {
+          return new Response(JSON.stringify({ schema: "bunki.workspaces/v1", state: "unreadable", sentence: "niwa's list can't be read.", workspaces: [] }));
         }
       }
       this.lists += input === "/api/tasks" ? 1 : 0;
@@ -263,6 +275,181 @@ test("a workspace that's gone, and an empty list, are said once and stand throug
   });
 });
 
+const form = (page: Page) => one(page.root, "form-view");
+const choices = (page: Page) => elements(form(page)).filter((e) => e.localName === "option" && e.textContent.includes("/work/")).map((e) => e.textContent);
+const home = (page: Page) => page.click(one(page.root, "wordmark"));
+
+test("the open form reads the workspaces every few seconds, and at once as it opens after a while, and one made elsewhere can be chosen", async () => {
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    await host.pass(60_000);
+    core.workspaces.push({ name: "robin", root: "/work/robin", skills: true });
+    core.reads = 0;
+    await page.click(one(page.root, "rail-new"));
+    await host.pass(1000);
+    assert.equal(core.reads, 1, "as it opens");
+    assert.equal(choices(page).length, 3);
+    core.workspaces.push({ name: "tern", root: "/work/tern", skills: true });
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 2);
+    assert.equal(choices(page).length, 4, "while it's open");
+    await home(page);
+    await host.pass(60_000);
+    assert.equal(core.reads, 2, "once it's closed");
+  });
+});
+
+test("a read nobody asked for that finds niwa not ready leaves the open form as it is, and is made again", async () => {
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    await page.click(one(page.root, "rail-new"));
+    const text = elements(form(page)).find((e) => e.localName === "textarea") as FakeElement;
+    core.unready = true;
+    await host.pass(3 * WORKSPACES_AGAIN_MS);
+    assert.ok(elements(form(page)).some((e) => e === text), "the field being typed in went");
+    assert.equal(choices(page).length, 2);
+    core.unready = false;
+    core.workspaces.push({ name: "robin", root: "/work/robin", skills: true });
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(choices(page).length, 3);
+  });
+});
+
+test("after a read that brought no list the workspaces are read every few seconds on any screen, until one does", async () => {
+  for (const what of ["failing", "unready"] as const) {
+    const [core, host] = [new Counting(), new Host()];
+    core[what] = true;
+    core.workspaces = [{ name: "heron", root: WS, skills: true }, ...core.workspaces.slice(1)];
+    await withPage({ width: 1280, core, presence: host }, async (page) => {
+      assert.equal(page.view, "overview");
+      assert.equal(name(page).textContent, "ws", "its folder's name");
+      core.reads = 0;
+      await host.pass(3 * WORKSPACES_AGAIN_MS);
+      assert.equal(core.reads, 3, what);
+      core[what] = false;
+      await host.pass(WORKSPACES_AGAIN_MS);
+      assert.equal(name(page).textContent, "heron", what);
+      core.reads = 0;
+      await host.pass(IDLE_MS);
+      assert.equal(core.reads, 0, "with a list there");
+    });
+  }
+});
+
+test("a window with no workspace whose first read failed shows the workspaces by itself", async () => {
+  const [core, host] = [new Counting(), new Host()];
+  core.failing = true;
+  await withPage({ width: 1280, core, root: null, presence: host }, async (page) => {
+    assert.equal(byClass(page.root, "chooser-choice").length, 0);
+    core.failing = false;
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(byClass(page.root, "chooser-choice").length, 2);
+  });
+});
+
+test("while niwa doesn't list the window's workspace they're read on any screen, and the window is right by itself once it's back", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const [core, host] = [new Counting(), new Host()];
+  const all = core.workspaces;
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    // The session list still says it can't be read, so the window stays where it is.
+    core.problems = [{ subject: WS, error: "couldn't read it" }];
+    core.workspaces = all.filter((w) => w.root !== WS);
+    await page.click(name(page));
+    await page.click(name(page));
+    assert.equal(page.view, "overview");
+    core.reads = 0;
+    await host.pass(3 * WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 3, "on Overview");
+    core.problems = [];
+    await act(async () => t.mock.timers.tick(POLL_MS));
+    await settle();
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.ok(page.root.textContent.includes(goneSentence(WS)), page.root.textContent);
+    core.workspaces = all;
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.ok(!page.root.textContent.includes(goneSentence(WS)));
+    assert.equal(page.view, "overview");
+    core.reads = 0;
+    await host.pass(IDLE_MS);
+    assert.equal(core.reads, 0, "with it listed again");
+  });
+});
+
+test("coming back to the window reads the workspaces once, unless they were read just now, and a rename shows", async () => {
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    core.reads = 0;
+    await host.pass(WORKSPACES_AGAIN_MS - 1000);
+    await host.event("focus");
+    assert.equal(core.reads, 0, "read less than five seconds ago");
+    core.workspaces = [{ name: "heron", root: WS, skills: true }, ...core.workspaces.slice(1)];
+    await host.pass(1000);
+    await host.event("focus");
+    assert.equal(core.reads, 1, "with the focus");
+    assert.equal(name(page).textContent, "heron");
+    await host.pass(60_000);
+    assert.equal(core.reads, 1, "and once only");
+    await host.hide(true);
+    assert.equal(core.reads, 1, "as it goes out of sight");
+    await host.event("focus");
+    assert.equal(core.reads, 1, "still out of sight");
+    // Both come at once, as when a minimized window is opened again.
+    host.away = false;
+    await host.events("visibilitychange", "focus");
+    assert.equal(core.reads, 2, "in sight again");
+    await host.pass(60_000);
+    assert.equal(core.reads, 2);
+  });
+});
+
+test("a window with nothing wrong reads no workspaces in ten minutes, whatever is pressed in it", async () => {
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    core.reads = 0;
+    await host.pass(5 * 60_000);
+    await host.event("keydown");
+    await host.event("pointerdown");
+    await page.click(page.row("one"));
+    await home(page);
+    await host.pass(5 * 60_000);
+    assert.equal(core.reads, 0);
+  });
+});
+
+test("a hidden window reads no workspaces, whatever is wrong or open", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const cases: Record<string, (page: Page, core: Counting, host: Host) => Promise<void>> = {
+    "nothing wrong": async () => {},
+    "a failed read": async (_, core, host) => {
+      core.failing = true;
+      await host.pass(WORKSPACES_AGAIN_MS);
+      await host.event("focus");
+    },
+    "the form open, its workspace missing": async (page, core, host) => {
+      await page.click(one(page.root, "rail-new"));
+      core.problems = [{ subject: WS, error: "couldn't read it" }];
+      core.workspaces = core.workspaces.filter((w) => w.root !== WS);
+      await host.pass(WORKSPACES_AGAIN_MS);
+      assert.ok(choices(page)[0]?.includes("not in niwa's list"), choices(page).join());
+    },
+  };
+  for (const [what, before] of Object.entries(cases)) {
+    const [core, host] = [new Counting(), new Host()];
+    await withPage({ width: 1280, core, presence: host }, async (page) => {
+      await before(page, core, host);
+      await host.hide(true);
+      core.reads = 0;
+      for (let i = 0; i < 12; i++) {
+        await host.pass(POLL_MS);
+        await act(async () => t.mock.timers.tick(POLL_MS));
+        await settle();
+      }
+      assert.equal(core.reads, 0, what);
+    });
+  }
+});
+
 interface Laid {
   page: Page;
   host: Host;
@@ -327,6 +514,18 @@ test("an entry takes a press at once in a menu the person has just opened, by po
       assert.ok(!isOpen(page), key);
       later(5000);
     }
+  });
+});
+
+test("a double-click on the name opens no window and changes no workspace", async (t) => {
+  await laid(t, new Counting(), async ({ page, asks, press, later }) => {
+    await press(name(page));
+    assert.ok(isOpen(page));
+    later(150);
+    // The menu hangs under the name, so the second click lands on the name again.
+    await press(name(page));
+    assert.ok(!isOpen(page));
+    assert.deepEqual(asks, []);
   });
 });
 

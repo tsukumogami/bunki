@@ -168,10 +168,20 @@ Open the list of workspaces from any screen: by All workspaces in the menu under
 name in the title bar, or by Workspaces in the list's menu and in the bar of icons. The name says
 the whole of itself and its folder on resting the pointer on it. A window without a workspace shows
 the list by itself. The list is read as it opens and again every few seconds while it shows, so a
-workspace made elsewhere comes by itself. If it couldn't be read, the screen says so and tries again
-by itself. A page that's hidden, or has had no input and no focus for five minutes, stops reading
-and starts again at once when a person is back.
+workspace made elsewhere comes by itself, also in the choice of the new-session form. If it couldn't
+be read, or lacks the window's own workspace, it's read again every few seconds on any screen until
+it's right. Coming back to the window reads it once, so a workspace renamed in a terminal has its new
+name in the title bar. A page that's hidden, or has had no input and no focus for five minutes, stops
+reading and starts again at once when a person is back.
 
+- test: `ui/test/workspacereads.test.tsx` "the open form reads the workspaces every few seconds, and at once as it opens after a while, and one made elsewhere can be chosen" 6ad19bb24303
+- test: `ui/test/workspacereads.test.tsx` "a read nobody asked for that finds niwa not ready leaves the open form as it is, and is made again" 86a649736477
+- test: `ui/test/workspacereads.test.tsx` "after a read that brought no list the workspaces are read every few seconds on any screen, until one does" b91883bfe613
+- test: `ui/test/workspacereads.test.tsx` "a window with no workspace whose first read failed shows the workspaces by itself" e5b4748891aa
+- test: `ui/test/workspacereads.test.tsx` "while niwa doesn't list the window's workspace they're read on any screen, and the window is right by itself once it's back" 1532404adbca
+- test: `ui/test/workspacereads.test.tsx` "coming back to the window reads the workspaces once, unless they were read just now, and a rename shows" ae72bd2bf675
+- test: `ui/test/workspacereads.test.tsx` "a window with nothing wrong reads no workspaces in ten minutes, whatever is pressed in it" be24446e9e47
+- test: `ui/test/workspacereads.test.tsx` "a hidden window reads no workspaces, whatever is wrong or open" 996c8cc564ec
 - test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Refresh reads them again" a678a7334938
 - test: `ui/test/workspacereads.test.tsx` "after a failed read the menu and the screen say the page tries again by itself, and it does" 438045dedb11
 - test: `ui/test/workspacereads.test.tsx` "the Workspaces screen reads them every few seconds, and a workspace made elsewhere comes by itself" 34c1d2f4eb28
@@ -197,6 +207,8 @@ needs is missing.
 
 - test: `ui/test/workspacereads.test.tsx` "choosing the window's own workspace in the menu only closes it" 7f2484591c8f
 - test: `ui/test/workspacereads.test.tsx` "an entry takes a press at once in a menu the person has just opened, by pointer or by key" 2e6b25eb3a2c
+- test: `ui/test/workspacereads.test.tsx` "a double-click on the name opens no window and changes no workspace" 396b5187561b
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it goes back from the enlarged pane" d645648d3ce3
 - test: `ui/test/workspacereads.test.tsx` "a list that comes late to an open menu takes no press where it puts the entries, for a moment" cb5212a9eef7
 - test: `ui/test/workspacereads.test.tsx` "a workspace that's gone, and an empty list, are said once and stand through the reads" 44ae2813160c
 - test: `ui/test/workspacemenu.test.tsx` "the menu has the workspaces with the window's own marked, a line, New window and All workspaces, in that order" 32b7f7167a79

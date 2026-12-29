@@ -266,6 +266,21 @@ test("Escape puts away a list, then goes back from the pane, then leaves the con
   });
 });
 
+test("Escape closes the title bar's menu before it goes back from the enlarged pane", async () => {
+  await withSession(1600, async (page) => {
+    await page.click(size(page));
+    assert.equal(look(page), "over");
+    const name = one(page.root, "topbar-workspace");
+    await page.click(name);
+    const menus = () => byClass(page.root, "workspace-menu").length;
+    assert.equal(menus(), 1);
+    await key(name, page, "Escape");
+    assert.deepEqual([menus(), look(page)], [0, "over"]);
+    await key(name, page, "Escape");
+    assert.deepEqual([look(page), page.view], ["beside", "conversation"]);
+  });
+});
+
 test("Escape held down goes back from the pane and does nothing more", async () => {
   await withSession(1600, async (page) => {
     await page.click(size(page));
