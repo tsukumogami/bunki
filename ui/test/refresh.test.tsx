@@ -121,7 +121,7 @@ class FakeCore {
   callsSince(n: number): string[] {
     return this.calls
       .slice(n)
-      .filter((c) => !c.endsWith("/steps") && !c.endsWith("/needs") && c !== CHANGES_PATH)
+      .filter((c) => !c.endsWith("/steps") && !c.endsWith("/needs") && !c.endsWith("/agents") && c !== CHANGES_PATH)
       .sort();
   }
 
