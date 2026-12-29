@@ -534,7 +534,7 @@ test("in a low window only the page's own listed rules are let through: any othe
   refused(low, ".message-box textarea", "height: 0.25rem");
 });
 
-test("in the dark setting only the shadow of a box before or after an element may change", () => {
+test("in the dark setting only the shadow of a box before or after what floats may change", () => {
   const read = (selector: string, declarations: string, setting = "(prefers-color-scheme: dark)"): Sheet =>
     readSheet(`${css}\n@media ${setting} {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
   assert.doesNotThrow(() => read(".more-menu::before", "box-shadow: none"));
@@ -546,6 +546,10 @@ test("in the dark setting only the shadow of a box before or after an element ma
     [".more-menu::before", "background: none"],
     [".more-menu::before", "box-shadow: none;\n    display: none"],
     [".more-menu::before,\n  .more-menu", "opacity: 0"],
+    [".main::before", "box-shadow: none"],
+    [".conversation-foot::after", "opacity: 0"],
+    [".main .more-menu::before", "opacity: 0"],
+    [".more-menu::before,\n  .main::before", "opacity: 0"],
   ] as const) {
     assert.throws(() => read(selector, declarations), /is outside what this reads/, `${selector} { ${declarations} }`);
   }
