@@ -141,9 +141,10 @@ func (a *Agents) recordOf(t tasks.Task, id string) (path string, who whose, err 
 }
 
 // Conversation reads window w of the conversation of agent id of the session t
-// points at, false when that session has no such agent. What went wrong is in the
-// status, in words that say nothing of what a file held.
-func (a *Agents) Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, bool) {
+// points at, and says where its record has the calls in it. It's false when that
+// session has no such agent. What went wrong is in the status, in words that say
+// nothing of what a file held.
+func (a *Agents) Conversation(t tasks.Task, id string, w pagedata.ConversationWindow) (pagedata.AgentConversation, []CallPlace, bool) {
 	doc := pagedata.AgentConversation{
 		Schema: pagedata.AgentConversationSchema,
 		Task:   pagedata.ConversationTask{ID: t.Entry.ID, Name: t.Entry.Name},
@@ -153,20 +154,20 @@ func (a *Agents) Conversation(t tasks.Task, id string, w pagedata.ConversationWi
 	}
 	path, who, err := a.recordOf(t, id)
 	if errors.Is(err, errNoAgent) {
-		return doc, false
+		return doc, nil, false
 	}
 	if err != nil {
 		doc.Status, doc.Error = pagedata.StatusUnreadable, "the agent's record can't be read"
-		return doc, true
+		return doc, nil, true
 	}
 	win, err := a.src.polls.readWindow(path, who, w)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) || err == nil && win.otherSession:
 		doc.Status = pagedata.StatusNothingRecorded
-		return doc, true
+		return doc, nil, true
 	case err != nil:
 		doc.Status, doc.Error = pagedata.StatusUnreadable, "the agent's record can't be read"
-		return doc, true
+		return doc, nil, true
 	}
 	win.tellCalls(path, who, t.Session.InstancePath)
 	for i, it := range win.items {
@@ -182,5 +183,5 @@ func (a *Agents) Conversation(t tasks.Task, id string, w pagedata.ConversationWi
 	doc.Start = strconv.FormatInt(win.start, 10)
 	doc.End = strconv.FormatInt(win.end, 10)
 	doc.Earlier = win.start > 0
-	return doc, true
+	return doc, Places(win.calls), true
 }

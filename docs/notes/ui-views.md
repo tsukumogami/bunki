@@ -1,6 +1,6 @@
 # The page's views
 
-Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, Overview, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
+Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, Overview, the Workspaces screen, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
 
 ## The rail and what waits
 
@@ -88,6 +88,18 @@ work that has asked something reads it too. A session whose own wait is on a que
 counts for another session reads Will resume, and one whose wait is on a question
 no answer holds reads Can't tell.
 
+koto's wait names a question without saying whom it's for, so the words come from
+the needs answers (`askedOf` in `ui/src/waits.ts`), and a question reads Waiting
+on you only when one of them holds it as the person's. One it names under
+`elsewhere` reads "Waiting on" and the session's name as the list has it, and Will
+resume while the wait is armed, or "another session" when that session isn't
+listed: koto's name for it isn't shown. One no answer holds, as when the two reads
+came at different times, says "Can't tell whom it waits on". One under `settled`
+waits on nobody, so it leads no line, and the header's list has it as "Question
+(done)". Neither list is ever counted, drawn as a card or sent as a notification.
+A partial answer that names a kept question in either takes it out of the
+person's (`merged` in `ui/src/needsPoll.ts`); one it merely leaves out stays.
+
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,
 on the Waiting screen and in Overview's counts line. First comes
@@ -107,7 +119,7 @@ waiting on you on this computer." (`BAND_EMPTY_HERE`), since it doesn't list
 another workspace's sessions, which may be waiting; a page with no window
 workspace, which lists every session, says "Nothing on this computer is waiting
 on you." (`BAND_EMPTY`). A window that has yet to choose a workspace, or whose
-workspace niwa no longer lists, shows the chooser in place of both screens.
+workspace niwa no longer lists, shows the Workspaces screen in place of both.
 
 The Waiting screen alone shows the questions; Overview only names what a session
 asks. App keeps the asks' states and the trees as drawn, so an opened ask is
@@ -150,7 +162,7 @@ screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), jud
 when the press began. It covers any such button, not just the one under the
 pointer.
 
-A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
+A row, a toggle, an entry of Overview or a workspace's line (`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
 press there may be meant for that one. Only buttons count, no link or text field, and
 none under the list laid over a narrow window (`inert`). A message's Copy
@@ -158,8 +170,8 @@ none under the list laid over a narrow window (`inert`). A message's Copy
 them all on every scroll costs more the longer the conversation. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
-button needs no `settles`: a workspace to choose has none, and the second click of
-a double-click on it opens no session. A list that was read while the person chose comes with
+button needs no `settles`. The second click of
+a double-click on a workspace's line opens no session. A list that was read while the person chose comes with
 their pick, as their own doing, and there too the entry under the pointer waits.
 
 A button that stays where it is and gets wider or taller over a place another one
@@ -178,8 +190,9 @@ The person's own scrolling and what their own press moved don't count, but for a
 button that their click brought under the pointer, which a double-click would hit,
 and for rows the browser scrolls back because the list got shorter. Esc, Command or
 Control with K or B, and the keys that move the list's edge are such presses, and so
-is what goes sideways while the edge is dragged. What a drag also moves up or down
-still waits. Frame holds clicks off the list's rows for a moment as it opens. A scrollbar's thumb sends no pointer move while it's
+are emptying a text field, such as the search, and what goes sideways while the edge is
+dragged. What a drag also moves up or down still waits, and so do rows that move because
+the links between sessions arrive, even just after the person opened the list. A scrollbar's thumb sends no pointer move while it's
 dragged, so the scrolls of what the pointer is held down on count as the
 person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
@@ -240,11 +253,13 @@ card beside it with what it leaves out: 500 ms (`REST_MS`) after the pointer cam
 finger never, and at once when it gets the focus from the keyboard. The card holds the
 whole name, the state's shape and word, and the sentences of `rowSentences`
 (`ui/src/rowSentences.ts`): what the session waits for or how long ago it stopped, what to do
-about a Stuck one, why it takes no messages, who started it and when, its workspace in a
+about a Stuck one (after whom it waits on, uncut, when a question that isn't known to be the
+person's leads its wait: `notForYou` in `ui/src/waits.ts`), why it takes no messages, who started it and when, its workspace in a
 list of several, and what's under it. A fact the page doesn't have is left out, and the
 time of a state only stands there where a recorded wait gives it. The row's button has the
 same sentences as its `aria-description`, so a screen reader hears them once, and the card
-is hidden from it.
+is hidden from it. Their times come from `waitedWords` (`ui/src/waits.ts`): "4 min ago" in
+the card, "4 minutes ago" in the description.
 
 The card is drawn in the page's body, since the list would cut it off, and moves
 nothing. `cardPlace` puts it 10 pixels right of the row and keeps it in the window, also
@@ -342,12 +357,19 @@ folded, under the `hidden` attribute, so its open branches and its scroll are ke
 The fold button is one element at one place in all three shapes. Focus the change
 took away goes to the main area after a pick and to the fold button otherwise.
 
-A press never reaches what the change has just put under the pointer. The laid-over
-list has a clear layer beside it (`.veil`), which takes the press that puts the list
-away, and stays for `SETTLE_MS` after that; the left side takes no pointer press for
-as long after any change of shape. The fold button alone takes one when it was itself
-pressed last, so a second press undoes the first; after a change that came by itself it
-waits as the rest does. The main area and the setup band are `inert` while
+After the person's own act the first press works at once, on the left side and in the
+main area. Only the spot they pressed waits, so the second click of a double-click
+hits nothing the first has uncovered. The laid-over list has a clear layer beside it
+(`.veil`), which takes the press that puts the list away. After that press, or one that
+picks something in the list, a square of the layer stays where they pressed (`SPOT`)
+for `SETTLE_MS`. After a key none does, nor after a press on the title bar or the fold
+button while they stay where they were: a second press on the fold button undoes the first.
+Zoomed in on a low window the page itself scrolls under the list, and folding the list ends
+that, so the button jumps down and the wordmark comes under the pointer. Then the square stays.
+
+A change that comes by itself, as with the window's width or a notification, may come
+under a hand already on its way. Then the whole layer stays for `SETTLE_MS`, and the left
+side takes no pointer press for as long, the fold button included. The main area and the setup band are `inert` while
 the list covers them.
 
 The menu's rows and the bar's icons draw one array of `MenuItem` (`ui/src/Menu.tsx`),
@@ -417,8 +439,10 @@ and `findfield.test.tsx` cover this.
 ## The window and the new-session form
 
 The window is a top bar over two regions, the rail and the main area, which
-takes the width the rail leaves, but for 8 pixels; the empty third
-column is still in the markup, with `display: none`. The window itself never
+takes the width the rail leaves, but for 8 pixels. A conversation's pane is a
+third region: beside the conversation it reaches the window's edge, without those
+8 pixels, and the main area has what the list and the pane leave. Folded it isn't in
+the markup. The window itself never
 scrolls: each region scrolls on its own, but for the main area while a
 conversation shows, whose own column scrolls then, or on a low window the whole
 conversation. Each is positioned (`.rail-scroll` and `.column` in
@@ -428,13 +452,15 @@ instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
 rail in both views, the Waiting screen, Overview, and a conversation with its
-tool calls hidden and shown. The top bar also names
-the window's workspace and, in the app, has "New window", which opens a
-window on the chooser. While the window chooses its workspace the main area
-shows the chooser instead of Overview or a conversation. The main area
+tool calls hidden and shown. The top bar also has
+the window's workspace, a button that leads to the Workspaces screen, and two icons: Refresh
+and, in the app, New window, which opens a window without a workspace. An icon's word is in the
+button, drawn past its edge and cut off, so it's read out and found by its text. While the window
+chooses its workspace the main area
+shows the Workspaces screen instead of Overview or a conversation. The main area
 otherwise shows
-one of four views: Overview (`ui/src/Overview.tsx`) when no session is
-selected and no other view was asked for, the Waiting screen, a session's conversation, or the
+one of five views: Overview (`ui/src/Overview.tsx`) when no session is
+selected and no other view was asked for, the Waiting screen, the Workspaces screen (below), a session's conversation, or the
 form (`ui/src/NewTask.tsx`), opened by the list's "New session" button, or by
 Overview's while the workspace has no session. A start niwa answers hides the form at once, as it always has,
 and shows the new session (or Overview, when the answer names none)
@@ -447,6 +473,40 @@ When the person has left the form for a session or Overview before the
 answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
 session is only listed; a start that names no session still shows its notice
 there. A start handed over from another window always opens its session.
+
+## The Workspaces screen, and a window that changes its workspace
+
+`ui/src/Chooser.tsx` draws the screen in both kinds of window. App opens it with
+`openWorkspaces`, which also reads the workspaces again. A window that has no workspace, or whose
+workspace is gone, shows it by itself (`choosing`), with "Which workspace should this window show?"
+or the sentence that says it's gone. The menu has Workspaces there too. Refresh reads the workspaces
+again while the screen shows. A read that fails before the page has had any is said on the screen
+(`notRead`); one that fails later leaves the last lines. Make a workspace isn't drawn while the page
+has no list and one is being read: the lines come where it would stand, so each would drop a press
+for 700 ms (`settle.tsx`). After a failed read, Refresh takes it away again until that read ends.
+
+`choose` in App.tsx changes the workspace without loading the page again, so what a session or a
+start left behind outlives it. An answer that comes late must look at what the window shows by
+then, not at what it showed when it asked:
+
+- Drafts, sends on their way and held messages are kept by session, so nothing is sent, lost or
+  moved. A send refused meanwhile is told only once its session is opened again.
+- The new-session form keeps a set of entries for each workspace (`AllEntered` in `NewTask.tsx`),
+  as long as the page lives. What's written before the window has a workspace goes with it to the
+  first one. A start's answer goes to the set it was sent from, and opens its session only if the
+  window still shows that workspace (`rootNow`, `startedSession`). A workspace that's made, or a
+  record dismissed, is chosen in the set the button was pressed in.
+- What a start that named no session warned of shows in the workspace it was sent from, or, sent
+  before the window had one, in its first.
+- A list asked for before the change isn't shown, and a lost connection leaves the last list, cut
+  to the workspace the window shows.
+- A notification's click for a session of another workspace asks for that workspace's window
+  (`selectNotified`). The session itself isn't opened there.
+- The open conversation, Chat and the search text end with the change. The fold and the list's
+  width are each workspace's own.
+
+`ui/test/workspaces.test.tsx` covers all of it. Where the window goes on the screen is main's
+([desktop-windows.md](desktop-windows.md)).
 
 ## A workspace niwa can't read
 
@@ -467,7 +527,7 @@ workspace says nothing of it.
 `GET /api/workspaces` leaves out a workspace in the first two states just as it
 leaves out one that's gone, so that answer alone can't say which. `ui/src/unread.ts`
 puts it together with the task list, which can. The two answers come in either
-order, so a window calls its workspace gone, and shows the chooser, only once a
+order, so a window calls its workspace gone, and shows the Workspaces screen, only once a
 task list asked for after the workspaces arrived came from niwa and has no
 problem naming it. When the workspaces lack the window's, or there are none, the
 page asks for that list at once rather than at its next refresh. When a problem
@@ -477,10 +537,28 @@ problem about niwa or bunki-core) neither calls a workspace gone nor ends a
 problem. A list can join a listing already under way, so a workspace that drops
 out during that listing can be called gone until the next one.
 
-With no workspace niwa can read, the chooser and the form say "niwa lists no
+With no workspace niwa can read, the Workspaces screen and the form say "niwa lists no
 workspace it can read right now." (`UNREAD_WORKSPACES`) rather than that there
 are none, and that they're reading until a list has told which. They say the
 first too once a list asked for since has failed.
+
+The form asks what the session should do and for a name, and has Start under them. The workspace,
+Run as and Make a workspace are in the closed part under Start, More options (`MoreOptions`). The
+line under the title (`whereLine`) says where the session starts, with the folder when two
+workspaces share a name, and how it runs when that isn't a plain request, so a choice in the closed
+part is never out of sight. The part opens by itself when a choice in it is needed
+(`choiceNeeded`): no workspace is chosen, or the chosen one takes no start. It opens too as the person comes from the
+Workspaces screen's Make a workspace (`toMake`), which leads to the button in it: that button is
+brought into view, and for a moment the form drops a second click meant for the screen. It closes
+as a session starts and as the person leaves the form; nothing else closes it by itself. It's the page's state (`more` in `Entered`), so
+a read leaves it as the person did.
+
+What stops a start stands above Start, outside the closed part, and Start is off then. With only the
+text missing Start is on: a press, or Enter in the name's field, sends nothing, puts the focus in
+the box and says "Write what the session should do first." beside Start (`unwritten`). The line
+stands beside the button, so neither Start nor a field moves as it comes and goes. It has no role of
+its own: the box is described by it, and it's in the page before the focus comes, so a screen reader
+says it once.
 
 The open form never changes its workspace by itself (`presetFor` in
 `NewTask.tsx`). When the window's workspace reads again it's chosen the next
@@ -506,7 +584,7 @@ isn't responding.", since the list already says what's wrong. A page with no
 window workspace can't tell whose session the read failed for, so it says both.
 A removed session's conversation stays "no longer listed" while only another
 workspace can't be read. `ui/test/unread.test.tsx` covers the three states in
-the window, the order of the answers, the chooser and the form.
+the window, the order of the answers, the Workspaces screen and the form.
 
 ## Warnings shown over a new session
 
@@ -923,8 +1001,89 @@ nothing. The box is drawn at the end of the page's body, since the header turns
 `inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.
 
 A refusal, or an answer that can't be read, closes the question and is said under
-the header, after the wait's lines and before the step history, so a long history
-doesn't push it out of a low window. The menu offers the removal again.
+the header, after the wait's lines. The menu offers the removal again.
+
+## The pane beside a conversation
+
+`paneOf` in `ui/src/paneShape.ts` says what a window of a given width shows of the
+pane: beside the conversation, in its place, or folded. The pane gives way before the
+list does. Its room is the window without the list as the person chose it and without
+the 400 pixels the main area keeps. It narrows with that room from the chosen width
+down to 320 pixels, and then folds. A list that folded for lack of room therefore
+leaves the pane none. No width changes what the person chose.
+
+The pane takes the conversation's place for one of two reasons. Opened where it has
+no room, it does so only until there is room. Enlarged, it stays there until the
+person goes back. Opening is a choice that's kept, and going back isn't one.
+`ui/test/paneShape.test.ts` has the widths where each of this changes.
+
+`SidePane` in `ui/src/SidePane.tsx` draws the tabs and one button, which enlarges the
+pane or goes back to the conversation. It's the same element in both places, so it
+keeps the focus. For `SETTLE_MS` after a change of place the pane takes no press of
+the pointer, since something else is under it then. Another session keeps the picked
+tab and starts its content anew. A tab calls `onGone` when what holds the focus in it
+is about to go, and the focus then moves to the tab's button.
+
+`Frame.tsx` is the only component that calls `paneOf` or `frameOf`, and App gives it the tabs
+while a conversation is open. Without them there's no pane and no title bar button.
+Beside the conversation the pane has the layout's third column. While it's in the
+conversation's place the main area stays mounted, `inert` and with `visibility: hidden`,
+so what's typed and where it was scrolled to are kept. Open and enlarged are different
+things: only the first is stored, in the entry of `bunki.frame` that holds the list's
+choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
+so neither choice writes over the other.
+
+Focus that was in a pane that went, or in a conversation the pane now covers, goes to
+the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
+runs before it takes the pane off the page. A list laid over the
+pane takes the focus from it to the fold button. Escape puts away a laid-over list
+first and then the covering pane, but in a search field with a word in it that word
+goes first. A change of what the main area shows ends the covering too.
+
+After a press on the pane's own button a square of the clear layer stays where it was,
+as after a pick in the laid-over list. A pane that gave the place back by itself, once the
+window had room, leaves the whole layer.
+
+The pane keeps the width it's shown at while the person moves the list's edge, which
+stops where the conversation has its 400 pixels. A pane that the window had narrowed is
+shown at less than its chosen width, and would take what a narrower list leaves, so the
+list couldn't have it back. So a move of the list's edge makes the shown width the
+chosen one there. A press that moves nothing and a drag that's called off don't.
+
+Two cases are left. The pane has no room when the window is narrower than the list's
+width and 720. A narrower list can bring it back, from a window 960 wide on, and then
+the list can be as wide as it was only once the pane is folded or enlarged: that's up to
+1023 with the list at 304, and up to 1119 with the list at its widest, 400. The drag that brought the pane
+back can still go to where it began. And while the pane is enlarged the list can be made
+wider than leaves the pane its 320: in a window 1100 wide a list of 400 leaves it 300, so
+"Back to the conversation" shows the conversation with the pane folded. A narrower list
+brings the pane back there too.
+
+Both edges show one line, drawn by one rule, under the pointer and through a drag.
+
+Beside the conversation the pane is part of the panel and has its colours. In the
+conversation's place it's the sheet, with the text at a conversation's size, so a
+rule for the sheet's place or its corners names `.pane.over` beside `.main`.
+
+The Steps tab (`ui/src/StepsTab.tsx`) is the only place that lists the steps; the
+conversation shows no workflow and no history. App reads them for the selected session
+and keeps their state, `StepLineState` in `StepLine.tsx`, which draws nothing itself.
+The tab lists each workflow's steps, oldest first and the current one last. A state's name is put in
+words by `stepWords`, with koto's own name and the full time (`fullWords` in
+`times.ts`, in the computer's zone like the short one) in a box that shows by pointer and
+by key. That box opens over its row, and under it where the scrolled pane would cut it
+off at its top. Where neither side has room, it lies over the row, wholly inside what the
+pane shows. `put` measures its place as it comes, at each new drawing, and as the pane
+scrolls or gets another size. Two rare cases are left: a box higher than all the pane
+shows stands out below it, and where scrollbars take up room a box can stand a line too
+high after the list changes, until the next drawing or scroll. A workflow without
+`history` says "The step history can't be read." over the one step that's known, its
+state now, which has no time then.
+`core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
+read and a lost connection each have a sentence, and no list.
+`ui/test/sidepane.test.tsx` covers the pane and the tab, `ui/test/pane.test.tsx` the
+whole page with it, and `ui/test/steps.test.tsx` what the tab says as answers come late,
+out of order or not at all.
 
 ## The page's store, not in use yet
 

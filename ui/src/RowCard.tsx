@@ -219,8 +219,9 @@ export function useRowCards(): RowCards {
 }
 
 // RowCard is the card of one row, drawn outside the list, which would cut it
-// off. The row's button has the same sentences as its description, so a screen
-// reader hears them once and the card is hidden from it.
+// off. The row's button has the same sentences as its description, with the
+// times in full, so a screen reader hears them once and the card is hidden from
+// it.
 export function RowCard({ id, cards, children }: { id: string; cards: RowCards; children: ReactNode }) {
   const { row, card, gone, left } = cards;
   // at is the place the card has on the screen.

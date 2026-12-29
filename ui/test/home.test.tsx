@@ -19,6 +19,7 @@ import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { FIND } from "../src/FindField";
+import { PANE_EDGE } from "../src/Frame";
 import { closingLine, CLOSING_TICKS, NEW_SESSION, NO_SESSIONS } from "../src/Overview";
 import { age } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
@@ -758,12 +759,12 @@ test("each New session button shows the form in the main area, never beside a co
     await click(railButton);
     assert.equal(view(root), "form");
     assert.equal(wrapper.hasAttribute("hidden"), false);
-    assert.deepEqual(fieldOrder(root), ["Workspace", "Name (optional)", "Run as", "Request"]);
+    assert.deepEqual(fieldOrder(root), ["What should it do?", "Name (you can leave this empty)", "Workspace", "Run as"]);
     assert.deepEqual(
       elements(form(root))
         .filter((e) => ["input", "select", "textarea"].includes(e.localName))
         .map((e) => e.getAttribute("id")),
-      ["new-task-workspace", "new-task-name", "new-task-run-as", "new-task-text"],
+      ["new-task-text", "new-task-name", "new-task-workspace", "new-task-run-as"],
     );
     assert.equal(title(root), "New session");
 
@@ -781,7 +782,7 @@ test("each New session button shows the form in the main area, never beside a co
     await click(wordmark(root));
     await click(button(rail(root), NEW_SESSION));
     assert.equal(view(root), "form");
-    assert.deepEqual(fieldOrder(root), ["Workspace", "Name (optional)", "Run as", "Request"]);
+    assert.deepEqual(fieldOrder(root), ["What should it do?", "Name (you can leave this empty)", "Workspace", "Run as"]);
 
     // Overview's entries go with it, so the form shows alone.
     assert.equal(byClass(main(root), "overview-entry").length, 0);
@@ -1527,8 +1528,7 @@ test("the rail has its workspace names on a first load, the form never opened", 
 });
 
 // focusable are the controls Tab stops at, in the order the page draws them,
-// which is the order Tab takes: only the list's edge, a separator, has a tab
-// index above -1, and it's 0.
+// which is the order Tab takes: no tab index is above 0.
 function focusable(root: FakeElement): FakeElement[] {
   return elements(root).filter(
     (e) => (["button", "input", "select", "textarea", "a"].includes(e.localName) || e.getAttribute("tabindex") === "0") && !e.hasAttribute("disabled") && shown(e),
@@ -1547,7 +1547,7 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
           text,
         );
       const edge = one(
-        elements(root).filter((e) => e.getAttribute("role") === "separator"),
+        elements(rail(root)).filter((e) => e.getAttribute("role") === "separator"),
         "the list's edge",
       );
       assert.equal(edge.getAttribute("tabindex"), "0");
@@ -1571,7 +1571,8 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
       // Each is a plain button: Tab reaches it and Enter and Space press it.
       for (const b of [...buttons, ...byClass(main(root), "overview-entry"), ...byClass(main(root), "primary")]) {
         assert.equal(b.localName, "button", b.textContent);
-        assert.equal(b.getAttribute("type"), "button", b.textContent);
+        // Start sends its form.
+        assert.equal(b.getAttribute("type"), b.textContent === "Start" ? "submit" : "button", b.textContent);
         assert.equal(b.hasAttribute("tabindex"), false, b.textContent);
         assert.equal(b.getAttribute("role"), null, b.textContent);
       }
@@ -1579,9 +1580,14 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
         const index = e.getAttribute("tabindex");
         // A conversation's column is a stop, so the keys can scroll it.
         const column = index === "0" && what === "a conversation" && e.hasClass("conversation-column");
+        // So are the pane's edge and its steps, and of its tabs the picked one.
+        const inPane =
+          what === "a conversation" &&
+          byClass(root, "pane").some((pane) => pane.contains(e)) &&
+          ((index === "0" && (e.getAttribute("aria-label") === PANE_EDGE || e.hasClass("step-row"))) || (e.hasClass("pane-tab") && index === (e.hasClass("current") ? "0" : "-1")));
         assert.ok(
-          index === null || (index === "-1" && e === main(root)) || e === edge || column,
-          `${what}: only the main area, which is no Tab stop, the list's edge and a conversation's column carry a tab index`,
+          index === null || (index === "-1" && e === main(root)) || e === edge || column || inPane,
+          `${what}: only the main area, which is no Tab stop, the list's edge, a conversation's column and its pane's edge, tabs and steps carry a tab index`,
         );
       }
     };
@@ -1691,9 +1697,9 @@ test("an entry of Overview is two lines high at any width, and a name that's cut
 });
 
 // What the browser computes is checked in the installed-app test. Here the
-// stylesheet's own rules are read, so a rule that drops the outline, gives
-// the third column its width back or puts gold on Overview fails
-// without a window.
+// stylesheet's own rules are read, so a rule that drops the outline, declares
+// more than the layout's two columns or puts gold on Overview fails without a
+// window. The pane's column is Frame.tsx's to set.
 test("the stylesheet: outlines, the two columns, the title's size, and no gold on the wordmark or Overview", () => {
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
@@ -1735,10 +1741,9 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   assert.equal(value(".main:focus", "outline"), "none");
   assert.equal(value(".main:focus-visible", "outline"), undefined);
 
-  // Two columns: the third takes no space.
+  // Two columns. Frame.tsx sets a third for the pane beside a conversation.
   const columns = value(".layout", "grid-template-columns") ?? "";
   assert.match(columns, /^\d+rem minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
-  assert.equal(value(".context", "display"), "none");
   // The form's place is hidden by the attribute alone; a display rule on it
   // would show the form beside a conversation.
   for (const r of rules) {

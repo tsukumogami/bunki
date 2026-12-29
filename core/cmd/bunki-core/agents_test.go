@@ -25,6 +25,8 @@ type agentHome struct {
 	convEnv
 	record, dir, data string
 	logged            *syncBuffer
+	s                 started
+	cred              string
 	get               func(path string) (int, []byte)
 }
 
@@ -43,10 +45,10 @@ func newAgentHome(t *testing.T, record []byte) agentHome {
 	}
 	l := fixture.Layout{Home: filepath.Join(root, "home"), ClaudeHome: h.home}
 	s, _ := startOwn(t, l, niwaDir(t, buildFake(t), sessionListing(t, h.convEnv), nil, 0), h.data, logs)
-	cred := s.exchange(t)
+	h.s, h.cred = s, s.exchange(t)
 	h.get = func(path string) (int, []byte) {
 		t.Helper()
-		return do(t, "GET", s.base+"api/tasks/"+convTaskID+path, "", map[string]string{guard.CredentialHeader: cred})
+		return do(t, "GET", s.base+"api/tasks/"+convTaskID+path, "", map[string]string{guard.CredentialHeader: h.cred})
 	}
 	return h
 }
@@ -169,6 +171,20 @@ func TestAgentsWordsStayWhereTheyBelong(t *testing.T) {
 	}
 	_, conv := h.get("/conversation")
 	only("the session's conversation", string(conv), "PLANTED-request")
+	// The agent's calls are known of while a window has the conversation open.
+	feed := h.open(t)
+	h.talk(t, "one")
+	call := talk.Items[1].List[0].ID
+	given, body := h.call(t, call, "?agent=one")
+	only("the text of the agent's call", body, "PLANTED-command", "PLANTED-input", "PLANTED-output")
+	if given.Status != pagedata.CallTextOK || given.Agent != "one" {
+		t.Errorf("the agent's call is %s", body)
+	}
+	own, body := h.call(t, call, "")
+	only("the same call asked for as the session's", body)
+	if own.Status != pagedata.CallTextNotInRecord {
+		t.Errorf("the agent's call asked for as the session's is %q", own.Status)
+	}
 
 	// Errors at each read: a small file that isn't JSON, then files that can't be
 	// opened, then the folder.
@@ -206,10 +222,25 @@ func TestAgentsWordsStayWhereTheyBelong(t *testing.T) {
 				only("the agent's conversation without its small file", answer, "PLANTED-answer", "PLANTED-prompt")
 			} else {
 				only("the agent's conversation without "+filepath.Base(path), answer)
+				unread, answer := h.call(t, call, "?agent=one")
+				only("the text of the agent's call without "+filepath.Base(path), answer)
+				if unread.Status != pagedata.CallTextUnreadable {
+					t.Errorf("the agent's call without %s is %q", filepath.Base(path), unread.Status)
+				}
 			}
 		}
 	}
 	only("the log", h.logged.String())
+	// The lines since the calls were read, and what a new window is given.
+	for len(feed.lines) > 0 {
+		if found := words(string(mustJSON(t, feed.next("a line that's there")))); len(found) > 0 && !slices.Equal(found, []string{"PLANTED-request"}) {
+			t.Errorf("a line of the stream has %v", found)
+		}
+	}
+	whole := h.s.feed(t, h.cred, window("", convTaskID)).until("the conversation's entry", func(l feedLineOf) bool { return l.Whole })
+	if found := words(string(mustJSON(t, whole))); len(found) > 0 && !slices.Equal(found, []string{"PLANTED-request"}) {
+		t.Errorf("a new window's stream has %v", found)
+	}
 
 	files := 0
 	err := filepath.WalkDir(h.data, func(path string, d fs.DirEntry, err error) error {
@@ -226,7 +257,7 @@ func TestAgentsWordsStayWhereTheyBelong(t *testing.T) {
 	}
 }
 
-// Nothing but the two routes looks at an agent's file: the folder is named in the
+// Nothing but the three routes looks at an agent's file: the folder is named in the
 // reader alone, the server's routes alone call that, and nothing else is given one.
 func TestOnlyTheRoutesReadAgents(t *testing.T) {
 	want := map[string][]string{
@@ -235,7 +266,7 @@ func TestOnlyTheRoutesReadAgents(t *testing.T) {
 		"NewAgents(":                            {"core/cmd/bunki-core/main.go", "core/internal/transcript/agents.go"},
 		"NewAgents(conv)":                       {"core/cmd/bunki-core/main.go"},
 		"SetAgents(transcript.NewAgents(conv))": {"core/cmd/bunki-core/main.go"},
-		"s.agents.":                             {"core/internal/api/agents.go"},
+		"s.agents.":                             {"core/internal/api/agents.go", "core/internal/api/calls.go"},
 	}
 	got := map[string][]string{}
 	root := repoRoot(t)

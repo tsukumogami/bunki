@@ -1,0 +1,105 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.call.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "type": "string"
+    },
+    "call": {
+      "type": "string"
+    },
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "left_out": {
+                "type": "integer"
+              },
+              "tail": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "left_out",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "parts"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "additionalProperties": false,
+      "properties": {
+        "head": {
+          "type": "string"
+        },
+        "images": {
+          "type": "integer"
+        },
+        "left_out": {
+          "type": "integer"
+        },
+        "others": {
+          "type": "integer"
+        },
+        "rest_gone": {
+          "type": "boolean"
+        },
+        "tail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "head",
+        "images",
+        "left_out",
+        "others",
+        "rest_gone",
+        "tail"
+      ],
+      "type": "object"
+    },
+    "schema": {
+      "const": "bunki.call/v1",
+      "type": "string"
+    },
+    "session": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "no_result",
+        "record_gone",
+        "not_in_record",
+        "unreadable"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "call",
+    "schema",
+    "session",
+    "status"
+  ],
+  "title": "bunki.call/v1",
+  "type": "object"
+}

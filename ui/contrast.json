@@ -186,6 +186,8 @@
     { "fg": "--ink", "bg": "--rail", "kind": "text" },
     { "fg": "--ink-2", "bg": "--rail", "kind": "text" },
     { "fg": "--accent", "bg": "--rail", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-hover", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-press", "kind": "mark" },
     { "fg": "--danger", "bg": "--sheet-hover", "kind": "text" },
     { "fg": "--danger", "bg": "--sheet-press", "kind": "text" },
     { "fg": "--on-danger", "bg": "--danger", "kind": "text" },

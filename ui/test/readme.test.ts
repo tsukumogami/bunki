@@ -69,7 +69,7 @@ test("the controls the README names are the page's own words", () => {
   for (const words of new Set(named)) {
     // A control's words stand in the source as a whole string or as the whole
     // text of an element.
-    const escaped = words.replace(/[()]/g, "\\$&");
+    const escaped = words.replace(/[()?]/g, "\\$&");
     assert.match(source, new RegExp(`["'>]\\s*${escaped}\\s*["'<]`), `no control in the page says "${words}"`);
   }
 });

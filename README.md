@@ -149,10 +149,9 @@ Then, on both:
 5. Leave the folder and the ticked boxes as they are, and press **Make**.
    bunki shows the repository being cloned. When it's done, the
    **New session** form comes back with your workspace chosen.
-6. In **Run as**, choose **Plain request** if it isn't already chosen.
-7. In **Request**, type
+6. In **What should it do?**, type
    `Read README.md and tell me in three sentences what this project does. Don't change any files.`
-8. Press **Start**.
+7. Press **Start**.
 
 If a band across the window says Claude Code may not be signed in, you can
 start a session all the same. If it doesn't start, or says it isn't signed in,
@@ -163,9 +162,10 @@ conversation is Working until the answer is in, then Replied, with the
 answer below it. The list shows the same word beside the session's name.
 Closing the window doesn't stop the session.
 
-The other choices in **Run as** are shirabe's skills. Some of them finish by
-opening a pull request, and for those bunki shows a notice when GitHub's `gh`
-command is missing or signed out. The notice never stops a start.
+The other choices in **Run as**, under **More options**, are shirabe's skills.
+Some of them finish by opening a pull request, and for those bunki shows a
+notice when GitHub's `gh` command is missing or signed out. The notice never
+stops a start.
 
 ## Alternatives to the install command
 

@@ -97,14 +97,55 @@ test("a key held down on the fold button presses it once", async () => {
   });
 });
 
-test("a press on the bar just after the list folded does nothing", async (t) => {
+const FOLDS: Record<string, (page: Page) => Promise<void>> = {
+  "the button": (page) => page.click(page.fold),
+  "Control+B": (page) => page.send(page.root, new FakeEvent("keydown", { key: "b", ctrlKey: true })),
+};
+
+for (const [what, act] of Object.entries(FOLDS)) {
+  test(`the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it`, async (t) => {
+    t.mock.method(performance, "now", () => 5000);
+    for (const width of [1600, 600]) {
+      await withPage({ width }, async (page) => {
+        if (width === 1600) {
+          await act(page);
+          assert.equal(page.left, "bar");
+          await page.click(page.icon("New"), 5000);
+          assert.equal(page.view, "new-task", "an icon");
+        }
+        await act(page);
+        assert.equal(page.left, width === 1600 ? "list" : "over");
+        await page.click(page.row("one"), 5000);
+        assert.equal(page.view, "conversation", "a row");
+      });
+    }
+  });
+}
+
+test("the first press on a row counts at once after Control+K opened the list for the search", async (t) => {
+  t.mock.method(performance, "now", () => 5000);
+  await withPage({ width: 600 }, async (page) => {
+    const field = elements(page.side).find((e) => e.localName === "input");
+    assert.ok(field !== undefined);
+    Reflect.set(field, "select", () => {});
+    await page.send(page.root, new FakeEvent("keydown", { key: "k", ctrlKey: true }));
+    assert.equal(page.left, "over");
+    await page.click(page.row("one"), 5000);
+    assert.equal(page.view, "conversation");
+  });
+});
+
+test("a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back", async (t) => {
   t.mock.method(performance, "now", () => 5000);
   await withPage({ width: 1600 }, async (page) => {
-    await page.click(page.fold);
+    await page.resize(600);
     await page.click(page.icon("New"), 5000 + SETTLE_MS - 1);
     assert.equal(page.view, "overview");
-    await page.click(page.icon("New"), 5000 + SETTLE_MS);
-    assert.equal(page.view, "new-task");
+    await page.resize(1600);
+    await page.click(page.row("one"), 5000 + SETTLE_MS - 1);
+    assert.equal(page.view, "overview");
+    await page.click(page.row("one"), 5000 + SETTLE_MS);
+    assert.equal(page.view, "conversation");
   });
 });
 
@@ -223,7 +264,7 @@ test("Overview and Chat are off while the window has no workspace, and nothing c
   await withPage({ width: 480, root: null }, async (page) => {
     assert.ok(page.icon("Overview").hasAttribute("disabled"));
     assert.ok(page.icon("Chat").hasAttribute("disabled"));
-    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview"]);
+    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview", "Workspaces"]);
   });
 });
 
@@ -419,10 +460,18 @@ test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 
   assert.deepEqual([value(".rail-fold", "width"), value(".rail-fold", "height"), value(".icon-item", "height")], ["64px", "34px", "52px"]);
   // A taller button beside it would push the fold button down.
   assert.equal(value(".rail-new", "height"), "34px");
-  // The row it's in has the same rule over the list and over the bar.
+  // The row it's in has the same padding over the list and over the bar, but for
+  // the room under the button, which doesn't move it.
   assert.equal(value(".fold-row", "padding"), "var(--s-1) var(--s-2) var(--s-2)");
   const others = rules.flatMap((rule) => (rule.type === "rule" ? rule.selectors : [])).filter((s) => /\.(fold-row|rail-fold)/.test(s) && s !== ".fold-row" && s !== ".rail-fold");
-  assert.deepEqual(others, [], "a rule for one shape alone could move the button");
+  // Under the pointer the fold button's icon takes another ink, which moves nothing.
+  const hovered = ":root .rail-fold:enabled:hover";
+  const overBar = ".tasks.bar .fold-row";
+  assert.deepEqual(others, [overBar, hovered], "a rule for one shape alone could move the button");
+  const under = rules.flatMap((rule) => (rule.type === "rule" && rule.selectors.includes(overBar) ? rule.declarations.map((d) => d.property) : []));
+  assert.deepEqual(under, ["padding-bottom"], "over the bar the row changes more than the room under the button");
+  const looks = rules.flatMap((rule) => (rule.type === "rule" && rule.selectors.includes(hovered) ? rule.declarations.map((d) => d.property) : []));
+  assert.deepEqual(looks, ["color"], "under the pointer the fold button changes more than its ink");
   // The hidden attribute hides the folded list unless a rule gives it a display.
   assert.equal(value(".rail-list", "display"), undefined);
   assert.deepEqual([value(".menu-badge.replies", "background"), value(".menu-badge.replies", "color")], ["var(--accent)", "var(--on-accent)"]);
