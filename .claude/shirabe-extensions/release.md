@@ -31,8 +31,9 @@ anything:
 
 - the README names that prerelease (`/releases/tag/v0.11.0-rc.1`, say);
 - every job of `ci.yml` that `prepare-release.yml` lists is green in its run for
-  the push to main. The check doesn't wait for that run, so wait for it before
-  you push the tag; a tag refused for it needs the job re-run once CI is green;
+  the push to main, or to the maintenance branch the commit is on. The check
+  doesn't wait for that run, so wait for it before you push the tag; a tag refused
+  for it needs the job re-run once CI is green;
 - the hand-run record below covers the version and is current. The hand run needs
   no tag, so make it and merge its record before you push one. A record made for
   0.11.0-rc.1 covers 0.11.0 too while it's current, unless it rests on a waiver,
@@ -62,9 +63,24 @@ since it can hold the notes.
 A tag runs the `release.yml` of its own commit, so one on an older commit, or on a
 branch cut before these checks, isn't held to them all: commits up to v0.9.9 check
 none of the three, and those from v0.10.0 to v0.14.0 only the README. Tag a current
-commit of main. Where the checks are there, a tag on any other branch is refused, a
-maintenance branch for an older version included, since only `ci.yml`'s runs for
-main count.
+commit of main. Where the checks are there, a tag on any other branch is refused,
+except on a maintenance branch, named `release/<major>.<minor>`. Nobody pushes to
+one except through a pull request.
+
+A patch released from a maintenance branch is dispatched with that branch in both
+places, and with the commit to release:
+
+```bash
+gh workflow run prepare-release.yml -R tsukumogami/bunki --ref release/0.16 \
+  -f version=0.16.1 -f tag=v0.16.1 -f ref=release/0.16 -f commit=<full sha>
+```
+
+`ref=main`, which the skill writes, is wrong for it: with no commit named, it could
+tag main's newest commit as the patch, since main's README still names the same minor
+version until the next one's feature is merged. With the commit named, the shared
+release workflow refuses one that isn't on the branch in `ref`, so a wrong branch
+stops the release.
+[docs/notes/releases.md](../../docs/notes/releases.md) says how such a patch is made.
 
 What hosted tests can't show has to have been tried by hand in the last 7 days,
 for this minor version of bunki and on Claude Code's newest one. A dispatched
