@@ -6,6 +6,7 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import type { FrameStorage } from "../src/Frame";
+import type { Bridge } from "../src/notify";
 import type { Mark, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -28,6 +29,7 @@ export function task(id: string, mark: Mark, over: Partial<TaskEntry> = {}): Tas
 export class Core {
   tasks = [task("one", "your_turn"), task("two", "working")];
   setup: { id: string; state: string; sentence: string; fix: string[] }[] = [];
+  items: { id: string; kind: string; text: string; time: string }[] = [];
   readonly fetch: Fetch = withNeeds(
     async (input) => {
       const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -46,9 +48,9 @@ export class Core {
       if (input.startsWith("/api/lineage?")) {
         return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: [] });
       }
-      const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+      const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?.*)?$/.exec(input);
       if (m !== null) {
-        return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [] });
+        return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: this.items });
       }
       return reply({}, 404);
     },
@@ -173,9 +175,10 @@ interface Options {
   core?: Core;
   storage?: FrameStorage;
   root?: string | null;
+  bridge?: Bridge;
 }
 
-export async function withPage({ width, core = new Core(), storage = memory(), root = WS }: Options, body: (page: Page) => Promise<void>): Promise<void> {
+export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge }: Options, body: (page: Page) => Promise<void>): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const drawn = createRoot(container as unknown as Element);
@@ -186,7 +189,7 @@ export async function withPage({ width, core = new Core(), storage = memory(), r
   Reflect.set(window, "removeEventListener", (_: string, fn: () => void) => void listeners.delete(fn));
   const workspace = { root, choose: () => {}, open: () => {} };
   try {
-    await act(async () => drawn.render(<App fetchFn={core.fetch} frameStorage={storage} workspace={workspace} />));
+    await act(async () => drawn.render(<App fetchFn={core.fetch} frameStorage={storage} workspace={workspace} bridge={bridge} />));
     await settle();
     await body(new Page(container, listeners));
   } finally {

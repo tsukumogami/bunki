@@ -15,18 +15,24 @@ test("the chat is the session opened last, and there's none before one is", () =
   assert.equal(after([["a", "working"], ["b", "your_turn"], [null, "your_turn"]])?.id, "b");
 });
 
-test("each time the session left stops working is one reply, and opening it again clears the count", () => {
+test("each turn the session left ends is one reply, and opening it again clears the count", () => {
   const away: [string | null, Mark | undefined][] = [["a", "your_turn"], [null, "your_turn"], [null, "working"], [null, "your_turn"], [null, "your_turn"]];
   assert.equal(after(away)?.replies, 1);
-  const twice: typeof away = [...away, [null, "working"], [null, "waiting"]];
+  const twice: typeof away = [...away, [null, "working"], [null, "waiting"], [null, "your_turn"]];
   assert.equal(after(twice)?.replies, 2);
-  assert.equal(after([...twice, ["a", "waiting"]])?.replies, 0);
+  assert.equal(after([...twice, ["a", "your_turn"]])?.replies, 0);
   assert.equal(after([...twice, ["b", "working"]])?.replies, 0);
 });
 
 test("a session left while it was working has replied once it stops, and one read while open hasn't", () => {
   assert.equal(after([["a", "working"], [null, "working"], [null, "your_turn"]])?.replies, 1);
   assert.equal(after([["a", "working"], ["a", "your_turn"], [null, "your_turn"]])?.replies, 0);
+});
+
+test("a session that stops to ask, that isn't running any more or that's gone has given no reply", () => {
+  for (const mark of ["waiting", "not_running", "gone"] as const) {
+    assert.equal(after([["a", "working"], [null, "working"], [null, mark]])?.replies, 0, mark);
+  }
 });
 
 test("a look that says nothing neither counts nor hides a reply", () => {

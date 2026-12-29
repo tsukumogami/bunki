@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
 import { SETTLE_MS } from "./cardPlace";
 import { ContextPanel } from "./ContextPanel";
+import { anchorShift, chooseAnchor, itemBoxes } from "./conversationOrder";
 import { frameOf, listWidth, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
@@ -20,9 +21,12 @@ interface Props {
   // storage keeps them across loads. Without one they last for this load.
   storage?: FrameStorage | undefined;
   // top is what the title bar holds, and band what runs over the main area
-  // without scrolling with it.
+  // without scrolling with it. covered says that a list lies over the band.
   top: ReactNode;
-  band: ReactNode;
+  band: (covered: boolean) => ReactNode;
+  // place names what the main area shows. A list laid over it goes when that
+  // changes, whoever changed it: a notification, say.
+  place: string;
   // items are the places the list's menu and the bar's icons lead to. The one
   // named "new" is the button beside the fold button while the list is there.
   items: MenuItem[];
@@ -50,7 +54,7 @@ function windowWidth(): number {
 // branches, what's typed in it and where it was scrolled to are still there.
 // The fold button is one element in every shape, which keeps its place on the
 // screen and the keyboard's focus.
-export function Frame({ root, storage, top, band, items, list, main, children }: Props) {
+export function Frame({ root, storage, top, band, place, items, list, main, children }: Props) {
   const [width, setWidth] = useState(windowWidth);
   const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : readFrame(storage, root) }));
   // A window that moves to another workspace takes that one's fold and width.
@@ -71,10 +75,11 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
 
   const change = useCallback(
     (next: Partial<FrameChoice>) => {
-      const whole = { ...choice, ...next };
-      setKept({ root, choice: whole });
+      setKept({ root, choice: { ...choice, ...next } });
+      // Only what changed is written: another window on the workspace may have
+      // written the rest since this one read it.
       if (storage !== undefined) {
-        writeFrame(storage, root, whole);
+        writeFrame(storage, root, { ...readFrame(storage, root), ...next });
       }
     },
     [choice, root, storage],
@@ -144,6 +149,17 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
     layer.addEventListener("click", away);
     return () => layer.removeEventListener("click", away);
   }, [over, veiled, putAway]);
+  // A press on the layer takes the focus from nothing, or the next Tab would
+  // start at the top of the page.
+  useEffect(() => {
+    const layer = veil.current;
+    if (layer === null) {
+      return;
+    }
+    const stay = (event: Event) => event.preventDefault();
+    layer.addEventListener("mousedown", stay);
+    return () => layer.removeEventListener("mousedown", stay);
+  }, [veiled]);
 
   // After a change of shape the left side has something else under the
   // pointer, so it takes no press for SETTLE_MS. That also keeps the second
@@ -175,20 +191,38 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
     }
   };
 
-  // Escape puts the list away before it does anything else on the page.
+  // Escape puts the list away before it does anything else on the page. The
+  // listener is there from the start, so it's asked before that of a prompt
+  // which opened later. The key held down goes on repeating, and that does
+  // nothing more.
+  const escape = useRef(putAway);
+  useLayoutEffect(() => {
+    escape.current = putAway;
+  });
   useEffect(() => {
-    if (!over) {
-      return;
-    }
+    let held = false;
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
+      if (event.key !== "Escape") {
+        return;
+      }
+      if (!event.repeat) {
+        held = !event.defaultPrevented && escape.current("away");
+      }
+      if (held) {
         event.preventDefault();
-        putAway("away");
       }
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [over, putAway]);
+  }, []);
+
+  const shownPlace = useRef(place);
+  useLayoutEffect(() => {
+    if (shownPlace.current !== place) {
+      shownPlace.current = place;
+      putAway("picked");
+    }
+  }, [place, putAway]);
 
   const toggle = () => {
     noteFocus();
@@ -212,18 +246,24 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
   const start = places.find((item) => item.name === "new");
 
   // The page's CSP takes no style attribute, so the widths are set here,
-  // before the browser draws.
+  // before the browser draws. A main area of another width wraps its text
+  // anew, so the item being read is put back where it was.
   const layout = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (layout.current !== null && side.current !== null) {
+      const read = main.current;
+      const anchor = read === null ? null : chooseAnchor(read.scrollTop, itemBoxes(read));
       layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
       side.current.style.width = `${listShown ? frame.list : frame.column}px`;
+      if (read !== null && anchor !== null) {
+        read.scrollTop += anchorShift(anchor, itemBoxes(read));
+      }
     }
-  }, [frame.column, frame.list, listShown]);
+  }, [frame.column, frame.list, listShown, main]);
 
   return (
     <div className="layout" ref={layout}>
-      <header className="topbar">{top}</header>
+      <header className="topbar" onClickCapture={() => void putAway("away")}>{top}</header>
       <aside className={frame.left === "list" ? "column tasks" : `column tasks ${frame.left}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
           <FoldButton folded={!listShown} onToggle={toggle} button={fold} />
@@ -234,8 +274,8 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
             </button>
           )}
         </div>
+        {listShown && <ListMenu items={places} />}
         <div className="rail-scroll" hidden={!listShown}>
-          <ListMenu items={places} />
           {list(picked)}
         </div>
         {!listShown && (
@@ -245,7 +285,7 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
         )}
         {frame.left === "list" && <Edge width={frame.list} most={Math.min(LIST.max, width - GUTTER - MAIN_LEAST)} onDrag={setDrag} onSet={(to) => change({ width: to })} />}
       </aside>
-      {band}
+      {band(over)}
       {/* What the list covers can't be reached by the keyboard either. */}
       <main className="column main" ref={main} tabIndex={-1} inert={over}>
         {children}
@@ -265,6 +305,8 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
 function Edge({ width, most, onDrag, onSet }: { width: number; most: number; onDrag: (width: number | null) => void; onSet: (width: number) => void }) {
   // from is where a drag began: the pointer's place and the list's width.
   const from = useRef<{ x: number; width: number } | null>(null);
+  // A window that got too narrow takes the edge away in the middle of a drag.
+  useEffect(() => () => onDrag(null), [onDrag]);
   const within = (to: number) => Math.min(most, listWidth(to));
   const at = (event: PointerEvent) => (from.current === null ? width : within(from.current.width + event.clientX - from.current.x));
   // The width is written once, as the drag ends. A drag that's called off

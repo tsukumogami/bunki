@@ -6,24 +6,25 @@ import type { Mark, TaskEntry } from "./types";
 export interface Chat {
   id: string;
   replies: number;
-  // working says that the session was working when its mark was last known.
-  working: boolean;
+  // busy says that the session was in the middle of a turn when its mark was
+  // last known: working, or waiting on the person.
+  busy: boolean;
 }
 
 // followChat is the chat after one more look at the list. open is the session
-// the window shows, if any. A reply is a session going from working to any
-// state it stopped in. A mark that says nothing, as while the connection is
-// lost, counts as no look at all.
+// the window shows, if any. A reply is a turn that ended: a session that stops
+// to ask, and one that has gone, gave none. A mark that says nothing, as while
+// the connection is lost, counts as no look at all.
 export function followChat(chat: Chat | null, open: string | null, mark: Mark | undefined): Chat | null {
   const id = open ?? chat?.id;
   if (id === undefined) {
     return null;
   }
-  const same = chat?.id === id ? chat : { id, replies: 0, working: false };
+  const same = chat?.id === id ? chat : { id, replies: 0, busy: false };
   const known = mark !== undefined && mark !== "unknown";
-  const working = known ? mark === "working" : same.working;
-  const replies = open !== null ? 0 : same.replies + (same.working && !working ? 1 : 0);
-  return same === chat && working === same.working && replies === same.replies ? chat : { id, replies, working };
+  const busy = known ? mark === "working" || mark === "waiting" : same.busy;
+  const replies = open !== null ? 0 : same.replies + (same.busy && mark === "your_turn" ? 1 : 0);
+  return same === chat && busy === same.busy && replies === same.replies ? chat : { id, replies, busy };
 }
 
 // useChat follows the last open conversation for as long as the window stays

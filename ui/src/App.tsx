@@ -947,14 +947,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       name: "chat",
       label: "Chat",
       short: "Chat",
-      tip: "Back to the conversation",
+      tip: "Chat, back to the conversation",
       onSelect: () => chat !== null && show(chat.id),
       current: screen.name === "conversation",
       disabled: chat === null || choosing || (list !== null && !list.tasks.some((t) => t.id === chat.id)),
       barOnly: true,
       badge: chat === null || chat.replies === 0 ? undefined : { text: String(chat.replies), says: chat.replies === 1 ? "1 new reply" : `${chat.replies} new replies`, kind: "replies" },
     },
-    { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: goHome, current: screen.name === "overview" },
+    { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: goHome, current: screen.name === "overview", disabled: choosing },
   ];
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
@@ -1035,7 +1035,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         </button>
         </>
       }
-      band={<SetupBand items={setup} onCheckAgain={checkAgain} />}
+      band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
+      place={`${screen.name} ${selected ?? ""}`}
       list={(picked) => (
         <TaskList
           list={list}
