@@ -3677,7 +3677,7 @@ code,
 }
 
 .pane-note {
-  margin: 7px var(--s-2);
+  margin: var(--s-2);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
@@ -3687,7 +3687,7 @@ code,
 }
 
 .step-run-name {
-  margin: 2px var(--s-2) var(--s-1);
+  margin: var(--s-1) var(--s-2);
   font-size: var(--t-row);
   font-weight: 600;
   line-height: var(--lh-row);
@@ -3718,13 +3718,15 @@ code,
   outline-offset: -2px;
 }
 
+/* The mark is as tall as a line of the words, so it's centred on the first. */
 .step-row .mark {
-  line-height: 0;
+  display: flex;
+  align-items: center;
+  height: var(--lh-row);
 }
 
 .step-row .mark-shape {
-  margin: 3px 0;
-  vertical-align: top;
+  margin: 0;
 }
 
 .step-done {
@@ -3762,12 +3764,12 @@ code,
   line-height: var(--lh-talk);
 }
 
-.pane.over .step-row .mark-shape {
-  margin: 5px 0;
+.pane.over .step-row .mark {
+  height: var(--lh-talk);
 }
 
 .pane.over .step-time {
-  margin: 2px 0;
+  line-height: var(--lh-talk);
 }
 
 /*
