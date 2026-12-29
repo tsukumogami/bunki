@@ -641,8 +641,8 @@ agent's. `{call}` is the id the conversation has for it.
   answer is `unreadable`, though the conversation route reads a record when a project
   folder is a link to another folder under it. A link at `tool-results/` in the
   session's own folder or at a kept file leaves the result with `rest_gone`. So does one
-  at the session's own folder for a call of the session's own. With that folder or the
-  agents' folder a link, an agent's call is `record_gone`, or a 404, as if the agent
+  at the session's own folder for a call of the session's own. With that folder, the
+  agents' folder or the agent's record a link, an agent's call is `record_gone`, or a 404, as if the agent
   weren't there.
 - `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
