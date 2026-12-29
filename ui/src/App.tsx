@@ -303,15 +303,16 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const readByItself = useCallback(() => askSetup(true), [askSetup]);
   const awaitingSetup = useRef<((items: SetupItem[] | null) => void)[]>([]);
   // askedAgainOver is the document a workspace that reads again has had the
-  // form read once more for. A read that got none is asked for again with the
-  // next session list.
+  // form read once more for. A read that got none is made again as any other
+  // (workspaceReads.ts). In a hidden page it waits for the first session list
+  // once the page is in sight.
   const askedAgainOver = useRef<Workspaces | null>(null);
   useEffect(() => {
-    if (askWorkspaces && askedAgainOver.current !== workspaces) {
+    if (askWorkspaces && askedAgainOver.current !== workspaces && presence?.hidden() !== true) {
       askedAgainOver.current = workspaces;
       readByItself();
     }
-  }, [askWorkspaces, workspaces, fullList, readByItself]);
+  }, [askWorkspaces, workspaces, fullList, readByItself, presence]);
   // notRead says the last read of the workspaces got no document. The
   // Workspaces screen says so while the page has none at all.
   const [notRead, setNotRead] = useState(false);
@@ -319,9 +320,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const gotSetup = useCallback((doc: Workspaces | null) => {
     setSetupOut(false);
     setNotRead(doc === null);
-    if (doc === null) {
-      askedAgainOver.current = null;
-    }
     awaitingSetup.current.splice(0).forEach((settle) => settle(doc === null ? null : setupItems(doc)));
   }, []);
   const checkAgain = useMemo(

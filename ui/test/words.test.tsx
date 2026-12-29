@@ -8,6 +8,8 @@
 //     read, so a sentence shown only after a click, and a component added
 //     later, are covered without a fixture
 //
+// The second check also looks for "refresh", which no control is called.
+//
 // The names that aren't read keep the word: file and component names, class
 // names, ids, the /api/tasks routes, the bunki.task-list/v1 schema, and the
 // new-session box's mode value. One phrase a person reads keeps it too: the

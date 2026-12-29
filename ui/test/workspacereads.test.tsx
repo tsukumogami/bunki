@@ -335,6 +335,43 @@ test("the read made for a workspace that can be read again leaves the open form 
   });
 });
 
+test("the read made for a workspace that can be read again waits while the window is hidden, and rests as any other once it failed", async () => {
+  await withSessions(async (page, core, host) => {
+    const all = core.workspaces;
+    core.problems = [{ subject: WREN, error: "couldn't read it" }];
+    core.workspaces = all.filter((w) => w.root !== WREN);
+    await page.poll();
+    await host.event("focus");
+    core.reads = 0;
+    core.problems = [];
+    core.failing = true;
+    await host.hide(true);
+    await page.poll();
+    await page.poll();
+    assert.equal(core.reads, 0, "hidden");
+    await host.hide(false);
+    await page.poll();
+    assert.equal(core.reads, 1, "in sight");
+    await page.poll();
+    await page.poll();
+    assert.equal(core.reads, 1, "not with each session list");
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 2, "five seconds after it failed");
+    await host.hide(true);
+    for (let i = 0; i < 3; i++) {
+      await page.poll();
+      await host.pass(WORKSPACES_AGAIN_MS);
+    }
+    assert.equal(core.reads, 2, "hidden again");
+    core.failing = false;
+    core.workspaces = all;
+    await host.hide(false);
+    await page.poll();
+    await host.pass(3 * WORKSPACES_AGAIN_MS);
+    assert.equal(core.reads, 3, "and done once it's right");
+  });
+});
+
 test("after a read that brought no list the workspaces are read every few seconds on any screen, until one does", async () => {
   for (const what of ["failing", "unready"] as const) {
     const [core, host] = [new Counting(), new Host()];

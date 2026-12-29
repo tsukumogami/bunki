@@ -184,6 +184,7 @@ for five minutes, stops reading and starts again at once when a person is back.
 - test: `ui/test/workspacereads.test.tsx` "a read that was out when the last session went is followed by another" 1a0d3afd0e90
 - test: `ui/test/workspacereads.test.tsx` "a window that changes to a workspace with no sessions reads nothing for that" e802a8afcfbf
 - test: `ui/test/workspacereads.test.tsx` "sessions that come back while the window is hidden leave no read owed" f62747c55f12
+- test: `ui/test/workspacereads.test.tsx` "the read made for a workspace that can be read again waits while the window is hidden, and rests as any other once it failed" b5137be5da3d
 - test: `ui/test/workspacereads.test.tsx` "the read made for a workspace that can be read again leaves the open form too when it finds niwa not ready" 0931cba64da7
 - test: `ui/test/window.test.tsx` "a window whose workspace has gone says to choose another only while niwa lists one" 83c0ae5e8964
 - test: `ui/test/workspacereads.test.tsx` "the open form reads the workspaces every few seconds, and at once as it opens after a while, and one made elsewhere can be chosen" 6ad19bb24303
