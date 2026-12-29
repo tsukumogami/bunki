@@ -207,34 +207,36 @@ and one that lacks a name koto needs. It never fills a missing one in. The path 
 is the one name koto can do without: left out it isn't passed, and given blank or not
 as text it makes the file one that lacks a name.
 
-`readonlycheck` holds this to one narrow way (rules `koto-backend`,
-`store-settings`, `runner-shape`, `perm-answer`):
+`readonlycheck` is there to catch somebody who leaves this path by mistake: with a
+new caller, a copied method, a log line, a renamed function, a second file. It isn't
+there to stop code written to get round it, and doesn't. It holds (rules
+`koto-backend`, `store-settings`, `runner-shape`, `perm-answer`):
 
-- Only `core/internal/kotostore/settings.go` may name the seven variables, and
-  no other `KOTO_SESSION_` name. That package may not call `os`'s reads of the
-  environment, and may import only `fsread` from this module, so no helper elsewhere
-  reads it for it.
-- That package is the one file `settings.go`, held byte for byte to the source that
-  was reviewed, by a digest in the check's `pinned.go` (rule `pinned-file`), as
-  `child`'s `command.go` is. Any change to it, a comment's too, fails until a person
-  has read where the values go and set the new digest.
+- Only `core/internal/kotostore/settings.go` may hold a string that names one of the
+  seven variables, and none may name another `KOTO_SESSION_` one. That package may not
+  call `os`'s reads of the environment, and may import only `fsread` from this module.
+- That package is the one file `settings.go`, held byte for byte to a digest in the
+  check's `pinned.go` (rule `pinned-file`), as `child`'s `command.go` is. Any change
+  to it, a comment's too, fails until the digest there is renewed. Whoever renews it
+  is asked to read first where the values go; the check can't tell whether they did.
 - Only `Server.answerSettings` in `core/internal/api`, which serves the look and the press,
   may call `kotostore.Read`.
-- `Settings.StoreEnv` is the one way to take the values out: nothing else in
-  `kotostore` may read them from the type, and `Settings` may have no field but the
-  one that rule names. The method may stand only as the `store:` of the answer's
-  invocation, uncalled, and only `Runner.AnswerNeed` in kotorun may build that
-  invocation, as an argument of the run and kept nowhere. No package may import
-  `text/template` or `html/template`, which call a method by a name in a string. No other koto run may have a `store:`, the history read included, and
-  only `Runner.run` may call it.
+- In `kotostore` only the method `Settings.StoreEnv` may read the values from the
+  type, and `Settings` may have no field but the one that rule names. The method may
+  stand only as the `store:` of the answer's invocation, uncalled, and only
+  `Runner.AnswerNeed` in kotorun may build that invocation, written out as an argument
+  of `run`. No other koto run may have a `store:`, the history read included, and
+  only `Runner.run` may read it.
+- No package of bunki-core may import `text/template` or `html/template`, which call a
+  method by a name in a string (rule `reflect-import`). None does today.
 - The answer has one shape, with one person, one program name and a validated
   option, session name and decision id. `kotorun.NewOption` is called only from
   `core/internal/needs`, on the labels koto keeps for the question.
 - Only `Server.pressAnswer` in `core/internal/api`, the handler of a person's press, may
   call `AnswerNeed`.
 
-The check reads the source one expression at a time, so it leaves these things to
-the person who reads a change:
+The check reads the source one expression at a time, by names and not by following
+values. These things it doesn't hold, and the person who reads a change has to:
 
 - Inside `kotostore` the digest says only that nothing changed since the review. No
   rule says what `Read`, `pick` and `StoreEnv` do with the values.
@@ -245,8 +247,10 @@ the person who reads a change:
   code that passes on every variable of a file or of an environment, isn't seen.
 - `answerSettings` hands a `Settings` to its two callers. No rule says how long they
   keep it. It prints as a fixed word, and only `AnswerNeed` may take the values out.
-- `pressAnswer` is held by its name and its type. No rule says who calls it: that only
-  its route does is for the reader to see.
+- `answerSettings` and `pressAnswer` are held by their name, their type and their
+  package. No rule says who calls them, or what else stands in them, a function
+  literal included: that only the route calls `pressAnswer` is for the reader to see.
+- The digest covers `settings.go` alone, not the `fsread` it calls, nor kotorun.
 
 koto is handed the values, so its own output can repeat them. What of it bunki passes
 on, and the check it goes through first, is in

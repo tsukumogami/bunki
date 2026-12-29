@@ -302,9 +302,14 @@ counts anywhere in the text, a shorter one, such as a region, only as a word of 
 own. Of an address the host, the name and password, and every other part of 8
 characters or more count too; a shorter part, such as a two-letter folder of its path,
 doesn't. The backend's name is one of the settings, so a machine called `cloud-1` loses
-its name and `koto session flush cloud-sync` isn't shown. That's the price of a rule
-without exceptions, and the page can't tell it from a koto that named none: its
-sentences have to be true of both. bunki runs none of the commands. koto's standard error is looked through for
+its name, and a bucket called `session` would hide nearly every command. So two
+commands bunki knows word for word are shown whatever the settings are:
+`koto session new-home-id`, and `koto session flush` with the name of the session that
+asked, which the page has already. Of a message that names several commands only the
+first counts, and when that one is withheld none is shown, since a later one can be a
+step for afterwards. What happened always reaches the page: a withheld text changes no
+`result` and no `reason`. The page can't tell a withheld text from a koto that named
+none, so its sentences have to be true of both. bunki runs none of the commands. koto's standard error is looked through for
 its "nothing was written" and is never logged or sent.
 
 koto reads a config file in the folder it runs from only

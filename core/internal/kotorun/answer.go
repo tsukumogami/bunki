@@ -146,10 +146,14 @@ func holdsAny(env []string) func(string) bool {
 			if address == "" {
 				address = value
 			}
-			if u, err := url.Parse("//" + address); err == nil && strings.Contains(value, ":") {
-				password, _ := u.User.Password()
-				looked = append(looked, u.Host, u.Hostname(), u.User.Username(), password)
+			if strings.Contains(value, ":") {
+				looked = append(looked, whereAndWho(address)...)
 				looked = append(looked, longParts(address)...)
+				if u, err := url.Parse("//" + address); err == nil {
+					password, _ := u.User.Password()
+					looked = append(looked, u.Host, u.Hostname(), u.User.Username(), password)
+					looked = append(looked, longParts(u.Path)...)
+				}
 			}
 			for _, v := range looked {
 				if holdsWord(text, v) {
@@ -159,6 +163,24 @@ func holdsAny(env []string) func(string) bool {
 		}
 		return false
 	}
+}
+
+// whereAndWho are the host of an address, with its port and without, and the name
+// and password before it, as they stand in it: one url.Parse refuses has them too.
+func whereAndWho(address string) []string {
+	if end := strings.IndexAny(address, "/?#"); end >= 0 {
+		address = address[:end]
+	}
+	who, host := "", address
+	if at := strings.LastIndex(address, "@"); at >= 0 {
+		who, host = address[:at], address[at+1:]
+	}
+	name, password, _ := strings.Cut(who, ":")
+	bare := host
+	if colon := strings.LastIndex(host, ":"); colon >= 0 {
+		bare = host[:colon]
+	}
+	return []string{host, strings.Trim(bare, "[]"), name, password}
 }
 
 // longParts are the parts of an address of minPart characters or more, as they

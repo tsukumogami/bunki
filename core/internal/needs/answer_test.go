@@ -240,6 +240,8 @@ func TestSettle(t *testing.T) {
 		{"unreadable", place("unreadable"), 3, true, nil, open, no(pagedata.AnswerUnreadable)},
 		{"a reason bunki doesn't know", place("eclipse"), 3, true, nil, open, no(pagedata.AnswerUnreadable)},
 		{"a copied home", "{\"error\":\"Run `koto session new-home-id` here\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, copied},
+		{"a copied home with a second command", "{\"error\":\"In `this home` run `koto session new-home-id`, then `koto next a`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, copied},
+		{"a copied home whose first command isn't plain", "{\"error\":\"Run `koto x; rm y`, then `koto next a`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, no(pagedata.AnswerCopiedHome)},
 		{"a copied home with a command that isn't plain", "{\"error\":\"Run `koto x; rm y` here\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, no(pagedata.AnswerCopiedHome)},
 
 		{"recorded, not uploaded", `{"code":"push_owed","applied":true,"push_command":"koto session push a"}`, 3, false, nil, ours, owed("koto session push a")},
@@ -268,7 +270,7 @@ func TestSettle(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			read := 0
-			got := Settle("Yes", kotorun.Result{Stdout: []byte(c.out), ExitCode: c.exit, Unwritten: c.unwritten}, c.err, func() Standing { read++; return c.now })
+			got := Settle("Yes", "a", kotorun.Result{Stdout: []byte(c.out), ExitCode: c.exit, Unwritten: c.unwritten}, c.err, func() Standing { read++; return c.now })
 			c.want.Schema = pagedata.NeedAnsweredSchema
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("%+v, want %+v", got, c.want)

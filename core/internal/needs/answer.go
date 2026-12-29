@@ -245,8 +245,9 @@ var retryable = map[string]string{
 // later, and only while the need is known to be open.
 //
 // Of koto's own texts only a machine's name and a command are passed on, and
-// neither when it holds one of the settings koto was given.
-func Settle(label string, res kotorun.Result, err error, again func() Standing) pagedata.NeedAnswered {
+// neither when it holds one of the settings koto was given. raiser is the session
+// that asked, whose name the page has already.
+func Settle(label, raiser string, res kotorun.Result, err error, again func() Standing) pagedata.NeedAnswered {
 	if err == nil && res.ExitCode == 0 {
 		return Answered(pagedata.AnswerRecorded, "")
 	}
@@ -263,7 +264,7 @@ func Settle(label string, res kotorun.Result, err error, again func() Standing) 
 		out.NotUploaded = applied && (says.Code == codePushOwed || says.Code == codeConflict || strings.HasPrefix(says.Code, floorCodes))
 		out.UploadUnknown = !out.NotUploaded
 		if out.NotUploaded {
-			out.Command = pushCommand(says, res)
+			out.Command = pushCommand(says, raiser, res)
 		}
 		return out
 	case now.Answered:
@@ -277,23 +278,23 @@ func Settle(label string, res kotorun.Result, err error, again func() Standing) 
 	case !now.Read && res.ExitCode == exitWrite && !res.Unwritten && says.Code != codeUnread && says.Applied == nil:
 		return Answered(pagedata.AnswerNotKnown, "")
 	}
-	return refusedWith(says, res, now.Open)
+	return refusedWith(says, raiser, res, now.Open)
 }
 
 // pushCommand is the command koto gives for an upload it owes, or empty. A
 // session_conflict has a resolve_command instead, which bunki leaves out: it
 // holds a choice between two copies of the session, one of which is lost, so it
 // can't be run as it stands and koto's guide has to be read first.
-func pushCommand(says refusedPress, res kotorun.Result) string {
+func pushCommand(says refusedPress, raiser string, res kotorun.Result) string {
 	if says.Code != codePushOwed || says.PushCommand == nil {
 		return ""
 	}
-	return kotoCommand(*says.PushCommand, res)
+	return kotoCommand(*says.PushCommand, raiser, res)
 }
 
 // refusedWith is what a refusal that recorded nothing says. open is whether the
 // need is known to be open still.
-func refusedWith(says refusedPress, res kotorun.Result, open bool) pagedata.NeedAnswered {
+func refusedWith(says refusedPress, raiser string, res kotorun.Result, open bool) pagedata.NeedAnswered {
 	switch says.Code {
 	case codeElsewhere:
 		out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerElsewhere)
@@ -305,7 +306,7 @@ func refusedWith(says refusedPress, res kotorun.Result, open bool) pagedata.Need
 		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerStoreMismatch)
 	case codePushOwed:
 		out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerUploadOwed)
-		out.Command = pushCommand(says, res)
+		out.Command = pushCommand(says, raiser, res)
 		return out
 	case codeUnread:
 		if reason, ok := retryable[says.Reason]; ok {
@@ -318,7 +319,7 @@ func refusedWith(says refusedPress, res kotorun.Result, open bool) pagedata.Need
 			return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerDenied)
 		case reasonCopied:
 			out := Answered(pagedata.AnswerNotRecorded, pagedata.AnswerCopiedHome)
-			out.Command = quotedCommand(says.Error, res)
+			out.Command = quotedCommand(says.Error, raiser, res)
 			return out
 		}
 		return Answered(pagedata.AnswerNotRecorded, pagedata.AnswerUnreadable)
@@ -342,22 +343,35 @@ func Answered(result, reason string) pagedata.NeedAnswered {
 // it's shown: nothing in it means anything to a shell.
 var plainCommand = regexp.MustCompile(`^koto( [A-Za-z0-9_.,/:=@+-]+)+$`)
 
+// The commands bunki knows word for word: the one that gives a copied home folder
+// an id of its own, and the start of the one that uploads a session's record.
+const (
+	newHomeCommand = "koto session new-home-id"
+	flushCommand   = "koto session flush "
+)
+
 // kotoCommand is s when it's a plain koto command that holds none of the settings
-// res's run was given, or empty.
-func kotoCommand(s string, res kotorun.Result) string {
-	if len(s) > maxCommand || !plainCommand.MatchString(s) || res.HoldsSetting(s) {
+// res's run was given, or empty. The two commands bunki knows, the upload only for
+// raiser, pass whatever the settings are: a bucket called session would hide them
+// otherwise, and they tell nothing the page doesn't have.
+func kotoCommand(s, raiser string, res kotorun.Result) string {
+	if len(s) > maxCommand || !plainCommand.MatchString(s) {
+		return ""
+	}
+	if known := s == newHomeCommand || raiser != "" && s == flushCommand+raiser; !known && res.HoldsSetting(s) {
 		return ""
 	}
 	return s
 }
 
 // quotedCommand is the first koto command a message of koto's gives between
-// backquotes, or empty.
-func quotedCommand(message string, res kotorun.Result) string {
+// backquotes, or empty. When that one can't be shown there's none: a later one can
+// be a step that counts only after the first.
+func quotedCommand(message, raiser string, res kotorun.Result) string {
 	parts := strings.Split(message, "`")
 	for i := 1; i < len(parts)-1; i += 2 {
-		if c := kotoCommand(parts[i], res); c != "" {
-			return c
+		if strings.HasPrefix(parts[i], "koto ") {
+			return kotoCommand(parts[i], raiser, res)
 		}
 	}
 	return ""

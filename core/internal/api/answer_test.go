@@ -785,6 +785,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		name, prints, end string
 		stopped, stands   bool
 		want              string
+		settings          string // instead of madeUpSettings
 	}
 	ends := []end{
 		{name: "recorded", prints: unread, end: "exit 0", want: recorded + `}`},
@@ -805,6 +806,20 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		end{name: "a message that names the backend, and an earlier upload's command", prints: `{"code":"push_owed","applied":false,"error":"the cloud store didn't take it","push_command":"koto session flush anchor-top"}`, end: "exit 3", want: not + `"upload_owed","command":"koto session flush anchor-top"}`},
 		end{name: "a message that names the backend, and a late upload's command", prints: `{"code":"push_owed","applied":true,"error":"the cloud store didn't take it","push_command":"koto session flush anchor-top"}`, end: "exit 3", stands: true, want: recorded + `,"command":"koto session flush anchor-top","not_uploaded":true}`},
 	)
+	// Settings made of ordinary words. The two commands bunki knows are shown all the
+	// same; any other text that holds one of the words isn't, and what happened stays.
+	words := strings.NewReplacer("https://store.invalid", "https://store.invalid/workflow", "made-up-bucket", "session", "made-up-region", "top").Replace(madeUpSettings)
+	copied := func(message string) string {
+		return `{"code":"session_place_unread","reason":"copied_home","error":"` + strings.ReplaceAll(message, "'", "\\`") + `"}`
+	}
+	ends = append(ends,
+		end{name: "words: the command for a copied home", settings: words, prints: copied("Run 'koto session new-home-id', then 'koto next mine'"), end: "exit 3", want: not + `"copied_home","command":"koto session new-home-id"}`},
+		end{name: "words: a first command that's withheld", settings: words, prints: copied("Run 'koto session other', then 'koto next mine'"), end: "exit 3", want: not + `"copied_home"}`},
+		end{name: "words: the command for an earlier upload", settings: words, prints: `{"code":"push_owed","applied":false,"push_command":"koto session flush anchor-top"}`, end: "exit 3", want: not + `"upload_owed","command":"koto session flush anchor-top"}`},
+		end{name: "words: the command for a late upload", settings: words, prints: `{"code":"push_owed","applied":true,"push_command":"koto session flush anchor-top"}`, end: "exit 3", stands: true, want: recorded + `,"command":"koto session flush anchor-top","not_uploaded":true}`},
+		end{name: "words: the upload of another session", settings: words, prints: `{"code":"push_owed","applied":true,"push_command":"koto session flush my-workflow"}`, end: "exit 3", stands: true, want: recorded + `,"not_uploaded":true}`},
+		end{name: "words: a machine named after a folder of the address", settings: words, prints: `{"code":"session_elsewhere","machine":"my-workflow-1"}`, end: "exit 2", want: not + `"elsewhere"}`},
+	)
 	for _, name := range []string{"BACKEND", "CLOUD_ENDPOINT", "CLOUD_BUCKET", "CLOUD_REGION", "CLOUD_ACCESS_KEY", "CLOUD_SECRET_KEY", "CLOUD_PATH_STYLE"} {
 		v := "$KOTO_SESSION_" + name
 		ends = append(ends,
@@ -816,7 +831,13 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 	}
 	for _, c := range ends {
 		t.Run(c.name, func(t *testing.T) {
-			dir := instanceWith(t, madeUpSettings)
+			settings, values := madeUpSettings, append([]string{"cloud"}, madeUpValues...)
+			if c.settings != "" {
+				// Words like these stand in what bunki itself says too, so only the
+				// values that are no words are looked for.
+				settings, values = c.settings, []string{"cloud", "made-up-access", "made-up-secret", "made-up-style", "store.invalid"}
+			}
+			dir := instanceWith(t, settings)
 			bin, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
 			after := openNow
 			if c.stands {
@@ -864,7 +885,7 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 			if !strings.Contains(got, "KOTO_SESSION_BACKEND=cloud\n") || strings.Contains(history, "KOTO_SESSION_BACKEND=cloud") {
 				t.Error("the answer didn't get the file's backend, or the read of the question did")
 			}
-			for _, v := range append([]string{"cloud"}, madeUpValues...) {
+			for _, v := range values {
 				if v != "cloud" && (!strings.Contains(got, v) || strings.Contains(history, v)) {
 					t.Errorf("koto's answer didn't get %s, or its read of the question did", v)
 				}
