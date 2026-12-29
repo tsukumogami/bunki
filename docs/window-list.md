@@ -239,6 +239,8 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "a row whose toggle ${beside ? "beside" : "over"} it went takes a press at once anywhere else, and by a key or a screen reader" f9fda1f6a9f6
 - test: `ui/test/settle.test.tsx` "a list that gets wider by itself over the entries' place waits there alone" 10e1d6f6fcba
 - test: `ui/test/settle.test.tsx` "${what}, holds up neither a row nor an entry" f241b42d9be5
+- test: `ui/test/settle.test.tsx` "a row that a new session pushes down while the list's edge is dragged waits" 72a252648d0d
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry opens no row that lay under it" 143da54de17f
 - test: `ui/test/settle.test.tsx` "the keys that open and fold the list hold up no entry they move, and the same move by itself does" 6596c0d70401
 - test: `ui/test/settle.test.tsx` "a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went" d3174ccd40ed
 - test: `ui/test/settle.test.tsx` "a row that only gets wider or narrower, where no other button stood, takes ${how} at once" 66121496fe65
@@ -438,6 +440,8 @@ the line, at once. The line keeps its height when what the session waits for cha
 - test: `ui/test/rowcard.test.tsx` "a card that moves or gets smaller under the pointer leaves a place that takes no press" c8c5ffa155aa
 - test: `ui/test/rowcard.test.tsx` "a card that goes, moves or gets smaller away from the pointer leaves no wait" 7e8c9606f42e
 - test: `ui/test/rowcard.test.tsx` "a pointer that leaves the row straight into the card's place can press there at once" 3f58d7ca8e56
+- test: `ui/test/rowcard.test.tsx` "a card's place still waits after the pointer left another row, or the row of a card the keyboard opened" 38e1b6376889
+- test: `ui/test/rowcard.test.tsx` "a finger that was lifted is no longer in a card's place" ae1481ce1d73
 - test: `ui/test/rowcard.test.tsx` "the message box gets the focus with the first press after a row whose card lay over it was pressed" 602bd4826c07
 - test: `ui/test/rail.test.tsx` "a Waiting on you row has the whole word in its text once, and a deep one shows its beginning" b8fb1aca6cf9
 - test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 091df618f2d1

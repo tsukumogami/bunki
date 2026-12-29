@@ -69,6 +69,8 @@ const NEED: Need = {
 
 class Page {
   now = 10_000;
+  // tick is how far the clock goes on each time it's read.
+  tick = 0;
   tasks: TaskEntry[] = [task("one", 3), task("two", 2), task("three", 1)];
   links: { id: string; parent: string }[] = [];
   failing = false;
@@ -253,7 +255,7 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
     return page.rect(this);
   };
   t.mock.timers.enable({ apis: ["setInterval"] });
-  t.mock.method(performance, "now", () => page.now);
+  t.mock.method(performance, "now", () => (page.now += page.tick));
   const root = createRoot(container as unknown as Element);
   try {
     await act(async () => {
@@ -695,6 +697,45 @@ for (const [what, wider] of Object.entries(WIDENS)) {
     });
   });
 }
+
+test("a row that a new session pushes down while the list's edge is dragged waits", async (t) => {
+  await withPage(t, async (page) => {
+    const edge = listEdge(page);
+    Reflect.set(edge, "setPointerCapture", () => {});
+    await page.send(edge, ["pointerdown"], { clientX: 304, buttons: 1 });
+    page.tasks = [task("new", 9), ...page.tasks];
+    await page.refresh();
+    assert.equal(page.rect(page.row("one")).top, TOP + ROW, "it moved down");
+    await page.send(edge, ["pointerup"], { clientX: 304 });
+    await page.press(page.row("one"), "a click");
+    assert.equal(page.opened(), undefined);
+    page.now += SETTLED;
+    await page.press(page.row("one"), "a click");
+    assert.equal(page.opened(), "one");
+  });
+});
+
+test("the second click of a double-click on an entry opens no row that lay under it", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 50, clientY: MIDDLE };
+      page.tick = 0.01; // Only the look that finds the entry gone may count.
+      assert.equal(page.rect(page.entry("one")).top, page.rect(page.row("two")).top, "the entry lies over the row");
+      await page.send(page.entry("one"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one");
+      page.now += 200;
+      await page.send(page.row("two"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one", "the second click");
+      page.now += SETTLED;
+      await page.send(page.row("two"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "two");
+    },
+    (page) => {
+      page.under = true;
+    },
+  );
+});
 
 test("the keys that open and fold the list hold up no entry they move, and the same move by itself does", async (t) => {
   for (const key of ["b", "k", undefined]) {

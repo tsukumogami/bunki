@@ -453,6 +453,40 @@ test("a pointer that leaves the row straight into the card's place can press the
   });
 });
 
+test("a card's place still waits after the pointer left another row, or the row of a card the keyboard opened", async (t) => {
+  const inside: [number, number] = [LIST + 20, TOP + 10];
+  await laidOut(t, async (page, clock) => {
+    await enter(page.row("two"));
+    await clock.tick(REST_MS);
+    await leave(page.row("two"));
+    assert.equal(cards().length, 0, "the first card went with the pointer");
+    await focus(page.row("one"));
+    await point(cardOf(), ...inside);
+    await key(page.row("one"), "Escape");
+    assert.ok(!(await press(page.fold, ...inside, clock.now + 1)), "a second card");
+  });
+  await laidOut(t, async (page, clock) => {
+    await focus(page.row("one"));
+    await enter(page.row("one"));
+    await leave(page.row("one"));
+    await point(cardOf(), ...inside);
+    await key(page.row("one"), "Escape");
+    assert.ok(!(await press(page.fold, ...inside, clock.now + 1)), "the keyboard's card");
+  });
+});
+
+test("a finger that was lifted is no longer in a card's place", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    const at = { clientX: LIST + 20, clientY: TOP + 10, detail: 1, pointerType: "touch" };
+    await send(page.root, "pointerdown", { ...at, timeStamp: clock.now });
+    await send(page.root, "pointerup", { ...at, timeStamp: clock.now });
+    await focus(page.row("one"));
+    await key(page.row("one"), "Escape");
+    assert.ok(await press(page.fold, at.clientX, at.clientY, clock.now + 1));
+    assert.equal(page.left, "bar");
+  });
+});
+
 test("the message box gets the focus with the first press after a row whose card lay over it was pressed", async (t) => {
   await laidOut(t, async (page, clock) => {
     await enter(page.row("two"));

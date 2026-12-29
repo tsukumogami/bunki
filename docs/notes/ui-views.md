@@ -172,8 +172,8 @@ The person's own scrolling and what their own press moved don't count, but for a
 button that their click brought under the pointer, which a double-click would hit,
 and for rows the browser scrolls back because the list got shorter. Esc, Command or
 Control with K or B, and the keys that move the list's edge are such presses, and so
-is what goes sideways while the edge is dragged. (Frame's own layer still covers the
-list's rows as it opens.) A scrollbar's thumb sends no pointer move while it's
+is what goes sideways while the edge is dragged. What a drag also moves up or down
+still waits. Frame holds clicks off the list's rows for a moment as it opens. A scrollbar's thumb sends no pointer move while it's
 dragged, so the scrolls of what the pointer is held down on count as the
 person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`

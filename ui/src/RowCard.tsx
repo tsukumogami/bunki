@@ -211,7 +211,7 @@ export function useRowCards(): RowCards {
         return;
       }
       const now = performance.now();
-      covered.current =[...covered.current.filter((c) => now < c.until), { box, until: now + SETTLE_MS }];
+      covered.current = [...covered.current.filter((c) => now < c.until), { box, until: now + SETTLE_MS }];
     }, []),
     row,
     card,
