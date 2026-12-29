@@ -65,8 +65,8 @@ smaller than 12 pixels.
 
 **Answers.** Every button and row changes its fill under the pointer and again
 while it's pressed, and nothing else about it changes, but that the three dots
-in a conversation's header, drawn in grey, turn to the text's ink too. Each
-surface has its own
+in a conversation's header, drawn in grey to stay behind the session's name,
+turn to the text's ink too. Each surface has its own
 pair of fills (`--main-hover` and `--main-press`, `--rail-hover` and
 `--rail-press`), and so do each filled button and the rail's selected row
 (`--rail-selected-hover` and `--rail-selected-press`), which still reads as
