@@ -6,6 +6,7 @@ import { Mark, StateWord, markWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
+import { settles } from "./settle";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
 import { STALE_TITLE, WAITING_ON_YOU, type SessionWait, type SessionWaits } from "./waits";
 
@@ -225,6 +226,7 @@ export function TaskList({
         aria-current={t.id === selected ? "true" : undefined}
         title={rowTitle(placed, wait, age(t.created, at), markWord(t, lost, wait?.mark) === WAITING_ON_YOU)}
         onClick={() => onSelect(t.id)}
+        {...settles(`row:${t.id}`)}
       >
         <Mark task={t} lost={lost} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
         {workspace !== undefined && arranged.groups.length > 1 && (

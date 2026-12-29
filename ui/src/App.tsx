@@ -31,6 +31,7 @@ import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
+import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
 import { hear, NOTHING_HEARD, standing } from "./unread";
@@ -175,6 +176,7 @@ function inHidden(element: Element): boolean {
 
 export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
   usePointer();
+  useSettle();
   // The last session list and the last workspaces document, with the order they
   // came in: order goes up as a list is asked for and as a document arrives.
   const [heard, tell] = useReducer(hear, NOTHING_HEARD);
