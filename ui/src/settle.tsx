@@ -66,9 +66,10 @@ type Name = string | Element;
 // button moved, or held since before, is dropped too.
 //
 // A row, a toggle or an entry that arrives waits only where another button,
-// guarded or not, stood until less than SETTLE_MS ago, since only there can a
-// press be meant for something else. So the first list takes a press at once,
-// but not the second click of a double-click on what stood in its place.
+// guarded or not, stood until less than SETTLE_MS ago, since a press there may
+// be meant for that one. So the first list takes a press at once, but not the
+// second click of a double-click on a button that stood in its place. Only
+// buttons count, no link or text field.
 //
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is

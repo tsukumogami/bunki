@@ -144,8 +144,9 @@ when the press began. It covers any such button, not just the one under the
 pointer.
 
 A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
-another button stood until less than 700 ms before. Anywhere else no press can be
-meant for something that was there, so it takes one at once: in the first list after
+another button stood until less than 700 ms before, since a press there may be meant
+for that one. Only buttons count, no link or text field. Anywhere else it takes a
+press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`: a workspace to choose has none, and the second click of
 a double-click on it opens no session. A list that was read while the person chose comes with
