@@ -648,8 +648,8 @@ hears from it. Without it a call with no result says "Can't tell how it ended",
 never "Running". Descriptions are shown as somebody wrote them. The working line
 turns only the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
 and it can't tell a description that reads the same ("Ran tests") from those.
-An agent at work says "Working" and one that ended "Finished", where another call
-says "Running" and nothing. One sent to the background has the dashed ring of
+An agent at work says "Working" and one that ended well "Finished", where another call
+says "Running" and nothing. One sent to the background has the dotted ring of
 "can't tell", since no end of it was read and it may still be at work.
 
 Files are counted by the name bunki-core gives. One outside the session's folder

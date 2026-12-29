@@ -12,11 +12,11 @@ export interface Pressed {
 }
 
 // WordsView draws words that end in an ellipsis where there's no room, with
-// all of them in the title. comma puts one after the words, which stays when
-// they're cut.
+// all of them in the title. comma puts one after the words, in the text's own
+// font also after a file's name, and it stays when they're cut.
 export function WordsView({ words, comma = false }: { words: Words; comma?: boolean }) {
   const { text, file } = words;
-  const end = comma && <span className="call-comma">,</span>;
+  const end = comma && ",";
   return (
     <span className={["call-what", file !== undefined && "call-named", comma && "call-goes-on"].filter(Boolean).join(" ")} title={file === undefined ? text : `${text} ${file}`}>
       <span className="call-text">
@@ -26,10 +26,14 @@ export function WordsView({ words, comma = false }: { words: Words; comma?: bool
       {file !== undefined && (
         <>
           {" "}
-          <code>
-            {file}
-            {end}
-          </code>
+          {comma ? (
+            <span className="call-file">
+              <code>{file}</code>
+              {end}
+            </span>
+          ) : (
+            <code>{file}</code>
+          )}
         </>
       )}
     </span>

@@ -173,3 +173,20 @@ test("the line's words are cut where there's no room, and its time stays whole",
   assert.equal(sheet.style(words).get("text-overflow"), "ellipsis");
   assert.match(renderToStaticMarkup(<WorkingLine calls={[running("Run the import tests")]} working clock={clock} />), /title="Run the import tests"/);
 });
+
+test("the comma after a file's name is in the text's font, also when the name is cut", () => {
+  const sheet = readSheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
+  const clock = new MadeClock();
+  const at = new Date(clock.time).toISOString();
+  clock.time += 40_000;
+  const markup = renderToStaticMarkup(<WorkingLine calls={[read("reader/rows.go", "running", at)]} working clock={clock} />);
+  assert.match(markup, /<span class="call-file"><code>reader\/rows\.go<\/code>,<\/span>/);
+  const page = readMarkup(markup);
+  const name = all(page).find((e) => e.classes.has("call-file"));
+  const code = all(page).find((e) => e.tag === "code");
+  assert.ok(name !== undefined && code !== undefined);
+  // The dots and the comma are drawn in the font of what cuts the name.
+  assert.equal(sheet.style(name).get("text-overflow"), '"\\2026,"');
+  assert.equal(sheet.style(name).get("overflow"), "hidden");
+  assert.equal(sheet.style(code).get("overflow"), undefined);
+});

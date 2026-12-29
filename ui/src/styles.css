@@ -2609,7 +2609,8 @@ time,
 }
 
 .call-text,
-.call-what code {
+.call-file,
+.call-what > code {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2626,12 +2627,8 @@ time,
  * the dots. A browser that takes no text here shows the dots alone.
  */
 .call-goes-on .call-text,
-.call-goes-on code {
+.call-goes-on .call-file {
   text-overflow: "\2026,";
-}
-
-.call-comma {
-  font-family: var(--f-ui);
 }
 
 /* A shared row can count many endings: they wrap before they push the words out. */
@@ -2667,7 +2664,7 @@ time,
 /*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill alone changes, so nothing moves or resizes,
- * and only the words of a row for what a session ran change colour with it.
+ * and only a row for what a session ran changes colour with it.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */

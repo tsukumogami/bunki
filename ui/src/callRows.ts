@@ -160,8 +160,8 @@ export function rowState(row: CallRow, live: boolean): string {
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
-// runningCalls are the calls at work now. One sent to the background isn't:
-// the session went on without it.
+// runningCalls are the calls the session is at now. One sent to the background
+// isn't, though it may still be at work: the session went on without it.
 export function runningCalls(calls: readonly CallFact[]): CallFact[] {
   return calls.filter((c) => c.state === "running");
 }
