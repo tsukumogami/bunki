@@ -353,7 +353,8 @@ interface Props {
   // toMake goes up each time the person asks for the form to make a workspace
   // in: More options, which holds that, opens then.
   toMake?: number | undefined;
-  // setupReads goes up each time the desktop app has checked the setup
+  // setupReads goes up with each of the page's own reads of the workspaces
+  // (workspaceReads.ts), each time the desktop app has checked the setup
   // again, and when a workspace the document lacks can be read again: the
   // form then reads the workspaces document again, keeping what was typed.
   setupReads?: number | undefined;

@@ -1,6 +1,8 @@
-// The list of workspaces read again by itself, in the whole page: only while the
-// title bar's menu or the Workspaces screen shows it, how it rests and goes on,
-// after a failed read, and what a new list does to what's on the page. The
+// The list of workspaces read again by itself, in the whole page: while the
+// title bar's menu, the Workspaces screen or the new-session form shows it or
+// something is wrong with it, as the person comes back, and when the window's
+// last session has gone; how the reads rest and go on, also after a failed one,
+// and what a new list does to what's on the page. The
 // clock and the window's events are a fake host's, moved by hand.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
@@ -315,6 +317,24 @@ test("a read nobody asked for that finds niwa not ready leaves the open form as 
   });
 });
 
+test("the read made for a workspace that can be read again leaves the open form too when it finds niwa not ready", async () => {
+  const [core, host] = [new Counting(), new Host()];
+  await withPage({ width: 1280, core, presence: host }, async (page) => {
+    await page.click(one(page.root, "rail-new"));
+    core.problems = [{ subject: WREN, error: "couldn't read it" }];
+    core.workspaces = core.workspaces.filter((w) => w.root !== WREN);
+    await page.poll();
+    await host.pass(WORKSPACES_AGAIN_MS);
+    const text = elements(form(page)).find((e) => e.localName === "textarea") as FakeElement;
+    core.reads = 0;
+    core.problems = [];
+    core.unready = true;
+    await page.poll();
+    assert.equal(core.reads, 1, "for the new session list");
+    assert.ok(elements(form(page)).some((e) => e === text), "the field being typed in went");
+  });
+});
+
 test("after a read that brought no list the workspaces are read every few seconds on any screen, until one does", async () => {
   for (const what of ["failing", "unready"] as const) {
     const [core, host] = [new Counting(), new Host()];
@@ -480,6 +500,22 @@ test("a hidden window whose sessions have gone reads the workspaces only once it
   }
 });
 
+test("sessions that come back while the window is hidden leave no read owed", async () => {
+  await withSessions(async (page, core, host) => {
+    await host.event("focus");
+    core.reads = 0;
+    const tasks = core.tasks;
+    await host.hide(true);
+    core.tasks = [];
+    await page.poll();
+    core.tasks = tasks;
+    await page.poll();
+    await host.hide(false);
+    await page.poll();
+    assert.equal(core.reads, 0);
+  });
+});
+
 test("a read that was out when the last session went is followed by another", async () => {
   await withSessions(async (page, core, host) => {
     let come = () => {};
@@ -533,6 +569,9 @@ test("coming back to the window reads the workspaces once, unless they were read
     assert.equal(core.reads, 2, "in sight again");
     await host.pass(60_000);
     assert.equal(core.reads, 2);
+    await host.hide(true);
+    await host.hide(false);
+    assert.equal(core.reads, 3, "in sight again without the focus");
   });
 });
 

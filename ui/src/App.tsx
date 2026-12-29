@@ -291,7 +291,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // over, with the items it found, or null when there's no new answer: the
   // app refused or failed the check, or the read got no document. Only that
   // read settles it (gotSetup), not another one that was under way.
-  // keepsForm marks a read nobody asked for.
+  // The page's own reads of the workspaces (readByItself) raise setupReads too,
+  // and keepsForm marks them as reads nobody asked for.
   const [{ setupReads, keepsForm }, setSetupReads] = useState({ setupReads: 0, keepsForm: false });
   // setupOut says that read is out.
   const [setupOut, setSetupOut] = useState(false);
@@ -308,9 +309,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   useEffect(() => {
     if (askWorkspaces && askedAgainOver.current !== workspaces) {
       askedAgainOver.current = workspaces;
-      askSetup();
+      readByItself();
     }
-  }, [askWorkspaces, workspaces, fullList, askSetup]);
+  }, [askWorkspaces, workspaces, fullList, readByItself]);
   // notRead says the last read of the workspaces got no document. The
   // Workspaces screen says so while the page has none at all.
   const [notRead, setNotRead] = useState(false);

@@ -183,13 +183,15 @@ for five minutes, stops reading and starts again at once when a person is back.
 - test: `ui/test/workspacereads.test.tsx` "a hidden window whose sessions have gone reads the workspaces only once it's in sight, and once" e52e755dc00c
 - test: `ui/test/workspacereads.test.tsx` "a read that was out when the last session went is followed by another" 1a0d3afd0e90
 - test: `ui/test/workspacereads.test.tsx` "a window that changes to a workspace with no sessions reads nothing for that" e802a8afcfbf
+- test: `ui/test/workspacereads.test.tsx` "sessions that come back while the window is hidden leave no read owed" f62747c55f12
+- test: `ui/test/workspacereads.test.tsx` "the read made for a workspace that can be read again leaves the open form too when it finds niwa not ready" 0931cba64da7
 - test: `ui/test/window.test.tsx` "a window whose workspace has gone says to choose another only while niwa lists one" 83c0ae5e8964
 - test: `ui/test/workspacereads.test.tsx` "the open form reads the workspaces every few seconds, and at once as it opens after a while, and one made elsewhere can be chosen" 6ad19bb24303
 - test: `ui/test/workspacereads.test.tsx` "a read nobody asked for that finds niwa not ready leaves the open form as it is, and is made again" 86a649736477
 - test: `ui/test/workspacereads.test.tsx` "after a read that brought no list the workspaces are read every few seconds on any screen, until one does" b91883bfe613
 - test: `ui/test/workspacereads.test.tsx` "a window with no workspace whose first read failed shows the workspaces by itself" e5b4748891aa
 - test: `ui/test/workspacereads.test.tsx` "while niwa doesn't list the window's workspace they're read on any screen, and the window is right by itself once it's back" 1532404adbca
-- test: `ui/test/workspacereads.test.tsx` "coming back to the window reads the workspaces once, unless they were read just now, and a rename shows" ae72bd2bf675
+- test: `ui/test/workspacereads.test.tsx` "coming back to the window reads the workspaces once, unless they were read just now, and a rename shows" 9b9cff392300
 - test: `ui/test/workspacereads.test.tsx` "a window with nothing wrong reads no workspaces in ten minutes, whatever is pressed in it" be24446e9e47
 - test: `ui/test/workspacereads.test.tsx` "a hidden window reads no workspaces, whatever is wrong or open" 996c8cc564ec
 - test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Workspaces reads them again at once" 751333c5ee8a
