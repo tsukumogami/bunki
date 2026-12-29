@@ -165,6 +165,16 @@ func TestAFileOfACallWithAVeryLongFolder(t *testing.T) {
 	}
 }
 
+// The folder's length is taken as the record has it, before it's read, since
+// reading it costs its length too.
+func TestAVeryLongFolderIsntRead(t *testing.T) {
+	cwd := "@/sub" + strings.Repeat(`\u002f.`, 600) // 1,200 bytes and more once read
+	l := recordLine("assistant", "l1", 1, `[{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"./b.go"}}]`, `,"cwd":"`+cwd+`"`)
+	if got := factsOf(t, promptAt("p1", 0), l); len(got) != 1 || got[0].About != "Read b.go" {
+		t.Errorf("%+v, want b.go", got)
+	}
+}
+
 // A file is named with its folder only when its path clearly lies in the
 // session's folder, where the session is here. A path that can be read in another
 // way gives its last part alone.

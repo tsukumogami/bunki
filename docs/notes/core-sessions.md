@@ -371,8 +371,9 @@ burst split by a permission request gives each part its own calls. All of it is 
   letter, a digit, `.`, `_` or `-` and has no colon, so `~/a`, `~name/a`, `$HOME/a`
   and `C:/a` give the last part alone, and so does every path with a backslash.
   The cost is that a relative `(group)/a`, `@scope/a` or `[id]/a` in the folder
-  shows only `a`. A folder whose own path is longer than 4,096 bytes isn't used either,
-  since joining it costs its length for every call. Space around a path is dropped first. The words are cut at 200 characters and a
+  shows only `a`. When the path of the folder the session was in takes more than
+  4,096 bytes in the record it isn't used, since reading it costs its length for every call,
+  and the file shows its name alone. Space around a path is dropped first. The words are cut at 200 characters and a
   file's name at 1,024. A command has no files at all, not a count of zero, because
   nobody knows.
 - Nothing is taken from what a result says but its size. How the call ended comes
