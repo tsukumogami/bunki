@@ -160,6 +160,7 @@ test("the name is one line that ends in an ellipsis, and the header closes with 
   assert.equal(of(".conversation-head").get("align-items"), "center");
   assert.equal(of(".more-menu").get("top"), "calc(50% + 19px)", "under the dots, which stand in the middle however many lines the step takes");
   const lines = of(".head-lines");
+  assert.equal(lines.get("overflow-wrap"), "anywhere", "a long step name widens none of the lines");
   for (const property of ["height", "max-height", "overflow", "overflow-y"]) {
     assert.equal(lines.get(property), undefined, `the lines get no ${property} of their own`);
   }

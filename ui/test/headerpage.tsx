@@ -73,8 +73,9 @@ export class View {
   // send gives an event to an element and returns it.
   async send(el: FakeElement, type: string, init: Record<string, unknown> = {}): Promise<FakeEvent> {
     const event = new FakeEvent(type, init);
-    // FakeEvent has no place for where the focus goes.
+    // FakeEvent has no place for where the focus goes, nor for composing.
     Reflect.set(event, "relatedTarget", init.relatedTarget ?? null);
+    Reflect.set(event, "isComposing", init.isComposing ?? false);
     await act(async () => {
       el.dispatchEvent(event);
     });

@@ -4,7 +4,8 @@ import { useEffect, useRef } from "react";
 // taken on the way down, before the page's own Escape, which would otherwise go
 // home. What it closes ends active, but the key can still be down and go on
 // repeating, so the listener stays until the key is let go of or pressed again:
-// one press closes one thing.
+// one press closes one thing. An Escape that ends the composing of a letter is
+// the keyboard's.
 export function useEscape(active: boolean, onEscape: () => void): void {
   const latest = useRef(onEscape);
   latest.current = onEscape;
@@ -29,7 +30,7 @@ export function useEscape(active: boolean, onEscape: () => void): void {
       held = false;
       if (over) {
         stop();
-      } else if (!event.defaultPrevented) {
+      } else if (!event.defaultPrevented && !event.isComposing) {
         event.preventDefault();
         held = true;
         latest.current();

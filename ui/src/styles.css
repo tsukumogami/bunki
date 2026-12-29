@@ -2586,15 +2586,12 @@ time,
   display: grid;
   gap: var(--s-2);
   padding: var(--s-2) 20px;
+  overflow-wrap: anywhere;
 }
 
 .head-lines p,
 .head-lines .conversation-wait-items {
   margin: 0;
-}
-
-.head-lines .remove-notice p {
-  overflow-wrap: anywhere;
 }
 
 /*

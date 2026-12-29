@@ -124,6 +124,16 @@ test("Escape held down closes the menu and does nothing more until it's pressed 
   });
 });
 
+test("an Escape that ends the composing of a letter closes nothing", async () => {
+  await withView(<Menu onRemove={noop} />, async (view) => {
+    await view.press(MORE);
+    assert.equal((await view.key("Escape", { isComposing: true })).defaultPrevented, false, "it's the keyboard's");
+    assert.ok(view.role("menu") !== undefined, "the menu stays");
+    assert.equal((await view.key("Escape")).defaultPrevented, true, "the next Escape is the menu's");
+    closed(view, "Escape");
+  });
+});
+
 test("Escape closes only the menu, and it and Tab give the focus back to the dots", async () => {
   await withView(<Menu onRemove={noop} />, async (view) => {
     for (const [key, init, taken] of [
