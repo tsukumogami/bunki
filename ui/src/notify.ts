@@ -28,11 +28,11 @@ export const BRIDGE_NAME = "bunki";
 export const NOTIFICATIONS_OFF = "Notifications are off";
 
 // Observation is one need the band drew with a stop mark that could tell:
-// koto's identity for it, stopped_on (holding) or moved_past
-// (not_holding), when the raiser answer the mark came from arrived, the
-// raiser's koto name and listed task id ("" when it isn't listed), the
-// need's age in seconds, the title and body a notification would carry, and
-// the task a click selects.
+// koto's identity for it, stopped_on (holding, named by a wait in effect)
+// or moved_past (any other), when the raiser answer the mark came from
+// arrived, the raiser's koto name and listed task id ("" when it isn't
+// listed), the need's age in seconds, the title and body a notification
+// would carry, and the task a click selects.
 export interface Observation {
   identity: string;
   stop: "stopped_on" | "moved_past";
@@ -91,8 +91,11 @@ export function notifyBody(kind: NeedKind, text: string): string {
 // read the band told it from. A need with no mark (a read that can't tell,
 // or a raiser that can't be read) is left out, so it reaches the main
 // process as silence. It reads the band only: the stopped-on rule stays in
-// stopRead. The title is the raiser's listed name, else koto's name; select
-// is the raiser's task when it's listed, else the tree's top session.
+// stopRead. A need no wait in effect names is moved_past even while its mark
+// says holding: its raiser was given something else since it stopped on the
+// need, and the end of each such turn would notify again. The title is the
+// raiser's listed name, else koto's name; select is the raiser's task when
+// it's listed, else the tree's top session.
 export function notifyBatch(band: NeedsBand): Batch {
   const needs: Observation[] = [];
   for (const tree of band.trees) {
@@ -102,7 +105,7 @@ export function notifyBatch(band: NeedsBand): Batch {
       }
       needs.push({
         identity: item.need.identity,
-        stop: item.stop === "holding" ? "stopped_on" : "moved_past",
+        stop: item.stop === "holding" && item.read.named ? "stopped_on" : "moved_past",
         readAt: item.read.at,
         raiser: item.need.raised_by.name,
         task: item.need.raised_by.task_id ?? "",
