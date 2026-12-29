@@ -1,10 +1,12 @@
 // The three dots and the menu they open: what it offers, and that it opens,
 // moves and closes by key and by pointer.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { useRef, type ReactElement } from "react";
 import { ASK_REMOVE, HIDE_TOOLS, MORE, MoreMenu, SHOW_TOOLS } from "../src/MoreMenu";
 import type { SessionWait } from "../src/waits";
+import { all, readMarkup, readSheet } from "./cascade";
 import { FakeElement } from "./dom";
 import { Asked, focused, Whole, withView, type View } from "./headerpage";
 
@@ -99,6 +101,44 @@ test("opened with the mouse the menu itself has the focus, and the first arrow g
     assert.equal((await view.key("Escape")).defaultPrevented, true);
     closed(view, "Escape");
     assert.ok(focused() === view.button(MORE));
+  });
+});
+
+// ring is the outline of what has the focus, in the main area, worked out from
+// the styles as if the keyboard was used last: the reader of the styles knows no
+// focus, so an attribute of the same weight stands for it.
+const styles = readFileSync("src/styles.css", "utf8");
+const FOCUS = /:focus(-visible)?(?![\w-])/g;
+function ring(css = styles): string | undefined {
+  let at: FakeElement | null = focused() ?? null;
+  let markup = "";
+  for (let first = true; at !== null && at.localName !== "body"; first = false) {
+    markup = `<${at.localName} class="${at.className}"${first ? ' data-focus=""' : ""}>${markup}</${at.localName}>`;
+    at = at.parentNode as FakeElement | null;
+  }
+  const el = all(readMarkup(`<main class="main">${markup}</main>`)).find((e) => e.attrs.has("data-focus"));
+  assert.ok(el !== undefined, "something has the focus");
+  return readSheet(css.replace(FOCUS, "[data-focus]"), "src/styles.css").style(el).get("outline");
+}
+
+test("opened with the mouse after a key was used the menu has no ring, and an item with the focus by key has one", async () => {
+  const RING = "2px solid var(--accent)";
+  await withView(<Whole removal={undefined} />, async (view) => {
+    await view.key("Tab");
+    await view.send(view.button(MORE), "click", { detail: 1 });
+    assert.ok(focused() !== undefined && focused() === view.role("menu"));
+    assert.equal(ring(), "none", "the menu itself");
+    const without = styles.replace(/\.more-menu:focus \{[^}]*\}/, "");
+    assert.notEqual(without, styles);
+    assert.equal(ring(without), RING, "without its rule it would have one");
+    await view.key("ArrowDown");
+    onItem(HIDE_TOOLS);
+    assert.equal(ring(), RING, "an item reached from there");
+    await view.key("Escape");
+    assert.equal(ring(), RING, "the dots");
+    await view.press(MORE);
+    onItem(HIDE_TOOLS);
+    assert.equal(ring(), RING, "an item of a menu opened by key");
   });
 });
 

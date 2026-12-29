@@ -3535,6 +3535,12 @@ code,
   border-radius: 10px;
 }
 
+/* Opened with the mouse the menu itself has the focus, for the arrows, and is no
+ * control. Its items keep their ring. */
+.more-menu:focus {
+  outline: none;
+}
+
 .more-item {
   display: block;
   width: 100%;

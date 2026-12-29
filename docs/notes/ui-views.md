@@ -978,8 +978,8 @@ home; a row's card and a list laid over the page are still put away first.
 Another session still opens from the list meanwhile. A line that changes under the
 header closes neither and moves no focus. Opened by key the menu puts the focus on
 an item; opened with the mouse it takes the focus itself, and the first arrow goes
-to the first item. The browser then draws the page's ring around the menu only when
-the keyboard was used last, and no rule takes it away. The question covers the main area only, so the
+to the first item. The menu itself never has the page's ring, which a browser would
+draw around it when the keyboard was used before; an item reached by key has it. The question covers the main area only, so the
 list stays usable; what draws it has to make the header and the conversation under
 it `inert` while `open` is true, and to put it in a box that doesn't scroll itself, or the dimming
 scrolls away. A start's warnings, which stand above the header, don't turn `inert`:
