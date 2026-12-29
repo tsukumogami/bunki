@@ -41,6 +41,87 @@ export function shiftOf(noted: readonly Box[], boxes: readonly Box[], scrolled =
   return 0;
 }
 
+// Kept is what stays in its place when the column's width changes and every text
+// breaks its lines anew: the first item or card whose top is in view, by its
+// key and where it stands on the screen. When one reply fills the view, it's
+// the line at the column's upper edge, by the character that starts it and
+// how far from that edge it stands.
+type Kept = { key: string | Element; top: number } | { line: Range; top: number };
+
+// placeOf is where what's kept stands now, or undefined once it's gone.
+function placeOf(kept: Kept, now: Seen): number | undefined {
+  if ("key" in kept) {
+    return now.boxes.find((b) => b.key === kept.key)?.top;
+  }
+  const r = kept.line.getBoundingClientRect();
+  return r.height > 0 ? r.top - now.top : undefined;
+}
+
+// TEXT is the nodeType of a piece of text.
+const TEXT = 3;
+
+// lineAt is the first character in el that reaches below edge, or undefined
+// when there's no text there.
+function lineAt(el: Element, edge: number): Range | undefined {
+  if (typeof document.createRange !== "function") {
+    return undefined;
+  }
+  const range = document.createRange();
+  const reaches = (node: Node) => {
+    range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    return r.height > 0 && r.bottom > edge;
+  };
+  let node: Node | undefined = el;
+  while (node !== undefined && node.nodeType !== TEXT) {
+    node = Array.from(node.childNodes).find(reaches);
+  }
+  if (node === undefined) {
+    return undefined;
+  }
+  // The text up to a character reaches below the edge from that character on.
+  let [low, high] = [0, (node.nodeValue ?? "").length - 1];
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    range.setStart(node, 0);
+    range.setEnd(node, middle + 1);
+    if (range.getBoundingClientRect().bottom > edge) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  range.setStart(node, low);
+  range.setEnd(node, low + 1);
+  return range;
+}
+
+// keep is what to keep from now on. What was kept stays so while it stands
+// where it stood: a window made narrower and wider again, in many small steps,
+// then shows what it showed at first.
+function keep(column: HTMLElement, now: Seen, was: Kept | undefined): Kept | undefined {
+  if (was !== undefined) {
+    const at = placeOf(was, now);
+    if (at !== undefined && Math.abs(at - was.top) < 1 && ("line" in was || (at >= now.top && at < now.bottom))) {
+      return was;
+    }
+  }
+  const first = now.boxes.find((b) => b.top >= now.top && b.top < now.bottom);
+  if (first !== undefined) {
+    return { key: first.key, top: first.top };
+  }
+  const filling = now.boxes.find((b) => b.bottom > now.top);
+  if (filling === undefined) {
+    return undefined;
+  }
+  const el =
+    typeof filling.key === "string"
+      ? Array.from(column.querySelectorAll("li")).find((li) => li.getAttribute(ITEM_ATTRIBUTE) === filling.key)
+      : filling.key;
+  const line = el === undefined ? undefined : lineAt(el, now.top);
+  return line === undefined ? undefined : { line, top: line.getBoundingClientRect().top - now.top };
+}
+
 // AT_END is how far from the end still counts as the end, in pixels: a zoomed
 // page's scroll offsets are rounded.
 const AT_END = 4;
@@ -55,8 +136,9 @@ export type NewestButton = "newest" | "waiting" | null;
 
 // Seen is what the column showed when last looked at. card is the first card
 // in view, less the line an answered question left, and reached how far down
-// its buttons go.
+// its buttons go. kept is only noted while the view doesn't follow the end.
 interface Seen {
+  width: number;
   scrollTop: number;
   scrollHeight: number;
   top: number;
@@ -65,6 +147,7 @@ interface Seen {
   card: Box | undefined;
   reached: number;
   cards: Element[];
+  kept?: Kept | undefined;
 }
 
 // leftOver says a card is only the line an answered question left. It has nothing to
@@ -104,6 +187,7 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     .filter((b) => b.bottom > b.top);
   const card = shown.find((b) => b.bottom > top && b.top < bottom && !leftOver(b.key as Element));
   return {
+    width: column.clientWidth,
     scrollTop: column.scrollTop,
     scrollHeight: column.scrollHeight,
     top,
@@ -146,7 +230,9 @@ export interface ReadingPlace {
 // them. One whose buttons aren't in view yet keeps its start where it was.
 // Without one the view goes to the end, or, when what waits there is taller
 // than the column, to its first card's start. While it doesn't follow, the
-// first item in view stays where it is on the screen.
+// first item in view stays where it is on the screen. When the column's width
+// changes, though, the part of that item over the column's edge breaks its lines
+// anew too, and would move all the rest: then it's what Kept names that stays.
 //
 // A box that grows or shrinks changes the column's height. At the end the view
 // goes with its lower edge; scrolled up, the line being read stays.
@@ -167,10 +253,12 @@ export function useReadingPlace(
   const note = useCallback(() => {
     const el = column.current;
     const now = look(el, cards.current);
+    const was = seen.current?.kept;
     seen.current = now;
     if (el === null || now === null) {
       return;
     }
+    now.kept = following.current ? undefined : keep(el, now, was);
     const edge = el.getBoundingClientRect().bottom + 1;
     const all = Array.from(cards.current?.querySelectorAll("section") ?? []);
     const last = all.at(-1);
@@ -232,7 +320,10 @@ export function useReadingPlace(
     if (was === null) {
       goToEnd();
     } else if (!following.current) {
-      const shift = shiftOf(inView(was.boxes, was.top), now.boxes, now.scrollTop - from);
+      const scrolled = now.scrollTop - from;
+      const kept = now.width === was.width ? undefined : was.kept;
+      const at = kept === undefined ? undefined : placeOf(kept, now);
+      const shift = kept === undefined || at === undefined ? shiftOf(inView(was.boxes, was.top), now.boxes, scrolled) : at - kept.top + scrolled;
       if (Math.abs(shift) >= 1) {
         el.scrollTop += shift;
       }

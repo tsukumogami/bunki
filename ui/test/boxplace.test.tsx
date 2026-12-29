@@ -12,8 +12,8 @@ import { ANSWER_ABOVE } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
 import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
 import { NEWEST_MESSAGES, WAITING_ON_YOU } from "../src/Conversation";
-import { columnOf, layOut, VIEW, type LaidOut } from "./column";
-import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { columnOf, layOut, VIEW, type Heights, type LaidOut } from "./column";
+import { elements, FakeElement, FakeEvent, type FakeNode, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -128,8 +128,9 @@ class Page {
     public doc: Partial<ConversationDoc>,
     private readonly t: TestContext,
     view: number,
+    heights: Heights,
   ) {
-    this.layout = layOut(heightOf, { view });
+    this.layout = layOut(heights, { view });
     dom.document.body.appendChild(this.container);
     this.root = createRoot(this.container as unknown as Element);
   }
@@ -268,9 +269,9 @@ class Page {
   }
 }
 
-async function withPage(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>, view = VIEW): Promise<void> {
+async function withPage(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>, view = VIEW, heights: Heights = heightOf): Promise<void> {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const page = new Page(start, t, view);
+  const page = new Page(start, t, view, heights);
   try {
     await page.open();
     await body(page);
@@ -772,5 +773,166 @@ test("the box growing and shrinking keeps the end at its upper edge, and the lin
     page.held = undefined;
     await page.poll({ items: items(20) });
     assert.equal(page.top(page.item("m3")), read);
+  });
+});
+
+// READ_ON marks a long prompt, whose lines hold a character for every 10 pixels
+// of the column's width and are LINE pixels high each.
+const READ_ON = "Read on. ";
+const LINE = 20;
+const longPrompt = (id: string, length: number): Item => ({ id, kind: "prompt", time: "2026-12-01T10:00:00Z", text: READ_ON.padEnd(length, "x") });
+
+// Wrapped is the made-up layout of the long prompts: how wide the column is,
+// and how much taller each is by what's open under its text.
+class Wrapped {
+  width = 800;
+  open = 0;
+
+  perLine(): number {
+    return this.width / 10;
+  }
+
+  height(el: FakeElement): number | undefined {
+    const text = el.getAttribute("data-item") === null ? "" : textIn(el);
+    return text === "" ? undefined : Math.ceil(text.length / this.perLine()) * LINE + this.open;
+  }
+
+  // line is where the line that holds a character stands.
+  line(layout: LaidOut, item: FakeElement, at: number): number {
+    return layout.rect(item).top + Math.floor(at / this.perLine()) * LINE;
+  }
+
+  // atEdge is the character that starts the line at the column's upper edge.
+  atEdge(layout: LaidOut, item: FakeElement, column: FakeElement): number {
+    return Math.floor((layout.rect(column).top - layout.rect(item).top) / LINE) * this.perLine();
+  }
+}
+
+// textIn is a long prompt's text, or "" for any other element.
+function textIn(el: FakeElement): string {
+  return elements(el).find((e) => e.localName === "p" && e.textContent.startsWith(READ_ON))?.textContent ?? "";
+}
+
+// withWrapped opens a conversation scrolled up, over a layout in which long
+// prompts break their lines at the column's width. resize gives it another one.
+async function withWrapped(
+  t: TestContext,
+  start: Item[],
+  body: (page: Page, wrapped: Wrapped, resize: (width: number) => Promise<void>) => Promise<void>,
+): Promise<void> {
+  const wrapped = new Wrapped();
+  await withPage(
+    t,
+    { items: start },
+    async (page) => {
+      page.mark = "your_turn";
+      await page.poll({ items: start });
+      const itemOf = (node: FakeNode): FakeElement => {
+        for (let n: FakeNode | null = node; n !== null; n = n.parentNode) {
+          if (n instanceof FakeElement && n.getAttribute("data-item") !== null) {
+            return n;
+          }
+        }
+        throw new Error("a range outside the items");
+      };
+      // As much of a Range as the page uses: over an element's content, or over
+      // some of a text's characters.
+      class FakeRange {
+        private node!: FakeNode;
+        private from = 0;
+        private to = 0;
+        selectNodeContents(node: FakeNode): void {
+          [this.node, this.from, this.to] = [node, 0, node.textContent.length];
+        }
+        setStart(node: FakeNode, at: number): void {
+          [this.node, this.from] = [node, at];
+        }
+        setEnd(node: FakeNode, at: number): void {
+          [this.node, this.to] = [node, at];
+        }
+        getBoundingClientRect(): { top: number; bottom: number; height: number } {
+          const item = itemOf(this.node);
+          const whole = page.layout.rect(item);
+          let [top, bottom] = [whole.top, whole.top + LINE];
+          if (this.node === item) {
+            bottom = whole.bottom;
+          } else if (this.node.textContent.startsWith(READ_ON)) {
+            [top, bottom] = [wrapped.line(page.layout, item, this.from), wrapped.line(page.layout, item, this.to - 1) + LINE];
+          }
+          return { top, bottom, height: bottom - top };
+        }
+      }
+      Reflect.set(dom.document, "createRange", () => new FakeRange());
+      Object.defineProperty(FakeElement.prototype, "clientWidth", { configurable: true, get: () => wrapped.width });
+      try {
+        // What watches sizes in a browser looks on a scroll event here.
+        await body(page, wrapped, async (width) => {
+          wrapped.width = width;
+          await page.fire(page.column(), "scroll");
+        });
+      } finally {
+        Reflect.deleteProperty(FakeElement.prototype, "clientWidth");
+        Reflect.deleteProperty(dom.document, "createRange");
+      }
+    },
+    VIEW,
+    (el) => wrapped.height(el) ?? heightOf(el),
+  );
+}
+
+test("scrolled up with a long message cut by the upper edge, another width leaves the first item whose start shows where it is", async (t) => {
+  const start = [...items(3), longPrompt("long", 4000), ...items(12).slice(4)];
+  await withWrapped(t, start, async (page, _, resize) => {
+    const edge = page.top(page.column());
+    await page.scrollTo(page.column().scrollTop + page.layout.rect(page.item("long")).bottom - edge - 60);
+    assert.ok(page.top(page.item("long")) < edge, "the long message is cut");
+    const [at, scrolled] = [page.top(page.item("m4")), page.column().scrollTop];
+    assert.equal(at, edge + 60);
+    for (const width of [500, 200, 400]) {
+      await resize(width);
+      assert.equal(page.top(page.item("m4")), at, `${width} wide`);
+    }
+    await resize(800);
+    assert.equal(page.column().scrollTop, scrolled, "back at the first width it shows what it did");
+
+    await page.scrollTo(Number.MAX_SAFE_INTEGER);
+    for (const width of [300, 800]) {
+      await resize(width);
+      assert.equal(page.fromEnd(), 0, `at the end, ${width} wide`);
+    }
+  });
+});
+
+test("scrolled up in a message that fills the view, another width leaves the line at the upper edge there", async (t) => {
+  await withWrapped(t, [...items(3), longPrompt("long", 20_000), ...items(12).slice(4)], async (page, wrapped, resize) => {
+    const item = page.item("long");
+    const edge = page.top(page.column());
+    // 7 pixels of the line at the edge are cut.
+    await page.scrollTo(page.column().scrollTop + page.top(item) - edge + 100 * LINE + 7);
+    const scrolled = page.column().scrollTop;
+    const read = wrapped.atEdge(page.layout, item, page.column());
+    assert.equal(read, 100 * 80);
+    assert.ok(page.layout.rect(item).bottom > page.layout.rect(page.column()).bottom, "it fills the view");
+    // Many small steps, there and back: what each rounds to a line doesn't add up.
+    const widths = Array.from({ length: 30 }, (_, i) => 790 - 20 * i);
+    for (const width of [...widths, ...widths.reverse()]) {
+      await resize(width);
+      assert.equal(wrapped.line(page.layout, item, read) - edge, -7, `${width} wide`);
+    }
+    await resize(800);
+    assert.equal(page.column().scrollTop, scrolled, "back at the first width it shows what it did");
+  });
+});
+
+test("scrolled up, something opened in a message cut by the upper edge opens downward: at the same width the message stays", async (t) => {
+  await withWrapped(t, [...items(3), longPrompt("long", 4000), ...items(12).slice(4)], async (page, wrapped) => {
+    const edge = page.top(page.column());
+    await page.scrollTo(page.column().scrollTop + page.layout.rect(page.item("long")).bottom - edge - 260);
+    const [at, after] = [page.top(page.item("long")), page.top(page.item("m4"))];
+    assert.ok(at < edge, "the message is cut");
+    wrapped.open = 120;
+    await page.fire(page.column(), "scroll");
+    assert.equal(page.top(page.item("long")), at);
+    assert.equal(page.top(page.item("m4")), after + 120, "what's under it made room");
   });
 });

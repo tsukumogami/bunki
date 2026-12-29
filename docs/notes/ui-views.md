@@ -365,7 +365,11 @@ The page decides itself what the column shows (`useReadingPlace` in
 every commit and whenever the column or what it holds changes size. A
 conversation opens at its end and follows it: new items show there. A scroll up,
 however short, stops that, and the first item in view then stays where it is, whatever arrives,
-loads or goes above or below it. A scroll back to the end starts it again, and so
+loads or goes above or below it. When the column's width changes, a long item cut by
+the upper edge breaks its lines anew over the edge too. So then the first item or
+card whose top is in view stays instead, or, when one item fills the view, the line
+at the upper edge does. At the same width the cut item stays, so what's opened in it
+opens downward from what was pressed. A scroll back to the end starts it again, and so
 do a message that leaves the box and the button that shows over the column's lower
 edge while the end is out of view. That button says "Newest messages", or
 "Waiting on you" while a card out of view waits for an answer, and then goes to

@@ -553,11 +553,14 @@ again.
 
 ### go-to-the-newest-messages
 
-Read further up in a conversation without being moved as new messages arrive, and go back to the
-newest with one button. It says so when something there waits for an answer, and goes to that.
-At the end the conversation goes on with what arrives, and sending a message goes there too.
+Read further up in a conversation without being moved as new messages arrive or the window gets
+wider or narrower, and go back to the newest with one button. It says so when something there
+waits for an answer, and goes to that. At the end the conversation goes on with what arrives,
+and sending a message goes there too.
 
 - test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" d5a18f38746c
+- test: `ui/test/boxplace.test.tsx` "scrolled up with a long message cut by the upper edge, another width leaves the first item whose start shows where it is" 67e453d66d76
+- test: `ui/test/boxplace.test.tsx` "scrolled up in a message that fills the view, another width leaves the line at the upper edge there" 3fb091687de2
 - test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end, where it shows; a refused one leaves the view" 4f1e633a65f9
 - test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
 - test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" 7fac9029f01a
