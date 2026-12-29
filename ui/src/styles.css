@@ -2775,7 +2775,10 @@ time,
   scroll-margin: var(--s-3);
 }
 
+/* The fill lies under the clear border too, so the edge turns with it under the
+ * pointer and while pressed. */
 .remove-acts .remove-danger {
+  border-color: transparent;
   color: var(--on-danger);
 }
 

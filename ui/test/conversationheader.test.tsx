@@ -159,7 +159,9 @@ test("the name is one line that ends in an ellipsis, and the header closes with 
   assert.equal(of(".head-step-words:focus-visible").get("outline-offset"), "0", "the step's ring stays off the dot before it");
   assert.equal(of(".more-menu:focus").get("outline"), "none", "a menu opened with the mouse shows no ring");
   assert.equal(of(".head-mark").get("white-space"), "nowrap", "the dot never leaves the word's line");
+  assert.equal(of(".head-dot").get("white-space"), "pre", "and keeps the space after it");
   assert.equal(of(".conversation-head").get("align-items"), "center");
+  assert.equal(of(".head-button").get("height"), "32px", "the menu's place counts on it");
   assert.equal(of(".more-menu").get("top"), "calc(50% + 19px)", "under the dots, which stand in the middle however many lines the step takes");
   const lines = of(".head-lines");
   assert.equal(lines.get("overflow-wrap"), "anywhere", "a long step name widens none of the lines");

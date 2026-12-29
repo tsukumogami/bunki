@@ -279,6 +279,7 @@ test("the dimming follows the main area's corners, a tall card scrolls, and the 
   assert.equal(of(".remove-card", "max-width"), "420px");
   assert.equal(of(".remove-name", "overflow-wrap"), "anywhere");
   assert.equal(of(".remove-acts .remove-danger", "color"), "var(--on-danger)");
+  assert.equal(of(".remove-acts .remove-danger", "border-color"), "transparent", "its edge turns with the fill");
   assert.equal(of(".remove-acts button:focus", "outline"), of(":focus-visible", "outline"));
   assert.equal(of(".press-cover", "position"), "fixed");
   assert.ok(Number(of(".press-cover", "z-index")) > Number(of(".remove-over", "z-index")), "over the card");
