@@ -266,11 +266,13 @@ values. These things it doesn't hold, and the person who reads a change has to:
     test that takes it. In api and kotorun the pattern names the tests by the start of
     their names; in needs and fsread it's every test.
 
-  A line on a way no test takes isn't found. Two ways can't be taken by a test
-  today: in `askersInstance` a session that `RaiserTask` found and the same list then
-  lacks, and in `fsread`'s `readSmall` a file that was opened and can't be described. A
-  third is taken on Linux only: a private file that was opened and can't be read. Nor is
-  a line sent to the system's log found, by these tests or by `readonlycheck`.
+  A line on a way no test takes isn't found. Today that's one way, the `return` after
+  the loop in `askersInstance`, and the program can't take it either: `RaiserTask` gives
+  the id of a session in the list it was handed, and the loop looks for that id in the
+  same list. No settings have been read there yet. A file that opens and then can't be
+  described or read, as on a network drive, is one the tests stand in for
+  (`readOpened` in `fsread`). A line sent to the system's log isn't found, by these
+  tests or by `readonlycheck`.
 
   The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or

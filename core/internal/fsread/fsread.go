@@ -290,7 +290,18 @@ func readSmall(path string, limit int64, check func(fs.FileInfo) error) ([]byte,
 		return nil, err
 	}
 	defer f.Close()
+	return readOpened(f, path, limit, check)
+}
 
+// opened is what readOpened uses of a file, so that a test can give it one that
+// can't be described or read, as a file on a network drive can turn out to be.
+type opened interface {
+	io.Reader
+	Stat() (fs.FileInfo, error)
+}
+
+// readOpened is readSmall once the file at path is opened as f.
+func readOpened(f opened, path string, limit int64, check func(fs.FileInfo) error) ([]byte, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
