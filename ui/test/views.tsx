@@ -354,8 +354,9 @@ const menuItems: MenuItem[] = [
 ];
 
 // ran is what a session ran: every kind of call, in every state one can have.
+// ranIn is the part of it in one state, the agent first.
 const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
-const ran: CallFact[] = callStates.flatMap((state) => [
+const ranIn = (state: CallFact["state"]): CallFact[] => [
   call("agent", "check the other readers", state),
   call("command", "Run the import tests", state),
   call("other", "Used Grep", state),
@@ -363,7 +364,8 @@ const ran: CallFact[] = callStates.flatMap((state) => [
   read("reader/cells/read.go"),
   change("reader/rows/rows.go", state),
   change("reader/rows/blank.go"),
-]);
+];
+const ran = callStates.flatMap(ranIn);
 
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
@@ -569,11 +571,11 @@ export const views: [string, ReactElement, Place?][] = [
     "panel",
   ],
   ["what a session ran, as plain text", <Rows list={ran} more={12} live />],
-  ...callStates.map((state, i): [string, ReactElement] => [
-    `what a session ran, its rows to open, ${state}`,
-    <Rows list={ran.slice(i * 7, i * 7 + 7)} live open={ran[i * 7]?.id} onOpen={noop} />,
-  ]),
-  ["what a session ran, connection lost", <Rows list={ran.slice(0, 7)} live={false} onOpen={noop} />],
+  ...callStates.map((state): [string, ReactElement] => {
+    const list = ranIn(state);
+    return [`what a session ran, its rows to open, ${state}`, <Rows list={list} live open={list[0]?.id} onOpen={noop} />];
+  }),
+  ["what a session ran, connection lost", <Rows list={ranIn("running")} live={false} onOpen={noop} />],
   ["what a session is doing now", <WorkingLine calls={ran} working />],
   ["a session with no call at work", <WorkingLine calls={[]} working />],
 ];

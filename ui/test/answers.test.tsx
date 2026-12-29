@@ -6,9 +6,12 @@
 // The colours a control then shows together have to be pairs of
 // contrast.json, which npm run contrast holds to their floors.
 //
-// A link in running text is the exception: it takes no fill, and its
-// underline and colour answer instead. The rail's selected row answers with
-// fills of its own, so it still reads as selected.
+// Two kinds answer in another way. A link in running text takes no fill, and
+// its underline and colour answer instead. A row for what a session ran is
+// grey at rest, and its words turn to the ink with the fill.
+//
+// The rail's selected row and a row whose call is open answer with fills of
+// their own, so they still read as selected and as open.
 //
 // A second check reads src/ for the page's controls, so one that no view
 // draws, or that isn't a button, a link or a summary, fails too.
