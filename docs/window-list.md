@@ -225,8 +225,8 @@ it and it changes again. Nothing moves or resizes meanwhile, and a button that's
 
 Open the session that was pressed, never one that took its place just then. A line, or an entry of
 what waits, that arrives or moves on the screen takes a click or a key a moment later, and at once
-when the person scrolled there or moved it with their own press. The list that has just come up as a
-workspace opens takes one a moment later too.
+when the person scrolled there or moved it with their own press. A list that comes up by itself once it's
+read, as when a window opens, takes one a moment later too.
 
 - test: `ui/test/settle.test.tsx` "a row brought under the pointer by ${what} takes no press for ${SETTLED} ms" 38ad0cba1caf
 - test: `ui/test/settle.test.tsx` "a press that began before its row moved opens nothing, however long it's held" ffff71ad9052
@@ -506,9 +506,9 @@ else to wait for and nothing under it waiting on a person, is listed apart and i
 - test: `ui/test/waitingcount.test.tsx` "on the open Waiting screen entries keep their order, one that's settled goes, and a new one comes last" c28614e10e2b
 - test: `ui/test/cardorder.test.tsx` "the cards that can be answered on the screen come first, then the rest, in both the longest wait first across every top session" 1221517e4200
 - test: `ui/test/cardorder.test.tsx` "a new card goes to the end of the open screen, whatever it is, and opening the screen again sorts anew" ff9b2b23c719
-- test: `ui/test/cardorder.test.tsx` "a read that hangs holds back no other: the order is settled a second after the opening, a request without a time last in its part, and a late answer moves nothing" 3c798746a528
+- test: `ui/test/cardorder.test.tsx` "a read that hangs doesn't hold up the order: it's settled a second after the opening, a request without a time last in its part, and a late answer moves nothing" 2a29baa2a195
 - test: `ui/test/cardorder.test.tsx` "once the person has ${what}, nothing moves until the screen is opened again" fea7db56a729
-- test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" d5ef881c60dd
+- test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" 8b72b84a7eea
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
 - test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named, and the home view three trees; needs show kind, text, choices and raiser; the card answers" aad5448c192b
 - test: `ui/test/waitingscreen.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 5b3eb5c7b4c1
