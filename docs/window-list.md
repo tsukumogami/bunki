@@ -817,6 +817,7 @@ sent.
 - test: `ui/test/held.test.tsx` "a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held" 8954acac0ce6
 - test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclines" 798032dd33c1
 - test: `core/internal/api/interruptwaits_test.go` "TestAnInterruptHeldForAWaitGoesAtTheTurnsEnd" aaedd4358aec
+- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclinesInAnOwnSession" 5c3e7be0c94b
 - test: `ui/test/held.test.tsx` "an interrupt that finds the session waiting on the person is held, and the window says that's why" b42fa723838c
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes

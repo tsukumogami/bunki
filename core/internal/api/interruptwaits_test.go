@@ -64,8 +64,9 @@ func TestInterruptNeverDeclines(t *testing.T) {
 	}
 }
 
-// A message held that way goes out as any other held message once the person has
-// answered the request and the turn has ended, and it declines nothing.
+// A message held that way stays while the session is marked Waiting and goes out as
+// any other held message once the turn has ended. The test sets the marks itself. The
+// interrupt declines nothing, so the person's answer still reaches the request.
 func TestAnInterruptHeldForAWaitGoesAtTheTurnsEnd(t *testing.T) {
 	m := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
 	srv, st := storeServer(t, openData(t), m)

@@ -103,21 +103,23 @@ func (s *Server) WaitsOnPerson(taskID string) *pagedata.Card {
 	return nil
 }
 
-// holdWaiting holds text, sent as an interrupt, for a task that waits on a
-// person. Where it can't be held, it's refused, with the same reason.
-func (s *Server) holdWaiting(w http.ResponseWriter, r *http.Request, t held.Task, text string) {
-	waits := niwarun.Answer{Outcome: niwarun.Refused, Reason: refusal.Waiting}
+// holdFor holds text for a session that can't be sent to now, reason saying why:
+// reasonBusy or refusal.Waiting. Where it can't be held, it's refused with that
+// reason.
+func (s *Server) holdFor(w http.ResponseWriter, r *http.Request, t held.Task, text, reason string) {
+	refused := niwarun.Answer{Outcome: niwarun.Refused, Reason: reason}
 	if s.held == nil {
-		writeJSON(w, actResult(waits))
+		writeJSON(w, actResult(refused))
 		return
 	}
-	s.hold(w, r, t, text, &waits)
+	s.hold(w, r, t, text, &refused)
 }
 
 // hold holds text for t. notNow is why a send is held instead, a refusal of a busy
 // task or of one that waits on a person: if the message can't be held, that answer
 // goes back as it is. Once bunki-core is stopping, the store's HoldStopping says
-// where the text goes.
+// where the text goes. A held answer names its reason only for a wait: the page knows
+// by the mode it sent that any other send it finds held met a busy session.
 func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, notNow *niwarun.Answer) {
 	keep := s.held.Hold
 	if s.runs.isStopping() || s.stopping() {

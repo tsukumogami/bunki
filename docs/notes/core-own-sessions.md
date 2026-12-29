@@ -74,7 +74,7 @@ meanwhile. With nothing open it stops nothing; `Manager.InterruptAndSend` is the
 same act for a person who wants the turn stopped either way. The window's
 "Interrupt and send" never gets that far with something open: the message is held
 instead ("Messages from the window", below). Only a request that opens after that
-look is declined by it. What came of it
+look is declined by it. What came of either act
 (`Sent`) says whether a request was declined and whether the text still waits
 behind the turn. When the text can't go after the declines, the error is
 `ErrDeclinedNotSent`. Which turn these stop is in "Turn numbers", below. The

@@ -209,14 +209,14 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	var send func(context.Context, hostlib.SessionID, string) (sessions.Sent, error)
 	switch asks := s.asksPerson(id); {
 	case asks && mode == modeInterrupt:
-		s.holdWaiting(w, r, task, text)
+		s.holdFor(w, r, task, text, refusal.Waiting)
 		return
 	case asks:
 		send = s.manager.DeclineAndSend
 	case mode == modeInterrupt:
 		send = s.manager.InterruptAndSend
 	case own.Working || mode == modeNow && s.isHolding(id):
-		s.holdBusy(w, r, task, text)
+		s.holdFor(w, r, task, text, reasonBusy)
 		return
 	default:
 		send = s.plain
@@ -234,7 +234,7 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		}
 		writeJSON(w, res)
 	case errors.As(err, &no) && passes(no.Reason):
-		s.holdBusy(w, r, task, text)
+		s.holdFor(w, r, task, text, reasonBusy)
 	case errors.As(err, &no):
 		s.turnAway(w, r, task, text, ownRefusal(no.Reason))
 	default:
@@ -292,17 +292,6 @@ func (s *Server) tellOwn(ctx context.Context, id hostlib.SessionID, text string,
 		return result{sent, err}
 	})
 	return got.sent, got.err, ok
-}
-
-// holdBusy holds text for a session that's working. Where it can't be held, the
-// answer is that the session is working.
-func (s *Server) holdBusy(w http.ResponseWriter, r *http.Request, t held.Task, text string) {
-	busy := niwarun.Answer{Outcome: niwarun.Refused, Reason: reasonBusy}
-	if s.held == nil {
-		writeJSON(w, actResult(busy))
-		return
-	}
-	s.hold(w, r, t, text, &busy)
 }
 
 // isHolding reports whether a message for task id waits for a turn's end, or is
