@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getLineage, type Fetch } from "./api";
 import type { LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
-import { raiserSource, stopRead, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
+import { raiserSource, stopRead, waitNames, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
 import type { Waiting } from "./waitingCount";
 
 // RootLineage is what the page knows of one workspace root's lineage:
@@ -463,10 +463,12 @@ export type NeedsByTop = ReadonlyMap<string, TreeRead>;
 export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead };
 
 // BandRead is the answer a need's stop was told from: when it arrived (the
-// page's clock, in milliseconds) and its source.
+// page's clock, in milliseconds), its source, and whether a wait in effect
+// named the need in it.
 export interface BandRead {
   at: number;
   source: "harness" | "raiser";
+  named: boolean;
 }
 
 // itemTarget is the session selecting an item selects: a wait's own session,
@@ -761,7 +763,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
         const group = told.told ? told.stop : (inputs.prior?.get(placementKey(tree.top.id, need.identity)) ?? "none");
         const read: BandRead | undefined =
           told.told && answer?.state === "read" && answer.at !== undefined && (source.kind === "harness" || source.kind === "raiser")
-            ? { at: answer.at, source: source.kind }
+            ? { at: answer.at, source: source.kind, named: waitNames(answer.doc, need.identity) }
             : undefined;
         return { need, i, stop: told.stop, group, read };
       })
