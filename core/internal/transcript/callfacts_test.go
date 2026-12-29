@@ -155,6 +155,16 @@ func TestAFileNamedFromWhereTheSessionWas(t *testing.T) {
 	}
 }
 
+// Joining takes as long as the folder's path, for every call of a line, so a path
+// longer than any real one isn't joined.
+func TestAFileOfACallWithAVeryLongFolder(t *testing.T) {
+	cwd := "@/sub" + strings.Repeat("/.", 2048)
+	l := recordLine("assistant", "l1", 1, `[{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"./b.go"}}]`, `,"cwd":"`+cwd+`"`)
+	if got := factsOf(t, promptAt("p1", 0), l); len(got) != 1 || got[0].About != "Read b.go" {
+		t.Errorf("%+v: the file is joined to a cwd longer than 4096 bytes, want b.go", got)
+	}
+}
+
 // A file is named with its folder only when its path clearly lies in the
 // session's folder, where the session is here. A path that can be read in another
 // way gives its last part alone.
