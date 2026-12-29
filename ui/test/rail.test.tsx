@@ -1826,8 +1826,10 @@ test("with lineage unreadable every session is at the top level, still grouped b
 // How every control answers the pointer is answers.test.tsx's.
 test("the rail's Tree and Flat switch has the page's focus ring, outside the button, and nothing around it cuts it off", async () => {
   assert.equal(declared(".rail-view-part:focus-visible", "outline-offset"), undefined);
-  // What the switch lies in, up to the list's own part of the window. Frame.tsx
-  // draws the last two.
+  // What the switch lies in, up to the list's own part of the window. The first
+  // three are held against what's drawn, below. Frame.tsx draws the last two,
+  // which nothing here reads: when a class is renamed there, change it here by
+  // hand, or this no longer looks at that element.
   const around = ["rail-view", "rail-header", "task-list", "rail-list", "tasks"];
   await mounted(listOf(doc([task("one")])), async (root) => {
     const list = one(byClass(root, "task-list"), "list");

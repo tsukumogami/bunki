@@ -1744,8 +1744,9 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
         assert.ok(!taken && !clear, `${r.selectors.join(", ")} takes the outline away`);
       }
       if (d.property === "outline" && !/^(none|2px solid transparent)$/.test(d.value)) {
-        assert.match(d.value, /^\d+(\.\d+)?px solid var\(--accent\)$/, `${r.selectors.join(", ")} has an outline of another colour`);
+        assert.equal(d.value, "2px solid var(--accent)", `${r.selectors.join(", ")} has an outline of another width or colour`);
       }
+      assert.ok(d.property !== "outline-width" && d.property !== "outline-style", `${r.selectors.join(", ")} changes the outline's width or style`);
     }
   }
   assert.equal(value(".main:focus", "outline"), "none");
