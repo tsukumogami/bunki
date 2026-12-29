@@ -260,17 +260,18 @@ test("Chat goes back to the conversation left, says how many replies came meanwh
   });
 });
 
-test("Overview and Chat are off while the window has no workspace, and nothing counts who waits", async () => {
+test("Overview, Chat and Find are off while the window has no workspace, and nothing counts who waits", async () => {
   await withPage({ width: 480, root: null }, async (page) => {
     assert.ok(page.icon("Overview").hasAttribute("disabled"));
     assert.ok(page.icon("Chat").hasAttribute("disabled"));
-    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview", "Workspaces"]);
+    assert.ok(page.icon("Find").hasAttribute("disabled"));
+    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview", "Workspaces", "Find"]);
   });
 });
 
 test("each icon's name for a screen reader holds the word under it", async () => {
   await withPage({ width: 480 }, async (page) => {
-    for (const word of ["New", "Chat", "Overview"]) {
+    for (const word of ["New", "Chat", "Overview", "Find"]) {
       assert.ok((page.icon(word).getAttribute("aria-label") ?? "").includes(word), word);
     }
   });
