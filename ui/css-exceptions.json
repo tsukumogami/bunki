@@ -25,7 +25,7 @@
     { "file": "src/styles.css", "selector": ".make-dismiss button, .make-repo .make-retry", "property": "margin-top", "value": "10px" },
     { "file": "src/styles.css", "selector": ".new-task .make-repo > p", "property": "margin", "value": "6px 0 0" },
     { "file": "src/styles.css", "selector": ".make-trust-help", "property": "margin", "value": "calc(-1 * var(--s-3)) 0 0" },
-    { "file": "src/styles.css", "selector": ".new-task-more summary","property": "margin-left", "value": "calc(-1 * var(--s-2))" },
+    { "file": "src/styles.css", "selector": ".new-task-more summary", "property": "margin-left", "value": "calc(-1 * var(--s-2))" },
     { "file": "src/styles.css", "selector": ".task-list .task-children", "property": "padding-left", "value": "14px" },
     { "file": "src/styles.css", "selector": ".permission-card .label", "property": "margin", "value": "0 0 10px" },
     { "file": "src/styles.css", "selector": ".permission-card", "property": "margin-bottom", "value": "10px" },

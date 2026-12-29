@@ -74,7 +74,23 @@ of selector is added there. It skips the rules for a low window, so it throws on
 each that its `LOW_RULES` doesn't list whole: a new or changed one is listed
 there with the reason why it hides nothing. For the dark setting it skips one
 thing, the shadows drawn before and after what floats, whose class names it holds,
-so a new box that floats is added there.
+so a new box that floats is added there. Of the rules for forced colours it skips
+only those that hand a round choice or a tick box back to the browser, listed
+whole in `FORCED_RULES`; any other throws.
+
+The question card's round choices and tick boxes, and the make form's tick boxes,
+have the page's look, not the browser's: 13 pixels, as the browser draws them, so nothing beside
+them moves, an edge in `--line-strong` at rest, and the accent as their fill once
+chosen, with the mark in `--on-accent`. One that's off is grey, chosen or not.
+Under forced colours the browser draws them itself. A field's example text is
+`--ink-3`, which keeps it readable. `ui/test/fieldlooks.test.tsx` holds both on
+every view in `views.tsx`: a colour of the page's own in each state, from a pair in
+`ui/contrast.json`, and no two states alike. It reads `ui/src` for one that no
+view draws, so a new one needs a view there. A click changes an input's `checked`
+property and not its attribute, so a test that clicks asks `readLive` in
+`cascade.ts`, which reads the property. The two round choices over the message box
+still have the browser's look, and the test leaves them out by name
+(`LEFT_OUT`); it fails once they're gone, and the name goes with them.
 
 The agent's text in the conversation goes through `AgentText` in
 `ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write
