@@ -527,7 +527,7 @@ test("Send is described by the choice over the field: with its words as it chang
     };
     const choose = async () => {
       // The second choice, as a browser presses it.
-      const radio = page.all().filter((e) => e.localName === "input")[1]!;
+      const radio = elements(page.region()).filter((e) => e.localName === "input")[1]!;
       Reflect.set(radio, "checked", true);
       await page.fire(radio, "click");
     };
