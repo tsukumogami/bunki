@@ -288,7 +288,7 @@ code,
 .veil {
   z-index: 8;
   grid-row: 2 / -1;
-  grid-column: 2;
+  grid-column: 2 / -1;
 }
 
 .veil.spot {
@@ -605,11 +605,6 @@ code,
 /* A number with no fill of its own covers the icon's lines behind it. */
 .icon-item .rail-count:not(.someone) {
   background: inherit;
-}
-
-/* The third column holds nothing yet and takes no space. */
-.context {
-  display: none;
 }
 
 /* An icon in the middle of a square. The button's word comes after it, past the
@@ -3559,9 +3554,53 @@ code,
   color: var(--ink);
 }
 
+/* The setup band is over the conversation alone, so the pane starts beside it. */
 .pane.beside {
+  grid-row: 2 / -1;
   grid-column: 3;
   padding-left: 2px;
+}
+
+/* The panel shows between the sheet and the pane by the sheet's edge alone. */
+.main.paned {
+  margin-right: 0;
+}
+
+/* The conversation under the pane keeps its size and where it's scrolled to. */
+.main.covered {
+  visibility: hidden;
+}
+
+/* The pane's edge, for a drag or the arrow keys, as the list's: clear of what
+ * the pane shows and of all but a pixel of the conversation's scrollbar. */
+.pane-edge {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 9px;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+/* The title bar's button for the pane, blue while the pane is there. */
+.pane-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.pane-button[aria-pressed="true"] {
+  color: var(--rail-working);
 }
 
 .pane.over {
@@ -3840,7 +3879,8 @@ code,
 :root .rail-fold:enabled:hover,
 :root .icon-item:enabled:hover,
 :root .refresh:enabled:hover,
-:root .new-window:enabled:hover {
+:root .new-window:enabled:hover,
+:root .pane-button[aria-pressed="false"]:enabled:hover {
   color: var(--rail-ink);
 }
 

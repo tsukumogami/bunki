@@ -3138,7 +3138,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   const edges = await win.evaluate(() => {
     const main = document.querySelector("main.main").getBoundingClientRect();
     const rail = document.querySelector("aside.tasks").getBoundingClientRect();
-    const third = document.querySelector(".context");
+    const third = document.querySelector(".pane");
     return {
       left: main.left,
       right: main.right,
@@ -3150,7 +3150,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   });
   assert.ok(Math.abs(edges.right + 8 - edges.window) < 1, `the main area ends at ${edges.right}, not 8 pixels short of the window's ${edges.window}`);
   assert.ok(Math.abs(edges.left - edges.railRight) < 1, "the main area doesn't start where the rail ends");
-  assert.equal(edges.third, 0, "the third column takes space");
+  assert.equal(edges.third, 0, "Overview has a pane beside it");
   assert.equal(edges.sideways, 0, "the page scrolls sideways");
 
   // The keyboard: Tab from the top of the page. The window is told it has

@@ -1,4 +1,4 @@
-import { BAR, MAIN_LEAST, frameOf, type FrameChoice } from "./frameShape";
+import { BAR, MAIN_LEAST, frameOf, keep, kept, type FrameChoice } from "./frameShape";
 
 // The widths of the pane beside a conversation, in pixels.
 export const PANE = { least: 320, usual: 352 };
@@ -10,6 +10,21 @@ export interface PaneChoice {
 }
 
 export const USUAL_PANE: PaneChoice = { paneOpen: true, paneWidth: PANE.usual };
+
+// readPane gives a workspace's choice of the pane, kept beside the list's
+// (frameShape.ts). Whatever doesn't read gives the usual one.
+export function readPane(storage: Pick<Storage, "getItem">, root: string | null): PaneChoice {
+  const mine = kept(storage, root);
+  const width = mine?.["paneWidth"];
+  return {
+    paneOpen: typeof mine?.["paneOpen"] === "boolean" ? mine["paneOpen"] : USUAL_PANE.paneOpen,
+    paneWidth: typeof width === "number" ? paneWidth(width) : USUAL_PANE.paneWidth,
+  };
+}
+
+export function writePane(storage: Pick<Storage, "getItem" | "setItem">, root: string | null, choice: PaneChoice): void {
+  keep(storage, root, { paneOpen: choice.paneOpen, paneWidth: paneWidth(choice.paneWidth) });
+}
 
 // Covering is why the pane takes the conversation's place, if it does: the
 // person enlarged it, or opened it where it has no room beside the

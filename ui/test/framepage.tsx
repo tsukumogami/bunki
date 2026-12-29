@@ -1,5 +1,5 @@
-// The whole page in a window of a width a test chooses, for fold.test.tsx and
-// overlist.test.tsx. The fake DOM lays nothing out, so a test reads which
+// The whole page in a window of a width a test chooses, for fold.test.tsx,
+// overlist.test.tsx and pane.test.tsx. The fake DOM lays nothing out, so a test reads which
 // parts are drawn and the widths the page sets.
 import { strict as assert } from "node:assert";
 import { act } from "react";
@@ -7,7 +7,8 @@ import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import type { FrameStorage } from "../src/Frame";
 import type { Bridge } from "../src/notify";
-import type { Mark, TaskEntry } from "../src/types";
+import type { PresenceHost } from "../src/presence";
+import type { Mark, StepRun, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -31,10 +32,15 @@ export class Core {
   problems: { subject: string; error: string }[] = [];
   setup: { id: string; state: string; sentence: string; fix: string[] }[] = [];
   items: { id: string; kind: string; text: string; time: string }[] = [];
+  workspaces = [{ name: "ws", root: WS, skills: true }];
+  // steps are the workflows running in a session, none for one it doesn't hold.
+  steps = new Map<string, StepRun[]>();
+  // present are the states the page said the person was in, and in which session.
+  present: string[] = [];
   // gone says bunki-core doesn't answer.
   gone = false;
   readonly fetch: Fetch = withNeeds(
-    async (input) => {
+    async (input, init) => {
       if (this.gone) {
         throw new TypeError("fetch failed");
       }
@@ -43,7 +49,17 @@ export class Core {
         return reply({ schema: "bunki.task-list/v1", mode: "listing", problems: this.problems, tasks: this.tasks });
       }
       if (input === "/api/workspaces") {
-        return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup: this.setup });
+        return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: this.workspaces, setup: this.setup });
+      }
+      if (input === "/api/presence") {
+        const word = JSON.parse(String(init?.body)) as { task: string; state: string };
+        this.present.push(`${word.task} ${word.state}`);
+        return reply({ schema: "bunki.presence/v1", lease: "none" });
+      }
+      const ran = /^\/api\/tasks\/([^/]+)\/steps$/.exec(input)?.[1];
+      if (ran !== undefined) {
+        const runs = this.steps.get(ran);
+        return reply({ schema: "bunki.steps/v1", task_id: ran, ...(runs === undefined ? { status: "none" } : { status: "running", runs }) });
       }
       if (input === "/api/run-as") {
         return reply({ schema: "bunki.run-as/v1", options: [] });
@@ -183,9 +199,10 @@ interface Options {
   storage?: FrameStorage;
   root?: string | null;
   bridge?: Bridge;
+  presence?: PresenceHost;
 }
 
-export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge }: Options, body: (page: Page) => Promise<void>): Promise<void> {
+export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge, presence }: Options, body: (page: Page) => Promise<void>): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const drawn = createRoot(container as unknown as Element);
@@ -196,7 +213,7 @@ export async function withPage({ width, core = new Core(), storage = memory(), r
   Reflect.set(window, "removeEventListener", (_: string, fn: () => void) => void listeners.delete(fn));
   const workspace = { root, choose: () => {}, open: () => {} };
   try {
-    await act(async () => drawn.render(<App fetchFn={core.fetch} frameStorage={storage} workspace={workspace} bridge={bridge} />));
+    await act(async () => drawn.render(<App fetchFn={core.fetch} frameStorage={storage} workspace={workspace} bridge={bridge} presence={presence} />));
     await settle();
     await body(new Page(container, listeners));
   } finally {

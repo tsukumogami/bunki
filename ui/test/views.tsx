@@ -6,7 +6,6 @@ import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
 import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
-import { ContextPanel } from "../src/ContextPanel";
 import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
 import { ConversationHeader } from "../src/ConversationHeader";
 import { HandOffNotice } from "../src/HandOffNotice";
@@ -22,7 +21,7 @@ import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
 import { SetupBand } from "../src/SetupBand";
-import { SidePane, type PaneTab } from "../src/SidePane";
+import { PaneButton, SidePane, type PaneTab } from "../src/SidePane";
 import type { StepLineState } from "../src/StepLine";
 import { StepsTab } from "../src/StepsTab";
 import { Start } from "../src/Start";
@@ -421,7 +420,6 @@ export const views: [string, ReactElement, Place?][] = [
   ["the page of a window on a workspace", <App fetchFn={noFetch} workspace={{ root: "/ws/tools", choose: noop, open: noop }} />, "page"],
   ["the page of a window with no workspace yet", <App fetchFn={noFetch} workspace={{ root: null, choose: noop, open: noop }} />, "page"],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
-  ["the context panel", <ContextPanel />],
   ["the pane beside a conversation, one workflow", <SidePane tabs={stepsTab({ status: "running", runs: [stepRuns[0]!] })} session="x" over={false} onSize={noop} />, "panel"],
   ["the pane beside a conversation, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={false} onSize={noop} />, "panel"],
   ["the enlarged pane, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={true} onSize={noop} />, "panel"],
@@ -434,6 +432,8 @@ export const views: [string, ReactElement, Place?][] = [
   ["Overview, sessions waiting", <Overview list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["Overview, nothing waiting", <Overview list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
   ["Overview, connection lost", <Overview list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
+  ["the title bar's button while the pane is open", <PaneButton open={true} onPress={noop} button={{ current: null }} />, "rail"],
+  ["the title bar's button while the pane is folded", <PaneButton open={false} onPress={noop} button={{ current: null }} />, "rail"],
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],
