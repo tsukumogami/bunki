@@ -283,19 +283,19 @@ test("every end of a press has its own sentence, true with a machine or a comman
     [not("timeout", { tryAgain: true }), /wasn't recorded\..*in time/],
     [not("throttled", { tryAgain: true }), /wasn't recorded\..*too many requests/],
     [not("denied"), /wasn't recorded\..*Check this machine's access to the store\. The question stays open\.$/],
-    [not("unreadable"), /wasn't recorded\..*The question stays open\.$/],
+    [not("unreadable"), /wasn't recorded\..*The question stays open\. You can choose an answer again, or answer in the session that asked if it's still running\.$/],
     [not("copied_home", { command: "koto mend" }), /a copy of another machine's\. Answer where the session that asked runs\. To mend this machine, run this: koto mend$/],
     [not("copied_home"), /This is the usual one\..* koto session new-home-id$/],
     [not("other_answer", { answer: back }), /Another answer stands: "Send back"\.$/],
     [not("other_answer"), /Another answer stands\.$/],
     [not("closed"), /closed without an answer\.$/],
     [not("not_taken"), /takes no answer to this question any more/],
-    [not("refused"), /koto didn't take it\. The question stays open\.$/],
-    [not("a_new_word"), /koto didn't take it\. The question stays open\.$/],
+    [not("refused"), /koto didn't take it\. The question stays open\. You can choose an answer again, or answer in the session that asked if it's still running\.$/],
+    [not("a_new_word"), /koto didn't take it\. The question stays open\. You can choose an answer again, or answer in the session that asked if it's still running\.$/],
   ];
   for (const [p, said] of rows) {
     assert.match(text(p), said, JSON.stringify(p));
-    assert.doesNotMatch(text(p, false), /stays open/, `${JSON.stringify(p)}: once the question is gone`);
+    assert.doesNotMatch(text(p, false), /stays open|choose an answer again/, `${JSON.stringify(p)}: once the question is gone`);
     if (p.result !== "recorded") {
       assert.doesNotMatch(text(p), /^You answered/, "only a recorded answer reads as one");
     }
@@ -1138,4 +1138,20 @@ test("a second answer that's turned down leaves what was said of the first, and 
     });
     await holdingTimers(body);
   }
+});
+
+test("a refusal whose reason the page doesn't know reads as not recorded, with what to do next, and never as answered", async () => {
+  const core = new FakeCore();
+  core.press = () => reply(200, { ...RECORDED, result: "not_recorded", reason: "a_made_up_reason" });
+  await onWaiting(core, async (root) => {
+    await press(root, "Approve");
+    await press(root, "Send the answer");
+    assert.equal(place(root), "Your answer \"Approve\" wasn't recorded. koto didn't take it.The question stays open.You can choose an answer again, or answer in the session that asked if it's still running.Choose another answer");
+    assert.doesNotMatch(root.textContent, /a_made_up_reason/);
+    assert.equal(byClass(root, "waiting-card").length, 1);
+    assert.equal(byClass(root, "answered-card").length, 0);
+    assert.equal(byClass(root, "rail-count")[0]?.textContent, "1");
+    await press(root, "Choose another answer");
+    assert.equal(place(root), "ApproveSend back");
+  });
 });

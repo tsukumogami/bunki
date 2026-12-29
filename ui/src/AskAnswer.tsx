@@ -130,7 +130,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   const reread = answer?.step === "done" && answer.reread === true;
   const again = pressed?.result === "not_recorded" && pressed.tryAgain === true;
   const owed = pressed?.result === "not_recorded" && pressed.reason === "upload_owed";
-  const back = !takes ? DISMISS : owed || stopped !== undefined ? CHOOSE : again || pressed?.result === "not_sent" ? CHOOSE_ANOTHER : DISMISS;
+  const back = !takes ? DISMISS : owed || stopped !== undefined ? CHOOSE : pressed?.result === "not_sent" || (pressed?.result === "not_recorded" && !noMore(pressed)) ? CHOOSE_ANOTHER : DISMISS;
   const dismiss = () => {
     const over = pressed !== undefined && noMore(pressed);
     const change: Partial<AskState> = { answer: answer?.before, ...(over && !gone ? { look: "no" } : {}) };

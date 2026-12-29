@@ -715,7 +715,7 @@ words, and a question the window can't take an answer to, say to answer in the s
 - test: `ui/test/answerask.test.tsx` "no buttons without a yes from the look, or without a key; the open question says where to answer" 4bdfa55b34fc
 - test: `ui/test/answerask.test.tsx` "an option that needs the person's own words says where to give it, beside the ones with a button" 20b5b7889ecc
 - test: `ui/test/answerask.test.tsx` "a rule that goes with an option is said before it's sent" 9f94f17bf349
-- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" 2ff46caea65d
+- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" 1f55104dda63
 - test: `ui/test/answerask.test.tsx` "only bunki-core's own word says that nothing was sent: every other end of a press is not known" a2b8bf36872d
 - test: `ui/test/answerask.test.tsx` "once the question is no longer in the list, its card offers no answer: not the options, not Send, not Try again" 8a5ca61bde8d
 - test: `ui/test/answerask.test.tsx` "picking an answer puts the focus on Cancel, and Cancel or Escape puts it back on that answer; sending keeps it in the place" 4fa60e42ef8f
@@ -723,6 +723,7 @@ words, and a question the window can't take an answer to, say to answer in the s
 - test: `ui/test/answerask.test.tsx` "a second answer that isn't sent after all leaves what was said of the first" dfedb56f26e8
 - test: `ui/test/answerask.test.tsx` "Try again goes once the question reads otherwise, its details or the option's own rule included" d2cf0941dda1
 - test: `ui/test/answerask.test.tsx` "a second answer that's turned down leaves what was said of the first, and one that settles the question doesn't" 7478b43a7cf9
+- test: `ui/test/answerask.test.tsx` "a refusal whose reason the page doesn't know reads as not recorded, with what to do next, and never as answered" 2d69b73befda
 - test: `ui/test/answerask.test.tsx` "what comes of an answer is there when the person comes back to the screen, or to the workspace, whether it came before they left or meanwhile" a1c34b41e827
 - test: `ui/test/answerask.test.tsx` "back in a workspace while its answer is on its way, the card says so and takes no other" 1260bf8f9fb2
 - test: `ui/test/answerask.test.tsx` "back in a workspace whose questions aren't read yet, nothing says that the question is no longer in the list" 3786827dbae5

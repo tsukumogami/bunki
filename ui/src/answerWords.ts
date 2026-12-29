@@ -37,6 +37,9 @@ export const PENDING = "/shirabe:pending";
 
 const IN_SESSION = "Answer in the session that asked.";
 const STAYS_OPEN = "The question stays open.";
+// CHOOSE_AGAIN is what a person can do after a refusal that says nothing of what would
+// help, one that this page doesn't know included.
+const CHOOSE_AGAIN = "You can choose an answer again, or answer in the session that asked if it's still running.";
 const NEW_HOME = "koto session new-home-id";
 
 // USUAL stands before the command koto usually gives, when the reply has none.
@@ -133,7 +136,7 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
     case "denied":
       return { lines: [`${yours} wasn't recorded. The store that keeps the session refused this machine.`, "Check this machine's access to the store.", ...stays] };
     case "unreadable":
-      return { lines: [`${yours} wasn't recorded. koto couldn't tell where the session that asked is kept.`, ...stays] };
+      return { lines: [`${yours} wasn't recorded. koto couldn't tell where the session that asked is kept.`, ...stays, ...(open ? [CHOOSE_AGAIN] : [])] };
     case "copied_home":
       return {
         lines: [`${yours} wasn't recorded. This machine's koto folder is a copy of another machine's.`, "Answer where the session that asked runs."],
@@ -146,6 +149,6 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
     case "not_taken":
       return { lines: [`${yours} wasn't recorded. koto takes no answer to this question any more, and doesn't say why.`] };
     default:
-      return { lines: [`${yours} wasn't recorded. koto didn't take it.`, ...stays] };
+      return { lines: [`${yours} wasn't recorded. koto didn't take it.`, ...stays, ...(open ? [CHOOSE_AGAIN] : [])] };
   }
 }

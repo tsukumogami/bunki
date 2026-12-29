@@ -368,13 +368,15 @@ and those that weren't put away. Until that workspace's questions have been read
 that one of them left the list (`listTells`).
 
 `ui/src/answerPress.ts` has both requests and `ui/src/answerWords.ts` a sentence
-for each result and reason. Three rules hold there:
+for each result and reason. Four rules hold there:
 
 - The page says a question is answered only from what bunki-core said of a
   press, never because the question left the list.
 - "Nothing was sent" and "wasn't recorded" are said only on bunki-core's own word,
   or on a status it gives before it runs koto. A wait of `PRESS_TIMEOUT_MS`, a lost
   connection, a 500 or a reply that can't be read is "bunki can't tell".
+- A reason the page has no words for reads as not recorded, with what the person can do
+  next, and its code is never shown. A result it doesn't know is "bunki can't tell".
 - A machine or a command that isn't in the reply may be one that koto gave and bunki-core
   left out. No sentence says that koto gave none. In place of a command stands the one
   koto usually gives, built from the question's identity, and said to be the usual one.

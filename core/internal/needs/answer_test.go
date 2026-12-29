@@ -267,6 +267,7 @@ func TestSettle(t *testing.T) {
 
 		{"closed where the session is", `{"code":"invalid_decision","field":"id"}`, 2, false, nil, open, no(pagedata.AnswerNotTaken)},
 		{"an option koto doesn't have", `{"code":"invalid_decision","field":"option"}`, 2, false, nil, open, no(pagedata.AnswerRefused)},
+		{"a code bunki doesn't know", `{"code":"made_up_code"}`, 2, false, nil, open, no(pagedata.AnswerRefused)},
 		{"a failed write, still open", `{"code":"decision_write_failed"}`, 3, false, nil, open, no(pagedata.AnswerRefused)},
 		{"a failed write, nothing read", `{"code":"decision_write_failed"}`, 3, false, nil, unread, notKnown},
 		{"a failed write that says so", `{"code":"decision_write_failed"}`, 3, true, nil, unread, no(pagedata.AnswerRefused)},
