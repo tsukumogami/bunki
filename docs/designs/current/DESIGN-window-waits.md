@@ -138,8 +138,8 @@ on: <event>", or "Waiting on: <kind>". More unmet items add " +N more"; a line
 past 120 characters is cut to 120 ending "...", never inside an escape; koto's
 text is plain text with control, bidirectional and invisible characters
 escaped (R2). A harness hold keeps its words and "Waiting on you"; a dialog
-tagged with a need reads that need's line (R3). A selected session's header
-lists the items, unmet first, met ones with " (done)", at most eight with a
+tagged with a need reads that need's line (R3). The end of a selected
+session's conversation lists the items, unmet first, met ones with " (done)", at most eight with a
 "+N more" line for the rest, then "Recorded 5 min" (R4). The mark follows the wait (R5): a `need` lead reads "Waiting on you",
 a `next-instruction` lead or an owner's-turn stop reads "Your turn" (both
 gold), any other armed wait reads a new "Waiting" mark, an unarmed stop reads

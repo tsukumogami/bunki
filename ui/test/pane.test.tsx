@@ -292,6 +292,25 @@ test("a pane in the conversation's place closes the header's menu, and Escape go
   });
 });
 
+test("with the question under a pane Escape in the search empties that, and the question takes the Escape after the pane's", async () => {
+  await withSession(1600, async (page) => {
+    await chooseIn(main(page), ASK_REMOVE, (el) => page.click(el));
+    const asks = () => byClass(main(page), "remove-danger").length;
+    await page.click(size(page));
+    assert.deepEqual([look(page), asks()], ["over", 1]);
+    const field = elements(page.side).find((e) => e.localName === "input" && (e.getAttribute("aria-label") === FIND || e.getAttribute("placeholder") === FIND)) as FakeElement;
+    Reflect.set(field, "value", "on");
+    await page.send(field, new FakeEvent("input"));
+    await key(field, page, "Escape");
+    assert.equal(Reflect.get(field, "value"), "", "the search kept its word");
+    assert.deepEqual([look(page), asks()], ["over", 1], "a question nobody sees was called off");
+    await key(field, page, "Escape");
+    assert.deepEqual([look(page), asks()], ["beside", 1]);
+    await key(field, page, "Escape");
+    assert.deepEqual([asks(), page.view], [0, "conversation"]);
+  });
+});
+
 test("Escape held down goes back from the pane and does nothing more", async () => {
   await withSession(1600, async (page) => {
     await page.click(size(page));
