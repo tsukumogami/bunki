@@ -191,6 +191,8 @@
     { "fg": "--ink-3", "bg": "--canvas", "kind": "mark" },
     { "fg": "--ink-3", "bg": "--sheet", "kind": "mark" },
     { "fg": "--ink-3", "bg": "--sheet-hover", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-hover", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-press", "kind": "mark" },
     { "fg": "--danger", "bg": "--sheet-hover", "kind": "text" },
     { "fg": "--danger", "bg": "--sheet-press", "kind": "text" },
     { "fg": "--on-danger", "bg": "--danger", "kind": "text" },

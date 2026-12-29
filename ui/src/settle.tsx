@@ -66,10 +66,10 @@ const onEdge = (target: EventTarget | null) => (target as Partial<Element> | nul
 
 // AT_ONCE are the buttons that take a press as soon as they arrive, but for one
 // that arrives where another button was at the last look or just before: a
-// list's rows, a branch's toggles and Overview's entries. Any other button waits
-// wherever it arrives, unless the person's own click or key brings it away from
-// the pointer, or they scroll to it, if it's a message's Copy.
-const AT_ONCE = /^(row|toggle|overview):/;
+// list's rows, a branch's toggles, Overview's entries and the workspaces' lines.
+// Any other button waits wherever it arrives, unless the person's own click or key
+// brings it away from the pointer, or they scroll to it, if it's a message's Copy.
+const AT_ONCE = /^(row|toggle|overview|workspace):/;
 
 // COPY are the messages' Copy buttons, one under each message.
 const COPY = /^message:/;
@@ -123,9 +123,8 @@ type Name = string | Element;
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
 // what they did at once themselves: with a press, as in folding a branch, but for
-// a button that a click brought under the pointer, or any but a row, a toggle
-// and an entry that it brought just beside it, which a double-click could
-// hit; with Esc or one of the keys in keys.ts; by emptying the search; or by
+// a button that a click brought under the pointer, or one not in AT_ONCE that
+// it brought just beside it, which a double-click could hit; with Esc or one of the keys in keys.ts; by emptying the search; or by
 // moving the list's edge.
 export function useSettle(): void {
   useEffect(() => {

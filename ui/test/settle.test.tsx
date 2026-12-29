@@ -98,6 +98,10 @@ class Page {
   rest = 5000;
   // under lays Overview's entries under the rows, each a row lower.
   under = false;
+  // roots are the workspaces niwa lists.
+  roots = [WS];
+  // makes says that Make a workspace has a place too.
+  makes = false;
   // beside gives a branch's toggle a place of its own after the row.
   beside = false;
   // width is a row's.
@@ -138,7 +142,7 @@ class Page {
     if (input === "/api/workspaces") {
       await this.checked;
       const setup = this.failing ? [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] : [];
-      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup });
+      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: this.roots.map((root) => ({ name: "ws", root, skills: true })), setup });
     }
     if (input.startsWith("/api/lineage?root=")) {
       return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: this.links });
@@ -192,6 +196,11 @@ class Page {
     if (this.spoken && el.hasClass("message-copy")) {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
       return { top, bottom: top + ROW, left: this.main, right: 800 };
+    }
+    if (this.makes && el.hasClass("chooser-make")) {
+      // Below the workspaces, so where the first one comes while there are none.
+      const top = TOP + this.find((e) => e.hasClass("chooser-choice")).length * ROW;
+      return { top, bottom: top + ROW, left: 400, right: 800 };
     }
     // Each kind on the card has a place of its own, so none moves as others come.
     // The hand-off notice's Copy has the place of its kind whether it's guarded or not.
@@ -665,6 +674,39 @@ for (const [when, late] of [
       );
     }
   });
+}
+
+for (const held of [true, false]) {
+  for (const how of STRIKES) {
+    test(`a workspace's line takes ${how} as soon as ${held ? "the first list of workspaces is read" : "the window opens with its list"}`, async (t) => {
+      for (const line of [0, 1]) {
+        let chosen = "";
+        await withPage(
+          t,
+          async (page) => {
+            const choices = () => page.find((e) => e.hasClass("chooser-choice"));
+            if (held) {
+              assert.equal(choices().length, 0, "the workspaces are still being read");
+              answer();
+              await settle();
+            }
+            assert.equal(choices().length, 2, "the list shows");
+            await page.press(choices()[line] as FakeElement, how);
+            assert.equal(chosen, page.roots[line], `the press on line ${line + 1} was dropped`);
+          },
+          (page) => {
+            page.roots = [WS, "/work/other"];
+            page.makes = true;
+            page.rest = 0;
+            if (held) {
+              page.checked = new Promise((resolve) => (answer = resolve));
+            }
+          },
+          { root: null, choose: (root) => void (chosen = root), open: () => {} },
+        );
+      }
+    });
+  }
 }
 
 test("a branch's toggle that comes where its row reached folds nothing until it has settled", async (t) => {
