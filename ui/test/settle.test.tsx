@@ -7,7 +7,8 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import type { TaskEntry } from "../src/types";
+import { COPY_FAILED } from "../src/HandOffNotice";
+import type { Need, TaskEntry } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -55,6 +56,17 @@ function reply(body: unknown): Response {
 const STRIKES = ["a click", "Enter", "Space"] as const;
 type Strike = (typeof STRIKES)[number];
 
+const NEED: Need = {
+  identity: "q1",
+  need_kind: "ask",
+  text: "Which one?",
+  shortened: false,
+  notify_text: "Which one?",
+  choices: [],
+  age_seconds: 60,
+  raised_by: { name: "elsewhere", task_id: "elsewhere" },
+};
+
 class Page {
   now = 10_000;
   tasks: TaskEntry[] = [task("one", 3), task("two", 2), task("three", 1)];
@@ -62,6 +74,9 @@ class Page {
   failing = false;
   // unread says bunki-core can't read the list, and answers with none.
   unread = false;
+  // asks says that session one asks a question of its own and one for another
+  // session, and has a command to copy.
+  asks = false;
   // listed is when bunki-core has the list.
   listed: Promise<void> = Promise.resolve();
   // rest is how long the first list has stood there when a test begins.
@@ -92,7 +107,7 @@ class Page {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [] });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -118,11 +133,13 @@ class Page {
   }
 
   // rect is where a row is, or a branch's toggle beside it, or an entry of
-  // Overview's, or what lies where an entry comes: a workspace to choose, or the
-  // name on a card of the Waiting screen. Nothing else has a place.
+  // Overview's, or what lies where an entry comes: a workspace to choose, or a
+  // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
-    const kind = ["chooser-choice", "waiting-card-heading"].find((name) => el.hasClass(name)) ?? "overview-entry";
-    const entry = (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
+    // Each kind on the card has a place of its own, so none moves as others come.
+    const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
+    const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
+    const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
       return { top: TOP + entry * ROW, bottom: TOP + (entry + 1) * ROW, left: 400, right: 800 };
     }
@@ -230,7 +247,7 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
   const root = createRoot(container as unknown as Element);
   try {
     await act(async () => {
-      root.render(<App fetchFn={withNeeds(page.fetch)} bridge={bridge} workspace={workspace} />);
+      root.render(<App fetchFn={withNeeds(page.fetch, (id) => (page.asks && id === "one" ? [NEED] : undefined))} bridge={bridge} workspace={workspace} />);
     });
     await settle();
     assert.equal(page.rows().length, workspace === undefined ? page.tasks.length : 0, "every session has a row, once there's a workspace");
@@ -386,23 +403,43 @@ for (const [what, { target, done }] of Object.entries(FIRST)) {
   }
 }
 
-test(`the name on a Waiting screen's card waits ${SETTLED} ms though nothing stood there`, async (t) => {
-  for (const how of STRIKES) {
-    await withPage(t, async (page) => {
-      await page.send(page.find((e) => e.hasClass("rail-waiting"))[0] as FakeElement, ["click"]);
-      page.now += 5000;
-      page.tasks = [{ ...task("one", 3), mark: "waiting", wait: { kind: "question", card: false } }, ...page.tasks.slice(1)];
-      await page.refresh();
-      const card = () => page.find((e) => e.getAttribute("data-settles") === "card:one")[0] as FakeElement;
-      page.now += SETTLED - 1;
-      await page.press(card(), how);
-      assert.equal(page.opened(), undefined, `${how}, too soon`);
-      page.now += 1;
-      await page.press(card(), how);
-      assert.equal(page.opened(), "one", how);
-    });
-  }
-});
+const ON_A_CARD: Record<string, { key: string; done: (page: Page) => boolean }> = {
+  "the name": { key: "card:one", done: (page) => page.opened() === "one" },
+  "Open the session": { key: "open:one", done: (page) => page.opened() === "one" },
+  "who asks": { key: "need:q1:one", done: (page) => page.opened() === "one" },
+  // The tests' page has no clipboard, and the notice says so.
+  Copy: { key: "copy:one", done: (page) => page.find((e) => e.hasClass("hand-off")).some((e) => e.textContent.includes(COPY_FAILED)) },
+};
+
+for (const [what, { key, done }] of Object.entries(ON_A_CARD)) {
+  test(`on a Waiting screen's card, ${what} waits ${SETTLED} ms though nothing stood there`, async (t) => {
+    for (const how of STRIKES) {
+      await withPage(t, async (page) => {
+        await page.send(page.find((e) => e.hasClass("rail-waiting"))[0] as FakeElement, ["click"]);
+        const others = page.tasks.slice(1);
+        page.tasks = others;
+        await page.refresh();
+        page.now += 5000;
+        // Its questions are read as soon as it's in the list.
+        page.asks = true;
+        page.tasks = [{ ...task("one", 3), mark: "waiting", wait: { kind: "question", card: false } }, ...others];
+        await page.refresh();
+        const there = () => page.find((e) => e.getAttribute("data-settles") === key)[0];
+        const button = () => {
+          const found = there();
+          assert.ok(found, `the card has ${what}`);
+          return found;
+        };
+        page.now += SETTLED - 1;
+        await page.press(button(), how);
+        assert.ok(!done(page), `${how}, too soon`);
+        page.now += 1;
+        await page.press(button(), how);
+        assert.ok(done(page), how);
+      });
+    }
+  });
+}
 
 test("a row that was gone for a moment takes a press at once in the place it had", async (t) => {
   await withPage(t, async (page) => {
@@ -606,7 +643,7 @@ test("a row the browser scrolls under the pointer as the list got shorter takes 
   });
 });
 
-test("Overview that Esc brings takes a press at once, and one that comes by itself doesn't", async (t) => {
+test("Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't", async (t) => {
   const replied = (page: Page) => {
     page.tasks = [{ ...task("one", 3), mark: "your_turn" }, task("two", 2)];
   };

@@ -351,7 +351,7 @@ for (const [strike, events] of Object.entries(STRIKES)) {
     }
   };
 
-  test(`${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does`, async (t) => {
+  test(`${strike} on a result that came where another was as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does`, async (t) => {
     for (const [after, opens] of [
       [0, false],
       [SETTLE_MS - 1, false],

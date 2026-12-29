@@ -226,20 +226,20 @@ it and it changes again. Nothing moves or resizes meanwhile, and a button that's
 Open the session that was pressed, never one that took its place just then. A line that just
 appeared takes a click or a key at once, in the first list after a window opens too, unless another
 button was in that place a moment before: then it takes one a moment later. So does a line that moved
-on the screen, but for one the person scrolled or moved with their own press. An entry of what waits
-takes one a moment after it arrives or moves.
+on the screen, but for one the person scrolled or moved with their own press. A button on a
+card of the Waiting screen takes one a moment after it arrives or moves.
 
 - test: `ui/test/settle.test.tsx` "a row brought under the pointer by ${what} takes no press for ${SETTLED} ms" 38ad0cba1caf
 - test: `ui/test/settle.test.tsx` "${what} takes ${how} as soon as the first list shows, and as soon as one that couldn't be read is back" 8aa9ef27391e
 - test: `ui/test/settle.test.tsx` "a branch's toggle that comes with its row takes ${how} at once" 7a95ec85cd41
 - test: `ui/test/settle.test.tsx` "a new row waits ${SETTLED} ms where another row was, and takes a press at once where none was" fb3cfbc8f22c
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on a workspace opens no session of a list ${when}" d8c7f8f1cfea
-- test: `ui/test/settle.test.tsx` "the name on a Waiting screen's card waits ${SETTLED} ms though nothing stood there" cedb6f1aa23b
+- test: `ui/test/settle.test.tsx` "on a Waiting screen's card, ${what} waits ${SETTLED} ms though nothing stood there" 24d5384602df
 - test: `ui/test/settle.test.tsx` "a press that began before its row moved opens nothing, however long it's held" ffff71ad9052
 - test: `ui/test/settle.test.tsx` "the person's own scrolling holds nothing up" 84117fac18fd
 - test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" eb7015418928
 - test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 461cb5c43dbb
-- test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and one that comes by itself doesn't" 92fc2b238930
+- test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't" e37734c3a1ed
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
 - test: `ui/test/waitingcount.test.tsx` "every button that opens a session, on the Waiting screen and Overview, is under the guard for what moves, by a name of its own" 3fd41663c090
 
@@ -337,7 +337,7 @@ A result that just moved, or came where another button was, opens nothing for 70
 - test: `ui/test/findfield.test.tsx` "Escape empties the field and does nothing else, and in an empty field it does what it did" 7fe4ec97be3f
 - test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" 891b9cb57522
 - test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
-- test: `ui/test/findfield.test.tsx` "${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does" 0f7fe1b806b7
+- test: `ui/test/findfield.test.tsx` "${strike} on a result that came where another was as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does" 099df9a02d1e
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 607e687b1966
 - test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
