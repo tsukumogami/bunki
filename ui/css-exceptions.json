@@ -19,6 +19,8 @@
     { "file": "src/styles.css", "selector": ".task-children .task-children .task-children .task-children .task", "property": "padding-left", "value": "67px" },
     { "file": "src/styles.css", "selector": ".menu-item", "property": "gap", "value": "10px" },
     { "file": "src/styles.css", "selector": ".rail-waiting", "property": "gap", "value": "10px" },
+    { "file": "src/styles.css", "selector": ".icon-item", "property": "gap", "value": "2px" },
+    { "file": "src/styles.css", "selector": ".icon-item", "property": "border-radius", "value": "10px" },
     { "file": "src/styles.css", "selector": ".rail-waiting", "property": "padding", "value": "0 7px" },
     { "file": "src/styles.css", "selector": ".find-row", "property": "padding", "value": "var(--s-1) var(--s-2) 6px" },
     { "file": "src/styles.css", "selector": ".find input", "property": "padding", "value": "0 var(--s-2) 0 34px" },

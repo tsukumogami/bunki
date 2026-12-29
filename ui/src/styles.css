@@ -448,11 +448,12 @@ time,
   display: grid;
   place-content: center;
   justify-items: center;
+  gap: 2px;
   width: 100%;
   height: 52px;
   padding: 0;
   border: 0;
-  border-radius: var(--r-2);
+  border-radius: 10px;
   background: var(--rail);
   color: var(--rail-ink-2);
 }
