@@ -1,6 +1,6 @@
 // How npm test looks after its test processes: one that holds too much memory
-// or takes too long is ended and named, no other process is touched, and an
-// interrupted run leaves nothing behind. Each run here is a copy of the script
+// or takes too long is ended and named, no other process is touched, and a run
+// leaves nothing behind however it ends. Each run here is a copy of the script
 // (runnercopy.ts) with limits of its own, and each file that grows stops by
 // itself at 1000 MB.
 import { strict as assert } from "node:assert";
@@ -94,6 +94,16 @@ test("one that grows before its file is known is ended too", (t) => {
   assert.match(run.stderr, /^npm test: a test process whose file isn't known held \d+ MB/m);
 });
 
+test("a process that a test started is ended for its memory with the test", async (t) => {
+  const starts = `import { spawnSync } from "node:child_process";
+    import { test } from "node:test"; test("waits", () => { spawnSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(GROWS)}]); });`;
+  const copy = copyWith(t, { "a.test.ts": starts });
+  const run = copy.run(["--memory-limit=300"]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /^npm test: a process started by test\/a\.test\.ts held \d+ MB/m);
+  await until("the process is still there", () => !alive(Number(copy.file("pid.txt"))));
+});
+
 test("a process whose number was a test's a moment ago is left alone", (t) => {
   // The first list says that a process of this test's is a test file's, and
   // every process holds too much. The next list is the real one.
@@ -150,11 +160,12 @@ test("two looks that fail, one that works and two more don't end the run", (t) =
 test("a test file that takes longer than the time limit fails the run", (t) => {
   const run = copyWith(t, { "a.test.ts": lasts(20000), "b.test.ts": PASSES }).run(["--test-timeout=1500"]);
   assert.equal(run.status, 1);
+  assert.match(run.stdout, /^not ok \d+ - .*a\.test\.mjs$/m);
   assert.match(run.stdout, /timed out after 1500ms/);
   assert.match(run.stdout, /^(#|ℹ) pass 1$/m);
 });
 
-for (const [name, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+for (const [name, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129], ["SIGALRM", 142]] as const) {
   test(`a run ended by ${name} leaves no process behind`, async (t) => {
     // The test starts a process of its own, which has to go with it.
     const copy = copyWith(t, {
@@ -174,3 +185,28 @@ for (const [name, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]
     await until("a process of the run is still there", () => !all.some(alive));
   });
 }
+
+// Never lets its process do anything else, as a failing test does while node
+// writes out its values.
+const BUSY = `${NOTES_PID}
+import { test } from "node:test"; test("is busy", () => { const end = Date.now() + 20000; while (Date.now() < end); });`;
+
+test("a run whose processes can't be listed leaves none behind", async (t) => {
+  const copy = copyWith(t, { "a.test.ts": BUSY });
+  copy.watchWith(`export { memory, under } from "./real.mjs";
+    export function parents() { throw new Error("no list"); }`);
+  const run = copy.run([]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /3 times in a row, so the run was ended\. no list$/m);
+  await until("the test process is still there", () => !alive(Number(copy.file("pid.txt"))));
+});
+
+test("test processes end by themselves when their runner is killed", async (t) => {
+  const copy = copyWith(t, { "a.test.ts": BUSY });
+  const run = copy.start([]);
+  await until("the test never started", () => copy.file("pid.txt") !== "");
+  const all = under(parents(), run.pid as number);
+  assert.ok(all.includes(Number(copy.file("pid.txt"))), "the test's process isn't under the runner");
+  run.kill("SIGKILL");
+  await until("a process of the run is still there", () => !all.some(alive));
+});

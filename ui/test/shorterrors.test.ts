@@ -41,11 +41,13 @@ function answers(assert: typeof import("node:assert")): string[] {
     [/a/g, /a/i],
     [Object.create(null), {}],
   ];
-  const names = ["equal", "notEqual", "strictEqual", "notStrictEqual", "deepEqual", "notDeepEqual", "deepStrictEqual", "notDeepStrictEqual"];
+  const names = ["equal", "notEqual", "strictEqual", "notStrictEqual", "deepEqual", "notDeepEqual", "deepStrictEqual", "notDeepStrictEqual", "partialDeepStrictEqual"];
   const said: string[] = [];
   for (const holder of [assert, assert.strict]) {
     for (const name of names) {
-      const compare = Reflect.get(holder, name) as (...args: unknown[]) => void;
+      const compare = Reflect.get(holder, name) as ((...args: unknown[]) => void) | undefined;
+      // partialDeepStrictEqual came with node 22.13.
+      if (compare === undefined) continue;
       for (const args of [...pairs, ...pairs.map((pair) => [...pair, "a message"]), [1], []]) {
         try {
           compare(...args);
@@ -68,4 +70,10 @@ test("comparisons of anything else answer and read as node's own", () => {
   const own = JSON.parse(run.stdout) as string[];
   assert.ok(own.some((line) => line.endsWith("passed")) && own.some((line) => line.includes("ERR_ASSERTION")));
   assert.deepEqual(answers(nodeAssert), own);
+});
+
+test("a comparison that failed stays failed when its values change on being read", () => {
+  let reads = 0;
+  const changes = { get at() { return reads++ === 0 ? 1 : 2; } };
+  assert.throws(() => assert.deepStrictEqual(changes, { at: 2 }), { code: "ERR_ASSERTION" });
 });

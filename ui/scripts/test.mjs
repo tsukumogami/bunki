@@ -93,7 +93,7 @@ const bundleOf = (file) => file.replace(/\.tsx?$/, ".mjs");
 const node = spawn(
   process.execPath,
   ["--test", ...[...options].map(([name, value]) => `${name}=${value}`), ...files.map((f) => join(out, bundleOf(f)))],
-  { stdio: "inherit", cwd: root, env: { ...process.env, BUNKI_TEST_STARTED: started } },
+  { stdio: "inherit", cwd: root, env: { ...process.env, BUNKI_TEST_STARTED: started, BUNKI_TEST_RUNNER: String(process.pid) } },
 );
 
 function signal(pid, name) {
@@ -106,7 +106,8 @@ function signal(pid, name) {
 
 // endAll ends node's runner and everything under it. The runner is halted
 // first, so that it can't start another file while its processes are listed,
-// and is still there as their parent.
+// and is still there as their parent. When they can't be listed, the test
+// processes notice that this one is gone and end themselves (testsetup.mjs).
 let ended = false;
 function endAll() {
   if (ended) {
@@ -116,11 +117,14 @@ function endAll() {
   signal(node.pid, "SIGSTOP");
   try {
     for (const pid of under(parents(), node.pid)) signal(pid, "SIGKILL");
+  } catch (error) {
+    console.error(`npm test: the test processes couldn't be listed, so they end themselves. ${error.message}`);
   } finally {
     signal(node.pid, "SIGKILL");
   }
 }
 process.on("exit", endAll);
+// SIGALRM is what a time limit set from outside sends, as perl's alarm does.
 for (const name of ["SIGHUP", "SIGINT", "SIGTERM", "SIGALRM"]) {
   process.on(name, () => process.exit(128 + constants.signals[name]));
 }
@@ -142,24 +146,31 @@ function fileOf(pid) {
 const size = (bytes) => `${Math.round(bytes / 2 ** 20)} MB`;
 
 function look() {
-  const mine = [...parents()].filter(([, parent]) => parent === node.pid).map(([pid]) => pid);
-  for (const [pid, bytes] of memory([node.pid, ...mine])) {
-    if (bytes <= limit) {
+  const seen = parents();
+  // Each file's process, and the ones its tests started.
+  const mine = [...seen].filter(([, parent]) => parent === node.pid).map(([pid]) => [pid, ...under(seen, pid)]);
+  const held = memory([node.pid, ...mine.flat()]);
+  const over = (pid) => (held.get(pid) ?? 0) > limit;
+  const says = (pid) => `held ${size(held.get(pid))} of memory, over the limit of ${size(limit)}, and was ended`;
+  if (over(node.pid)) {
+    problem(`node's own test runner ${says(node.pid)}.`);
+    process.exit(1);
+  }
+  for (const [pid, ...below] of mine) {
+    const large = [pid, ...below].find(over);
+    if (large === undefined) {
       continue;
     }
-    const held = `held ${size(bytes)} of memory, over the limit of ${size(limit)}, and was ended`;
-    if (pid === node.pid) {
-      problem(`node's own test runner ${held}.`);
-      process.exit(1);
-    }
-    // Its number can belong to somebody else's process by now.
+    // A number can belong to somebody else's process by now.
     const now = parents();
-    if (now.get(pid) !== node.pid) {
+    const still = under(now, pid);
+    if (now.get(pid) !== node.pid || !(large === pid || still.includes(large))) {
       continue;
     }
-    for (const each of [pid, ...under(now, pid)]) signal(each, "SIGKILL");
+    for (const each of [pid, ...still]) signal(each, "SIGKILL");
     const file = fileOf(pid);
-    problem(file === undefined ? `a test process whose file isn't known ${held}.` : `test/${file} ${held}.`);
+    const what = file === undefined ? "a test process whose file isn't known" : `test/${file}`;
+    problem(`${large === pid ? what : `a process started by ${what}`} ${says(large)}.`);
   }
 }
 

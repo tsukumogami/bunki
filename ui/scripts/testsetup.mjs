@@ -14,12 +14,31 @@ import { writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 
 // The runner looks at its test processes by number, and learns here which file
 // each one runs.
 const started = process.env.BUNKI_TEST_STARTED;
+const runner = Number(process.env.BUNKI_TEST_RUNNER);
 if (started !== undefined) {
   writeFileSync(join(started, String(process.pid)), basename(fileURLToPath(import.meta.url)));
+}
+
+// A test process whose runner is gone has nobody left to stop it, so it ends
+// itself. A thread of its own looks, since a failing test can keep the main one
+// busy for good.
+const ALONE = `const runner = require("node:worker_threads").workerData;
+function look() {
+  try {
+    process.kill(runner, 0);
+  } catch {
+    process.kill(process.pid, "SIGKILL");
+  }
+}
+look();
+setInterval(look, 1000);`;
+if (runner > 0) {
+  new Worker(ALONE, { eval: true, execArgv: [], workerData: runner }).unref();
 }
 
 const COMPARISONS = [
@@ -35,7 +54,7 @@ const COMPARISONS = [
 ];
 
 // How many values holdsElement looks at. A value with more behind it is too
-// large to write out as well.
+// large to write out as well, and gets the short text even without an element.
 const LOOKED_AT = 10_000;
 
 const isObject = (value) => (typeof value === "object" && value !== null) || typeof value === "function";
@@ -136,7 +155,10 @@ function shortened(compare) {
       }
     }
     if (!holdsElement(actual, expected)) {
-      return compare(...args);
+      compare(...args);
+      // It failed the first time, and a value that changes when it's read
+      // doesn't undo that.
+      throw new assert.AssertionError({ message: `${compare.name} failed, and passed when it was asked again for its text` });
     }
     const [got, wanted] = [short(actual), short(expected)];
     const says = text(compare.name, got, wanted);
