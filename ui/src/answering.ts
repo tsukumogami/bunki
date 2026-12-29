@@ -91,16 +91,25 @@ export function useAnswering(states: AskStates, options: Options): Answering {
   // reread reads a question again after a press of which nothing is known, until a
   // read says whether it's still open. One that isn't leaves the list by itself, and is
   // read again if it comes back (see). The list's own reads can't tell: one that finds
-  // nothing new changes nothing. reading are those with a read under way or to come.
+  // nothing new changes nothing. reading are those with a read under way or to come, and
+  // over says that the page has gone, so nothing is read again.
   const reading = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const over = useRef(false);
   useEffect(() => {
     const all = timers.current;
-    return () => all.forEach((t) => clearTimeout(t));
+    over.current = false;
+    return () => {
+      over.current = true;
+      all.forEach((t) => clearTimeout(t));
+    };
   }, []);
   const reread = useCallback(async (top: string, identity: string): Promise<void> => {
     reading.current.add(identity);
     const again = () => {
+      if (over.current) {
+        return;
+      }
       reading.current.add(identity);
       const timer = setTimeout(() => {
         timers.current.delete(timer);
@@ -129,8 +138,8 @@ export function useAnswering(states: AskStates, options: Options): Answering {
     }
   }, []);
 
-  // The states of another workspace's asks are dropped as the window goes there, and
-  // their looks with them, whether or not the Waiting screen is open.
+  // The looks of a workspace go as the window leaves it, as the asks' states do but for
+  // the answers, whether or not the Waiting screen is open.
   const anew = useCallback((now: string | null | undefined) => {
     const l = looks.current;
     if (l.root !== now) {
@@ -187,15 +196,19 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       return;
     }
     sending.current.add(identity);
+    // now stays with the workspace the answer was sent in, and so does what comes of it.
+    const { asked, before } = now.of(identity).answer ?? {};
     now.change(identity, { answer: { step: "sending", key, label } });
     void pressAnswer(fetchFn, top, identity, key).then((pressed) => {
       sending.current.delete(identity);
       if (pressed.result === "credential") {
-        now.change(identity, { answer: undefined });
+        now.change(identity, { answer: before });
         latest.current.onRefused?.();
         return;
       }
-      now.change(identity, { answer: { step: "done", key, label, pressed }, copied: undefined, ...(settledBy(pressed) ? { settled: true } : {}) });
+      // An earlier answer that may be recorded still may be, unless this one settled it.
+      const stands = settledBy(pressed) || pressed.result === "not_known" ? undefined : before;
+      now.change(identity, { answer: { step: "done", key, label, asked, before: stands, pressed }, copied: undefined, ...(settledBy(pressed) ? { settled: true } : {}) });
       latest.current.onAnswered?.();
       if (pressed.result === "not_known") {
         void reread(top, identity);

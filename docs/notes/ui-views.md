@@ -341,27 +341,31 @@ given in the session that asked.
 The first press picks an option and sends nothing. The place then asks whether to send that
 answer, with the option's own reason, whole, and the rule it sets for later, where it has
 them, and "Send the answer" sends it once. One question at a time asks that: choosing on
-another closes the first. If the question goes or reads otherwise meanwhile, nothing is sent
-and the place says why. Details that were still being read then may arrive. Nothing takes an
+another closes the first. If the question goes or reads otherwise meanwhile, that answer isn't
+sent and the place says why. Details that were still being read then may arrive. Nothing takes an
 answer back, so that's the one question the page asks. Then the place says what came of it,
 and keeps saying it until the person puts it away or answers again. Leaving the screen drops
 two things: an answer that wasn't sent yet, and the plain word that one was recorded. "Try
-again" is there only when bunki-core says a second try may help (`try_again`) and the question
-is still listed. It's a new press: the page never sends an answer again by itself, and the
+again" is there only when bunki-core says a second try may help (`try_again`), the question
+is still listed and it reads as it did when the person picked the answer (`asked`). It's a new press: the page never sends an answer again by itself, and the
 sentence over it names the answer it sends.
 
 Of an answer that bunki-core can't tell was recorded, there's nothing to press until the
 question has been read again (`reread` in `ui/src/answering.ts`). Still open, its options come
 back under what was said, with Dismiss. Picking one and not sending it, by Cancel, by choosing
 on another question or by leaving the screen, brings back what was said of the first answer,
-since that one may be recorded. Gone from the list, the place says so and points to the
+since that one may be recorded. So does putting away the word on a second answer that was turned
+down or not recorded (`before`). Gone from the list, the place says so and points to the
 session. A partial answer that names it under `settled` or `elsewhere` says it's gone too
 (`standing`), and neither list ever makes the page say that it's answered: a withdrawn
 question is settled as well. One that comes back to the list is read again. The list's own
 reads can't serve for that, since one that finds nothing new changes nothing.
 
 What came of a press is kept in the window's memory alone: after a reload a command to
-run is gone.
+run is gone. It's kept by workspace (`useAskStates`). In another workspace nothing of it shows,
+and back in the first one its answers are there: those on their way, those that ended meanwhile,
+and those that weren't put away. Until that workspace's questions have been read, nothing says
+that one of them left the list (`listTells`).
 
 `ui/src/answerPress.ts` has both requests and `ui/src/answerWords.ts` a sentence
 for each result and reason. Three rules hold there:
@@ -381,9 +385,8 @@ at two at a time, as bunki-core does; more would only take up the browser's conn
 look that got no word isn't a no: the question then has no buttons, and nothing says that it
 can't be answered here. It's made again when the person comes back to the screen, or when a
 lost connection does. App calls it so that an answer sent before the person goes to another
-screen still has its result there when they come back. In another workspace a late result is
-dropped with the asks' states and the looks, so back in the first one its questions are looked
-at again.
+screen still has its result there when they come back. The looks aren't kept by workspace, so
+back in the first one its questions are looked at again.
 
 One question at a time takes one answer, but nothing limits how many questions have an answer
 on its way at once.

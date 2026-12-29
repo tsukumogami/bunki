@@ -20,11 +20,13 @@ export interface Said {
 }
 
 // Asked is what the sentences need to know of the question: its identity, whether
-// it's still in the list, and whether it was read again since the press.
+// it's still in the list, whether it was read again since the press, and whether its
+// options are offered under the sentence.
 export interface Asked {
   identity: string;
   open: boolean;
   reread?: boolean | undefined;
+  offered?: boolean | undefined;
 }
 
 // quoted is an answer's label as a sentence names it, whole when it's there.
@@ -56,10 +58,11 @@ function toRun(command: string | undefined, lead: string, usual: string | undefi
   return usual === undefined ? {} : { lead: USUAL, command: usual };
 }
 
-// NOT_SENT_GONE and NOT_SENT_CHANGED are for a question that left the list, or
-// changed, while the person was asked whether to send the answer.
-export const NOT_SENT_GONE = "Nothing was sent. The question is no longer in the list.";
-export const NOT_SENT_CHANGED = "Nothing was sent. The question changed before you sent the answer.";
+// notSentGone and notSentChanged are for a question that left the list, or
+// changed, while the person was asked whether to send the answer label. They name it, since
+// an earlier answer to the question may have been sent.
+export const notSentGone = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. The question is no longer in the list.`;
+export const notSentChanged = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. The question changed before you sent it.`;
 
 // settledBy says whether what came of a press shows that the question is no
 // longer open.
@@ -75,7 +78,7 @@ export function noMore(p: Pressed): boolean {
 
 // saidOf puts what came of a press into sentences. label is the answer that was
 // pressed, which every sentence names that has "Try again" under it.
-export function saidOf(p: Pressed, label: ShownText, { identity, open, reread }: Asked): Said {
+export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, offered }: Asked): Said {
   const yours = `Your answer ${quoted(label)}`;
   const stays = open ? [STAYS_OPEN] : [];
   switch (p.result) {
@@ -90,7 +93,7 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread }:
     case "answered":
       return { lines: [p.reason === "closed" ? "This question was closed without an answer." : p.answer === undefined ? "This question was already answered." : `This question was already answered: ${quoted(p.answer)}.`, "Nothing was sent."] };
     case "not_known":
-      return { lines: [`bunki can't tell whether your answer ${quoted(label)} was recorded.`, !open ? "The question is no longer in the list. The session that asked can say what stands." : reread === true ? "The question still shows as open, so you can answer it again. Your first answer may still count." : "bunki is reading the question again."] };
+      return { lines: [`bunki can't tell whether your answer ${quoted(label)} was recorded.`, !open ? "The question is no longer in the list. The session that asked can say what stands." : reread === true ? `The question still shows as open${offered === true ? ", so you can answer it again. Your first answer may still count." : ". Your first answer may still count: the session that asked can say what stands."}` : "bunki is reading the question again."] };
     case "not_sent":
       switch (p.why) {
         case "gone":

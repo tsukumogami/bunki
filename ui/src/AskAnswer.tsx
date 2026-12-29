@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { noMore, NOT_SENT_CHANGED, NOT_SENT_GONE, quoted, saidOf, SENDING } from "./answerWords";
+import { noMore, notSentChanged, notSentGone, quoted, saidOf, SENDING } from "./answerWords";
 import type { AskedText, AskState } from "./askStates";
 import { useEscape } from "./escapeKey";
 import type { ShownText } from "./types";
@@ -66,10 +66,12 @@ interface Props {
 // that a question is answered but from what bunki-core said of the press.
 //
 // Of an answer that may be recorded, the word stands with the options under it once
-// the question was read again. It comes back when a second answer isn't sent after all.
+// the question was read again. It comes back when a second answer isn't sent after all, or
+// is turned down.
 //
 // A question that changes or goes while the person is asked whether to send the
-// answer is another question, so the card says that nothing was sent and why.
+// answer is another question, so the card says that it wasn't sent and why. Nor is the
+// answer to it sent again: "Try again" goes.
 //
 // A press takes its own button away. A choice puts the focus on Cancel, so an Enter
 // that's still down sends nothing, and Cancel or Escape puts it back on the choice.
@@ -101,7 +103,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   };
 
   const confirming = answer?.step === "confirm" ? answer : undefined;
-  const stopped = confirming === undefined ? undefined : gone ? NOT_SENT_GONE : picked === undefined || changed(confirming.asked, asked) ? NOT_SENT_CHANGED : undefined;
+  const stopped = confirming === undefined ? undefined : gone ? notSentGone(confirming.label) : picked === undefined || changed(confirming.asked, asked) ? notSentChanged(confirming.label) : undefined;
   const confirms = confirming !== undefined && stopped === undefined;
   const cancel = () => {
     if (confirming !== undefined) {
@@ -120,7 +122,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
     at?.focus({ preventScroll: true });
   });
 
-  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread }) : undefined;
+  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes }) : undefined;
   const pressed = answer?.step === "done" ? answer.pressed : undefined;
   // Of an answer that may be recorded, the options come back only once the
   // question was read again, and until then there's nothing to press.
@@ -130,15 +132,16 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   const owed = pressed?.result === "not_recorded" && pressed.reason === "upload_owed";
   const back = !takes ? DISMISS : owed || stopped !== undefined ? CHOOSE : again || pressed?.result === "not_sent" ? CHOOSE_ANOTHER : DISMISS;
   const dismiss = () => {
-    if (confirming?.before !== undefined) {
-      to({ answer: confirming.before });
+    const over = pressed !== undefined && noMore(pressed);
+    const change: Partial<AskState> = { answer: answer?.before, ...(over && !gone ? { look: "no" } : {}) };
+    if (answer?.before !== undefined) {
+      to(change);
     } else if (gone) {
       // The card goes with this, so the focus goes where a change of view puts it.
       box.current?.closest<HTMLElement>(".main")?.focus({ preventScroll: true });
-      onState(identity, { answer: undefined });
+      onState(identity, change);
     } else {
-      const over = pressed !== undefined && noMore(pressed);
-      to({ answer: undefined, ...(over ? { look: "no" as const } : {}) });
+      to(change);
       if (over || !takes) {
         // This place goes too, so the focus goes to the question.
         box.current?.closest<HTMLElement>(".ask")?.querySelectorAll("button")[0]?.focus({ preventScroll: true });
@@ -162,7 +165,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
       )}
       {(said !== undefined || stopped !== undefined) && !unknown && (
         <div className="ask-options">
-          {again && picked !== undefined && (
+          {again && picked !== undefined && !changed(answer?.asked, asked) && (
             <button type="button" key="again" disabled={off} onClick={send}>
               {TRY_AGAIN}
             </button>

@@ -18,9 +18,10 @@ export interface AskState {
 
 // AnswerStep is an answer the person picked, by its key: to be confirmed, being
 // sent, or pressed, with what came of it. asked is the question as it was when they
-// picked, before is what still stood under it then, and reread says that it was read
-// again since a press of which nothing is known, and is still open.
-export type AnswerStep = { key: string; label: ShownText } & ({ step: "confirm"; asked?: AskedText | undefined; before?: AnswerStep | undefined } | { step: "sending" } | { step: "done"; pressed: Pressed; reread?: true | undefined });
+// picked. before is what still stood under it then: the word on an earlier answer that may
+// be recorded, for as long as this one didn't settle anything. reread says that the
+// question was read again since a press of which nothing is known, and is still open.
+export type AnswerStep = { key: string; label: ShownText; asked?: AskedText | undefined; before?: AnswerStep | undefined } & ({ step: "confirm" } | { step: "sending" } | { step: "done"; pressed: Pressed; reread?: true | undefined });
 
 // AskedText is a question's own words, and those of its details once they're read.
 export interface AskedText {
@@ -49,37 +50,56 @@ export interface AllAsks extends AskStates {
 // useAskStates keeps the asks' states. App calls it, not a view or a row, so an
 // ask is as the person left it when it moves, is drawn afresh under another
 // session, or is on a screen they come back to. The states are of one
-// workspace, root: in another one every ask starts closed.
+// workspace, root: in another one every ask starts closed. Of the workspace the
+// window leaves, only the answers stay, and there a late result finds its place too.
 export function useAskStates(root?: string | null): AllAsks {
-  const [held, setHeld] = useState<{ root: string | null | undefined; states: ReadonlyMap<string, AskState> }>(() => ({ root, states: new Map() }));
+  const [held, setHeld] = useState<{ root: Root; all: ReadonlyMap<Root, States> }>(() => ({ root, all: new Map() }));
   if (held.root !== root) {
-    // Dropped while drawing, so going back to a workspace opens none again.
-    setHeld({ root, states: new Map() });
+    // Done while drawing, so going back to a workspace opens none again.
+    setHeld({ root, all: new Map(held.all).set(held.root, answersOnly(held.all.get(held.root) ?? NONE)) });
   }
-  const states: ReadonlyMap<string, AskState> = held.root === root ? held.states : new Map();
+  const states = held.all.get(root) ?? NONE;
+  const inRoot = useCallback((next: (was: States) => States) => setHeld((was) => ({ ...was, all: new Map(was.all).set(root, next(was.all.get(root) ?? NONE)) })), [root]);
   const change = useCallback(
     (identity: string, part: Partial<AskState>) =>
-      // What came of a press in the workspace before this one is dropped.
-      setHeld((was) => {
-        if (was.root !== root) {
-          return was;
-        }
+      inRoot((was) => {
         // One question at a time asks whether to send its answer.
-        const states = new Map([...was.states].map(([id, s]) => [id, part.answer?.step === "confirm" && s.answer?.step === "confirm" ? { ...s, answer: s.answer.before } : s]));
-        return { root, states: states.set(identity, { ...(was.states.get(identity) ?? CLOSED), ...part }) };
+        const now = new Map([...was].map(([id, s]) => [id, part.answer?.step === "confirm" && s.answer?.step === "confirm" ? { ...s, answer: s.answer.before } : s]));
+        return now.set(identity, { ...(was.get(identity) ?? CLOSED), ...part });
       }),
-    [root],
+    [inRoot],
   );
-  const leave = useCallback(() => setHeld((was) => (![...was.states.values()].some(leaves) ? was : { ...was, states: new Map([...was.states].map(([id, s]) => [id, leaves(s) ? { ...s, answer: s.answer?.step === "confirm" ? s.answer.before : undefined } : s])) })), []);
+  const leave = useCallback(() => inRoot((was) => new Map([...was].map(([id, s]) => [id, left(s)]))), [inRoot]);
   const ids = [...states].flatMap(([id, s]) => (s.settled === true ? [id] : [])).join("\n");
   const settled = useMemo(() => new Set(ids === "" ? [] : ids.split("\n")), [ids]);
   return { of: (identity) => states.get(identity) ?? CLOSED, change, settled, leave };
 }
 
-// leaves says that an ask's answer goes as the person leaves the screen.
-function leaves({ answer }: AskState): boolean {
+type Root = string | null | undefined;
+type States = ReadonlyMap<string, AskState>;
+const NONE: States = new Map();
+
+// left is an ask's state once the person left the screen: without an answer that wasn't
+// confirmed, and without the plain word that one was recorded.
+function left(s: AskState): AskState {
+  const { answer } = s;
+  if (answer?.step === "confirm") {
+    return { ...s, answer: answer.before };
+  }
   const pressed = answer?.step === "done" ? answer.pressed : undefined;
-  return answer?.step === "confirm" || (pressed?.result === "recorded" && pressed.notUploaded !== true && pressed.uploadUnknown !== true);
+  return pressed?.result === "recorded" && pressed.notUploaded !== true && pressed.uploadUnknown !== true ? { ...s, answer: undefined } : s;
+}
+
+// answersOnly is what stays of a workspace's states while the window shows another one:
+// each answer on its way or not put away, and which asks are settled. The looks
+// are made again.
+function answersOnly(states: States): States {
+  return new Map(
+    [...states].flatMap(([id, s]): [string, AskState][] => {
+      const { answer, settled } = left(s);
+      return answer === undefined && settled === undefined ? [] : [[id, { ...CLOSED, answer, settled }]];
+    }),
+  );
 }
 
 // answering says that the person is answering the ask, or hasn't put away what came
@@ -91,19 +111,23 @@ function answering({ answer }: AskState): boolean {
 // withPressed is trees with the asks of before that are no longer in them, but
 // have an answer on its way or a result still shown. koto's list drops an ask within
 // seconds of its answer, and the card would go before the person had read what
-// came of it, with a command they may still have to run.
-function withPressed(trees: readonly BandTree[], before: readonly BandTree[], states: AskStates): readonly BandTree[] {
+// came of it, with a command they may still have to run. Such an ask is gone once
+// told, asked of its tree, says that the list can tell: just back in a workspace
+// it can't until the tree is read. A settled one is gone either way.
+function withPressed(trees: readonly BandTree[], told: (tree: BandTree) => boolean, before: readonly BandTree[], states: AskStates): readonly BandTree[] {
   const here = new Set(trees.flatMap((t) => t.items.flatMap((i) => (i.kind === "need" ? [i.need.identity] : []))));
   const out = [...trees];
+  // stays is i as it's drawn on: gone, or not, as long as nobody can say.
+  const stays = (i: NeedOf, tree: BandTree): BandItem => ({ ...untoldNeed(i), ...(states.of(i.need.identity).settled === true || told(tree) ? { gone: true as const } : {}) });
   for (const tree of before) {
-    const items = tree.items.flatMap((i): BandItem[] => (i.kind === "need" && !here.has(i.need.identity) && answering(states.of(i.need.identity)) ? [{ ...untold(i), gone: true } as BandItem] : []));
+    const items = tree.items.flatMap((i): BandItem[] => (i.kind === "need" && !here.has(i.need.identity) && answering(states.of(i.need.identity)) ? [stays(i, tree)] : []));
     if (items.length === 0) {
       continue;
     }
     const at = out.findIndex((t) => t.top.task.id === tree.top.task.id);
     const now = out[at];
     if (now === undefined) {
-      out.push({ ...tree, failed: false, updateKoto: false, unread: false, familyUnread: false, items });
+      out.push({ ...tree, failed: items.some((i) => i.kind === "need" && i.gone !== true), updateKoto: false, unread: false, familyUnread: false, items });
     } else {
       out[at] = { ...now, items: [...now.items, ...items] };
     }
@@ -127,38 +151,51 @@ function only(trees: readonly BandTree[], ids: ReadonlySet<string>): BandTree[] 
 // without the notice of the question the ask was merged with: neither can be
 // told or answered then. An ask with an answer on its way, or with a result the
 // person hasn't put away, stays in both cases (withPressed). App calls it, beside useAskStates, so a screen opened
-// during the loss has them too. None is kept from another workspace than root.
+// during the loss has them too. Each workspace, root, has its own: back in one, what
+// came of an answer there is drawn again.
 // The refs are written while drawing, not in an effect: one draw late, the
 // open asks would already be gone, with their focus and scroll place.
 export function useShownTrees(band: NeedsBand, states: AskStates, root?: string | null): readonly BandTree[] {
-  const last = useRef<{ root: string | null | undefined; trees: readonly BandTree[] }>({ root, trees: [] });
+  const drawn = useRef(new Map<Root, readonly BandTree[]>());
   const kept = useRef<ReadonlySet<string> | undefined>(undefined);
-  if (last.current.root !== root) {
-    last.current = { root, trees: [] };
+  const shown = useRef(root);
+  if (shown.current !== root) {
+    shown.current = root;
     kept.current = undefined;
   }
+  const last = drawn.current.get(root) ?? [];
   if (band.state !== "lost") {
-    const trees = withPressed(band.trees, last.current.trees, states);
-    last.current = { root, trees };
+    const trees = withPressed(band.trees, (tree) => listTells(band, tree), last, states);
+    drawn.current.set(root, trees);
     kept.current = undefined;
     return trees;
   }
   kept.current ??= new Set(
-    last.current.trees.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && states.of(i.need.identity).open ? [i.need.identity] : []))),
+    last.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && states.of(i.need.identity).open ? [i.need.identity] : []))),
   );
-  const stay = new Set([...kept.current, ...last.current.trees.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && answering(states.of(i.need.identity)) ? [i.need.identity] : [])))]);
-  return only(last.current.trees, stay).map((tree) => ({ ...tree, failed: true, items: tree.items.map(untold) }));
+  const stay = new Set([...kept.current, ...last.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && answering(states.of(i.need.identity)) ? [i.need.identity] : [])))]);
+  return only(last, stay).map((tree) => ({ ...tree, failed: true, items: tree.items.map(untold) }));
+}
+
+// listTells says whether an ask that band lacks has left its tree's list: not while
+// the tree has had no answer that could be read.
+function listTells(band: NeedsBand, tree: BandTree): boolean {
+  const unread = band.troubles.some(({ top, trouble }) => top.task.id === tree.top.task.id && (trouble === "reading" || trouble === "failed" || trouble === "update_koto"));
+  return band.state !== "reading" && band.choosing !== true && !unread;
 }
 
 // untold is a band item as it stands while the connection is lost: a need
 // whose raiser's stop and question can't be told.
 function untold(item: BandItem): BandItem {
-  if (item.kind === "wait") {
-    return item;
-  }
+  return item.kind === "wait" ? item : untoldNeed(item);
+}
+
+function untoldNeed(item: NeedOf): NeedOf {
   const { wait: _, ...need } = item;
   return { ...need, stop: "none" };
 }
+
+type NeedOf = BandItem & { kind: "need" };
 
 // notChecked says the last read of a need's tree didn't check the need: it
 // failed or couldn't be made, or it was slow or partial and the poller marked

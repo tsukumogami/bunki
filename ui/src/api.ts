@@ -41,7 +41,7 @@ async function readOrBusy<T>(
 
 // readTimed is readOrBusy, but a read cut off by its own timer answers
 // timeout rather than failed, as does a 202: the core is still at the read.
-async function readTimed<T>(
+export async function readTimed<T>(
   fetchFn: Fetch,
   path: string,
   accept: Accept,

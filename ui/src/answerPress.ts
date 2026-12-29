@@ -1,4 +1,4 @@
-import { needsPath, refusalReason, type Fetch } from "./api";
+import { needsPath, readTimed, refusalReason, type Fetch } from "./api";
 import { shownText } from "./needContent";
 import type { ShownText } from "./types";
 
@@ -6,8 +6,10 @@ import type { ShownText } from "./types";
 // the press that sends the answer. docs/notes/core-koto-reads.md has what
 // bunki-core says and when.
 
-// LOOK_TIMEOUT_MS is how long the page waits for a look. bunki-core runs koto
-// for two at a time, and the page asks for no more than LOOKS_AT_ONCE.
+// LOOK_TIMEOUT_MS is how long the page waits for a look. One takes bunki-core 33
+// seconds at most: 10 for niwa's listing and 23 for koto's two reads. It runs koto for two
+// at a time, so the rest is for waiting behind another window's looks. The page itself
+// asks for no more than LOOKS_AT_ONCE.
 export const LOOK_TIMEOUT_MS = 100_000;
 export const LOOKS_AT_ONCE = 2;
 
@@ -65,26 +67,10 @@ async function timed<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, la
   }
 }
 
-// document is a reply's body when it's an object of that schema.
-async function documentOf(resp: Response, schema: string): Promise<Record<string, unknown> | undefined> {
-  const doc: unknown = resp.ok ? await resp.json() : null;
-  return typeof doc === "object" && doc !== null && (doc as { schema?: unknown }).schema === schema ? (doc as Record<string, unknown>) : undefined;
-}
-
 // getLook asks whether bunki can hand koto an answer to the question.
-export function getLook(fetchFn: Fetch, top: string, identity: string, timeoutMs = LOOK_TIMEOUT_MS): Promise<Look> {
-  return timed<Look>(
-    timeoutMs,
-    async (signal) => {
-      const resp = await fetchFn(answerPath(top, identity), { headers: { Accept: "application/json" }, cache: "no-store", signal });
-      if (resp.status === 403 && (await refusalReason(resp)) === "credential-refused") {
-        return "credential";
-      }
-      const doc = await documentOf(resp, "bunki.need-answer/v1");
-      return doc === undefined ? "none" : doc.buttons === true ? "yes" : "no";
-    },
-    "none",
-  );
+export async function getLook(fetchFn: Fetch, top: string, identity: string, timeoutMs = LOOK_TIMEOUT_MS): Promise<Look> {
+  const r = await readTimed<{ buttons?: unknown }>(fetchFn, answerPath(top, identity), "bunki.need-answer/v1", timeoutMs, false);
+  return r.ok ? (r.value.buttons === true ? "yes" : "no") : r.reason === "refused" ? "credential" : "none";
 }
 
 const RESULTS = ["recorded", "not_recorded", "answered", "not_known"] as const;
@@ -116,9 +102,9 @@ export function pressAnswer(fetchFn: Fetch, top: string, identity: string, choic
         case 503:
           return { result: "not_sent", why: "turned_down" };
       }
-      const doc = await documentOf(resp, "bunki.need-answered/v1");
-      const result = RESULTS.find((r) => r === doc?.result);
-      return doc === undefined || result === undefined ? { result: "not_known" } : pressed(result, doc);
+      const doc = (resp.ok ? await resp.json() : null) as Record<string, unknown> | null;
+      const result = doc?.schema === "bunki.need-answered/v1" ? RESULTS.find((r) => r === doc.result) : undefined;
+      return doc === null || result === undefined ? { result: "not_known" } : pressed(result, doc);
     },
     { result: "not_known" },
   );
