@@ -214,7 +214,8 @@ new caller, a copied method, a renamed function, a second file. It isn't there t
 stop code written to get round it, and doesn't. It doesn't look for log lines as such:
 inside kotorun one can print the values unseen by it (below). In the files built for the system
 it runs on, tests aside, it holds (rules `koto-backend`, `store-settings`,
-`runner-shape`, `perm-answer`, `ctor-caller` and `validated-literal`):
+`runner-shape`, `runner-args`, `run-dir`, `perm-answer`, `ctor-caller` and
+`validated-literal`):
 
 - Only `core/internal/kotostore/settings.go` may hold a string that begins with the
   name of one of the seven variables, and no file one that begins with another
@@ -250,10 +251,12 @@ values. These things it doesn't hold, and the person who reads a change has to:
   it does with them, nor what `holdsAny` does, which gets them from it. A log line in
   either passes the check. `TestSettingsReachNobodyButKoto` in `core/internal/api` is
   there for that: it presses through the real runner with a koto that succeeds, refuses,
-  fails, is killed or is stopped, and wants nothing at all in the log and on standard
-  error. A line on a way that test doesn't take isn't found. The `Result` `run` returns
-  keeps the values behind `HoldsSetting`, which tells its caller only yes or no, for as
-  long as the `Result` is kept.
+  fails, is killed, prints too much, can't be started, or is stopped at its limit or
+  with bunki-core. It wants nothing at all in the server's log, through `os.Stdout`,
+  `os.Stderr` and Go's own logger. A line on a way that test doesn't take isn't found,
+  nor one from the built-in `println`, which goes past `os.Stderr`. The `Result` `run`
+  returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
+  no, for as long as the `Result` is kept.
 - The rule on names reads one string at a time, from its start. A name in the middle
   of a string or put together from pieces, or code that passes on every variable of a file or of an environment, isn't seen.
 - `answerSettings` hands a `Settings` to its two callers. No rule says how long they

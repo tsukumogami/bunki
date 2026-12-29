@@ -771,20 +771,32 @@ func (k stoppedSoon) AnswerNeed(ctx context.Context, s kotostore.Settings, dir k
 	return k.Runner.AnswerNeed(ctx, s, dir, o, n, d)
 }
 
-// standardError makes a file stand in for this program's standard error, for a
-// write to os.Stderr and for Go's own logger alike, until the test ends. The
-// function it returns reads what was written.
-func standardError(t *testing.T) func() string {
+// unstartable is the real runner whose answer finds a koto that can't be started:
+// a script in the folder bad whose interpreter isn't there.
+type unstartable struct {
+	kotorun.Runner
+	bad string
+}
+
+func (k unstartable) AnswerNeed(ctx context.Context, s kotostore.Settings, dir kotorun.Dir, o kotorun.Option, n kotorun.SessionName, d kotorun.Decision) (kotorun.Result, error) {
+	return kotorun.Runner{SearchPath: []string{k.bad}}.AnswerNeed(ctx, s, dir, o, n, d)
+}
+
+// programOutput makes one file stand in for this program's standard output and
+// standard error and for the writer of Go's own logger, until the test ends. The
+// function it returns reads what was written. What the Go runtime and the race
+// detector say goes to the real standard error and not here.
+func programOutput(t *testing.T) func() string {
 	t.Helper()
-	f, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	f, err := os.Create(filepath.Join(t.TempDir(), "output"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, oldLog := os.Stderr, log.Writer()
-	os.Stderr = f
+	oldOut, oldErr, oldLog := os.Stdout, os.Stderr, log.Writer()
+	os.Stdout, os.Stderr = f, f
 	log.SetOutput(f)
 	t.Cleanup(func() {
-		os.Stderr = old
+		os.Stdout, os.Stderr = oldOut, oldErr
 		log.SetOutput(oldLog)
 		f.Close()
 	})
@@ -800,7 +812,9 @@ func standardError(t *testing.T) func() string {
 // TestSettingsReachNobodyButKoto presses through the real runner, with a koto
 // that prints all seven settings on both outputs, in every way it can end and in
 // every field of its answer that bunki passes on, and looks for the made-up values
-// in all that bunki-core logs and answers, its standard error included.
+// in all that bunki-core logs and answers. bunki-core's log is the writer SetLog is
+// given, which the program sets to its standard error. That writer, standard output,
+// standard error and the writer of Go's own logger must all stay empty.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
 	const (
 		unread   = `{"code":"session_place_unread","reason":"$KOTO_SESSION_CLOUD_SECRET_KEY","error":"$KOTO_SESSION_CLOUD_ACCESS_KEY"}`
@@ -811,6 +825,8 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 	type end struct {
 		name, prints, end string
 		stopped, stands   bool
+		unstarted         bool // koto can't be started for the answer
+		shutdown          bool // bunki-core stops once koto has printed
 		want              string
 		settings          string // instead of madeUpSettings
 	}
@@ -822,6 +838,10 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 		{name: "killed", prints: unread, end: "kill -9 $$", want: not + `"unreadable"}`},
 		{name: "stopped at its limit", prints: unread, end: "sleep 30", stopped: true, want: notKnown},
 		{name: "stopped at its limit, recorded", prints: unread, end: "sleep 30", stopped: true, stands: true, want: recorded + `,"upload_unknown":true}`},
+		{name: "over the limit of its output", prints: unread, end: fmt.Sprintf("env; head -c %d /dev/zero; exit 0", kotorun.AnswerMaxAnswer), want: notKnown},
+		{name: "over the limit of its output, refused", prints: unread, end: fmt.Sprintf("env; head -c %d /dev/zero; exit 2", kotorun.AnswerMaxAnswer), want: notKnown},
+		{name: "not started", unstarted: true, want: not + `"refused"}`},
+		{name: "stopped with bunki-core", prints: unread, end: "sleep 30", shutdown: true, want: notKnown},
 		{name: "another store", prints: `{"code":"store_mismatch","applied":false,"error":"$KOTO_SESSION_CLOUD_BUCKET","resolved":{"bucket":"$KOTO_SESSION_CLOUD_BUCKET"}}`, end: "exit 3", want: not + `"store_mismatch"}`},
 	}
 	// koto often names the backend in its texts. What such a text would have told
@@ -880,19 +900,46 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 			r := newAnswerRig(t, &answerKoto{}, map[string]string{"top": dir})
 			var feedLog bytes.Buffer
 			r.srv.SetLog(&feedLog)
-			stderr := standardError(t)
+			output := programOutput(t)
 			runner := kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}
 			if r.srv.SetAnswers(runner); c.stopped {
 				r.srv.SetAnswers(stoppedSoon{runner, seen + ".printed"})
 			}
+			if c.unstarted {
+				bad := t.TempDir()
+				if err := os.WriteFile(filepath.Join(bad, "koto"), []byte("#!/no/such/interpreter\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				r.srv.SetAnswers(unstartable{runner, bad})
+			}
 			look := get(t, r.h, "GET", r.path(), nil)
+			if c.shutdown {
+				ended := make(chan struct{})
+				go func() {
+					defer close(ended)
+					for until := time.Now().Add(ShutdownLimit); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+						if _, err := os.Stat(seen + ".printed"); err == nil {
+							break
+						}
+					}
+					r.srv.StopRuns(0)
+				}()
+				defer func() { <-ended }()
+			}
 			press := r.press()
 			if look.Code != 200 || press.Code != 200 {
 				t.Fatalf("the look got %d and the press %d", look.Code, press.Code)
 			}
-			// The two are compared, not printed: a slip would print a setting.
-			if strings.TrimSpace(press.Body.String()) != c.want {
-				t.Errorf("the press didn't get %s", c.want)
+			// What a failure shows has the values masked, so it can be read and a slip
+			// prints no setting.
+			masked := func(text string) string {
+				for _, v := range values {
+					text = strings.ReplaceAll(text, v, "<a setting>")
+				}
+				return text[:min(len(text), 4000)]
+			}
+			if got := strings.TrimSpace(press.Body.String()); got != c.want {
+				t.Errorf("the press got %s, want %s", masked(got), c.want)
 			}
 			read := func(name string) string {
 				b, err := os.ReadFile(name)
@@ -903,14 +950,25 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 			}
 			// Nothing at all is logged, so no other form of a setting is either.
 			if feedLog.Len() != 0 {
-				t.Errorf("a look and a press logged %d bytes, want none", feedLog.Len())
+				t.Errorf("a look and a press logged this, want nothing:\n%s", masked(feedLog.String()))
 			}
-			if n := len(stderr()); n != 0 {
-				t.Errorf("a look and a press wrote %d bytes to standard error, want none", n)
+			if text := output(); text != "" {
+				t.Errorf("a look and a press wrote this to standard output, standard error or Go's logger, want nothing:\n%s", masked(text))
+			}
+			if c.unstarted {
+				if _, err := os.Stat(seen); err == nil {
+					t.Error("koto ran for the answer")
+				}
+				for _, v := range values {
+					if strings.Contains(press.Body.String(), v) || strings.Contains(fmt.Sprint(press.Header()), v) {
+						t.Errorf("the press holds %s", v)
+					}
+				}
+				return
 			}
 			got, history := read(seen), read(seen+".history")
 			said := map[string]string{
-				"the log": feedLog.String(), "standard error": stderr(), "the look": look.Body.String(), "the press": press.Body.String(),
+				"the log": feedLog.String(), "the program's output": output(), "the look": look.Body.String(), "the press": press.Body.String(),
 				"koto's arguments": read(seen + ".args"), "the headers": fmt.Sprint(look.Header(), press.Header()),
 			}
 			if !strings.Contains(got, "KOTO_SESSION_BACKEND=cloud\n") || strings.Contains(history, "KOTO_SESSION_BACKEND=cloud") {
