@@ -37,10 +37,11 @@ function need(identity: string, name: string, kind: Need["need_kind"], text: str
   };
 }
 
-// answer is an ok wait answer from session that marks each need blocking,
-// arrived at at.
+// answer is an ok wait answer from session, its wait in effect, that marks
+// each need blocking, arrived at at.
 function answer(session: string, blocking: string[], at: number): WaitRead {
-  const doc: WaitDoc = { status: "ok", armed: true, session, wait: null, needs: blocking.map((identity) => ({ identity, need_kind: "ask", blocking: true })) };
+  const wait: WaitDoc["wait"] = { recorded_at: "2026-12-18T09:55:00Z", activity_hook: "seen", items: [], ended_at: null };
+  const doc: WaitDoc = { status: "ok", armed: true, session, wait, needs: blocking.map((identity) => ({ identity, need_kind: "ask", blocking: true })) };
   return { state: "read", doc, at };
 }
 

@@ -170,19 +170,25 @@ export function stopRead(need: Need, raiser: TaskEntry | undefined, answer: Wait
     return { stop: "none", told: false };
   }
   const blocking = (answer.doc.needs ?? []).some((n) => n.identity === need.identity && n.blocking === true);
-  // A listed raiser that's stopped (your_turn or waiting) is stopped on what
-  // its wait says; a Working one has moved past whatever its last wait said.
-  // An unlisted raiser has no mark, so its read alone tells.
-  const stoppedNow = raiser === undefined || stopped(raiser);
+  // A listed raiser goes by its mark, whether or not its wait is in effect: a
+  // stopped one (your_turn or waiting) is stopped on its open blocking need, a
+  // Working one has moved past it. An unlisted raiser has no mark, so its read
+  // alone tells: it's stopped while its wait is in effect. blocking can't say
+  // that, since koto may keep it on an open need after the wait has ended and
+  // the raiser works again.
+  const wait = answer.doc.wait;
+  const waitInEffect = wait !== null && wait !== undefined && wait.ended_at === null;
+  const stoppedNow = raiser === undefined ? waitInEffect : stopped(raiser);
   return { stop: blocking && stoppedNow ? "holding" : "not_holding", told: true };
 }
 
 // needStop says whether a need's raiser is stopped on it: none when the
 // answer isn't ok, is older than RAISER_STALE_MS, the listed raiser is not
 // running, unknown or gone, or the connection is lost; holding when the
-// answer marks the need's identity blocking and the listed raiser, if any,
-// is stopped; not_holding when it isn't blocking, isn't in the answer's
-// needs, or the listed raiser is Working.
+// answer marks the need's identity blocking and the raiser is stopped (a
+// listed one by its mark, an unlisted one while its wait is in effect);
+// not_holding when it isn't blocking, isn't in the answer's needs, or the
+// raiser isn't stopped.
 export function needStop(need: Need, raiser: TaskEntry | undefined, answer: WaitRead | undefined, now: number, lost = false): Stop {
   return stopRead(need, raiser, answer, now, lost).stop;
 }
