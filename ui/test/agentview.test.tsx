@@ -233,7 +233,7 @@ test("an agent that shows again takes no focus, and one pressed for elsewhere do
   assert.ok(focus() === button("All agents"), "a second press on the same agent");
 });
 
-test("going back brings the agent's row into view, and a row that comes back by itself doesn't", async (t) => {
+test("going back brings the agent's row into view", async (t) => {
   const { show, shown, button, press } = await onThePage(t, [agent("a"), agent("b")]);
   const brought: string[] = [];
   Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement, how: { block: string }) {
@@ -274,9 +274,9 @@ test("a second press on the opened agent keeps who asked it, also while the list
   shown.open("one", "a", "read the notes");
   shown.get("one")!.starter = { kind: "session" };
   shown.open("one", "a", "read the notes");
-  assert.deepEqual(shown.get("one"), { id: "a", name: "read the notes", starter: { kind: "session" } });
+  assert.deepEqual(shown.get("one"), { id: "a", name: "read the notes", starter: { kind: "session" }, unfolded: new Set() });
   shown.open("one", "b");
-  assert.deepEqual(shown.get("one"), { id: "b" });
+  assert.deepEqual(shown.get("one"), { id: "b", unfolded: new Set() });
 });
 
 test("while the list is being read an opened agent has its name and starter, and no state", () => {
@@ -360,6 +360,30 @@ test("a call that started an agent the page can't match opens the list of agents
   assert.equal(page.shown.get("one"), null);
   assert.ok(page.focus() === page.button("a "), "the focus is on the agent it was pressed in");
   assert.deepEqual(pressed, []);
+});
+
+test("a run of calls that was unfolded is so again when the agent shows again, also once it has more calls", async (t) => {
+  const run = (n: number) =>
+    talk({ items: [{ id: "i1", kind: "burst", calls: n, tools: ["Bash"], list: upTo(n).map((i) => ({ id: `c${i}`, kind: "command", about: `Step ${i}`, state: "done" })) }] });
+  const page = await onThePage(t, [agent("a"), agent("b")], run(9));
+  const rows = () => elements(page.pane).filter((e) => e.hasClass("call-row") && e.textContent.startsWith("Step")).length;
+  page.shown.open("one", "a");
+  await page.show();
+  const folded = rows();
+  assert.ok(folded < 9);
+  page.press(page.button("Show"));
+  assert.equal(rows(), 9);
+  page.hide();
+  page.wrote(run(10));
+  await page.show();
+  assert.equal(rows(), 10);
+  page.press(page.button("Hide"));
+  page.hide();
+  await page.show();
+  assert.equal(rows(), folded);
+  page.press(page.button("Show"));
+  act(() => page.shown.open("one", "b"));
+  assert.equal(rows(), folded, "another agent's are folded");
 });
 
 // laidOut has every item 100 pixels high at its place in pane, which shows 300 of

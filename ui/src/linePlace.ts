@@ -1,5 +1,24 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ITEM_ATTRIBUTE } from "./conversationOrder";
+import type { CallFact } from "./types";
+
+// Unfolded holds the calls whose runs a person unfolded, for a conversation that
+// goes from the page and shows again. Nothing gives it to one that stays.
+export const Unfolded = createContext<Set<string> | null>(null);
+
+// useUnfolded says whether all rows of a run show, and turns that. Every call of
+// the run is noted, so the run is known again once it has more calls or fewer.
+export function useUnfolded(list: readonly CallFact[]): [all: boolean, turn: () => void] {
+  const unfolded = useContext(Unfolded);
+  const [all, setAll] = useState(() => unfolded !== null && list.some((c) => unfolded.has(c.id)));
+  return [
+    all,
+    () => {
+      list.forEach((c) => (all ? unfolded?.delete(c.id) : unfolded?.add(c.id)));
+      setAll(!all);
+    },
+  ];
+}
 
 // AT_END is how far from the end still counts as the end, in pixels.
 const AT_END = 4;

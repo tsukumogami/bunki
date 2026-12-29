@@ -1,8 +1,9 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AgentMark, agentWord } from "./AgentMark";
 import { useAgentOfCall } from "./agentOfCall";
 import { Icon } from "./Icon";
 import { agentMark, earlierCount, joinCalls, rowState, rowWords, type CallRow, type Words } from "./callRows";
+import { useUnfolded } from "./linePlace";
 import type { CallFact } from "./types";
 
 // Pressed is what a press on a row gives: the row's kind, which says where it
@@ -124,7 +125,7 @@ export function Rows({
   onOpen?: ((row: Pressed) => void) | undefined;
   onFold?: (() => void) | undefined;
 }) {
-  const [all, setAll] = useState(false);
+  const [all, turn] = useUnfolded(list);
   const rows = useMemo(() => joinCalls(list), [list]);
   const earlier = earlierCount(rows);
   if (rows.length === 0 && more === 0) {
@@ -140,7 +141,7 @@ export function Rows({
           aria-expanded={all}
           onClick={() => {
             onFold?.();
-            setAll(!all);
+            turn();
           }}
         >
           <Icon name={all ? "up" : "down"} small />

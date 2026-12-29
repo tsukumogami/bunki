@@ -32,7 +32,13 @@ export function useAgentsHere(id: string | null, name: string, lost: boolean, fe
   });
   const reads = useMemo(() => new AgentReads(fetchFn, () => refused.current?.()), [fetchFn]);
   const talks = useMemo(() => new OneTalk((session, agent) => new AgentTalk(fetchFn, session, agent, () => refused.current?.())), [fetchFn]);
-  useLayoutEffect(() => talks.keepTo(id), [talks, id]);
   const [shown] = useState(() => new AgentsShown());
+  // What reads an agent's conversation ends as another agent or session is opened,
+  // or the list, also while something still watches it.
+  useLayoutEffect(() => {
+    const keep = () => talks.keepTo(id, id === null ? undefined : shown.get(id)?.id);
+    keep();
+    return shown.watch(keep);
+  }, [talks, shown, id]);
   return useMemo(() => (id === null ? null : { session: { id, name }, reads, talkOf: talks.of, shown, lost }), [id, name, reads, talks, shown, lost]);
 }

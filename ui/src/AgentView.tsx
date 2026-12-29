@@ -7,7 +7,7 @@ import { AskedBox } from "./Asked";
 import { EarlierControl, Items } from "./Conversation";
 import { useReadingPlace } from "./conversationOrder";
 import { Icon } from "./Icon";
-import { useKeptLine } from "./linePlace";
+import { Unfolded, useKeptLine } from "./linePlace";
 import type { Pressed } from "./Rows";
 import { scrollerOf } from "./scroller";
 import { settles } from "./settle";
@@ -172,7 +172,9 @@ export function AgentView({
       {items !== null && (
         <>
           {earlier && <EarlierControl earlier={{ state: earlierState, onLoad: talk.loadEarlier }} />}
-          <Items items={items} toolsShown={callsShown} live={live} working={working} ofAgent open={open} onOpen={press} onFold={folding} />
+          <Unfolded value={opened.unfolded ?? null}>
+            <Items items={items} toolsShown={callsShown} live={live} working={working} ofAgent open={open} onOpen={press} onFold={folding} />
+          </Unfolded>
         </>
       )}
       <p className="agent-last">{last}</p>

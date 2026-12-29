@@ -349,28 +349,33 @@ export class AgentTalk {
 // TalkReads is what the views need of an AgentTalk.
 export type TalkReads = Pick<AgentTalk, "watch" | "get" | "loadEarlier" | "again">;
 
+const keyOf = (session: string, agent: string) => JSON.stringify([session, agent]);
+
 // OneTalk holds the AgentTalk of the opened agent, so that what shows the agent
 // and what shows a call of it read through the same one, and what was read is
-// there when the agent shows again. It holds one at most: another agent ends it,
-// and so does another session. It reads only while something watches it.
+// there when the agent shows again. It reads only while something watches it.
+// keepTo ends every other one, so one at most lives once an agent is opened. of
+// ends none, since it's called while the page is drawn.
 export class OneTalk {
-  private held: { session: string; agent: string; talk: AgentTalk } | undefined;
+  private readonly held = new Map<string, AgentTalk>();
 
   constructor(private readonly make: (session: string, agent: string) => AgentTalk) {}
 
   readonly of = (session: string, agent: string): AgentTalk => {
-    if (this.held?.session !== session || this.held.agent !== agent) {
-      this.held?.talk.end();
-      this.held = { session, agent, talk: this.make(session, agent) };
-    }
-    return this.held.talk;
+    const key = keyOf(session, agent);
+    const talk = this.held.get(key) ?? this.make(session, agent);
+    this.held.set(key, talk);
+    return talk;
   };
 
-  // keepTo ends the one held unless it's of this session.
-  keepTo(session: string | null): void {
-    if (this.held !== undefined && this.held.session !== session) {
-      this.held.talk.end();
-      this.held = undefined;
+  // keepTo ends all but the one of this agent, or all when none is opened.
+  keepTo(session: string | null, agent: string | undefined): void {
+    const kept = session === null || agent === undefined ? undefined : keyOf(session, agent);
+    for (const [key, talk] of this.held) {
+      if (key !== kept) {
+        this.held.delete(key);
+        talk.end();
+      }
     }
   }
 }
