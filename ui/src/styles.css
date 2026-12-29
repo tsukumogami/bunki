@@ -797,13 +797,22 @@ time,
   cursor: pointer;
 }
 
-/* It draws the selected row's line again where its fill lies over it. */
+/* It draws the selected row's line again where its fill lies over it. The row
+ * goes on to its left, where a round corner would bend that line into it. */
 .task.selected ~ .tree-toggle {
   --hover: var(--rail-selected-hover);
   --press: var(--rail-selected-press);
 
   border: 1px solid var(--rail-selected-line);
   border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+
+/* And the ring of a row that has the focus, over any fill. */
+.task:focus-visible ~ .tree-toggle {
+  border: 2px solid var(--rail-ink);
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
 }
 
 .tree-node:hover > .tree-toggle,

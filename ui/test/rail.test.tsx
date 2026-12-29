@@ -1303,7 +1303,19 @@ test("a toggle is its row's last 24 pixels, as tall as the row, with its ring in
     ["top", "right", "width", "height", "--arrow", "justify-items"].map((p) => declared(".tree-toggle", p)),
     ["0", "0", "24px", declared(".task", "height"), "8px", "end"],
   );
-  assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"), "-2px", "the part that scrolls would cut a ring outside it");
+  assert.deepEqual(
+    ["border", "border-left", "border-radius"].map((p) => declared(".task.selected ~ .tree-toggle", p)),
+    ["1px solid var(--rail-selected-line)", "0", "0 var(--r-2) var(--r-2) 0"],
+    "on the selected row it goes on with the row's line, straight where the row goes on",
+  );
+  assert.deepEqual(
+    ["border", "border-left", "border-radius"].map((p) => declared(".task:focus-visible ~ .tree-toggle", p)),
+    ["2px solid var(--rail-ink)", "0", "0 var(--r-2) var(--r-2) 0"],
+    "and on a row with the focus with its ring",
+  );
+  const at = (selector: string) => RAIL_RULES.findIndex((r) => r.selectors.length === 1 && r.selectors[0] === selector);
+  assert.ok(at(".task:focus-visible ~ .tree-toggle") > at(".task.selected ~ .tree-toggle"), "on a selected row the ring wins, being the later rule");
+  assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"),"-2px", "the part that scrolls would cut a ring outside it");
   const side = Number.parseFloat((declared(".task", "padding") ?? "").split(" ")[1] ?? "");
   const edge = Number.parseFloat((declared(".task", "border") ?? "").split(" ")[0] ?? "");
   const end = Number.parseFloat(declared(".task.closed", "padding-right") ?? "");
