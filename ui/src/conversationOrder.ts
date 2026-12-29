@@ -435,9 +435,12 @@ export function useReadingPlace(
     if (was === null) {
       goToEnd();
     } else if ((sameField && typing(was)) || (following.current && (was.inBox || (now.inBox && now.scrollTop > from)))) {
-      // The field keeps its place too when a line comes over it in the box.
-      const by = sameField && was.field !== undefined && now.field !== undefined ? now.field.top - was.field.top : now.foot - was.foot;
-      const shift = by + (now.scrollTop - from);
+      // The field keeps its place too when a line comes over it in the box. As the
+      // window gets lower or higher both go with its lower edge, but not over the upper.
+      const [then, here] = sameField && was.field !== undefined && now.field !== undefined ? [was.field.top, now.field.top] : [was.foot, now.foot];
+      const edge = now.bottom - was.bottom;
+      const by = here - then + (now.scrollTop - from) - edge;
+      const shift = edge < 0 ? Math.min(by, Math.max(0, here - now.top)) : by;
       if (Math.abs(shift) >= 1) {
         el.scrollTop += shift;
       }

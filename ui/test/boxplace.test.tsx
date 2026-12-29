@@ -1061,6 +1061,25 @@ test("on a low window a card that arrives while the person types moves neither t
   });
 });
 
+test("a window dragged lower and higher again while the person types keeps the field in view", async (t) => {
+  await withPage(t, { items: items(20) }, async (page) => {
+    await page.sized(false, 660);
+    const field = page.field();
+    dom.document.activeElement = field;
+    await page.type("half a");
+    const heights = [638, 620, 600, 560, 500, 400, 320, 400, 500, 560, 600, 620, 638];
+    const tops: number[] = [];
+    for (const tall of heights) {
+      await page.sized(true, tall);
+      const { top, bottom } = page.layout.rect(field);
+      assert.ok(top >= 0 && bottom <= tall - STRIP, `${tall} high: the field is at ${top} to ${bottom}`);
+      tops.push(top);
+    }
+    assert.deepEqual(tops, [...tops].reverse(), "it comes back the way it went");
+    dom.document.activeElement = dom.document.body;
+  });
+});
+
 // The box can be in view without a scroll on to it: in a short conversation, and
 // once a card over it is gone.
 for (const [name, count, tall] of [

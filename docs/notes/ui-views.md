@@ -398,7 +398,8 @@ holds there too, with the end where the column's end meets the lower edge and th
 after it. The field with the focus stays where it is as long as it's in view, and what
 arrives goes up from there: a card that comes isn't scrolled to, and "Waiting on you"
 shows once its buttons are out of view. Without the focus in a field, the box stays
-once the person has scrolled on to it. A short conversation still fills the window, so
+once the person has scrolled on to it. As the window gets lower or higher, either goes
+with its lower edge. A short conversation still fills the window, so
 what arrives takes up its empty room first. That button stands on a strip over the
 whole lower edge, 2.5rem high. What's under the strip counts as out of view whether
 the strip shows or not, and `scroll-padding-bottom` keeps what Tab reaches and the line
