@@ -238,13 +238,71 @@ nothing. No room is left above an ask, since that would move the rest of the
 list. `ui/test/openask.test.tsx` covers this, but for an ask that moves to
 another tree or whose top session leaves.
 
+## The fold
+
+`ui/src/Frame.tsx` lays out the window and App fills it: the top bar, the left
+side, the setup band over the main area, and the main area. The left side is one
+of three shapes, and `frameOf` in `ui/src/frameShape.ts` alone says which, from the
+window's width, what the person chose and whether they asked to see the list:
+
+- The list, beside the main area, 304 pixels wide until its edge is moved, and
+  288 to 400 after that.
+- The bar, 80 pixels wide, with an icon and a word for each place. It's there when
+  the person folded the list, and when the main area would get less than 400 pixels
+  beside the list. Nothing is written in the second case, so a wider window has the
+  list again.
+- The list laid over the main area, from the fold button in a window with no room
+  for it. A pick, the fold button, Escape, a press beside it or on the title bar, and
+  anything that changes the view under it put it away. The title bar moves the window
+  and hears no press on its empty part, so it's `no-drag` as long as the list is there.
+
+The list and the bar are never there together. The list stays mounted while it's
+folded, under the `hidden` attribute, so its open branches and its scroll are kept.
+The fold button is one element at one place in all three shapes. Focus the change
+took away goes to the main area after a pick and to the fold button otherwise.
+
+A press never reaches what the change has just put under the pointer. The laid-over
+list has a clear layer beside it (`.veil`), which takes the press that puts the list
+away, and stays for `SETTLE_MS` after that; the left side takes no pointer press for
+as long after any change of shape. The fold button alone takes one when it was itself
+pressed last, so a second press undoes the first; after a change that came by itself it
+waits as the rest does. The main area and the setup band are `inert` while
+the list covers them.
+
+The menu's rows and the bar's icons draw one array of `MenuItem` (`ui/src/Menu.tsx`),
+so an icon does what its row does. The count of who waits is one of them
+(`waitingItem` in `ui/src/WaitingScreen.tsx`): it draws its own row in the list, stays
+above the list's scrolling part, and gives the bar the same number and name. Chat goes
+back to the conversation last open and
+counts the replies its session has given since the person left it (`ui/src/chat.ts`):
+the turns that ended while this page looked, so a reload starts from none, and a
+session that stops to ask has given none.
+
+A main area of another width wraps its text anew. In a conversation, when the list is
+folded, unfolded or dragged, Frame puts one thing back where it was in the same draw
+(`readingIn`): the first item whose top is in view, or, when one item fills the view,
+the line at the upper edge. What stands above the kept item moves, the end of an item
+the upper edge cuts among it. Until the person scrolls, later changes keep the same
+thing, so a drag doesn't creep and unfolding undoes a fold. A list laid over the main
+area changes no width and moves nothing. A resized window has wrapped the text before
+Frame measures it, and Overview's place isn't kept.
+
+The choice is in the window's `localStorage` under `bunki.frame`, by workspace, for
+the 20 used last (`readFrame` and `writeFrame`). A drag writes once, at its end. The
+page's policy allows no style attribute, so Frame sets the widths through the
+elements' style objects before the browser draws. `ui/test/frameShape.test.ts`,
+`fold.test.tsx`, `overlist.test.tsx` and `chat.test.ts` cover all of this.
+
+A test that compares two elements says so with `assert.ok(a === b)`: a failed
+`assert.equal` prints both, and through them the whole page, which takes gigabytes.
+
 ## The window and the new-session form
 
 The window is a top bar over two regions, the rail and the main area, which
-takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
+takes all the width the rail leaves; the empty third
 column is still in the markup, with `display: none`. The window itself never
-scrolls: each region scrolls on its own and is positioned (`.column` in
-`ui/src/styles.css`), so a box drawn out of the flow in it, such as the
+scrolls: each region scrolls on its own and is positioned (`.rail-scroll` and
+`.column` in `ui/src/styles.css`), so a box drawn out of the flow in it, such as the
 rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.

@@ -92,6 +92,7 @@
     { "fg": "--off", "bg": "--main-press", "kind": "mark" },
     { "fg": "--danger", "bg": "--main-press", "kind": "mark" },
     { "fg": "--rail-ink", "bg": "--rail-hover", "kind": "text" },
+    { "fg": "--ink", "bg": "--rail-hover", "kind": "text" },
     { "fg": "--rail-ink-2", "bg": "--rail-hover", "kind": "text" },
     { "fg": "--rail-ink", "bg": "--rail-hover", "kind": "mark" },
     { "fg": "--rail-working", "bg": "--rail-hover", "kind": "mark" },
@@ -100,6 +101,7 @@
     { "fg": "--rail-off", "bg": "--rail-hover", "kind": "mark" },
     { "fg": "--rail-danger", "bg": "--rail-hover", "kind": "mark" },
     { "fg": "--rail-ink", "bg": "--rail-press", "kind": "text" },
+    { "fg": "--ink", "bg": "--rail-press", "kind": "text" },
     { "fg": "--rail-ink-2", "bg": "--rail-press", "kind": "text" },
     { "fg": "--rail-ink", "bg": "--rail-press", "kind": "mark" },
     { "fg": "--rail-working", "bg": "--rail-press", "kind": "mark" },
@@ -136,5 +138,5 @@
     { "fg": "--surface", "bg": "--danger-hover", "kind": "text" },
     { "fg": "--surface", "bg": "--danger-press", "kind": "text" }
   ],
-  "decorative": ["--line", "--knock", "--rail-selected-line"]
+  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow"]
 }

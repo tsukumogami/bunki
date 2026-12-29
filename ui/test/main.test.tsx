@@ -95,6 +95,13 @@ test("a page started as the window starts it watches the browser it's in, and sa
     await settle();
     assert.equal(said[said.length - 1], `${WS} t-a present`, said.join(", "));
 
+    const fold = elements(root).find((e) => e.hasClass("rail-fold"));
+    assert.ok(fold instanceof FakeElement);
+    await act(async () => {
+      fold.dispatchEvent(new FakeEvent("click"));
+    });
+    assert.match(stored.get("bunki.frame") ?? "", /"folded":true/, "the window's own storage keeps the fold");
+
     focused = false;
     await act(async () => {
       for (const fn of listeners.get("blur") ?? []) {

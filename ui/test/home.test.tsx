@@ -16,6 +16,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABLE, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
+import { frameOf, USUAL } from "../src/frameShape";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { closingLine, countsLine, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
@@ -880,7 +881,7 @@ test("each New session button shows the form in the main area, never beside a co
       elements(rail(root)).filter((e) => e.localName === "button" && e.textContent === NEW_SESSION),
       "rail's New session button",
     );
-    assert.ok(one(byClass(root, "rail-top"), "rail's top place").contains(railButton));
+    assert.ok(one(byClass(root, "fold-row"), "the row over the list").contains(railButton));
     await click(railButton);
     assert.equal(view(root), "form");
     assert.equal(wrapper.hasAttribute("hidden"), false);
@@ -1653,10 +1654,11 @@ test("the rail has its workspace names on a first load, the form never opened", 
 });
 
 // focusable are the controls Tab stops at, in the order the page draws them,
-// which is the order Tab takes: nothing on the page sets a tab index.
+// which is the order Tab takes: only the list's edge, a separator, has a tab
+// index above -1, and it's 0.
 function focusable(root: FakeElement): FakeElement[] {
   return elements(root).filter(
-    (e) => ["button", "input", "select", "textarea", "a"].includes(e.localName) && !e.hasAttribute("disabled") && shown(e),
+    (e) => (["button", "input", "select", "textarea", "a"].includes(e.localName) || e.getAttribute("tabindex") === "0") && !e.hasAttribute("disabled") && shown(e),
   );
 }
 
@@ -1671,7 +1673,13 @@ test("Tab goes from the wordmark through the rail's button, the count, the contr
           order.filter((e) => e.textContent === text && !main(root).contains(e)),
           text,
         );
-      const expected = [wordmark(root), named(NEW_SESSION), waitingButton(root), named("Tree"), named("Flat"), ...rows(root)];
+      const edge = one(
+        elements(root).filter((e) => e.getAttribute("role") === "separator"),
+        "the list's edge",
+      );
+      assert.equal(edge.getAttribute("tabindex"), "0");
+      const buttons = [wordmark(root), one(byClass(root, "rail-fold"), "fold button"), named(NEW_SESSION), waitingButton(root), named("Overview"), named("Tree"), named("Flat"), ...rows(root)];
+      const expected = [...buttons, edge];
       assert.equal(rows(root).length, 3);
       const at = expected.map((e) => order.indexOf(e));
       assert.ok(!at.includes(-1), `${what}: every one is a Tab stop`);
@@ -1687,7 +1695,7 @@ test("Tab goes from the wordmark through the rail's button, the count, the contr
         assert.ok(order.indexOf(e) > Math.max(...at), `${what}: ${e.textContent} comes after the rail`);
       }
       // Each is a plain button: Tab reaches it and Enter and Space press it.
-      for (const b of [...expected, ...byClass(main(root), "home-entry"), ...byClass(main(root), "primary")]) {
+      for (const b of [...buttons, ...byClass(main(root), "home-entry"), ...byClass(main(root), "primary")]) {
         assert.equal(b.localName, "button", b.textContent);
         assert.equal(b.getAttribute("type"), "button", b.textContent);
         assert.equal(b.hasAttribute("tabindex"), false, b.textContent);
@@ -1695,7 +1703,10 @@ test("Tab goes from the wordmark through the rail's button, the count, the contr
       }
       for (const e of elements(root)) {
         const index = e.getAttribute("tabindex");
-        assert.ok(index === null || (index === "-1" && e === main(root)), `${what}: only the main area carries a tab index, and it's no Tab stop`);
+        assert.ok(
+          index === null || (index === "-1" && e === main(root)) || e === edge,
+          `${what}: only the main area, which is no Tab stop, and the list's edge carry a tab index`,
+        );
       }
     };
     check("home");
@@ -1792,12 +1803,11 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
-// A window 480 pixels wide leaves an entry of the home view 136 pixels. The
-// name asks for more than that and its line wraps, so it gets a line of its
-// own there rather than what its neighbours leave. The grid pattern and the
-// 136 below are what the page has today, not a rule: work on the page's
-// layout is expected to change them here.
-test("in a window 480 pixels wide a session's name keeps a line of its own and is never broken inside a word", async (t) => {
+// In a window 480 pixels wide the list is folded into the bar, which leaves an
+// entry of the home view 360 pixels. The name asks for no more than that, and
+// what doesn't fit beside it goes to the next line rather than narrow it. The
+// 360 below is what the page has today, not a rule.
+test("in a window 480 pixels wide a session's name has the width it asks for and is never broken inside a word", async (t) => {
   const WINDOW = 480;
   const REM = 16;
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter(
@@ -1809,14 +1819,14 @@ test("in a window 480 pixels wide a session's name keeps a line of its own and i
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  const rail = /^(\d+)rem minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
-  assert.ok(rail !== null, "the rail's width is read from the page's grid");
+  const left = frameOf(WINDOW, USUAL, false).column;
   // The main area's padding is --s-4 and an entry's --s-1, on both sides.
-  const room = WINDOW - Number(rail[1]) * REM - 2 * 16 - 2 * 4;
-  assert.equal(room, 136);
+  const room = WINDOW - left - 2 * 16 - 2 * 4;
+  assert.equal(room, 360);
   const basis = /^1 1 (\d+)rem$/.exec(value(".home-name", "flex") ?? "");
   assert.ok(basis !== null, `the name asks for a width: ${value(".home-name", "flex")}`);
-  assert.ok(Number(basis[1]) * REM >= room, "it's at least the room there is, so nothing shares the name's line");
+  assert.ok(Number(basis[1]) * REM <= room, "the width it asks for is there");
+  assert.ok(Number(basis[1]) * REM >= 136, "it asks for enough that its neighbours go to the next line rather than narrow it");
   for (const line of [".home-entry", ".home-tree-heading"]) {
     assert.equal(value(line, "flex-wrap"), "wrap", line);
   }

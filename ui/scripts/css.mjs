@@ -779,7 +779,7 @@ export function lintSheets(sheets, options) {
 // Text no smaller than this, and text of just this size only on the
 // selectors BAR_WORDS lists: the bar's words and badge numbers.
 const SMALLEST = 12;
-const BAR_WORDS = [".rail-count"];
+const BAR_WORDS = [".icon-word", ".menu-badge", ".rail-count"];
 
 // The selectors that draw in a bundled typeface: machine values (times,
 // folders, repositories, counts, tool lines and a command's text) in the

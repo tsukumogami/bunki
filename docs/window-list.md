@@ -93,7 +93,7 @@ bunki started.
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 88b5756e4a8c
 - test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
 - test: `desktop/test/installed.test.mjs` "Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core" e6529b17fc78
-- test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 8f1df57fd47e
+- test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 3dcac814d81e
 - test: `ui/test/setup.test.tsx` "a window opened later asks for one check as it opens and draws what it found" 03f70d86ea52
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" ac5d732de044
 - test: `desktop/test/toolcheck.test.mjs` "an unreadable version says why" 44f4e19ecd66
@@ -178,7 +178,7 @@ Move the window by dragging its top, resize it by dragging its right or bottom e
 minimize, maximize, restore or close it. A workspace's window keeps the size and place it's left
 at for the next time it opens.
 
-- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 8de0c39fca4b
+- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" e1ac995b4cf4
 
 ### window-comes-back-in-place
 
@@ -192,7 +192,7 @@ opens at its place too, and comes back where it was left if it's open when bunki
 closed before that, New window or the next start may not have its last place, until the workspace
 has been picked once.
 
-- test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" 05a0b9513475
+- test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" aa4f1265a695
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
 - test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
 - test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 89f17985a70a
@@ -240,12 +240,13 @@ workspace opens takes one a moment later too.
 ### get-around-by-keyboard
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
-Space. Outside a field, Escape goes back to the summary of every session; while bunki asks whether
-to remove a session, Escape cancels that and Tab keeps to its two answers.
+Space. Outside a field, Escape goes back to the summary of every session; a list laid over the page
+is put away first, and while bunki asks whether to remove a session, Escape cancels that and Tab
+keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 385e2f7f1ef4
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the control and the rows, then into the main area" 196ea53de79c
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the control and the rows, then into the main area" cece17fbedc7
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 454866315d02
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 
@@ -312,6 +313,38 @@ are below it, how many of those are stuck, and whether the one being read is amo
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 454866315d02
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 1cd4783b404c
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
+
+### fold-the-list
+
+Fold the session list into a narrow bar of icons and bring it back with the same button. The bar
+starts a session, says how many sessions wait on the person and shows them, goes back to the
+conversation last open, with the number of replies it has given since, and shows the summary of
+every session. In a window too narrow for both, the list folds by itself, and the button lays it
+over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
+is pressed. In a conversation, the first item whose top is in view stays where it was, or the line
+at the upper edge when one item fills the view, and a message half written stays as it is.
+
+- test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
+- test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" c26d7d4ceb13
+- test: `ui/test/fold.test.tsx` "a message half written stays in its box as the list folds, comes back and lies over the conversation" fb0a3bc0be13
+- test: `ui/test/fold.test.tsx` "the first item whose top is in view stays in place as the list folds, comes back and gets wider" 3aa158b85d87
+- test: `ui/test/fold.test.tsx` "the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes" b069a8b67468
+- test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 419faf2291f4
+- test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" eeb8d4b0da99
+- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
+- test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
+- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 5b2a32556478
+- test: `ui/test/overlist.test.tsx` "a press outside puts the list away, and the layer takes the presses after it for 700 ms" 0a3c1423e51b
+- test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
+
+### set-the-list-width
+
+Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
+whether it's folded, are the same at the next start, for each workspace.
+
+- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 288 and 400, and stops where the main area would get too narrow" dd888dc38904
+- test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" fc3922c4a50f
+- test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 088b2621f170
 
 ### tell-session-state
 
@@ -559,7 +592,7 @@ couldn't tell the workflow.
 - test: `ui/test/presence.test.tsx` "a blur says away at once and stops the beat" d1b76a7a515e
 - test: `ui/test/presence.test.tsx` "the conversation shows the notice while the open session's lease failed" d639ce8faa0f
 - test: `core/internal/presence/presence_test.go` "TestAFailedTakeIsFailedAndNotRunAgain" d23ae21d70da
-- test: `ui/test/main.test.tsx` "a page started as the window starts it watches the browser it's in, and says when the person is in a session and when they leave" 50979c6813ef
+- test: `ui/test/main.test.tsx` "a page started as the window starts it watches the browser it's in, and says when the person is in a session and when they leave" 514c2388d6d7
 
 ## Reading a conversation
 

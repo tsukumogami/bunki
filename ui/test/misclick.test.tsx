@@ -799,6 +799,28 @@ for (const name of BUTTONS) {
     });
   }
 
+  test(`a card arriving above others with the pointer on a button further down: ${name} ${MEANT}`, async (t) => {
+    for (const lines of range(1, 8, 1)) {
+      const core = homeCore();
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 5, PERMISSION), task("last", 1, PERMISSION)];
+      core.cards.set("other", card("r2", 2));
+      core.cards.set("last", card("r3", 2));
+      await withPage(t, core, async (page) => {
+        const buttons = () => page.find((e) => e.localName === "button" && e.textContent === name);
+        assert.equal(buttons().length, 2);
+        page.now += LATER;
+        const at = page.middle(buttons()[1] as FakeElement, ACROSS[name]);
+        await page.point(at);
+        core.cards.set("asks", card("r1", lines));
+        await page.refresh();
+        assert.equal(buttons().length, 3, "the new card is there");
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `with a card of ${lines} lines arrived, no card's ${name} ${MEANT}, clicked at once`);
+      });
+    }
+  });
+
   for (const view of ["conversation", "home view"]) {
     test(`a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later`, async (t) => {
       const core = homeCore();
