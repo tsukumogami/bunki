@@ -480,10 +480,10 @@ const (
 // answer alone decides whether the message was delivered. A busy answer
 // becomes a held message. So does an interrupt for a task that waits on a
 // person by now, whatever the page last read, since an interrupt never
-// declines. Any other interrupt runs retask with --interrupt, and every
-// other send runs it without. A delivered message ends the session's
-// prompt, so the request bunki held for the task when the send began is
-// ended as declined; a refused or unreadable send leaves it held.
+// declines a wait bunki-core knows of. Any other interrupt runs retask with
+// --interrupt, and every other send runs it without. A delivered message ends
+// the session's prompt, so the request bunki held for the task when the send
+// began is ended as declined; a refused or unreadable send leaves it held.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`

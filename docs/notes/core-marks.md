@@ -140,10 +140,9 @@ request for it, by the time the message comes, niwa isn't run. The message is
 held, and the answer carries the reason `waiting`, which the box says; with
 nowhere to hold it, it's refused with that reason. A session that stops on a
 person after that look and before niwa's stop still has its call cancelled. A
-choice not sent goes back to "Send when the turn ends" when the task's mark changes, a lost connection's unknown
-included, and the text stays. When a send
-answers delivered and bunki
-held a request for the task as it began, `permreq.Table.Decline` ends that
+choice not sent goes back to "Send when the turn ends" when the task's mark
+changes, a lost connection's unknown included, and the text stays. When a send
+answers delivered and bunki held a request for the task as it began, `permreq.Table.Decline` ends that
 request as declined: its hook's connection is closed unanswered (the hook
 exits 0 with no output), the card goes, its line reads `declined` (or, when
 the harness ended the hook first, its `ended_in_session` line becomes
