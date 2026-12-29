@@ -118,7 +118,8 @@ func TestWindowsGiveTheWholeRecordsIDs(t *testing.T) {
 }
 
 // Lines added to a record end its open turn and leave the items read before as
-// they were, ids included, for a poll that reads on and for a read afresh.
+// they were, ids included, for a poll that reads on and for a read afresh. Only
+// the call that had no result is now one whose end isn't known.
 func TestIDsStayWhenTheOpenTurnEnds(t *testing.T) {
 	for name, next := range map[string]string{"a command": commandLine("s2"), "a prompt": userLine("p1", `"go"`)} {
 		src, task, path := setupBytes(t, []byte(strings.Join([]string{commandLine("s1"), toolLine("a1")}, "\n")+"\n"))
@@ -129,6 +130,7 @@ func TestIDsStayWhenTheOpenTurnEnds(t *testing.T) {
 			t.Fatalf("the open turn's ids are %v, want %v", got, want)
 		}
 		appendTo(t, path, []byte(next+"\n"+toolLine("a2")+"\n"))
+		first[1].List[0].State = pagedata.CallUnknown
 		for what, s := range map[string]Source{"a poll": polled, "a read afresh": src} {
 			items := whole(t, s, task).Items
 			noIDTwice(t, items)

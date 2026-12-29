@@ -280,6 +280,13 @@ func TestConversationSpeed(t *testing.T) {
 		return median
 	}
 
+	// Both reads carry what's told of each call.
+	wantCalls := func(doc pagedata.Conversation) {
+		if l := doc.Items[len(doc.Items)-2].List; len(l) != 2 || l[1].State != pagedata.CallDone {
+			t.Fatalf("the last turn's calls are %+v", l)
+		}
+	}
+
 	// The latest window holds the default number of items, or the two more
 	// it takes to reach a line a window can start at, and they're the
 	// record's last.
@@ -291,11 +298,13 @@ func TestConversationSpeed(t *testing.T) {
 		if got := doc.Items[len(doc.Items)-1].Text; got != last {
 			t.Fatalf("the latest window ends with %q, want %q", got, last)
 		}
+		wantCalls(doc)
 	})
 	whole := timed("from=0", func(doc pagedata.Conversation) {
 		if doc.Status != "ok" || len(doc.Items) != 3*turns || doc.Earlier {
 			t.Fatalf("whole record: status %q with %d items, want ok with %d", doc.Status, len(doc.Items), 3*turns)
 		}
+		wantCalls(doc)
 	})
 	if latest*4 > whole {
 		t.Fatalf("the latest window took %s, more than a quarter of the whole record's %s", latest, whole)
@@ -387,6 +396,19 @@ func runWatch(srv *api.Server) (stop func()) {
 	}
 }
 
+// servedPage serves h, for feeds, until the returned function is called.
+func servedPage(h http.Handler) (page started, stop func()) {
+	// h takes requests to fixtureAddr only, and this server has a port of its own.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = fixtureAddr
+		h.ServeHTTP(w, r)
+	}))
+	return started{base: server.URL + "/", origin: "http://" + fixtureAddr}, func() {
+		server.CloseClientConnections() // Close waits for the feed.
+		server.Close()
+	}
+}
+
 // sameInStore opens the session of doc, which the conversation route answered,
 // in a window of a feed of h, whose watch loop runs, and checks that the store's
 // entry, as the feed gives it, has what the route gives. A window asks for doc's
@@ -394,14 +416,8 @@ func runWatch(srv *api.Server) (stop func()) {
 // earlier, and the route is asked for the same.
 func sameInStore(t *testing.T, h http.Handler, cred string, doc pagedata.Conversation) {
 	t.Helper()
-	// h takes requests to fixtureAddr only, and this server has a port of its own.
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Host = fixtureAddr
-		h.ServeHTTP(w, r)
-	}))
-	defer server.Close()
-	defer server.CloseClientConnections() // Close waits for the feed.
-	page := started{base: server.URL + "/", origin: "http://" + fixtureAddr}
+	page, stop := servedPage(h)
+	defer stop()
 
 	// The feed is there before the session is opened, and the session is closed
 	// before the feed ends. So it's a person who opens it each time, and the
@@ -635,9 +651,9 @@ func bigRecord(t *testing.T, size int) ([]byte, int) {
 		out = append(out, recordLines(t,
 			personLine(id(1), at, fmt.Sprintf("Request number %d: tidy the next module.", turns)),
 			toolLine(id(2), at, "Read", map[string]any{"file_path": fmt.Sprintf("/ws/inst/module%d.go", turns)}),
-			resultLine(id(3), at, output),
+			ofCall(resultLine(id(3), at, output), "toolu_"+id(2)),
 			toolLine(id(4), at, "Edit", map[string]any{"file_path": fmt.Sprintf("/ws/inst/module%d.go", turns), "old_string": "a", "new_string": "b"}),
-			resultLine(id(5), at, output[:len(output)/4]),
+			ofCall(resultLine(id(5), at, output[:len(output)/4]), "toolu_"+id(4)),
 			textLine(id(6), at, fmt.Sprintf("Module %d is tidy, and its tests still pass.", turns)),
 		)...)
 		turns++
