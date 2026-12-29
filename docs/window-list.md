@@ -183,12 +183,14 @@ was being written, to a session or for a new one, is still there on coming back 
 and none of it is sent or moved; a message niwa refused meanwhile says so then. Nothing of one
 workspace shows under another's name, however late its answer comes. From the same list a new
 workspace can be made once the list has been read or the read has failed, unless something bunki
-needs is missing.
+needs is missing: the way there opens the new-session form with its button for that in sight.
 
 - test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" ba1b0eb30842
 - test: `ui/test/workspaces.test.tsx` "a line's tooltip and its name for a screen reader hold the folder, which shows only where two workspaces have one name" 8e9ffcdafef7
 - test: `ui/test/workspaces.test.tsx` "a press on another workspace's line shows that workspace, and one on the window's own leads to Overview" f82c7a271265
-- test: `ui/test/workspaces.test.tsx` "Make a workspace leads from the screen to its form, and isn't there while a setup item is failing" 36f44ba30255
+- test: `ui/test/workspaces.test.tsx` "Make a workspace leads from the screen to its form, and isn't there while a setup item is failing" 7c52839fae96
+- test: `ui/test/workspaces.test.tsx` "each visit by the screen's Make a workspace opens More options, also after the person closed it, and keeps what was written" 51842b3b3e80
+- test: `ui/test/workspaces.test.tsx` "the screen's Make a workspace brings the form's into view, and a second click right after it presses nothing there" 73ead7eed6cf
 - test: `ui/test/workspaces.test.tsx` "Make a workspace isn't on the screen while the first list is being read, and is once it's read or the read has failed" b2043d6f2286
 - test: `ui/test/workspaces.test.tsx` "Make a workspace comes once a core that never answers has had its time" d76310c79785
 - test: `ui/test/workspaces.test.tsx` "a message being written stays in its session through a change of workspace, and is neither sent nor moved" 34f66e3efa40
@@ -1237,6 +1239,7 @@ no session can be started there, and the form says why.
 - test: `ui/test/home.test.tsx` "a session picked while a start waits for its answer stays open, and the start's warnings show once the new session is opened" c8197c77facc
 - test: `ui/test/home.test.tsx` "Overview, gone to while a start waits for its answer, stays" 0fcc559ed093
 - test: `ui/test/newtask.test.tsx` "page: Start over an empty box sends nothing, leads to the box, and says so beside Start until something is written" 95e87ecb1ee7
+- test: `ui/test/workspaces.test.tsx` "every New session leaves More options closed where a workspace is chosen, also after a visit that made none, and keeps what was written" 9d6943cfff4f
 - test: `ui/test/newtask.test.tsx` "page: More options opens by itself when a choice in it is needed, stays as the person leaves it, and never closes on a read" bce9c7c88f50
 - test: `ui/test/unread.test.tsx` "with the picked workspace in ${state}, Start waits and says why, and the skill is there again with it" a12f3a9241f8
 - hand: Start a session with niwa, passing what bunki passes and a model as well. Passes when niwa

@@ -532,8 +532,10 @@ Run as and Make a workspace are in the closed part under Start, More options (`M
 line under the title (`whereLine`) says where the session starts, with the folder when two
 workspaces share a name, and how it runs when that isn't a plain request, so a choice in the closed
 part is never out of sight. The part opens by itself when a choice in it is needed
-(`choiceNeeded`): no workspace is chosen, or the chosen one takes no start. A session that
-has started closes it again; nothing else does by itself. It's the page's state (`more` in `Entered`), so
+(`choiceNeeded`): no workspace is chosen, or the chosen one takes no start. It opens too as the person comes from the
+Workspaces screen's Make a workspace (`toMake`), which leads to the button in it: that button is
+brought into view, and for a moment the form drops a second click meant for the screen. It closes
+as a session starts and as the person leaves the form; nothing else closes it by itself. It's the page's state (`more` in `Entered`), so
 a read leaves it as the person did.
 
 What stops a start stands above Start, outside the closed part, and Start is off then. With only the

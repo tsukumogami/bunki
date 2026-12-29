@@ -3073,9 +3073,11 @@ code,
 }
 
 /* Start, and beside it what a press over an empty box says, so neither Start nor
-   a field moves as that comes and goes, even where it takes two lines. */
+   a field moves as that comes and goes. Where the two don't fit side by side, zoomed
+   in, it goes under Start. */
 .new-task-acts {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--s-3);
 }
@@ -3098,6 +3100,8 @@ code,
 /* More options: the workspace, how the session runs, and making a workspace. */
 .new-task-more summary {
   width: fit-content;
+  /* Its arrow stands under Start's edge, its fill past it. */
+  margin-left: calc(-1 * var(--s-2));
   padding: var(--s-1) var(--s-2);
   border-radius: var(--r-2);
   color: var(--ink-2);

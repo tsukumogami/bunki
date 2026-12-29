@@ -19,6 +19,7 @@
     { "file": "src/styles.css", "selector": ".new-task-lead", "property": "margin", "value": "0 0 18px" },
     { "file": "src/styles.css", "selector": ".new-task-field select, .new-task-field input, .new-task-field textarea", "property": "padding", "value": "7px 10px" },
     { "file": "src/styles.css", "selector": ".new-task button", "property": "padding", "value": "5px 14px" },
+    { "file": "src/styles.css", "selector": ".new-task-more summary", "property": "margin-left", "value": "calc(-1 * var(--s-2))" },
     { "file": "src/styles.css", "selector": ".task-list .task-children", "property": "padding-left", "value": "14px" },
     { "file": "src/styles.css", "selector": ".permission-card .label", "property": "margin", "value": "0 0 10px" },
     { "file": "src/styles.css", "selector": ".permission-card", "property": "margin-bottom", "value": "10px" },

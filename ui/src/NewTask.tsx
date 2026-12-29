@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import {
   dismissMake,
@@ -16,6 +16,7 @@ import { askGithub, GithubNotice, type GithubProblem } from "./GithubNotice";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
 import type { Bridge } from "./notify";
 import { startsWithheld } from "./SetupBand";
+import { SETTLE_MS } from "./cardPlace";
 import { settles } from "./settle";
 import { LOST } from "./TaskList";
 import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
@@ -352,6 +353,9 @@ interface Props {
   // turn is the turn of the page's timer that list was asked for in. One asked
   // for over a workspaces document has the turn of the list before it.
   turn?: number | undefined;
+  // toMake goes up each time the person asks for the form to make a workspace
+  // in: More options, which holds that, opens then.
+  toMake?: number | undefined;
   // setupReads goes up each time the desktop app has checked the setup
   // again, and when a workspace the document lacks can be read again: the
   // form then reads the workspaces document again, keeping what was typed.
@@ -376,7 +380,7 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], turn = 0, setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], turn = 0, toMake = 0, setupReads = 0, onSetupRead, bridge }: Props) {
   // readWorkspaces reads the workspaces document. An answer older than one
   // already taken gives that one instead, so it undoes nothing. out counts the
   // reads under way.
@@ -496,8 +500,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
   const problem = problems.find((p) => p.subject === form.workspace)?.error;
   const withheld = cannotStart(workspaces, problem, form.workspace);
-  // More options opens by itself as a choice in it comes to be needed, and as the
-  // form is shown while one is. After that it's the person's to close: the reason
+  // More options opens by itself as a choice in it comes to be needed, as the
+  // form is shown while one is, and as the person comes to make a workspace. After that it's the person's to close: the reason
   // stands above Start either way. It never closes under them.
   const needed = !hidden && choiceNeeded(workspaces, withheld, form.workspace);
   useLayoutEffect(() => {
@@ -505,6 +509,45 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       change(here, () => ({ more: true }));
     }
   }, [needed, here, change]);
+  // It closes as the person leaves the form, so New session never opens on it.
+  useLayoutEffect(() => {
+    if (hidden && more) {
+      change(here, () => ({ more: false }));
+    }
+  }, [hidden, more, here, change]);
+  const openedFor = useRef(toMake);
+  useLayoutEffect(() => {
+    if (!hidden && openedFor.current !== toMake) {
+      openedFor.current = toMake;
+      change(here, () => ({ more: true }));
+    }
+  }, [toMake, hidden, here, change]);
+  // Then the button to make one is brought into view, after the page has gone to its
+  // top for the new view (App.tsx). The second click of a double-click lands on
+  // whatever has come under the pointer, so for a moment the form takes none.
+  const makeButton = useRef<HTMLButtonElement>(null);
+  const broughtFor = useRef(toMake);
+  useEffect(() => {
+    if (hidden || !more || broughtFor.current === toMake) {
+      return;
+    }
+    broughtFor.current = toMake;
+    makeButton.current?.scrollIntoView?.({ block: "nearest" });
+    const until = performance.now() + SETTLE_MS;
+    const drop = (e: MouseEvent) => {
+      // A key's click, and a screen reader's, counts no clicks.
+      if (e.detail > 0 && e.timeStamp < until && (e.target as Element | null)?.closest(".new-task") != null) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener("mousedown", drop, true);
+    document.addEventListener("click", drop, true);
+    return () => {
+      document.removeEventListener("mousedown", drop, true);
+      document.removeEventListener("click", drop, true);
+    };
+  }, [toMake, hidden, more]);
   const setMore = useCallback((open: boolean) => change(here, () => ({ more: open })), [here, change]);
   const opens = pullRequestKind(form, runAs, chosen);
   const opensNow = useRef(opens);
@@ -1027,6 +1070,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       onRetryRecord={(id) => void openRecord(id)}
       makeNotice={makeNotice}
       onMake={openMake}
+      makeButton={makeButton}
       withheld={withheld}
       runAs={runAs}
       form={form}
@@ -1071,6 +1115,7 @@ interface ViewProps {
   onChange: (f: Form) => void;
   onSubmit: (e: FormEvent) => void;
   onMake?: (() => void) | undefined;
+  makeButton?: RefObject<HTMLButtonElement | null> | undefined;
   // onRetryRecord opens the view of a workspace that isn't finished.
   onRetryRecord?: ((id: string) => void) | undefined;
   // unreadable are the records bunki couldn't read, each offered by its
@@ -1099,12 +1144,13 @@ export function NewTaskView({
   onChange,
   onSubmit,
   onMake,
+  makeButton,
   onRetryRecord,
   unreadable = [],
 }: ViewProps) {
   const text = useRef<HTMLTextAreaElement>(null);
   const make = canOfferMake(workspaces) && (
-    <button type="button" className="make-open" disabled={starting} onClick={onMake}>
+    <button ref={makeButton} type="button" className="make-open" disabled={starting} onClick={onMake}>
       Make a workspace
     </button>
   );
