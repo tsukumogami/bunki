@@ -141,7 +141,8 @@ func TestCallsOfARouteGoWithTheSession(t *testing.T) {
 	c.placedNow()
 }
 
-// A late answer of a harness session niwa no longer names pushes nothing out.
+// A late answer of a harness session niwa no longer names, or of a session it doesn't
+// list, pushes nothing out.
 func TestALateAnswerTakesNoPlace(t *testing.T) {
 	c, ts := listing(t, maxPlaced+1)
 	own := placesOf("a", 1)
@@ -152,6 +153,9 @@ func TestALateAnswerTakesNoPlace(t *testing.T) {
 	before := ts[maxPlaced]
 	before.Session.SessionID = "before"
 	c.NoteCalls(before, "", own)
+	gone := ts[maxPlaced]
+	gone.Entry.ID = "d-gone"
+	c.NoteCalls(gone, "", own)
 	c.wantCall("read longest ago", ts[0].Entry.ID, own[0].ID, true)
 	c.placedNow()
 }

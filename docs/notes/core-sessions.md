@@ -623,10 +623,11 @@ agent's. `{call}` is the id the conversation has for it.
   than niwa lists it. It has the loop read nothing. It holds at most 32 conversations
   and 50,000 calls in all, and the conversation read longest ago goes first. One with
   more calls than that alone keeps the newest of its last read. A read that found no
-  call takes no place, and neither does a late answer of a harness session other than
-  the one niwa lists for the session. With ids as long as the harness's a call takes about 190
-  bytes, so the table at most about 9 MiB (`TestWhatPlacesCost`). The bounds count calls
-  and not bytes: longer ids, or many agents with a call or two each, take more.
+  call takes no place, and neither does a late answer of a session niwa doesn't list, or
+  of another harness session than the one it lists. With ids as long as the harness's a
+  call takes about 190 bytes, so the table at most about 9 MiB (`TestWhatPlacesCost`).
+  The bounds count calls and not bytes: longer ids, or many agents with a call or two
+  each, take more.
 - The page reads the conversation it shows every 5 seconds, in a window behind another
   too, but it waits for the session list's read to end first, and a computer sleeps. So
   30 seconds can pass between two reads, and an earlier part or an agent is read once. A

@@ -116,15 +116,9 @@ func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallP
 	defer l.mu.Unlock()
 	now := l.now()
 	l.placed.forget(now)
-	// An answer that took long can be of the harness session before the one niwa lists,
-	// whose calls nobody can ask for. While niwa lists neither, what's known stays.
-	of, listed := l.known.byID[task.Entry.ID]
-	if p := l.placed.by[task.Entry.ID]; !listed && p != nil {
-		of = p.task
-	} else if !listed {
-		of = task
-	}
-	if sameRecord(of, task) {
+	// An answer that took long can be of a session niwa no longer lists, or of its
+	// harness session before. Nobody can ask for the calls of either.
+	if of, listed := l.known.byID[task.Entry.ID]; listed && sameRecord(of, task) {
 		l.placed.note(now, task, agent, calls)
 	}
 	if t := l.reading(task); t != nil {
