@@ -31,7 +31,7 @@ const TEXT_FIELDS = new Set(["input", "textarea"]);
 const LET_GO_MS = 1000;
 
 // Place is where a button is on the screen, and how far everything around it was
-// scrolled then. Every button's is kept, guarded or not.
+// scrolled then. Every button's is kept, guarded or not, but a message's Copy's.
 interface Place {
   top: number;
   bottom: number;
@@ -82,7 +82,10 @@ type Name = string | Element;
 // meant for that one. So the first list takes a press at once, but not the
 // second click of a double-click on a button that stood in its place. Only
 // buttons count, no link or text field, and none under the list laid over a
-// narrow window, where nobody could press it.
+// narrow window, where nobody could press it. A message's Copy doesn't count
+// either: there is one for each message, and measuring them all would make every
+// scroll dearer as a conversation grows. So a row that comes where a Copy just
+// was takes a press at once.
 //
 // A guarded button that stays where it is can still take over another's place:
 // it gets wider or taller over it, or what lay over it goes, as a branch's arrow
@@ -141,7 +144,7 @@ export function useSettle(): void {
         return sum;
       };
       for (const button of Array.from(document.querySelectorAll("button"))) {
-        if (typeof button.getBoundingClientRect !== "function") {
+        if (button.getAttribute("class") === "message-copy" || typeof button.getBoundingClientRect !== "function") {
           continue;
         }
         const { top, bottom, left, right } = button.getBoundingClientRect();

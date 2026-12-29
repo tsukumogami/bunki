@@ -185,14 +185,14 @@ export function TaskList({
     const wait = waits?.get(t.id);
     const cantTell = lost || untold?.has(t.id) === true;
     const placed = arranged.placed.get(t.id) ?? { task: t, workspace: workspace ?? "" };
-    const sentences = rowSentences({ placed, wait, cantTell, several, under, hidden: folded !== undefined, holds, stuck, now: at });
+    const facts = { placed, wait, cantTell, several, under, hidden: folded !== undefined, holds, stuck, now: at };
     const open = cards.open === t.id;
     const button = (
       <button
         type="button"
         className={`task${folded === undefined ? "" : " closed"}${t.id === selected ? " selected" : holds ? " holds-selected" : ""}`}
         aria-current={t.id === selected ? "true" : undefined}
-        aria-description={sentences === "" ? undefined : sentences}
+        aria-description={rowSentences(facts, "full") || undefined}
         ref={open ? cards.row : undefined}
         onClick={() => onSelect(t.id)}
         {...cards.on(t.id)}
@@ -225,7 +225,7 @@ export function TaskList({
         {button}
         {open && (
           <RowCard id={t.id} cards={cards}>
-            <RowCardText task={t} lost={cantTell} wait={wait?.mark} sentences={sentences} />
+            <RowCardText task={t} lost={cantTell} wait={wait?.mark} sentences={rowSentences(facts, "short")} />
           </RowCard>
         )}
       </>

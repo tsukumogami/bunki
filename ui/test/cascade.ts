@@ -80,7 +80,7 @@ interface Selector {
   weight: number;
 }
 
-const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child", ":empty"]);
+const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":focus-within", ":first-child", ":last-child", ":empty"]);
 
 function readCompound(text: string): { compound: Compound; weight: number } {
   const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [], has: [] };
@@ -292,7 +292,9 @@ export function readSheet(css: string, file: string): Sheet {
     // - the shadows of what floats, in the dark setting, which are boxes before
     //   and after it, and no element's;
     // - motion, and a pointer that doesn't hover, since the tests ask with one
-    //   that does.
+    //   that does. The rules under "(hover: none), (any-pointer: coarse)" are
+    //   left out only because rail.test.tsx reads them, so neither goes without
+    //   the other.
     // Any other condition, and any other property under these, could change what
     // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {

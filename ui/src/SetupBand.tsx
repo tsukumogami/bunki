@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { clock } from "./times";
 import type { SetupItem, Workspaces } from "./types";
 
 // CHECK_AGAIN is the button that has the desktop app check the setup again.
@@ -105,7 +106,7 @@ export function SetupBand({ items, covered = false, onCheckAgain }: { items: Set
                 setChecked(
                   found === null
                     ? CHECK_UNFINISHED
-                    : checkedSentence(new Date().toLocaleTimeString(), JSON.stringify(found) === JSON.stringify(items)),
+                    : checkedSentence(clock(Date.now()), JSON.stringify(found) === JSON.stringify(items)),
                 );
               }
             });

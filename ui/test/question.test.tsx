@@ -185,6 +185,7 @@ test("a question shows its header, text and every option with its description an
     for (const words of ["Database", "Which database should this use?", "SQLite", "One file, no server", "Postgres", "A server", "docker run postgres", OWN_ANSWER, SESSION_WORDS]) {
       assert.ok(m.text().includes(words), `${words} in ${m.text()}`);
     }
+    assert.ok(m.text().indexOf(SESSION_WORDS) < m.text().indexOf("Which database should this use?"), "whose words they are comes first");
     assert.equal(prop(m.choice("SQLite"), "type"), "radio", "one choice only");
   });
   await mounted(question([targets]), async (m) => {
@@ -257,7 +258,8 @@ test("a preview scrolls in a box of its own that the keyboard reaches, and stays
 test("an open question says it's held only briefly, and one the page can't answer doesn't", async () => {
   assert.ok(/soon/.test(HELD_BRIEFLY) && /back to the session/.test(HELD_BRIEFLY), HELD_BRIEFLY);
   await mounted(question([database]), async (m) => {
-    assert.ok(m.text().includes(HELD_BRIEFLY), m.text());
+    assert.ok(m.text().indexOf(HELD_BRIEFLY) > m.text().indexOf("Send answer"), "after the choices and the buttons");
+    assert.ok(m.text().includes("Send answer"), m.text());
     await m.tick("SQLite");
     await m.click("Send answer");
     assert.ok(!m.text().includes(HELD_BRIEFLY), "not once it was sent");

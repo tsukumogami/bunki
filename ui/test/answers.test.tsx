@@ -311,6 +311,11 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".branch:hover .state-word, .branch:has(:focus-visible) .state-word { opacity: 0; }",
     // Where a finger can press, the arrow has room of its own and the word stays.
     ".branch:hover .state-word, .branch:has(:focus-visible) .state-word { opacity: 1; }",
+    // These paint nothing on what they're on: they show what lies under a
+    // message, and a tool's own name.
+    ".prompt:hover > .message-tools, .prompt:focus-within > .message-tools, .message:hover > .message-tools, .message:focus-within > .message-tools, .closing:hover > .message-tools, .closing:focus-within > .message-tools { opacity: 1; }",
+    ".permission-line:hover > time, .permission-line:focus > time { opacity: 1; }",
+    ".tool-name:hover > .tool-raw, .tool-name:focus > .tool-raw { opacity: 1; }",
     ".rail-view-part:hover { color: var(--rail-ink); }",
     ".overview-find .find input:hover { border-color: var(--ink-3); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
