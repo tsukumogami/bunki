@@ -160,6 +160,25 @@ test("the row with the time and Copy takes its room always, and shows on the mes
   }
 });
 
+test("an outcome's time keeps its place after the words, however long they are, and shows on the line under the pointer or with the focus", () => {
+  const root = readMarkup(renderToStaticMarkup(<body>{show(TALK)}</body>));
+  const sheet = readSheet(css, STYLES);
+  const line = all(root).find((e) => e.attrs.get("data-item") === "l1");
+  const [words, time] = line?.children ?? [];
+  assert.ok(line !== undefined && words !== undefined && time !== undefined);
+  assert.deepEqual([words.attrs.get("title"), time.tag, line.attrs.get("tabindex")], ["Bash", "time", "0"]);
+  // The words are cut after three rows by themselves, so the time isn't.
+  assert.deepEqual([sheet.style(line).get("display"), sheet.style(words).get("-webkit-line-clamp"), sheet.style(line).get("overflow")], ["flex", "3", undefined]);
+  const rest = sheet.style(time);
+  assert.deepEqual([rest.get("opacity"), rest.get("flex")], ["0", "none"]);
+  const over = sheet.style(time, { on: words, pressed: false });
+  assert.equal(over.get("opacity"), "1");
+  over.set("opacity", "0");
+  assert.deepEqual([...over], [...rest], "more than its opacity changes under the pointer");
+  const shown = readStylesheet(css, STYLES).flatMap((n) => (n.type === "rule" && n.declarations.some((d) => d.property === "opacity" && d.value === "1") ? n.selectors : []));
+  assert.ok(shown.includes(".permission-line:focus > time"));
+});
+
 test("Copy gives the message as it was written, says so for a while, and says when it couldn't", async (t) => {
   const texts: string[] = [];
   let refuses = false;

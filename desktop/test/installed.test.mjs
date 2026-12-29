@@ -1915,7 +1915,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   let how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Allowed Bash: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Allowed a command: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Deny: the deny line, and a denied line.
@@ -1927,7 +1927,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Denied Bash: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Denied a command: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Decline and send: niwa retasks without --interrupt, the card goes
@@ -1955,7 +1955,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   });
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
-  await lines.filter({ hasText: "Bash request declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Request to run a command declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
   const retasks = niwaCalls(layout).filter((c) => c.args[0] === "retask");
   assert.deepEqual(
     retasks.map((c) => c.args),
@@ -2784,8 +2784,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   // computes to one of the gold tokens, as "where it is" strings: "mark"
   // for anything in a Waiting on you mark or a row's word for it,
   // "count" for the number over the list, "tree" for a session's card on the
-  // Waiting screen, "card" for the permission card itself, and otherwise the
-  // element's own tag and class. One on the Waiting screen or Overview
+  // Waiting screen, "card" for the permission card itself, "question" for the
+  // question card itself, and otherwise the element's own tag and class. One on the Waiting screen or Overview
   // says so first.
   const gold = () =>
     win.evaluate(() => {
@@ -2827,6 +2827,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
           where = "session";
         } else if (el.matches(".permission-card")) {
           where = "card";
+        } else if (el.matches(".question-card")) {
+          where = "question";
         }
         found.push(`${place}${where}`);
       }
@@ -2839,7 +2841,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
         nobody: document.querySelector(".waiting-screen .home-empty")?.textContent ?? "",
       };
     });
-  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card"].includes(where);
+  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card", "question"].includes(where);
   // Checks one view in light and in dark: the number over the list is count,
   // nothing is gold but what's allowed, and nothing at all with no number, and
   // each place in must is.

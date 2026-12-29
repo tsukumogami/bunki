@@ -238,15 +238,15 @@ mkdir -p /tmp/bunki-walk && rm -f /tmp/bunki-walk/*
 1. In bunki, start task one with the prompt `Say hello and stop.` Wait until it shows Replied.
 2. Start task two with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/one`, then at once select task one, so task two asks while it isn't the open task. Starting a task from the page selects it, and the open task's mark comes sooner than a background one's, which would hide a slow mark.
 3. Expected, within 5 seconds of task two asking (time it from task two's row first reading Working, and record that starting point): the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Replied. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
-4. Click Allow once. Expected: the card goes, the conversation shows `Allowed Bash: touch /tmp/bunki-walk/one`, and `ls /tmp/bunki-walk` lists `one`.
+4. Click Allow once. Expected: the card goes, the conversation shows `Allowed a command: touch /tmp/bunki-walk/one`, and `ls /tmp/bunki-walk` lists `one`.
 
 ### C2. Deny tells the session no and it carries on; Allow once next makes the action happen
 
 Deny only promises that the session hears no and carries on in the same turn. Whether it then tries the refused command again is the model's choice, and it usually won't, so the calls after the denial are different commands.
 
 1. Start a task with the prompt `Use the Bash tool for each of these, one call each, in order, and if one is refused just go on to the next: ls /tmp/bunki-walk, then touch /tmp/bunki-walk/two, then ls -a /tmp/bunki-walk. Report what each returned.`
-2. At the first card, click Deny. Expected: the card goes, the conversation shows `Denied Bash: ls /tmp/bunki-walk`, and a new item follows in the same turn (the next card or the session's message). The task is never Not running.
-3. At the `touch /tmp/bunki-walk/two` card, click Allow once. Expected: `Allowed Bash: touch /tmp/bunki-walk/two`, and `/tmp/bunki-walk/two` exists.
+2. At the first card, click Deny. Expected: the card goes, the conversation shows `Denied a command: ls /tmp/bunki-walk`, and a new item follows in the same turn (the next card or the session's message). The task is never Not running.
+3. At the `touch /tmp/bunki-walk/two` card, click Allow once. Expected: `Allowed a command: touch /tmp/bunki-walk/two`, and `/tmp/bunki-walk/two` exists.
 4. Answer the third card with Allow once. Then send the same task, from the message box: `Use the Bash tool to run exactly: touch /tmp/bunki-walk/two`. Expected: a new card for that exact command (Allow once allowed one call, not the command). Deny it.
 
 ### C3. After quitting, a request raised while bunki was closed shows Waiting on you and where to answer it; a task started before the restart gets its next request as a card
@@ -261,7 +261,7 @@ Deny only promises that the session hears no and carries on in the same turn. Wh
 ### C4. With a card open, sending a message closes it as declined, or keeps it open
 
 1. Start a task with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/five`.
-2. With its card showing, in the message box choose `Decline and send`, type `Don't run that. Instead reply with the word skipped.` and click Send. Expected: within 5 seconds the card goes; the box says `The permission request was declined by this message.`; the conversation shows `Bash request declined by your message: touch /tmp/bunki-walk/five`; the task replies `skipped`; `ls /tmp/bunki-walk` doesn't list `five`.
+2. With its card showing, in the message box choose `Decline and send`, type `Don't run that. Instead reply with the word skipped.` and click Send. Expected: within 5 seconds the card goes; the box says `The permission request was declined by this message.`; the conversation shows `Request to run a command declined by your message: touch /tmp/bunki-walk/five`; the task replies `skipped`; `ls /tmp/bunki-walk` doesn't list `five`.
 3. Start another task with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/six`.
 4. With its card showing, leave `Send when the turn ends` chosen, type `Now say finished.` and click Send. Expected: the card stays; the message shows as waiting to be sent.
 5. Click Allow once on the card. Expected: `six` is created, the turn ends, and then the held message is delivered and the task replies `finished`.

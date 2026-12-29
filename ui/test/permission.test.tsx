@@ -555,15 +555,15 @@ test("the card's text renders as text, never HTML", () => {
 test("a question a message ended says that the message closed it", () => {
   const line = (tool: string) => permissionLine({ id: "q1", kind: "permission", tool, text: "Which <one>?", outcome: "declined" });
   assert.equal(line("AskUserQuestion"), "Question closed by your message: Which <one>?");
-  assert.equal(line("Bash"), "Bash request declined by your message: Which <one>?");
+  assert.equal(line("Bash"), "Request to run a command declined by your message: Which <one>?");
 });
 
 test("an ended permission request is one line saying how it ended", () => {
   const cases: [PermissionOutcome, string][] = [
-    ["allowed", "Allowed Bash: make &lt;all&gt;"],
-    ["denied", "Denied Bash: make &lt;all&gt;"],
-    ["ended_in_session", "Bash request answered or ended in the session: make &lt;all&gt;"],
-    ["declined", "Bash request declined by your message: make &lt;all&gt;"],
+    ["allowed", "Allowed a command: make &lt;all&gt;"],
+    ["denied", "Denied a command: make &lt;all&gt;"],
+    ["ended_in_session", "Request to run a command answered or ended in the session: make &lt;all&gt;"],
+    ["declined", "Request to run a command declined by your message: make &lt;all&gt;"],
   ];
   for (const [outcome, sentence] of cases) {
     const html = renderToStaticMarkup(
@@ -578,7 +578,7 @@ test("an ended permission request is one line saying how it ended", () => {
         state="shown"
       />,
     );
-    assert.ok(html.includes(`<li data-item="p1" class="permission-line">${sentence} <time dateTime="2026-12-01T10:05:00Z">`), html);
+    assert.ok(html.includes(`<li data-item="p1" class="permission-line" tabindex="0"><span class="permission-words" title="Bash">${sentence}</span> <time dateTime="2026-12-01T10:05:00Z">`), html);
   }
 });
 

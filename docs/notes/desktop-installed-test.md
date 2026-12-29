@@ -35,7 +35,7 @@ and a question arrive, and the button that goes to the end; the Working mark, wh
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on the permission request's Waiting on you mark, the count, the
-session's card on the Waiting screen and the permission card's edge, checked
+session's card on the Waiting screen and the edges of the permission and question cards, checked
 with a session at its turn (under Replied, with no number over the list) and
 again with a permission request open, on Overview, which shows no card, on the
 Waiting screen, where the card shows in place, and in the conversation; rail

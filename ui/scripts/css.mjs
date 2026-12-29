@@ -599,8 +599,8 @@ const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
 // Gold means "waiting on you" and nothing else: the Waiting on you mark, a
 // need's two stop marks (whether its session is stopped on it), the count over the
-// list, and the top edge of what asks: a permission request and a card of the
-// Waiting screen. A selector naming a mark must name one of these marks itself
+// list, and the top edge of what asks: a permission request, a question and a
+// card of the Waiting screen. A selector naming a mark must name one of these marks itself
 // (allowed), so a card's class lets no other mark inside it take gold.
 const GOLD_CLASSES = [
   /^\.mark-asks$/,
@@ -608,6 +608,7 @@ const GOLD_CLASSES = [
   /^\.mark-not-holding$/,
   /^\.rail-count$/,
   /^\.waiting-card$/,
+  /^\.question-card$/,
   /^\.permission(-[a-z0-9-]+)?$/,
 ];
 // Danger is for errors and refusals, for the button that removes a session,

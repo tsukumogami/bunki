@@ -639,9 +639,9 @@ sessions have had such lines since.
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 5cd318caf4d7
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
-- test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" 8215d26bb724
+- test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" afe4501a04f0
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 399b6de6c0d5
 - test: `core/internal/permreq/permreq_test.go` "TestLinesKeepTheNewest200" 8b7499c1ef9c
 - hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
   prompt and the reply are both there, in order. Hosted tests can't show it: they write the
@@ -922,8 +922,12 @@ the tool's own name at hand, and allow it once or deny it, beside everything els
 that waits, on the screen the count opens or in its conversation, and the session goes on accordingly. When
 the request couldn't be answered just then, the window says that the press sent no answer, and the
 person can try again while the request still shows. When an answer didn't reach the session, it says that for as long as the session still
-waits, and that a terminal attached to the session shows whether the request is still open.
+waits, and that a terminal attached to the session shows whether the request is still open. The
+line a request leaves in the conversation names it in the same words, and shows when it ended on
+hover and with the focus on it.
 
+- test: `ui/test/endedlines.test.tsx` "a tool is named in the words of its card" 95c201490358
+- test: `ui/test/messagelook.test.tsx` "an outcome's time keeps its place after the words, however long they are, and shows on the line under the pointer or with the focus" 9f3d44142d90
 - test: `ui/test/messagelook.test.tsx` "a permission request says in words what the session wants to do" 91c5cac22b17
 - test: `ui/test/messagelook.test.tsx` "the tool's own name is at hand: on hover for every tool, and for one bunki names itself with the keyboard and in what's heard" c6fd377cfc9d
 - test: `ui/test/permission.test.tsx` "a request refused as ended and then answerable again never reads as ended, and the next press answers it" 250a6f402bc6
@@ -931,7 +935,7 @@ waits, and that a terminal attached to the session shows whether the request is 
 - test: `ui/test/waitingcount.test.tsx` "the count, the rows, the Waiting screen and Overview say the same, before an answer and after it" 251cedf6057f
 - test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 087caf149694
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session says so and reads the conversation again" f9224b721be8
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" afe4501a04f0
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 399b6de6c0d5
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 22066cbae6aa
 - test: `ui/test/permission.test.tsx` "Allow once posts allow and reads the conversation again" 08631bc05c8e
 - test: `ui/test/permission.test.tsx` "Deny on a shortened card posts deny without Show all" 8cdf8121f221
@@ -1039,7 +1043,7 @@ for something else, landing just as the question appears or moves, answers nothi
 When a session waits on a permission request or a question, turn it down by sending a message that
 says what to do instead.
 
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" afe4501a04f0
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 399b6de6c0d5
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 349ea3f1b62f

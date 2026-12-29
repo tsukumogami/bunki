@@ -1097,18 +1097,37 @@ code,
   text-align: right;
 }
 
-/* How a request or a question ended comes first and what was asked after it.
- * That can be some 2,000 characters, so the line stops after three rows. */
 .permission-line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-2);
   margin-bottom: var(--s-3);
   font-size: var(--t-word);
   line-height: var(--lh-word);
   color: var(--ink-2);
+}
+
+/* How a request or a question ended comes first and what was asked after it.
+ * That can be some 2,000 characters, so the line stops after three rows. */
+.permission-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* The time always has its place after the words, so nothing moves when it shows. */
+.permission-line > time {
+  flex: none;
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+.permission-line:hover > time,
+.permission-line:focus > time {
+  opacity: 1;
 }
 
 .burst,
@@ -1376,19 +1395,20 @@ code,
 
 /*
  * The permission card, as the design draws it: the surface with a gold top
- * edge, the band's gold, which is the only gold on the card. The text sits
- * in a sunken block in the machine face, and Allow once is the filled
- * button beside a plain Deny.
+ * edge, which is the only gold on the card. It's as wide as the column of
+ * messages. The text sits in a sunken block in the machine face, and Allow once
+ * is the filled button beside a plain Deny.
  */
 .permission-card {
-  max-width: 600px;
-  margin-bottom: var(--s-4);
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  box-sizing: border-box;
+  max-width: 700px;
+  margin-bottom: 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--waiting-fill);
-  border-radius: var(--r-2);
+  border-top: 3px solid var(--waiting-fill);
+  border-radius: var(--r-3);
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--line);
+  box-shadow: 0 1px 2px var(--card-shade);
   color: var(--ink);
 }
 
@@ -1438,9 +1458,10 @@ code,
 }
 
 .permission-card .text {
-  margin: 0 0 var(--s-2);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-1);
+  margin: 0 0 var(--s-3);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--sunken);
   color: var(--ink);
   font-family: var(--f-mono);
@@ -1477,7 +1498,7 @@ code,
    it share its place. */
 .permission-card .shortened {
   display: grid;
-  margin: 0 0 var(--s-2);
+  margin: 0 0 var(--s-3);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1495,18 +1516,17 @@ code,
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  margin-top: var(--s-3);
 }
 
 .permission-card .actions button {
-  padding: var(--s-2) var(--s-3);
+  padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .permission-card .actions .permission-allow {
@@ -1525,18 +1545,21 @@ code,
 /*
  * A session's question (QuestionCard.tsx). Every word of the session's sits
  * in its question's one shaded .question-words block, in the machine face,
- * and bunki's own words never do. Gold is kept for the permission card and
- * the marks.
+ * and bunki's own words never do. The card has the permission card's edges, the
+ * gold top one with them, since it waits on the person too. Nothing in it is
+ * gold.
  */
 .question-card {
-  max-width: 600px;
-  margin: var(--s-4) 0;
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  box-sizing: border-box;
+  max-width: 700px;
+  margin: 0 0 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--accent);
-  border-radius: var(--r-2);
+  border-top: 3px solid var(--waiting-fill);
+  border-radius: var(--r-3);
   background: var(--surface);
   color: var(--ink);
+  box-shadow: 0 1px 2px var(--card-shade);
 }
 
 .question-card p {
@@ -1572,8 +1595,9 @@ code,
 .question-words {
   display: grid;
   gap: var(--s-3);
-  padding: var(--s-3);
-  border-radius: var(--r-1);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--sunken);
   font-family: var(--f-mono);
   font-size: var(--t-mono);
@@ -1650,6 +1674,7 @@ code,
   padding: 0;
   border: 0;
   background: none;
+  box-shadow: none;
 }
 
 .question-done .question-status {
@@ -1683,11 +1708,11 @@ code,
 }
 
 .question-actions button {
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-2);
+  padding: 5px 14px;
+  border-radius: 9px;
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .question-actions .question-send {
@@ -2528,6 +2553,7 @@ code,
  * area, with a card for each session that waits, its gold edge at the top.
  */
 .waiting-screen {
+  max-width: 700px;
   margin: 0 auto;
 }
 
@@ -2546,13 +2572,13 @@ code,
 
 /* One card for each session that waits. */
 .waiting-card {
-  margin-bottom: var(--s-3);
-  padding: var(--s-3) var(--s-4);
+  margin-bottom: 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--waiting-fill);
+  border-top: 3px solid var(--waiting-fill);
   border-radius: var(--r-3);
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--line);
+  box-shadow: 0 1px 2px var(--card-shade);
 }
 
 .waiting-card-heading {
@@ -2564,9 +2590,13 @@ code,
   border: 0;
   background: none;
   color: var(--ink);
-  font-size: var(--t-talk);
-  line-height: var(--lh-talk);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   text-align: left;
+}
+
+.waiting-card-heading .home-name {
+  font-weight: 600;
 }
 
 .waiting-word {
@@ -2596,7 +2626,7 @@ code,
 }
 
 .waiting-item {
-  margin-top: var(--s-2);
+  margin-top: 6px;
 }
 
 .waiting-item.after {
@@ -2642,13 +2672,14 @@ code,
 
 .waiting-open {
   margin-top: var(--s-3);
-  padding: var(--s-1) var(--s-3);
+  padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-row);
   line-height: var(--lh-row);
+  font-weight: 600;
 }
 
 @media (max-width: 600px) {

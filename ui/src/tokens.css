@@ -68,6 +68,7 @@
   --sheet-bubble: #E6ECFA;
   --sheet-hover: #EFF2F9;
   --sheet-press: #E0E6F2;
+  --card-shade: #E0E0E0;
   --knock: var(--surface);
 
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
@@ -163,5 +164,6 @@
     --sheet-bubble: #2D3B68;
     --sheet-hover: #222E52;
     --sheet-press: #141D37;
+    --card-shade: #161F37;
   }
 }

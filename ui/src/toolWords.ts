@@ -1,15 +1,16 @@
-// KNOWN is what a tool of the harness wants to do, in words. The card's text
-// under it says with what: the command, the file, the address.
+// KNOWN is what a tool of the harness wants to do, in words: does goes after
+// "Asks permission to", and doing after "Allowed" and "Denied". The text beside
+// them says with what: the command, the file, the address.
 const KNOWN = new Map([
-  ["Bash", "run a command"],
-  ["PowerShell", "run a command"],
-  ["Read", "read a file"],
-  ["Write", "write a file"],
-  ["Edit", "change a file"],
-  ["MultiEdit", "change a file"],
-  ["NotebookEdit", "change a notebook"],
-  ["WebFetch", "open a web page"],
-  ["WebSearch", "search the web"],
+  ["Bash", { does: "run a command", doing: "a command" }],
+  ["PowerShell", { does: "run a command", doing: "a command" }],
+  ["Read", { does: "read a file", doing: "reading a file" }],
+  ["Write", { does: "write a file", doing: "writing a file" }],
+  ["Edit", { does: "change a file", doing: "changing a file" }],
+  ["MultiEdit", { does: "change a file", doing: "changing a file" }],
+  ["NotebookEdit", { does: "change a notebook", doing: "changing a notebook" }],
+  ["WebFetch", { does: "open a web page", doing: "opening a web page" }],
+  ["WebSearch", { does: "search the web", doing: "searching the web" }],
 ]);
 
 // spaced puts a name written as one word, with capitals or underscores, into
@@ -43,9 +44,30 @@ export interface AskWords {
 }
 
 export function askWords(tool: string): AskWords {
-  const does = KNOWN.get(tool);
-  if (does !== undefined) {
-    return { words: `Asks permission to ${does}:` };
+  const known = KNOWN.get(tool);
+  if (known !== undefined) {
+    return { words: `Asks permission to ${known.does}:` };
   }
   return { words: "Asks permission to use", name: readable(tool) };
+}
+
+// EndedWords names a request that ended, in the card's words: doing is what was
+// allowed or denied, "a command", and request the request itself, "request to run
+// a command".
+export interface EndedWords {
+  doing: string;
+  request: string;
+}
+
+export function endedWords(tool: string): EndedWords {
+  // A call without a tool's name is refused, and still has its line.
+  if (tool === "") {
+    return { doing: "the request", request: "request" };
+  }
+  const known = KNOWN.get(tool);
+  if (known !== undefined) {
+    return { doing: known.doing, request: `request to ${known.does}` };
+  }
+  const name = readable(tool);
+  return { doing: name, request: `request to use ${name}` };
 }

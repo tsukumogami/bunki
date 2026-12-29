@@ -145,7 +145,7 @@ first-open prompts are recorded in the section's setup notes.
   Bash call: first a harmless one (for example `touch <file>`), then
   `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks permission to run a command:" with the
   harmless command, press Deny.
-- **Expect:** the card goes, the conversation shows "Denied Bash: <the
+- **Expect:** the card goes, the conversation shows "Denied a command: <the
   command>", and the session's next action isn't the denied command.
 
 ## J2b: Allow once on an action that needs a credential
@@ -155,7 +155,7 @@ first-open prompts are recorded in the section's setup notes.
   is exactly the push. Press Allow
   once only then; a card with any other command, a different remote, a
   chained command or extra arguments is denied and noted.
-- **Expect:** "Allowed Bash: <the command>", and the conversation shows the
+- **Expect:** "Allowed a command: <the command>", and the conversation shows the
   push creating the branch. On the walk machine, the bare repository lists
   the new branch.
 
