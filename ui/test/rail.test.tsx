@@ -797,7 +797,7 @@ test("ages read now, minutes, hours and days, in entries and rows alike", async 
       "the titles of Overview's names",
     );
     assert.deepEqual(rowNames(root), ["s30", "m9", "h3", "d2", "none"]);
-    const started = ["Started by you, just now.", "Started by you, 9m ago.", "Started by you, 3h ago.", "Started by you, 2d ago.", "Started by you."];
+    const started = ["Started by you, just now.", "Started by you, 9 minutes ago.", "Started by you, 3 hours ago.", "Started by you, 2 days ago.", "Started by you."];
     assert.deepEqual(rows(root).map(said), started, "what the rows say in the tree");
     await click(control(root, "flat"));
     assert.deepEqual(rows(root).map(said), started, "what the rows say in the flat run");
@@ -1432,9 +1432,9 @@ test("a row's description says in full what its line has no room for", async () 
   const line = "Waiting on checks: build, lint and a third whose name is far too long for the row";
   const fresh: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line }]]);
   await mounted(listOf(doc(tasks), { lineage: tree, waits: fresh }), async (root, redraw) => {
-    assert.equal(said(row(root, "manager")), "Started by you, 3h ago. In tsuku. One session under it.");
-    assert.equal(said(row(root, "checks")), `${line}. Started by manager, 9m ago. In tsuku.`);
-    assert.equal(said(row(root, "refused")), `${sentence} Started by you, 1m ago. In tsuku.`);
+    assert.equal(said(row(root, "manager")), "Started by you, 3 hours ago. In tsuku. One session under it.");
+    assert.equal(said(row(root, "checks")), `${line}. Started by manager, 9 minutes ago. In tsuku.`);
+    assert.equal(said(row(root, "refused")), `${sentence} Started by you, 1 minute ago. In tsuku.`);
     // With its workspace's lineage unreadable the row doesn't say who
     // started it; with no creation time, it doesn't say when.
     assert.equal(said(row(root, "elsewhere")), "In koto.");
@@ -1444,7 +1444,7 @@ test("a row's description says in full what its line has no room for", async () 
     // A wait line kept from before a read that failed says so.
     const stale: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line, stale: true }]]);
     await redraw(listOf(doc(tasks), { lineage: tree, waits: stale }));
-    assert.equal(said(row(root, "checks")), `${line}. ${STALE_TITLE}. Started by manager, 9m ago. In tsuku.`);
+    assert.equal(said(row(root, "checks")), `${line}. ${STALE_TITLE}. Started by manager, 9 minutes ago. In tsuku.`);
   });
 });
 
