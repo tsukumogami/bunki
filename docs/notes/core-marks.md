@@ -35,7 +35,7 @@ with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
 `unknown`. The rail draws `gone` as Session gone, sorted after its live
-siblings, and keeps it out of the band and the home view. A gone session
+siblings, and keeps it out of the count, the Waiting screen and the home view. A gone session
 can't be messaged: the messages route answers `refused` with bunki's own
 reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that
@@ -126,8 +126,8 @@ niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
 shows Waiting on you as the gold diamond with an exclamation mark
 on it, a row of the mark table in `ui/src/Mark.tsx` that only that mark
-draws, puts the session in the rail's band, whose count is the one count of
-what waits on the person, shows the notice with a Copy control for the
+draws, counts the session in the one count of what waits on the person,
+over the list, shows the notice with a Copy control for the
 command, and warns in the message box that sending now declines the wait,
 offering "Send when the turn ends" (held, the default) or "Decline and
 send" (the send mode `decline`), card or notice. "Decline and send" runs

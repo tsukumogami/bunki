@@ -40,6 +40,8 @@ export class FakeEvent {
   // Where the pointer was, from the window's top left corner.
   readonly clientX: number;
   readonly clientY: number;
+  // detail counts a pointer's clicks in a row; a click made by a key has 0.
+  readonly detail: number;
   // The pointer that made it, 1 unless given, and the buttons held on it when
   // given. A click that a key made has -1, as in a browser, and any other has
   // none unless given, as in an older one.
@@ -73,11 +75,13 @@ export class FakeEvent {
       timeStamp?: number;
       clientX?: number;
       clientY?: number;
+      detail?: number;
     } = {},
   ) {
     this.timeStamp = init.timeStamp ?? Number.MAX_SAFE_INTEGER;
     this.clientX = init.clientX ?? 0;
     this.clientY = init.clientY ?? 0;
+    this.detail = init.detail ?? 1;
     this.pointerId = init.pointerId ?? (type !== "click" ? 1 : init.key === undefined ? undefined : -1);
     this.buttons = init.buttons;
     this.key = init.key;

@@ -286,9 +286,8 @@ test("while the connection is lost every row draws the Can't tell shape and word
 test("no mark carries a style attribute", () => {
   const html =
     renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task, waitOf(s))).join("");
-  // Each state's row and header, and the band's: the Waiting on you session's
-  // tree heading and its wait, and the three at their turn under Turn ended.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 5);
+  // Each state's row and header.
+  assert.equal(times(html, '<span class="mark '), states.length * 2);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
@@ -444,16 +443,13 @@ test("a need mark is a shape followed by its word, the visual design's symbol, 1
   assert.ok(stopDrawn("holding").shape.includes("mark-knock"), "holding has its bars knocked out");
 });
 
-test("the need marks are gold, on the main area and on a need in the band, where the knocked-out bars take the need's tint", () => {
+test("the need marks are gold, on a card and on the canvas", () => {
   for (const s of stops) {
     assert.equal(value(`.${s.className} .mark-shape`, "color"), "var(--waiting-mark)", s.word);
-    assert.equal(value(`.tasks .band-need .${s.className} .mark-shape`, "color"), "var(--rail-waiting-mark)", `${s.word}, in the band`);
   }
-  assert.equal(value(".tasks .band-need .mark-knock", "fill"), "var(--rail-waiting-tint)");
   const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
   const has = (fg: string, bg: string) => config.pairs.some((p) => p.fg === fg && p.bg === bg && p.kind === "mark");
   for (const bg of ["--canvas", "--surface"]) {
     assert.ok(has("--waiting-mark", bg), `--waiting-mark on ${bg}`);
   }
-  assert.ok(has("--rail-waiting-mark", "--rail-waiting-tint"), "--rail-waiting-mark on the band need's tint");
 });

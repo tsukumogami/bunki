@@ -47,10 +47,8 @@ test("only the Replied entry carries its cue", () => {
   for (const name of ["busy-task", "gone-task", "odd-task"]) {
     assert.ok(!(b.get(name) ?? "").includes("mark-replied"), `${name} has the Replied cue`);
   }
-  // On the shape and on the word in done-task's row, and on the shape in its
-  // entry under Turn ended.
-  assert.equal(html.match(/mark-replied/g)?.length, 3);
-  assert.equal(html.match(/class="turn-entry"/g)?.length, 1);
+  // On the shape and on the word in done-task's row.
+  assert.equal(html.match(/mark-replied/g)?.length, 2);
 });
 
 test("a mark the page doesn't know shows as Can't tell", () => {

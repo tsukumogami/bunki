@@ -256,13 +256,15 @@ export function readSheet(css: string, file: string): Sheet {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion, or how big anything is in a low window and
-    // what scrolls there. Any
-    // other condition, and any other property in a low window, could change what
-    // an element looks like, so it's added here before the page uses it.
+    // Nothing here asks about motion, how big anything is in a low window and
+    // what scrolls there, or the room and the sheet's corners in a narrow or a
+    // low one. Any other condition, and any other property in such a window,
+    // could change what an element looks like, so it's added here before the
+    // page uses it.
     if (node.media !== null) {
       const sizes = LOW.includes(node.media) && node.declarations.every((d) => SIZES.test(d.property) || SCROLLS.test(d.property));
-      if (!sizes && node.media !== "(prefers-reduced-motion: reduce)") {
+      const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
+      if (!sizes && !room && node.media !== "(prefers-reduced-motion: reduce)") {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
       return [];

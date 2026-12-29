@@ -65,7 +65,8 @@ from a niwa older than v0.67.0 with nothing declined and no worktree note, which
 still shows niwa's notice that the session's authority changed (v0.58.0 and
 later) and its authority block (v0.58.3 and later)), one line
 per burst of tool calls (two or more where a permission request's line
-stands beside its call), every text
+stands beside its call), with what each call did and how it ended ("What each
+call is told as"), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
@@ -342,13 +343,104 @@ bunki doesn't know reading `none`): running directors with their trees, then
 managers, then workers and sessions with role `none`, then every session that
 is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
-Siblings, the flat run and the band aren't grouped, and with a niwa that
-leaves the field out the tree is newest first as before. The band and the
-home view hold, saying "Reading needs..." with no count and no entry but an
-ask that was open ([ui-views.md](ui-views.md), "An ask, closed and open"),
-until every listed root's lineage has answered once (`settled` in
-`arrange`) and every top session has had a needs answer, so the first
-count drawn is the one those reads leave.
+Siblings, the flat run and what waits aren't grouped, and with a niwa that
+leaves the field out the tree is newest first as before. The Waiting
+screen and the home view show what has been read so far, and the count has a plus
+([ui-views.md](ui-views.md), "The rail and what waits"), until every listed
+root's lineage has answered once (`settled` in `arrange`) and every top session
+has had a needs answer.
+
+## What each call is told as
+
+A burst's item has a `list` of its calls (`pagedata.CallFact`), the latest 200 in
+order, and `more`, how many came before those. The page doesn't draw them yet. A
+burst split by a permission request gives each part its own calls. All of it is in
+`core/internal/transcript/callfacts.go`.
+
+- A call's id is a hash of the harness's own, so it stays the same wherever a read
+  starts. A call with none goes by its line's id.
+- `about` and `files` are all that's told of what a call was given. A command or an
+  agent is named by its own `description`, exactly as written; a command without one
+  by its program's name, and as "a command" when its first word isn't a plain name,
+  since `TOKEN=... npm test` would show the token. No other tool's `description` is
+  read: it can be what the tool sends. A file is named by its path in the session's
+  folder and, anywhere else, by its name alone. The paths are compared as text; no file is looked at.
+  When it isn't clear where a path leads, it counts as outside. An absolute one is
+  clear. Any other is taken from where the session was only when it starts with a
+  letter, a digit, `.`, `_` or `-` and has no colon, so `~/a`, `~name/a`, `$HOME/a`
+  and `C:/a` give the last part alone, and so does every path with a backslash.
+  The cost is that a relative `(group)/a`, `@scope/a` or `[id]/a` in the folder
+  shows only `a`. When the path of the folder the session was in takes more than
+  4,096 bytes in the record, it isn't used, since reading it costs its length for
+  every call, and the file shows its name alone. Space around a path is dropped
+  first. The words are cut at 200 characters and a file's name at 1,024. A command
+  has no files at all, not a count of zero, because nobody knows.
+- Nothing is taken from what a result says but its size. How the call ended comes
+  from the marks beside it.
+- None of it changes with time alone: no age and no growing size, since the store
+  would then send the entry again each second. A late result or notice does change
+  a burst many turns back, though, and the store then sends every item from that
+  one on (`entry.tail`).
+
+| State | What the record says |
+|-------|----------------------|
+| `running` | no result, and no later turn |
+| `background` | the result says it was sent there, and no notice of its end was read |
+| `done`, `failed` | a result without or with `is_error`, or a notice that says `completed` or `failed` |
+| `denied` | an error with a `toolDenialKind` other than `interrupted` and `cancelled`, and none of the marks of `stopped` |
+| `stopped` | an error that says it was interrupted or cancelled, or a notice that says `stopped` or `killed` |
+| `unknown` | a later turn began, or a part of the record that could hold the result couldn't be read; or the harness says it doesn't know |
+
+A result or a notice wins over `unknown` whenever it comes. `Call.Done`, which
+places a permission line, is also set when a turn ends with no result, so the state
+doesn't come from it. A window that ends before another reads up to 4 MiB on
+(`laterCaps`) for the results of its calls. A call with none by then is `unknown`,
+never `running`. It's `running` only when the record itself ends within those 4 MiB
+and no later turn began, as in the latest window. No notice is looked for there, so a
+call in the background stays `background`.
+
+The names come from records written by many versions of the harness, from 2.1.263 to
+2.1.358, some of them hosted by another program. They were looked at by field name
+and fixed mark only.
+
+- Each call has an `id` and each result names it in `tool_use_id`. Every line with a
+  result holds one, and the marks stand beside the message, so they're read only on
+  such a line. `is_error` is often left out for a call that went well.
+- `toolDenialKind` stands on a refused call from 2.1.277 on. It's `user-rejected`,
+  `permission-rule` (a hook's refusal too), `automode-unavailable`,
+  `automode-blocked`, `interrupted` or `cancelled`. The last two read `stopped` and
+  the others `denied`, though `cancelled` is a guess (see "Not known" below).
+  `permissionDecision` stands beside it on some lines, and its `source`
+  tells more: `user_reject` for a person in the terminal, `config` when nobody was
+  there to ask, `hook` for a hook. `config` was seen with every kind but `cancelled`,
+  so it doesn't say which one it was. A hosted session's line can also have
+  `toolDenialUnanswered: "stream-closed"`; what that means isn't known, and it reads
+  `denied` by its `toolDenialKind`.
+- A call that was cut off says so in `toolCallEnded: "stopped_during_run"`,
+  `interruptedBySendNow` or `interruptedByShutdown`, beside `user-rejected` too, so
+  those are read first. `toolCallEnded: "end_unknown"` is the harness not knowing.
+- `toolUseResult` has a `backgroundTaskId` for a command in the background, `isAsync`
+  for an agent and `taskId` for Monitor and Workflow. The tools that keep a list of
+  tasks have a `taskId` too, which says nothing about the background.
+  `persistedOutputSize` is the size of an output the harness kept in a file.
+- A notice is a user line whose `origin.kind` is `task-notification`, or that has no
+  `origin`, as in older records, and starts with `<task-notification`; or it's an
+  `attachment` with that `commandMode`. The call's id and the status come before its
+  `<summary>`, which can be the agent's text and isn't read.
+
+Not known: how a refusal is marked in a session bunki itself runs, whether a person
+refused it on the card or the request's time ran out. No record of one was at hand.
+If the harness leaves no mark, the row reads `failed` beside bunki's own line, which
+says how the request ended. `resultBlock.ending` is the one place to change, and
+never by the words of the result: those can say anything. An older harness, which
+marks no refusal, has the same `failed`.
+
+Not known either: what `cancelled` means. One line had it beside `toolCallEnded:
+"stopped_before_run"`, and from that line alone it's taken for a call that was called
+off and that nobody refused. `stopped_before_run` itself isn't read: with no
+`cancelled` beside it, the call reads by its other marks.
+
+Both have to be settled before a page shows these states.
 
 ## One spelling for a workspace's folder
 

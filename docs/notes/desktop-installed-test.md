@@ -34,11 +34,11 @@ up, with the line being read measured on every frame while ten items, a request
 and a question arrive, and the button that goes to the end; the Working mark, whose arc
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
-gold drawn only on the permission request's Waiting on you mark, a
-populated band's heading, count and entries and the permission card's edge, checked
-with a session at its turn (under Turn ended, uncounted, the band saying
-nothing waits) and again with a permission request open, on the
-home view, where the card shows in place, and in the conversation; rail
+gold drawn only on the permission request's Waiting on you mark, the count, the
+session's card on the Waiting screen and the permission card's edge, checked
+with a session at its turn (under Turn ended, with no number over the list) and
+again with a permission request open, on the home view and the Waiting screen,
+where the card shows in place, and in the conversation; rail
 rows one line of 30 pixels at 1440 pixels, light and dark, a stopped
 session's included, the mark first and the state's word last and whole; a
 Waiting on you row at the tree's third level showing at least 12 characters
@@ -46,7 +46,7 @@ of a long name, and the whole of one before an ending of a dash and eight
 characters, over made-up answers to the page's reads (`deepnames.mjs`; off
 macOS in the font bunki ships, since a runner's own can be far wider); the home
 view on opening, with the main
-area's right edge at the window's, Tab reaching the wordmark, the rail's
+area's right edge 8 pixels from the window's, Tab reaching the wordmark, the rail's
 controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
 on the rail and `--accent` in the main area, the wordmark, Esc and a second
 click going home, and the form in the main area; the type scale's sizes and
@@ -64,7 +64,7 @@ pinned to minimize, maximize and close, and every edge and a corner resizing
 it, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
-in its row and in the band (the band's count being the only count), its card
+in its row and counted over the list (the only count), its card
 naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
 lines, Decline and send running a `retask` without `--interrupt`, closing

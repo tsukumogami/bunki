@@ -224,17 +224,17 @@ test("with a failing item, the setup band shows its sentence and its fix as sele
     assert.deepEqual(fixes.map((e) => `${e.localName}:${e.textContent}`), [`code:${FIX}`]);
     assert.equal(elements(found).filter((e) => e.localName === "button").length, 0, "without the app's bridge the band has no button");
 
-    // The band is a child of the page's grid, after the top bar and before
-    // the rail and the main area, so it's there whichever view shows.
+    // The band is a child of the page's grid, over the main area and outside
+    // what scrolls in it, so it's there whichever view shows.
     const layout = byClass(root, "layout")[0];
     assert.ok(layout);
     const order = (layout.childNodes as unknown[]).filter((n): n is FakeElement => n instanceof FakeElement).map((e) => e.localName);
-    assert.deepEqual(order.slice(0, 4), ["header", "section", "aside", "main"]);
+    assert.deepEqual(order.slice(0, 4), ["header", "aside", "section", "main"]);
     assert.ok(found.parentNode === layout, "the band stands somewhere else");
   });
 });
 
-test("the stylesheet lets a setup band fix line be selected, puts the band on a row of its own across the page, and gives it no gold or danger", () => {
+test("the stylesheet lets a setup band fix line be selected, puts the band on a row of its own over the main area, and gives it no gold or danger", () => {
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
   const rules = readStylesheet(readFileSync(STYLES, "utf8"), STYLES).filter((n): n is Rule => n.type === "rule");
@@ -252,11 +252,12 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
     return found;
   };
   assert.equal(value(".setup-fix", "user-select"), "text");
-  // Selection is turned off only on the top bar, which the band isn't in.
+  // Selection is turned off only on the top bar and on the list's edge, which
+  // holds no text. The band is in neither.
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "user-select" && d.value !== "text") {
-        assert.deepEqual(r.selectors, [".topbar"], `${r.selectors.join(", ")} turns selection off`);
+        assert.ok([".topbar", ".list-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
       }
     }
   }
@@ -264,7 +265,8 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
   // theirs so they don't move into it while there's no band.
   assert.equal(value(".layout", "grid-template-rows"), "44px auto minmax(0, 1fr)");
   assert.equal(value(".setup-band", "grid-row"), "2");
-  assert.equal(value(".setup-band", "grid-column"), "1 / -1");
+  assert.equal(value(".setup-band", "grid-column"), "2");
+  assert.equal(value(".tasks", "grid-row"), "2 / -1", "the list starts under the top bar, beside the band");
   assert.equal(value(".column", "grid-row"), "3");
   for (const r of rules) {
     if (r.selectors.some((s) => s.includes(".setup-"))) {

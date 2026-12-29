@@ -128,8 +128,8 @@ export function StuckShape() {
 const stuckRow: Row = { word: "Stuck", className: "mark-stuck", shape: <StuckShape /> };
 
 // WaitMarkValue is the mark a session's wait draws in place of its harness
-// mark (waits.ts): Waiting on you, Replied, Will resume or Stuck.
-export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed";
+// mark (waits.ts): Waiting on you, Replied, Will resume, Stuck or Can't tell.
+export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 
 // goneReasons are niwa's reasons for refusing a message that say a part of the
 // session itself is gone: its instance, its job entry or its record. The

@@ -13,17 +13,15 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 `scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Waiting on you
-mark, a need's stop marks, the band and the permission request, and the danger tokens only on error and
+mark, a need's stop marks, the count, a card of the Waiting screen and the permission request, and the danger tokens only on error and
 refusal selectors and the button that removes a session (the class lists are
 `GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
-colour token needs a pair, and the design page has to hold it too. The band's
-items, its wait entries and need items (not its tree headings or Turn
-ended), take the design's gold left edge over `--rail-waiting-tint` (the
-design's 8% gold over the rail, as a hex per mode), its count the design's
-gold pill, and the permission card the design's surface, border, buttons and
+colour token needs a pair, and the design page has to hold it too. The count
+takes the design's gold pill, at `--t-bar`, only while somebody waits, and the
+permission card the design's surface, border, buttons and
 gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
 those rules with the design's. The four `.woff2` files under `ui/src/fonts/` are
 committed subsets; `ui/src/fonts/README.md` records each one's source,
@@ -76,7 +74,7 @@ or record is gone (`goneReasons`), and Can't tell for any other, with the
 reason's sentence in the row's title. A `gone` one reads Session gone whatever
 niwa refused it with. Of the states only Waiting on you is gold (`mark-asks`,
 the class `ui/scripts/css.mjs` lets take a gold token beside a need's stop
-marks, the band's and the permission card's): its diamond and sign (`mark-gold`,
+marks, the count's, a waiting session's and the permission card's): its diamond and sign (`mark-gold`,
 `mark-sign`) are the same pair on every surface. The parts knocked out of a
 need's stop mark (`mark-knock`) take the surface the mark sits on.
 
@@ -90,10 +88,28 @@ not 8. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.
 Everything else about the session is in the row's title (`rowTitle` in
 `ui/src/TaskList.tsx`). It leaves the state's word to the row, since a screen
-reader reads both, but for Waiting on you, which it says once. A band entry, whose second line says the state, draws its
-mark `wordless` too; a band heading's keeps its word for screen readers only.
-The list and the top bar are one panel (`--rail`) with no line between them;
+reader reads both, but for Waiting on you, which it says once.
+The title bar, the left side and the window's ground are one panel (`--rail`),
+which `.layout` draws, with no line between them;
 `desktop/src/shared/titlebar.ts` holds the same colours for the window's own
 controls.
+The main area lies on the panel as a sheet, and every screen in it is drawn on
+that; the "Starting" notice before there's a window to draw has none. The
+sheet's look is the class `sheet`, which one element has at a time and no other
+rule copies: its ground (`--sheet`), corners, edge and shadow. The edge is a
+shadow, not a border, since the reading place and the fold measure from the
+element's own edge. The class also gives what lies on it the sheet's colours under
+the usual names (`--surface`, `--canvas`, `--line`, `--sunken`, `--hover`,
+`--press`), so a card or a button is written as anywhere else, and each pair on a
+main surface in `ui/contrast.json` has its twin on the sheet. `.main` holds only
+the sheet's place: 8 pixels of panel beside and below it, and none below in a
+window up to 420 pixels high, where the text needs the height. A list laid over the
+page ends where the sheet ends, and has the panel's line (`--rail-line`) for an edge,
+but none under the title bar. The colour file
+takes no transparency, so the shadows are solid colours worked out over the panel.
+Scrollbars have no track: where they take room a square one would cover the
+sheet's corners. The colour leaves the bars macOS lays over the page as they are.
+`ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
+how the shadows' colours were worked out.
 `ui/test/mark.test.tsx` fails when two of the drawings are equal
 once class and colour are taken away, or differ from the design page's symbols.

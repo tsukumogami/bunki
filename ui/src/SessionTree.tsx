@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Group, Placed, TreeNode } from "./lineage";
 import { StuckShape } from "./Mark";
+import { settles } from "./settle";
 import type { TaskEntry } from "./types";
 import { unarmedHidden, type SessionWaits } from "./waits";
 
@@ -84,6 +85,7 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
       aria-label={toggleLabel(node.task.name, open)}
       title={toggleLabel(node.task.name, open)}
       onClick={() => fold.onToggle(node.task.id)}
+      {...settles(`toggle:${node.task.id}`)}
     >
       <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

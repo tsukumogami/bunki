@@ -9,11 +9,11 @@ import { Chooser } from "../src/Chooser";
 import { ContextPanel } from "../src/ContextPanel";
 import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
 import { HandOffNotice } from "../src/HandOffNotice";
-import { Home } from "../src/Home";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
 import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox";
+import { FoldButton, IconBar, ListMenu, type MenuItem } from "../src/Menu";
 import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
 import { PermissionCard } from "../src/PermissionCard";
@@ -21,6 +21,7 @@ import { QuestionSlot } from "../src/QuestionCard";
 import { SetupBand } from "../src/SetupBand";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
+import { WaitingCount } from "../src/WaitingScreen";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
 import type {
   Card,
@@ -38,6 +39,7 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { Home, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
 
 export const noop = () => {};
@@ -289,7 +291,7 @@ const wholeAsk: Need = {
     waiting: [{ text: "The release", shortened: false }],
   },
 };
-function askView(className: "band-need" | "home-need", state: Partial<AskState>): ReactElement {
+function askView(className: "home-need", state: Partial<AskState>): ReactElement {
   return (
     <NeedItem
       need={wholeAsk}
@@ -298,8 +300,8 @@ function askView(className: "band-need" | "home-need", state: Partial<AskState>)
       states={{ of: () => ({ open: true, all: false, ...state }), change: noop }}
       stop="none"
       raiser={undefined}
+      target="top"
       onSelect={noop}
-      selected={false}
       className={className}
     />
   );
@@ -334,9 +336,18 @@ const question: Question = {
 };
 const noAnswer = () => Promise.reject(new Error("no answer in this test"));
 
-// Place is where the window draws a view: in the rail, in the main area, or
-// as the whole page. The two regions have colours of their own.
-export type Place = "rail" | "main" | "page";
+// Place is where the window draws a view: in the rail, in the main area, on the
+// panel over both, or as the whole page. Each has colours of its own.
+export type Place = "rail" | "main" | "panel" | "page";
+
+// menuItems has an item in each state the menu and the bar can draw.
+const menuItems: MenuItem[] = [
+  { name: "new", label: "New session", short: "New", tip: "New session", onSelect: noop },
+  { name: "waiting", label: "Waiting on you", short: "Waiting", tip: "What waits on you", onSelect: noop, badge: { text: "2", says: "2 waiting", kind: "waiting" } },
+  { name: "chat", label: "Chat", short: "Chat", tip: "Back to the conversation", onSelect: noop, badge: { text: "1", says: "1 new reply", kind: "replies" } },
+  { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: noop, current: true },
+  { name: "workspaces", label: "Workspaces", short: "Workspaces", tip: "Workspaces", onSelect: noop, disabled: true },
+];
 
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
@@ -350,6 +361,16 @@ export const views: [string, ReactElement, Place?][] = [
   ["the home view, sessions waiting", <Home list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["the home view, nothing waiting", <Home list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
   ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
+  ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
+  ["the list's menu", <ListMenu items={menuItems} />, "rail"],
+  ["the bar of icons", <IconBar items={menuItems} />, "rail"],
+  ["the Waiting screen, sessions waiting", <WaitingScreen rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} />],
+  ["the Waiting screen, nothing waiting", <WaitingScreen rail={railFor(working)} onSelect={noop} />],
+  ["the Waiting screen, connection lost", <WaitingScreen rail={railFor(list, { lost: true })} onSelect={noop} />],
+  ["the Waiting screen, a tree with a need and a question", <WaitingScreen rail={treeRail} onSelect={noop} fetchFn={noFetch} />],
+  ["the count, sessions waiting", <WaitingCount waiting={railFor(list).waiting} lost={false} current={false} onOpen={noop} />, "rail"],
+  ["the count, on its screen", <WaitingCount waiting={railFor(list).waiting} lost={false} current={true} onOpen={noop} />, "rail"],
+  ["the count, nothing found so far", <WaitingCount waiting={railFor(null).waiting} lost={false} current={false} onOpen={noop} />, "rail"],
   ["the list, loading", <TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />, "rail"],
   ["the list, empty", <TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />, "rail"],
   ["the list, filled", <TaskList list={list} rail={railFor(list)} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />, "rail"],
@@ -506,8 +527,7 @@ export const views: [string, ReactElement, Place?][] = [
   ["the list, a session whose turn ended selected", <TaskList list={treeTasks} rail={treeRail} selected="ender" failed={false} onSelect={noop} />, "rail"],
   ["the list, the session that raised a question selected", <TaskList list={treeTasks} rail={treeRail} selected="worker" failed={false} onSelect={noop} />, "rail"],
   ["the home view, a tree with a need, a question and an ended turn", <Home list={treeTasks} rail={treeRail} onSelect={noop} onNew={noop} fetchFn={noFetch} />],
-  ["an open ask in the list", askView("band-need", {}), "rail"],
-  ["an open ask in the list, its command copied", askView("band-need", { all: true, copied: { what: "command", result: "copied" } }), "rail"],
+  ["an open ask in the home view, its command copied", askView("home-need", { all: true, copied: { what: "command", result: "copied" } })],
   ["an open ask in the home view", askView("home-need", {})],
   ["an open ask in the home view, a copy failed", askView("home-need", { all: true, copied: { what: "pending", result: "failed" } })],
   [
@@ -530,5 +550,6 @@ export const views: [string, ReactElement, Place?][] = [
   [
     "the setup band",
     <SetupBand items={[{ id: "niwa", state: "failing", sentence: "niwa isn't installed.", fix: ["brew install niwa"] }]} onCheckAgain={() => Promise.resolve(null)} />,
+    "panel",
   ],
 ];
