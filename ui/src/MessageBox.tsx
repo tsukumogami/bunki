@@ -1,11 +1,12 @@
-import { useContext, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
-import { Left } from "./conversationOrder";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { sendHeldNow, sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
+import { Left, OwnPlace } from "./conversationOrder";
 import { Icon } from "./Icon";
 import { modifier } from "./keys";
 import { settles } from "./settle";
 import { Drafts, warningsWith } from "./drafts";
-import type { Held, Mark } from "./types";
+import type { Held, Item, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
 export type Notice =
@@ -69,6 +70,10 @@ export function arrowSays(turn: Turn): string {
       return `Send when this turn ends. ${modifier()}+Enter, or a click here with ${modifier()}, interrupts it and sends now.`;
   }
 }
+
+// The words of the button that sends the waiting message at once.
+export const INTERRUPT_NOW = "Interrupt and send now";
+export const DECLINE_AND_SEND = "Decline and send";
 
 // What declining does, in the description of the button that does it.
 export const TURNS_DOWN = "Sending turns the question down.";
@@ -172,6 +177,14 @@ function heldKey(taskId: string, h: Held): string {
   return `${taskId} ${h.id} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
 }
 
+// recorded says whether the session's record has the message that was held, so the
+// conversation shows it as an ordinary one. The same words sent earlier don't
+// count.
+export function recorded(items: readonly Item[] | undefined, held: Held): boolean {
+  const from = Date.parse(held.last_attempt ?? held.created);
+  return items?.some((item) => item.kind === "prompt" && item.text?.trim() === held.text.trim() && Date.parse(item.time ?? "") >= from) === true;
+}
+
 interface Props {
   taskId: string;
   fetchFn: Fetch;
@@ -189,27 +202,42 @@ interface Props {
   lost?: boolean | undefined;
   // blocked is the sentence for why the task can't take messages any more,
   // or null when it can. The field stays, read-only, the arrow
-  // goes, and the sentence stands over the field with the notices; the held
-  // strip's Withdraw still works.
+  // goes, and the sentence stands over the field with the notices; the waiting
+  // message's Withdraw still works.
   blocked?: string | null | undefined;
   // gone says the session was removed; blocked is then its sentence, which
   // stands alone unless the box holds a text, which stays to be copied.
   gone?: boolean | undefined;
   // waits is what an open card waits for the person to answer.
   waits?: "question" | "permission" | undefined;
+  // waitsId is the id of that card's request or question. "Decline and send"
+  // names it, so a press never declines another one.
+  waitsId?: string | undefined;
+  // items are the conversation's, to tell when it shows the held message itself.
+  items?: readonly Item[] | undefined;
   // drafts keeps the box's text while the person is elsewhere; without it
   // the text goes with the box.
   drafts?: Drafts | undefined;
 }
 
 // MessageBox sends a message to the selected task, or holds it for the
-// turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, drafts: kept }: Props) {
+// turn's end. It draws the task's held message at the conversation's end, in
+// OwnPlace, since what's done with it there ends in the box.
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, waitsId, items, drafts: kept }: Props) {
   const [own] = useState(() => new Drafts());
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
   const { text, sending, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
   const [withdrawing, setWithdrawing] = useState(false);
+  // asked is the held message the person had sent at once. until is what the
+  // list said of it when the answer came: until the next list the message shows as
+  // being sent, so its button doesn't come back for a moment.
+  const [asked, setAsked] = useState<{ id: string; until?: Held | undefined } | null>(null);
+  const latest = useRef(held);
+  latest.current = held;
+  // turnedDown are the messages sent at once that declined a permission request.
+  const turnedDown = useRef(new Set<string>());
+  const place = useContext(OwnPlace);
   // notice is about something that left the box or couldn't be withdrawn. It
   // goes when the person leaves; what's about the text is in the draft's warnings.
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -240,7 +268,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         return;
       }
       if (held.state === "delivered") {
-        setNotice({ kind: "sent", text: held.text, declined: held.declined });
+        const sent = { kind: "sent", text: held.text, declined: held.declined } as const;
+        setNotice(turnedDown.current.has(held.id) ? { ...sent, requestDeclined: true } : sent);
       } else if (r.ok) {
         const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
         drafts.change(taskId, (d) => {
@@ -337,6 +366,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   };
 
   const withdraw = async (message: string) => {
+    if (withdrawing) {
+      return;
+    }
     setWithdrawing(true);
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
@@ -354,11 +386,50 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
+  const sendNow = async (message: string, mode: "interrupt" | "decline") => {
+    setAsked({ id: message });
+    setNotice(null);
+    const r = await sendHeldNow(fetchFn, taskId, message, mode, mode === "decline" ? (waitsId ?? "") : "");
+    if (r.result === "credential" || r.result === "not-sent") {
+      setAsked(null);
+      if (r.result === "credential") {
+        onRefused?.();
+      } else {
+        setNotice({ kind: "not-sent" });
+      }
+      return;
+    }
+    if (r.result === "delivered" && r.requestDeclined === true) {
+      turnedDown.current.add(message);
+    }
+    if (r.result === "held") {
+      setNotice({ kind: "held", waits: r.waits === true });
+    }
+    // Whatever came of it, the list has it: delivered, waiting still, or handed
+    // back with the reason, which then goes to the box.
+    setAsked({ id: message, until: latest.current });
+    onChanged?.();
+  };
+
+  const field = useRef<HTMLDivElement | null>(null);
+  const toField = () => field.current?.querySelectorAll("textarea")[0]?.focus({ preventScroll: true });
+
   if (gone && text === "") {
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
   }
   const why = notice?.kind === "held" ? notice : null;
+  const sendingHeld = held !== undefined && (held.state === "sending" || (asked?.id === held.id && (asked.until === undefined || asked.until === held)));
+  const bubble =
+    held === undefined || ((sendingHeld || held.state === "delivered") && recorded(items, held)) ? null : (
+      <HeldView
+        held={sendingHeld ? { ...held, state: "sending" } : held}
+        now={turn === null || isBlocked ? undefined : { turn, waits, waitsId, disabled: lost || withdrawing, onPress: (mode) => void sendNow(held.id, mode) }}
+        withdrawing={withdrawing}
+        onWithdraw={() => void withdraw(held.id)}
+        onFocusLost={toField}
+      />
+    );
   // Everything that comes and goes stands over the field, so the field and the
   // arrow keep their places as it does.
   return (
@@ -369,9 +440,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         void send(sendMode(turn, false));
       }}
     >
+      {place !== null && createPortal(bubble, place)}
       <div className="message-notes">
         <div>
-          {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
           {why !== null && <NoticeView notice={why} />}
           {warnings.map((w, i) => (
             <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
@@ -386,6 +457,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       </div>
       <div
         className="message-field"
+        ref={field}
         onMouseDown={(e) => {
           // The whole box looks like the field, so a press beside the text goes to it.
           if (e.target === e.currentTarget) {
@@ -440,33 +512,78 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   );
 }
 
-// HeldView shows a held message waiting or being sent, over the field, as the
-// person's messages look but for its edge. Its text is a text child, which React
-// escapes.
+// HeldView shows the held message as the conversation's last one: as the person's
+// messages look, but for its dashed edge and the buttons under it. Its text is a
+// text child, which React escapes. It's an aside so that the reading place finds it
+// (conversationOrder.ts).
 export function HeldView({
   held,
+  now,
   withdrawing,
   onWithdraw,
+  onFocusLost,
 }: {
   held: Held;
+  // now is what sending it at once takes; without it there's no button for that.
+  now?: HeldNow | undefined;
   withdrawing: boolean;
   onWithdraw: () => void;
+  // onFocusLost is told when the buttons go with the focus on one.
+  onFocusLost?: (() => void) | undefined;
 }) {
-  if (held.state !== "waiting" && held.state !== "sending") {
+  if (held.state === "returned") {
     return null;
   }
+  const waiting = held.state === "waiting";
   return (
-    <div className="held" role="status">
+    <aside className={waiting ? "held waiting" : "held"} role="status">
       <p className="text">{held.text}</p>
       <div className="held-when">
-        <p>{held.state === "sending" ? "Sending" : "Goes when this turn ends"}</p>
-        {held.state === "waiting" && (
-          <button type="button" disabled={withdrawing} onClick={onWithdraw}>
-            Withdraw
-          </button>
-        )}
+        <p>{waiting ? "Goes when this turn ends" : held.state === "delivered" ? "Sent" : "Sending"}</p>
+        {waiting && <HeldButtons id={held.id} now={now} withdrawing={withdrawing} onWithdraw={onWithdraw} onFocusLost={onFocusLost} />}
       </div>
-    </div>
+    </aside>
+  );
+}
+
+interface HeldNow {
+  turn: "working" | "waiting";
+  waits: "question" | "permission" | undefined;
+  waitsId: string | undefined;
+  disabled: boolean;
+  onPress: (mode: "interrupt" | "decline") => void;
+}
+
+// HeldButtons are what can be done with a message while it waits. Each is guarded
+// by what it does, to which message and to which request (settle.tsx), so one that
+// comes to mean something else takes no press meant for what it was. When they go
+// with the focus on one, the focus goes to the field.
+function HeldButtons({ id, now, withdrawing, onWithdraw, onFocusLost }: { id: string; now: HeldNow | undefined; withdrawing: boolean; onWithdraw: () => void; onFocusLost?: (() => void) | undefined }) {
+  const row = useRef<HTMLSpanElement | null>(null);
+  const lost = useRef(onFocusLost);
+  lost.current = onFocusLost;
+  useLayoutEffect(() => {
+    const own = row.current;
+    return () => {
+      if (own?.contains(document.activeElement) === true) {
+        lost.current?.();
+      }
+    };
+  }, []);
+  const mode = now?.turn === "waiting" ? "decline" : "interrupt";
+  const does = mode === "interrupt" ? undefined : now?.waits === "question" ? TURNS_DOWN : now?.waits === "permission" ? DECLINES_REQUEST : DECLINES;
+  return (
+    <span className="held-buttons" ref={row}>
+      {now !== undefined && (
+        <button type="button" title={does} disabled={now.disabled} onClick={() => now.onPress(mode)} {...settles(`held:${mode}:${now.waits ?? ""}:${now.waitsId ?? ""}:${id}`)}>
+          {mode === "decline" ? DECLINE_AND_SEND : INTERRUPT_NOW}
+        </button>
+      )}
+      {/* Not disabled while it runs: a browser takes the focus off a disabled button. */}
+      <button type="button" aria-disabled={withdrawing ? "true" : undefined} onClick={onWithdraw} {...settles(`withdraw:${id}`)}>
+        Withdraw
+      </button>
+    </span>
   );
 }
 

@@ -8,7 +8,7 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { COPY_FAILED } from "../src/HandOffNotice";
-import type { Need, TaskEntry } from "../src/types";
+import type { Held, Need, TaskEntry } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -113,6 +113,11 @@ class Page {
   // holds the messages it sent.
   arrow: number | undefined;
   posts: string[] = [];
+  // atOnce is where the waiting message's button is that sends it at once,
+  // undefined for nowhere.
+  atOnce: number | undefined;
+  // across is from where to where it goes in the line, undefined for the whole width.
+  across: readonly [number, number] | undefined;
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -129,6 +134,10 @@ class Page {
     if (init?.method === "POST" && input.endsWith("/messages")) {
       this.posts.push((JSON.parse(String(init.body)) as { text: string }).text);
       return reply({ result: "delivered", declined: [] });
+    }
+    if (init?.method === "POST" && input.endsWith("/held/h1/send")) {
+      this.posts.push((JSON.parse(String(init.body)) as { mode: string }).mode);
+      return reply({ result: "held", reason: "waiting", declined: [] });
     }
     if (input === "/api/tasks") {
       await this.listed;
@@ -184,6 +193,10 @@ class Page {
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
     if (this.arrow !== undefined && el.hasClass("message-send")) {
       return { top: this.arrow, bottom: this.arrow + ROW, left: this.main, right: 800 };
+    }
+    if (this.atOnce !== undefined && el.getAttribute("data-settles")?.startsWith("held:")) {
+      const [left, right] = this.across ?? [this.main, 800];
+      return { top: this.atOnce, bottom: this.atOnce + ROW, left, right };
     }
     if (this.spoken && el.hasClass("message-copy")) {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
@@ -263,6 +276,13 @@ class Page {
 
   async strike(el: FakeElement, key: "Enter" | " "): Promise<void> {
     await this.send(el, key === "Enter" ? ["keydown", "click", "keyup"] : ["keydown", "keyup", "click"], { key });
+  }
+
+  // sendsNow is the waiting message's button that sends it at once.
+  sendsNow(): FakeElement {
+    const found = this.find((e) => e.getAttribute("data-settles")?.startsWith("held:") === true)[0];
+    assert.ok(found, "a message waits");
+    return found;
   }
 
   sender(): FakeElement {
@@ -1340,6 +1360,62 @@ test("the arrow takes a click at once in a session opened from the list, away fr
     assert.deepEqual(page.posts, [DRAFT]);
   });
 });
+
+const WAITING: Held = { id: "h1", state: "waiting", text: "and the docs", declined: [], created: "2026-11-30T10:30:00Z" };
+
+for (const [name, mark, mode] of [["Decline and send", "waiting", "decline"], ["Interrupt and send now", "working", "interrupt"]] as const) {
+  test(`the second click of a double-click on an entry doesn't press ${name}, which came under it`, async (t) => {
+    await withPage(t, async (page) => {
+      page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
+      await page.refresh();
+      page.now += 5000;
+      page.atOnce = page.rect(page.entry("one")).top;
+      await page.press(page.entry("one"), "a click");
+      assert.equal(page.opened(), "one");
+      assert.equal(page.sendsNow().textContent, name);
+      page.now += 180;
+      await page.press(page.sendsNow(), "a click");
+      assert.deepEqual(page.posts, [], "the second click");
+      page.now += SETTLED - 180;
+      await page.press(page.sendsNow(), "a click");
+      assert.deepEqual(page.posts, [mode]);
+    });
+  });
+}
+
+// The button is laid out by hand: ACROSS is from where to where Chrome drew it, first
+// as "Interrupt and send now" and then as "Decline and send", in a window this wide.
+const ACROSS = [
+  [1200, [876, 1024], [912, 1024]],
+  [480, [230, 378], [266, 378]],
+] as const;
+
+for (const [wide, working, waiting] of ACROSS) {
+  test(`${wide} wide, a click meant for Interrupt and send now declines nothing within ${SETTLED} ms of the button saying Decline and send`, async (t) => {
+    await withPage(t, async (page) => {
+      const to = async (mark: "working" | "waiting", across: readonly [number, number]) => {
+        page.across = across;
+        page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
+        await page.refresh();
+      };
+      page.atOnce = 600;
+      await to("working", working);
+      await page.press(page.row("one"), "a click");
+      page.now += 5000;
+      assert.equal(page.sendsNow().textContent, "Interrupt and send now");
+      await to("waiting", waiting);
+      assert.equal(page.sendsNow().textContent, "Decline and send");
+      for (const wait of [0, 180, SETTLED - 181]) {
+        page.now += wait;
+        await page.press(page.sendsNow(), "a click");
+        assert.deepEqual(page.posts, []);
+      }
+      page.now += 1;
+      await page.press(page.sendsNow(), "a click");
+      assert.deepEqual(page.posts, ["decline"]);
+    });
+  });
+}
 
 for (const how of ["Enter", "Space"] as const) {
   test(`the arrow takes ${how} at once in a session just opened`, async (t) => {

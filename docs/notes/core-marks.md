@@ -129,12 +129,13 @@ shows Waiting on you as the gold diamond with an exclamation mark
 on it, a row of the mark table in `ui/src/Mark.tsx` that only that mark
 draws, counts the session in the one count of what waits on the person,
 over the list, shows the notice with a Copy control for the
-command, and says in the message box that a message goes when the turn ends
-(the arrow holds it), with a "Decline and send" button (the send mode `decline`)
-once there's a text, card or notice. "Decline and send" runs
-`niwa retask --json -- <target> <text>` without `--interrupt`, which ends
-the prompt the session is stopped on. "Interrupt and send" (`interrupt`), which
-the page offers for a Working task, adds `--interrupt`. Neither it nor a
+command, and says on the message box's arrow that a message waits for the turn's end
+(the arrow holds it). Under a message that waits stands "Decline and send"
+(`POST /api/tasks/{id}/held/{message}/send` with the mode `decline`), which runs
+`niwa retask --json -- <target> <text>` without `--interrupt` and so ends
+the prompt the session is stopped on. "Interrupt and send now" (`interrupt`), which
+stands there for a Working task, adds `--interrupt`, as Command or Control with Enter or a click does
+for a text in the box. Neither that nor a
 plain send (`now`) declines a wait bunki-core knows of: when bunki-core itself
 marks the task `waiting`, or holds a request for it, by the time the message
 comes, niwa isn't run. The message is held, and the answer carries the reason `waiting`, which the box says; with

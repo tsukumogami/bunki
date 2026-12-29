@@ -1221,6 +1221,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
               onChanged={started}
               drafts={drafts}
               waits={conversation?.card !== undefined ? "permission" : asking ? "question" : undefined}
+              waitsId={conversation?.card?.id ?? question?.id}
+              items={conversation?.items}
             />
           }
         />

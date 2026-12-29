@@ -493,26 +493,69 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
     if (resp.status === 503 && (await refusalReason(resp)) === "sessions-unreadable") {
       return { result: "not-sent" };
     }
-    const doc: unknown = resp.ok ? await resp.json() : null;
-    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
-    const str = (v: unknown) => (typeof v === "string" ? v : "");
-    switch (d.result) {
-      case "delivered":
-        return d.request_declined === true
-          ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
-          : { result: "delivered", declined: declinedList(d.declined) };
-      case "held":
-        return d.reason === "waiting" ? { result: "held", waits: true } : { result: "held" };
-      case "refused":
-        return {
-          result: "refused",
-          reason: str(d.reason),
-          sentence: str(d.sentence),
-          detail: str(d.detail),
-          ...(d.may_have_arrived === true ? { mayHaveArrived: true } : {}),
-        };
-    }
+    return await sendAnswer(resp);
+  } catch {
     return { result: "unreadable", sentence: UNREADABLE };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// sendAnswer reads the core's answer to a send.
+async function sendAnswer(resp: Response): Promise<SendResult> {
+  const doc: unknown = resp.ok ? await resp.json() : null;
+  const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  switch (d.result) {
+    case "delivered":
+      return d.request_declined === true
+        ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
+        : { result: "delivered", declined: declinedList(d.declined) };
+    case "held":
+      return d.reason === "waiting" ? { result: "held", waits: true } : { result: "held" };
+    case "refused":
+      return {
+        result: "refused",
+        reason: str(d.reason),
+        sentence: str(d.sentence),
+        detail: str(d.detail),
+        ...(d.may_have_arrived === true ? { mayHaveArrived: true } : {}),
+      };
+  }
+  return { result: "unreadable", sentence: UNREADABLE };
+}
+
+// SendHeldResult is what came of sending a held message at once: a send's
+// answer, or "elsewhere" when that message was already sent, being sent or taken
+// back, so nothing was sent now. After each but "credential" and "not-sent" the
+// list says where the message is.
+export type SendHeldResult = SendResult | { result: "elsewhere" };
+
+// sendHeldNow sends the task's held message with the id message before its turn's
+// end. request is the permission request or question a decline was offered for,
+// and empty for a wait in the session's terminal; the core leaves the message
+// waiting when it finds another one open.
+export async function sendHeldNow(fetchFn: Fetch, id: string, message: string, mode: "interrupt" | "decline", request: string): Promise<SendHeldResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/held/${encodeURIComponent(message)}/send`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, request }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
+    }
+    if (resp.status === 404 || (resp.status === 409 && (await refusalReason(resp)) === "sending")) {
+      return { result: "elsewhere" };
+    }
+    if (resp.status >= 400) {
+      return { result: "not-sent" };
+    }
+    return await sendAnswer(resp);
   } catch {
     return { result: "unreadable", sentence: UNREADABLE };
   } finally {

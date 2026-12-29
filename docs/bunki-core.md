@@ -59,8 +59,9 @@ during, or one it finds still running when it starts, shows as cut off.
 ### Sending a message
 
 A message goes to a session through `niwa retask`. While a session is Working
-you choose between interrupting it and holding the message until its turn ends,
-the default. A send that finds the session still working is held too, and so is
+the message is held until its turn ends, unless you send it with Command (Control
+elsewhere than on a Mac), which interrupts the session. A held message can still
+be sent at once, or taken back. A send that finds the session still working is held too, and so is
 one that finds it waiting on you: only "Decline and send" declines what it waits
 on. bunki
 keeps one held message per session, survives its own restart with it, and

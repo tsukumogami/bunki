@@ -1646,7 +1646,7 @@ code,
 }
 
 .held-when button {
-  padding: 0 var(--s-1);
+  padding: var(--s-1);
   border: 0;
   border-radius: var(--r-1);
   background: none;
@@ -1687,17 +1687,18 @@ code,
   margin-top: var(--s-4);
 }
 
-/* A message held for the turn's end looks as it will once it's sent, but for the
- * dashed edge. */
-.message-box .held {
+/* A message held for the turn's end stands at the conversation's end and looks as it
+ * will once it's sent, but for the dashed edge. */
+.conversation-own > .held {
   display: grid;
   justify-items: end;
-  gap: var(--s-1);
+  margin-bottom: var(--s-2);
   padding: 0;
   border: 0;
 }
 
-.message-box .held > .text {
+.conversation-own > .held > .text {
+  position: relative;
   max-width: 80%;
   margin: 0;
   padding: 8px 13px;
@@ -1707,9 +1708,41 @@ code,
   box-sizing: border-box;
 }
 
+/* As high without its buttons, so nothing moves as they go. */
 .held-when {
+  min-height: 1.625rem;
+}
+
+/* While it waits a second edge over the first comes and goes, slowly. */
+.held.waiting > .text::after {
+  position: absolute;
+  inset: -1px;
+  border: 1px dashed var(--accent);
+  border-radius: inherit;
+  opacity: 0;
+  animation: held-waits 2.4s ease-in-out infinite alternate;
+  content: "";
+  pointer-events: none;
+}
+
+@keyframes held-waits {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .held.waiting > .text::after {
+    animation: none;
+  }
+}
+
+.held-when,
+.held-buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--s-2);
   color: var(--ink-3);
   font-size: var(--t-word);

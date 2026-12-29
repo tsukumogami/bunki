@@ -54,7 +54,7 @@ test("nothing but the sheet has its ground, its edge or its shadow, but for the 
   }
   // The one ground that lies on the sheet is under what was sent to a session, or
   // waits to be.
-  assert.deepEqual(users("--sheet-bubble"), [".prompt > .text", ".message-box .held > .text"]);
+  assert.deepEqual(users("--sheet-bubble"), [".prompt > .text", ".conversation-own > .held > .text"]);
   assert.deepEqual(
     ["border", "border-radius", "background", "box-shadow", "padding"].filter((p) => of(".main .new-task")[p] !== undefined),
     [],

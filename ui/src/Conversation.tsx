@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type Key
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
-import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
+import { Left, OwnPlace, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { MessageTools } from "./MessageTools";
 import { PRESENCE_FAILED } from "./presence";
@@ -492,6 +492,7 @@ export function Conversation({
   }, []);
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
+  const [own, setOwn] = useState<HTMLElement | null>(null);
   const { button, low, lid, toNewest, left, show, view } = useReadingPlace(column, cards);
   // The person has to see what came of a removal, wherever they've scrolled to.
   // This stands after useReadingPlace so that it runs after its hold.
@@ -559,9 +560,9 @@ export function Conversation({
         <div className="conversation-column" ref={column} role="group" aria-labelledby={`${id}title`} tabIndex={0}>
           <div className="conversation-flow">
             {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
-            {/* The page's own messages go here, after the last item and before
-                the cards. It's empty as yet. */}
-            <div className="conversation-own" />
+            {/* The message box draws the message that waits here, after the
+                last item and before the cards. */}
+            <div className="conversation-own" ref={setOwn} />
             <div className="conversation-cards" ref={cards}>
               <InColumn value={view}>{card}</InColumn>
             </div>
@@ -570,7 +571,9 @@ export function Conversation({
         </div>
       </div>
       <div className="conversation-foot">
-        <Left value={left}>{footer}</Left>
+        <OwnPlace value={own}>
+          <Left value={left}>{footer}</Left>
+        </OwnPlace>
       </div>
       {low && newest}
     </section>

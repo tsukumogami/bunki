@@ -11,8 +11,8 @@ import { NOT_OPEN } from "./QuestionCard";
 // (data-item in Conversation.tsx), so the same item is found after a redraw.
 export const ITEM_ATTRIBUTE = "data-item";
 
-// Box is where an item or a card sits on the screen. key
-// is an item's id, or a card's element: another request is another card.
+// Box is where an item, the message that waits or a card sits on the screen. key
+// is an item's id, or the element: another request is another card.
 export interface Box {
   key: string | Element;
   top: number;
@@ -240,6 +240,8 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     const id = el.getAttribute(ITEM_ATTRIBUTE);
     return id === null ? [] : [box(id, el)];
   });
+  // The person's message that waits stands between the two (HeldView).
+  const waiting = Array.from(column.querySelectorAll("aside")).map((el) => box(el, el));
   const shown = Array.from(cards?.querySelectorAll("section") ?? [])
     .map((el) => box(el, el))
     .filter((b) => b.bottom > b.top);
@@ -256,7 +258,7 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     scrollHeight: el.scrollHeight,
     top,
     bottom,
-    boxes: [...items, ...shown],
+    boxes: [...items, ...waiting, ...shown],
     card,
     reached: card === undefined ? 0 : reach(card.key as Element),
     cards: shown.map((b) => b.key as Element),
@@ -271,6 +273,10 @@ const startOf = (el: HTMLElement, card: Element) => el.scrollTop + card.getBound
 function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
   return a.length === b.length && a.every((el, i) => el === b[i]);
 }
+
+// OwnPlace is the element after the conversation's last item, where the message box
+// draws the person's message that waits. It's null until the column is there.
+export const OwnPlace = createContext<HTMLElement | null>(null);
 
 // Left is told when a message leaves the box, delivered or held, so the view
 // goes to the end, where it shows.

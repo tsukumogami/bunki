@@ -72,7 +72,7 @@ holder included: the turn's end carries how many were raised (`Event.Raised`), a
 So the text's own turn keeps its requests, and a lock keeps any other message back
 meanwhile. With nothing open it stops nothing; `Manager.InterruptAndSend` is the
 same act for a person who wants the turn stopped either way. The window's
-"Interrupt and send" never gets that far with something open: the message is held
+message that's to interrupt never gets that far with something open: it's held
 instead ("Messages from the window", below). Only a request that opens after that
 look is declined by it. What came of either act
 (`Sent`) says whether a request was declined and whether the text still waits

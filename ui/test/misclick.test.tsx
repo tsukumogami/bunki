@@ -14,7 +14,7 @@ import { act, type ComponentProps } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import type { Card, Item, Need, Question, TaskEntry } from "../src/types";
+import type { Card, Held, Item, Need, Question, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, FakeNode, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -115,7 +115,7 @@ interface Rect {
   right: number;
 }
 
-const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button"]);
+const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button", "aside"]);
 const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 
 // Layout stacks the main area's blocks, one under the other, in a region
@@ -338,6 +338,9 @@ class Layout {
     if (el.parentNode === this.main && el.textContent.startsWith("Started.")) {
       return 24 + this.noticed;
     }
+    if (el.hasClass("held-when")) {
+      return 30;
+    }
     const inside = this.blocks(el);
     const own = inside.length === 0 ? 24 : inside.reduce((sum, c) => sum + this.height(c), 0);
     const more = el.hasClass("permission-card") ? this.below : el.hasClass("conversation-flow") ? this.under : el.hasClass("conversation-foot") ? -20 * this.wrapped : 0;
@@ -357,6 +360,15 @@ class Layout {
       return { top: -9999, bottom: -9999, left: -9999, right: -9999 };
     }
     const outer = this.rect(parent);
+    // The held message's buttons stand where a card's do, across, with the words
+    // before them out of the way.
+    if (parent.hasClass("held-buttons")) {
+      const left = el.textContent === "Withdraw" ? 108 : 0;
+      return { ...outer, left, right: left + 100 };
+    }
+    if (parent.hasClass("held-when")) {
+      return el.localName === "p" ? { ...outer, left: 300 } : { ...outer, right: 300 };
+    }
     if (!BLOCKS.has(el.localName)) {
       return outer;
     }
@@ -402,7 +414,7 @@ class Layout {
         return lid;
       }
       const next = found.childNodes.find((c): c is FakeElement => {
-        if (!(c instanceof FakeElement) || c.hasAttribute("hidden") || (!BLOCKS.has(c.localName) && c.localName !== "a")) {
+        if (!(c instanceof FakeElement) || c.hasAttribute("hidden") || (!BLOCKS.has(c.localName) && c.localName !== "a" && !c.hasClass("held-buttons"))) {
           return false;
         }
         const r = this.rect(c);
@@ -442,6 +454,11 @@ class FakeCore {
     if (init?.method === "POST" && input.endsWith("/messages")) {
       this.sent.push(String(init.body));
       return reply(200, { result: "held", declined: [] });
+    }
+    // A held message, sent at once or taken back.
+    if (init?.method === "DELETE" || (init?.method === "POST" && input.endsWith("/send"))) {
+      this.sent.push([init.method, input, init.body].filter((part) => part !== undefined).join(" "));
+      return reply(200, init.method === "DELETE" ? { text: "" } : { result: "held", reason: "waiting", declined: [] });
     }
     if (input === "/api/tasks" && init?.method === "POST" && this.starts !== null) {
       this.tasks = [...this.tasks, this.starts];
@@ -4150,3 +4167,200 @@ for (const name of BUTTONS) {
     });
   });
 }
+
+// The message that waits, at the conversation's end, and its buttons.
+const heldMessage = (id: string): Held => ({ id, state: "waiting", text: "And the docs.", declined: [], created: "2026-11-30T10:06:00Z" });
+
+const NOW = "/api/tasks/alpha/held/h1/send";
+// Each button: what the session does while it shows, where it is across, and what
+// a press on it sends.
+const ON_HELD = [
+  ["Interrupt and send now", {}, 50, `POST ${NOW} {"mode":"interrupt","request":""}`],
+  ["Decline and send", { mark: "waiting", wait: { kind: "permission", card: false } }, 50, `POST ${NOW} {"mode":"decline","request":""}`],
+  ["Withdraw", {}, 158, "DELETE /api/tasks/alpha/held?message=h1"],
+] as const;
+
+for (const [name, mark, x, sends] of ON_HELD) {
+  // holding is a core whose session is open with the message held or not.
+  const holding = (held: boolean): FakeCore => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, { ...mark, ...(held ? { held: heldMessage("h1") } : {}) })];
+    core.items.set("alpha", messages(12));
+    return core;
+  };
+
+  test(`${name} takes no press for ${SETTLED} ms after the waiting message comes`, async (t) => {
+    const core = holding(false);
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      core.tasks = holding(true).tasks;
+      await page.refresh();
+      const at = page.middle(page.button(name), x);
+      for (const wait of [0, 180, SETTLED - 181]) {
+        page.now += wait;
+        await page.clickAt(at);
+        await page.type(page.button(name), "Enter");
+        assert.deepEqual(core.sent, [], "too soon");
+      }
+      page.now += 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [sends]);
+    });
+  });
+
+  test(`${name} takes no press for ${SETTLED} ms after it moves, nor one begun before that`, async (t) => {
+    const core = holding(true);
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      const was = page.middle(page.button(name), x);
+      const on = await page.down(was);
+      assert.ok(on === page.button(name), "the pointer is on it");
+      // The window gets another size, and the conversation's end with it.
+      await page.resize(1);
+      const at = page.middle(page.button(name), x);
+      assert.notEqual(at.y, was.y, "it moved");
+      await page.up(on);
+      assert.deepEqual(core.sent, [], "begun before the move");
+      page.now += SETTLED - 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [], "too soon after the move");
+      page.now += 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [sends]);
+    });
+  });
+
+  test(`a press where ${name} just was reaches nothing as the waiting message becomes an ordinary one`, async (t) => {
+    const prompt: Item = { id: "p1", kind: "prompt", time: "2026-11-30T10:07:00Z", text: "And the docs." };
+    const answers = messages(3).map((item, i) => ({ ...item, id: `a${i}`, text: `Answer ${i}.` }));
+    // What comes with it: nothing, answers, or a card, whose buttons stand here
+    // just where this one was across.
+    for (const [what, more, asks] of [
+      ["nothing else", [], false],
+      ["an answer", answers.slice(0, 1), false],
+      ["three answers", answers, false],
+      ["a request", [], true],
+    ] as const) {
+      for (const under of [0, 30, 60, 90, 120]) {
+        const core = holding(true);
+        await withPage(t, core, async (page) => {
+          page.layout.below = under;
+          await page.select("alpha");
+          const at = page.middle(page.button(name), x);
+          const reached: string[] = [];
+          page.root.addEventListener("click", ((e: FakeEvent) => {
+            for (let n = e.target; n instanceof FakeElement; n = n.parentNode) {
+              if (n.localName === "button" || n.localName === "a") {
+                reached.push(n.textContent || n.className);
+              }
+            }
+          }) as never);
+          core.tasks = [task("alpha", 0, asks ? PERMISSION : {})];
+          core.items.set("alpha", [...messages(12), prompt, ...more]);
+          if (asks) {
+            core.cards.set("alpha", card("r1", 2));
+          }
+          await page.refresh();
+          assert.equal(page.find((e) => e.hasClass("held")).length, 0, "it's an ordinary message now");
+          for (const wait of [0, 180, SETTLED - 181]) {
+            page.now += wait;
+            await page.clickAt(at);
+            assert.deepEqual([reached, core.sent, core.answers], [[], [], []], `with ${what}, ${under} pixels under a card's buttons`);
+          }
+        });
+      }
+    }
+  });
+}
+
+test("a press on Interrupt and send now that ends once it says Decline and send does neither, and the new button waits its time", async (t) => {
+  const core = new FakeCore();
+  const held = heldMessage("h1");
+  core.tasks = [task("alpha", 0, { held })];
+  core.items.set("alpha", messages(12));
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const at = page.middle(page.button("Interrupt and send now"), 50);
+    const on = await page.down(at);
+    core.tasks = [task("alpha", 0, { mark: "waiting", wait: { kind: "permission", card: false }, held })];
+    await page.refresh();
+    assert.ok(page.button("Decline and send") === on, "the same button says something else, in the same place");
+    await page.up(on);
+    assert.deepEqual(core.sent, [], "begun before the change");
+    page.now += SETTLED - 1;
+    await page.clickAt(at);
+    assert.deepEqual(core.sent, [], "too soon after the change");
+    page.now += 1;
+    await page.clickAt(at);
+    assert.deepEqual(core.sent, [`POST ${NOW} {"mode":"decline","request":""}`]);
+  });
+});
+
+// Both say Decline and send, in the same place, before and after.
+for (const [kind, mark, raise] of [
+  ["request", PERMISSION, (core: FakeCore, id: string) => core.cards.set("alpha", card(id, 2))],
+  ["question", ASKS, (core: FakeCore, id: string) => core.questions.set("alpha", { ...question(2), id })],
+] as const) {
+  test(`Decline and send takes no press for ${SETTLED} ms after another ${kind} takes the place of the one it was for, and then names the new one`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, { ...mark, held: heldMessage("h1") })];
+    core.items.set("alpha", messages(12));
+    raise(core, "w1");
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      const at = page.middle(page.button("Decline and send"), 50);
+      raise(core, "w2");
+      await page.refresh();
+      assert.deepEqual(page.middle(page.button("Decline and send"), 50), at, "it stands where it stood");
+      page.now += SETTLED - 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [], "a press meant for the first one");
+      page.now += 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [`POST ${NOW} {"mode":"decline","request":"w2"}`]);
+    });
+  });
+}
+
+test(`Withdraw takes no press for ${SETTLED} ms after another message takes the place of the one it was for`, async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("alpha", 0, { held: heldMessage("h1") })];
+  core.items.set("alpha", messages(12));
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const at = page.middle(page.button("Withdraw"), 158);
+    core.tasks = [task("alpha", 0, { held: heldMessage("h2") })];
+    await page.refresh();
+    page.now += SETTLED - 1;
+    await page.clickAt(at);
+    assert.deepEqual(core.sent, []);
+    page.now += 1;
+    await page.clickAt(at);
+    assert.deepEqual(core.sent, ["DELETE /api/tasks/alpha/held?message=h2"]);
+  });
+});
+
+test("a card that moves as the waiting message goes takes no press until it has settled", async (t) => {
+  for (const name of BUTTONS) {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, { ...PERMISSION, held: heldMessage("h1") })];
+    core.items.set("alpha", messages(12));
+    core.cards.set("alpha", card("r1", 2));
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await page.scrollTo(-30);
+      page.now += LATER;
+      const at = () => page.middle(page.button(name), ACROSS[name]);
+      const was = at();
+      core.tasks = [task("alpha", 0, PERMISSION)];
+      await page.refresh();
+      assert.notEqual(at().y, was.y, "the card moved");
+      page.now += AT_ONCE;
+      await page.clickAt(at());
+      assert.deepEqual(core.answers, [], name);
+      page.now += LATER;
+      await page.clickAt(at());
+      assert.equal(core.answers.length, 1);
+    });
+  }
+});

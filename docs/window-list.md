@@ -767,7 +767,7 @@ sessions have had such lines since.
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" fdd86f5758aa
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a92b3072cf3d
 - test: `core/internal/permreq/permreq_test.go` "TestLinesKeepTheNewest200" 8b7499c1ef9c
 - hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
   prompt and the reply are both there, in order. Hosted tests can't show it: they write the
@@ -818,7 +818,7 @@ message box. In a low window the header, the messages and the message
 box scroll as one, and what arrives while someone types there leaves the field where it is.
 
 - test: `ui/test/boxplace.test.tsx` "on a low window a conversation shows its end over the strip, follows it, and stays with the line being read" a0713013e46f
-- test: `ui/test/boxplace.test.tsx` "on a low window a card that arrives while the person types moves neither the field nor the view to itself, and no key in the field answers it" c6689a099115
+- test: `ui/test/boxplace.test.tsx` "on a low window a card that arrives while the person types moves neither the field nor the view to itself, and no key in the field answers it" e8e76340bb7e
 - test: `ui/test/boxplace.test.tsx` "on a low window ${tall} high with ${count} on it, ${name} coming while the person types leaves the field where it is" e79a3b192de9
 - test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" d5a18f38746c
 - test: `ui/test/misclick.test.tsx` "the button to the newest end takes no press for 700 ms after it comes" 811dd45b9736
@@ -919,16 +919,19 @@ Write a message to a session that has finished its turn, isn't running or is mar
 send it. The session gets exactly that text, and the window says it was sent. When a click
 opens the session and the arrow comes where that click was, or just beside it, a click on the arrow
 does nothing for 700 ms, so a double-click on a session doesn't send the draft in its box. The same
-holds when the arrow comes later than the session. Enter and Space on the arrow send at once.
+holds when the arrow comes later than the session. Enter and Space on the arrow send at once. In the
+field Enter sends too, and Shift with Enter starts a new line. An Enter that belongs to a text being
+put together by an input method or a dead key, or that repeats while it's held down, sends nothing.
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c
 - test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 76a5a154ae4c
-- test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 549733db5941
+- test: `ui/test/held.test.tsx` "Enter with ${what} sends nothing" b78e8a2dc67b
+- test: `ui/test/held.test.tsx` "Enter while a dead key waits for its letter sends nothing, and the next one sends" f6700dca68db
 - test: `core/cmd/bunki-core/send_test.go` "TestSendToASessionNotRunningOrUnknown" 6290e0c16119
-- test: `ui/test/cannotmessage.test.tsx` "a message to a session marked ${mark} goes out at once, with no choice to make, and shows as sent" db3087928827
+- test: `ui/test/cannotmessage.test.tsx` "a message to a session marked ${mark} goes out at once, and shows as sent" 8982834d8271
 - hand: Send a message once the session's turn has ended. Passes when the send answers
   delivered and the session replies to that text. Hosted tests can't show it: their niwa is a
   stand-in, and no session answers.
@@ -941,11 +944,14 @@ holds when the arrow comes later than the session. Enter and Space on the arrow 
 ### hold-a-message
 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
-take it back before then. The arrow does that whenever the session works or waits, and a line under
-the field says so. Right after the session opens, the arrow and the button that sends at once are
-held back from a double-click, as when sending a message. That button also takes no press for a
-moment when "Interrupt and send" becomes "Decline and send". The field, the arrow and the button
-stay where they are as a turn starts or ends. When bunki fails to take back a message it
+take it back before then. Enter and the arrow do that whenever the session works or waits, and the
+arrow's hover text says so. The message stands at the conversation's end with a dashed edge, over an
+open card, and "Withdraw" under it puts its text back in the box. At the turn's end it says that it's
+being sent, and stays until the conversation shows it as sent. Its buttons take no press for 700 ms
+after they come, move or change, "Interrupt and send now" turning into "Decline and send" included,
+nor does anything where they stood once the message is an ordinary one. Right after
+the session opens the arrow is held back from a double-click, as when sending a message. The field
+and the arrow stay where they are as a turn starts or ends. When bunki fails to take back a message it
 still holds, the window says so. A second message left while the first still waits is added to it, and one sent at once to a
 session that turns out to be busy is held too. So is one sent, as an interrupt or not, to a session
 that has meanwhile stopped on a person: it declines nothing, and the window says why it waits. An
@@ -959,13 +965,21 @@ was sent.
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldBesideReturned" 13e622d5582a
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessageAfterAnInterrupt" a84772c86799
-- test: `ui/test/held.test.tsx` "while the session works the arrow holds a message, and a button that's there once there's text interrupts" 4fbb4b6ca411
-- test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" e2b9c9021a8e
-- test: `ui/test/held.test.tsx` "the held strip shows a waiting message with a withdraw control, and a sending one without" 91a7005a2bba
+- test: `ui/test/held.test.tsx` "a message is held while the session works or waits, and only one that works can be interrupted" c5bb7683e7d3
+- test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" 1898475e8ff2
+- test: `ui/test/held.test.tsx` "the held message shows with Withdraw while it waits, and without once it's being sent or sent" e8ab9a4584e0
+- test: `ui/test/held.test.tsx` "two messages held one after the other stand as one, with a blank line between them and the buttons once" 2da7f29d5613
+- test: `ui/test/held.test.tsx` "the message at the conversation's end goes as the conversation shows it as an ordinary one, not for the same words sent before" 21a509663fee
+- test: `ui/test/boxplace.test.tsx` "the waiting message ${name} stands after the newest item, and coming, being sent and going it moves neither the box, nor the card, nor the line being read" ca6bba8b3c5a
+- test: `ui/test/misclick.test.tsx` "${name} takes no press for ${SETTLED} ms after the waiting message comes" 01cf491d3b41
+- test: `ui/test/misclick.test.tsx` "${name} takes no press for ${SETTLED} ms after it moves, nor one begun before that" 99e39b9439bd
+- test: `ui/test/misclick.test.tsx` "a press where ${name} just was reaches nothing as the waiting message becomes an ordinary one" 06ff532fd5c7
+- test: `ui/test/misclick.test.tsx` "Withdraw takes no press for ${SETTLED} ms after another message takes the place of the one it was for" e45fecbd9263
+- test: `ui/test/misclick.test.tsx` "a card that moves as the waiting message goes takes no press until it has settled" 91f067150197
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" a8a09e7ee57c
-- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry doesn't press ${name}, which came under it" e9970b29a681
-- test: `ui/test/waiting.test.tsx` "for a Waiting task the line says when a message goes, and only the button beside it, which says so, declines the wait" fa09f6408106
-- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 8b0164610f0f
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry doesn't press ${name}, which came under it" ec6b8b8897bd
+- test: `ui/test/waiting.test.tsx` "the box of a Waiting task offers nothing that declines the wait, and Send says a message waits" 3544ca8d12ac
+- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 2ac2c9cca017
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence over the field and no Send, and its held message can still be withdrawn" 98149563307f
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
@@ -976,27 +990,39 @@ was sent.
 - test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclines" 795133311d3f
 - test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclinesInAnOwnSession" c6d3a75ac76b
 - test: `ui/test/held.test.tsx` "a plain send that finds the session waiting on the person is held, and the window says that's why" da5d66ebe148
-- test: `ui/test/held.test.tsx` "an interrupt that finds the session waiting on the person is held, and the window says that's why" 3ec1b2f36595
-- test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
-- test: `ui/test/held.test.tsx` "why a message is held follows the session: one that worked and now waits says it waits" 9051794704d4
-- test: `ui/test/settle.test.tsx` "${wide} wide, a click meant for Interrupt and send declines nothing within ${SETTLED} ms of the button saying Decline and send" 61c630865d99
-- test: `ui/test/boxplace.test.tsx` "the line under the message field is there whatever the session does, with words or without, and the styles give it a row's height" 93ebaca12339
+- test: `ui/test/held.test.tsx` "an interrupt that finds the session waiting on the person is held, and the window says that's why" fc322861e228
+- test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" 3ac0db30469d
+- test: `ui/test/held.test.tsx` "why a message is held follows the session: one that worked and now waits says it waits" e5e06ac88cb4
+- test: `ui/test/settle.test.tsx` "${wide} wide, a click meant for Interrupt and send now declines nothing within ${SETTLED} ms of the button saying Decline and send" f723d5ce6852
+- test: `ui/test/boxplace.test.tsx` "nothing stands under the message field, and the styles give the room under it" 6342d17a5799
+- test: `ui/test/boxplace.test.tsx` "the field and the arrow stay where they are as the session starts, works, waits and ends its turn, with a text and without" a2eb14b07fd8
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
   tests can't show it: their niwa is a stand-in that decides itself when a session is busy.
 
 ### interrupt-a-session
 
-Stop what a working session is doing and give it a message to act on instead. Once something is
-typed, "Interrupt and send" stands at the end of the line under the field and sends that one message
-at once. The focus is in the field again afterwards.
+Stop what a working session is doing and give it a message to act on instead: with Command on a Mac
+and Control elsewhere, held with Enter or with a click on the arrow (on a Mac Control works with
+Enter too), or afterwards with "Interrupt and send now" under a message that waits. The arrow's hover
+text names the keys. While the session waits on a person the keys hold the message and decline
+nothing. The focus is in the field afterwards. A message sent this way goes once, also when two
+windows send it, and one that can't go comes back to the box with the reason.
 
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
-- test: `ui/test/held.test.tsx` "while the session works the arrow holds a message, and a button that's there once there's text interrupts" 4fbb4b6ca411
-- test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" e2b9c9021a8e
-- test: `ui/test/misclick.test.tsx` "the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that" ea08e5d24501
-- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" df82db659bae
+- test: `ui/test/held.test.tsx` "a message is held while the session works or waits, and only one that works can be interrupted" c5bb7683e7d3
+- test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" 1898475e8ff2
+- test: `ui/test/held.test.tsx` "marked ${mark}, Enter and a click send as ${plain}, with Control or Command as ${atOnce}" 8668595cd253
+- test: `ui/test/held.test.tsx` "Send says how a message goes at once only while there's work to interrupt, with this system's key" ffcee0a827d9
+- test: `ui/test/held.test.tsx` "marked ${mark}, with ${waits ?? "nothing"} open, the waiting message offers ${offers}" bbf0888524c1
+- test: `ui/test/held.test.tsx` "${label}${waitsId === undefined ? "" : " on a request"} sends the message once by its id, and it says Sending until the list has what came of it" 32436faa493b
+- test: `ui/test/held.test.tsx` "a message that couldn't be sent at once goes back to the box with the reason, after what's there" 75a50dd77290
+- test: `ui/test/held.test.tsx` "${label} pressed from the keyboard leaves the focus in the message field as the buttons go" 50f324bc3dfd
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldNow" 93dcda7a6056
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage" fa907617c75d
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldTwiceSendsOnce" 2e666c048f74
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldFromManyWindowsAtOnce" 9fd1cba8bc07
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes
   when the session replies to the message and the command was never let finish. Hosted tests
   can't show it: whether a turn really stops is up to niwa and Claude Code.
@@ -1024,8 +1050,8 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" 0fe38d5e960d
 - test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" e3118d64f8fa
 - test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" af72b39ecf92
-- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" b00ea9cddac4
-- test: `ui/test/held.test.tsx` "a send that didn't go keeps the text and both ways to send it, for a retry" 42c7dee33db0
+- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" de9420ad2160
+- test: `ui/test/held.test.tsx` "a send that didn't go keeps the text and both ways to send it, for a retry" 6fc261c60c18
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence over the field and no Send, and its held message can still be withdrawn" 98149563307f
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
@@ -1098,7 +1124,7 @@ hover and with the focus on it.
 - test: `ui/test/waitingcount.test.tsx` "the count, the rows, the Waiting screen and Overview say the same, before an answer and after it" 251cedf6057f
 - test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 087caf149694
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session says so and reads the conversation again" f9224b721be8
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" fdd86f5758aa
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a92b3072cf3d
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 22066cbae6aa
 - test: `ui/test/permission.test.tsx` "Allow once posts allow and reads the conversation again" 08631bc05c8e
 - test: `ui/test/permission.test.tsx` "Deny on a shortened card posts deny without Show all" 8cdf8121f221
@@ -1155,7 +1181,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 2f63ce2f7ae4
 - test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `ui/test/misclick.test.tsx` "the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does" 40d1eae68e3e
-- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 8b0164610f0f
+- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 2ac2c9cca017
 - test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 5a6726e24b01
 
 ### answer-a-question
@@ -1191,7 +1217,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/question.test.tsx` "page: a question answered in the terminal keeps the hand-off notice and its command" fff2c7d61fe0
 - test: `ui/test/question.test.tsx` "a question answered in the session's terminal shows in full with nothing to click and says why" 3f65a47ce9a8
 - test: `ui/test/question.test.tsx` "page: words typed for a question that ended elsewhere stay until the person leaves the conversation" 052997ba5252
-- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" b00ea9cddac4
+- test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" de9420ad2160
 - test: `ui/test/misclick.test.tsx` "a question arriving with the pointer on ${place.name}: it ${MEANT}" 235285c351d6
 - test: `ui/test/misclick.test.tsx` "a second click on ${name} as the question under the card moves up into its place: the question ${MEANT}" 2cda90ce30c7
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it" 4a93760cf365
@@ -1204,18 +1230,20 @@ for something else, landing just as the question appears or moves, answers nothi
 ### decline-with-a-message
 
 When a session waits on a permission request or a question, turn it down by sending a message that
-says what to do instead. Once something is typed, "Decline and send" stands at the end of the line
-under the field and does that for this one message. A press does nothing for 700 ms after the page
-shows another request or question in the place of the one before. The focus is in the field again
-afterwards.
+says what to do instead. The message is held first and stands at the conversation's end, where
+"Decline and send" sends it; its hover text says what it turns down. A press does nothing for 700 ms
+after the page shows another request or question in the place of the one before, and when another is
+open by the time bunki-core has the press, the message stays and nothing is declined. The focus is in
+the field afterwards.
 
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" fdd86f5758aa
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a92b3072cf3d
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
-- test: `ui/test/waiting.test.tsx` "for a Waiting task the line says when a message goes, and only the button beside it, which says so, declines the wait" fa09f6408106
-- test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 549733db5941
-- test: `ui/test/misclick.test.tsx` "the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that" ea08e5d24501
-- test: `ui/test/misclick.test.tsx` "Decline and send takes no press for 700 ms after another ${kind} takes the place of the one it was for" 10eab2d66c84
-- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" df82db659bae
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldNow" 93dcda7a6056
+- test: `ui/test/waiting.test.tsx` "the box of a Waiting task offers nothing that declines the wait, and Send says a message waits" 3544ca8d12ac
+- test: `ui/test/held.test.tsx` "marked ${mark}, with ${waits ?? "nothing"} open, the waiting message offers ${offers}" bbf0888524c1
+- test: `ui/test/misclick.test.tsx` "a press on Interrupt and send now that ends once it says Decline and send does neither, and the new button waits its time" d1661b7b6bde
+- test: `ui/test/misclick.test.tsx` "Decline and send takes no press for ${SETTLED} ms after another ${kind} takes the place of the one it was for, and then names the new one" 6ec7ea948680
+- test: `ui/test/held.test.tsx` "${label} pressed from the keyboard leaves the focus in the message field as the buttons go" 50f324bc3dfd
 - hand: Ask the session for a command that needs permission, then decline it with a message.
   Passes when bunki no longer shows the request, the command never runs, and the session replies
   to the message. Hosted tests can't show it: only a real niwa and Claude Code end the prompt

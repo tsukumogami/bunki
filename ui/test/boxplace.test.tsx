@@ -34,6 +34,7 @@ const HEIGHTS: [string, number][] = [
   ["question-card", 500],
   ["permission-card", 300],
   ["hand-off", 80],
+  ["notice", 40],
   // The field with its arrow.
   ["message-field", 60],
   ["item", 100],
@@ -72,7 +73,7 @@ function heightOf(el: FakeElement): number | undefined {
   if (kindOf(el) === "item" && el.textContent.includes(PART)) {
     return height + PART_HEIGHT;
   }
-  return height + (kindOf(el) === "permission-card" && el.textContent.includes(LAST) ? WHOLE : 0);
+  return height + (["permission-card", "held"].includes(kindOf(el)) && el.textContent.includes(LAST) ? WHOLE : 0);
 }
 
 const question: Question = {
@@ -188,10 +189,6 @@ class Page {
     return this.all().find((e) => e.localName === "button" && e.getAttribute("type") === "submit")!;
   }
 
-  withdraw(): FakeElement {
-    return elements(this.region()).find((e) => e.localName === "button" && e.textContent === "Withdraw")!;
-  }
-
   top(el: FakeElement): number {
     return this.layout.rect(el).top;
   }
@@ -294,13 +291,11 @@ const CARDS = [
 ] as const;
 
 for (const [name, shown] of CARDS) {
-  test(`a ${name} that comes, grows and goes, its session's mark unchanged, leaves the message box, its text, Withdraw and Send where they were`, async (t) => {
+  test(`a ${name} that comes, grows and goes, its session's mark unchanged, leaves the message box, its text and Send where they were`, async (t) => {
     await withPage(t, { items: items(1) }, async (page) => {
-      page.held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
-      await page.poll({ items: items(1) });
       await page.type("half a thought");
       const field = page.field();
-      const places = () => [page.top(page.withdraw()), page.top(page.field()), page.top(page.send())];
+      const places = () => [page.top(page.field()), page.top(page.send())];
       const before = places();
       const holds = (when: string) => {
         assert.deepEqual(places(), before, when);
@@ -820,26 +815,91 @@ test("the box growing and shrinking keeps the end at its upper edge, and the lin
   await withPage(t, { items: items(20) }, async (page) => {
     page.mark = "your_turn";
     await page.poll({ items: items(20) });
-    const held: Held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
     const height = page.layout.rect(page.column()).bottom;
-    page.held = held;
+    page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" };
+    await page.type("then the docs");
+    await page.submit();
     await page.poll({ items: items(20) });
     assert.ok(page.layout.rect(page.column()).bottom < height, "the box grew upward");
     assert.equal(page.fromEnd(), 0);
-    page.held = undefined;
+    // Emptying the box drops what it said about the text.
+    await page.type("");
     await page.poll({ items: items(20) });
     assert.equal(page.layout.rect(page.column()).bottom, height);
     assert.equal(page.fromEnd(), 0);
 
     await page.scrollTo(300);
     const read = page.top(page.item("m3"));
-    page.held = held;
+    await page.type("then the docs");
+    await page.submit();
     await page.poll({ items: items(20) });
     assert.equal(page.top(page.item("m3")), read);
-    page.held = undefined;
+    await page.type("");
     await page.poll({ items: items(20) });
     assert.equal(page.top(page.item("m3")), read);
   });
+});
+
+for (const [name, doc] of [["with no card", {}], ["with a card under it", { card }]] as const) {
+  test(`the waiting message ${name} stands after the newest item, and coming, being sent and going it moves neither the box, nor the card, nor the line being read`, async (t) => {
+    const held: Held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
+    const prompt: Item = { id: "p1", kind: "prompt", time: "2026-12-01T10:30:00Z", text: "then the docs" };
+    const states: [string, Held | undefined, Item[]][] = [
+      ["it waits", held, items(20)],
+      ["it's joined by another", { ...held, text: "then the docs\n\nand the tests" }, items(20)],
+      ["it's being sent", { ...held, state: "sending", last_attempt: "2026-12-01T10:30:00Z" }, items(20)],
+      ["it's sent", { ...held, state: "delivered", last_attempt: "2026-12-01T10:30:00Z" }, items(20)],
+      ["it's an ordinary message", undefined, [...items(20), prompt]],
+    ];
+    await withPage(t, { items: items(20), ...doc }, async (page) => {
+      const box = () => [page.top(page.field()), page.top(page.send())];
+      const before = box();
+      const run = async (check: (when: string) => void) => {
+        for (const [when, now, all] of states) {
+          page.held = now;
+          await page.poll({ items: all, ...doc });
+          assert.deepEqual(box(), before, when);
+          check(when);
+        }
+        await page.poll({ items: items(20), ...doc });
+      };
+      // Over the box's upper edge, which "Sent" stands on once it's sent.
+      const over = () => (!("card" in doc) ? undefined : page.layout.rect(page.column()).bottom - page.top(page.shown("permission-card")));
+      const at = over();
+      await run((when) => {
+        assert.equal(page.fromEnd(), 0, when);
+        assert.equal(over(), at, when);
+        const bubble = page.all().find((e) => e.hasClass("held"));
+        assert.equal(bubble === undefined, when === "it's an ordinary message");
+        if (bubble !== undefined) {
+          assert.equal(page.top(bubble), page.layout.rect(page.item("m19")).bottom, when);
+          assert.ok(page.within(bubble), when);
+        }
+      });
+      await page.scrollTo(300);
+      const read = page.top(page.item("m3"));
+      await run((when) => assert.equal(page.top(page.item("m3")), read, when));
+    });
+  });
+}
+
+test("a long message that waits stays where it's being read as answers arrive over it", async (t) => {
+  await withPage(
+    t,
+    { items: items(20) },
+    async (page) => {
+      page.held = { id: "h1", state: "waiting", text: `then the docs ${LAST}`, declined: [], created: "2026-12-01T10:00:00Z" };
+      await page.poll({ items: items(20) });
+      const bubble = () => page.all().find((e) => e.hasClass("held"))!;
+      // Its start is out of view over the column, and so is its end under it.
+      await page.scrollTo(page.column().scrollTop + page.top(bubble()) - page.top(page.column()) + 20);
+      const at = page.top(bubble());
+      assert.ok(at < page.top(page.column()) && page.fromEnd() > 0, "only the message is in view");
+      await page.poll({ items: items(22) });
+      assert.equal(page.top(bubble()), at);
+    },
+    500,
+  );
 });
 
 // READ_ON marks a long prompt, whose lines hold a character for every 10 pixels
@@ -1223,7 +1283,7 @@ test("on a low window a card that arrives while the person types moves neither t
     assert.equal(page.top(field), at, "messages go up from the box");
     page.held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
     await page.poll({ items: items(22), card });
-    assert.ok(page.withdraw(), "a held message came over the field in the box");
+    assert.ok(page.shown("held"), "the waiting message came at the conversation's end too");
     assert.equal(page.top(field), at, "the field stays");
     assert.ok(page.layout.rect(page.shown("permission-card")).bottom <= at, "the card is over the box");
     assert.equal(page.newest()?.textContent, WAITING_ON_YOU);

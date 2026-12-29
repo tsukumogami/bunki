@@ -170,8 +170,8 @@ first-open prompts are recorded in the section's setup notes.
 - **Setup:** a session whose mark reads "Working", with a request long
   enough to keep it working for a minute.
 - **Do:** Write a message and press the arrow in the Message box. "Interrupt
-  and send" isn't part of this clause.
-- **Expect:** the message over the box with "Goes when this turn ends" under
+  and send now" isn't part of this clause.
+- **Expect:** the message at the conversation's end with "Goes when this turn ends" under
   it, then "Sending" when the turn ends, and the session's
   next turn answering the message.
 

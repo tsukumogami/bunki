@@ -1933,7 +1933,8 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   await lines.filter({ hasText: "Denied a command: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
-  // Decline and send: niwa retasks without --interrupt, the card goes
+  // Decline and send: the arrow holds the message, which stands at the
+  // conversation's end with the button. niwa retasks without --interrupt, the card goes
   // within 5 seconds, the box says the request was declined, the
   // conversation gains a declined line and the hook exits 0 with no output.
   processRecord(layout, "waiting", "permission prompt");
@@ -1942,7 +1943,11 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   const box = win.locator("form.message-box");
   const message = "Skip the release; tag it tomorrow.";
   await box.locator("textarea#message-text").fill(message);
-  await pressWhenStill(box.getByRole("button", { name: "Decline and send" }));
+  await box.getByRole("button", { name: "Send", exact: true }).click();
+  const held = win.locator(".conversation-own .held");
+  await held.locator(".text", { hasText: message }).waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(niwaCalls(layout).filter((c) => c.args[0] === "retask").length, 0, "the message went before anything was declined");
+  await pressWhenStill(held.getByRole("button", { name: "Decline and send" }));
   const sentAt = Date.now();
   await card.waitFor({ state: "detached", timeout: 5_000 }).catch(async (err) => {
     throw new Error(

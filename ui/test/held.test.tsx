@@ -1,27 +1,34 @@
-// Held messages: the two ways to send while a task works, the held strip with its
-// withdraw control, a returned message coming back to the box, a delivered
+// Held messages: the two ways to send while a task works, the held message at the
+// conversation's end with its buttons, a returned message coming back to the box, a delivered
 // one shown once, and the list's notices.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { act } from "react";
+import { act, useState, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
+import { OwnPlace } from "../src/conversationOrder";
 import { Drafts } from "../src/drafts";
 import {
   afterSend,
   arrowSays,
+  DECLINE_AND_SEND,
+  DECLINES,
+  DECLINES_REQUEST,
   HELD_BUSY,
   HELD_WAITS,
   HeldView,
+  INTERRUPT_NOW,
   MessageBox,
   NoticeView,
+  recorded,
   REQUEST_DECLINED,
   sendMode,
+  TURNS_DOWN,
   withText,
   WITHDRAW_FAILED,
 } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
-import type { Held, TaskList as TaskListDoc } from "../src/types";
+import type { Held, Item, Mark, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 import { railFor } from "./railfor";
 
@@ -229,7 +236,7 @@ test("withdrawHeld sends DELETE to the task's held path, names the message, and 
   });
 });
 
-test("the held strip shows a waiting message with a withdraw control, and a sending one without", () => {
+test("the held message shows with Withdraw while it waits, and without once it's being sent or sent", () => {
   const html = renderToStaticMarkup(<HeldView held={waiting} withdrawing={false} onWithdraw={() => {}} />);
   assert.ok(html.includes("Goes when this turn ends"), html);
   assert.ok(html.includes("please continue"), html);
@@ -237,7 +244,9 @@ test("the held strip shows a waiting message with a withdraw control, and a send
   const sending = renderToStaticMarkup(<HeldView held={{ ...waiting, state: "sending" }} withdrawing={false} onWithdraw={() => {}} />);
   assert.ok(!sending.includes("Withdraw"), sending);
   assert.ok(sending.includes("Sending") && !sending.includes("Goes when"), sending);
-  assert.equal(renderToStaticMarkup(<HeldView held={{ ...waiting, state: "delivered" }} withdrawing={false} onWithdraw={() => {}} />), "");
+  const sent = renderToStaticMarkup(<HeldView held={{ ...waiting, state: "delivered" }} withdrawing={false} onWithdraw={() => {}} />);
+  assert.ok(sent.includes("please continue") && sent.includes(">Sent<") && !sent.includes("button"), sent);
+  assert.equal(renderToStaticMarkup(<HeldView held={{ ...waiting, state: "returned" }} withdrawing={false} onWithdraw={() => {}} />), "", "its text goes to the box");
 });
 
 test("text taken back goes after what the box holds", () => {
@@ -263,11 +272,28 @@ test("the list says when held messages couldn't be read and shows those of unlis
   assert.ok(html.includes("please continue"), html);
 });
 
-// render mounts a message box and lets its effects and fetches settle.
-async function render(node: React.ReactNode) {
+// InConversation gives a box the place at the conversation's end, where it draws
+// the held message.
+function InConversation({ children }: { children: ReactNode }) {
+  const [own, setOwn] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <div className="conversation-own" ref={setOwn} />
+      <OwnPlace value={own}>{children}</OwnPlace>
+    </>
+  );
+}
+
+// render mounts a message box in a conversation and lets its effects and fetches
+// settle.
+async function render(node: ReactNode) {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
-  const root = createRoot(container as unknown as Element);
+  const made = createRoot(container as unknown as Element);
+  const root = {
+    render: (shown: ReactNode) => made.render(<InConversation>{shown}</InConversation>),
+    unmount: () => made.unmount(),
+  };
   await act(async () => {
     root.render(node);
   });
@@ -351,12 +377,22 @@ test("a withdrawal that fails says so and leaves the held message where it is", 
   await settle();
   const alert = elements(container).find((e) => e.getAttribute("role") === "alert");
   assert.equal(alert?.textContent, WITHDRAW_FAILED);
-  const strip = elements(container).find((e) => e.hasClass("held"));
-  assert.ok(strip?.textContent.includes(waiting.text), container.textContent);
+  assert.ok(bubbleOf(container)?.textContent.includes(waiting.text), container.textContent);
   assert.ok(!button.hasAttribute("disabled"), "it can be tried again");
   assert.equal(Reflect.get(textarea(container), "value"), "", "nothing is put in the box");
   await act(() => root.unmount());
 });
+
+// bubbleOf is the held message at the conversation's end.
+function bubbleOf(container: FakeElement): FakeElement | undefined {
+  return elements(container).find((e) => e.hasClass("held") && (e.parentNode as FakeElement).hasClass("conversation-own"));
+}
+
+// buttonsOf are the bubble's buttons, each with what it says it does.
+function buttonsOf(container: FakeElement): (string | null)[][] {
+  const bubble = bubbleOf(container);
+  return bubble === undefined ? [] : elements(bubble).filter((e) => e.localName === "button").map((e) => [e.textContent, e.getAttribute("title")]);
+}
 
 // arrowOf is the arrow in the field.
 function arrowOf(container: FakeElement): FakeElement {
@@ -787,7 +823,7 @@ test("a handed-back message that other text joined is shown as new", async () =>
   await act(() => root.unmount());
 });
 
-test("Withdraw takes out the message the strip shows, not one held since", async () => {
+test("Withdraw takes out the message the conversation shows, not one held since", async () => {
   const core = new HeldCore();
   core.held = { ...waiting, id: "h0" };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} mark="working" held={core.shown()} />);
@@ -833,4 +869,212 @@ test("sendMessage reads whether a delivered message declined the request", async
   assert.deepEqual(plain, { result: "delivered", declined: [] });
   const sent = renderToStaticMarkup(<NoticeView notice={{ kind: "sent", text: "x", declined: [] }} />);
   assert.ok(!sent.includes(REQUEST_DECLINED), sent);
+});
+
+// The card counts before the list's next read says that the session waits.
+for (const [mark, waits, says, does] of [
+  ["working", undefined, INTERRUPT_NOW, null],
+  ["waiting", undefined, DECLINE_AND_SEND, DECLINES],
+  ["waiting", "question", DECLINE_AND_SEND, TURNS_DOWN],
+  ["waiting", "permission", DECLINE_AND_SEND, DECLINES_REQUEST],
+  ["working", "question", DECLINE_AND_SEND, TURNS_DOWN],
+  ["your_turn", "permission", DECLINE_AND_SEND, DECLINES_REQUEST],
+  ["your_turn", undefined, null, null],
+] as const) {
+  const offers = [...(says === null ? [] : [says]), "Withdraw"].join(" and ");
+  test(`marked ${mark}, with ${waits ?? "nothing"} open, the waiting message offers ${offers}`, async () => {
+    const box = (blocked: string | null) => <MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} waitsId="w1" held={waiting} blocked={blocked} />;
+    const { container, root } = await render(box(null));
+    assert.deepEqual(buttonsOf(container), [...(says === null ? [] : [[says, does]]), ["Withdraw", null]]);
+    await act(async () => root.render(box("It can't take messages.")));
+    assert.deepEqual(buttonsOf(container), [["Withdraw", null]], "nothing goes to a session that can't take messages");
+    await act(() => root.unmount());
+  });
+}
+
+// NowCore is bunki-core for one held message that's sent at once: it notes what
+// the page asks, and answers a send once it's let go.
+class NowCore {
+  asked: string[] = [];
+  changed = 0;
+  go = () => {};
+  private readonly gone = new Promise<void>((resolve) => {
+    this.go = resolve;
+  });
+
+  constructor(
+    private readonly status: number,
+    private readonly answer: unknown,
+  ) {}
+
+  readonly fetchFn: Fetch = async (input, init) => {
+    this.asked.push([init?.method, input, init?.body].filter((part) => part !== undefined).join(" "));
+    if (init?.method === "DELETE") {
+      return reply(200, { text: "heron" });
+    }
+    await this.gone;
+    return reply(this.status, this.answer);
+  };
+
+  box(held: Held | undefined, mark: Mark = "working", drafts?: Drafts, items?: Item[], waitsId?: string): ReactNode {
+    return <MessageBox taskId="d1" fetchFn={this.fetchFn} mark={mark} held={held} drafts={drafts} items={items} waits={waitsId === undefined ? undefined : "permission"} waitsId={waitsId} onChanged={() => this.changed++} />;
+  }
+}
+
+for (const [label, mark, waitsId, body] of [
+  [INTERRUPT_NOW, "working", undefined, '{"mode":"interrupt","request":""}'],
+  [DECLINE_AND_SEND, "waiting", undefined, '{"mode":"decline","request":""}'],
+  [DECLINE_AND_SEND, "waiting", "r7", '{"mode":"decline","request":"r7"}'],
+] as const) {
+  test(`${label}${waitsId === undefined ? "" : " on a request"} sends the message once by its id, and it says Sending until the list has what came of it`, async () => {
+    const core = new NowCore(200, { result: "delivered", declined: [] });
+    const { container, root } = await render(core.box(waiting, mark, undefined, undefined, waitsId));
+    const button = elements(container).find((e) => e.textContent === label && e.localName === "button")!;
+    await act(async () => {
+      button.dispatchEvent(new FakeEvent("click"));
+    });
+    assert.deepEqual(core.asked, [`POST /api/tasks/d1/held/m1/send ${body}`]);
+    assert.ok(bubbleOf(container)?.textContent.endsWith("Sending"), container.textContent);
+    assert.deepEqual(buttonsOf(container), [], "nothing to press twice");
+    assert.equal(core.changed, 0);
+    core.go();
+    await settle();
+    assert.equal(core.changed, 1, "the list is read again");
+    assert.ok(bubbleOf(container)?.textContent.endsWith("Sending"), "the list the page has is older than the answer");
+    await act(async () => root.render(core.box({ ...waiting, state: "delivered" }, "working")));
+    await settle();
+    assert.ok(bubbleOf(container)?.textContent.endsWith("Sent"), container.textContent);
+    assert.equal(core.asked.filter((one) => one.startsWith("POST")).length, 1);
+    await act(() => root.unmount());
+  });
+}
+
+test("a message bunki-core left waiting shows as waiting again, with why, and its button can be pressed again", async () => {
+  const core = new NowCore(200, { result: "held", reason: "waiting", declined: [] });
+  core.go();
+  const { container, root } = await render(core.box(waiting));
+  await clickButton(container, INTERRUPT_NOW);
+  assert.equal(elements(container).find((e) => e.hasClass("held-notice"))?.textContent, HELD_WAITS);
+  await act(async () => root.render(core.box({ ...waiting }, "waiting")));
+  assert.deepEqual(buttonsOf(container), [[DECLINE_AND_SEND, DECLINES], ["Withdraw", null]]);
+  await act(() => root.unmount());
+});
+
+test("a message that couldn't be sent at once goes back to the box with the reason, after what's there", async () => {
+  const sentence = "Claude Code no longer has this session's transcript.";
+  const core = new NowCore(200, { result: "refused", reason: "transcript-gone", sentence, detail: "" });
+  core.go();
+  const drafts = typed("kestrel");
+  const { container, root } = await render(core.box(waiting, "working", drafts));
+  await clickButton(container, INTERRUPT_NOW);
+  assert.equal(boxText(container), "kestrel", "only the list's message brings its text");
+  await act(async () => root.render(core.box({ ...waiting, state: "returned", text: "heron", sentence }, "your_turn", drafts)));
+  await settle();
+  assert.equal(boxText(container), "kestrel\n\nheron");
+  assert.equal(container.textContent.split(sentence).length - 1, 1, "the reason shows once");
+  assert.equal(bubbleOf(container), undefined);
+  assert.deepEqual(core.asked.slice(1), ["DELETE /api/tasks/d1/held?message=m1"], "it's sent once, and taken back once");
+  await act(() => root.unmount());
+});
+
+for (const [status, answer, what, says] of [
+  [404, {}, "gone or taken back meanwhile", false],
+  [409, { reason: "sending" }, "already on its way", false],
+  [500, { reason: "held-not-kept" }, "one bunki-core couldn't note as being sent", true],
+  [502, {}, "one that got no answer", true],
+] as const) {
+  test(`a press on a message that's ${what} sends nothing else and leaves the box as it is`, async () => {
+    const core = new NowCore(status, answer);
+    core.go();
+    const { container, root } = await render(core.box(waiting, "working", typed("kestrel")));
+    await clickButton(container, INTERRUPT_NOW);
+    assert.equal(core.asked.length, 1);
+    assert.equal(boxText(container), "kestrel");
+    assert.equal(container.textContent.includes("bunki didn't send this message."), says, container.textContent);
+    assert.equal(buttonsOf(container).length, says ? 2 : 0, "only one that still waits for certain has its buttons at once");
+    assert.equal(core.changed, says ? 0 : 1);
+    await act(() => root.unmount());
+  });
+}
+
+test("the message at the conversation's end goes as the conversation shows it as an ordinary one, not for the same words sent before", async () => {
+  const held: Held = { ...waiting, state: "delivered", last_attempt: "2026-12-01T10:20:00Z" };
+  const prompt = (time: string, over: Partial<Item> = {}): Item => ({ id: "p", kind: "prompt", time, text: `${waiting.text}\n`, ...over });
+  assert.equal(recorded([prompt("2026-12-01T10:20:01Z")], held), true);
+  assert.equal(recorded([prompt("2026-12-01T10:19:59Z")], held), false, "said before");
+  assert.equal(recorded([prompt("2026-12-01T10:20:01Z", { kind: "message" })], held), false, "the session's own words");
+  assert.equal(recorded([prompt("2026-12-01T10:20:01Z", { text: "please" })], held), false);
+  assert.equal(recorded(undefined, held), false);
+  const core = new NowCore(200, {});
+  const { container, root } = await render(core.box(held, "working", undefined, [prompt("2026-12-01T10:19:59Z")]));
+  assert.ok(bubbleOf(container)?.textContent.endsWith("Sent"));
+  await act(async () => root.render(core.box(held, "working", undefined, [prompt("2026-12-01T10:20:01Z")])));
+  assert.equal(bubbleOf(container), undefined, "it would show twice");
+  // One that waits shows even beside the same words.
+  await act(async () => root.render(core.box(waiting, "working", undefined, [prompt("2026-12-01T10:20:01Z")])));
+  assert.equal(buttonsOf(container).length, 2);
+  await act(() => root.unmount());
+});
+
+for (const label of [INTERRUPT_NOW, "Withdraw"]) {
+  test(`${label} pressed from the keyboard leaves the focus in the message field as the buttons go`, async () => {
+    const core = new NowCore(200, { result: "delivered", declined: [] });
+    core.go();
+    const { container, root } = await render(core.box(waiting));
+    const button = elements(container).find((e) => e.textContent === label && e.localName === "button")!;
+    const field = textarea(container);
+    // The tests' DOM moves no focus of its own.
+    Reflect.set(field, "focus", () => (dom.document.activeElement = field));
+    dom.document.activeElement = button;
+    await clickButton(container, label);
+    await act(async () => root.render(core.box(undefined)));
+    assert.ok(dom.document.activeElement === field, "the focus is on nothing");
+    await act(() => root.unmount());
+  });
+}
+
+test("Withdraw pressed twice asks once, and can hold the focus meanwhile", async () => {
+  let asked = 0;
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const fetchFn: Fetch = async () => {
+    asked++;
+    await answered;
+    return reply(200, { text: "heron" });
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" held={waiting} />);
+  await clickButton(container, "Withdraw");
+  const button = elements(container).find((e) => e.textContent === "Withdraw" && e.localName === "button")!;
+  assert.equal(button.hasAttribute("disabled"), false, "a browser takes the focus off a disabled button");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  await clickButton(container, "Withdraw");
+  assert.equal(asked, 1);
+  await act(async () => answer());
+  await settle();
+  assert.equal(boxText(container), "heron");
+  await act(() => root.unmount());
+});
+
+test("a message that comes, waits and goes leaves the focus where it was", async () => {
+  const core = new NowCore(200, {});
+  const { container, root } = await render(core.box(waiting));
+  let focused = 0;
+  Reflect.set(textarea(container), "focus", () => focused++);
+  dom.document.activeElement = dom.document.body;
+  await act(async () => root.render(core.box({ ...waiting, state: "sending" })));
+  await act(async () => root.render(core.box(undefined)));
+  assert.equal(focused, 0);
+  await act(() => root.unmount());
+});
+
+test("two messages held one after the other stand as one, with a blank line between them and the buttons once", async () => {
+  const core = new NowCore(200, {});
+  const joined = { ...waiting, text: `${waiting.text}\n\nand the tests` };
+  const { container, root } = await render(core.box(joined));
+  assert.equal(elements(container).filter((e) => e.hasClass("held")).length, 1);
+  assert.equal(elements(bubbleOf(container)!).find((e) => e.hasClass("text"))?.textContent, joined.text);
+  assert.deepEqual(buttonsOf(container).map(([name]) => name), [INTERRUPT_NOW, "Withdraw"]);
+  await act(() => root.unmount());
 });
