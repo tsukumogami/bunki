@@ -509,11 +509,12 @@ const ScriptNeedsReads = 5
 
 // readNeedsAnswers reads task id's needs five times, the fake koto giving a
 // different answer each time, and checks each document: the one open need
-// (ok with it), the same tree once the need is answered (ok with none),
-// the first answer with no covered, as a koto released before it read an
-// anchor's whole family gives it (ok with the need and family_unread),
-// koto's store_unreadable refusal with exit 3 (unreadable) and a usage
-// refusal with exit 2 (update_koto). Then it puts the first answer back.
+// (ok with it), the same tree once the need is answered (ok with no need,
+// and the questions that aren't the person's still listed), the first answer
+// with no covered, as a koto released before it read an anchor's whole family
+// gives it (ok with the need and family_unread), koto's store_unreadable
+// refusal with exit 3 (unreadable) and a usage refusal with exit 2
+// (update_koto). Then it puts the first answer back.
 func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, args ...any)) error {
 	if err := c.readNeeds(id); err != nil {
 		return err
@@ -522,14 +523,15 @@ func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, a
 	doc := func(status string) pagedata.Needs {
 		return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: status, Needs: []pagedata.Need{}}
 	}
-	ownTree := WantNeeds(id)
+	cleared, ownTree := WantNeeds(id), WantNeeds(id)
+	cleared.Needs = []pagedata.Need{}
 	ownTree.FamilyUnread = true
 	for _, r := range []struct {
 		what  string
 		reply NeedsReply
 		want  pagedata.Needs
 	}{
-		{"the need answered", NeedsReply{Stdout: NeedsCleared}, doc(pagedata.NeedsOK)},
+		{"the need answered", NeedsReply{Stdout: NeedsCleared}, cleared},
 		{"no covered in koto's answer", NeedsReply{Stdout: NeedsOwnTree}, ownTree},
 		{"koto's store unreadable, exit 3", NeedsReply{Stdout: NeedsStoreUnreadable, Exit: 3}, doc(pagedata.NeedsUnreadable)},
 		{"koto refusing the read's form, exit 2", NeedsReply{Exit: 2}, doc(pagedata.NeedsUpdateKoto)},
