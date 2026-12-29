@@ -22,13 +22,14 @@ function of(selector: string, media: string | null = null): Record<string, strin
   return Object.fromEntries(found.flatMap((r) => r.declarations.map((d) => [d.property, d.value])));
 }
 
-test("the home view, a conversation and the new-session form all lie on one sheet, which stays the same element", async () => {
+test("the home view, Waiting, a conversation and the new-session form all lie on one sheet, which stays the same element", async () => {
   await withPage({ width: 1600 }, async (page) => {
     const sheet = one(page.root, "sheet");
     assert.equal(sheet.localName, "main");
     const holds = (name: string) => {
       same(one(page.root, "sheet"), sheet, `the sheet under ${name}`);
-      assert.equal(byClass(sheet, name).length, 1, `${name} isn't on the sheet`);
+      assert.equal(page.view, name);
+      assert.ok(byClass(sheet, name).length > 0, `${name} isn't on the sheet`);
     };
     holds("home");
     await page.click(page.row("one"));
@@ -38,6 +39,8 @@ test("the home view, a conversation and the new-session form all lie on one shee
     await page.click(page.fold);
     assert.equal(page.left, "bar");
     holds("new-task");
+    await page.click(page.icon("Waiting"));
+    holds("waiting-screen");
   });
 });
 

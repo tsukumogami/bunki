@@ -240,9 +240,11 @@ export function readSheet(css: string, file: string): Sheet {
     }
     // Nothing here asks about motion, and the window here is a tall one. Any
     // other condition could change what an element looks like, so it's added
-    // here before the page uses it.
+    // here before the page uses it. The narrow and the low window's rules may
+    // set only room and the sheet's corners, which nothing here reads.
     if (node.media !== null) {
-      if (!["(prefers-reduced-motion: reduce)", "(max-height: 420px)"].includes(node.media)) {
+      const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
+      if (node.media !== "(prefers-reduced-motion: reduce)" && !room) {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
       return [];

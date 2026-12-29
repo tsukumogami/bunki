@@ -2,6 +2,7 @@
 // as App does, for a test that renders TaskList or Home on its own.
 import { arrange, needsBand, railOrder, type BandInputs, type LineageByRoot, type NeedsByTop, type Rail, type TreeRead, type WorkspaceNames } from "../src/lineage";
 import type { TaskEntry, TaskList } from "../src/types";
+import { rowWaits, waitingOf } from "../src/waitingCount";
 import { answered } from "./answered";
 
 // allNeedsRead answers every session's needs read with no need, so a test
@@ -23,9 +24,15 @@ interface RailOptions extends BandInputs {
 // railFor arranges list in the rail's order and works out its band, as App
 // does once per draw. The band inputs (the sessions' waits, the harness and
 // raiser reads, the prior placement and the time) go to needsBand as given.
+// Its waits are the ones the rows draw, once it's known who waits.
 export function railFor(list: TaskList | null, { lineage, names, lost = false, needs, ...inputs }: RailOptions = {}): Rail {
   const arranged = arrange(list?.tasks ?? [], lineage, names, lost, railOrder);
-  return { arranged, waits: inputs.waits, band: needsBand(arranged, needs ?? allNeedsRead(list?.tasks ?? []), { listShort: (list?.problems.length ?? 0) > 0, ...inputs }) };
+  const read = needs ?? allNeedsRead(list?.tasks ?? []);
+  const band = needsBand(arranged, read, { listShort: (list?.problems.length ?? 0) > 0, ...inputs });
+  const waiting = waitingOf(band, list !== null);
+  const taskNames = new Map((list?.tasks ?? []).map((t) => [t.id, t.name]));
+  const waits = inputs.waits === undefined ? undefined : rowWaits(inputs.waits, waiting, inputs.reads ?? new Map(), { needs: read, names: taskNames, now: inputs.now ?? 0 });
+  return { arranged, waits, band, waiting };
 }
 
 // answeredRail is railFor once every root's lineage has answered with no

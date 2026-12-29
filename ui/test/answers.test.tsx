@@ -301,7 +301,7 @@ function unlike(on: Sheet, e: El): string[] {
   );
 }
 
-test("the selected row keeps fills of its own under the pointer and while pressed, in the tree, the flat list and the band", () => {
+test("the selected row keeps fills of its own under the pointer and while pressed, in the tree, the flat list and the count", () => {
   const seen = new Set<string>();
   const wrong = new Set<string>();
   const unruled = without(".tasks .selected");
@@ -318,7 +318,7 @@ test("the selected row keeps fills of its own under the pointer and while presse
     }
   }
   assert.deepEqual([...wrong], []);
-  assert.deepEqual([...seen].sort(), ["band-entry selected", "band-tree-heading selected", "flat", "need-raiser selected", "task selected", "tree", "turn-entry selected"]);
+  assert.deepEqual([...seen].sort(), ["flat", "rail-waiting selected", "task selected", "tree"]);
 });
 
 test("a control with a look missing, one that never answers, and a look that changes more than the fill are each reported", () => {
