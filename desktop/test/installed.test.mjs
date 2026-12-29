@@ -1909,7 +1909,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   assert.equal(counted.rows, 1, "the Waiting session isn't the one row that says so");
   assert.equal(counted.count, "1", "the count isn't the number of sessions that wait");
   assert.equal(counted.headings, 0, "a heading in the list counts what waits again");
-  assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
+  assert.equal((await card.locator(".label").textContent()).trim(), "Asks permission to run a command:");
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
   await pressOnCard(card, "Allow once");
   let how = await hookEnded(hook, 5_000);

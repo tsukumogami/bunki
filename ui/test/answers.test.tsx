@@ -250,11 +250,15 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a link in running text has rules of its own", () => {
+test("one rule paints the pointer's look and one the press, and only a link in running text has a look of its own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
+    // These paint nothing on what they're on: they show what lies under a
+    // message, and a tool's own name.
+    ".prompt:hover > .message-tools, .prompt:focus-within > .message-tools, .message:hover > .message-tools, .message:focus-within > .message-tools, .closing:hover > .message-tools, .closing:focus-within > .message-tools { opacity: 1; }",
+    ".tool-name:hover > .tool-raw, .tool-name:focus > .tool-raw { opacity: 1; }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",

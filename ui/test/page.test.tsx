@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
+import { clock } from "../src/times";
 import { REQUESTS_IN_TERMINAL, TaskList } from "../src/TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "../src/types";
 import { railFor } from "./railfor";
@@ -146,10 +147,11 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
     at = next;
   }
   assert.match(html, /<li data-item="b1" class="burst">1 tool call: Read<\/li>/);
-  assert.match(html, /<time datetime="2026-11-30T10:01:00Z">2026-11-30T10:01:00Z<\/time>/i);
+  assert.ok(html.toLowerCase().includes(`<time datetime="2026-11-30t10:01:00z">${clock(Date.parse("2026-11-30T10:01:00Z"))}</time>`), html);
   assert.match(html, /<time datetime="2026-11-30T10:00:05\.12Z">/i);
-  assert.ok(html.includes("Closing message"), html);
-  assert.match(html, /<li data-item="m1" class="message"><p class="label">Message <time datetime="2026-11-30T10:00:20Z">/i);
+  assert.match(html, /<li data-item="m1" class="message"><p class="message-by">The session<\/p>/);
+  assert.match(html, /<li data-item="c1" class="closing"><p class="message-by">The session<\/p>/);
+  assert.match(html, /<li data-item="p2" class="prompt"><p class="message-by">Sent to the session<\/p>/);
 });
 
 test("closings and tool names from the record are rendered as text", () => {

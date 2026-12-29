@@ -71,6 +71,14 @@ task list always reads niwa, and a count that doesn't move reads no list.
 
 ## The card and its answer
 
+Over the text a sentence says what the session wants to do, the same in the
+conversation and on the Waiting screen (`ui/src/toolWords.ts`): "Asks permission to
+run a command:" and the like for the harness's own tools, and for any other "Asks
+permission to use" and the tool's name made readable, "create event (calendar)" for
+`mcp__calendar__create_event`. The tool's own name is the sentence's hover text for
+the first kind. For the second it shows under the readable one on hover and with the
+focus, and a screen reader hears both, since a readable name alone could hide which
+tool it is.
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`, with labelled lines for whether it runs in the

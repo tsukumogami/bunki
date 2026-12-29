@@ -400,7 +400,7 @@ that is, in short on resting the pointer on its line in the list and in full on 
 - test: `ui/test/waitlines.test.tsx` "a rail row says its wait line in its title, not on the row, with the wait's mark" 91a9980b7c0e
 - test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" 6cbad4b731d4
 - test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
-- test: `ui/test/sessionwait.test.ts` "a time reads HH:MM today and D Mon HH:MM on another day, in the viewer's zone" fbaf7591333b
+- test: `ui/test/sessionwait.test.ts` "a time reads H:MM today and D Mon H:MM on another day, in the viewer's zone" 9855ec1441ac
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `ui/test/rail.test.tsx` "a stopped session waiting on checks says so in its row's title and reads Will resume; a Working row's title doesn't and it isn't read" 54074380105f
 - test: `ui/test/unarmed.test.tsx` "the wait lines are worked out against a clock that moves on: a today time and Recorded Nm change past midnight and past a minute" b16e7138fea9
@@ -622,22 +622,40 @@ couldn't tell the workflow.
 
 ### read-a-conversation
 
-Open a session and read what it was asked and what it wrote back, with the time of each, latest
-last. It opens at the latest. When a permission request the window shows is allowed, denied,
+Open a session and read what it was asked and what it wrote back, latest last: what was sent to it
+at the right, what it wrote at the left, and a screen reader hears who wrote each. It opens at the
+latest. When a permission request the window shows is allowed, denied,
 declined, or ended in the session, a line there says which (none for one that goes back to the
 terminal after 45 minutes), for the newest 200 of that session, until bunki is quit or 256 other
 sessions have had such lines since.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 60693e5df0ef
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 5cd318caf4d7
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" 8215d26bb724
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 15b78cd3b689
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" afe4501a04f0
 - test: `core/internal/permreq/permreq_test.go` "TestLinesKeepTheNewest200" 8b7499c1ef9c
 - hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
   prompt and the reply are both there, in order. Hosted tests can't show it: they write the
   record a conversation is read from, and Claude Code may change it.
+- test: `ui/test/messagelook.test.tsx` "each message names who wrote it for a screen reader, and shows no name of its kind" 4cab72f2e10b
+
+### see-when-each-message-came
+
+Read over the first message of each day which day it was and when it came: today, yesterday, or
+the date. The time of any other message shows with the pointer on it or the keyboard in it.
+
+- test: `ui/test/messagelook.test.tsx` "the day stands over the first message of each day, and only a message begins one" 1d6554910c59
+- test: `ui/test/messagelook.test.tsx` "past midnight Today becomes Yesterday, with no new read of the conversation" a06b8f9320d5
+- test: `ui/test/times.test.ts` "a day reads Today, Yesterday, then its date, with the year when it isn't this one's" 6d459c458910
+- test: `ui/test/messagelook.test.tsx` "the row with the time and Copy takes its room always, and shows on the message under the pointer or with the focus" e4333b42e663
+
+### copy-a-message
+
+Copy one message, as it was written, and be told that it was copied or that it couldn't be.
+
+- test: `ui/test/messagelook.test.tsx` "Copy gives the message as it was written, says so for a while, and says when it couldn't" 03eac9c61a09
 
 ### read-back-to-the-start
 
@@ -675,7 +693,7 @@ Read what the agent wrote with its headings, lists, tables, code and emphasis dr
 a person wrote stays as they typed it.
 
 - test: `ui/test/markdown.test.tsx` "the closing message renders as Markdown and a person's prompt stays plain" 76f36eab73be
-- test: `ui/test/markdown.test.tsx` "a message the agent writes mid-turn renders as Markdown, as the closing message does" d215033f5deb
+- test: `ui/test/markdown.test.tsx` "a message the agent writes mid-turn renders as Markdown, as the closing message does" e2e2e83c23ac
 - test: `ui/test/markdown.test.tsx` "strong, emphasis and strikethrough render as those elements" 19eff3de6e97
 - test: `ui/test/markdown.test.tsx` "a fenced code block keeps its lines as written" d086f54452f0
 - test: `ui/test/markdown.test.tsx` "lists render as lists, nested and ordered" 0b60730b6d3a
@@ -688,7 +706,7 @@ See which tools a session used and where in the conversation, or hide them again
 or with Ctrl+O. A conversation opens with them hidden.
 
 - test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" db671af1918c
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 60693e5df0ef
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 5cd318caf4d7
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "tool calls shown in one session's conversation are hidden in the next one opened" 7ecec1506709
 
@@ -697,11 +715,11 @@ or with Ctrl+O. A conversation opens with them hidden.
 For a session running a workflow, read which step it's at and every step it went through, with
 the time it entered each, or fold those steps away. When the step can't be read, the window says so.
 
-- test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" e27c80697b08
+- test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" 01dd5becf01a
 - test: `core/cmd/bunki-core/steps_test.go` "TestStepsRoute" 3bf82bd2d8d7
 - test: `core/cmd/bunki-core/stepsfixtures_test.go` "TestStepsFixtures" 5b05159ac563
 - test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" cf566b026cee
-- test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with koto's time, oldest first, repeats kept" 810267ac985e
+- test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with its time, oldest first, repeats kept" d2f3e915c03d
 - test: `ui/test/steps.test.tsx` "an unreadable answer says the step can't be read" 088361d6a974
 - hand: Read the steps, the needs, the wait and the mode of a session that runs no workflow.
   Passes when koto answers each in the shape bunki reads. It doesn't show a running workflow's
@@ -890,18 +908,21 @@ of `docs/window-hand-run.md` says how that went at the last hand run.
 
 ### answer-a-permission-request
 
-When a session bunki started asks to use a tool, allow it once or deny it, beside everything else
+When a session bunki started asks permission for something, read in words what it wants to do, with
+the tool's own name at hand, and allow it once or deny it, beside everything else
 that waits, from the summary or from its conversation, and the session goes on accordingly. When
 the request couldn't be answered just then, the window says that the press sent no answer, and the
 person can try again while the request still shows. When an answer didn't reach the session, it says that for as long as the session still
 waits, and that a terminal attached to the session shows whether the request is still open.
 
+- test: `ui/test/messagelook.test.tsx` "a permission request says in words what the session wants to do" 91c5cac22b17
+- test: `ui/test/messagelook.test.tsx` "the tool's own name is at hand: on hover for every tool, and for one bunki names itself with the keyboard and in what's heard" c6fd377cfc9d
 - test: `ui/test/permission.test.tsx` "a request refused as ended and then answerable again never reads as ended, and the next press answers it" 250a6f402bc6
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session doesn't say the request is still open" b78ed58b1cb8
 - test: `ui/test/home.test.tsx` "the home view shows a Waiting session's permission card in place, and it goes once answered" e84fedf6e6c1
 - test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 087caf149694
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session says so and reads the conversation again" f9224b721be8
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 15b78cd3b689
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" afe4501a04f0
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 22066cbae6aa
 - test: `ui/test/permission.test.tsx` "Allow once posts allow and reads the conversation again" 08631bc05c8e
 - test: `ui/test/permission.test.tsx` "Deny on a shortened card posts deny without Show all" 8cdf8121f221
@@ -926,7 +947,7 @@ it's for; for a command, a new file or an edit, it includes any part bunki doesn
 - test: `core/internal/permreq/edittext_test.go` "TestEditCardShowsUnknownFields" c43c546e4f41
 - test: `ui/test/permission.test.tsx` "a shortened card says how much of its text isn't shown yet" 935c15d13715
 - test: `core/internal/api/answer_shown_test.go` "TestAnswerShortenedNeedsWholeText" 76448ed6c6af
-- test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 2a5fe4b740aa
+- test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 727ba5df5b8d
 - test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" c5a92bd595d6
 - test: `ui/test/permission.test.tsx` "Allow once on a shortened card sends the digest of the whole text it showed" d4a883076e15
 - test: `ui/test/permission.test.tsx` "the data-directory warning shows only when the text touches bunki's files" 058f16f7a412
@@ -1009,7 +1030,7 @@ for something else, landing just as the question appears or moves, answers nothi
 When a session waits on a permission request or a question, turn it down by sending a message that
 says what to do instead.
 
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 15b78cd3b689
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" afe4501a04f0
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 349ea3f1b62f

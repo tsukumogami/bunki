@@ -46,7 +46,7 @@ test("the conversation shows the card's tool and command, escaped, with Allow on
       card={<PermissionCard taskId="d1" card={card} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />}
     />,
   );
-  assert.ok(html.includes("Asks to use Bash"), html);
+  assert.ok(html.includes("Asks permission to run a command:"), html);
   assert.ok(html.includes("rm -rf build &amp;&amp; &lt;make&gt; release"), html);
   assert.ok(html.includes(">Allow once</button>"), html);
   assert.ok(html.includes(">Deny</button>"), html);

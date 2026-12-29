@@ -3,6 +3,7 @@ import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type Wait
 import { KeyedPoller, realClock, type Clock } from "./poller";
 import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
+import { timeWords } from "./times";
 import type { ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
 
 // WAIT_CYCLE_MS is how often each stopped session's wait is read.
@@ -385,39 +386,8 @@ function openNeed(item: WaitItem, doc: WaitDoc, ctx: WaitContext): string | unde
   return named.find(open) ?? named[0];
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-// dayAndTime splits ms into its day and its HH:MM in the time zone.
-function dayAndTime(ms: number, timeZone: string | undefined): { day: string; date: string; time: string } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(ms);
-  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  const month = Number(part("month"));
-  return {
-    day: `${part("year")}-${part("month")}-${part("day")}`,
-    date: `${Number(part("day"))} ${MONTHS[month - 1] ?? ""}`,
-    time: `${part("hour").padStart(2, "0")}:${part("minute")}`,
-  };
-}
-
-// timeWords is when a time item's wait ends: "14:30" today, "18 Dec 14:30"
-// on another day, in the viewer's time zone. A time the page can't read
-// shows as koto gave it.
-export function timeWords(at: string, now: number, timeZone?: string): string {
-  const ms = Date.parse(at);
-  if (Number.isNaN(ms)) {
-    return at;
-  }
-  const then = dayAndTime(ms, timeZone);
-  return then.day === dayAndTime(now, timeZone).day ? then.time : `${then.date} ${then.time}`;
-}
+// timeWords is when a time item's wait ends, as every time in a line of text.
+export { timeWords };
 
 // neededBy is koto's identity for each question a wait is still on. An item may
 // name several, some of them answered: when the wait read lists any of them as

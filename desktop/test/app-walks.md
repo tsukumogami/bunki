@@ -143,7 +143,7 @@ first-open prompts are recorded in the section's setup notes.
 - **Setup:** a session in J1b's workspace.
 - **Do:** Send a request that runs two commands in turn, each as its own
   Bash call: first a harmless one (for example `touch <file>`), then
-  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks to use Bash" with the
+  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks permission to run a command:" with the
   harmless command, press Deny.
 - **Expect:** the card goes, the conversation shows "Denied Bash: <the
   command>", and the session's next action isn't the denied command.
@@ -151,7 +151,7 @@ first-open prompts are recorded in the section's setup notes.
 ## J2b: Allow once on an action that needs a credential
 
 - **Setup:** J2a's session, and the walk repository from setup step 6.
-- **Do:** On the next card, "Asks to use Bash", check its full command text
+- **Do:** On the next card, "Asks permission to run a command:", check its full command text
   is exactly the push. Press Allow
   once only then; a card with any other command, a different remote, a
   chained command or extra arguments is denied and noted.
@@ -184,7 +184,7 @@ first-open prompts are recorded in the section's setup notes.
   can't answer it.", "Answer it in a terminal attached to the session:" and
   the `claude attach <id>` command with Copy. Press Copy, run the command in
   a terminal, answer the question there, and detach. A permission card
-  reading "Asks to use AskUserQuestion" instead is a defect (it was #70).
+  reading "Asks permission to use ask user question" instead is a defect (it was #70).
 
 ## J3d: Back in the app
 
