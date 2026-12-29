@@ -76,12 +76,12 @@ button.check-again:disabled {
    the window controls are drawn over it. */
 .titlebar {
   height: 44px;
-  background: #17274D;
+  background: #E8ECF5;
   -webkit-app-region: drag;
 }
 
 @media (prefers-color-scheme: dark) {
   .titlebar {
-    background: #101831;
+    background: #0A1022;
   }
 }

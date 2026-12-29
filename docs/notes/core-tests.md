@@ -224,8 +224,8 @@ tasks in four workspaces, reads each one's 200-entry lineage every second,
 reads 20 trees' needs two at a time, each tree every 5 seconds (the page's
 shortest cycle, a heavier load than its own 7 seconds for so many trees), through a fake koto that answers each anchor from its own
 `needs-at` folder after half a second, and measures how soon a started
-task, a new conversation item, a mark change, a task turning Waiting, its
-leaving Waiting, a permission request's card, that card's going once its
+task, a new conversation item, a mark change, a task turning `waiting`, its
+leaving `waiting`, a permission request's card, that card's going once its
 request is answered in the session (two readings), a card's going once a
 "Decline and send" on it answers delivered, a held message's delivery, a
 new lineage link, a need koto starts listing and its going once koto stops

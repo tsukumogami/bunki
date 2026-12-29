@@ -20,7 +20,7 @@ import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { SetupBand } from "../src/SetupBand";
 import { Start } from "../src/Start";
-import { goneLabels, HeldElsewhere, TaskList } from "../src/TaskList";
+import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
 import type {
   Card,
@@ -44,6 +44,8 @@ export const noop = () => {};
 export const noFetch = () => Promise.reject(new Error("no fetch in this test"));
 
 export const marks: Mark[] = ["working", "your_turn", "not_running", "unknown"];
+// refusals are niwa's reasons for not taking a message.
+export const refusals = ["instance-gone", "job-entry-gone", "transcript-gone", "unknown-target"];
 export const heldStates: HeldState[] = ["waiting", "sending", "delivered", "returned"];
 
 export function held(state: HeldState): Held {
@@ -73,7 +75,7 @@ export const list: TaskListDoc = {
       mark,
       held: held("waiting"),
     })),
-    ...[...Object.keys(goneLabels), "some-later-reason"].map((reason, i) => ({
+    ...[...refusals, "some-later-reason"].map((reason, i) => ({
       id: `gone-${i}`,
       name: `gone-${i}`,
       created: null,
@@ -440,7 +442,7 @@ export const views: [string, ReactElement, Place?][] = [
       onCancel={noop}
     />,
   ]),
-  ...Object.keys(goneLabels).map((reason): [string, ReactElement] => [
+  ...refusals.map((reason): [string, ReactElement] => [
     `a conversation whose session is gone, ${reason}`,
     <Conversation name="fix-report-0" mark="your_turn" gone={reason} conversation={conversation("ok")} state="shown" />,
   ]),

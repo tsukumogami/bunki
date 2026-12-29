@@ -380,7 +380,7 @@ export const WAIT_STATUSES: readonly WaitStatus[] = ["ok", "unconfirmed", "unrea
 
 // ModeStatus is a bunki.mode/v1 document's status: whether koto counts a
 // stopped session as interactive, a read that can't tell, or not_asked when
-// the core doesn't mark the session Your turn and koto wasn't asked.
+// the core doesn't mark the session your_turn and koto wasn't asked.
 export type ModeStatus = "interactive" | "not_interactive" | "unreadable" | "not_asked";
 
 export const MODE_STATUSES: readonly ModeStatus[] = ["interactive", "not_interactive", "unreadable", "not_asked"];

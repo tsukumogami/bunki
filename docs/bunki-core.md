@@ -14,16 +14,20 @@ Each session in the list carries a mark:
 | Mark | What it means |
 |------|---------------|
 | Working | the agent is working |
-| Your turn | its turn ended, and the next message is yours |
+| Replied | its turn ended, and the next message is yours |
 | Waiting on you | it's stopped on a permission, a question or something else only you can settle |
-| Waiting | it's stopped until something other than you happens, such as a check, another session or a time |
-| Unarmed | it stopped with nothing set to wake it, though nobody is expected to answer it |
+| Will resume | it's stopped until something other than you happens, such as a check, another session or a time |
+| Stuck | it stopped with nothing set to wake it, though nobody is expected to answer it |
 | Not running | its process has ended, and a message starts it again |
 | Session gone | it no longer exists |
-| Unknown | bunki can't tell |
+| Can't tell | bunki can't tell what it's doing, or can't reach it |
 
-A session that niwa refused a message to shows the reason in place of its
-mark, such as "Instance gone". A selected session shows its conversation:
+Each session takes one line: its mark, its name and that word. From the tree's
+third level down Waiting on you is shortened to Waiting. The rest is in
+the text the line shows when the pointer rests on it: the whole name, what the
+session waits for, who started it and when. A session niwa refused a message
+to reads Session gone when a part of it no longer exists, and Can't tell for
+any other reason; that text says which. A selected session shows its conversation:
 every prompt, one line per burst of tool calls, the answer to each permission
 request beside the call it was for when bunki can tell which that was, and every
 message the agent
@@ -81,7 +85,7 @@ record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
 
 If the page loses its connection to bunki, it says "Lost connection to
-bunki.", shows every session as Unknown, and starts or sends nothing until
+bunki.", shows every session as Can't tell, and starts or sends nothing until
 bunki answers again.
 
 ## Sessions are niwa's, not bunki's

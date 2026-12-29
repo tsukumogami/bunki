@@ -348,7 +348,7 @@ function parents(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Map<st
 // once, and once in the flat run, which is all of them in order.
 //
 // It's settled once every listed root's lineage has answered once. lost says
-// the last list read got no answer: every mark then reads Unknown, so
+// the last list read got no answer: every mark then reads Can't tell, so
 // there's no count of working sessions and needsBand's state is lost.
 //
 // order puts siblings, each group's top level and the flat run in order;

@@ -436,7 +436,7 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     const drawn = homeEntries(root).map((e) => [part(e, "mark-word"), part(e, "home-name"), part(e, "home-workspace"), part(e, "home-age")]);
     assert.deepEqual(drawn, [
       ["Waiting on you", "asks", "koto", "1h"],
-      ["Your turn", "turn", "tsuku", "3h"],
+      ["Replied", "turn", "tsuku", "3h"],
     ]);
     assert.equal(age(ago(3), Date.now()), "3h", "the age is the rail's own");
     assert.deepEqual(
@@ -446,11 +446,11 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     );
     // The mark is the one the rail draws: a shape hidden from assistive
     // technology, then the word. A session with a permission request open
-    // has its own mark, not Your turn's.
+    // has its own mark, not Replied's.
     const [asks, turn] = homeEntries(root);
     assert.ok(asks !== undefined && turn !== undefined);
     assert.equal(one(byClass(asks, "mark"), "mark").className, "mark mark-asks");
-    assert.equal(one(byClass(turn, "mark"), "mark").className, "mark mark-your-turn");
+    assert.equal(one(byClass(turn, "mark"), "mark").className, "mark mark-replied");
     assert.equal(one(byClass(turn, "mark-shape"), "shape").getAttribute("aria-hidden"), "true");
 
     const start = one(
@@ -1811,10 +1811,10 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
-// A window 480 pixels wide leaves an entry of the home view 152 pixels. The
+// A window 480 pixels wide leaves an entry of the home view 136 pixels. The
 // name asks for more than that and its line wraps, so it gets a line of its
 // own there rather than what its neighbours leave. The grid pattern and the
-// 152 below are what the page has today, not a rule: work on the page's
+// 136 below are what the page has today, not a rule: work on the page's
 // layout is expected to change them here.
 test("in a window 480 pixels wide a session's name keeps a line of its own and is never broken inside a word", async (t) => {
   const WINDOW = 480;
@@ -1828,11 +1828,11 @@ test("in a window 480 pixels wide a session's name keeps a line of its own and i
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  const rail = /^minmax\(12rem, (\d+)rem\) minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
-  assert.ok(rail !== null, "the rail's widest is read from the page's grid");
+  const rail = /^(\d+)rem minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
+  assert.ok(rail !== null, "the rail's width is read from the page's grid");
   // The main area's padding is --s-4 and an entry's --s-1, on both sides.
   const room = WINDOW - Number(rail[1]) * REM - 2 * 16 - 2 * 4;
-  assert.equal(room, 152);
+  assert.equal(room, 136);
   const basis = /^1 1 (\d+)rem$/.exec(value(".home-name", "flex") ?? "");
   assert.ok(basis !== null, `the name asks for a width: ${value(".home-name", "flex")}`);
   assert.ok(Number(basis[1]) * REM >= room, "it's at least the room there is, so nothing shares the name's line");
@@ -1903,7 +1903,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
 
   // Two columns: the third takes no space.
   const columns = value(".layout", "grid-template-columns") ?? "";
-  assert.match(columns, /^minmax\([^()]+\) minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
+  assert.match(columns, /^\d+rem minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
   assert.equal(value(".context", "display"), "none");
   // The form's place is hidden by the attribute alone; a display rule on it
   // would show the form beside a conversation.
@@ -1924,7 +1924,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   // No gold on the wordmark or on anything of the home view's own. An
   // entry's mark is gold through the mark's own classes, not these.
   // The gold tokens are the ones the lint holds to its list of classes.
-  const gold = /var\(--(?:waiting(?:-[a-z0-9-]+)?|on-waiting-fill|rail-waiting)\)/;
+  const gold = /var\(--(?:waiting(?:-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(?:-[a-z0-9-]+)?)\)/;
   const own = /\.(?:wordmark|topbar|home|rail-new|primary)(?![\w])|\.home-/;
   let seen = 0;
   let goldElsewhere = 0;

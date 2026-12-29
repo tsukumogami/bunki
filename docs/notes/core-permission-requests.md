@@ -148,7 +148,7 @@ of the page's sentences for them says which (`NOT_DELIVERED` and `ENDED` in
 The harness doesn't end a hook whose request was answered in the session,
 so the session's status record ends it: `marks.Marker` hands each reading,
 per session, to `permreq.Table.Observe` through a function (the record's
-own state, before a held request marks the task Waiting, so a held session
+own state, before a held request marks the task `waiting`, so a held session
 reading `busy` counts as out of `waiting`). Only readings started at
 least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
 first handed the request out, and after the last reading that counted,

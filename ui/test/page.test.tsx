@@ -41,11 +41,11 @@ const conversation: ConversationDoc = {
 
 const noop = () => {};
 
-test("the task list shows each task as a button named by the task, its mark first as the design draws it", () => {
+test("the task list shows each task as a button named by the task, its mark first and its state's word last", () => {
   const html = renderToStaticMarkup(<TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} />);
   assert.match(
     html,
-    /<button[^>]*class="task"[^>]*><span class="mark compact [^"]*"><svg [^>]*>.*?<\/svg><span class="mark-word">[^<]*<\/span><\/span> <span class="task-name">fix-report-export<\/span>/,
+    /<button[^>]*class="task"[^>]*><span class="mark compact [^"]*"><svg [^>]*>.*?<\/svg><\/span> <span class="task-name">fix-report-export<\/span> <span class="state-word [^"]*">[^<]*<\/span><\/button>/,
   );
 });
 
