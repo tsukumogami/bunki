@@ -145,7 +145,8 @@ pointer.
 
 A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
-press there may be meant for that one. Only buttons count, no link or text field. Anywhere else it takes a
+press there may be meant for that one. Only buttons count, no link or text field, and
+none under the list laid over a narrow window (`inert`). Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`: a workspace to choose has none, and the second click of

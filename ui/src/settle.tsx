@@ -40,6 +40,9 @@ interface Place {
   across: number;
   // room is how far everything around it can be scrolled.
   room: number;
+  // covered says that nobody could press it, as under the list laid over a
+  // narrow window.
+  covered: boolean;
 }
 
 const differ = (a: number, b: number) => Math.abs(a - b) >= 1;
@@ -71,7 +74,8 @@ type Name = string | Element;
 // stays, as a row does under a toggle that comes to it. A press there may be
 // meant for that one. So the first list takes a press at once, but not the
 // second click of a double-click on a button that stood in its place. Only
-// buttons count, no link or text field.
+// buttons count, no link or text field, and none under the list laid over a
+// narrow window, where nobody could press it.
 //
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
@@ -100,16 +104,22 @@ export function useSettle(): void {
     // nothing out, unless a test gives it a layout.
     const places = () => {
       const found = new Map<Name, Place>();
-      const scrolls = new Map<Element, { down: number; across: number; room: number }>();
-      const scrolled = (el: Element | null): { down: number; across: number; room: number } => {
+      type Around = Pick<Place, "down" | "across" | "room" | "covered">;
+      const seen = new Map<Element, Around>();
+      const around = (el: Element | null): Around => {
         if (el === null) {
-          return { down: 0, across: 0, room: 0 };
+          return { down: 0, across: 0, room: 0, covered: false };
         }
-        let sum = scrolls.get(el);
+        let sum = seen.get(el);
         if (sum === undefined) {
-          const outer = scrolled(el.parentElement ?? null);
-          sum = { down: outer.down + el.scrollTop, across: outer.across + el.scrollLeft, room: outer.room + el.scrollHeight - el.clientHeight };
-          scrolls.set(el, sum);
+          const outer = around(el.parentElement ?? null);
+          sum = {
+            down: outer.down + el.scrollTop,
+            across: outer.across + el.scrollLeft,
+            room: outer.room + el.scrollHeight - el.clientHeight,
+            covered: outer.covered || el.hasAttribute("inert"),
+          };
+          seen.set(el, sum);
         }
         return sum;
       };
@@ -119,7 +129,7 @@ export function useSettle(): void {
         }
         const { top, bottom, left, right } = button.getBoundingClientRect();
         if (bottom > top) {
-          found.set(button.getAttribute(SETTLES) ?? button, { top, bottom, left, right, ...scrolled(button.parentElement ?? null) });
+          found.set(button.getAttribute(SETTLES) ?? button, { top, bottom, left, right, ...around(button.parentElement ?? null) });
         }
       }
       return found;
@@ -139,7 +149,7 @@ export function useSettle(): void {
       // The last look's buttons count too, those that stay among them, but not
       // this look's: a toggle that comes with its row lies over it from the start.
       const stood = [...left, ...Array.from(last, ([name, place]) => ({ name, place }))];
-      const taken = (key: string, place: Place) => stood.some((other) => other.name !== key && overlap(other.place, place));
+      const taken = (key: string, place: Place) => stood.some((other) => other.name !== key && !other.place.covered && overlap(other.place, place));
       for (const [key, place] of at) {
         if (typeof key !== "string") {
           continue;
