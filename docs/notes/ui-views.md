@@ -689,8 +689,9 @@ Escape would go home, and keep taking it while the key stays down
 (`escapeKey.ts`), so one press closes one thing. An Escape that ends the
 composing of a letter is the keyboard's and closes neither. A line that changes under the
 header closes neither and moves no focus. Opened by key the menu puts the focus on
-an item; opened with the mouse it takes the focus itself, without a ring, and the
-first arrow goes to the first item. The question covers the main area only, so the
+an item; opened with the mouse it takes the focus itself, and the first arrow goes
+to the first item. The browser then draws the page's ring around the menu only when
+the keyboard was used last, and no rule takes it away. The question covers the main area only, so the
 list stays usable; what draws it has to make everything under it `inert` while
 `open` is true, and to put it in a box that doesn't scroll itself, or the dimming
 scrolls away. After a press on an item or a button, `pressCover.tsx` keeps an
