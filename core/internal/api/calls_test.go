@@ -124,6 +124,7 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(files) })
 	t.Setenv("TMPDIR", files)
+	t.Setenv("GOTMPDIR", files) // t.TempDir goes by it first
 	w, f := reading(t, nil)
 	w.appends("d1", "s1", prompted("s1", 0)+strings.Replace(called("s1", "one", "echo planted", "planted"), "Say it", "described", 1))
 	record := transcript.RecordPath(w.home, "/ws/d1", "s1")
@@ -218,9 +219,13 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 			t.Errorf("%s holds what was planted: %s", where, text)
 		}
 	}
+	own := 0 // the files of bunki-core's data folder
 	err = filepath.WalkDir(files, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err
+		}
+		if filepath.Base(filepath.Dir(path)) == "data" {
+			own++
 		}
 		b, err := os.ReadFile(path)
 		if strings.Contains(string(b), "planted") || strings.Contains(string(b), "described") {
@@ -230,6 +235,9 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if own == 0 {
+		t.Error("no file of bunki-core's was looked at")
 	}
 }
 

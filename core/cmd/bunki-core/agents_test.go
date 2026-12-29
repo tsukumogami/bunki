@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -120,6 +121,47 @@ func endNotice(id, at, status string) map[string]any {
 	return map[string]any{
 		"type": "queue-operation", "operation": "enqueue", "sessionId": fixture.SessionID, "timestamp": at,
 		"content": "<task-notification>\n<task-id>" + id + "</task-id>\n<status>" + status + "</status>\n<summary>PLANTED-summary</summary>\n<result>PLANTED-result</result>\n</task-notification>",
+	}
+}
+
+// A call in an earlier part of an agent's conversation is known once a page has read
+// that part, with no window on the conversation.
+func TestACallInAnEarlierPartOfAnAgents(t *testing.T) {
+	h := newAgentHome(t, recordLines(t, personLine("p1", "2026-11-30T10:00:00Z", "Look into it.")))
+	lines := []map[string]any{
+		of("one", recordLine("user", "a1", "2026-11-30T10:01:00Z", "Go on.")),
+		of("one", toolLine("a2", "2026-11-30T10:02:00Z", "Bash", map[string]any{"command": "make"})),
+		of("one", resultLine("a2", "2026-11-30T10:03:00Z", "made")),
+	}
+	for i := range 60 {
+		lines = append(lines, of("one", recordLine("user", fmt.Sprint("b", i), "2026-11-30T10:04:00Z", "Go on.")))
+	}
+	h.write(t, "agent-one.jsonl", recordLines(t, lines...))
+
+	read := func(query string) (doc pagedata.AgentConversation, calls []string) {
+		t.Helper()
+		h.fetch(t, "/agents/one/conversation"+query, "bunki.agent.v1.json", &doc)
+		for _, item := range doc.Items {
+			for _, c := range item.List {
+				calls = append(calls, c.ID)
+			}
+		}
+		return doc, calls
+	}
+	latest, calls := read("")
+	if len(calls) != 0 || !latest.Earlier {
+		t.Fatalf("the latest part has the calls %q, with earlier ones %v", calls, latest.Earlier)
+	}
+	_, calls = read("?limit=500&before=" + latest.Start)
+	if len(calls) != 1 {
+		t.Fatalf("the earlier part has the calls %q, want one", calls)
+	}
+	doc, body := h.call(t, calls[0], "?agent=one")
+	if doc.Status != pagedata.CallTextOK || doc.Agent != "one" || doc.Result == nil || doc.Result.Head != "made" {
+		t.Errorf("the call is %s", body)
+	}
+	if doc, _ := h.call(t, calls[0], ""); doc.Status != pagedata.CallTextNotInRecord {
+		t.Errorf("the call asked for as the session's is %q", doc.Status)
 	}
 }
 
