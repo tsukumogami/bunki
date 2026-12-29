@@ -215,8 +215,9 @@ as text it makes the file one that lacks a name.
   environment, and may import only `fsread` from this module, so no helper elsewhere
   reads it for it.
 - `Settings.StoreEnv()` is the one way to take the values out: nothing else in
-  `kotostore` may read them from the type. It may stand only as the `store:` of the answer's invocation in kotorun. No other koto run may
-  have a `store:`, the history read included, and only `run` may read it.
+  `kotostore` may read them from the type. It may stand only as the `store:` of the
+  answer's invocation in kotorun. No other koto run may have a `store:`, the history
+  read included, and only `run` may read it.
 - The answer has one shape, with one person, one program name and a validated
   option, session name and decision id. `kotorun.NewOption` is called only from
   `core/internal/needs`, on the labels koto keeps for the question.
