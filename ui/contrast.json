@@ -184,5 +184,5 @@
     { "fg": "--ink-2", "bg": "--rail", "kind": "text" },
     { "fg": "--accent", "bg": "--rail", "kind": "mark" }
   ],
-  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far"]
+  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--card-shade", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far"]
 }

@@ -59,7 +59,8 @@ test("the sentences say why a session takes no messages, its workspace among sev
   assert.equal(sentences({ placed: working, under: 3 }), "Started by you, 40m ago. Three sessions under it.");
   assert.equal(sentences({ under: 3 }), "Started by you, 40m ago.", "only a session with nothing else to say counts them");
   assert.equal(sentences({ under: 1, hidden: true }), "Started by you, 40m ago. One session hidden under it.");
-  assert.equal(sentences({ under: 12, hidden: true, holds: true, stuck: 2 }), "Started by you, 40m ago. 12 sessions hidden under it, the selected one among them, 2 stuck.");
+  assert.equal(sentences({ under: 12, hidden: true, holds: true, stuck: 2 }), "Started by you, 40m ago. 12 sessions hidden under it, the selected one among them, two stuck.");
+  assert.equal(sentences({ under: 12, hidden: true, stuck: 11 }), "Started by you, 40m ago. 12 sessions hidden under it, 11 stuck.");
 });
 
 test("the card stands beside its row, and inside the window at every width from 480 up", () => {

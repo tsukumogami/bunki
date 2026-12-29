@@ -518,7 +518,14 @@ test("an ask takes its width from what holds it: no rule of its own sets one, an
   const css = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const own = css.flatMap((n) => (n.type === "rule" ? n.selectors.filter((s) => /\.ask\b/.test(s)) : []));
   assert.ok(own.length > 5, own.join(", "));
-  for (const selector of own) {
+  // The question's button alone is wider, by its padding: its margins take that
+  // back, so its text has the width of what holds it.
+  const toggle = declared(css, ".ask-toggle");
+  assert.equal(toggle.width, "calc(100% + 2 * var(--s-1))");
+  assert.equal(toggle.padding, "0 var(--s-1)");
+  assert.equal(toggle["margin-left"], "calc(-1 * var(--s-1))");
+  assert.equal(toggle["margin-right"], "calc(-1 * var(--s-1))");
+  for (const selector of own.filter((s) => s !== ".ask-toggle")) {
     const rule = declared(css, selector);
     assert.ok(["", "0", "100%"].includes(rule["min-width"] ?? rule.width ?? ""), `${selector} sets a width`);
   }

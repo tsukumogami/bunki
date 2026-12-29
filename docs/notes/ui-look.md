@@ -90,8 +90,9 @@ its parts 4 pixels apart, not 8, and Waiting on you shows as
 "Waiting", its last two words (`word-rest`) hidden from sight alone. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.
 Everything else about the session is in the card beside the row, which has the sheet's
-ground and edge (see "The card beside a row" in `ui-views.md`). Its shadow is made from
-`--shadow`.
+ground and edge (see "The card beside a row" in `ui-views.md`). Its shadow is
+`--card-shade` at half strength: the token's two colours make it light on a light page
+and strong on a dark one, where it's most of what lifts the card.
 
 The title bar, the left side and the window's ground are one panel (`--rail`),
 which `.layout` draws, with no line between them;

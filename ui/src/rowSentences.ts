@@ -53,7 +53,8 @@ function waitSentence(wait: SessionWait | undefined, now: number): string | unde
 }
 
 const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
-const sessions = (n: number) => `${NUMBERS[n] ?? n} ${n === 1 ? "session" : "sessions"}`;
+const count = (n: number) => NUMBERS[n] ?? `${n}`;
+const sessions = (n: number) => `${count(n)} ${n === 1 ? "session" : "sessions"}`;
 
 function startSentence({ task, starter }: Placed, now: number): string | undefined {
   const by = starter === undefined ? "" : starter.kind === "person" ? " by you" : ` by ${starter.name}`;
@@ -73,7 +74,7 @@ function underSentence({ under = 0, hidden, holds, stuck, placed }: RowFacts): s
   if (!hidden) {
     return `${sessions(under)} under it.`;
   }
-  const more = [holds && (under === 1 ? "the selected one" : "the selected one among them"), stuck > 0 && `${stuck} stuck`].filter(Boolean);
+  const more = [holds && (under === 1 ? "the selected one" : "the selected one among them"), stuck > 0 && `${count(stuck).toLowerCase()} stuck`].filter(Boolean);
   return `${[`${sessions(under)} hidden under it`, ...more].join(", ")}.`;
 }
 
