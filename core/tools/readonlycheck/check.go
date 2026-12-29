@@ -146,6 +146,7 @@ const (
 	storeEnvMethod = "StoreEnv"
 	storeField     = "store"
 	storeValues    = "env"
+	storeType      = "Settings"
 	storeRunner    = "run"
 )
 
@@ -917,8 +918,9 @@ func (c *fileChecker) kotoBackend(lit *ast.BasicLit) {
 // that may have them. Nothing takes them out of their type but the store: of
 // the exact shape that has one (exactLit allows that call), nothing else sets
 // or reads an invocation's store but the function that starts koto, and the
-// settings' own package reads their values only in StoreEnv, never reads
-// bunki-core's environment and imports no package that could.
+// settings' own package reads their values only in the method StoreEnv,
+// calls none of os's reads of the environment and imports nothing else of this
+// module but the file reader.
 func (c *fileChecker) storeSettings(n ast.Node) {
 	const only = "the store settings are for the answer to a question alone; "
 	isField := func(e ast.Expr) bool {
@@ -938,7 +940,7 @@ func (c *fileChecker) storeSettings(n ast.Node) {
 			}
 		}
 	case *ast.SelectorExpr:
-		if c.pkg == storePkg && n.Sel.Name == storeValues && c.fn != storeEnvMethod && !c.allowed[n.Sel.Pos()] {
+		if c.pkg == storePkg && n.Sel.Name == storeValues && (c.fn != storeEnvMethod || receiver(c.fnDecl) != storeType) && !c.allowed[n.Sel.Pos()] {
 			c.add(RuleStoreSettings, n.Pos(), only+"only "+storeEnvMethod+" may read them from their type")
 		}
 		if n.Sel.Name == storeEnvMethod && !c.allowed[n.Pos()] {

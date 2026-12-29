@@ -55,7 +55,9 @@
 // environment, and kotostore.Settings' StoreEnv(), the one way to take the
 // values out, may be called only as the store: of the answer's invocation. No
 // other koto run may be given one, and only the function that starts koto may
-// read it. The data-directory package
+// read it. In kotostore itself only that method may read the values from their
+// type, and the package may import only core/internal/fsread from this module.
+// The data-directory package
 // (core/internal/appdata) is the one broad exception: it may create its
 // directory and set its mode, and import syscall for its lock. The
 // workspace-trust package (core/internal/wstrust) is the one narrow one: it

@@ -630,6 +630,10 @@ func f() string { return os.ExpandEnv(region) }
 type Settings struct{ env func() []string }
 func (s Settings) Raw() []string { return s.env() }
 `)},
+	{"the store settings taken out by a function named as the method", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
+type Settings struct{ env func() []string }
+func StoreEnv(s Settings) []string { return s.env() }
+`)},
 	{"a store setting filled in through another package", RuleStoreSettings, source(storePkg, "settings.go", `package kotostore
 import "github.com/tsukumogami/bunki/core/internal/niwarun"
 var region = niwarun.Env
