@@ -32,21 +32,29 @@ func (s started) waitState(t *testing.T, cred, want string) {
 	}
 }
 
-// replaceNiwa puts a new file in the fake niwa's place whose version probe
-// is answered with answer, as an upgrade or a downgrade does.
-func replaceNiwa(t *testing.T, l fixture.Layout, answer string) {
+// stageNiwa writes the file replaceNiwa puts in the fake niwa's place. It has to
+// be done before bunki-core runs in this process: a niwa bunki-core starts while
+// the file is being written holds it open for writing until it runs its own
+// program, and Linux refuses to start the file meanwhile, with "text file busy".
+func stageNiwa(t *testing.T, l fixture.Layout) {
 	t.Helper()
 	niwa := filepath.Join(l.NiwaDir, "niwa")
 	program, err := os.ReadFile(niwa)
 	if err != nil {
 		t.Fatal(err)
 	}
-	setProbeAnswer(t, l, answer)
-	next := niwa + ".next"
-	if err := os.WriteFile(next, program, 0o700); err != nil {
+	if err := os.WriteFile(niwa+".next", program, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(next, niwa); err != nil {
+}
+
+// replaceNiwa puts the new file in the fake niwa's place, its version probe
+// answered with answer, as an upgrade or a downgrade does.
+func replaceNiwa(t *testing.T, l fixture.Layout, answer string) {
+	t.Helper()
+	setProbeAnswer(t, l, answer)
+	niwa := filepath.Join(l.NiwaDir, "niwa")
+	if err := os.Rename(niwa+".next", niwa); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,11 +90,14 @@ func TestNiwaChangesWhileRunning(t *testing.T) {
 		to     string
 	}{
 		{"installed", hideNiwa, api.StateMissing, showNiwa, api.StateReady},
-		{"upgraded", func(t *testing.T, l fixture.Layout) { setProbeAnswer(t, l, fixture.OldNiwaVersion) }, api.StateTooOld,
+		{"upgraded", func(t *testing.T, l fixture.Layout) {
+			setProbeAnswer(t, l, fixture.OldNiwaVersion)
+			stageNiwa(t, l)
+		}, api.StateTooOld,
 			func(t *testing.T, l fixture.Layout) { replaceNiwa(t, l, fixture.NiwaVersion) }, api.StateReady},
 		// An old niwa still answers `niwa workspace list --json`, so nothing
 		// but its version tells.
-		{"downgraded", nil, api.StateReady,
+		{"downgraded", stageNiwa, api.StateReady,
 			func(t *testing.T, l fixture.Layout) { replaceNiwa(t, l, fixture.OldNiwaVersion) }, api.StateTooOld},
 		{"removed", nil, api.StateReady, hideNiwa, api.StateMissing},
 	} {
