@@ -926,6 +926,11 @@ comes as its bare name, so two such files of one name count as one.
 Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
 row that can be opened is a button, and gives its kind and all its calls' ids.
 
+`Conversation` hands `open`, the id of the open call, and `onOpen` down to `Rows`. Only
+the item that lists that call gets `open`, so a press draws the item it opens and the
+one it closes, and no other (`openrow.test.tsx`). `onOpen` has to stay one function for
+that.
+
 In the working line the comma after the words belongs to the dots that cut them
 (`text-overflow` with a text of its own), so it stands right after them. A browser
 that doesn't take a text there shows the dots without it; Chrome 159 takes it.
@@ -1024,6 +1029,12 @@ so what's typed and where it was scrolled to are kept. Open and enlarged are dif
 things: only the first is stored, in the entry of `bunki.frame` that holds the list's
 choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
 so neither choice writes over the other.
+
+A part of the conversation opens the pane on a named tab through `OpenPane`
+(`ui/src/paneContext.ts`), which `Frame.tsx` gives as one function that never changes,
+so nothing is drawn again for it. Where the pane then covers the conversation, the focus
+goes back to what was pressed once that ends. `Covered` tells what's in the conversation
+that the pane lies over it.
 
 Focus that was in a pane that went, or in a conversation the pane now covers, goes to
 the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
