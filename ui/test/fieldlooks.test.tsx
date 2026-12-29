@@ -241,7 +241,7 @@ test("a round choice and a tick box have the page's colours at rest, under the p
   assert.match(caught("  background: currentColor;\n  clip-path", "  clip-path"), /chosen, at rest, the browser paints its mark/);
   assert.match(caught('78%);\n  content: "";', "78%);\n  content: none;"), /chosen, at rest, the browser paints its mark/);
   // An earlier rule with a heavier selector wins over the page's own.
-  const marks = ".question-option input:checked::before,\n.make-trust input:checked::before {\n  position";
+  const marks = ".question-option input:checked::before,\n.make-trust input:checked::before {\n  background";
   assert.match(caught(marks, `.question-card .question-option input[type="radio"]:checked::before {\n  content: none;\n}\n\n${marks}`), /a session's question: chosen, at rest, the browser paints its mark/);
   assert.match(caught("  appearance: none;\n", "  appearance: none;\n  opacity: 0.4;\n"), /not chosen, at rest, it isn't at full opacity/);
   const over = ".question-option input:enabled:hover,\n.make-trust input:enabled:hover {\n  border-color: var(--accent);\n  background: var(--hover);\n}";

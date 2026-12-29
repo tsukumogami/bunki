@@ -4078,10 +4078,15 @@ code,
   border-radius: var(--r-5);
 }
 
-.question-option input:checked::before,
-.make-trust input:checked::before {
+/* Nothing draws this box until a chosen one gives it its content. */
+.question-option input::before,
+.make-trust input::before {
   position: absolute;
   inset: 0;
+}
+
+.question-option input:checked::before,
+.make-trust input:checked::before {
   background: currentColor;
   clip-path: polygon(15% 50%, 28% 37%, 42% 52%, 73% 19%, 86% 32%, 42% 78%);
   content: "";
