@@ -472,7 +472,8 @@ type ConversationTask struct {
 
 // Item is one entry in a conversation. A prompt carries Time, Text and
 // Request, which is true for the first prompt only. A burst carries Calls and
-// Tools, the tool names in order of first use. A closing message and a
+// Tools, the tool names in order of first use, and List, its latest calls in
+// order, with More, how many came before those. A closing message and a
 // message carry Time and Text. A no_closing item carries only its id and
 // kind. A permission line carries Time, Tool, Text (the card's text, or what
 // a question asked, shortened as a card's is) and Outcome, one of the Outcome constants, with Reason
@@ -491,10 +492,68 @@ type Item struct {
 	Outcome string   `json:"outcome,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
 
+	List []CallFact `json:"list,omitempty"`
+	More int        `json:"more,omitempty"`
+
 	// Offset is where the record line the item is of starts: a burst's first
 	// call, and for a no_closing item the turn's last line that made anything.
 	// A permission line has none. The page isn't told it.
 	Offset int64 `json:"-"`
+}
+
+// The kinds of call.
+const (
+	CallCommand = "command"
+	CallRead    = "read"
+	CallChange  = "change"
+	CallAgent   = "agent"
+	CallOther   = "other"
+)
+
+// CallKinds are the kinds a call may have.
+var CallKinds = []string{CallCommand, CallRead, CallChange, CallAgent, CallOther}
+
+// The states of a call. Background means it was sent there and no notice of its
+// end was read; none is looked for past the end of an earlier part. Denied means
+// a person or a rule refused it, and stopped that it was interrupted, or that the
+// harness marked it cancelled, which is taken to mean called off. Unknown means
+// the record doesn't say how it ended.
+const (
+	CallRunning    = "running"
+	CallBackground = "background"
+	CallDone       = "done"
+	CallFailed     = "failed"
+	CallDenied     = "denied"
+	CallStopped    = "stopped"
+	CallUnknown    = "unknown"
+)
+
+// CallStates are the states a call may have.
+var CallStates = []string{CallRunning, CallBackground, CallDone, CallFailed, CallDenied, CallStopped, CallUnknown}
+
+// CallFact is what a burst's list tells the page of one tool call: nothing else of
+// what the call was given or answered is in it. About, at most 200 characters, says
+// what a read or a change was of, or which other tool was used. For a command or an
+// agent it can be the description exactly as it was given, or the name of a
+// command's program, so a command of one word can be there whole, and so can one its
+// description repeats. A permission line, an item of its own, still says what
+// its request was about, a command itself included. ID is a hash of the harness's
+// id. Files are the files it names, one at most with today's tools, each at most
+// 1,024 characters: the path in the session's folder or, when a file isn't clearly
+// in it, the name alone. Files and FileCount are absent when they aren't known, as
+// a command's are. Size is the result's, in bytes. EndedAt and Size are absent
+// while the call is at work or when the record doesn't say. Size is absent for a
+// result with no text too.
+type CallFact struct {
+	ID        string   `json:"id"`
+	Kind      string   `json:"kind"`
+	About     string   `json:"about"`
+	Files     []string `json:"files,omitempty"`
+	FileCount int      `json:"file_count,omitempty"`
+	State     string   `json:"state"`
+	At        string   `json:"at,omitempty"`
+	EndedAt   string   `json:"ended_at,omitempty"`
+	Size      int64    `json:"size,omitempty"`
 }
 
 // Steps statuses. None means there's nothing to show: no running workflow,

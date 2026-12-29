@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -670,6 +671,93 @@ func TestAnOlderReadDoesntReplaceANewer(t *testing.T) {
 	// Not even for a moment, until the record is read again.
 	if got := change(t, r); got != nil {
 		t.Errorf("the older reads changed %q", got)
+	}
+}
+
+func calls(session, id string) string {
+	return fmt.Sprintf(`{"type":"assistant","uuid":%q,"sessionId":%q,"timestamp":"2026-01-02T03:04:06Z","message":{"content":[{"type":"tool_use","id":%q,"name":"Bash","input":{}}]}}`+"\n", "l-"+id, session, id)
+}
+
+func answers(session, id string) string {
+	return fmt.Sprintf(`{"type":"user","uuid":%q,"sessionId":%q,"timestamp":"2026-01-02T03:04:07Z","message":{"content":[{"type":"tool_result","tool_use_id":%q,"content":"ok"}]}}`+"\n", "r-"+id, session, id)
+}
+
+// callStates are the states of all the calls a conversation's entry lists.
+func callStates(talk store.Talk) string {
+	var out []string
+	for _, it := range talk.Items {
+		for _, c := range it.List {
+			out = append(out, c.State)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// A call that ended isn't at work again when a read from before its end comes
+// back, and an entry someone still holds keeps what it said. Run with -race.
+func TestACallsEndAmongReads(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	text := asked("s-a", "p1", "Tidy up.") + calls("s-a", "c1") + calls("s-a", "c2")
+	c.writes("s-a", text)
+	c.run(time.Second)
+	c.open("d-a")
+	c.run(time.Second)
+	held := c.talk("d-a")
+	if got := callStates(held); got != "running running" {
+		t.Fatalf("the calls are %q", got)
+	}
+	stop, read := make(chan struct{}), make(chan string, 1)
+	stopped := sync.OnceFunc(func() { close(stop) })
+	t.Cleanup(stopped)
+	go func() {
+		got := callStates(held)
+		for {
+			select {
+			case <-stop:
+				read <- got
+				return
+			default:
+				got = callStates(held)
+			}
+		}
+	}()
+
+	before := c.reads("talk d-a")
+	release := c.holds("talk d-a")
+	text += answers("s-a", "c1")
+	c.writes("s-a", text)
+	c.run(2 * time.Second)
+	c.wantReads("with the older read held up", "talk d-a", before+1)
+	c.Loop.mu.Lock()
+	out := c.talks.by["d-a"].out
+	c.Loop.mu.Unlock()
+	if out != 1 {
+		t.Fatalf("%d reads are out, want the one held up", out)
+	}
+	c.writes("s-a", text+answers("s-a", "c2"))
+	c.run(80 * time.Second)
+	r := c.reader("d-a")
+	for _, when := range []string{"after the newer read", "after the older one"} {
+		if got := callStates(c.talk("d-a")); got != "done done" {
+			t.Errorf("%s, the calls are %q, want both done", when, got)
+		}
+		if release != nil {
+			release()
+			release = nil
+		}
+		c.until("the older read", func() bool {
+			c.Loop.mu.Lock()
+			defer c.Loop.mu.Unlock()
+			return c.talks.by["d-a"].out == 0
+		})
+	}
+	// Not even for a moment, until the record is read again.
+	if got := change(t, r); got != nil {
+		t.Errorf("the older read changed %q", got)
+	}
+	stopped()
+	if got := <-read; got != "running running" {
+		t.Errorf("the entry held from before says %q", got)
 	}
 }
 

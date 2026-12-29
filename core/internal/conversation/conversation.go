@@ -254,20 +254,25 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 			continue
 		}
 		part := pagedata.Item{ID: it.ID, Kind: it.Kind, Offset: it.Offset}
+		var own []transcript.Call // the part's
 		for _, i := range counted {
 			if part.ID == "" {
 				part.ID, part.Offset = calls[i].ID, calls[i].Offset
 			}
 			part.Calls++
+			own = append(own, calls[i])
 			if !slices.Contains(part.Tools, calls[i].Tool) {
 				part.Tools = append(part.Tools, calls[i].Tool)
 			}
 			if ls, ok := after[i]; ok {
+				part.List, part.More = transcript.Facts(own)
+				own = nil
 				out = append(append(out, part), ls...)
 				part = pagedata.Item{Kind: it.Kind}
 			}
 		}
 		if part.Calls > 0 {
+			part.List, part.More = transcript.Facts(own)
 			out = append(out, part)
 		}
 	}
