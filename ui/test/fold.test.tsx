@@ -419,12 +419,16 @@ test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 
   assert.deepEqual([value(".rail-fold", "width"), value(".rail-fold", "height"), value(".icon-item", "height")], ["64px", "34px", "52px"]);
   // A taller button beside it would push the fold button down.
   assert.equal(value(".rail-new", "height"), "34px");
-  // The row it's in has the same rule over the list and over the bar.
+  // The row it's in has the same padding over the list and over the bar, but for
+  // the room under the button, which doesn't move it.
   assert.equal(value(".fold-row", "padding"), "var(--s-1) var(--s-2) var(--s-2)");
   const others = rules.flatMap((rule) => (rule.type === "rule" ? rule.selectors : [])).filter((s) => /\.(fold-row|rail-fold)/.test(s) && s !== ".fold-row" && s !== ".rail-fold");
   // Under the pointer the fold button's icon takes another ink, which moves nothing.
   const hovered = ":root .rail-fold:enabled:hover";
-  assert.deepEqual(others, [hovered], "a rule for one shape alone could move the button");
+  const overBar = ".tasks.bar .fold-row";
+  assert.deepEqual(others, [overBar, hovered], "a rule for one shape alone could move the button");
+  const under = rules.flatMap((rule) => (rule.type === "rule" && rule.selectors.includes(overBar) ? rule.declarations.map((d) => d.property) : []));
+  assert.deepEqual(under, ["padding-bottom"], "over the bar the row changes more than the room under the button");
   const looks = rules.flatMap((rule) => (rule.type === "rule" && rule.selectors.includes(hovered) ? rule.declarations.map((d) => d.property) : []));
   assert.deepEqual(looks, ["color"], "under the pointer the fold button changes more than its ink");
   // The hidden attribute hides the folded list unless a rule gives it a display.

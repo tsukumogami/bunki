@@ -1,8 +1,8 @@
 // Every button and row answers the pointer and a press: its fill changes
 // under the pointer and again while it's pressed, in light and in dark, and
-// nothing else about it does, so nothing moves or resizes. Only the few controls
-// named below (TURNS_TO_INK, TO_INK) turn from grey to ink too, and New
-// session's edge to the accent colour, neither of which takes room. The views of
+// nothing else about it does, so nothing moves or resizes. Only the
+// controls named below, each with its reason, change a colour or a part of
+// theirs as well, and none of that takes room. The views of
 // views.tsx are rendered, every control on them is found, and the stylesheet
 // is worked out on each at rest, under the pointer and pressed (cascade.ts).
 // The colours a control then shows together have to be pairs of
@@ -127,7 +127,8 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
 // The controls on the sheet drawn in grey that turn to the text's ink as well.
-// TO_INK has those around the sheet, and no other control may.
+// Those around the sheet are in TO_INK; a branch's toggle and Tree and Flat have
+// lists of their own below.
 const TURNS_TO_INK = ["head-button"];
 
 function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {

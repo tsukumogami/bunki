@@ -531,6 +531,12 @@ time,
   position: relative;
 }
 
+/* The focus ring reaches over the items beside it, the current one too. */
+.menu :focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
 .menu-item.current,
 .icon-item.current {
   box-shadow: 0 0 0 1px var(--rail-selected-line);
