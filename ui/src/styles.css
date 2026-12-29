@@ -4142,6 +4142,18 @@ code,
   scroll-margin-top: 48px;
 }
 
+/* An agent's messages have the pane's size, and a conversation's in its place. */
+.agent-view .text {
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.pane.over .agent-view .text,
+.pane.over .asked-text {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
 .agent-view .markdown p,
 .agent-view .markdown .md-list,
 .agent-view .markdown pre,
