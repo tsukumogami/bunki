@@ -100,10 +100,11 @@ a kind a later koto adds), its target fields (`checks` and `ref`; `sessions`;
 raised, each with `identity`, `need_kind`, `blocking` and `dialog_tag`. Up to
 koto 0.64.0 a need is `blocking` exactly while the wait in effect names it. A
 koto with koto#1462 keeps it `blocking` from the first wait that names it
-until it's answered or withdrawn, or the session takes it back (its own `koto
-wait set` without the need, or `koto wait clear`): so also after that wait
-has ended, and beside a later one in effect that doesn't name it, such as one
-a workflow state or a host program recorded. A read that
+until it's answered or withdrawn, or the naming is taken back (the session's
+own `koto wait set` without the need or `koto wait clear`, or its run leaving
+the workflow state whose marker named it): so also after that wait has ended,
+and beside a later one in effect that doesn't name it, such as one a workflow
+state or a host program recorded. A read that
 can't answer exits 1 (`unknown_session`, `no_anchor`) or 3
 (`store_unreadable`) with `{"v":1,"error":{...}}`; a koto without the
 command exits 2. koto's rule for readers: any error, any non-zero exit, any
@@ -178,7 +179,10 @@ stopped-on while none of bunki's windows has the system's focus (R15). For a
 notification, stopped-on asks more than the mark: the raiser's wait has to be
 in effect and name the need. A need whose raiser went on to something else is
 moved-past here even while it still reads "Holding up", so the end of each
-later turn doesn't notify again.
+later turn doesn't notify again. Two limits follow from the wait. A turn that
+makes no tool call leaves its wait in effect, so its end can notify again. And
+a wait that ends, or is replaced by one that doesn't name the need, before
+bunki reads its stopped raiser notifies nothing; the page still shows the need.
 "Becomes" means the last read of its raiser that could tell showed it
 moved-past or didn't list it; a read that can't tell changes nothing bunki
 remembers. Nothing else notifies: no other wait, no `next-instruction`, no
