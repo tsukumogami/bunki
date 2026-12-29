@@ -3,7 +3,7 @@ import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type Wait
 import { KeyedPoller, realClock, type Clock } from "./poller";
 import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
-import type { ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
+import type { Elsewhere, ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
 
 // WAIT_CYCLE_MS is how often each stopped session's wait is read.
 export const WAIT_CYCLE_MS = 5000;
@@ -271,6 +271,11 @@ export const DONE = "(done)";
 export const RECORDED = "Recorded";
 // The lines of a stopped session whose wait can't be told.
 export const CANT_TELL = "Can't tell what it waits for";
+// CANT_TELL_WHOM is a question's words when no answer says whom it waits on, and
+// the two after it stand for an addressee that isn't in the list.
+export const CANT_TELL_WHOM = "Can't tell whom it waits on";
+export const ANOTHER_SESSION = "another session";
+export const ANOTHER_PERSON = "another person";
 // STALE_TITLE says a wait is drawn from the read before one that failed.
 export const STALE_TITLE = "From the last read; the latest read failed";
 export const CANT_TELL_UPDATE = "Can't tell what it waits for. Update koto to read it.";
@@ -293,6 +298,9 @@ export const holdWords: Record<string, string> = {
   dialog: "Dialog",
 };
 
+// QUESTION_DONE is a question koto says is over, whomever it was for.
+export const QUESTION_DONE = `Question ${DONE}`;
+
 // LINE_MAX is the most code points a wait line has; a longer one is cut.
 export const LINE_MAX = 120;
 
@@ -305,8 +313,8 @@ export const LEAD_ORDER = ["need", "next-instruction", "session", "checks", "tas
 // instruction or an interactive session's own turn, Will resume for
 // anything else armed, and the Stuck fault for a session that isn't
 // interactive and stopped with nothing that will wake it. unknown, Can't tell,
-// is only ever set by rowWaits (waitingCount.ts), for a wait on a question that
-// couldn't be read.
+// is for an armed wait on a question when nothing says whom it waits on, or when
+// koto lists it as settled.
 export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 
 // SessionWait is what the page draws for a stopped session's wait. kind
@@ -314,8 +322,10 @@ export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 //   - none: not stopped, lost, gone or refused, or the core no longer reads
 //     it as stopped. The harness mark and no line.
 //   - hold: the harness holds it on a permission, question or dialog.
-//   - cant_tell: the read can't tell. The harness mark.
-//   - need, next, other: an armed wait in effect, by its lead item.
+//   - cant_tell: the read can't tell. The harness mark, or unknown when an
+//     armed wait is on a question the page can't place.
+//   - need, next, other: an armed wait in effect, by its lead item. need is a
+//     question to the person; one for somebody else is other.
 //   - owner_turn: nothing armed, and the mode read says the session is
 //     interactive. Replied, "Turn ended".
 //   - unarmed: nothing armed, and the mode read says the session isn't
@@ -390,21 +400,86 @@ export function needText(identity: string, needs: NeedsByTop | undefined): Need 
 }
 
 // needLine is the line of one need: "Waiting on you: " and its kind word,
-// then its text when an ok needs answer holds it. The kind comes from that
-// answer, else from the wait read's own needs, else it reads as an ask.
-export function needLine(identity: string, doc: WaitDoc | undefined, ctx: WaitContext): string {
+// then its text when an ok needs answer holds it. The kind is that answer's,
+// else it reads as an ask. Only for a question known to be the person's.
+export function needLine(identity: string, ctx: WaitContext): string {
   const found = needText(identity, ctx.needs);
-  const kind: NeedKind = found?.need_kind ?? doc?.needs?.find((n) => n.identity === identity)?.need_kind ?? "ask";
+  const kind: NeedKind = found?.need_kind ?? "ask";
   const word = Object.hasOwn(kindWords, kind) ? kindWords[kind] : kindWords.ask;
   return found === undefined ? `${WAITING_ON_YOU}: ${word}` : `${WAITING_ON_YOU}: ${word} ${found.text}`;
 }
 
-// openNeed is the need a need item reads: the first it names that is open,
-// in the wait read's needs or a needs answer, else the first it names.
-function openNeed(item: WaitItem, doc: WaitDoc, ctx: WaitContext): string | undefined {
-  const named = item.needs ?? [];
-  const open = (id: string) => doc.needs?.some((n) => n.identity === id) === true || needText(id, ctx.needs) !== undefined;
-  return named.find(open) ?? named[0];
+// Asked is whom a question waits on: the person, by the needs answers, which
+// name each question of theirs; somebody else, whom they name; nobody, as koto
+// lists it as settled; or unknown. A question koto's wait still names that no
+// answer holds yet is unknown, never the person's: the two reads come at
+// different times.
+type Asked = { on: "person"; id: string } | { on: "other"; to: Elsewhere["waiting_on"][] } | { on: "nobody" } | { on: "unknown" };
+
+// askedOf says whom one question waits on.
+function askedOf(id: string, needs: NeedsByTop | undefined): Asked {
+  if (needText(id, needs) !== undefined) {
+    return { on: "person", id };
+  }
+  const reads = [...(needs?.values() ?? [])].flatMap((r) => (r.state === "ok" ? [r] : []));
+  const to = reads.flatMap((r) => r.elsewhere ?? []).find((q) => q.identity === id)?.waiting_on;
+  if (to !== undefined) {
+    return to.kind === "unknown" ? { on: "unknown" } : { on: "other", to: [to] };
+  }
+  return reads.some((r) => r.settled?.includes(id) === true) ? { on: "nobody" } : { on: "unknown" };
+}
+
+// notYours says a question is known not to wait on the person.
+export function notYours(id: string, needs: NeedsByTop | undefined): boolean {
+  const { on } = askedOf(id, needs);
+  return on === "other" || on === "nobody";
+}
+
+// itemAsked says whom a need item waits on. It may name several questions: one
+// of the person's comes first, then those for others, together. It waits on
+// nobody only when every question it names is settled.
+function itemAsked(item: WaitItem, ctx: WaitContext): Asked {
+  const asked = (item.needs ?? []).map((id) => askedOf(id, ctx.needs));
+  const mine = asked.find((a) => a.on === "person");
+  if (mine !== undefined) {
+    return mine;
+  }
+  const to = asked.flatMap((a) => (a.on === "other" ? a.to : []));
+  if (to.length > 0) {
+    return { on: "other", to };
+  }
+  return asked.length > 0 && asked.every((a) => a.on === "nobody") ? { on: "nobody" } : { on: "unknown" };
+}
+
+// addressees are the names of those a question waits on, each once: a listed
+// session as the list shows it, and any other without koto's name for it, which
+// says nothing to the person.
+function addressees(to: readonly Elsewhere["waiting_on"][], ctx: WaitContext): string[] {
+  const each = new Map(to.map((a) => [JSON.stringify([a.kind, a.task_id ?? a.name]), a]));
+  return [...each.values()].map((a) => (a.kind === "person" ? ANOTHER_PERSON : ((a.task_id === undefined ? undefined : ctx.names?.get(a.task_id)) ?? ANOTHER_SESSION)));
+}
+
+// several is what more than one addressee is counted as.
+function several(to: readonly Elsewhere["waiting_on"][], n: number): string {
+  return `${n} ${to.every((a) => a.kind === "session") ? "sessions" : "others"}`;
+}
+
+// place is where an open item stands among a wait's need items: the person's
+// first, then one for somebody the page can name, then one it can't tell of.
+function place(item: WaitItem, ctx: WaitContext): number {
+  if (item.kind !== "need") {
+    return 3;
+  }
+  const { on } = itemAsked(item, ctx);
+  return on === "person" ? 0 : on === "other" ? 1 : 2;
+}
+
+// openItems are a wait's items that still hold it, those that lead first. A
+// question koto lists as settled holds nothing, though the wait names it.
+function openItems(ordered: readonly WaitItem[], ctx: WaitContext): WaitItem[] {
+  return ordered
+    .filter((i) => unmet(i) && !(i.kind === "need" && itemAsked(i, ctx).on === "nobody"))
+    .sort((a, b) => place(a, ctx) - place(b, ctx));
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -458,9 +533,9 @@ const holdSentences: Record<string, string> = {
 };
 
 // asksSentence is what a session asks with the need of this identity, when an ok
-// needs answer or the wait read says its kind; undefined when neither does.
-export function asksSentence(identity: string, doc: WaitDoc | undefined, ctx: WaitContext): string | undefined {
-  const kind = needText(identity, ctx.needs)?.need_kind ?? doc?.needs?.find((n) => n.identity === identity)?.need_kind;
+// needs answer says its kind; undefined when none does.
+export function asksSentence(identity: string, ctx: WaitContext): string | undefined {
+  const kind = needText(identity, ctx.needs)?.need_kind;
   return kind !== undefined && Object.hasOwn(needSentences, kind) ? needSentences[kind] : undefined;
 }
 
@@ -469,6 +544,14 @@ export function asksSentence(identity: string, doc: WaitDoc | undefined, ctx: Wa
 // kind the page doesn't.
 function goesOnAfter(item: WaitItem, ctx: WaitContext): string | undefined {
   switch (item.kind) {
+    case "need": {
+      const asked = itemAsked(item, ctx);
+      if (asked.on !== "other") {
+        return undefined;
+      }
+      const names = addressees(asked.to, ctx);
+      return names.length === 1 ? `when ${names[0]} answers` : `when ${several(asked.to, names.length)} answer`;
+    }
     case "session": {
       const [first, ...others] = item.sessions ?? [];
       if (first === undefined) {
@@ -520,11 +603,21 @@ export function neededBy(given: WaitRead | undefined): string[] {
 }
 
 // itemWords are one item's words, as its line reads when it leads.
-export function itemWords(item: WaitItem, doc: WaitDoc, ctx: WaitContext): string {
+export function itemWords(item: WaitItem, ctx: WaitContext): string {
   switch (item.kind) {
     case "need": {
-      const id = openNeed(item, doc, ctx);
-      return id === undefined ? `${WAITING_ON_YOU}: ${kindWords.ask}` : needLine(id, doc, ctx);
+      const asked = itemAsked(item, ctx);
+      switch (asked.on) {
+        case "person":
+          return needLine(asked.id, ctx);
+        case "other": {
+          const names = addressees(asked.to, ctx);
+          return `${WAITING_ON} ${names.length === 1 ? names[0] : several(asked.to, names.length)}`;
+        }
+        case "nobody":
+          return QUESTION_DONE;
+      }
+      return unmet(item) ? CANT_TELL_WHOM : QUESTION_DONE;
     }
     case "next-instruction":
       return WAIT_NEXT;
@@ -581,8 +674,8 @@ function harnessHold(t: TaskEntry, ctx: WaitContext): SessionWait {
   const tagged = (t.dialog_needs ?? []).find((id) => needText(id, ctx.needs) !== undefined);
   const kind = t.wait?.kind;
   const words = kind !== undefined && Object.hasOwn(holdWords, kind) ? (holdWords[kind] as string) : WAITING_ON_YOU;
-  const asks = tagged !== undefined ? asksSentence(tagged, undefined, ctx) : kind !== undefined && Object.hasOwn(holdSentences, kind) ? holdSentences[kind] : undefined;
-  return { kind: "hold", mark: "waiting", line: cutLine(tagged === undefined ? words : needLine(tagged, undefined, ctx)), sentence: asks };
+  const asks = tagged !== undefined ? asksSentence(tagged, ctx) : kind !== undefined && Object.hasOwn(holdSentences, kind) ? holdSentences[kind] : undefined;
+  return { kind: "hold", mark: "waiting", line: cutLine(tagged === undefined ? words : needLine(tagged, ctx)), sentence: asks };
 }
 
 // needsMode says a wait answer leaves the stop to the mode read: an ok
@@ -600,13 +693,13 @@ export function needsMode(given: WaitRead | undefined): boolean {
 // leadLine is a wait's line from its first unmet item in lead order, with
 // " +N more" for the other unmet ones, cut to max; undefined when no item
 // is unmet.
-function leadLine(open: readonly WaitItem[], doc: WaitDoc, ctx: WaitContext, max: number = LINE_MAX): string | undefined {
+function leadLine(open: readonly WaitItem[], ctx: WaitContext, max: number = LINE_MAX): string | undefined {
   const lead = open[0];
   if (lead === undefined) {
     return undefined;
   }
   const more = open.length - 1;
-  return cutLine(more > 0 ? `${itemWords(lead, doc, ctx)} +${more} ${MORE}` : itemWords(lead, doc, ctx), max);
+  return cutLine(more > 0 ? `${itemWords(lead, ctx)} +${more} ${MORE}` : itemWords(lead, ctx), max);
 }
 
 // HEADER_ITEMS is how many of a wait's items the header lists; the rest
@@ -617,9 +710,12 @@ export const HEADER_ITEMS = 8;
 // whole is the header's list of a wait's items, unmet first, then met with
 // " (done)", each group in lead order, at most HEADER_ITEMS of them and a
 // "+N more" line for the rest, and when it was recorded.
-function whole(ordered: readonly WaitItem[], recordedAt: string, doc: WaitDoc, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
+function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
   const all = [...ordered.filter(unmet), ...ordered.filter((i) => !unmet(i))];
-  const items = all.slice(0, HEADER_ITEMS).map((i) => cutLine(unmet(i) ? itemWords(i, doc, ctx) : `${itemWords(i, doc, ctx)} ${DONE}`));
+  const items = all.slice(0, HEADER_ITEMS).map((i) => {
+    const words = itemWords(i, ctx);
+    return cutLine(unmet(i) || words === QUESTION_DONE ? words : `${words} ${DONE}`);
+  });
   if (all.length > HEADER_ITEMS) {
     items.push(`+${all.length - HEADER_ITEMS} ${MORE}`);
   }
@@ -640,9 +736,13 @@ function unarmedLine(doc: WaitDoc, ctx: WaitContext): string {
     return UNARMED_ALL_MET;
   }
   if (doc.reason === "no-signal") {
-    const lead = leadLine(inLeadOrder(wait.items).filter(unmet), doc, ctx, LINE_MAX - [...UNARMED_NO_SIGNAL].length);
+    const lead = leadLine(openItems(inLeadOrder(wait.items), ctx), ctx, LINE_MAX - [...UNARMED_NO_SIGNAL].length);
     if (lead !== undefined) {
       return `${lead}${UNARMED_NO_SIGNAL}`;
+    }
+    // All it still names are questions koto lists as settled.
+    if (wait.items.some(unmet)) {
+      return UNARMED_ALL_MET;
     }
   }
   return UNARMED_NONE;
@@ -664,7 +764,7 @@ function modeWait(doc: WaitDoc, mode: ModeRead | undefined, ctx: WaitContext): S
     return { kind: "cant_tell", line: CANT_TELL };
   }
   const wait = doc.wait;
-  const header = wait === null || wait === undefined ? {} : whole(inLeadOrder(wait.items), wait.recorded_at, doc, ctx);
+  const header = wait === null || wait === undefined ? {} : whole(inLeadOrder(wait.items), wait.recorded_at, ctx);
   switch (mode.doc.status) {
     case "interactive":
       return { kind: "owner_turn", mark: "your_turn", line: OWNER_TURN, ...header };
@@ -712,16 +812,19 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
     return modeWait(doc, mode, ctx);
   }
   const ordered = inLeadOrder(wait.items);
-  const open = ordered.filter(unmet);
+  const open = openItems(ordered, ctx);
   const lead = open[0];
-  const line = leadLine(open, doc, ctx);
-  if (lead === undefined || line === undefined) {
-    return { kind: "cant_tell", line: CANT_TELL };
+  const line = leadLine(open, ctx);
+  const header = whole(ordered, wait.recorded_at, ctx);
+  const asked = lead?.kind === "need" ? itemAsked(lead, ctx) : undefined;
+  if (lead === undefined || line === undefined || asked?.on === "unknown") {
+    // Nothing unmet is left; or a question nobody can say whom it waits on
+    // leads; or all that's left are questions koto lists as settled, and the
+    // wait is about to end.
+    return ordered.some(unmet) ? { kind: "cant_tell", mark: "unknown", line: CANT_TELL, ...header } : { kind: "cant_tell", line: CANT_TELL };
   }
-  const header = whole(ordered, wait.recorded_at, doc, ctx);
-  if (lead.kind === "need") {
-    const id = openNeed(lead, doc, ctx);
-    return { kind: "need", mark: "waiting", line, sentence: id === undefined ? undefined : asksSentence(id, doc, ctx), ...header };
+  if (asked?.on === "person") {
+    return { kind: "need", mark: "waiting", line, sentence: asksSentence(asked.id, ctx), ...header };
   }
   if (lead.kind === "next-instruction") {
     return { kind: "next", mark: "your_turn", line, ...header };

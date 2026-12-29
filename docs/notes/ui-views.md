@@ -82,6 +82,18 @@ work that has asked something reads it too. A session whose own wait is on a que
 counts for another session reads Will resume, and one whose wait is on a question
 no answer holds reads Can't tell.
 
+koto's wait names a question without saying whom it's for, so the words come from
+the needs answers (`askedOf` in `ui/src/waits.ts`), and a question reads Waiting
+on you only when one of them holds it as the person's. One it names under
+`elsewhere` reads "Waiting on" and the session's name as the list has it, and Will
+resume while the wait is armed, or "another session" when that session isn't
+listed: koto's name for it isn't shown. One no answer holds, as when the two reads
+came at different times, says "Can't tell whom it waits on". One under `settled`
+waits on nobody, so it leads no line, and the header's list has it as "Question
+(done)". Neither list is ever counted, drawn as a card or sent as a notification.
+A partial answer that names a kept question in either takes it out of the
+person's (`merged` in `ui/src/needsPoll.ts`); one it merely leaves out stays.
+
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,
 on the Waiting screen and in Overview's counts line. First comes

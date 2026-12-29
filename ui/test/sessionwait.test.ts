@@ -94,11 +94,11 @@ test("the header lists at most HEADER_ITEMS items and counts the rest on a +N mo
 
 test("each lead kind has its words", () => {
   assert.equal(line([{ kind: "need", needs: [PORT], met: false }]), "Waiting on you: Ask Pick a port");
-  assert.equal(line([{ kind: "need", needs: [PORT], met: false }], { ...ctx, needs: new Map() }), "Waiting on you: Ask", "no ok needs answer holds it");
+  assert.equal(line([{ kind: "need", needs: [PORT], met: false }], { ...ctx, needs: new Map() }), CANT_TELL, "no ok needs answer holds it, so nothing says whom it waits on");
   assert.equal(
     sessionWait(task("a"), armed([{ kind: "need", needs: [PORT], met: false }], { needs: [{ identity: PORT, need_kind: "review", blocking: true }] }), { ...ctx, needs: new Map() }).line,
-    "Waiting on you: Review",
-    "the kind from the wait read's own needs",
+    CANT_TELL,
+    "the wait read's own needs don't say whom it waits on either",
   );
   assert.equal(line([{ kind: "next-instruction", met: false }]), "Waiting for your next instruction");
   assert.equal(line([{ kind: "session", sessions: [{ name: "anchor-x", task: "fix-id" }], met: false }]), "Waiting on fix-docs", "the listed name");
@@ -117,7 +117,7 @@ test("the sentence says what a session asks or what it goes on after, and a vagu
   const asks = (kind: NeedKind) => said([{ kind: "need", needs: [PORT], met: false }], {}, { ...ctx, needs: needs(need(PORT, "Pick a port", kind)) });
   assert.deepEqual((["ask", "action", "check", "review"] as const).map(asks), ["Asks you a question.", "Asks you to do something.", "Asks you to check something.", "Asks you for a review."]);
   const unread = { ...ctx, needs: new Map() };
-  assert.equal(said([{ kind: "need", needs: [PORT], met: false }], { needs: [{ identity: PORT, need_kind: "review", blocking: true }] }, unread), "Asks you for a review.", "the kind from the wait read's own needs");
+  assert.equal(said([{ kind: "need", needs: [PORT], met: false }], { needs: [{ identity: PORT, need_kind: "review", blocking: true }] }, unread), undefined, "no needs answer says it's the person's");
   assert.equal(said([{ kind: "need", needs: [PORT], met: false }], {}, unread), undefined, "no answer says its kind");
 
   const cases: [WaitItem, string | undefined][] = [

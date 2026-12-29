@@ -149,6 +149,19 @@ export interface Needs {
   read_failed?: boolean;
   slow?: boolean;
   needs: Need[];
+  elsewhere?: Elsewhere[];
+  settled?: string[];
+}
+
+export interface Elsewhere {
+  identity: string;
+  waiting_on: Addressee;
+}
+
+export interface Addressee {
+  kind: "session" | "person" | "unknown";
+  name?: string;
+  id?: string;
 }
 
 export interface Need {

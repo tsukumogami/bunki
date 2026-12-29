@@ -1,6 +1,6 @@
 import type { BandItem, BandTree, NeedsBand, Placed, ReadTrouble } from "./lineage";
 import type { TaskEntry } from "./types";
-import { asksSentence, CANT_TELL, neededBy, needLine, WAITING_ON_YOU, type SessionWait, type SessionWaits, type WaitContext, type WaitsBySession } from "./waits";
+import { asksSentence, CANT_TELL, neededBy, needLine, notYours, WAITING_ON_YOU, type SessionWait, type SessionWaits, type WaitContext, type WaitsBySession } from "./waits";
 
 // Which sessions wait on the person, and the count of them. needsBand decides
 // what is open and what was read; this only reads its answer. The rows, the
@@ -153,7 +153,8 @@ export function answerSentence(name: string): string {
 // person: Waiting on you for exactly the sessions counted, whatever else they
 // do. A wait on a question that counts for another session goes on by itself
 // once that one is answered, so it reads Will resume, and one on a question that
-// no answer of koto's holds can't be told. Neither lists what was asked: the line
+// no answer of koto's holds can't be told. A question that waits on somebody else,
+// or on nobody, has no say in either. Neither lists what was asked: the line
 // says another thing, and the session that waits lists it.
 export function rowWaits(waits: SessionWaits, waiting: Waiting, reads: WaitsBySession, ctx: WaitContext): SessionWaits {
   const counted = new Set(waiting.ids);
@@ -162,15 +163,16 @@ export function rowWaits(waits: SessionWaits, waiting: Waiting, reads: WaitsBySe
     if (counted.has(id)) {
       if (wait.mark !== "waiting") {
         const asked = [...waiting.askedBy].find(([, session]) => session === id);
-        const line = asked === undefined ? WAITING_ON_YOU : needLine(asked[0], undefined, ctx);
-        out.set(id, { ...wait, kind: "need", mark: "waiting", line, sentence: asked === undefined ? undefined : asksSentence(asked[0], undefined, ctx) });
+        const line = asked === undefined ? WAITING_ON_YOU : needLine(asked[0], ctx);
+        out.set(id, { ...wait, kind: "need", mark: "waiting", line, sentence: asked === undefined ? undefined : asksSentence(asked[0], ctx) });
       }
       continue;
     }
     if (wait.kind !== "need") {
       continue;
     }
-    const sessions = neededBy(reads.get(id)).map((identity) => waiting.askedBy.get(identity));
+    const asked = neededBy(reads.get(id)).filter((identity) => !notYours(identity, ctx.needs));
+    const sessions = asked.map((identity) => waiting.askedBy.get(identity));
     const other = sessions.includes(undefined) || sessions[0] === id ? undefined : sessions[0];
     const name = other === undefined ? undefined : (ctx.names?.get(other) ?? other);
     const told: SessionWait = name === undefined ? { kind: "cant_tell", mark: "unknown", line: CANT_TELL } : { kind: "other", mark: "wait", line: answerTo(name), sentence: answerSentence(name) };

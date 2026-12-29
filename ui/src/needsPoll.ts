@@ -3,7 +3,7 @@ import { getNeeds, type Fetch, type NeedsResult } from "./api";
 import type { NeedsByTop, TreeRead } from "./lineage";
 import { realClock, type Clock as Timers } from "./poller";
 import { needContent } from "./needContent";
-import type { Need, NeedChoice, NeedKind } from "./types";
+import type { Elsewhere, Need, NeedChoice, NeedKind } from "./types";
 
 // NEEDS_CYCLE_MS is how often each top session's needs are read, while
 // reading them all takes no longer than a quarter of it.
@@ -287,13 +287,53 @@ export function treeRead(id: string, r: NeedsResult): Exclude<TreeRead, { state:
   switch (r.value.status) {
     case "ok":
       return Array.isArray(r.value.needs)
-        ? { state: "ok", needs: r.value.needs.flatMap(need), unread: r.value.unread === true, familyUnread: r.value.family_unread === true }
+        ? {
+            state: "ok",
+            needs: r.value.needs.flatMap(need),
+            ...beside(
+              listOf(r.value.elsewhere).flatMap(elsewhere),
+              listOf(r.value.settled).filter((id): id is string => typeof id === "string"),
+            ),
+            unread: r.value.unread === true,
+            familyUnread: r.value.family_unread === true,
+          }
         : { state: "failed" };
     case "update_koto":
       return { state: "update_koto" };
     default:
       return { state: "failed" };
   }
+}
+
+// listOf is a list the answer may lack, or hold as something else.
+function listOf(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : [];
+}
+
+// beside is the questions that aren't the person's, each list left out when
+// it's empty, as bunki-core leaves it out.
+function beside(others: Elsewhere[], settled: string[]): Pick<OkRead, "elsewhere" | "settled"> {
+  return { ...(others.length > 0 ? { elsewhere: others } : {}), ...(settled.length > 0 ? { settled } : {}) };
+}
+
+// elsewhere is one question for somebody else as the page holds it, or none
+// when it has no identity. An addressee the page can't read is unknown.
+function elsewhere(v: unknown): Elsewhere[] {
+  const { identity, waiting_on } = (v ?? {}) as Partial<Elsewhere>;
+  if (typeof identity !== "string") {
+    return [];
+  }
+  const { kind, name, task_id } = (waiting_on ?? {}) as Partial<Elsewhere["waiting_on"]>;
+  return [
+    {
+      identity,
+      waiting_on: {
+        kind: kind === "session" || kind === "person" ? kind : "unknown",
+        ...(typeof name === "string" ? { name } : {}),
+        ...(typeof task_id === "string" ? { task_id } : {}),
+      },
+    },
+  ];
 }
 
 // held is what top's session reads as after read answered, and records an
@@ -307,18 +347,29 @@ function held(top: Top, read: Exclude<TreeRead, { state: "reading" }>): TreeRead
   if (read.state !== "ok") {
     return top.last === undefined ? read : { ...top.last, held: read.state };
   }
-  top.last = read.unread && top.last !== undefined ? { ...read, needs: merged(top.last.needs, read.needs) } : read;
+  top.last = read.unread && top.last !== undefined ? { ...read, ...merged(top.last, read) } : read;
   return top.last;
 }
+
+type OkRead = Extract<TreeRead, { state: "ok" }>;
 
 // merged is the needs before, each as the partial read has it now, or marked
 // unchecked when that read leaves it out, and then the ones it has that are
 // new. What's before is the last answer, not the last whole one, so a need the
-// read leaves out keeps what came since, its content above all.
-function merged(before: readonly Need[], now: readonly Need[]): Need[] {
-  const read = new Map(now.map((n) => [n.identity, n]));
-  const had = new Set(before.map((n) => n.identity));
-  return [...before.map((n) => read.get(n.identity) ?? { ...n, unchecked: true }), ...now.filter((n) => !had.has(n.identity))];
+// read leaves out keeps what came since, its content above all. One the read
+// itself says waits on somebody else, or is settled, isn't a need any more, and
+// the questions for somebody else and the settled ones are kept the same way.
+function merged(last: OkRead, now: OkRead): Pick<OkRead, "needs" | "elsewhere" | "settled"> {
+  const read = new Map(now.needs.map((n) => [n.identity, n]));
+  const had = new Set(last.needs.map((n) => n.identity));
+  const [others, settled] = [now.elsewhere ?? [], now.settled ?? []];
+  const gone = new Set([...others.map((q) => q.identity), ...settled]);
+  const before = last.needs.filter((n) => !gone.has(n.identity));
+  const unsaid = (identity: string) => !gone.has(identity) && !read.has(identity);
+  return {
+    needs: [...before.map((n) => read.get(n.identity) ?? { ...n, unchecked: true }), ...now.needs.filter((n) => !had.has(n.identity))],
+    ...beside([...others, ...(last.elsewhere ?? []).filter((q) => unsaid(q.identity))], [...settled, ...(last.settled ?? []).filter(unsaid)]),
+  };
 }
 
 // keepContents is needs with each content an earlier answer had read, where
