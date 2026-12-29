@@ -245,7 +245,8 @@ about a Stuck one, why it takes no messages, who started it and when, its worksp
 list of several, and what's under it. A fact the page doesn't have is left out, and the
 time of a state only stands there where a recorded wait gives it. The row's button has the
 same sentences as its `aria-description`, so a screen reader hears them once, and the card
-is hidden from it.
+is hidden from it. Their times come from `waitedWords` (`ui/src/waits.ts`): "4 min ago" in
+the card, "4 minutes ago" in the description.
 
 The card is drawn in the page's body, since the list would cut it off, and moves
 nothing. `cardPlace` puts it 10 pixels right of the row and keeps it in the window, also

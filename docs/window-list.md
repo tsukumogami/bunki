@@ -438,10 +438,10 @@ the line, at once. The line keeps its height when what the session waits for cha
 - test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and the card beside it all of it" 062f85467da5
 - test: `ui/test/rowcard.test.tsx` "a card opens after the pointer rested on a row for 500 ms, and goes with it" bf6ebccb59fa
 - test: `ui/test/rowcard.test.tsx` "a card opens at once when a row gets the keyboard's focus, and goes when the focus leaves" 7157324ab895
-- test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 8523fe9589bd
+- test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 32335b6848ab
 - test: `ui/test/rowcard.test.tsx` "the card stands beside its row, and inside the window at every width from 480 up" 544b6d589373
 - test: `ui/test/rowcard.test.tsx` "the card stays inside the window it's in: with the list laid over at 480, and when the window gets lower" 57c848c8a4dd
-- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" a3e01c53f59a
+- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 8bd603427a95
 - test: `ui/test/rowcard.test.tsx` "Escape closes a card the pointer opened too, and only that" 1d4184f3a638
 - test: `ui/test/rowcard.test.tsx` "any press closes the card, and one elsewhere does what it's for" e36a75f0acf4
 - test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went from under the pointer, its place takes no press, and other places do" 8f3c37dfe607
@@ -497,8 +497,8 @@ too.
 
 - test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
 - test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, Overview entry and conversation header" 869732e9f320
-- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" ff7c6fd4561a
-- test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 18cc5d8c17b0
+- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" bc4e7bdf8cee
+- test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 09469dbfba63
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
 ### see-home-summary
