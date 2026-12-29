@@ -582,10 +582,12 @@ it's stopped on first. When bunki can't tell which it is, it says so.
 While another app has the focus, get a desktop notification when a session raises a question through
 its workflow and stops on it, unless bunki found the question already there: the first one it sees
 from a session that was already listed when bunki started, or one raised before then by a session
-bunki doesn't list. Questions that arrive close together make one notification, and at most one
-shows every 30 seconds. When the system refuses notifications, the window says they're off.
+bunki doesn't list. A question left open while its session goes on to something else notifies again
+only when the session stops on that question again. Questions that arrive close together make one
+notification, and at most one shows every 30 seconds. When the system refuses notifications, the window says they're off.
 
 - test: `ui/test/notifybatch.test.ts` "notifyBatch gives the contract's batches, which the desktop app's rule takes" 918e028a0662
+- test: `ui/test/notifybatch.test.ts` "a question is stopped_on only while a wait in effect names it, while the page's mark goes by the session's own" 42220e1d9412
 - test: `desktop/test/notify.test.mjs` "the contract's batches, taken in order, show the one notification it names" 53e32e5d8c2a
 - test: `desktop/test/notify.test.mjs` "a need that becomes stopped-on raises one notification, a second after" 182be09dc44c
 - test: `desktop/test/notify.test.mjs` "a need bunki found already there is a baseline: never notified until it moves past and back" fdedda7b06be

@@ -97,8 +97,13 @@ a wait recorded with `--ended-by-host` and a reader trusts as it trusts
 a kind a later koto adds), its target fields (`checks` and `ref`; `sessions`;
 `needs`; `event`; `at`; `task`), an optional `signal`, and `met`: `true`,
 `false` or `"unknown"`. `needs` lists every open typed need the session
-raised, each with `identity`, `need_kind`, `blocking` and `dialog_tag`; a
-need is `blocking` exactly while the wait in effect names it. A read that
+raised, each with `identity`, `need_kind`, `blocking` and `dialog_tag`. Up to
+koto 0.64.0 a need is `blocking` exactly while the wait in effect names it. A
+koto with koto#1462 keeps it `blocking` from the first wait that names it
+until it's answered or withdrawn, or the session takes it back (its own `koto
+wait set` without the need, or `koto wait clear`): so also after that wait
+has ended, and beside a later one in effect that doesn't name it, such as one
+a workflow state or a host program recorded. A read that
 can't answer exits 1 (`unknown_session`, `no_anchor`) or 3
 (`store_unreadable`) with `{"v":1,"error":{...}}`; a koto without the
 command exits 2. koto's rule for readers: any error, any non-zero exit, any
@@ -157,7 +162,8 @@ session stayed stopped reads as `none-declared` (R9).
 
 **Needs held up and moved past.** Each need in the band and the home view
 carries "Holding up" when its raiser's wait read can tell and marks it
-`blocking: true` and the raiser, when listed, is stopped; "Not holding up"
+`blocking: true` and the raiser is stopped: a listed raiser by its harness
+mark, one that isn't listed by a wait in effect; "Not holding up"
 when the read can tell, it isn't stopped-on, and a listed raiser is Working
 or stopped; and no mark, with " · can't tell if it's stopped on this" on its
 raiser line, otherwise (R10). Both marks are gold, each a shape of its own.
@@ -168,7 +174,11 @@ harness mark (R12). A tagged dialog is its need, once, with the need's mark
 under, never from a read made for another tree (R14).
 
 **One notification.** bunki sends a desktop notification when a need becomes
-stopped-on while none of bunki's windows has the system's focus (R15).
+stopped-on while none of bunki's windows has the system's focus (R15). For a
+notification, stopped-on asks more than the mark: the raiser's wait has to be
+in effect and name the need. A need whose raiser went on to something else is
+moved-past here even while it still reads "Holding up", so the end of each
+later turn doesn't notify again.
 "Becomes" means the last read of its raiser that could tell showed it
 moved-past or didn't list it; a read that can't tell changes nothing bunki
 remembers. Nothing else notifies: no other wait, no `next-instruction`, no
@@ -587,9 +597,11 @@ more" line counting the rest, and `recorded` is "Recorded " and the band's age f
 `needStop(need, raiserTask, raiserAnswer)` gives `holding`, `not_holding` or
 `none`: `none` when the answer isn't `ok`, the listed raiser is Not running,
 Unknown or gone, or the connection is lost; otherwise `holding` when the
-read marks the identity `blocking: true` and the listed raiser (if any) is
-stopped, and `not_holding` when it isn't blocking, isn't listed in the read,
-or the listed raiser is Working (R10, R12). `unarmedHidden` counts the
+read marks the identity `blocking: true` and the raiser is stopped, and
+`not_holding` when it isn't blocking, isn't listed in the read, or the raiser
+isn't stopped (R10, R12). A listed raiser is stopped by its harness mark,
+whether or not a wait is in effect. One that isn't listed has no mark, so it's
+stopped while its wait is in effect. `unarmedHidden` counts the
 `unarmed` sessions a collapsed node hides (R7). `needText(identity, needs)`
 finds an identity's text and kind in any tree's ok answer, since only the
 stop mark depends on the tree.
@@ -696,13 +708,16 @@ Key assumptions:
 
 The stopped-on rule exists once, in the page model that draws "Holding up"
 and "Not holding up". Nothing derives it again, so a notification never
-names a need the band doesn't show as stopped-on.
+names a need the band doesn't show as stopped-on. The page narrows it for the
+notification with one more condition, `waitNames`: a wait in effect names the
+need.
 
 *The page.* A pure `notifyBatch` beside `needsBand` builds, at the end of
 each 5-second cycle of the wait poller, a full snapshot (never a diff) that
 the page sends as `observe(batch)`: `v: 1` and, for each need the band drew
 under its owning tree with a stop mark that can tell, its identity, its mark
-(`stopped_on` or `moved_past`), `readAt` (when the raiser's ok answer
+(`stopped_on` when it's holding and a wait in effect names it, else
+`moved_past`), `readAt` (when the raiser's ok answer
 arrived), the raiser's koto name and listed task, its age, a title (the
 listed name, else koto's name), a body (the kind word, a space and the
 stripped text, at most 100 characters, cut to 97 and "..."), and `select`
