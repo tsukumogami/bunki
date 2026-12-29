@@ -31,8 +31,13 @@ export class Core {
   problems: { subject: string; error: string }[] = [];
   setup: { id: string; state: string; sentence: string; fix: string[] }[] = [];
   items: { id: string; kind: string; text: string; time: string }[] = [];
+  // gone says bunki-core doesn't answer.
+  gone = false;
   readonly fetch: Fetch = withNeeds(
     async (input) => {
+      if (this.gone) {
+        throw new TypeError("fetch failed");
+      }
       const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
       if (input === "/api/tasks") {
         return reply({ schema: "bunki.task-list/v1", mode: "listing", problems: this.problems, tasks: this.tasks });

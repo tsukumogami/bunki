@@ -22,9 +22,10 @@ export interface MenuItem {
   // barOnly leaves the item out of the list's menu, where the list has a
   // control of its own for it.
   barOnly?: boolean | undefined;
-  // badge is a short count on the item, and says what it means in words. An
-  // unsure one has no colour: nothing was found, but something may be missing.
-  badge?: { text: string; says: string; kind: "waiting" | "unsure" | "replies" } | undefined;
+  // badge is a short count on the item. says is what it means in words, for an
+  // item with no name of its own in spoken. An unsure one has no colour:
+  // nothing was found, but something may be missing.
+  badge?: { text: string; says?: string; kind: "waiting" | "unsure" | "replies" } | undefined;
   // spoken is the item's whole name for a screen reader, where the label and
   // the badge don't say enough.
   spoken?: string | undefined;
@@ -36,7 +37,7 @@ function nameOf(item: MenuItem, name: string): string {
   if (item.spoken !== undefined) {
     return item.spoken;
   }
-  return item.badge === undefined ? name : `${name}, ${item.badge.says}`;
+  return item.badge?.says === undefined ? name : `${name}, ${item.badge.says}`;
 }
 
 // The number of who waits looks as it does in the open list.
