@@ -3,7 +3,7 @@
 // can't be read, the reading and empty lines, and beside it the count over the
 // list and Overview's counts line, which say the same. Rendered into the fake DOM
 // (see dom.ts); needs.test.ts covers needsBand's own rules, and
-// waitingcount.test.ts the count's.
+// waitingcount.test.tsx the count's.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
@@ -425,7 +425,7 @@ test("what the count can't tell changes its number, its name and the sentences a
   };
   const plain = await drawn(okRead());
   assert.equal(plain.count, "2", "a session with two questions counts once");
-  for (const quiet of [{ state: "failed" }, { ...okRead(), held: "slow" }] as TreeRead[]) {
+  for (const quiet of [{ state: "failed" }, { state: "reading" }, { ...okRead(), held: "slow" }] as TreeRead[]) {
     const got = await drawn(quiet);
     assert.equal(got.count, "2+");
     assert.deepEqual(got.rows, plain.rows, `${JSON.stringify(quiet)}: no row changes or moves`);
