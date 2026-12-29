@@ -253,12 +253,12 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
     return found;
   };
   assert.equal(value(".setup-fix", "user-select"), "text");
-  // Selection is turned off only on the top bar and on the list's edge, which
-  // holds no text. The band is in neither.
+  // Selection is turned off only on the top bar and on the edges of the list and
+  // the pane, which hold no text. The band is in none of them.
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "user-select" && d.value !== "text") {
-        assert.ok([".topbar", ".list-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
+        assert.ok([".topbar", ".list-edge, .pane-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
       }
     }
   }

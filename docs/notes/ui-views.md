@@ -379,7 +379,8 @@ above the list's scrolling part, and gives the bar the same number and name. Cha
 back to the conversation last open and
 counts the replies its session has given since the person left it (`ui/src/chat.ts`):
 the turns that ended while this page looked, so a reload starts from none, and a
-session that stops to ask has given none.
+session that stops to ask has given none. Find, the bar's last, is `barOnly`: the open
+list has its own field in its place.
 
 A main area of another width wraps its text anew. A conversation keeps its own
 reading place then (`useReadingPlace`), whatever changed the width: the list folded,
@@ -404,8 +405,9 @@ One press of Escape closes one thing, in this order: the card beside a row, the 
 over the main area, what's typed in the search, then what the view does with it. Each
 listener that used the press calls `preventDefault`, and the next one leaves a press with
 `defaultPrevented` alone. One that's held down does nothing more. The listeners are all on
-the document, so they're asked in the order they were added. The search field comes only once
-the window has a workspace, so App adds its own anew then, after the field's.
+the document, so they're asked in the order they were added. The list's field comes only once
+the window has a workspace, and Overview's with Overview, so App adds its own anew when either
+may have come, after the field's.
 
 A test that compares two elements says so with `assert.ok(a === b)`: a failed
 `assert.equal` prints both, and through them the whole page, which takes gigabytes.
@@ -413,8 +415,9 @@ A test that compares two elements says so with `assert.ok(a === b)`: a failed
 ## The search by name
 
 `nameHolds` in `ui/src/find.ts` is the one place that says whether a name holds what
-was typed. `FindField` (`ui/src/FindField.tsx`) is only the field and keeps nothing, so
-another view can use it with a list of its own. `useFind`, called by App, holds the text
+was typed. `FindField` (`ui/src/FindField.tsx`) is only the field and keeps nothing. There are
+two, above the list and on Overview, and both find with `foundIn`, so the same text finds
+the same sessions in the same order. `useFind`, called by App, holds the text
 and the list's place. Frame draws the field between the menu and the part that scrolls,
 and hides it with the list.
 
@@ -435,6 +438,18 @@ them, and typing isn't the person's own scrolling, a space included. An
 Escape that empties the field is the person's own press, so the rows it brings back open at
 once. A window with no workspace has no field. `ui/test/find.test.ts`
 and `findfield.test.tsx` cover this.
+
+Overview's field shows only while the list is folded, which `Folded` (`ui/src/folded.ts`,
+given by Frame) tells it, so one field at most isn't hidden. `FindField` leaves Escape alone while
+it's hidden, or one press would empty both. App's own Escape leaves a hidden text on Overview
+alone too. When the list comes while the focus is in Overview's field, Frame gives it to the
+fold button. It does the same for anything in the main area that a list is laid over, a
+half-written message included, and the fold button keeps the focus once the list is put away. Control or Command with K goes to the list's
+field alone (`byKey`). Overview's text is App's (`sought`), apart from the list's, and `go`
+empties it: with a session opened, another screen or workspace, and Overview's own icon. Find in the bar does the
+same, then puts the focus in the field. While something is sought there, what's found takes the
+headings' place as entries whose second line is the state's word alone. They're under the
+guard as Overview's other entries are. `ui/test/overviewfind.test.tsx` covers this.
 
 ## The window and the new-session form
 
@@ -500,7 +515,7 @@ then, not at what it showed when it asked:
   to the workspace the window shows.
 - A notification's click for a session of another workspace asks for that workspace's window
   (`selectNotified`). The session itself isn't opened there.
-- The open conversation, Chat and the search text end with the change. The fold and the list's
+- The open conversation, Chat and both search texts end with the change. The fold and the list's
   width are each workspace's own.
 
 `ui/test/workspaces.test.tsx` covers all of it. Where the window goes on the screen is main's
@@ -958,6 +973,80 @@ nothing. The box is drawn at the end of the page's body, since the header turns
 A refusal, or an answer that can't be read, closes the question and is said under
 the header, after the wait's lines and before the step history, so a long history
 doesn't push it out of a low window. The menu offers the removal again.
+
+## The pane beside a conversation
+
+`paneOf` in `ui/src/paneShape.ts` says what a window of a given width shows of the
+pane: beside the conversation, in its place, or folded. The pane gives way before the
+list does. Its room is the window without the list as the person chose it and without
+the 400 pixels the main area keeps. It narrows with that room from the chosen width
+down to 320 pixels, and then folds. A list that folded for lack of room therefore
+leaves the pane none. No width changes what the person chose.
+
+The pane takes the conversation's place for one of two reasons. Opened where it has
+no room, it does so only until there is room. Enlarged, it stays there until the
+person goes back. Opening is a choice that's kept, and going back isn't one.
+`ui/test/paneShape.test.ts` has the widths where each of this changes.
+
+`SidePane` in `ui/src/SidePane.tsx` draws the tabs and one button, which enlarges the
+pane or goes back to the conversation. It's the same element in both places, so it
+keeps the focus. For `SETTLE_MS` after a change of place the pane takes no press of
+the pointer, since something else is under it then. Another session keeps the picked
+tab and starts its content anew. A tab calls `onGone` when what holds the focus in it
+is about to go, and the focus then moves to the tab's button.
+
+`Frame.tsx` is the only caller of `paneOf`, as of `frameOf`, and App gives it the tabs
+while a conversation is open. Without them there's no pane and no title bar button.
+Beside the conversation the pane has the layout's third column. While it's in the
+conversation's place the main area stays mounted, `inert` and with `visibility: hidden`,
+so what's typed and where it was scrolled to are kept. Open and enlarged are different
+things: only the first is stored, in the entry of `bunki.frame` that holds the list's
+choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
+so neither choice writes over the other.
+
+Focus that was in a pane that went, or in a conversation the pane now covers, goes to
+the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
+runs before it takes the pane off the page. A list laid over the
+pane takes the focus from it to the fold button. Escape puts away a laid-over list
+first and then the covering pane, but in a search field with a word in it that word
+goes first. A change of what the main area shows ends the covering too.
+
+After a press on the pane's own button a square of the clear layer stays where it was,
+as after a pick in the laid-over list. A pane that gave the place back by itself, once the
+window had room, leaves the whole layer.
+
+The pane keeps the width it's shown at while the person moves the list's edge, which
+stops where the conversation has its 400 pixels. A pane that the window had narrowed is
+shown at less than its chosen width, and would take what a narrower list leaves, so the
+list couldn't have it back. So a move of the list's edge makes the shown width the
+chosen one there. A press that moves nothing and a drag that's called off don't.
+
+Two cases are left. The pane has no room when the window is narrower than the list's
+width and 720. A narrower list can bring it back, from a window 960 wide on, and then
+only folding the pane lets the list be as wide as it was: that's up to 1023 with the list
+at 304, and up to 1119 with the list at its widest, 400. The drag that brought the pane
+back can still go to where it began. And while the pane is enlarged the list can be made
+wider than leaves the pane its 320: in a window 1100 wide a list of 400 leaves it 300, so
+"Back to the conversation" shows the conversation with the pane folded. A narrower list
+brings the pane back there too.
+
+Both edges show one line, drawn by one rule, under the pointer and through a drag.
+
+Beside the conversation the pane is part of the panel and has its colours. In the
+conversation's place it's the sheet, with the text at a conversation's size, so a
+rule for the sheet's place or its corners names `.pane.over` beside `.main`.
+
+The Steps tab (`ui/src/StepsTab.tsx`) reads what the step line reads and lists each
+workflow's steps, oldest first and the current one last. A state's name is put in
+words by `stepWords`, with koto's own name and the full time (`fullWords` in
+`times.ts`, in the computer's zone like the short one) in a box that shows by pointer and
+by key. That box opens upwards but for the first two rows, so it never
+makes the pane scroll. A workflow without `history` says "The step history can't be
+read." over the one step that's known, its state now, which has no time then.
+`core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
+read and a lost connection each have a sentence, and no list.
+`ui/test/sidepane.test.tsx` covers the pane and the tab, and `ui/test/pane.test.tsx` the
+whole page with it.
 
 ## The page's store, not in use yet
 

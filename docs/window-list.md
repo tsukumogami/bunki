@@ -268,7 +268,7 @@ Point at a button, a row or a link and it changes, so it's clear what a click wo
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 
 - test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else" 887876f7aaa8
-- test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" a54278f3570e
+- test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" eaa35d7bfae3
 - test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 92c14d4db5d9
 
 ### open-only-what-i-pressed
@@ -304,6 +304,8 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" eb7015418928
 - test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 461cb5c43dbb
 - test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't" e37734c3a1ed
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again" 4af96fa1a465
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting through a key that changes the page but doesn't move it" c187b8fa68a5
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
 - test: `ui/test/workspaces.test.tsx` "a line that has just moved takes no press for a moment, by click, Enter or Space, and one a list first shows does" 21d8f1b5ae29
 - test: `ui/test/waitingcount.test.tsx` "every button that opens a session, on the Waiting screen and Overview, is under the guard for what moves, by a name of its own" 3fd41663c090
@@ -314,13 +316,14 @@ Reach every control with Tab, always seeing which one has the focus, and use it 
 Space. Control with K, or Command with K on a Mac, goes to the search over the list from anywhere,
 and brings the list back first if it's folded. The same with B folds the list and brings it back.
 Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
-card beside a session, or a list laid over the page, is put away first, then a search is emptied.
+card beside a session, or a list laid over the page, is put away first, then a search is emptied,
+or a pane in the conversation's place gives it back.
 While bunki asks whether to remove a session, Escape cancels that, Tab keeps to its two answers and
 the two keys do nothing.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" edb989e9e2fe
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 5ff75b24592d
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" c95155686ff3
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 - test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
@@ -427,21 +430,47 @@ field is empty, the sessions that come back can be opened at once.
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 607e687b1966
 - test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
-- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 9ec2589e0ab2
+- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 2eafa125978c
+
+### find-while-the-list-is-folded
+
+With the list folded into the bar of icons, press Find in the bar, or go to the summary of every
+session, and type part of a name in the field there. The sessions that have it take the place of
+the headings, the same ones in the same order as the field above the list finds, each with its
+state. Pressing one opens it. When none has the name, the page says so. Escape empties the field
+first, and only the next press does anything else. The text goes when a session is opened, on
+going to another screen, with another workspace, and on pressing Find, the summary's own icon or
+bunki's name, and it's never the list's own. A result that
+moved as the name was typed opens nothing for 700 ms. Once the name is deleted, or Escape pressed,
+everything can be opened at once. While the list is open or lies over the page, its own field is there instead.
+
+- test: `ui/test/overviewfind.test.tsx` "Find is the bar's last icon and isn't in the open list's menu, beside the page or over it" 8b8cd59b3b46
+- test: `ui/test/overviewfind.test.tsx` "Find opens Overview with the focus in its empty field, from another screen, from a session and from Overview itself" 99b10e3df284
+- test: `ui/test/overviewfind.test.tsx` "the field is on Overview only while the list is folded, and the list's own is the one to use otherwise" 795d4879da0b
+- test: `ui/test/overviewfind.test.tsx` "Overview finds the sessions the list finds for the same text, in the same order, with no heading" bcb2170292cc
+- test: `ui/test/overviewfind.test.tsx` "a session that's found says its state's word alone, and pressing it opens it" c34db940e8de
+- test: `ui/test/overviewfind.test.tsx` "a name no session has is answered in words on Overview, but not in a workspace with no sessions" b58c2ec99e94
+- test: `ui/test/overviewfind.test.tsx` "the two searches are apart: the list's text stays, and Overview's goes with a session, another screen, Overview's own icon and another workspace" 9ae9a175d5b2
+- test: `ui/test/overviewfind.test.tsx` "Escape empties Overview's field first, and only the next press does what it did before" cb39a1bf94c6
+- test: `ui/test/overviewfind.test.tsx` "with the list laid over Overview, Escape puts it away and leaves both texts, and the next one empties Overview's" eda2949b32e1
+- test: `ui/test/overviewfind.test.tsx` "Control or Command with K goes to the list's field from Overview's, and brings the list back first" ba6818c7cbdd
+- test: `ui/test/overviewfind.test.tsx` "${how} on an entry that typing a name moved opens nothing for ${SETTLE_MS} ms, and then it does" 8edd57a3006f
+- test: `ui/test/overviewfind.test.tsx` "once ${emptied} emptied Overview's field, ${how} on an entry that came back opens it at once" b915b92edd48
 
 ### fold-the-list
 
 Fold the session list into a narrow bar of icons and bring it back with the same button. The bar
 starts a session, says how many sessions wait on the person and shows them, goes back to the
-conversation last open, with the number of replies it has given since, and shows the summary of
-every session. In a window too narrow for both, the list folds by itself, and the button lays it
+conversation last open, with the number of replies it has given since, shows the summary of
+every session, shows the workspaces, and finds a session by its name. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
 is pressed. After each of these the next press works at once. Only the spot where the person picked
 something in the laid-over list, or pressed beside it, takes no second press within 700 ms, nor does
 that of a press on the button when folding moved it, as zoomed in on a low window. When the list
 folds or comes back by itself, everything it changed waits that long. In a conversation scrolled up,
 the first item whose top is in view stays where it was, or the line at the upper edge when one item
-fills the view. One at its end stays there. A message half written stays as it is.
+fills the view. One at its end stays there. A message half written stays as it is. When the list
+hides or covers what had the focus, the button gets it.
 
 - test: `ui/test/boxplace.test.tsx` "scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is" 4069772d10fa
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
@@ -460,13 +489,19 @@ fills the view. One at its end stays there. A message half written stays as it i
 - test: `ui/test/fold.test.tsx` "the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it" a3f3abe227d9
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
+- test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
+- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" ec9d6d67eda9
+- test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
 
-Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
-whether it's folded, are the same at the next start, for each workspace.
+Make the session list wider or narrower by dragging its edge or with the arrow keys. A pane beside
+the conversation keeps its width meanwhile. The list's width, and whether it's folded, are the same
+at the next start, for each workspace.
 
 - test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow" e959f49b5a5d
+- test: `ui/test/pane.test.tsx` "the list dragged wider stops where the conversation has 400, and the pane keeps its width" 632b8026257d
+- test: `ui/test/pane.test.tsx` "the keys on the list's edge leave the pane its width too, so each way can be gone back" 16d49ab40a07
 - test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" d5f89cab95e9
 - test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 088b2621f170
 
@@ -556,7 +591,7 @@ too.
 
 - test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
 - test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, Overview entry and conversation header" 869732e9f320
-- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" bc4e7bdf8cee
+- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" cfb8a8e34054
 - test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 09469dbfba63
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
@@ -583,7 +618,7 @@ shown or answered there. In a workspace with no session it offers to start one.
 - test: `ui/test/overview.test.tsx` "what's wrong with the list stands above the groups, with the line that notifications are off" 707b762efea6
 - test: `ui/test/overview.test.tsx` "a workspace with no sessions says so and offers a new one, and a short list never says it" db1f2f4be82a
 - test: `ui/test/overviewpage.test.tsx` "after a change of workspace while the connection is lost, nothing of the one before is on Overview" a2da82e15a91
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" edb989e9e2fe
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
@@ -870,6 +905,46 @@ the time it entered each, or fold those steps away. When the step can't be read,
   steps, since this session has none. Hosted tests can't show it: their koto is a stand-in, so
   they can't notice a real one changing its answers.
 
+### show-the-pane
+
+Have a pane at the right of a conversation, open at first, with the steps of the workflows running
+in that session: which are done, which one it's at, and when each began. The button at the right
+end of the title bar folds the pane away and opens it again. Another session keeps the pane as it
+is, with that session's steps. In a narrower window the pane gets narrower, then folds, before the
+list does, and comes back with the room.
+
+- test: `ui/test/pane.test.tsx` "the pane is open beside a conversation from the start, 352 wide, with its session's steps, and no other view has it or its button" 5ac969af2c2e
+- test: `ui/test/pane.test.tsx` "the button stands last in the title bar, folds the pane away and opens it again, and keeps the focus" 4d297fad254a
+- test: `ui/test/pane.test.tsx` "a narrower window narrows the pane to 320, folds it, and folds the list last, and room brings all of it back" 735a3dc8e7f1
+- test: `ui/test/pane.test.tsx` "a session picked brings the conversation back from under the pane, and a pane beside it stays with that session's steps alone" 1c2e52cccfb2
+- test: `ui/test/sidepane.test.tsx` "the steps stand oldest first, ticked but for the current one, with the day of a time that isn't today's" d65aaac7fca7
+- test: `ui/test/sidepane.test.tsx` "none, unreadable and a lost connection are each said in a sentence, and nothing is said before the first read" 8379e9b33105
+
+### read-the-pane-large
+
+Give the pane the conversation's place, to read it large, and go back. A pane opened in a window
+with no room for it beside the conversation takes that place too, until there's room. The way back
+is its button, Escape, the title bar's button, or picking a session. What was typed in the
+conversation is still there, and the session goes on counting the person as there.
+
+- test: `ui/test/pane.test.tsx` "opened without room the pane covers the conversation until it's left, and is beside it once there's room" 7bd7c2c3843d
+- test: `ui/test/pane.test.tsx` "the pane enlarged stays so at every width, and its button leads back beside the conversation" e592e847838b
+- test: `ui/test/pane.test.tsx` "the conversation under the pane can't be reached, keeps what's typed in it, and is the same one afterwards" 3ffc1024ae54
+- test: `ui/test/pane.test.tsx` "the person counts as present while the pane covers the conversation" 1c81671dbb21
+- test: `ui/test/pane.test.tsx` "Escape puts away a list, then goes back from the pane, then leaves the conversation" 4c62fe652772
+- test: `ui/test/pane.test.tsx` "where the pane was, the conversation takes no press for 700 ms, and all of it none when the pane went by itself" 4352683af275
+
+### set-the-pane-width
+
+Make the pane wider or narrower by dragging its edge or with the arrow keys, from 320 pixels to
+where the conversation has 400. Its width, and whether it's open, are the same at the next start,
+for each workspace.
+
+- test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
+- test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
+- test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" e4aaee96c4cc
+
 ### told-why-nothing-shows
 
 When a conversation has nothing to show, read why: nothing is recorded yet, the record can't be
@@ -1024,7 +1099,7 @@ then, and while a message is on its way its text can't be sent a second time.
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
 - test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 28b43068be82
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" edb989e9e2fe
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
 - test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 58de0c15f3bc
 - test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" f13da9419813
 - test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" e1b7e3b37c7e

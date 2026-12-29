@@ -793,7 +793,7 @@ test("ages read now, minutes, hours and days, in entries and rows alike", async 
     assert.deepEqual(entryNames(root), ["s30", "m9", "h3", "d2", "none"]);
     assert.deepEqual(
       entries(root).map((e) => one(byClass(e, "overview-name"), "name").getAttribute("title")),
-      ["s30, started just now", "m9, started 9m ago", "h3, started 3h ago", "d2, started 2d ago", "none"],
+      ["s30, started just now", "m9, started 9 min ago", "h3, started 3 h ago", "d2, started 2 d ago", "none"],
       "the titles of Overview's names",
     );
     assert.deepEqual(rowNames(root), ["s30", "m9", "h3", "d2", "none"]);
