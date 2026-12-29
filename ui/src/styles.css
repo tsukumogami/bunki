@@ -232,8 +232,8 @@ time,
 }
 
 /*
- * The sheet: what the window shows lies on the one element that has this class,
- * and nothing else has its colours and its shadow. Its edge is drawn as a
+ * The sheet: what the window shows lies on the element that has this class, one
+ * at a time, and nothing else has its colours and its shadow. Its edge is drawn as a
  * shadow, since a border would move the edge that a fold and the reading place
  * measure from. The top line and the far shadow show in dark alone, where a
  * shadow says little.
@@ -250,7 +250,8 @@ time,
  * its column: placed by itself it would go beside the layer below, in a third
  * column, and leave the second one no width.
  */
-.main {
+.main,
+.pane.over {
   grid-column: 2;
   margin: 0 var(--s-2) var(--s-2) 0;
 }
@@ -258,6 +259,7 @@ time,
 /* A low window gives its height to the text. */
 @media (max-height: 420px) {
   .main,
+  .pane.over,
   .tasks.over {
     margin-bottom: 0;
     border-bottom-right-radius: 0;
@@ -2734,7 +2736,8 @@ time,
 /*
  * The pane of a conversation (SidePane.tsx): its tabs over what the picked one
  * shows, which scrolls. Beside the conversation it's part of the panel. In the
- * conversation's place it's the sheet, with the text at a conversation's size.
+ * conversation's place it's the sheet, placed as .main is, with the text at a
+ * conversation's size.
  */
 .pane {
   position: relative;
@@ -2753,9 +2756,7 @@ time,
 }
 
 .pane.over {
-  grid-column: 2;
   overflow: hidden;
-  margin: 0 var(--s-2) var(--s-2) 0;
 }
 
 .pane-head {

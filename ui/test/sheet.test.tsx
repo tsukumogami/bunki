@@ -83,14 +83,16 @@ test("the sheet's edge takes no room, and the panel shows beside and below it", 
   assert.equal(tokens.light.get("--s-2")?.value, `${GUTTER}px`);
 });
 
-test("in a low window the sheet and a list laid over it reach the window's lower edge, and nothing else changes", () => {
-  for (const selector of [".main", ".tasks.over"]) {
+test("in a low window the sheet, the pane in its place and a list laid over it reach the window's lower edge, and nothing else changes", () => {
+  for (const selector of [".main", ".pane.over", ".tasks.over"]) {
     assert.deepEqual(of(selector, LOW), { "margin-bottom": "0", "border-bottom-right-radius": "0", "border-bottom-left-radius": "0" }, selector);
   }
   assert.deepEqual(
     rules.filter((r) => r.media === LOW).flatMap((r) => r.selectors),
-    [".main", ".tasks.over"],
+    [".main", ".pane.over", ".tasks.over"],
   );
+  // The pane's own rules come later in the file, so an edge there would win.
+  assert.deepEqual(of(".pane.over"), { "--picked": "var(--accent-tint)", "grid-column": "2", margin: "0 var(--s-2) var(--s-2) 0", overflow: "hidden" });
 });
 
 test("a scrollbar that takes room has no track, which would cover the sheet's corners", () => {
