@@ -211,3 +211,16 @@ test("test processes end by themselves when their runner is killed", async (t) =
   run.kill("SIGKILL");
   await until("a process of the run is still there", () => !all.some(alive));
 });
+
+test("a run ends with its tests when what started it is gone", async (t) => {
+  const copy = copyWith(t, { "a.test.ts": BUSY });
+  // The shell stands for npm, which passes on no SIGALRM and no SIGKILL.
+  const env = { ...process.env };
+  delete env["NODE_TEST_CONTEXT"];
+  const shell = spawn("/bin/sh", ["-c", '"$0" scripts/test.mjs & wait', process.execPath], { cwd: copy.root, env, stdio: "ignore" });
+  await until("the test never started", () => copy.file("pid.txt") !== "");
+  const all = under(parents(), shell.pid as number);
+  assert.ok(all.includes(Number(copy.file("pid.txt"))), "the test's process isn't under the shell");
+  shell.kill("SIGKILL");
+  await until("a process of the run is still there", () => !all.some(alive));
+});

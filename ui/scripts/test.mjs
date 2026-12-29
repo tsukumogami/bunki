@@ -128,7 +128,9 @@ function endAll() {
   }
 }
 process.on("exit", endAll);
-// SIGALRM is what a time limit set from outside sends, as perl's alarm does.
+// SIGALRM is what a time limit set from outside sends, as perl's alarm does. It
+// reaches this process only when that started node itself: npm ends without
+// passing it on, and lookAndGoOn sees that npm is gone.
 for (const name of ["SIGHUP", "SIGINT", "SIGTERM", "SIGALRM"]) {
   process.on(name, () => process.exit(128 + constants.signals[name]));
 }
@@ -178,9 +180,14 @@ function look() {
   }
 }
 
+const startedBy = process.ppid;
 let failed = 0;
 let next;
 function lookAndGoOn() {
+  if (process.ppid !== startedBy) {
+    problem("what started this run is gone, so the run was ended.");
+    process.exit(1);
+  }
   try {
     look();
     failed = 0;
