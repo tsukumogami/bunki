@@ -601,6 +601,8 @@ test("each need says whether its session is stopped on it, on the card of who ra
     const want = ["Question old-held? [Session is stopped on this]", "Question young-held? [Session is stopped on this]", "Question old-free? [Session isn't stopped on this]", "Question young-free? [Session isn't stopped on this]"];
     assert.deepEqual(cards(b), ["asks 1", "r 1", "top 3"], "each session has its own, the top the three that aren't listed");
     assert.deepEqual(needWords(b, "home-need").sort(), [...want].sort());
+    const top = one(byClass(b, "waiting-card").filter((c) => part(c, "home-name") === "top"), "top's card");
+    assert.deepEqual(needWords(top, "home-need"), want.slice(1), "in a card the ones a session is stopped on come first");
     assert.equal(countText(root), "3", "the count has the sessions: the two that ask, and the top for the three that aren't listed");
     assert.equal(lead(root), "0 working, 3 waiting on you.");
     for (const item of byClass(root, "home-need")) {

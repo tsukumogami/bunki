@@ -232,6 +232,11 @@ test("a need koto was slow to list shows and goes out in the snapshot once its r
     new FakeBridge(),
     async (page) => {
       const shown = () => page.container.textContent.includes(NEED.text);
+      const count = elements(page.container).find((e) => e.hasClass("rail-waiting"));
+      assert.ok(count !== undefined, "the count that opens the Waiting screen");
+      await act(async () => {
+        count.dispatchEvent(new FakeEvent("click"));
+      });
       await page.tick(WAIT_CYCLE_MS);
       assert.equal(shown(), false);
       assert.ok(page.lines().some((l) => l.includes("Questions of name top are still being read.")), page.lines().join(" | "));
@@ -255,12 +260,15 @@ test("a need koto was slow to list shows and goes out in the snapshot once its r
 test("a click on a notification selects the session it names", async (t) => {
   mockTimers(t);
   await withPage(t, new FakeBridge(), async (page) => {
-    assert.ok(!page.asked.some((p) => p.startsWith("/api/tasks/r/conversation")), "nothing selected yet");
+    // Overview reads r's conversation too, for its last line, so a read of it
+    // doesn't say that it's open.
+    const open = () => elements(page.container).filter((e) => e.hasClass("conversation")).length;
+    assert.equal(open(), 0, "nothing selected yet");
     await act(async () => {
       page.bridge.sendSelect("r");
     });
     await settle();
-    assert.ok(page.asked.some((p) => p.startsWith("/api/tasks/r/conversation")), "r's conversation is read");
+    assert.equal(open(), 1, "r's conversation is open");
     const selected = elements(page.container).filter((e) => e.localName === "button" && e.hasClass("task") && e.hasClass("selected"));
     assert.equal(selected.length, 1, "r's row is selected");
   });

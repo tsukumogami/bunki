@@ -3,7 +3,7 @@
 This procedure walks the first-version roadmap's FV10 clauses, J1a to J4,
 and FV15 clause 1, J5a to J5e, in the installed app on Ubuntu 24.04 or
 macOS, FV9, J6a to J6f, which walks the install itself, and FV11, J7a to
-J7k, which walks the visual design, the session tree and the home view,
+J7k, which walks the visual design, the session tree and Overview,
 both on Ubuntu 24.04 only, since the owner cut macOS walks. It names no
 release: the walker writes the release, its assets and digests in that
 release's results file (`walks-<version>.md` next to this one), along with
@@ -506,7 +506,7 @@ doesn't, and names any part of the clause the owner cut.
 J7a to J7k walk FV11's eleven Evidence clauses, one sub-clause per clause
 in the order FV11 lists them: the design's tokens and type in light and
 dark, the marks in greyscale, the page's words and its gold, the session
-tree and the flat list, a failed lineage read, the home view, the fonts
+tree and the flat list, a failed lineage read, Overview, the fonts
 offline, the tree's order by role, the tree's collapse controls, the tool
 calls' shortcut and a renamed session. J7 is walked on Ubuntu only: the
 owner cut macOS walks, so every clause's macOS line in the results file
@@ -648,14 +648,14 @@ niwa and links a niwa issue instead of a bunki one.
 
 ### J7c: Words, band and gold
 
-- **Do:** Over DevTools, on the home view, a conversation, the New session
+- **Do:** Over DevTools, on Overview, a conversation, the New session
   form and the flat list, search the page's visible text plus `title`,
   `aria-label`, `aria-description`, `placeholder` and `alt`, the buttons'
   and fields' values and the document title for `tasks?` as a whole word in any
   case. With a permission request waiting, so its gold mark is on the
   page, and a session at its turn listed, whose mark isn't gold, sweep every visible element's
   computed colours (text, background, border, fill, stroke, outline)
-  against the gold tokens, on the conversation and on the home view.
+  against the gold tokens, on the conversation, on Overview and on the Waiting screen.
 - **Readings:** the lines found; where the band sat in the rail; the
   permission card's top edge colour beside the band's; every element that
   computed to a gold token.
@@ -690,15 +690,15 @@ niwa and links a niwa issue instead of a bunki one.
   top-level row, nothing of the old tree left, and the tree back afterwards.
 - **Result line:** `- J7e, Ubuntu: <value>. <stand-in>; <the line>; <what the rail showed>; <restored>.`
 
-### J7f: The home view
+### J7f: Overview
 
 - **Do:** Select a session, press Esc outside a field; select it again and
   click its row a second time; select it again and click the wordmark.
-- **Readings:** the main area after each, and what the home view showed at
+- **Readings:** the main area after each, and what Overview showed at
   its top.
-- **Expect:** the home view each time, with what waits on the person at its
-  top.
-- **Result line:** `- J7f, Ubuntu: <value>. <each way back>; <the home view's top>.`
+- **Expect:** Overview each time, with how many sessions wait on the person
+  and those sessions at its top.
+- **Result line:** `- J7f, Ubuntu: <value>. <each way back>; <Overview's top>.`
 
 ### J7g: The fonts with the network off
 
@@ -793,7 +793,7 @@ answered on Ubuntu by Ctrl+O only.
 | 3, no "task", the band on top, gold | J7c |
 | 4, the tree under its parents, the flat list | J7d |
 | 5, a failed lineage read | J7e |
-| 6, back to the home view | J7f |
+| 6, back to Overview | J7f |
 | 7, the fonts with the network off | J7g |
 | 8, the top level grouped by role | J7h |
 | 9, collapse controls at every level | J7i |

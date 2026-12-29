@@ -64,7 +64,7 @@ jobs:
             ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs \
             ui/src/Mark.tsx ui/test/mark.test.tsx \
             ui/src/Band.tsx ui/src/SessionTree.tsx ui/src/railView.ts ui/test/rail.test.tsx \
-            ui/src/Home.tsx ui/test/home.test.tsx; do
+            ui/src/Overview.tsx ui/test/home.test.tsx; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1

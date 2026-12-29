@@ -1,6 +1,6 @@
 // Covers what waits on the person: needsBand, which turns the arranged rail,
 // the marks, dialog_needs and each top session's needs read into trees with
-// items, the Turn ended list, the one count and the read state; NeedsPoller,
+// items, the one count and the read state; NeedsPoller,
 // which reads each top session's needs on its own cycle; and getNeeds.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";

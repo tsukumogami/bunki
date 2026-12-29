@@ -22,7 +22,7 @@ that draws questions has the session's conversation open: a `GET
 without `?from=`, but never one with `?before=`. The page adds `questions=1`
 to every read of the open conversation, the first one and those of a session
 with no record yet included, neither of which has a window to name in `from`
-(bunki#476). The home view and Earlier messages leave it out, so they hold
+(bunki#476). Overview, the Waiting screen and Earlier messages leave it out, so they hold
 none. A question raised before bunki-core has taken in the page's first read
 still goes to the session's terminal. A held one
 shows as the conversation document's `question`, beside the hand-off notice,

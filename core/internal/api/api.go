@@ -844,7 +844,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			if s.requests != nil && !owned && window.Mode != pagedata.WindowBefore && drawsQuestions(r.URL.Query()) {
 				// The page says so on every read of the conversation on
 				// screen, the first one and a session's with no record yet
-				// included, and on none of the home view's. A page that can't
+				// included, and on none of Overview's. A page that can't
 				// draw a question must not have one held for it.
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
