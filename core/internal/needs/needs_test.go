@@ -230,6 +230,87 @@ func TestReadKeepsOnlyOpenNeedsWaitingOnThePerson(t *testing.T) {
 	}
 }
 
+// The document names each open question that waits on somebody else, and whom
+// it waits on: a session by its own name or by its anchor's, matched to a
+// listed task by the anchor's session id alone. None of them is a need, a
+// raiser or an ask, so nothing counts them or reads what they say.
+func TestReadNamesWhomAnotherQuestionWaitsOn(t *testing.T) {
+	const child = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	listed := task("t-child", child)
+	listed.Entry.Name, listed.Session.SessionName = "worker", "worker"
+	for _, c := range []struct {
+		name, waitingOn, kind string
+		want                  *pagedata.Addressee
+	}{
+		{"a session by its anchor's name", "session:anchor-" + child, "open", &pagedata.Addressee{Kind: "session", Name: "anchor-" + child, TaskID: "t-child"}},
+		{"an anchor", "anchor:anchor-" + child, "open", &pagedata.Addressee{Kind: "session", Name: "anchor-" + child, TaskID: "t-child"}},
+		{"a later anchor of a session", "anchor:anchor-" + child + "-s2", "open", &pagedata.Addressee{Kind: "session", Name: "anchor-" + child + "-s2", TaskID: "t-child"}},
+		{"a question carried up to a session", "session:anchor-" + child, "carried", &pagedata.Addressee{Kind: "session", Name: "anchor-" + child, TaskID: "t-child"}},
+		{"a session that isn't listed", "session:anchor-gone", "open", &pagedata.Addressee{Kind: "session", Name: "anchor-gone"}},
+		{"a workflow run", "session:execute-it", "open", &pagedata.Addressee{Kind: "session", Name: "execute-it"}},
+		{"a session koto names as a listed one is called", "session:worker", "open", &pagedata.Addressee{Kind: "session", Name: "worker"}},
+		{"another person", "person:someone", "open", &pagedata.Addressee{Kind: "person", Name: "someone"}},
+		{"a person named like an anchor", "person:anchor-" + child, "open", &pagedata.Addressee{Kind: "person", Name: "anchor-" + child}},
+		{"a name with a hidden character", `session:anchor-a\u202eb`, "open", &pagedata.Addressee{Kind: "session"}},
+		{"no name", "session:", "open", &pagedata.Addressee{Kind: "session"}},
+		{"a kind of addressee bunki doesn't know", "team:ops", "open", &pagedata.Addressee{Kind: "unknown"}},
+		{"nothing koto would write", "", "open", &pagedata.Addressee{Kind: "unknown"}},
+		{"a settled question", "session:anchor-" + child, "settled-on-intent", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			item := kotoItem(map[string]string{"waiting_on": `"` + c.waitingOn + `"`, "kind": `"` + c.kind + `"`})
+			a := Run(context.Background(), &fakeKoto{res: kotorun.Result{Stdout: []byte(okAnswer(item))}}, kotorun.Anchor{})
+			doc := a.Doc("t-top", []tasks.Task{top, listed})
+			var want []pagedata.Elsewhere
+			if c.want != nil {
+				want = []pagedata.Elsewhere{{Identity: "anchor-" + topSession + "/000000000001", WaitingOn: *c.want}}
+			}
+			if doc.Status != pagedata.NeedsOK || !reflect.DeepEqual(doc.Elsewhere, want) {
+				t.Fatalf("Doc = %+v, want ok with elsewhere %+v", doc, want)
+			}
+			if len(doc.Needs) != 0 || len(a.Raisers) != 0 || len(a.Asks) != 0 {
+				t.Fatalf("a question for somebody else gave needs %+v, raisers %v and asks %v", doc.Needs, a.Raisers, a.Asks)
+			}
+		})
+	}
+	b, err := json.Marshal(readItems(t, `[]`, kotoItem(nil)))
+	if err != nil || strings.Contains(string(b), "elsewhere") || strings.Contains(string(b), "settled") {
+		t.Fatalf("document %s (%v) names elsewhere or settled with nothing in it", b, err)
+	}
+}
+
+// A question koto lists as settled waits on nobody, whomever it was for: the
+// document names it as settled, and as nothing else. One of a kind bunki doesn't
+// know isn't said to be settled.
+func TestReadNamesSettledQuestions(t *testing.T) {
+	for kind, settled := range map[string]bool{
+		"settled": true, "settled-on-intent": true, "withdrawn": true, "moot": true,
+		"open": false, "carried": false, "from-a-later-koto": false,
+	} {
+		for _, on := range []string{"person:owner", "session:anchor-x", "anchor:anchor-x"} {
+			doc := readItems(t, `[]`, kotoItem(map[string]string{"kind": `"` + kind + `"`, "waiting_on": `"` + on + `"`}))
+			if doc.Status != pagedata.NeedsOK || (len(doc.Settled) == 1) != settled {
+				t.Errorf("%s for %s: settled is %q (%s), want it named %t", kind, on, doc.Settled, doc.Status, settled)
+			}
+			if settled && len(doc.Needs)+len(doc.Elsewhere) != 0 {
+				t.Errorf("%s for %s still waits: needs %+v, elsewhere %+v", kind, on, doc.Needs, doc.Elsewhere)
+			}
+		}
+	}
+}
+
+// A koto that doesn't say whom its questions wait on answers out of shape, so
+// the page is told that they can't be read, and never that they're the
+// person's.
+func TestReadWithNoAddresseeIsUnreadable(t *testing.T) {
+	for _, raw := range []string{"", `null`} {
+		doc := readItems(t, `[]`, kotoItem(map[string]string{"waiting_on": raw}))
+		if doc.Status != pagedata.NeedsUnreadable || len(doc.Needs) != 0 || len(doc.Elsewhere) != 0 {
+			t.Fatalf("Read with waiting_on %q = %+v, want unreadable with nothing", raw, doc)
+		}
+	}
+}
+
 func TestReadNeedKinds(t *testing.T) {
 	for _, c := range []struct{ raw, want string }{
 		{`"ask"`, pagedata.NeedAsk},

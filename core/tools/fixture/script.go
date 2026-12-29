@@ -907,7 +907,10 @@ func WantNeeds(id string) pagedata.Needs {
 		Choices:    []pagedata.Choice{{Label: "Ship", Meaning: "confirmed"}, {Label: "Hold", Meaning: "declined"}},
 		RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + SessionID, TaskID: id},
 		AgeSeconds: NeedAge,
-	}}}
+	}}, Elsewhere: []pagedata.Elsewhere{{
+		Identity:  "anchor-" + SessionID + "/202612130002",
+		WaitingOn: pagedata.Addressee{Kind: pagedata.AddresseeSession, Name: "anchor-" + SessionID + ".child"},
+	}}, Settled: []string{"anchor-" + SessionID + "/202612120001"}}
 }
 
 // WithoutContents is doc with each need's content left out.
