@@ -127,7 +127,7 @@ func TestAnswerNeedSaysWhetherKotoRan(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(broken, "koto"), []byte("#!/made/up/interpreter\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.SearchPath = []string{broken}
+	r.SearchPath = []string{"not/absolute", broken}
 	_, err := r.AnswerNeed(ctx, s, dir, o, n, d)
 	if !errors.Is(err, ErrNotStarted) {
 		t.Errorf("a koto that can't start: %v, want ErrNotStarted", err)

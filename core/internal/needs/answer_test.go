@@ -245,6 +245,7 @@ func TestSettle(t *testing.T) {
 		{"a copied home with a longer command", "{\"error\":\"Run `koto session new-home-id --x`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, longer},
 		{"a copied home with a second command", "{\"error\":\"In `this home` run `koto session new-home-id`, then `koto next a`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, copied},
 		{"a copied home whose first command isn't plain", "{\"error\":\"Run `koto x; rm y`, then `koto next a`\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, no(pagedata.AnswerCopiedHome)},
+		{"a copied home with no command", `{"error":"this home is a copy","code":"session_place_unread","reason":"copied_home"}`, 3, true, nil, open, no(pagedata.AnswerCopiedHome)},
 		{"a copied home with a command that isn't plain", "{\"error\":\"Run `koto x; rm y` here\",\"code\":\"session_place_unread\",\"reason\":\"copied_home\"}", 3, true, nil, open, no(pagedata.AnswerCopiedHome)},
 
 		{"recorded, not uploaded", `{"code":"push_owed","applied":true,"push_command":"koto session push a"}`, 3, false, nil, ours, owed("koto session push a")},

@@ -173,6 +173,7 @@ func newAnswerRig(t *testing.T, koto *answerKoto, folders map[string]string) *an
 	srv.SetNeeds(koto)
 	srv.SetContents(koto)
 	srv.SetAnswers(koto)
+	srv.SetLog(os.Stderr) // so that TestNothingIsPrinted sees it
 	r := &answerRig{t: t, srv: srv, h: srv.Handler(), koto: koto}
 	t.Cleanup(srv.contents.stop)
 	eventually(t, "the question's content", func() bool {
@@ -310,6 +311,15 @@ func TestAWorkflowInsideTwoInstancesHasNoButtons(t *testing.T) {
 	}
 }
 
+// koto isn't asked for the sessions of a folder that isn't there.
+func TestAWorkflowOfAnInstanceThatIsGoneHasNoButtons(t *testing.T) {
+	koto := &answerKoto{raiser: "flow", listing: `{"sessions":[]}`}
+	r := newAnswerRig(t, koto, map[string]string{"top": filepath.Join(realFolder(t), "gone")})
+	if r.buttons() || len(koto.listed) != 0 {
+		t.Fatalf("a workflow of an instance that's gone has buttons, or koto listed %q", koto.listed)
+	}
+}
+
 func TestAnAskerNiwaDoesntListHasNoButtons(t *testing.T) {
 	koto := &answerKoto{raiser: "anchor-gone", listing: `{"sessions":[]}`}
 	r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
@@ -415,6 +425,23 @@ func TestLooksWaitForASlot(t *testing.T) {
 	}
 }
 
+// A look whose page has gone gives up its wait for a slot, reads nothing and says
+// nothing.
+func TestLooksWaitNoLongerThanTheirPage(t *testing.T) {
+	koto := &answerKoto{raiser: "flow", listing: `{"sessions":[]}`}
+	r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
+	for range AnswerLookSlots {
+		r.srv.answerLooks <- struct{}{}
+	}
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	rec := httptest.NewRecorder()
+	r.srv.lookAnswer(rec, withPath(httptest.NewRequest("GET", "http://"+addr+r.path(), nil).WithContext(ctx), "top", koto.raiser))
+	if rec.Body.Len() != 0 || len(koto.listed) != 0 {
+		t.Errorf("a look with no page got %q, and koto listed %q; want neither", rec.Body.String(), koto.listed)
+	}
+}
+
 func TestOnePressAtATimePerQuestion(t *testing.T) {
 	hold, began := make(chan struct{}), make(chan struct{})
 	koto := &answerKoto{answer: func(ctx context.Context) (kotorun.Result, error) {
@@ -475,7 +502,13 @@ func TestStopRunsEndsAPress(t *testing.T) {
 	r := newAnswerRig(t, koto, map[string]string{"top": instanceWith(t, madeUpSettings)})
 	pressed, stopped := make(chan *httptest.ResponseRecorder, 1), make(chan struct{})
 	go func() { pressed <- r.press() }()
-	<-began
+	select {
+	case <-began:
+	case rec := <-pressed:
+		t.Fatalf("the press ended with %d %s before it sent anything", rec.Code, rec.Body.String())
+	case <-time.After(ShutdownLimit):
+		t.Fatal("the press sent nothing")
+	}
 	go func() {
 		r.srv.StopRuns(0)
 		close(stopped)
@@ -700,6 +733,7 @@ func TestAnswersLandInTheStoreTheirRunWasOpenedWith(t *testing.T) {
 	srv.SetNeeds(treesKoto{})
 	srv.SetContents(treesKoto{})
 	srv.SetAnswers(kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}})
+	srv.SetLog(os.Stderr)
 	t.Cleanup(srv.contents.stop)
 	h := srv.Handler()
 	for _, c := range []struct{ session, want string }{
@@ -864,7 +898,9 @@ const (
 // looks for the made-up values in all that bunki-core logs and answers. bunki-core's
 // log is the writer SetLog is given, which the program sets to its standard error.
 // That writer, standard output, standard error and the writer of Go's own logger must
-// all stay empty.
+// all stay empty. The ways through this code that a press here doesn't take are
+// TestNothingIsPrinted's, in this package, kotorun, needs and fsread. A line written to
+// a file is readonlycheck's to refuse (write-call).
 func TestSettingsReachNobodyButKoto(t *testing.T) {
 	show := os.Getenv(showEnvironment) != ""
 	EmptyEnvironment(t)

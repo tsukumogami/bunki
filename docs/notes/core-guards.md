@@ -249,13 +249,26 @@ values. These things it doesn't hold, and the person who reads a change has to:
   rule says what `Read`, `pick` and `StoreEnv` do with the values.
 - Inside kotorun `Runner.run` holds the values to start koto, and no rule says what
   it does with them, nor what `holdsAny` does, which gets them from it. A log line in
-  either passes the check. `TestSettingsReachNobodyButKoto` in `core/internal/api` is
-  there for that: it presses through the real runner with a koto that succeeds, refuses,
-  fails, says it wrote nothing, is killed, prints too much, can't be started, leaves
-  something that holds its output open, or is stopped at its limit or with bunki-core. It wants nothing at all in
-  the server's log, through `os.Stdout`, `os.Stderr` and Go's own logger, and
-  `TestNothingGoesPastTheProgramsOutput` runs it again in a process whose whole output
-  it reads. A line on a way the test doesn't take isn't found. The `Result` `run`
+  either passes the check, and so does one anywhere else on the answer's way. Tests
+  look for those:
+  - `TestSettingsReachNobodyButKoto` in `core/internal/api` presses through the real
+    runner with a koto that succeeds, refuses, fails, says it wrote nothing, is killed,
+    prints too much, can't be started, leaves something that holds its output open, or
+    is stopped at its limit or with bunki-core. It wants nothing at all in the server's
+    log, through `os.Stdout`, `os.Stderr` and Go's own logger, and
+    `TestNothingGoesPastTheProgramsOutput` runs it again in a process whose whole output
+    it reads.
+  - `TestNothingIsPrinted` in `core/internal/api`, `kotorun`, `needs` and `fsread` runs
+    the package's tests of an answer once more in a process of their own
+    (`offreal.Quiet`) and fails on any output, on every way those tests take. A new
+    test of the answer has to match the pattern it gives, and a new branch needs a
+    test that takes it. In api and kotorun the pattern names the tests by the start of
+    their names; in needs and fsread it's every test.
+
+  A line on a way no test takes isn't found. Four ways can't be taken by a test today:
+  in `askersInstance` a session with no name, and one that `RaiserTask` found and the
+  same list then lacks; in `fsread`'s `readSmall` a file that was opened and can't be
+  described, or can't be read. The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
   no, for as long as the `Result` is kept.
 - The rule on names reads one string at a time, from its start. A name in the middle
