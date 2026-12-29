@@ -1781,7 +1781,8 @@ function raiseCall(t, dataDir, dir, session, tool, toolInput) {
 // STILL_MS is how long a permission card, a row or an entry has to have stayed
 // in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which a
 // card drops clicks after it appears or moves, and a row or an entry after it
-// moves or appears where another button just was, and a margin. Raise it with that.
+// moves or appears where another button just was, and a Copy after either, and a
+// margin. Raise it with that.
 const STILL_MS = 700 + 200;
 
 /**
@@ -2314,7 +2315,7 @@ test("a task waiting on a question shows the hand-off notice, and Copy puts exac
   assert.equal(await win.locator(".permission-card").count(), 0, "a question shows a card");
   const want = `claude attach ${layout.SessionID.slice(0, 8)}`;
   assert.equal((await notice.locator("code").innerText()).trim(), want);
-  await notice.getByRole("button", { name: "Copy" }).click();
+  await pressWhenStill(notice.getByRole("button", { name: "Copy" }));
   await notice.locator(".notice", { hasText: "Copied." }).waitFor({ state: "visible", timeout: 5_000 });
 
   // The window may not read the clipboard (every permission is denied), so

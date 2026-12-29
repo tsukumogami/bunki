@@ -733,6 +733,7 @@ double-click on a session copies no message.
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry copies no message that came under it" 441d75088268
 - test: `ui/test/settle.test.tsx` "a message's Copy that moved by itself takes ${how} only after ${SETTLED} ms" 7147d3803bce
 - test: `ui/test/settle.test.tsx` "a message's Copy that ${who} scrolled into view takes a press ${when}" 8a607f63891d
+- test: `ui/test/settle.test.tsx` "the Copy of a message that comes just after the person scrolled takes a press only after ${SETTLED} ms" d19903638b90
 
 ### read-back-to-the-start
 
@@ -1149,7 +1150,8 @@ afterwards.
 When the window can't answer what a session waits on, read what kind of wait it is and copy the
 command that opens the session in a terminal, to answer it there or, after an answer from the window
 that didn't get through, to see whether a request is still open. When copying fails, the window says
-so and the command is there to select by hand.
+so and the command is there to select by hand. A press within 700 ms after the button came or moved
+does nothing, so the second click of a double-click on a session doesn't copy the command.
 
 - test: `core/internal/api/requests_test.go` "TestConversationNoticeReason" 9074c723361d
 - test: `ui/test/waiting.test.tsx` "the notice after an answer that didn't get through doesn't say a request is still open" 0569bbb54a16
@@ -1158,6 +1160,7 @@ so and the command is there to select by hand.
 - test: `ui/test/waiting.test.tsx` "a hand-off notice names the wait, says the page can't answer it and shows the command" 65f6d5a738a2
 - test: `ui/test/waiting.test.tsx` "Copy puts exactly the command on the clipboard and says so" ec268d779f93
 - test: `ui/test/page.test.tsx` "a core that can't receive permission requests says they stay in each terminal" 705655903ba8
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry doesn't copy the command of a notice that came under it" 0782c34a5eff
 - test: `core/cmd/bunki-core/start_test.go` "TestHookUnavailableDispatchesWithoutPlugin" f9d6dc668a9a
 - test: `ui/test/waiting.test.tsx` "a clipboard that refuses leaves the command to select by hand" 2f7f38c118c4
 - hand: Have the session put a question to the person while no window has its conversation

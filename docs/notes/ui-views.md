@@ -164,7 +164,8 @@ A message's Copy is guarded too: the second click of a double-click on a session
 Overview would otherwise copy the message that came under it. There's one Copy for each
 message, and measuring them all on every scroll costs more the longer the conversation,
 so the guard finds the first one in view by halving and measures only those in view.
-That holds as long as they stand one under the other in the page's order. One the person
+That holds as long as they stand one under the other in the page's order and none is in a
+closed or hidden part, where it has no place. One the person
 scrolls into view takes a press at once.
 
 A button that stays where it is and gets wider or taller over a place another one

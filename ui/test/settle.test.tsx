@@ -86,6 +86,9 @@ class Page {
   // asks says that session one asks a question of its own and one for another
   // session, and has a command to copy.
   asks = false;
+  // stands says that session one waits on a question in its terminal, so its
+  // conversation has the notice with a command to copy.
+  stands = false;
   // said is what session one's conversation holds.
   said: { id: string; kind: string; text: string }[] = [];
   // listed is when bunki-core has the list.
@@ -129,7 +132,7 @@ class Page {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...((this.asks || this.stands) && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -171,7 +174,9 @@ class Page {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
       return { top, bottom: top + ROW, left: this.main, right: 800 };
     }
-    const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
+    // The hand-off notice's Copy has the place of its kind whether it's guarded or not.
+    const kinds = ["card:", "need:", "copy:", "open:"];
+    const onCard = (el.parentNode as FakeElement | null)?.hasClass("attach") ? kinds.indexOf("copy:") : kinds.findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
     const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
@@ -232,8 +237,10 @@ class Page {
   }
 
   // refresh is the page's own read on its timer.
-  async refresh(): Promise<void> {
+  // before runs as that read is due.
+  async refresh(before: () => Promise<void> = async () => {}): Promise<void> {
     this.now += POLL_MS;
+    await before();
     await act(async () => {
       this.t.mock.timers.tick(POLL_MS);
     });
@@ -1043,6 +1050,34 @@ test("the second click of a double-click on an entry copies no message that came
   );
 });
 
+test("the second click of a double-click on an entry doesn't copy the command of a notice that came under it", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const entry = page.entry("one");
+      const { top } = page.rect(entry);
+      const at = { clientX: 600, clientY: top + ROW / 2 };
+      await page.send(entry, ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one");
+      const copy = page.find((e) => e.localName === "button" && (e.parentNode as FakeElement).hasClass("attach"))[0] as FakeElement;
+      assert.ok(copy, "the conversation has the notice");
+      assert.equal(page.rect(copy).top, top, "its Copy came where the entry was");
+      page.now += 180;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, [], "the second click");
+      page.now += SETTLED;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, ["claude attach one"]);
+    },
+    (page) => {
+      says(0)(page);
+      page.stands = true;
+      // The third entry is the one that lies where the notice's Copy comes.
+      page.tasks = [task("two", 3), task("three", 2), task("one", 1)].map((one) => ({ ...one, mark: "waiting", wait: { kind: "question", card: false } }));
+    },
+  );
+});
+
 for (const how of STRIKES) {
   test(`a message's Copy that moved by itself takes ${how} only after ${SETTLED} ms`, async (t) => {
     await withPage(
@@ -1086,6 +1121,26 @@ for (const [who, wheel, when] of [["the person", true, "at once"], ["the page", 
     );
   });
 }
+
+test(`the Copy of a message that comes just after the person scrolled takes a press only after ${SETTLED} ms`, async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      await page.press(page.row("one"), "a click");
+      const column = page.column() as FakeElement;
+      page.said = [...page.said, { id: "m3", kind: "message", text: "Message 3." }];
+      await page.refresh(() => page.send(column, ["wheel", "scroll"]));
+      const last = page.copies()[3] as FakeElement;
+      assert.ok(last, "the message came");
+      await page.press(last, "a click");
+      assert.deepEqual(copied, []);
+      page.now += SETTLED;
+      await page.press(last, "a click");
+      assert.deepEqual(copied, ["Message 3."]);
+    },
+    says(3),
+  );
+});
 
 test("only the Copy buttons in view are measured, however many messages there are", async (t) => {
   await withPage(

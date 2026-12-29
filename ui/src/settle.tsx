@@ -92,8 +92,9 @@ type Name = string | Element;
 //
 // A message's Copy is guarded, but there is one for each message, and measuring
 // them all would make every scroll dearer as a conversation grows. They stand
-// one under the other, so the first in view is found by halving, and only those
-// in view are measured. One the person scrolled into view takes a press at once.
+// one under the other in the page's order, each with a place of its own, so the
+// first in view is found by halving, and only those in view are measured.
+// Halving would go wrong with one in a closed or hidden part of the page. One the person scrolled into view takes a press at once.
 //
 // A guarded button that stays where it is can still take over another's place:
 // it gets wider or taller over it, or what lay over it goes, as a branch's arrow
