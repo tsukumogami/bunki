@@ -43,7 +43,7 @@ function drawn(view: ReactElement, place: Place = "main"): El {
     ) : place === "rail" ? (
       <aside className="column tasks">{view}</aside>
     ) : (
-      <main className="column main">{view}</main>
+      <main className="column main sheet">{view}</main>
     );
   return readMarkup(renderToStaticMarkup(<body>{inPlace}</body>));
 }
@@ -90,13 +90,17 @@ function describe(e: El): string {
 }
 
 // token is the token a value comes down to, following the page's own custom
-// properties (--hover and --press) up from e.
+// properties (--hover and --press, and the grounds the sheet gives what lies
+// on it) up from e.
 function token(on: Sheet, e: El, value: string, state: State | null): string {
   const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
-  if (name === undefined || colours.light.has(name)) {
-    return name ?? value;
+  if (name === undefined) {
+    return value;
   }
   const next = on.inherited(e, name, state);
+  if (next === undefined && colours.light.has(name)) {
+    return name;
+  }
   assert.ok(next !== undefined, `${name} has no value on ${describe(e)}`);
   return token(on, e, next, state);
 }

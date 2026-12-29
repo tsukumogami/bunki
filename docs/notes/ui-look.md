@@ -92,8 +92,23 @@ Everything else about the session is in the row's title (`rowTitle` in
 `ui/src/TaskList.tsx`). It leaves the state's word to the row, since a screen
 reader reads both, but for Waiting on you, which it says once. A band entry, whose second line says the state, draws its
 mark `wordless` too; a band heading's keeps its word for screen readers only.
-The list and the top bar are one panel (`--rail`) with no line between them;
+The title bar, the left side and the window's ground are one panel (`--rail`),
+which `.layout` draws, with no line between them;
 `desktop/src/shared/titlebar.ts` holds the same colours for the window's own
 controls.
+The main area lies on the panel as a sheet, and every screen is drawn on it. The
+sheet's look is the class `sheet`, which one element has at a time and no other
+rule copies: its ground (`--sheet`), corners, edge and shadow. The edge is a
+shadow, not a border, since the reading place and the fold measure from the
+element's own edge. The class also gives what lies on it the sheet's colours under
+the usual names (`--surface`, `--canvas`, `--line`, `--sunken`, `--hover`,
+`--press`), so a card or a button is written as anywhere else, and each pair on a
+main surface in `ui/contrast.json` has its twin on the sheet. `.main` holds only
+the sheet's place: 8 pixels of panel beside and below it, and none below in a
+window up to 420 pixels high, where the text needs the height. The colour file
+takes no transparency, so the shadows are solid colours worked out over the panel.
+Scrollbars have no track: where they take room a square one would cover the
+sheet's corners. The colour leaves the bars macOS lays over the page as they are.
+`ui/test/sheet.test.tsx` holds all of this.
 `ui/test/mark.test.tsx` fails when two of the drawings are equal
 once class and colour are taken away, or differ from the design page's symbols.

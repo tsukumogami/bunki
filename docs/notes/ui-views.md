@@ -214,6 +214,9 @@ window's width, what the person chose and whether they asked to see the list:
   anything that changes the view under it put it away. The title bar moves the window
   and hears no press on its empty part, so it's `no-drag` as long as the list is there.
 
+The panel under the title bar and the left side, and the sheet the main area is, are
+in `ui-look.md`. The setup band stands on the panel, above the sheet.
+
 The list and the bar are never there together. The list stays mounted while it's
 folded, under the `hidden` attribute, so its open branches and its scroll are kept.
 The fold button is one element at one place in all three shapes. Focus the change
@@ -254,7 +257,7 @@ A test that compares two elements says so with `assert.ok(a === b)`: a failed
 ## The window and the new-session form
 
 The window is a top bar over two regions, the rail and the main area, which
-takes all the width the rail leaves; the empty third
+takes the width the rail leaves, but for 8 pixels; the empty third
 column is still in the markup, with `display: none`. The window itself never
 scrolls: each region scrolls on its own and is positioned (`.rail-scroll` and
 `.column` in `ui/src/styles.css`), so a box drawn out of the flow in it, such as the
