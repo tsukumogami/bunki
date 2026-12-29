@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -770,10 +771,36 @@ func (k stoppedSoon) AnswerNeed(ctx context.Context, s kotostore.Settings, dir k
 	return k.Runner.AnswerNeed(ctx, s, dir, o, n, d)
 }
 
+// standardError makes a file stand in for this program's standard error, for a
+// write to os.Stderr and for Go's own logger alike, until the test ends. The
+// function it returns reads what was written.
+func standardError(t *testing.T) func() string {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, oldLog := os.Stderr, log.Writer()
+	os.Stderr = f
+	log.SetOutput(f)
+	t.Cleanup(func() {
+		os.Stderr = old
+		log.SetOutput(oldLog)
+		f.Close()
+	})
+	return func() string {
+		b, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+}
+
 // TestSettingsReachNobodyButKoto presses through the real runner, with a koto
 // that prints all seven settings on both outputs, in every way it can end and in
 // every field of its answer that bunki passes on, and looks for the made-up values
-// in all that bunki-core logs and answers.
+// in all that bunki-core logs and answers, its standard error included.
 func TestSettingsReachNobodyButKoto(t *testing.T) {
 	const (
 		unread   = `{"code":"session_place_unread","reason":"$KOTO_SESSION_CLOUD_SECRET_KEY","error":"$KOTO_SESSION_CLOUD_ACCESS_KEY"}`
@@ -851,8 +878,9 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := newAnswerRig(t, &answerKoto{}, map[string]string{"top": dir})
-			var log bytes.Buffer
-			r.srv.SetLog(&log)
+			var feedLog bytes.Buffer
+			r.srv.SetLog(&feedLog)
+			stderr := standardError(t)
 			runner := kotorun.Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}
 			if r.srv.SetAnswers(runner); c.stopped {
 				r.srv.SetAnswers(stoppedSoon{runner, seen + ".printed"})
@@ -874,12 +902,15 @@ func TestSettingsReachNobodyButKoto(t *testing.T) {
 				return string(b)
 			}
 			// Nothing at all is logged, so no other form of a setting is either.
-			if log.Len() != 0 {
-				t.Errorf("a look and a press logged %d bytes, want none", log.Len())
+			if feedLog.Len() != 0 {
+				t.Errorf("a look and a press logged %d bytes, want none", feedLog.Len())
+			}
+			if n := len(stderr()); n != 0 {
+				t.Errorf("a look and a press wrote %d bytes to standard error, want none", n)
 			}
 			got, history := read(seen), read(seen+".history")
 			said := map[string]string{
-				"the log": log.String(), "the look": look.Body.String(), "the press": press.Body.String(),
+				"the log": feedLog.String(), "standard error": stderr(), "the look": look.Body.String(), "the press": press.Body.String(),
 				"koto's arguments": read(seen + ".args"), "the headers": fmt.Sprint(look.Header(), press.Header()),
 			}
 			if !strings.Contains(got, "KOTO_SESSION_BACKEND=cloud\n") || strings.Contains(history, "KOTO_SESSION_BACKEND=cloud") {

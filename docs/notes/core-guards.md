@@ -211,8 +211,8 @@ as text it makes the file one that lacks a name.
 
 `readonlycheck` is there to catch somebody who leaves this path by mistake: with a
 new caller, a copied method, a renamed function, a second file. It isn't there to
-stop code written to get round it, and doesn't. A log line it catches only where that
-line names the values outside `Runner.run` (below). In the files built for the system
+stop code written to get round it, and doesn't. It doesn't look for log lines as such:
+inside kotorun one can print the values unseen by it (below). In the files built for the system
 it runs on, tests aside, it holds (rules `koto-backend`, `store-settings`,
 `runner-shape`, `perm-answer`, `ctor-caller` and `validated-literal`):
 
@@ -247,10 +247,13 @@ values. These things it doesn't hold, and the person who reads a change has to:
 - Inside `kotostore` the digest says only that nothing changed since the review. No
   rule says what `Read`, `pick` and `StoreEnv` do with the values.
 - Inside kotorun `Runner.run` holds the values to start koto, and no rule says what
-  it does with them: a log line there that prints the command's environment passes the
-  check. `TestEndToEnd` finds one, since it looks for made-up values in the whole
-  program's standard error. The `Result` it returns keeps them behind `HoldsSetting`, which
-  tells its caller only yes or no, for as long as the `Result` is kept.
+  it does with them, nor what `holdsAny` does, which gets them from it. A log line in
+  either passes the check. `TestSettingsReachNobodyButKoto` in `core/internal/api` is
+  there for that: it presses through the real runner with a koto that succeeds, refuses,
+  fails, is killed or is stopped, and wants nothing at all in the log and on standard
+  error. A line on a way that test doesn't take isn't found. The `Result` `run` returns
+  keeps the values behind `HoldsSetting`, which tells its caller only yes or no, for as
+  long as the `Result` is kept.
 - The rule on names reads one string at a time, from its start. A name in the middle
   of a string or put together from pieces, or code that passes on every variable of a file or of an environment, isn't seen.
 - `answerSettings` hands a `Settings` to its two callers. No rule says how long they
