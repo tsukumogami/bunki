@@ -223,9 +223,10 @@ pixels (`NARROW`), and where a finger can press, just under the usual 304 (`snug
 the arrow takes room there.
 
 Nothing may lie over the arrow, or a part of it that's drawn doesn't fold:
-the list's scrollbar has the 8 pixels beside the rows, there whether it scrolls or not
-(`scrollbar-gutter`), and the list's edge (`.list-edge`) begins a pixel inside the
-list's right side. The list hides what's over sideways, since Chrome lays
+of the 8 pixels beside the rows the first is for the selected row's line, which lies
+outside the row, and the list's scrollbar has the other 7, there whether it scrolls or
+not (`scrollbar-gutter`). The list's edge (`.list-edge`) reaches 4 pixels into the list,
+over the scrollbar's outer part. The list hides what's over sideways, since Chrome lays
 out a sideways bar for a moment as a branch opens, which `useSettle` takes for a
 shorter list. A collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the

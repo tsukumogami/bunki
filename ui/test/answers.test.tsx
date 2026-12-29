@@ -395,8 +395,8 @@ function steps(mode: "light" | "dark", a: string, b: string): number {
 // lined says whether a selected row's line stands clearly around the fill it
 // has. No other row has one.
 function lined(on: Sheet, e: El, mode: "light" | "dark", state: State, own: string): boolean {
-  const line = on.style(e, state).get("border-color");
-  return line !== undefined && line !== "transparent" && steps(mode, token(on, e, line, state), own) >= 60;
+  const line = /^0 0 0 1px (var\(--[\w-]+\))$/.exec(on.style(e, state).get("box-shadow") ?? "")?.[1];
+  return line !== undefined && steps(mode, token(on, e, line, state), own) >= 60;
 }
 
 // unlike is every way a selected row under the pointer or pressed could be

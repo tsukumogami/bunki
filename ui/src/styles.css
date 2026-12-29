@@ -405,15 +405,16 @@ code,
  */
 .task-list .rail-scroll {
   overflow-x: hidden;
+  /* Room for the line round the selected row, which would be cut off here. */
   padding-top: 1px;
-  padding-right: 0;
+  padding-right: 1px;
   scrollbar-width: auto;
   scrollbar-color: auto;
   scrollbar-gutter: stable;
 }
 
 .task-list .rail-scroll::-webkit-scrollbar {
-  width: 8px;
+  width: 7px;
 }
 
 .task-list .rail-scroll::-webkit-scrollbar-thumb {
@@ -477,9 +478,10 @@ code,
   background: var(--accent);
 }
 
-/* Clear of the rows and of all but a pixel of the scrollbar. */
+/* Its line lies on the sheet's edge. The strip is clear of the rows, and leaves
+ * the nearer half of the scrollbar free. */
 .list-edge {
-  right: -8px;
+  right: -5px;
 }
 
 .menu-item {
@@ -516,7 +518,7 @@ code,
 .find {
   position: relative;
   display: block;
-  color: var(--rail-ink-2);
+  color: var(--ink-3);
 }
 
 .find .icon {
@@ -534,7 +536,7 @@ code,
   box-sizing: border-box;
   width: 100%;
   height: 32px;
-  padding: 0 var(--s-2) 0 34px;
+  padding: 0 var(--s-2) 2px 34px;
   border: 1px solid var(--rail-line);
   border-radius: var(--r-6);
   background: none;
@@ -542,7 +544,7 @@ code,
 }
 
 .find input::placeholder {
-  color: var(--rail-ink-2);
+  color: var(--ink-3);
   opacity: 1;
 }
 
@@ -581,7 +583,8 @@ code,
 
 /* The line lies round the item, outside its fill, and over the item below, whose
  * fill would cover its lowest pixel under the pointer. */
-.menu-item.current {
+.menu-item.current,
+.rail-waiting.selected {
   position: relative;
 }
 
@@ -591,6 +594,7 @@ code,
 }
 
 .menu-item.current,
+.rail-waiting.selected,
 .icon-item.current {
   box-shadow: 0 0 0 1px var(--rail-selected-line);
   background: var(--rail-selected);
@@ -658,6 +662,10 @@ code,
 /* The list's own sentences start where its rows' marks do. */
 .rail-scroll > p {
   padding: 0 var(--s-2);
+}
+
+.rail-scroll > p:first-child {
+  margin-top: var(--s-2);
 }
 
 .task-list ul,
@@ -900,20 +908,15 @@ code,
   cursor: pointer;
 }
 
-/* It draws the selected row's line again where its fill lies over it. The row
- * goes on to its left, where a round corner would bend that line into it. */
 .task.selected ~ .tree-toggle {
   --hover: var(--rail-selected-hover);
   --press: var(--rail-selected-press);
-
-  border: 1px solid var(--rail-selected-line);
-  border-left: 0;
-  border-radius: 0 var(--r-2) var(--r-2) 0;
 }
 
-/* And the ring of a row that has the focus, over any fill. */
+/* It draws the ring of a row that has the focus again where its fill lies over
+ * it. The row goes on to its left, where a round corner would bend the ring. */
 .task:focus-visible ~ .tree-toggle {
-  border: 2px solid var(--rail-ink);
+  border: 2px solid var(--accent);
   border-left: 0;
   border-radius: 0 var(--r-2) var(--r-2) 0;
 }
@@ -943,11 +946,6 @@ code,
  * it, and it would touch the row's word. */
 .tree-toggle:focus-visible {
   outline-offset: -2px;
-}
-
-/* It's round on the selected row too, and covers the line drawn there. */
-.task.selected ~ .tree-toggle:focus-visible {
-  border-radius: var(--r-2);
 }
 
 .tree-toggle svg {
@@ -995,8 +993,10 @@ code,
   }
 }
 
+/* The line lies round the row, outside its fill, and over the row below. */
 .task.selected {
-  border-color: var(--rail-selected-line);
+  position: relative;
+  box-shadow: 0 0 0 1px var(--rail-selected-line);
   background: var(--rail-selected);
   font-weight: 600;
 }
@@ -2263,11 +2263,6 @@ code,
   color: var(--rail-ink);
 }
 
-/* The ring is drawn inside the button, clear of the one beside it. */
-.rail-view-part:focus-visible {
-  outline-offset: -2px;
-}
-
 .rail-heading {
   margin: 0;
   color: var(--rail-ink-2);
@@ -2492,7 +2487,7 @@ code,
   position: absolute;
   z-index: 1;
   pointer-events: none;
-  top: 0;
+  top: -1px;
   bottom: 0;
   left: 0;
   border-left: 1.5px solid var(--rail-line);
@@ -2500,7 +2495,7 @@ code,
 
 .task-children > li:last-child::before {
   bottom: auto;
-  height: 15px;
+  height: 16px;
 }
 
 .task-children > li::after {
@@ -2510,7 +2505,7 @@ code,
   pointer-events: none;
   top: 14px;
   left: 0;
-  width: 8px;
+  width: 10px;
   border-top: 1.5px solid var(--rail-line);
 }
 
@@ -2698,12 +2693,6 @@ code,
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.rail-waiting.selected {
-  border-color: var(--rail-selected-line);
-  background: var(--rail-selected);
-  font-weight: 600;
 }
 
 .rail-waiting .icon {

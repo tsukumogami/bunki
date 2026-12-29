@@ -1027,7 +1027,8 @@ test("a generation of the tree steps in by the design's two lengths and nothing 
   const list = one(designRule(".tree ul"), /(?:^|;)padding:0 0 0 ([0-9.]+px)(?:;|$)/, "nested list's padding");
   const item = one(designRule(".tree ul > li"), /(?:^|;)padding-left:([0-9.]+px)(?:;|$)/, "item's padding");
   const branch = one(designRule(".tree ul > li::after"), /(?:^|;)width:([0-9.]+px)(?:;|$)/, "branch's length");
-  assert.ok(Number.parseFloat(branch) <= Number.parseFloat(item), "the branch ends where the row starts");
+  const before = Number.parseFloat(/^0 (\d+)px$/.exec(declared(".task", "padding") ?? "")?.[1] ?? "");
+  assert.ok(Number.parseFloat(branch) < Number.parseFloat(item) + before, "the branch ends in the row's own room, before its mark");
   // From the third nested list on a generation steps in by the item's length
   // alone, and from the fifth not at all, in the design and the page alike.
   assert.equal(designRule(".tree ul ul ul"), "padding-left:0");
@@ -1178,9 +1179,12 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   assert.equal(declared(".task-children > li::after", "top"), top, "the branch is drawn at the design's height");
   const end = /\n\.tree ul > li:last-child::before\{[^}]*(?:^|;)height:([0-9.]+px)/.exec(design)?.[1];
   assert.equal(declared(".task-children > li:last-child::before", "height"), end, "the last child's line ends at the design's height");
+  // The line down starts a pixel over its row, on the line of the one before.
+  const start = /\n\.tree ul > li::before\{[^}]*(?:^|;)top:(-?[0-9.]+px)/.exec(design)?.[1];
+  assert.equal(declared(".task-children > li::before", "top"), start, "the line down starts at the design's height");
   // The branch is a line 1.5 pixels thick, so the line down reaches into it
   // and stops before its lower edge.
-  const [from, to] = [Number.parseFloat(top ?? ""), Number.parseFloat(end ?? "")];
+  const [from, to] = [Number.parseFloat(top ?? ""), Number.parseFloat(start ?? "") + Number.parseFloat(end ?? "")];
   assert.ok(to > from && to <= from + 1.5, `the line down ends at ${to}, its branch runs from ${from}`);
 });
 
@@ -1313,13 +1317,13 @@ test("a toggle is its row's last 24 pixels, as tall as the row, with its ring in
     ["0", "0", "24px", declared(".task", "height"), "8px", "end"],
   );
   assert.deepEqual(
-    ["border", "border-left", "border-radius"].map((p) => declared(".task.selected ~ .tree-toggle", p)),
-    ["1px solid var(--rail-selected-line)", "0", "0 var(--r-2) var(--r-2) 0"],
-    "on the selected row it goes on with the row's line, straight where the row goes on",
+    [declared(".task.selected", "box-shadow"), declared(".task.selected", "position"), declared(".task.selected ~ .tree-toggle", "border")],
+    ["0 0 0 1px var(--rail-selected-line)", "relative", undefined],
+    "the selected row's line lies round it, outside its fill and the toggle's",
   );
   assert.deepEqual(
     ["border", "border-left", "border-radius"].map((p) => declared(".task:focus-visible ~ .tree-toggle", p)),
-    ["2px solid var(--rail-ink)", "0", "0 var(--r-2) var(--r-2) 0"],
+    ["2px solid var(--accent)", "0", "0 var(--r-2) var(--r-2) 0"],
     "and on a row with the focus with its ring",
   );
   assert.deepEqual(
@@ -1327,7 +1331,6 @@ test("a toggle is its row's last 24 pixels, as tall as the row, with its ring in
     ["1px solid transparent", "0", "0 var(--r-2) var(--r-2) 0", "linear-gradient(var(--rail-ink) 0 0) padding-box"],
     "a dashed line is the row's own, with the fill inside it, and a ring is whole",
   );
-  assert.equal(declared(".task.selected ~ .tree-toggle:focus-visible", "border-radius"), "var(--r-2)", "the toggle's own ring is round there too");
   // No rule, for a finger or not, takes a part of the toggle from a press, on a
   // dashed row or any other. A mask doesn't.
   const lessened = ["pointer-events", "clip-path", "clip", "visibility", "transform", "scale"];
@@ -1377,13 +1380,13 @@ test("a press on a toggle folds and opens no session, and one anywhere else on t
 });
 
 // Where the arrow can be pressed only a browser tells: installed.test.mjs does.
-test("the list's scrollbar has the 8 pixels beside the rows to itself, scrolled or not, and no sideways one", () => {
+test("the list's scrollbar has 7 of the 8 pixels beside the rows to itself, scrolled or not, the selected row's line the first, and there's no sideways one", () => {
   const list = ".task-list .rail-scroll";
   assert.deepEqual(
     ["padding-right", "scrollbar-gutter", "scrollbar-width", "scrollbar-color", "overflow-x"].map((p) => declared(list, p)),
-    ["0", "stable", "auto", "auto", "hidden"],
+    ["1px", "stable", "auto", "auto", "hidden"],
   );
-  assert.equal(declared(`${list}::-webkit-scrollbar`, "width"), "8px");
+  assert.equal(declared(`${list}::-webkit-scrollbar`, "width"), "7px");
   assert.equal(declared(`${list}::-webkit-scrollbar-thumb`, "background"), "transparent", "at rest it isn't seen");
 });
 
@@ -1809,6 +1812,9 @@ test("with lineage unreadable every session is at the top level, still grouped b
 });
 
 // How every control answers the pointer is answers.test.tsx's.
-test("the rail's Tree and Flat switch keeps its focus ring inside its frame", () => {
-  assert.equal(declared(".rail-view-part:focus-visible", "outline-offset"), "-2px", "a ring outside the button would lie over the other one");
+test("the rail's Tree and Flat switch has the page's focus ring, outside the button, and its frame doesn't cut it off", () => {
+  assert.equal(declared(".rail-view-part:focus-visible", "outline-offset"), undefined);
+  for (const frame of [".rail-view", ".rail-header"]) {
+    assert.equal(declared(frame, "overflow"), undefined, frame);
+  }
 });
