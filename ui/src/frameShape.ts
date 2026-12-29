@@ -1,7 +1,8 @@
 // The sizes of the window's parts, in pixels.
 export const LIST = { min: 240, usual: 304, max: 400 };
-// NARROW is the width under which a collapsed row that counts Stuck sessions has
-// no room for Waiting on you beside its name, so there it reads Waiting.
+// NARROW is the width under which a collapsed row has no room for all it says:
+// styles.css has what gives way there. For a finger, whose arrow takes room of its
+// own, that begins just under the usual width (the class snug).
 export const NARROW = 288;
 export const BAR = 80;
 // The gutter at the window's right edge, and the least the main area has

@@ -246,7 +246,7 @@ function views(list: TaskListDoc, lineage: LineageByRoot, needs: NeedsByTop, onS
   return railView(list, railFor(list, { lineage, needs }), onSelect);
 }
 
-test("three sessions that wait show three cards and the count 3, each named; needs show kind, text, choices and raiser; the card answers", async () => {
+test("three sessions that wait show three cards and the count 3, each named; needs show their question, and opened the rest; the card answers", async () => {
   const core = new FakeCore();
   core.tasks = [
     task("lead", { created: ago(10) }),
@@ -282,7 +282,7 @@ test("three sessions that wait show three cards and the count 3, each named; nee
     assert.equal(lines(b), "3 sessions wait on you.");
     assert.deepEqual(cards(b), ["perm 1", "deep 1", "ender 1"], "the one that's answered here first, then the longest wait");
     assert.deepEqual(byClass(b, "waiting-under").map((e) => e.textContent), ["under lead", "under second"], "each says whose it is, unless it's a top session");
-    assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["now", "2m", "1m"], "how long each has waited");
+    assert.deepEqual(byClass(b, "waiting-card").map((c) => part(c, "home-age")), ["now", "2 min", "1 min"], "how long each has waited");
     // The rows say it of the same three.
     const saying = byClass(root, "task").filter((row) => part(row, "state-word") === "Waiting on you");
     assert.deepEqual(saying.map((row) => part(row, "task-name")).sort(), ["deep", "ender", "perm"]);
@@ -290,12 +290,22 @@ test("three sessions that wait show three cards and the count 3, each named; nee
     const items = byClass(b, "home-need");
     assert.equal(items.length, 2);
     const [first, second] = items as [FakeElement, FakeElement];
-    assert.equal(part(first, "need-kind"), "Ask");
-    assert.equal(part(first, "need-text"), "Question lead/1?");
-    assert.equal(part(first, "ask-needed"), "Set the key");
-    assert.equal(byClass(first, "need-choices").length, 0, "the choices wait for a press");
-    await click(byClass(first, "ask-toggle")[0]);
-    assert.match(one(byClass(first, "ask-details"), "details").textContent, /The test reads it\./);
+    // Closed, a card says its session's name, its age and what it asks, each once.
+    assert.equal(first.textContent, "Question lead/1?");
+    assert.deepEqual(byClass(b, "waiting-card").slice(1).map((c) => c.textContent), [
+      " Waiting on you deep 2 min2 minutesunder leadQuestion lead/1?Open the session",
+      " Waiting on you ender 1 min1 minuteunder secondQuestion second/1?Open the session",
+    ]);
+    // The fake core reads no raiser (404), so neither need can tell whether
+    // its raiser is stopped on it, and each says so. The card names the raiser.
+    const ask = one(byClass(first, "ask-toggle"), "the question");
+    assert.equal(ask.getAttribute("title"), `What's needed: Set the key\nAsk\n${STOP_UNKNOWN}`);
+    assert.equal(one(byClass(second, "ask-toggle"), "the question").getAttribute("title"), `Ask\n${STOP_UNKNOWN}`, "nothing is known of what's needed");
+    assert.equal(byClass(b, "need-raiser").length, 0);
+    await click(ask);
+    assert.equal(ask.getAttribute("title"), null, "opened, all of it is in sight");
+    assert.equal(part(first, "need-kind"), `Ask ${STOP_UNKNOWN}`);
+    assert.match(one(byClass(first, "ask-details"), "details").textContent, /What's neededSet the key.*The test reads it\./);
     const choices = one(byClass(first, "need-choices"), "choice list");
     assert.equal(choices.localName, "ul");
     const lis = choices.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
@@ -306,12 +316,6 @@ test("three sessions that wait show three cards and the count 3, each named; nee
         ["li", "No", "declines"],
       ],
     );
-    // The fake core reads no raiser (404), so neither need can tell whether
-    // its raiser is stopped on it, and each says so. The card names the raiser.
-    for (const item of [first, second]) {
-      assert.equal(byClass(item, "need-raiser").length, 0);
-      assert.equal(part(item, "need-last"), STOP_UNKNOWN.replace(" · ", ""));
-    }
 
     // The permission card is in place.
     const card = one(byClass(b, "permission-card"), "permission card");
@@ -521,7 +525,7 @@ test("a card opens its session, by its name and by its button, and a question no
       await click(b);
     }
     assert.deepEqual(picked, ["child", "top", "child", "top"]);
-    assert.equal(raiserLine(s), `anchor-far · 1m${STOP_UNKNOWN}`, "koto's name for a raiser that isn't listed");
+    assert.equal(raiserLine(s), "anchor-far · 1 min1 minute", "koto's name for a raiser that isn't listed");
     await click(one(byClass(s, "need-raiser"), "raiser"));
     assert.equal(picked.at(-1), "top");
   });
@@ -539,7 +543,7 @@ test("everything a person can press on the Waiting screen is a plain button, in 
   ]);
   await mounted(views(doc(tasks), answered([WS], [{ id: "asks", parent: "top" }]), needs), async (root) => {
     const buttons = (view: FakeElement) => elements(view).filter((e) => e.localName === "button");
-    const card = ["waiting-card-heading", "ask-toggle", "waiting-open"];
+    const card = ["waiting-card-heading", "ask-toggle need-text", "waiting-open"];
     assert.deepEqual(buttons(screen(root)).map((e) => e.className), card, "the wait and the need of one session are in one card");
     const stops = [countButton(root), ...buttons(screen(root))];
     for (const s of stops) {
@@ -558,16 +562,15 @@ function raiserAnswer(needs: [string, boolean][], over: Partial<WaitDoc> = {}): 
   return { state: "read", doc: { status: "ok", armed: true, wait: IN_EFFECT, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over }, at: Date.now() };
 }
 
-// accessibleName is what aria-labelledby names e: the text of each element
-// it points at, in order.
-function accessibleName(root: FakeElement, e: FakeElement): string {
-  const ids = (e.getAttribute("aria-labelledby") ?? "").split(" ").filter((id) => id !== "");
-  return ids.map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), `the element ${id}`).textContent).join(" ");
+// stopLine is what a closed need's button says on being hovered of whether its
+// session is stopped on it: its last line.
+function stopLine(item: FakeElement): string {
+  return one(byClass(item, "ask-toggle"), "the question").getAttribute("title")?.split("\n").at(-1) ?? "";
 }
 
 // needWords are each need item's text and its stop word, in the order drawn.
 function needWords(root: FakeElement, cls: string): string[] {
-  return byClass(root, cls).map((item) => `${part(item, "need-text") ?? ""} [${part(item, "mark-word") ?? ""}]`);
+  return byClass(root, cls).map((item) => `${part(item, "need-text") ?? ""} [${stopLine(item)}]`);
 }
 
 const STOP_TASKS = [task("top", { created: ago(5) }), task("asks", { mark: "waiting", wait: { kind: "permission", card: true } }), task("r", { mark: "your_turn" })];
@@ -608,8 +611,13 @@ test("each need says whether its session is stopped on it, on the card of who ra
     assert.deepEqual(needWords(top, "home-need"), want.slice(1), "in a card the ones a session is stopped on come first");
     assert.equal(countText(root), "3", "the count has the sessions: the two that ask, and the top for the three that aren't listed");
     assert.equal(lead(root), "0 working, 3 waiting on you.");
-    for (const item of byClass(root, "home-need")) {
-      assert.ok(!item.textContent.includes(STOP_UNKNOWN), "a need with a mark says nothing of not telling");
+    // Opened, it stands there with its stop mark.
+    for (const item of byClass(b, "home-need")) {
+      const said = stopLine(item);
+      assert.ok(!item.textContent.includes("stopped on this"), "closed, it isn't in sight");
+      await click(byClass(item, "ask-toggle")[0]);
+      assert.equal(part(item, "need-kind"), `Ask ${said}`);
+      assert.equal(part(item, "mark-word"), said);
     }
   });
 });
@@ -625,18 +633,19 @@ test("a need item is a labelled group Tab reaches, named by its kind word, its s
       const held = items.find((i) => part(i, "need-text") === "Question old-held?") as FakeElement;
       assert.equal(held.getAttribute("role"), "group", cls);
       assert.equal(held.getAttribute("tabindex"), "0", `${cls}: Tab stops on it`);
-      assert.equal(accessibleName(root, held), "Ask Session is stopped on this Question old-held?", cls);
-      // The others' raisers weren't read: no stop word, and the line says so.
+      assert.equal(held.getAttribute("aria-label"), "Ask. Session is stopped on this. Question old-held?", cls);
+      // The others' raisers weren't read: no stop word, and words that say so.
       const free = items.find((i) => part(i, "need-text") === "Question old-free?") as FakeElement;
-      assert.equal(accessibleName(root, free), "Ask Question old-free?", cls);
+      assert.equal(free.getAttribute("aria-label"), `Ask. ${STOP_UNKNOWN}. Question old-free?`, cls);
+      await click(byClass(free, "ask-toggle")[0]);
       assert.equal(byClass(free, "mark").length, 0, `${cls}: no stop mark`);
-      assert.ok(raiserLine(free).endsWith(STOP_UNKNOWN), cls);
+      assert.equal(part(free, "need-kind"), `Ask ${STOP_UNKNOWN}`, cls);
     }
   });
 });
 
 test("placement is sticky: the same answers draw the same screen, and a raiser read turned unreadable changes only that need's words", async () => {
-  assert.equal(STOP_UNKNOWN, " · can't tell if it's stopped on this");
+  assert.equal(STOP_UNKNOWN, "Can't tell if the session is stopped on this");
   const list = doc(STOP_TASKS);
   const lineage = answered([WS], STOP_LINKS);
   const draw = (inputs: BandInputs) => railFor(list, { lineage, needs: STOP_NEEDS, reads: STOP_READS, ...inputs });
@@ -647,7 +656,7 @@ test("placement is sticky: the same answers draw the same screen, and a raiser r
       seen.push({
         order: byClass(b, "home-need").map((i) => part(i, "need-text") ?? ""),
         count: countText(root),
-        words: new Map(byClass(b, "home-need").map((i) => [part(i, "need-text") ?? "", `${part(i, "mark-word") ?? ""}|${part(i, "need-raiser") ?? ""}`])),
+        words: new Map(byClass(b, "home-need").map((i) => [part(i, "need-text") ?? "", `${stopLine(i)}|${part(i, "need-raiser") ?? ""}`])),
       });
     });
   };
@@ -663,7 +672,7 @@ test("placement is sticky: the same answers draw the same screen, and a raiser r
   assert.deepEqual(c.order, a.order, "the need keeps its place");
   assert.equal(c.count, a.count, "can't tell never changes the count");
   assert.equal(a.words.get("Question young-held?"), "Session is stopped on this|anchor-c · now");
-  assert.equal(c.words.get("Question young-held?"), `|anchor-c · now${STOP_UNKNOWN}`, "its mark goes and its line says it can't tell");
+  assert.equal(c.words.get("Question young-held?"), `${STOP_UNKNOWN}|anchor-c · now`, "it says it can't tell in place of the stop word");
   for (const [text, words] of a.words) {
     if (text !== "Question young-held?") {
       assert.equal(c.words.get(text), words, `${text} is unchanged`);

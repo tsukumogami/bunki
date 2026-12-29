@@ -3,6 +3,7 @@ import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type Wait
 import { KeyedPoller, realClock, type Clock } from "./poller";
 import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
+import { clock, dateWords, sameDay, timeWords } from "./times";
 import type { Elsewhere, ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
 
 // WAIT_CYCLE_MS is how often each stopped session's wait is read.
@@ -349,6 +350,9 @@ export interface SessionWait {
   sentence?: string | undefined;
   items?: string[];
   recorded?: string;
+  // since is when a session that waits for the person's next message recorded
+  // that, which is when it replied.
+  since?: string;
   stale?: boolean;
 }
 
@@ -483,38 +487,33 @@ function openItems(ordered: readonly WaitItem[], ctx: WaitContext): WaitItem[] {
     .sort((a, b) => place(a, ctx) - place(b, ctx));
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// timeWords is when a time item's wait ends, as every time in a line of text. It
+// lives in times.ts, which new code imports it from; it's exported here too only
+// for the files that already import it from this one.
+export { timeWords };
 
-// dayAndTime splits ms into its day and its HH:MM in the time zone.
-function dayAndTime(ms: number, timeZone: string | undefined): { day: string; date: string; time: string } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(ms);
-  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  const month = Number(part("month"));
-  return {
-    day: `${part("year")}-${part("month")}-${part("day")}`,
-    date: `${Number(part("day"))} ${MONTHS[month - 1] ?? ""}`,
-    time: `${part("hour").padStart(2, "0")}:${part("minute")}`,
-  };
+// Waited is how long something has waited: short as the page shows it, "4 min",
+// and full as a screen reader says it, "4 minutes".
+export interface Waited {
+  short: string;
+  full: string;
 }
 
-// timeWords is when a time item's wait ends: "14:30" today, "18 Dec 14:30"
-// on another day, in the viewer's time zone. A time the page can't read
-// shows as koto gave it.
-export function timeWords(at: string, now: number, timeZone?: string): string {
-  const ms = Date.parse(at);
-  if (Number.isNaN(ms)) {
-    return at;
+// waitedWords says a span counted in seconds in whole minutes, hours or days,
+// and "now" under a minute, a negative span included. It's undefined for a span
+// that isn't a number.
+export function waitedWords(seconds: number): Waited | undefined {
+  if (!Number.isFinite(seconds)) {
+    return undefined;
   }
-  const then = dayAndTime(ms, timeZone);
-  return then.day === dayAndTime(now, timeZone).day ? then.time : `${then.date} ${then.time}`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) {
+    return { short: "now", full: "now" };
+  }
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const [count, unit, word] = days > 0 ? [days, "d", "day"] : hours > 0 ? [hours, "h", "hour"] : [minutes, "min", "minute"];
+  return { short: `${count} ${unit}`, full: `${count} ${word}${count === 1 ? "" : "s"}` };
 }
 
 export const STUCK_SENTENCE = "Stopped, and nothing is set to wake it.";
@@ -527,7 +526,7 @@ const needSentences: Record<NeedKind, string> = {
   check: "Asks you to check something.",
   review: "Asks you for a review.",
 };
-const holdSentences: Record<string, string> = {
+export const holdSentences: Record<string, string> = {
   permission: "Asks for permission.",
   question: "Asks you a question.",
   dialog: "Shows a dialog that waits for your answer.",
@@ -570,8 +569,8 @@ function goesOnAfter(item: WaitItem, ctx: WaitContext): string | undefined {
       if (Number.isNaN(ms)) {
         return undefined;
       }
-      const then = dayAndTime(ms, ctx.timeZone);
-      return then.day === dayAndTime(ctx.now, ctx.timeZone).day ? `at ${then.time}` : `on ${then.date} at ${then.time}`;
+      const time = clock(ms, ctx.timeZone);
+      return sameDay(ms, ctx.now, ctx.timeZone) ? `at ${time}` : `on ${dateWords(ms, ctx.timeZone)} at ${time}`;
     }
   }
   return undefined;
@@ -830,7 +829,7 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
     return { kind: "need", mark: "waiting", line, sentence: asksSentence(asked.id, ctx), ...header };
   }
   if (lead.kind === "next-instruction") {
-    return { kind: "next", mark: "your_turn", line, ...header };
+    return { kind: "next", mark: "your_turn", line, since: wait.recorded_at, ...header };
   }
   return { kind: "other", mark: "wait", line, sentence: goesOnSentence(open, ctx), ...header };
 }

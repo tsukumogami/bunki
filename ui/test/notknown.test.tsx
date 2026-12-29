@@ -57,8 +57,8 @@ for (const [when, late] of [
   ["once the card has gone", true],
 ] as const) {
   for (const [end, line] of [
-    [{ outcome: "allowed" }, "Allowed Bash: ls"],
-    [{ outcome: "refused", reason: "exited" }, "No answer reached the session, because its process had exited or was ending. The Bash request was: ls"],
+    [{ outcome: "allowed" }, "Allowed a command: ls"],
+    [{ outcome: "refused", reason: "exited" }, "No answer reached the session, because its process had exited or was ending. The request to run a command was: ls"],
   ] as const) {
     test(`an answer not known yet, said ${when}, leaves no card behind, and ${end.outcome} then shows as a line`, async (t) => {
       t.mock.timers.enable({ apis: ["setInterval"] });

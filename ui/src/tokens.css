@@ -57,17 +57,22 @@
   --rail-selected-press: #DEE0E3;
   --accent-hover: #22418F;
   --accent-press: #1A3476;
-  --danger-hover: #8F231C;
-  --danger-press: #781C16;
+  --on-danger: #FFFFFF;
+  --danger-hover: #B22D25;
+  --danger-press: #98271F;
+  --dim: #050914;
   --shadow: #131F3A;
+  --card-shade: #B8BCC4;
   --sheet: #FFFFFF;
   --sheet-line: #BFC9DB;
   --sheet-top: #FFFFFF;
   --sheet-shade: #D9DEE8;
   --sheet-shade-far: #E8ECF5;
   --sheet-sunken: #F1F4F9;
+  --sheet-bubble: #E6ECFA;
   --sheet-hover: #EFF2F9;
   --sheet-press: #E0E6F2;
+  --sheet-card-shade: #E0E0E0;
   --knock: var(--surface);
 
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
@@ -155,16 +160,21 @@
     --rail-selected-press: #424F7E;
     --accent-hover: #B4C8FF;
     --accent-press: #86A3EE;
-    --danger-hover: #FFAEA3;
-    --danger-press: #EE7C6D;
+    --on-danger: #2A0906;
+    --danger-hover: #FFA091;
+    --danger-press: #EB887B;
+    --dim: #050914;
     --shadow: #000000;
+    --card-shade: #000000;
     --sheet: #19233F;
     --sheet-line: #2C3961;
     --sheet-top: #29324C;
     --sheet-shade: #050811;
     --sheet-shade-far: #050811;
     --sheet-sunken: #111932;
+    --sheet-bubble: #2D3B68;
     --sheet-hover: #222E52;
     --sheet-press: #141D37;
+    --sheet-card-shade: #161F37;
   }
 }

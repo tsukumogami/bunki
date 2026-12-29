@@ -1660,7 +1660,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
   await task.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
   await pressWhenStill(task);
-  const shown = win.locator(".conversation ol.items > li");
+  const shown = win.locator(".conversation ol.items > li[data-item]");
   // The conversation reads oldest first: it opens on its latest window, the
   // record's last items with the latest at the bottom, and Earlier messages
   // over them. Each press loads the window before the earliest one shown,
@@ -1690,7 +1690,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
           resolve();
         });
       });
-    const lis = [...document.querySelectorAll(".conversation ol.items > li")];
+    const lis = [...document.querySelectorAll(".conversation ol.items > li[data-item]")];
     const found = [];
     for (let i = 0; i < lis.length; i++) {
       const li = lis[i];
@@ -1911,13 +1911,13 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   assert.equal(counted.rows, 1, "the Waiting session isn't the one row that says so");
   assert.equal(counted.count, "1", "the count isn't the number of sessions that wait");
   assert.equal(counted.headings, 0, "a heading in the list counts what waits again");
-  assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
+  assert.equal((await card.locator(".label").textContent()).trim(), "Asks permission to run a command:");
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
   await pressOnCard(card, "Allow once");
   let how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Allowed Bash: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Allowed a command: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Deny: the deny line, and a denied line.
@@ -1929,7 +1929,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Denied Bash: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Denied a command: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Decline and send: niwa retasks without --interrupt, the card goes
@@ -1957,7 +1957,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   });
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
-  await lines.filter({ hasText: "Bash request declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Request to run a command declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
   const retasks = niwaCalls(layout).filter((c) => c.args[0] === "retask");
   assert.deepEqual(
     retasks.map((c) => c.args),
@@ -1983,16 +1983,16 @@ test("a permission request shows as a card in the window and Allow once, Deny an
 /**
  * Adds count items to the record that setUp's items wrote, from item from on,
  * each reading "Item 0051, just written": a prompt and a closing message in
- * turn, as the first ones.
+ * turn, as the first ones. after is what stands behind the number instead.
  */
-function appendItems(layout, from, count) {
+function appendItems(layout, from, count, after = ", just written") {
   const projects = join(layout.ClaudeHome, "projects");
   const name = readdirSync(projects, { recursive: true }).find((f) => String(f).endsWith(`${layout.SessionID}.jsonl`));
   assert.ok(name !== undefined, "the fixture session has no record");
   const uuid = (i) => `b0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
   let lines = "";
   for (let i = from; i < from + count; i++) {
-    const text = `Item ${String(i).padStart(4, "0")}, just written`;
+    const text = `Item ${String(i).padStart(4, "0")}${after}`;
     const prompt = i % 2 === 1;
     lines += `${JSON.stringify({
       type: prompt ? "user" : "assistant",
@@ -2021,7 +2021,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   await pressWhenStill(task);
   const dataDir = coreDataDir(home);
   assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
-  const shown = win.locator(".conversation ol.items > li");
+  const shown = win.locator(".conversation ol.items > li[data-item]");
   const item = (text) => shown.filter({ hasText: text });
   await item("Item 0050 of 0050").waitFor({ state: "visible", timeout: 15_000 });
 
@@ -2034,7 +2034,7 @@ test("a conversation opens on its last message over the box, which stays put, an
         return { top, bottom };
       };
       const column = document.querySelector(".conversation-column");
-      const lis = document.querySelectorAll(".conversation ol.items > li");
+      const lis = document.querySelectorAll(".conversation ol.items > li[data-item]");
       const form = document.querySelector("form.message-box");
       return {
         column: at(column),
@@ -2126,7 +2126,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   await newest.filter({ hasText: "Newest messages" }).waitFor({ state: "visible", timeout: 5_000 });
   await win.evaluate(() => {
     const top = document.querySelector(".conversation-column").getBoundingClientRect().top;
-    const line = [...document.querySelectorAll(".conversation ol.items > li")].find((li) => li.getBoundingClientRect().top >= top);
+    const line = [...document.querySelectorAll(".conversation ol.items > li[data-item]")].find((li) => li.getBoundingClientRect().top >= top);
     const from = line.getBoundingClientRect().top;
     const id = line.getAttribute("data-item");
     window.readSeen = { moved: 0, frames: 0 };
@@ -2371,6 +2371,8 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  // A piece of code in a message is what the page's code font is read from.
+  appendItems(layout, 5, 2, " in `reader/rows`");
   // The rule covers address literals too, so bunki-core's own is left out.
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -2421,8 +2423,8 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await field.waitFor({ state: "visible", timeout: 10_000 });
   await field.focus();
   await pressWhenStill(task);
-  await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
-  const machine = win.locator(".conversation time, .conversation .burst").first();
+  await win.locator(".conversation ol.items > li[data-item]").first().waitFor({ state: "attached", timeout: 15_000 });
+  const machine = win.locator(".conversation .markdown code").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
 
   // Typefaces: each of the four faces loads and is ready, the page declares
@@ -2456,7 +2458,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
       declared,
       ui: getComputedStyle(document.querySelector(".task-list .task-name")).fontFamily,
-      machine: getComputedStyle(document.querySelector(".conversation time, .conversation .burst")).fontFamily,
+      machine: getComputedStyle(document.querySelector(".conversation .markdown code")).fontFamily,
     };
   }, faces);
   assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
@@ -2547,7 +2549,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await cdp.send("CSS.enable");
   const { root } = await cdp.send("DOM.getDocument");
   for (const [selector, family] of [
-    [".conversation time, .conversation .burst", "M PLUS 1 Code"],
+    [".conversation .markdown code", "M PLUS 1 Code"],
     [".topbar button.wordmark", "Shippori Mincho B1"],
   ]) {
     const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
@@ -2737,7 +2739,7 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 // Sessions often have long names that begin alike, and the ones that wait are
 // often deep in the tree. The page's reads of the list and of who started whom
 // get a made-up tree for an answer; the row drawn is the page's own.
-test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it", async (t) => {
+test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and the card beside it all of it", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2754,24 +2756,36 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   }
   const rows = await win.evaluate(deepRows);
   assert.deepEqual(rows.map((r) => r.name).sort(), DEEP_NAMES.map((n) => n.name).sort(), "the third level's rows");
-  for (const { name, shown, wordWhole, word, title, height, list } of rows) {
+  for (const { name, shown, wordWhole, word, height, list } of rows) {
     assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}, in a list ${list} pixels wide inside`);
     assert.ok(wordWhole, `${name}: its state's word is cut`);
     assert.equal(height, 30, `${name}: the row's height`);
-    assert.equal(title[0], name, `${name}: the title's first line`);
+    // The card comes once the pointer has rested on the row, and holds the name
+    // and the state in full.
+    const row = win.locator('.task-list li[aria-level="3"] button.task').filter({ has: win.getByText(name, { exact: true }) });
+    await row.hover();
+    const card = win.locator(".row-card").filter({ has: win.getByText(name, { exact: true }) });
+    await card.waitFor({ state: "visible", timeout: 5_000 });
+    const [whole, state] = await card.evaluate((el) => {
+      const said = el.querySelector(".row-card-name");
+      return [said.scrollWidth <= said.clientWidth && said.scrollHeight <= said.clientHeight, el.querySelector(".row-card-state").textContent];
+    });
+    assert.ok(whole, `${name}: the card cuts the name`);
     if (DEEP_NAMES.find((n) => n.name === name).mark === "waiting") {
       assert.equal(word, "Waiting on you", `${name}: the word in the row's text`);
-      assert.ok(title.some((line) => line.startsWith("Waiting on you")), `${name}: the title doesn't say Waiting on you`);
+      assert.equal(state, "Waiting on you", `${name}: the state in the card`);
     }
   }
   await closeAndCheckGone(t, app, exited);
 });
 
-// The arrow of a branch lies between the row's words and the list's scrollbar and
+// The arrow of a branch lies over the row's end, before the list's scrollbar and
 // edge. What's drawn of it must fold the branch, so both its outer pixels are
-// pressed. macOS can draw a scrollbar over a list that was just scrolled, so
-// they're pressed again right after a turn of the wheel, in a list that's too long.
-test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll", async (t) => {
+// pressed, as it's drawn with the pointer on the row. macOS can draw a scrollbar
+// over a list that was just scrolled, so they're pressed again right after a turn
+// of the wheel, in a list that's too long. A press just before the arrow's button
+// is the row's: it opens the session and folds nothing.
+test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll, and one beside it opens the session", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2790,8 +2804,13 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
       return { left: left - half, right: right + half, y: (top + bottom) / 2 };
     });
   const open = () => toggle.getAttribute("aria-expanded");
-  const wordEnd = await toggle.evaluate((button) => button.parentElement.querySelector(".state-word").getBoundingClientRect().right);
-  assert.ok((await toggle.evaluate((button) => button.getBoundingClientRect().left)) >= wordEnd - 0.1, "the arrow's button lies over the state's word");
+  // The arrow's button is the row's last 24 pixels, as tall as the row.
+  const sizes = await toggle.evaluate((button) => {
+    const row = button.parentElement.querySelector("button.task").getBoundingClientRect();
+    const { left, right, top, bottom, width } = button.getBoundingClientRect();
+    return { left, width, off: Math.max(Math.abs(right - row.right), Math.abs(top - row.top), Math.abs(bottom - row.bottom)) };
+  });
+  assert.ok(Math.abs(sizes.width - 24) < 0.1 && sizes.off < 0.1, `the arrow's button isn't the row's end: ${JSON.stringify(sizes)}`);
   // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
   const settled = () => win.waitForTimeout(900);
   const scrollTop = () => toggle.evaluate((button) => button.closest(".rail-scroll").scrollTop);
@@ -2834,14 +2853,24 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
           await win.mouse.wheel(0, 10 * down);
           down = -down;
           await atRest(before);
-          at = await arrow();
         }
+        // With the pointer on the row a closed branch's arrow is larger.
+        at = await arrow();
         await win.mouse.click(side === "left" ? at.left + 0.5 : at.right - 0.5, at.y);
         await win.waitForTimeout(50);
         assert.equal(await open(), from === "true" ? "false" : "true", when);
       }
     }
   }
+  await settled();
+  const beside = await toggle.evaluate((button) => {
+    const { left, top, bottom } = button.getBoundingClientRect();
+    return { x: left - 1.5, y: (top + bottom) / 2 };
+  });
+  const stood = await open();
+  await win.mouse.click(beside.x, beside.y);
+  await win.locator('.task-list li[aria-level="2"] button.task[aria-current="true"]').first().waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await open(), stood, "a press beside the arrow folds nothing");
   await closeAndCheckGone(t, app, exited);
 });
 
@@ -2864,8 +2893,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   // computes to one of the gold tokens, as "where it is" strings: "mark"
   // for anything in a Waiting on you mark or a row's word for it,
   // "count" for the number over the list, "tree" for a session's card on the
-  // Waiting screen, "card" for the permission card itself, and otherwise the
-  // element's own tag and class. One on the Waiting screen or Overview
+  // Waiting screen, "card" for the permission card itself, "question" for the
+  // question card itself, and otherwise the element's own tag and class. One on the Waiting screen or Overview
   // says so first.
   const gold = () =>
     win.evaluate(() => {
@@ -2907,6 +2936,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
           where = "session";
         } else if (el.matches(".permission-card")) {
           where = "card";
+        } else if (el.matches(".question-card")) {
+          where = "question";
         }
         found.push(`${place}${where}`);
       }
@@ -2919,7 +2950,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
         nobody: document.querySelector(".waiting-screen .home-empty")?.textContent ?? "",
       };
     });
-  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card"].includes(where);
+  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card", "question"].includes(where);
   // Checks one view in light and in dark: the number over the list is count,
   // nothing is gold but what's allowed, and nothing at all with no number, and
   // each place in must is.

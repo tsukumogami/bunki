@@ -396,7 +396,8 @@ test("opening the prompt moves nothing under it: it's drawn over the conversatio
   const place = RULES.filter((r) => r.selectors.includes(".remove-place")).flatMap((r) => r.declarations);
   assert.deepEqual(
     place.map((d) => `${d.property}: ${d.value}`),
-    ["position: relative"],
+    ["position: relative", "margin: 0 var(--s-4)"],
+    "the sheet has no edge of its own while a conversation shows",
   );
 });
 

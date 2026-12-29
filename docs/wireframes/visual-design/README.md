@@ -34,7 +34,7 @@ chat app. Two regions are open by default, the rail and the conversation;
 context opens on the right only when asked. Each session in the tree is one
 line: mark, name, tag, the state's word. The terminal shows up in four places only: a
 `GO` command line, a short live line in the top bar, the mono role tags,
-and machine values (addresses, workflow ids, commands, times) in mono,
+and machine values (addresses, workflow ids, commands) in mono,
 exactly as niwa and koto report them.
 
 **Marks.** Each has its own shape and is always followed by its word, so
@@ -65,7 +65,11 @@ Tree and Flat and New session). No text in the window is
 smaller than 12 pixels.
 
 **Answers.** Every button and row changes its fill under the pointer and again
-while it's pressed, and nothing else about it changes. Each surface has its own
+while it's pressed, and nothing else about it changes, but for controls with a
+rule of their own, such as the three dots in a conversation's header and Tree and
+Flat in the list. The dots, drawn in grey to stay behind the session's name, turn
+to the text's ink too. Of Tree and Flat, the one that isn't chosen keeps its fill
+under the pointer, and its word turns to the full ink. Each surface has its own
 pair of fills (`--main-hover` and `--main-press`, `--rail-hover` and
 `--rail-press`), and so do each filled button and the rail's selected row
 (`--rail-selected-hover` and `--rail-selected-press`), which still reads as
