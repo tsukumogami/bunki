@@ -1162,7 +1162,9 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   // No other rule gives a row a height or lets it wrap, one for a session that
   // asks something or one for a selected row included.
   for (const r of RAIL_RULES.filter((r) => r.selectors.some((s) => /\.task(\.[a-z-]+|:[a-z-]+)*$/.test(s) && s !== ".task"))) {
-    for (const d of r.declarations.filter((d) => d.property !== "padding-left")) {
+    // A collapsed row ends 4 pixels sooner, before its small arrow.
+    const sides = (property: string) => property === "padding-left" || (property === "padding-right" && r.selectors.join() === ".task.closed");
+    for (const d of r.declarations.filter((d) => !sides(d.property))) {
       assert.ok(!/^(height|min-height|max-height|padding|white-space|display|flex-wrap|line-height|border-width)/.test(d.property), `${r.selectors.join(", ")} sets ${d.property}`);
     }
   }
@@ -1200,21 +1202,49 @@ test("a Waiting on you row says the whole word in its text and its title, and a 
       assert.equal(beside.length, ["lead", "middle"].some((n) => title(r)[0] === n) ? 1 : 0, `${title(r)[0]}: what stands beside the row`);
     }
   });
-  // It's hidden from the third level on, and in a narrow list on a collapsed
-  // row that counts Stuck sessions, from sight alone.
-  const hiding = RAIL_RULES.filter((r) => r.selectors.some((s) => s.includes(".word-rest")));
-  assert.deepEqual(hiding.map((r) => r.selectors), [[".task-children .task-children .word-rest", ".narrow .tree-stuck ~ .state-word .word-rest"]]);
-  assert.ok(!hiding.some((r) => r.declarations.some((d) => d.property === "display" || d.property === "visibility")), "assistive technology hears it");
+  // It's hidden from the third level on, from sight alone. What a narrow list
+  // hides has a test of its own.
+  assert.equal(declared(".task-children .task-children .word-rest", "clip-path"), "inset(50%)");
 });
 
-test("in a narrow list a collapsed row that counts Stuck sessions reads Waiting beside its gold sign, and Waiting on you to a screen reader", () => {
-  const selector = ".narrow .tree-stuck ~ .state-word .word-rest";
-  assert.equal(declared(selector, "position"), "absolute");
-  assert.equal(declared(selector, "clip-path"), "inset(50%)");
-  assert.equal(declared(selector, "display"), undefined, "assistive technology hears it");
-  assert.equal(declared(selector, "visibility"), undefined, "assistive technology hears it");
-  const whole = RAIL_RULES.filter((r) => r.selectors.some((s) => s.startsWith(".narrow") && !s.includes(".word-rest")));
-  assert.deepEqual(whole.map((r) => r.selectors), [], "nothing hides the rest of the word, or the sign");
+// TOUCH is the condition the rules for a finger stand under.
+const TOUCH = "(hover: none), (any-pointer: coarse)";
+const TOUCH_RULES = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is StyleRule => n.type === "rule" && n.media === TOUCH);
+
+// How the widths come out only a browser tells. What may shrink, and what's
+// hidden where, is in the styles.
+test("a collapsed row's name keeps room for six letters: the state's word goes first, then the count of hidden sessions, and the shape and the Stuck count stay", () => {
+  const FROM_SIGHT = ["position: absolute", "width: 1px", "height: 1px", "overflow: hidden", "clip-path: inset(50%)"];
+  const written = (r: StyleRule) => r.declarations.map((d) => `${d.property}: ${d.value}`);
+  // The word, for the eye alone: a screen reader hears all of it.
+  const narrow = RAIL_RULES.filter((r) => r.selectors.some((s) => s.startsWith(".narrow") && s.includes(".state-word")));
+  assert.deepEqual(
+    narrow.map((r) => r.selectors),
+    [[".task-children .task-children .word-rest", ".narrow .task-folded ~ .state-word .word-rest", ".narrow .tree-stuck ~ .state-word", ".narrow .task-children .task-folded ~ .state-word"]],
+  );
+  assert.deepEqual(written(narrow[0] as StyleRule), [...FROM_SIGHT, "white-space: nowrap"]);
+  // For a finger the same goes from just under the usual width.
+  const snug = TOUCH_RULES.filter((r) => r.selectors.some((s) => s.includes(".state-word") && !s.startsWith(".branch")));
+  assert.deepEqual(
+    snug.map((r) => r.selectors),
+    [[".task-children .tree-stuck ~ .state-word .word-rest", ".snug .task-folded ~ .state-word .word-rest", ".snug .tree-stuck ~ .state-word", ".snug .task-children .task-folded ~ .state-word"]],
+  );
+  assert.deepEqual(written(snug[0] as StyleRule), FROM_SIGHT);
+  // The name has its least width, and the count then gives all it has: it
+  // shrinks long before the rest and goes whole, onto a line that's cut off.
+  assert.equal(declared(".task.closed > .task-name", "min-width"), "60px");
+  assert.equal(declared(".narrow .task.closed > .task-name", "min-width"), "68px");
+  assert.deepEqual(
+    ["flex", "flex-wrap", "overflow", "height", "min-width"].map((p) => declared(".task > .task-folded", p)),
+    ["0 1000000 auto", "wrap", "hidden", "20px", "0"],
+  );
+  assert.equal(declared(".task > .task-folded::before", "height"), "20px");
+  // These two never shrink, and no rule hides them.
+  assert.equal(declared(".task > .mark", "flex"), "none");
+  assert.equal(declared(".tree-stuck", "flex"), "none");
+  for (const r of [...RAIL_RULES, ...TOUCH_RULES].filter((r) => r.selectors.some((s) => /(\.tree-stuck|\.mark(-shape)?)$/.test(s)))) {
+    assert.ok(!r.declarations.some((d) => d.property === "clip-path" || d.value === "none" && d.property === "display"), r.selectors.join(", "));
+  }
 });
 
 test("an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row", () => {
@@ -1229,19 +1259,65 @@ test("an open node's toggle shows only under the pointer and with the focus, a c
   assert.deepEqual(shown.map((r) => r.selectors), [
     [".tree-node:hover > .tree-toggle", ".task:focus-visible ~ .tree-toggle", ".tree-toggle:focus-visible", '.tree-toggle[aria-expanded="false"]'],
   ]);
+  // Then the arrow is large and the state's word under it can't be seen. A
+  // screen reader hears it all the same.
+  for (const where of [".tree-node:hover > .tree-toggle", ".task:focus-visible ~ .tree-toggle", ".tree-toggle:focus-visible"]) {
+    assert.equal(declared(where, "--arrow"), "14px", where);
+  }
+  for (const where of [".branch:hover .state-word", ".branch:has(:focus-visible) .state-word"]) {
+    const rules = RAIL_RULES.filter((r) => r.selectors.includes(where)).map((r) => r.declarations.map((d) => `${d.property}: ${d.value}`));
+    assert.deepEqual(rules, [["opacity: 0"]], where);
+  }
 });
 
-test("a toggle shows at all times where nothing can hover, and its ring lies inside it", () => {
-  const touch = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is StyleRule => n.type === "rule" && n.media === "(hover: none)");
-  assert.deepEqual(touch.map((r) => [r.selectors, r.declarations.map((d) => `${d.property}: ${d.value}`)]), [[[".tree-toggle"], ["opacity: 1"]]]);
+test("a toggle and its large arrow show at all times where a finger can press, after the state's word", () => {
+  const said = (selector: string) => TOUCH_RULES.filter((r) => r.selectors.includes(selector)).flatMap((r) => r.declarations.map((d) => `${d.property}: ${d.value}`));
+  assert.deepEqual(said(".tree-toggle"), ["--arrow: 14px", "justify-items: center", "opacity: 1"]);
+  // The row's words end where the toggle begins, so the word stays.
+  assert.deepEqual(said(".branch > .task"), ["padding-right: var(--s-5)"]);
+  assert.deepEqual(said(".branch > .task.closed"), ["padding-right: var(--s-5)"]);
+  assert.deepEqual(said(".branch:hover .state-word"), ["opacity: 1"]);
+  assert.deepEqual(said(".branch:has(:focus-visible) .state-word"), ["opacity: 1"]);
+  assert.equal(declared(".tree-toggle", "width"), "24px", "as wide as that room");
+});
+
+test("a toggle is its row's last 24 pixels, as tall as the row, with its ring inside, and at rest a collapsed row's word keeps 4 pixels off the small arrow", () => {
+  assert.deepEqual(
+    ["top", "right", "width", "height", "--arrow", "justify-items"].map((p) => declared(".tree-toggle", p)),
+    ["0", "0", "24px", declared(".task", "height"), "8px", "end"],
+  );
   assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"), "-2px", "the part that scrolls would cut a ring outside it");
+  const side = Number.parseFloat((declared(".task", "padding") ?? "").split(" ")[1] ?? "");
+  const edge = Number.parseFloat((declared(".task", "border") ?? "").split(" ")[0] ?? "");
+  const end = Number.parseFloat(declared(".task.closed", "padding-right") ?? "");
+  assert.equal(edge + end - 8, 4, "after the arrow's 8 pixels");
+  assert.equal(end - side, 4, "the name gives up no more than the air");
 });
 
-test("a toggle is no wider than the free end of its row, so it neither hides the state's word nor takes its presses", () => {
-  const side = (declared(".task", "padding") ?? "").split(" ")[1];
-  const edge = (declared(".task", "border") ?? "").split(" ")[0];
-  assert.equal(declared(".tree-toggle", "right"), "0");
-  assert.equal(declared(".tree-toggle", "width"), `${Number.parseFloat(side ?? "") + Number.parseFloat(edge ?? "")}px`);
+test("a press on a toggle folds and opens no session, and one anywhere else on the row opens it and folds nothing", async () => {
+  const tasks = [task("A", { created: ago(HOUR) }), task("B", { created: ago(MINUTE) })];
+  const chosen: string[] = [];
+  await mounted(listOf(doc(tasks), { lineage: lineage([WS, links(link("B", "A"))]), onSelect: (id) => chosen.push(id) }), async (root) => {
+    const toggle = () => one(byClass(root, "tree-toggle"), "toggle");
+    const arrow = () => one(kids(toggle(), "svg"), "arrow");
+    // The toggle stands beside the row's button, not in it, so a press goes to
+    // one of the two.
+    assert.ok(!elements(row(root, "A")).includes(toggle()));
+    for (const target of [toggle, arrow, () => one(elements(arrow()).filter((e) => e.localName === "path"), "drawn arrow")]) {
+      const before = rows(root).length;
+      await click(target());
+      assert.notEqual(rows(root).length, before, "it folds");
+      assert.deepEqual(chosen, [], "and opens nothing");
+    }
+    assert.equal(rows(root).length, 1, "folded");
+    assert.ok(row(root, "A").hasClass("closed"), "the styles know a collapsed row by this");
+    for (const part of ["task-name", "state-word", "task-folded", "mark"]) {
+      chosen.length = 0;
+      await click(one(byClass(row(root, "A"), part), part));
+      assert.deepEqual(chosen, ["A"], part);
+      assert.equal(rows(root).length, 1, `${part}: still folded`);
+    }
+  });
 });
 
 // Where the arrow can be pressed only a browser tells: installed.test.mjs does.

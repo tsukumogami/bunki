@@ -294,7 +294,7 @@ export function readSheet(css: string, file: string): Sheet {
     if (node.media !== null) {
       const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
-      if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)") {
+      if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)" && node.media !== "(hover: none), (any-pointer: coarse)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
       }
       return [];

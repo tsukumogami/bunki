@@ -2767,11 +2767,13 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   await closeAndCheckGone(t, app, exited);
 });
 
-// The arrow of a branch lies between the row's words and the list's scrollbar and
+// The arrow of a branch lies over the row's end, before the list's scrollbar and
 // edge. What's drawn of it must fold the branch, so both its outer pixels are
-// pressed. macOS can draw a scrollbar over a list that was just scrolled, so
-// they're pressed again right after a turn of the wheel, in a list that's too long.
-test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll", async (t) => {
+// pressed, as it's drawn with the pointer on the row. macOS can draw a scrollbar
+// over a list that was just scrolled, so they're pressed again right after a turn
+// of the wheel, in a list that's too long. A press just before the arrow's button
+// is the row's: it opens the session and folds nothing.
+test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll, and one beside it opens the session", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2790,8 +2792,13 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
       return { left: left - half, right: right + half, y: (top + bottom) / 2 };
     });
   const open = () => toggle.getAttribute("aria-expanded");
-  const wordEnd = await toggle.evaluate((button) => button.parentElement.querySelector(".state-word").getBoundingClientRect().right);
-  assert.ok((await toggle.evaluate((button) => button.getBoundingClientRect().left)) >= wordEnd - 0.1, "the arrow's button lies over the state's word");
+  // The arrow's button is the row's last 24 pixels, as tall as the row.
+  const sizes = await toggle.evaluate((button) => {
+    const row = button.parentElement.querySelector("button.task").getBoundingClientRect();
+    const { left, right, top, bottom, width } = button.getBoundingClientRect();
+    return { left, width, off: Math.max(Math.abs(right - row.right), Math.abs(top - row.top), Math.abs(bottom - row.bottom)) };
+  });
+  assert.ok(Math.abs(sizes.width - 24) < 0.1 && sizes.off < 0.1, `the arrow's button isn't the row's end: ${JSON.stringify(sizes)}`);
   // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
   const settled = () => win.waitForTimeout(900);
   const scrollTop = () => toggle.evaluate((button) => button.closest(".rail-scroll").scrollTop);
@@ -2834,14 +2841,24 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
           await win.mouse.wheel(0, 10 * down);
           down = -down;
           await atRest(before);
-          at = await arrow();
         }
+        // With the pointer on the row a closed branch's arrow is larger.
+        at = await arrow();
         await win.mouse.click(side === "left" ? at.left + 0.5 : at.right - 0.5, at.y);
         await win.waitForTimeout(50);
         assert.equal(await open(), from === "true" ? "false" : "true", when);
       }
     }
   }
+  await settled();
+  const beside = await toggle.evaluate((button) => {
+    const { left, top, bottom } = button.getBoundingClientRect();
+    return { x: left - 1.5, y: (top + bottom) / 2 };
+  });
+  const stood = await open();
+  await win.mouse.click(beside.x, beside.y);
+  await win.locator('.task-list li[aria-level="2"] button.task[aria-current="true"]').first().waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await open(), stood, "a press beside the arrow folds nothing");
   await closeAndCheckGone(t, app, exited);
 });
 

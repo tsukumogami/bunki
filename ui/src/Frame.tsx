@@ -271,7 +271,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   return (
     <div className="layout" ref={layout}>
       <header className={over ? "topbar over" : "topbar"} onClickCapture={() => void putAway("away")}>{top}</header>
-      <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
+      <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < LIST.usual ? " snug" : ""}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
           <FoldButton folded={!listShown} onToggle={toggle} button={fold} />
           {listShown && start !== undefined && start.disabled !== true && (

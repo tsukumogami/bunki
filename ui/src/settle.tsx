@@ -77,6 +77,11 @@ type Name = string | Element;
 // buttons count, no link or text field, and none under the list laid over a
 // narrow window, where nobody could press it.
 //
+// A guarded button that stays where it is can still take over another's place:
+// it gets wider or taller over it, or what lay over it goes, as a branch's arrow
+// does with the last session under it. It then waits until SETTLE_MS after the
+// other one went. One that only changes its size where no other stood doesn't.
+//
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
 // what their own press did at once, as folding a branch does, or Esc going to
@@ -155,15 +160,23 @@ export function useSettle(): void {
           continue;
         }
         const was = last.get(key);
+        let from = now;
         if (was !== undefined) {
           const down = place.top - was.top;
           const across = place.left - was.left;
           if (!differ(down, 0) && !differ(across, 0)) {
-            continue;
-          }
-          const shorter = place.room <= was.room - 1;
-          if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
-            continue;
+            const reached = left.filter(
+              (gone) => gone.name !== key && !gone.place.covered && overlap(gone.place, place) && (!overlap(gone.place, was) || (gone.at === now && !at.has(gone.name))),
+            );
+            if (reached.length === 0) {
+              continue;
+            }
+            from = Math.max(...reached.map((gone) => gone.at), since.get(key) ?? -Infinity);
+          } else {
+            const shorter = place.room <= was.room - 1;
+            if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
+              continue;
+            }
           }
         } else if (AT_ONCE.test(key) && !taken(key, place)) {
           continue;
@@ -171,7 +184,7 @@ export function useSettle(): void {
         if (own !== null && !(own !== "key" && own.x >= place.left && own.x < place.right && own.y >= place.top && own.y < place.bottom)) {
           continue;
         }
-        since.set(key, now);
+        since.set(key, from);
       }
       for (const key of since.keys()) {
         if (!at.has(key)) {

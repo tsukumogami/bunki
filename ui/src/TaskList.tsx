@@ -227,7 +227,7 @@ export function TaskList({
     return (
       <button
         type="button"
-        className={t.id === selected ? "task selected" : holds ? "task holds-selected" : "task"}
+        className={`task${folded === undefined ? "" : " closed"}${t.id === selected ? " selected" : holds ? " holds-selected" : ""}`}
         aria-current={t.id === selected ? "true" : undefined}
         title={rowTitle(placed, wait, age(t.created, at), markWord(t, cantTell, wait?.mark) === WAITING_ON_YOU)}
         onClick={() => onSelect(t.id)}

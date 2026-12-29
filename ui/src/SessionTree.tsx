@@ -75,9 +75,10 @@ function below(node: TreeNode, collapsed?: ReadonlySet<string>): TreeNode[] {
 
 // Toggle collapses and expands one node's subtree. It's an ordinary button,
 // reached with Tab, and aria-expanded says which way it stands. Its chevron
-// is drawn, not a character, so the page's font subsets need nothing new. It
-// lies at the row's right end and takes no room from it; on an open node it
-// shows only under the pointer or with the focus (styles.css).
+// is drawn, not a character, so the page's font subsets need nothing new. The
+// button lies over the row's last 24 pixels, as tall as the row, and its arrow
+// takes the place of the state's word under the pointer and with the focus
+// (styles.css).
 function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fold }) {
   return (
     <button

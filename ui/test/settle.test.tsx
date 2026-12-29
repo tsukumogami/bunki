@@ -83,6 +83,10 @@ class Page {
   rest = 5000;
   // under lays Overview's entries under the rows, each a row lower.
   under = false;
+  // beside gives a branch's toggle a place of its own after the row.
+  beside = false;
+  // width is a row's.
+  width = 304;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
   checked: Promise<void> = Promise.resolve();
 
@@ -154,8 +158,10 @@ class Page {
     }
     const band = this.find((e) => e.hasClass("setup-band")).length > 0 ? BAND : 0;
     const top = TOP + band + at * ROW - this.list().scrollTop;
-    // A toggle lies over its row's last 8 pixels, and the row keeps its width.
-    return { top, bottom: top + ROW, left: toggle ? 296 : 0, right: 304 };
+    // A toggle lies over its row's last 24 pixels, and the row keeps its width,
+    // but while beside is set the row ends where its toggle begins.
+    const branch = (rows[at]?.parentNode as FakeElement).childNodes.length > 1;
+    return { top, bottom: top + ROW, left: toggle ? 280 : 0, right: toggle ? 304 : this.beside && branch ? 280 : this.width };
   }
 
   // at is the row at a height.
@@ -570,6 +576,51 @@ test("a branch's toggle that comes where its row reached folds nothing until it 
     assert.equal(await press(), 2, "later");
   });
 });
+
+for (const beside of [false, true]) {
+  test(`a row whose toggle went with the last session under it waits ${SETTLED} ms, the toggle ${beside ? "beside" : "over"} it before`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        assert.equal(page.find((e) => e.hasClass("tree-toggle")).length, 1);
+        page.tasks = page.tasks.filter((one) => one.id !== "two");
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("tree-toggle")).length, 0, "the toggle went");
+        assert.equal(page.rect(page.row("one")).top, TOP, "its row stays where it was");
+        const went = page.now;
+        for (const later of [0, SETTLED - 1]) {
+          page.now = went + later;
+          await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+          assert.equal(page.opened(), undefined, `a click, ${later} ms after`);
+          for (const how of ["Enter", "Space"] as const) {
+            await page.press(page.row("one"), how);
+            assert.equal(page.opened(), undefined, `${how}, ${later} ms after`);
+          }
+        }
+        page.now = went + SETTLED;
+        await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+        assert.equal(page.opened(), "one");
+      },
+      (page) => {
+        page.links = [{ id: "two", parent: "one" }];
+        page.beside = beside;
+      },
+    );
+  });
+}
+
+for (const how of STRIKES) {
+  test(`a row that only gets wider or narrower, where no other button stood, takes ${how} at once`, async (t) => {
+    for (const width of [340, 280]) {
+      await withPage(t, async (page) => {
+        page.width = width;
+        await page.refresh();
+        await page.press(page.row("one"), how);
+        assert.equal(page.opened(), "one", `${width} wide`);
+      });
+    }
+  });
+}
 
 for (const covered of [true, false]) {
   test(`a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}`, async (t) => {

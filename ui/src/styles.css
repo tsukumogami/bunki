@@ -559,8 +559,7 @@ time,
   outline-offset: -2px;
 }
 
-.task > .mark,
-.task > .task-folded {
+.task > .mark {
   flex: none;
 }
 
@@ -585,12 +584,15 @@ time,
 /*
  * From the third level down a name has little room beside the longest word,
  * Waiting on you, so its last two words are hidden from sight there, and in a
- * narrow list on a collapsed row that counts Stuck sessions. The gold
- * sign says the same, assistive technology still hears the whole of it, and
- * the row's title says it in full.
+ * narrow list on every collapsed row. A collapsed row there that is a child or
+ * counts Stuck sessions hides its whole word. The state's sign says the same,
+ * assistive technology still hears all of it, and the row's card says it in
+ * full.
  */
 .task-children .task-children .word-rest,
-.narrow .tree-stuck ~ .state-word .word-rest {
+.narrow .task-folded ~ .state-word .word-rest,
+.narrow .tree-stuck ~ .state-word,
+.narrow .task-children .task-folded ~ .state-word {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -603,6 +605,43 @@ time,
  * 8px more. */
 .task-children .task-children .task {
   column-gap: var(--s-1);
+}
+
+/*
+ * A collapsed row has the most to say, and its name keeps room for six
+ * letters. In a narrow list the state's word gives way first, as above, then
+ * the count of hidden sessions. The state's shape and the count of Stuck
+ * sessions stay.
+ *
+ * The count of hidden sessions goes whole, never cut: with too little room
+ * beside the empty part before it, it wraps to a second line, which is cut off.
+ */
+.task > .task-folded {
+  display: flex;
+  flex: 0 1000000 auto;
+  flex-wrap: wrap;
+  overflow: hidden;
+  height: 20px;
+  min-width: 0;
+}
+
+.task > .task-folded::before {
+  width: 0;
+  height: 20px;
+  content: "";
+}
+
+.task.closed > .task-name {
+  min-width: 60px;
+}
+
+.narrow .task.closed > .task-name {
+  min-width: 68px;
+}
+
+/* 4 pixels of air before the small arrow at the row's end. */
+.task.closed {
+  padding-right: 11px;
 }
 
 /* The two states that need someone stand out by their words too. */
@@ -760,8 +799,23 @@ time,
     opacity: 1;
   }
 
-  .branch > .task {
+  .branch > .task,
+  .branch > .task.closed {
     padding-right: var(--s-5);
+  }
+
+  /* That leaves a row 13 pixels less, so what a narrow list hides goes from
+   * just under the usual width, and Waiting on you beside a child's count of
+   * Stuck sessions is short in any list. */
+  .task-children .tree-stuck ~ .state-word .word-rest,
+  .snug .task-folded ~ .state-word .word-rest,
+  .snug .tree-stuck ~ .state-word,
+  .snug .task-children .task-folded ~ .state-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .branch:hover .state-word,
