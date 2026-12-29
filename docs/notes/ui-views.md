@@ -60,8 +60,8 @@ notice, or, only where neither is there to say it, one sentence of what it waits
 ("Asks you a question."), the one the row's card has too. A question wait beside a
 question the same session recorded comes last and says "The session is stopped on a
 question in its conversation.": its dialog named no question, so it may be the recorded
-one or another. A wait whose kind isn't known says "on something" there. The conversation's notice takes that sentence's place once it's read; a
-session bunki runs itself has no notice, so there it stays.
+one or another. A wait whose kind isn't known says "on something" there. Once the
+conversation is read, its notice says it instead, over the recorded question.
 A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): the ask itself (see "An ask,
 closed and open"), and one button naming the raiser, its mark word when it's listed, and
 its age when the card holds more than one. Its kind (Ask,
@@ -832,6 +832,38 @@ opened again while a handed-back message is on its way can ask for that id
 once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
+
+### The conversation's new header
+
+`ConversationHeader.tsx`, `MoreMenu.tsx` and `RemoveQuestion.tsx` are the header,
+its menu and the question before a removal. No view draws them yet: the
+conversation still has its earlier header and `RemoveView`, and the tests draw the
+new parts through `ui/test/headerpage.tsx`.
+
+The step is the last active workflow's state with its separators read as spaces
+(`stepWords.ts`), never a title made up for it. The state's own name shows beside
+it under the pointer and on focus, and so does a session name that's cut off,
+which takes a Tab only then. A state that can't be read leaves no dot and no gap,
+and the line under the header says so.
+
+The menu and the question take Escape on the way down, before the page's own
+Escape would go home, and keep taking it while the key stays down
+(`escapeKey.ts`), so one press closes one thing. An Escape that ends the
+composing of a letter is the keyboard's and closes neither. A line that changes under the
+header closes neither and moves no focus. Opened by key the menu puts the focus on
+an item; opened with the mouse it takes the focus itself, and the first arrow goes
+to the first item. The browser then draws the page's ring around the menu only when
+the keyboard was used last, and no rule takes it away. The question covers the main area only, so the
+list stays usable; what draws it has to make everything under it `inert` while
+`open` is true, and to put it in a box that doesn't scroll itself, or the dimming
+scrolls away. After a press on an item or a button, `pressCover.tsx` keeps an
+empty box in the same place for a moment, so a double click's second click reaches
+nothing. The box is drawn at the end of the page's body, since the header turns
+`inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.
+
+A refusal, or an answer that can't be read, closes the question and is said under
+the header, after the wait's lines and before the step history, so a long history
+doesn't push it out of a low window. The menu offers the removal again.
 
 ## The page's store, not in use yet
 

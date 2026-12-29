@@ -54,8 +54,9 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
         // A session stopped on a question, or on nobody knows what, that also
         // recorded one may be stopped on that one or on another: a dialog that names
-        // its question isn't here as a wait. So until its conversation is read, a sentence under what it
-        // recorded says that it's stopped, and nothing stands over the question.
+        // an open question of its own session isn't here as a wait. So until the
+        // conversation is read, a sentence under what the session recorded says
+        // that it's stopped, and nothing stands over the question.
         const asked = items.some(({ item }) => item.kind === "need" && item.raiser?.task.id === id);
         const besides = ({ item }: WaitingCard["items"][number]) => asked && item.kind === "wait" && (item.entry.task.wait?.kind ?? "question") === "question" && !showsWaitedOn(item.entry, inPlace, fetchFn);
         const first = items.filter((i) => !besides(i));
