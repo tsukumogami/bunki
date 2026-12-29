@@ -165,17 +165,23 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
     said = statusSentence(doc.status, call.state, live);
   }
   const again = connected && !reading && (doc === undefined || doc.status === "unreadable");
+  return <CallBody said={said} doc={doc} title={call.words.text} onAgain={again ? () => setAsked(asked + 1) : undefined} />;
+}
+
+// CallBody is a call's part of the tab as it stands: what is said of it, and its
+// texts where there are any. Without onAgain there's nothing to try again.
+export function CallBody({ said, doc, title, onAgain }: { said: string | undefined; doc: CallText | undefined; title: string; onAgain?: (() => void) | undefined }) {
   return (
     <>
       <p className={said === undefined ? "output-arrived" : "output-note"} role="status">
         {said ?? SENTENCES.arrived}
       </p>
-      {again && (
-        <button type="button" className="output-again" onClick={() => setAsked(asked + 1)}>
+      {onAgain !== undefined && (
+        <button type="button" className="output-again" onClick={onAgain}>
           {TRY_AGAIN}
         </button>
       )}
-      {doc !== undefined && <Texts doc={doc} title={call.words.text} />}
+      {doc !== undefined && <Texts doc={doc} title={title} />}
     </>
   );
 }

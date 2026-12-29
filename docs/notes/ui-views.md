@@ -865,6 +865,34 @@ A refusal, or an answer that can't be read, closes the question and is said unde
 the header, after the wait's lines and before the step history, so a long history
 doesn't push it out of a low window. The menu offers the removal again.
 
+## The Output tab, not in the window yet
+
+`ui/src/OutputTab.tsx` draws what a row's calls were given and what came back, and
+`ui/src/output.ts` reads it (`GET /api/tasks/{id}/calls/{call}`, `core-sessions.md`) and
+has its words. Nothing opens the tab yet.
+
+- Whoever opens it passes the row as `open`, and names the call in `picked` for a row of
+  one call too. Without that name the view goes to the list when more calls join the row.
+- Each call has a view of its own, by its key. A read ends with its view, and an answer that
+  names another session, agent or call is refused, so no answer shows under another call.
+  The text is in the view's state alone and goes with it.
+- A call is read again when it ends or its size changes, and once the connection is back.
+  While that's lost the tab says so above what it had.
+- bunki-core finds a call only in a conversation it has read since it started. On
+  `not_in_record` the tab runs `refresh` once, which has to read the part of the
+  conversation, or the agent's conversation, that holds the call, and then asks again.
+- "Try again" is there only when another try can help: for `unreadable`, and when no answer
+  came. A status the page doesn't know gets a sentence too.
+- The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
+  "+" before each line, unless something was left out at the end of the first: then the
+  second starts a box of its own, so the gap isn't taken for the other's.
+- The description a command was given is left out only when the row says the same words.
+- The texts are plain: `<pre dir="ltr">`, one `<code>` for each piece, which keeps signs that
+  turn the writing direction inside their piece.
+- A box can be focused and scrolled by key. The view's first line has `role="status"` and
+  says when the text has come, never the text itself. Pressing a call takes its button
+  away, so the focus goes to the way back, and from there to the call again.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
