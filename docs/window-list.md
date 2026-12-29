@@ -178,7 +178,7 @@ Move the window by dragging its top, resize it by dragging its right or bottom e
 minimize, maximize, restore or close it. A workspace's window keeps the size and place it's left
 at for the next time it opens.
 
-- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 5492a15852f0
+- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" e1ac995b4cf4
 
 ### window-comes-back-in-place
 

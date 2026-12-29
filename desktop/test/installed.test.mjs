@@ -3602,7 +3602,8 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   // list away. After it the bar drags the window again.
   xdo("windowsize", id, 680, 640);
   await win.locator(".tasks.bar").waitFor({ timeout: 5_000 });
-  await sleep(500);
+  // The left side takes no press for 700 ms after its shape changed.
+  await sleep(1_000);
   await xclick(await onScreen("button.rail-fold"));
   await win.locator(".tasks.over").waitFor({ timeout: 5_000 });
   await sleep(500);
