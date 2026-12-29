@@ -210,8 +210,9 @@ window's width, what the person chose and whether they asked to see the list:
   beside the list. Nothing is written in the second case, so a wider window has the
   list again.
 - The list laid over the main area, from the fold button in a window with no room
-  for it. A pick, the fold button, Escape, a press beside it or on the title bar, and
-  anything that changes the view under it put it away.
+  for it. A pick, the fold button, Escape, a press beside it or on a button in the
+  title bar, and anything that changes the view under it put it away. The rest of the
+  title bar moves the window, so the page may never hear of a press there.
 
 The list and the bar are never there together. The list stays mounted while it's
 folded, under the `hidden` attribute, so its open branches and its scroll are kept.
@@ -230,8 +231,12 @@ counts the replies its session has given since the person left it (`ui/src/chat.
 the turns that ended while this page looked, so a reload starts from none, and a
 session that stops to ask has given none.
 
-A main area of another width wraps its text anew. Frame puts the item being read back
-where it was in the same draw, with the measures of `ui/src/conversationOrder.ts`.
+A main area of another width wraps its text anew. In a conversation, when the list is
+folded, unfolded or dragged, Frame puts the first item in view back in the same draw,
+with the measures of `ui/src/conversationOrder.ts`. It keeps the item's top: when the
+upper edge cuts a long item, the lines under the edge and the items after it still
+move. A resized window has wrapped the text before Frame measures it, and Overview's
+place isn't kept.
 
 The choice is in the window's `localStorage` under `bunki.frame`, by workspace, for
 the 20 used last (`readFrame` and `writeFrame`). A drag writes once, at its end. The

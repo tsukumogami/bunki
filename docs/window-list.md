@@ -192,7 +192,7 @@ opens at its place too, and comes back where it was left if it's open when bunki
 closed before that, New window or the next start may not have its last place, until the workspace
 has been picked once.
 
-- test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" 05a0b9513475
+- test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" aa4f1265a695
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
 - test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
 - test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 89f17985a70a
@@ -319,8 +319,8 @@ Fold the session list into a narrow bar of icons and bring it back with the same
 starts a session, goes back to the conversation last open, with the number of replies it has given
 since, and shows the summary of every session. In a window too narrow for both, the list folds by
 itself, and the button lays it over the page until a session is picked, Escape is pressed, or the
-page beside it or the title bar is pressed. What's being read stays in place, and a message half
-written stays as it is.
+page beside it or a button in the title bar is pressed. In a conversation, the item at the upper
+edge keeps its top where it was, and a message half written stays as it is.
 
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
 - test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" c26d7d4ceb13
