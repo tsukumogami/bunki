@@ -129,11 +129,13 @@ shapes, so the by-name one is listed first, and checks a harness call with
 an added flag still fails and the real reads still pass. A literal of a
 runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
 `kotorun.NeedID`,
-`kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
-`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`,
+`kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder`,
+`kotorun.LaunchTime`, `kotorun.Option`, `kotorun.Decision`,
+`kotostore.Settings`, `niwarun.SessionID` and `niwarun.Folder`,
 `child.Args` and `child.Program`, may appear
 only in that type's constructor, `AnchorFor`, `NewDir`, `NewNeedID`, `HarnessIDFor`,
-`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID`, `NewFolder`,
+`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewOption`,
+`DecisionOf`, kotostore's `Read`, `NewSessionID`, `NewFolder`,
 `NewArgs` or `NewProgram`
 (rule `validated-literal`; the empty literal, the zero value, is allowed),
 so no value reaches a shape unchecked. `NewSessionName` checks a name's
@@ -142,7 +144,7 @@ outside `core/internal/needs`, kotorun's own besides its declaration
 included, fails rule `ctor-caller`; the self-test plants calls from
 another package, from `core/internal/api` with the request's name, a
 function value and a call inside kotorun, and a call from the needs parse
-as a control. `NewNeedID` is held to the same package the same way. It also holds the hook to one
+as a control. `NewNeedID` and `NewOption` are held to the same package the same way. It also holds the hook to one
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and
 `ApplyAnswer` and `AnswerQuestion`, which answer a permission request or a question,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
@@ -208,15 +210,17 @@ is the one name koto can do without: left out it isn't passed, and given blank o
 as text it makes the file one that lacks a name.
 
 `readonlycheck` is there to catch somebody who leaves this path by mistake: with a
-new caller, a copied method, a log line, a renamed function, a second file. It isn't
-there to stop code written to get round it, and doesn't. It holds (rules
-`koto-backend`, `store-settings`, `runner-shape`, `perm-answer`):
+new caller, a copied method, a renamed function, a second file. It isn't there to
+stop code written to get round it, and doesn't. A log line it catches only where that
+line names the values outside `Runner.run` (below). In the files built for the system
+it runs on, tests aside, it holds (rules `koto-backend`, `store-settings`,
+`runner-shape`, `perm-answer`, `ctor-caller` and `validated-literal`):
 
 - Only `core/internal/kotostore/settings.go` may hold a string that begins with the
   name of one of the seven variables, and no file one that begins with another
   `KOTO_SESSION_` name. kotorun's own `KOTO_SESSION_BACKEND=local` is the one
-  exception. That package may not
-  call `os`'s reads of the environment, and may import only `fsread` from this module.
+  exception. `kotostore` may not call `os`'s reads of the environment, and may import
+  only `fsread` from this module.
 - That package is the one file `settings.go`, held byte for byte to a digest in the
   check's `pinned.go` (rule `pinned-file`), as `child`'s `command.go` is. Any change
   to it, a comment's too, fails until the digest there is renewed. Whoever renews it
@@ -233,7 +237,7 @@ there to stop code written to get round it, and doesn't. It holds (rules
   method by a name in a string (rule `reflect-import`). None does today.
 - The answer has one shape, with one person, one program name and a validated
   option, session name and decision id. `kotorun.NewOption` is called only from
-  `core/internal/needs`, on the labels koto keeps for the question.
+  `core/internal/needs`.
 - Only `Server.pressAnswer` in `core/internal/api`, the handler of a person's press, may
   call `AnswerNeed`.
 
@@ -243,7 +247,9 @@ values. These things it doesn't hold, and the person who reads a change has to:
 - Inside `kotostore` the digest says only that nothing changed since the review. No
   rule says what `Read`, `pick` and `StoreEnv` do with the values.
 - Inside kotorun `Runner.run` holds the values to start koto, and no rule says what
-  it does with them. The `Result` it returns keeps them behind `HoldsSetting`, which
+  it does with them: a log line there that prints the command's environment passes the
+  check. `TestEndToEnd` finds one, since it looks for made-up values in the whole
+  program's standard error. The `Result` it returns keeps them behind `HoldsSetting`, which
   tells its caller only yes or no, for as long as the `Result` is kept.
 - The rule on names reads one string at a time, from its start. A name in the middle
   of a string or put together from pieces, or code that passes on every variable of a file or of an environment, isn't seen.
@@ -253,6 +259,10 @@ values. These things it doesn't hold, and the person who reads a change has to:
   package. No rule says who calls them, or what else stands in them, a function
   literal included: that only the route calls `pressAnswer` is for the reader to see.
 - The digest covers `settings.go` alone, not the `fsread` it calls, nor kotorun.
+- No rule says which text `needs` makes an option of. Today it's the labels koto keeps
+  for the question.
+- A file of `kotostore` built only for another system isn't read here. CI runs the
+  check on Linux amd64 and macOS arm64, and nothing reads one built for neither.
 
 koto is handed the values, so its own output can repeat them. What of it bunki passes
 on, and the check it goes through first, is in
