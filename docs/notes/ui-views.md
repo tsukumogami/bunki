@@ -629,6 +629,10 @@ a press on an item or a button, `pressCover.tsx` keeps an empty box in the same
 place for a moment, so a double click's second click reaches nothing, and an
 answer that takes the conversation away waits for that box to go.
 
+A refusal, or an answer that can't be read, closes the question and is said under
+the header, after the wait's lines and before the step history, so a long history
+doesn't push it out of a low window. The menu offers the removal again.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the

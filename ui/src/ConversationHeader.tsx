@@ -99,6 +99,7 @@ export function ConversationHeader({ name, mark, gone, wait, steps, menu, presen
               {wait.recorded !== undefined && <li className="conversation-wait-recorded">{wait.recorded}</li>}
             </ul>
           )}
+          {notice}
           {steps !== undefined && <StepLine state={steps} />}
           {presenceFailed && (
             <p className="notice" role="status">
@@ -107,7 +108,6 @@ export function ConversationHeader({ name, mark, gone, wait, steps, menu, presen
           )}
           {unlisted && <p className="notice">This session is no longer listed.</p>}
           {loading && <p className="notice">Loading...</p>}
-          {notice}
         </div>
       )}
     </>

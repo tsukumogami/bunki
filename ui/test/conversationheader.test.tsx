@@ -128,7 +128,7 @@ test("what the header said before is said under its line, in the same order, wit
       const lines = view.all("head-lines")[0];
       assert.ok(lines);
       let at = -1;
-      for (const said of ["It waits for you.", "one", "two", "Recorded at 10:00", "The workflow step can't be read.", PRESENCE_FAILED, "This session is no longer listed.", "Loading...", REMOVE_UNKNOWN]) {
+      for (const said of ["It waits for you.", "one", "two", "Recorded at 10:00", REMOVE_UNKNOWN, "The workflow step can't be read.", PRESENCE_FAILED, "This session is no longer listed.", "Loading..."]) {
         const next = lines.textContent.indexOf(said, at + 1);
         assert.ok(next > at, `${said} is there, in its order`);
         at = next;
