@@ -1660,7 +1660,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
   await task.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
   await pressWhenStill(task);
-  const shown = win.locator(".conversation ol.items > li");
+  const shown = win.locator(".conversation ol.items > li[data-item]");
   // The conversation reads oldest first: it opens on its latest window, the
   // record's last items with the latest at the bottom, and Earlier messages
   // over them. Each press loads the window before the earliest one shown,
@@ -1690,7 +1690,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
           resolve();
         });
       });
-    const lis = [...document.querySelectorAll(".conversation ol.items > li")];
+    const lis = [...document.querySelectorAll(".conversation ol.items > li[data-item]")];
     const found = [];
     for (let i = 0; i < lis.length; i++) {
       const li = lis[i];
@@ -2019,7 +2019,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   await pressWhenStill(task);
   const dataDir = coreDataDir(home);
   assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
-  const shown = win.locator(".conversation ol.items > li");
+  const shown = win.locator(".conversation ol.items > li[data-item]");
   const item = (text) => shown.filter({ hasText: text });
   await item("Item 0050 of 0050").waitFor({ state: "visible", timeout: 15_000 });
 
@@ -2032,7 +2032,7 @@ test("a conversation opens on its last message over the box, which stays put, an
         return { top, bottom };
       };
       const column = document.querySelector(".conversation-column");
-      const lis = document.querySelectorAll(".conversation ol.items > li");
+      const lis = document.querySelectorAll(".conversation ol.items > li[data-item]");
       const form = document.querySelector("form.message-box");
       return {
         column: at(column),
@@ -2124,7 +2124,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   await newest.filter({ hasText: "Newest messages" }).waitFor({ state: "visible", timeout: 5_000 });
   await win.evaluate(() => {
     const top = document.querySelector(".conversation-column").getBoundingClientRect().top;
-    const line = [...document.querySelectorAll(".conversation ol.items > li")].find((li) => li.getBoundingClientRect().top >= top);
+    const line = [...document.querySelectorAll(".conversation ol.items > li[data-item]")].find((li) => li.getBoundingClientRect().top >= top);
     const from = line.getBoundingClientRect().top;
     const id = line.getAttribute("data-item");
     window.readSeen = { moved: 0, frames: 0 };
@@ -2421,7 +2421,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await field.waitFor({ state: "visible", timeout: 10_000 });
   await field.focus();
   await pressWhenStill(task);
-  await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
+  await win.locator(".conversation ol.items > li[data-item]").first().waitFor({ state: "attached", timeout: 15_000 });
   const machine = win.locator(".conversation .markdown code").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
 
