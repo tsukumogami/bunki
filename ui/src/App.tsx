@@ -1054,7 +1054,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
       place={`${screen.name} ${selected ?? ""}`}
-      find={<FindField text={find.text} onText={find.onText} />}
+      find={root === null ? undefined : <FindField text={find.text} onText={find.onText} />}
       list={(picked) => (
         <TaskList
           list={list}

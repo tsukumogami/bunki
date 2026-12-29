@@ -271,31 +271,30 @@ time,
   padding: var(--s-1) var(--s-2) var(--s-2);
 }
 
-/* The field a session's name is typed in (FindField.tsx). The label is the
- * box, so a press on its icon lands in the field too. */
+/* The field a session's name is typed in (FindField.tsx). The label holds the
+ * icon and the field over it, which leaves room for the icon and lets a press
+ * on it through to itself. */
 .find {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  box-sizing: border-box;
-  height: 32px;
-  padding: 0 var(--s-2);
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-2);
+  position: relative;
+  display: block;
   color: var(--rail-ink-2);
 }
 
-/* The box carries the focus outline of the field in it, over its own edge. */
-.find:focus-within {
-  outline: 2px solid var(--rail-ink);
-  outline-offset: -1px;
+.find .icon {
+  position: absolute;
+  top: 6px;
+  left: calc(var(--s-2) + 1px);
+  pointer-events: none;
 }
 
 .find input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s-2) 0 calc(var(--s-6) + var(--s-1));
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink);
 }
@@ -305,8 +304,9 @@ time,
   opacity: 1;
 }
 
+/* Over the field's own edge, clear of the menu above it. */
 .find input:focus-visible {
-  outline: 0;
+  outline-offset: -1px;
 }
 
 .icon-bar {

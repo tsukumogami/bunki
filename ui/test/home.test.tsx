@@ -1883,17 +1883,15 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "outline" || d.property === "outline-width" || d.property === "outline-style") {
-        // The main area takes focus only from the page, to hand it on. The
-        // search field's box has the outline in the field's place.
+        // The main area takes focus only from the page, to hand it on.
         assert.ok(
-          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus" || s === ".find input:focus-visible"),
+          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus"),
           `${r.selectors.join(", ")} takes the outline away`,
         );
       }
     }
   }
   assert.equal(value(".main:focus", "outline"), "none");
-  assert.equal(value(".find:focus-within", "outline"), "2px solid var(--rail-ink)");
   assert.equal(value(".main:focus-visible", "outline"), undefined);
 
   // Two columns: the third takes no space.

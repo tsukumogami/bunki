@@ -58,7 +58,7 @@ export function useFind(root: string | null): Find {
     const before = drawn.current;
     drawn.current = text;
     const scroller = list.current?.parentElement;
-    if (scroller != null && before !== text && (seeking || seeks(before))) {
+    if (scroller != null && before.trim() !== text.trim()) {
       scroller.scrollTop = seeking ? 0 : place;
     }
   }, [text, seeking, place]);

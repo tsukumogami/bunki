@@ -318,7 +318,9 @@ Escape in the field empties it and stops there. Frame hears the key first, so a 
 over the page goes away and the text stays.
 
 The found rows are under the guard in `ui/src/settle.tsx` as any row is: typing moves
-them, and typing isn't the person's own scrolling, a space included. `ui/test/find.test.ts`
+them, and typing isn't the person's own scrolling, a space included. An
+Escape that empties the field is the person's own press, so the rows it brings back open at
+once. A window with no workspace has no field. `ui/test/find.test.ts`
 and `findfield.test.tsx` cover this.
 
 ## The window and the new-session form

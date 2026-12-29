@@ -330,7 +330,8 @@ A result that just came or moved opens nothing for 700 ms.
 - test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" ecc44b7edb77
 - test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that came or moved as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does" 0f7fe1b806b7
-- test: `ui/test/findfield.test.tsx` "${strike} on a result that a space in the field scrolled away under the pointer opens nothing" 5edbb1689895
+- test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 70227d54395c
+- test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
 
 ### fold-the-list

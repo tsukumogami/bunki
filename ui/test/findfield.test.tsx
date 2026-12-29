@@ -1,14 +1,10 @@
 // The search by name above the list, in the whole page (framepage.tsx).
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
-import { act } from "react";
 import { SETTLE_MS } from "../src/cardPlace";
-import { FIND, FindField, FOUND_NONE, useFind } from "../src/FindField";
+import { FIND, FOUND_NONE } from "../src/FindField";
 import { elements, FakeElement, FakeEvent } from "./dom";
-import { byClass, Core, one, type Page, same, settle, shown, task, withPage, WS } from "./framepage";
-
-// Imported once framepage.tsx has made the document, as it does itself.
-const { createRoot } = await import("react-dom/client");
+import { byClass, Core, one, type Page, same, shown, task, withPage, WS } from "./framepage";
 
 type Input = FakeElement & { value: string };
 const inputs = (root: FakeElement) => elements(root).filter((e) => e.localName === "input") as Input[];
@@ -200,28 +196,65 @@ test("the field has its name and stands outside what scrolls", async () => {
 });
 
 test("a window that moves to another workspace starts with an empty field", async () => {
-  const container = document.createElement("div");
-  document.body.appendChild(container);
-  const drawn = createRoot(container);
-  function Hold({ root }: { root: string }) {
-    const { text, onText } = useFind(root);
-    return <FindField text={text} onText={onText} />;
-  }
-  const draw = (root: string) => act(async () => drawn.render(<Hold root={root} />));
-  try {
-    await draw("/work/a");
-    const field = inputs(container as unknown as FakeElement)[0] as Input;
-    field.value = "upload";
-    await act(async () => void field.dispatchEvent(new FakeEvent("input")));
-    await settle();
-    await draw("/work/a");
-    assert.equal(field.value, "upload");
-    await draw("/work/b");
-    assert.equal(field.value, "");
-  } finally {
-    await act(async () => drawn.unmount());
-    container.remove();
-  }
+  // niwa no longer lists the window's workspace, so the page offers others.
+  await withPage({ width: 1200, core: family(), root: "/work/gone" }, async (page) => {
+    await type(page, "upload");
+    const pick = byClass(page.root, "chooser-choice")[0];
+    assert.ok(pick, "the chooser offers a workspace");
+    await page.click(pick);
+    assert.equal(names(page).length, 5);
+    assert.equal(box(page).value, "");
+  });
+});
+
+test("a window with no workspace has no search field", async () => {
+  await withPage({ width: 1200, core: family(), root: null }, async (page) => {
+    assert.equal(byClass(page.root, "find").length, 0);
+  });
+});
+
+test("the count of waiting sessions is the same while something is sought", async () => {
+  const core = family();
+  core.tasks = [...core.tasks, task("asks", "waiting", { name: "Name the release" })];
+  await withPage({ width: 1200, core }, async (page) => {
+    const count = () => one(page.side, "rail-waiting").getAttribute("aria-label");
+    const before = count();
+    assert.match(before ?? "", /1 session/);
+    for (const text of ["upload", "nowhere"]) {
+      await type(page, text);
+      assert.ok(!names(page).includes("Name the release"));
+      assert.equal(count(), before);
+    }
+  });
+});
+
+test("an Escape that ends the composing of a letter leaves the field alone", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    await type(page, "upload");
+    const event = new FakeEvent("keydown", { key: "Escape" });
+    Reflect.set(event, "isComposing", true);
+    await page.send(box(page), event);
+    assert.equal(box(page).value, "upload");
+  });
+});
+
+test("with no session at all, a search doesn't say that none has the name", async () => {
+  const core = family();
+  core.tasks = [];
+  await withPage({ width: 1200, core }, async (page) => {
+    await type(page, "upload");
+    assert.ok(!page.side.textContent.includes(FOUND_NONE));
+  });
+});
+
+test("a blank after what was typed leaves the results where they are", async () => {
+  await withPage({ width: 1200, core: family() }, async (page) => {
+    Reflect.set(one(page.side, "task-list"), "parentElement", scroller(page));
+    await type(page, "upload");
+    scroller(page).scrollTop = 30;
+    await type(page, "upload ");
+    assert.equal(scroller(page).scrollTop, 30);
+  });
 });
 
 // ROW is how high a row is drawn where the tests below lay the list out.
@@ -284,7 +317,7 @@ for (const [strike, events] of Object.entries(STRIKES)) {
     }
   });
 
-  test(`${strike} on a result that a space in the field scrolled away under the pointer opens nothing`, async (t) => {
+  test(`${strike} on a result that words typed with a space moved under the pointer opens nothing`, async (t) => {
     await laidOut(t, async (page, clock) => {
       await type(page, "upload");
       scroller(page).scrollTop = ROW;
@@ -292,7 +325,7 @@ for (const [strike, events] of Object.entries(STRIKES)) {
       await page.send(scroller(page), new FakeEvent("scroll", { timeStamp: clock.now }));
       clock.now += 5000;
       await page.send(box(page), new FakeEvent("keydown", { key: " ", timeStamp: clock.now }));
-      await type(page, "upload ");
+      await type(page, "upload t");
       await page.send(box(page), new FakeEvent("keyup", { key: " ", timeStamp: clock.now }));
       assert.equal(scroller(page).scrollTop, 0);
       clock.now += 100;

@@ -78,7 +78,7 @@ interface Selector {
   weight: number;
 }
 
-const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":focus-within", ":first-child", ":last-child", ":empty"]);
+const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child", ":empty"]);
 
 function readCompound(text: string): { compound: Compound; weight: number } {
   const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [] };
