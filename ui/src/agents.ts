@@ -140,7 +140,7 @@ export interface PageView {
   onChange(fn: () => void): () => void;
 }
 
-const browserView: PageView = {
+export const browserView: PageView = {
   hidden: () => document.hidden,
   onChange: (fn) => {
     document.addEventListener("visibilitychange", fn);

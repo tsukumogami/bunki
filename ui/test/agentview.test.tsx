@@ -1,0 +1,206 @@
+// Covers one agent opened: what stands in its head, who asked it for what, its
+// conversation, the line at the end, and the person's way there and back.
+import { strict as assert } from "node:assert";
+import { test, type TestContext } from "node:test";
+import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AgentsList, AgentsTab } from "../src/AgentsTab";
+import { AgentReads, type AgentsRead } from "../src/agents";
+import type { Talk } from "../src/agentTalk";
+import { AgentView, troubleWords } from "../src/AgentView";
+import type { Fetch } from "../src/api";
+import type { AgentFact, AgentState, CallFact, Item } from "../src/types";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+const { createRoot } = await import("react-dom/client");
+
+const LONG = "check every reader of the import for a blank line in the middle of a file, and say which of them stop there";
+const agent = (id: string, more: Partial<AgentFact> = {}): AgentFact => ({ id, name: id, call: `call-${id}`, state: "finished", ...more });
+const list = (...agents: AgentFact[]): AgentsRead => ({ kind: "list", agents, more: 0 });
+const running: CallFact = { id: "r", kind: "command", about: "Run the import tests", state: "running" };
+const items: Item[] = [
+  { id: "i1", kind: "message", text: "Two of them are safe." },
+  { id: "i2", kind: "burst", calls: 1, tools: ["Bash"], list: [running] },
+];
+const talk = (more: Partial<Talk> = {}): Talk => ({ items, first: { kind: "known", text: "Check the readers." }, earlier: false, earlierState: "idle", trouble: null, ...more });
+const reads = (t: Talk) => ({ watch: () => () => {}, get: () => t, loadEarlier: () => {} });
+const plain = (markup: string) => markup.replace(/<[^>]*>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " ").trim();
+const view = (read: AgentsRead, t: Talk = talk(), more: { id?: string; lost?: boolean; callsShown?: boolean } = {}) =>
+  renderToStaticMarkup(<AgentView id="a" session="fix-report" read={read} talk={reads(t)} onBack={() => {}} {...more} />);
+const last = (markup: string) => /<p class="agent-last">(.*?)<\/p>/.exec(markup)?.[1]?.replaceAll("&#x27;", "'");
+const box = (markup: string) => plain(/<div class="asked">(.*?)<\/div>/.exec(markup)?.[1] ?? "");
+
+test("a long name can be read whole: as its row's name in the list, and as the title of the agent opened", () => {
+  const read = list(agent("a", { name: LONG }));
+  const row = renderToStaticMarkup(<AgentsList read={read} session="fix-report" onOpen={() => {}} />);
+  const button = /<button.*?<\/button>/.exec(row)?.[0] ?? "";
+  assert.ok(!button.includes("aria-label"), "the row's text is its name");
+  assert.ok(plain(button).startsWith(LONG));
+  const title = /<h3[^>]*>.*?<\/h3>/.exec(view(read))?.[0] ?? "";
+  assert.ok(title.includes(`title="${LONG}"`));
+  assert.equal(plain(title), LONG);
+});
+
+test("each state has its word in the head and its line at the end", () => {
+  const said = (["working", "finished", "failed", "stopped", "unknown"] as const).map((state: AgentState) => {
+    const drawn = view(list(agent("a", { state })));
+    return [/<span class="agent-state">(.*?)<\/span>/.exec(drawn)?.[1]?.replace("&#x27;", "'"), last(drawn)];
+  });
+  assert.deepEqual(said, [
+    ["Working", "Still working."],
+    ["Finished", "This agent has finished. To follow up, write in the conversation."],
+    ["Failed", "This agent failed. To follow up, write in the conversation."],
+    ["Stopped", "This agent was stopped. To follow up, write in the conversation."],
+    ["Can't tell", "bunki can't tell whether this agent is still at work. To follow up, write in the conversation."],
+  ]);
+});
+
+test("a call with no end is at work, and the working line shows, only while the agent is Working", () => {
+  const working = view(list(agent("a", { state: "working" })));
+  assert.match(plain(working), /Run the import tests Running/);
+  assert.match(working, /class="working-line"/);
+  for (const drawn of [view(list(agent("a"))), view(list(agent("a", { state: "working" })), talk(), { lost: true })]) {
+    assert.doesNotMatch(plain(drawn), /Running/);
+    assert.doesNotMatch(drawn, /class="working-line"/);
+  }
+});
+
+test("Asked by names the session or the agent that started it, and only what's known", () => {
+  assert.equal(box(view(list(agent("a")))), "Asked by fix-report Check the readers.");
+  assert.equal(box(view(list(agent("lead", { name: "Read the notes" }), agent("a", { parent: "lead" })))), "Asked by Read the notes Check the readers.");
+  assert.equal(box(view(list(agent("a", { parent: "elsewhere" })))), "Check the readers.");
+  assert.equal(box(view(list({ id: "a", name: "a" }))), "Check the readers.");
+  assert.equal(box(view(list(agent("a")), talk({ first: { kind: "further" }, earlier: true }))), "Asked by fix-report This is further back than bunki has read.");
+  assert.equal(box(view(list(agent("a")), talk({ first: { kind: "none" } }))), "Asked by fix-report");
+});
+
+test("a later ask stands where it came and never as the person's own message", () => {
+  const drawn = view(list(agent("a")), talk({ items: [...items, { id: "i3", kind: "asked", text: "And <b>the</b> others." }, { id: "i4", kind: "closing", text: "Done." }] }));
+  assert.match(plain(drawn), /Run the import tests .*Asked And &lt;b&gt;the&lt;\/b&gt; others\. The agent Done\./);
+  assert.doesNotMatch(drawn, /class="prompt/);
+  assert.doesNotMatch(drawn, /The session/);
+});
+
+test("what it ran can be hidden, and the working line stays", () => {
+  const drawn = view(list(agent("a", { state: "working" })), talk(), { callsShown: false });
+  assert.doesNotMatch(drawn, /class="call-rows"/);
+  assert.match(drawn, /class="working-line"/);
+});
+
+test("Earlier messages shows only when the record holds more", () => {
+  assert.doesNotMatch(view(list(agent("a"))), /Earlier messages/);
+  assert.match(view(list(agent("a")), talk({ earlier: true })), /Earlier messages/);
+  assert.match(plain(view(list(agent("a")), talk({ earlier: true, earlierState: "failed" }))), /Earlier messages can't be read\./);
+});
+
+test("a record is said to be gone only when the core says so, and a failed read says it couldn't be read", () => {
+  const GONE = "This agent's record is no longer on this computer.";
+  const UNREADABLE = "bunki couldn't read this agent's conversation.";
+  const NOT_KNOWN = "bunki doesn't know this agent.";
+  const has = list(agent("a"));
+  assert.equal(troubleWords("unreadable", true, has, "a"), UNREADABLE);
+  assert.equal(troubleWords("unreadable", false, has, "a"), UNREADABLE);
+  assert.equal(troubleWords("nothing", true, has, "a"), GONE);
+  assert.equal(troubleWords("nothing", false, has, "a"), "Nothing recorded yet.");
+  assert.equal(troubleWords("gone", true, has, "a"), GONE);
+  assert.equal(troubleWords("gone", true, { kind: "none" }, "a"), GONE);
+  // The core answers the same for a session that left its list.
+  assert.equal(troubleWords("gone", true, { kind: "unreadable" }, "a"), NOT_KNOWN);
+  assert.equal(troubleWords("gone", true, { kind: "reading" }, "a"), NOT_KNOWN);
+  assert.equal(troubleWords("gone", false, has, "a"), NOT_KNOWN);
+  assert.equal(troubleWords("gone", false, has, "b"), "This agent is no longer in this session's list.");
+  // What was read stays over the sentence.
+  const drawn = view(has, talk({ trouble: "nothing" }));
+  assert.match(plain(drawn), /Two of them are safe\./);
+  assert.equal(last(drawn), GONE);
+});
+
+test("a lost connection shows no state, and says so", () => {
+  const drawn = view(list(agent("a", { state: "working" })), talk(), { lost: true });
+  assert.doesNotMatch(drawn, /agent-state/);
+  assert.equal(last(drawn), "Lost connection to bunki.");
+});
+
+// onThePage draws the tab in a part that scrolls, with a focus that moves.
+async function onThePage(t: TestContext, agents: AgentFact[]) {
+  const doc = dom.document;
+  const own = Object.getOwnPropertyDescriptor(FakeElement.prototype, "focus") as PropertyDescriptor;
+  Object.defineProperty(FakeElement.prototype, "focus", {
+    configurable: true,
+    value(this: FakeElement) {
+      doc.activeElement = this;
+      this.dispatchEvent(new FakeEvent("focusin"));
+    },
+  });
+  Object.defineProperty(FakeElement.prototype, "parentElement", {
+    configurable: true,
+    get(this: FakeElement) {
+      return this.parentNode instanceof FakeElement ? this.parentNode : null;
+    },
+  });
+  const pane = doc.createElement("div");
+  doc.body.appendChild(pane);
+  Reflect.set(globalThis, "getComputedStyle", (e: FakeElement) => ({ overflowY: e === pane ? "auto" : "visible" }));
+  const root = createRoot(pane as unknown as HTMLElement);
+  t.after(() => {
+    act(() => root.unmount());
+    pane.remove();
+    doc.activeElement = doc.body;
+    Object.defineProperty(FakeElement.prototype, "focus", own);
+    Reflect.deleteProperty(FakeElement.prototype, "parentElement");
+    Reflect.deleteProperty(globalThis, "getComputedStyle");
+  });
+  let answer = agents;
+  const fetchFn = (() =>
+    Promise.resolve(new Response(JSON.stringify({ schema: "bunki.agents/v1", task: { id: "one", name: "one" }, status: "read", agents: answer })))) as unknown as Fetch;
+  let changed = () => {};
+  const listReads = new AgentReads(fetchFn, () => {}, {
+    hidden: () => false,
+    onChange: (fn) => {
+      changed = fn;
+      return () => {};
+    },
+  });
+  void changed;
+  const seen: (string | null)[] = [];
+  const talkOf = () => reads(talk());
+  const show = (opened: string | null) =>
+    act(async () => {
+      root.render(<AgentsTab session={{ id: "one", name: "one" }} reads={listReads} opened={opened} onOpen={(id) => seen.push(id)} talkOf={talkOf} />);
+      for (let i = 0; i < 5; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    });
+  const button = (says: string) =>
+    elements(pane).find((e) => e.localName === "button" && (e.getAttribute("aria-label") ?? e.textContent).startsWith(says)) as FakeElement;
+  const press = (e: FakeElement) => act(() => void e.dispatchEvent(new FakeEvent("click")));
+  return { pane, show, seen, button, press, focus: () => doc.activeElement, drop: (left: AgentFact[]) => (answer = left) };
+}
+
+test("opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was", async (t) => {
+  const { pane, show, seen, button, press, focus } = await onThePage(t, [agent("a"), agent("b")]);
+  await show(null);
+  pane.scrollTop = 120;
+  pane.dispatchEvent(new FakeEvent("scroll"));
+  act(() => button("b").focus());
+  press(button("b"));
+  assert.deepEqual(seen, ["b"]);
+  await show("b");
+  assert.ok(focus() === button("All agents"));
+  assert.ok(button("a Finished") === undefined, "the list gives its place");
+  pane.scrollTop = 900;
+  pane.dispatchEvent(new FakeEvent("scroll"));
+  press(button("All agents"));
+  assert.deepEqual(seen, ["b", null]);
+  await show(null);
+  assert.ok(focus() === button("b"));
+  assert.equal(pane.scrollTop, 120);
+});
+
+test("an agent opened from elsewhere takes no focus", async (t) => {
+  const { show, focus } = await onThePage(t, [agent("a")]);
+  await show("a");
+  assert.ok(focus() === dom.document.body);
+});

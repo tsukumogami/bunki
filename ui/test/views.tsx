@@ -6,6 +6,8 @@ import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
 import { AgentsList } from "../src/AgentsTab";
 import type { AgentsRead } from "../src/agents";
+import type { Talk } from "../src/agentTalk";
+import { AgentView } from "../src/AgentView";
 import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
 import { ContextPanel } from "../src/ContextPanel";
@@ -412,6 +414,24 @@ const headers: [string, ReactElement][] = [
   ],
 ];
 
+// talkOf is agent a2's conversation, as far as it was read.
+const talkOf = (more: Partial<Talk> = {}): Talk => ({
+  items: [
+    { id: "t1", kind: "message", text: "Two pages link to a page that's gone.", time: "2026-12-17T20:06:10Z" },
+    { id: "t2", kind: "burst", calls: 2, tools: ["Bash", "Read"], list: [call("command", "Look for the links", "done"), read("notes/links.md", "running")] },
+    { id: "t3", kind: "asked", text: "Look at the pictures too.", time: "2026-12-17T20:07:00Z" },
+    { id: "t4", kind: "burst", calls: 1, tools: ["Bash"], list: [call("command", "Look for the pictures", "running")] },
+  ],
+  first: { kind: "known", text: "Check every link in the notes." },
+  earlier: false,
+  earlierState: "idle",
+  trouble: null,
+  ...more,
+});
+const agentView = (id: string, talk: Talk, more: { read?: AgentsRead; lost?: boolean; callsShown?: boolean } = {}) => (
+  <AgentView id={id} session="fix-report" read={agents} talk={{ watch: () => noop, get: () => talk, loadEarlier: noop }} onBack={noop} {...more} />
+);
+
 // ran is what a session ran: every kind of call, in every state one can have.
 // ranIn is the part of it in one state, the agent first.
 const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
@@ -625,6 +645,17 @@ export const views: [string, ReactElement, Place?][] = [
   ],
   ["a hand-off notice", <HandOffNotice notice={{ kind: "dialog", attach: "claude attach 1" }} />],
   ["the agents of a session, one in each state", agentsView(agents)],
+  ...["a1", "a2", "a3", "a4", "a5"].map((id): [string, ReactElement] => [`agent ${id} opened`, agentView(id, talkOf())]),
+  ["an agent opened, what it ran hidden", agentView("a2", talkOf(), { callsShown: false })],
+  ["an agent opened, not read yet", agentView("a2", talkOf({ items: null, first: { kind: "reading" } }))],
+  ["an agent opened, its start further back", agentView("a2", talkOf({ first: { kind: "further" }, earlier: true }))],
+  ["an agent opened, earlier messages unread", agentView("a2", talkOf({ earlier: true, earlierState: "failed" }))],
+  ["an agent opened, the connection lost", agentView("a1", talkOf(), { lost: true })],
+  ["an agent opened, unreadable", agentView("a2", talkOf({ trouble: "unreadable" }))],
+  ["an agent opened, its record gone", agentView("a2", talkOf({ trouble: "nothing" }))],
+  ["an agent opened, nothing recorded", agentView("a2", talkOf({ items: null, trouble: "nothing" }))],
+  ["an agent opened, not in the list", agentView("a9", talkOf({ items: null, trouble: "gone" }))],
+  ["an agent opened, not known", agentView("a2", talkOf({ items: null, trouble: "gone" }))],
   ["the agents of a session, one left out", agentsView({ ...agents, more: 1 })],
   ["a session with no agents", agentsView({ kind: "none" })],
   ["a session's agents, not read yet", agentsView({ kind: "reading" })],

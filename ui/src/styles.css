@@ -3800,3 +3800,61 @@ code,
   font-size: var(--t-row);
   line-height: var(--lh-row);
 }
+
+/*
+ * One agent opened (AgentView.tsx). Its head stays in view while what it's put in
+ * scrolls, on that ground (--surface). What it was asked stands in a frame and
+ * at the left, so it never looks like the person's own message.
+ */
+.agent-view {
+  overflow-anchor: none;
+  overflow-wrap: anywhere;
+}
+
+.agent-view button {
+  scroll-margin-top: 48px;
+}
+
+.agent-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+  background: var(--surface);
+}
+
+.agent-head .agent-name {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+}
+
+.asked {
+  margin-bottom: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+}
+
+.asked p {
+  margin: 0;
+}
+
+.asked-by,
+.agent-last {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.asked-text {
+  white-space: pre-wrap;
+}
+
+.agent-last {
+  margin: 0;
+}

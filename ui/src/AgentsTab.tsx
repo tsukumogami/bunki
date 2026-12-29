@@ -1,6 +1,9 @@
-import { memo, useLayoutEffect, useMemo, useRef, type FocusEvent } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, type FocusEvent, type RefObject } from "react";
 import { AgentMark, agentWord } from "./AgentMark";
 import { agentState, orderAgents, useAgents, type AgentReads, type AgentRow, type AgentsRead } from "./agents";
+import type { TalkReads } from "./agentTalk";
+import { AgentView } from "./AgentView";
+import { scrollerOf } from "./scroller";
 import { LOST } from "./TaskList";
 
 // The sentences that stand in the list's place. A lost connection has the
@@ -30,36 +33,28 @@ function startedBy(starter: AgentRow["starter"], session: string): string {
   }
 }
 
-// scrollerOf is what scrolls the part, if anything does. Where the list stands
-// decides that, not the list.
-function scrollerOf(part: HTMLElement): HTMLElement | null {
-  if (typeof getComputedStyle !== "function") {
-    return null;
-  }
-  for (let e: HTMLElement | null = part; e !== null; e = e.parentElement) {
-    if (/^(auto|scroll)$/.test(getComputedStyle(e).overflowY)) {
-      return e;
-    }
-  }
-  return null;
-}
-
 // left says whether the focus went on to something else. It didn't when the
 // whole window lost it: the element still has it when the window is back.
 function left(e: FocusEvent<HTMLElement>): boolean {
   return e.target.ownerDocument.activeElement !== e.target;
 }
 
+// Place is where the person is in the list: how far they scrolled, and the row
+// that gets the focus once it shows.
+interface Place {
+  top: number;
+  handed: string | null;
+}
+
 // useKeptPlace keeps the person's place while the list goes and comes back. A
 // row that goes while it has the focus hands it to the list's box, so it never
 // falls to the page, and gets it back if it returns. The scroll place comes back
-// with the list too. rows are the agents that show, null without a list.
-function useKeptPlace(rows: readonly AgentRow[] | null) {
+// with the list too. rows are the agents that show, null without a list. place
+// outlasts the list, which goes while an agent is opened.
+function useKeptPlace(rows: readonly AgentRow[] | null, place: RefObject<Place>) {
   const box = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const focused = useRef<string | null>(null);
-  const handed = useRef<string | null>(null);
-  const top = useRef(0);
   const listed = rows !== null;
 
   useLayoutEffect(() => {
@@ -67,29 +62,31 @@ function useKeptPlace(rows: readonly AgentRow[] | null) {
     if (scroller === null) {
       return;
     }
-    if (top.current > 0) {
-      scroller.scrollTop = top.current;
-    }
+    scroller.scrollTop = place.current.top;
     const note = () => {
-      top.current = scroller.scrollTop;
+      place.current.top = scroller.scrollTop;
     };
     scroller.addEventListener("scroll", note, { passive: true });
     return () => scroller.removeEventListener("scroll", note);
-  }, [listed]);
+  }, [listed, place]);
 
   useLayoutEffect(() => {
     if (focused.current !== null && !buttons.current.has(focused.current)) {
-      handed.current = focused.current;
+      place.current.handed = focused.current;
       focused.current = null;
-      box.current?.focus({ preventScroll: true });
-    } else if (handed.current !== null) {
-      const back = buttons.current.get(handed.current);
-      if (back !== undefined) {
-        handed.current = null;
-        back.focus({ preventScroll: true });
-      }
     }
-  }, [rows]);
+    const id = place.current.handed;
+    if (id === null) {
+      return;
+    }
+    const back = buttons.current.get(id);
+    if (back === undefined) {
+      box.current?.focus({ preventScroll: true });
+    } else {
+      place.current.handed = null;
+      back.focus({ preventScroll: true });
+    }
+  }, [rows, place]);
 
   return {
     box,
@@ -97,7 +94,7 @@ function useKeptPlace(rows: readonly AgentRow[] | null) {
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (left(e)) {
         focused.current = null;
-        handed.current = null;
+        place.current.handed = null;
       }
     },
     row: (id: string) => ({
@@ -122,16 +119,19 @@ export const AgentsList = memo(function AgentsList({
   read,
   session,
   lost = false,
+  place,
   onOpen,
 }: {
   read: AgentsRead;
   session: string;
   lost?: boolean;
+  place?: RefObject<Place>;
   onOpen: (id: string) => void;
 }) {
+  const own = useRef<Place>({ top: 0, handed: null });
   const list = !lost && read.kind === "list" ? read : null;
   const rows = useMemo(() => list && orderAgents(list.agents), [list]);
-  const { box, onBlur, row } = useKeptPlace(rows);
+  const { box, onBlur, row } = useKeptPlace(rows, place ?? own);
   return (
     <div className="agents" ref={box} tabIndex={-1} onBlur={onBlur}>
       {rows === null ? (
@@ -162,19 +162,54 @@ export const AgentsList = memo(function AgentsList({
   );
 });
 
-// AgentsTab is the list for the session shown. Its key makes another session's
-// list a new one, which takes over no place in it.
-export function AgentsTab({
-  session,
-  reads,
-  lost = false,
-  onOpen,
-}: {
+interface TabProps {
   session: { id: string; name: string };
   reads: AgentReads;
+  // opened is the agent that shows in the list's place, null for the list.
+  opened: string | null;
+  onOpen: (id: string | null) => void;
+  // talkOf begins the reads of one agent's conversation (agentTalk.ts).
+  talkOf: (session: string, agent: string) => TalkReads;
   lost?: boolean;
-  onOpen: (id: string) => void;
-}) {
+  callsShown?: boolean;
+}
+
+// AgentsTab is the agents of the session shown, or one of them opened. Its key
+// makes another session's a new one, which takes over no place in it.
+export function AgentsTab(props: TabProps) {
+  return <Tab key={props.session.id} {...props} />;
+}
+
+function Tab({ session, reads, opened, onOpen, talkOf, lost = false, callsShown = true }: TabProps) {
   const read = useAgents(reads, session.id);
-  return <AgentsList key={session.id} read={read} session={session.name} lost={lost} onOpen={onOpen} />;
+  const place = useRef<Place>({ top: 0, handed: null });
+  const pressed = useRef<string | null>(null);
+  const talk = useMemo(() => (opened === null ? null : talkOf(session.id, opened)), [talkOf, session.id, opened]);
+  const open = useCallback(
+    (id: string) => {
+      pressed.current = id;
+      onOpen(id);
+    },
+    [onOpen],
+  );
+  if (opened === null || talk === null) {
+    return <AgentsList read={read} session={session.name} lost={lost} place={place} onOpen={open} />;
+  }
+  return (
+    <AgentView
+      key={opened}
+      id={opened}
+      session={session.name}
+      read={read}
+      talk={talk}
+      lost={lost}
+      callsShown={callsShown}
+      takeFocus={pressed.current === opened}
+      onBack={() => {
+        pressed.current = null;
+        place.current.handed = opened;
+        onOpen(null);
+      }}
+    />
+  );
 }

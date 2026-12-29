@@ -16,6 +16,9 @@ const { createRoot } = await import("react-dom/client");
 
 const agent = (id: string, more: Partial<AgentFact> = {}): AgentFact => ({ id, name: id, call: `call-${id}`, state: "finished", ...more });
 const list = (agents: AgentFact[], more = 0): AgentsRead => ({ kind: "list", agents, more });
+const noTalk = () => {
+  throw new Error("no agent is opened here");
+};
 const html = (read: AgentsRead, lost = false) => renderToStaticMarkup(<AgentsList read={read} session="fix-report" lost={lost} onOpen={() => {}} />);
 const heard = (markup: string) => [...markup.matchAll(/<li>(.*?)<\/li>/g)].map((m) => (m[1] ?? "").replace(/<[^>]*>/g, "").replaceAll("&#x27;", "'"));
 const sentence = (markup: string) => [...markup.matchAll(/<p class="agents-note">(.*?)<\/p>/g)].map((m) => (m[1] ?? "").replaceAll("&#x27;", "'"));
@@ -199,7 +202,7 @@ test("the tab draws the session shown, and never another one's answer", async (t
   const pane = dom.document.createElement("div");
   const root = createRoot(pane as unknown as HTMLElement);
   t.after(() => act(() => root.unmount()));
-  const show = (id: string) => act(() => root.render(<AgentsTab session={{ id, name: id }} reads={reads} onOpen={() => {}} />));
+  const show = (id: string) => act(() => root.render(<AgentsTab session={{ id, name: id }} reads={reads} opened={null} onOpen={() => {}} talkOf={noTalk} />));
   show("one");
   assert.equal(pane.textContent, "Reading this session's agents.");
   await answer("one", "a");
