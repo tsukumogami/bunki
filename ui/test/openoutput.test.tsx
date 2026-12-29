@@ -238,6 +238,55 @@ test("a row that lost its first call is still the open one", async () => {
   });
 });
 
+test("a row whose list is open is still the open one without its first call", async () => {
+  const core = new Records();
+  const c = fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 });
+  core.record = [burst("b1", ...FILES, c)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "Read 3 files"));
+    core.record = [burst("b1", ...FILES.slice(1), c)];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(marked(page), ["Read 2 files"]);
+    assert.equal(byClass(page.root, "output-call").length, 2);
+  });
+});
+
+test("a row that was parted is open where the call shown is, and the other part opens by a press", async () => {
+  const core = new Records();
+  const [a, b] = FILES as [CallFact, CallFact];
+  const c = fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 });
+  core.record = [burst("b1", a, b, c)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "Read 3 files"));
+    await page.click(byClass(page.root, "output-call")[1] as FakeElement);
+    core.record = [burst("b1", a), says("m0", "One."), burst("b2", b, c)];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(marked(page), ["Read 2 files"]);
+    await press(page, row(page, "Read 2 files"));
+    assert.ok(text(page).includes("r1 gave xylophone"), "the open row stays as it is");
+    await press(page, row(page, "src/a.ts"));
+    assert.ok(text(page).includes("r0 gave xylophone"), text(page));
+    assert.deepEqual(marked(page), ["Read src/a.ts"]);
+  });
+});
+
+test("a row whose call shown left what the page holds isn't marked, and a press opens what it has now", async () => {
+  const core = new Records();
+  const c = fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 });
+  core.record = [burst("b1", ...FILES, c)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "Read 3 files"));
+    await page.click(byClass(page.root, "output-call")[0] as FakeElement);
+    core.record = [burst("b1", ...FILES.slice(1), c)];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(marked(page), []);
+    assert.ok(text(page).includes("r0 gave xylophone"), text(page));
+    await press(page, row(page, "Read 2 files"));
+    assert.equal(byClass(page.root, "output-call").length, 2);
+    assert.deepEqual(marked(page), ["Read 2 files"]);
+  });
+});
+
 test("a running call that left what the page holds keeps its words, and isn't said to run", async () => {
   const core = new Records();
   core.record = [says("m0", "One."), burst("b1", RUNNING)];

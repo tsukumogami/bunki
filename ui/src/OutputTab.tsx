@@ -106,11 +106,12 @@ function Answer({ result, label }: { result: CallResult; label?: string }) {
 
 // Texts are a call's texts, what it gave before what it was given. The lines of a
 // change come first of all, and what a change that went well answered says nothing
-// they don't, so it's left out.
+// they don't, so it's left out, also while the conversation doesn't tell yet how the
+// change went.
 function Texts({ doc, call }: { doc: CallText; call: ShownCall }) {
   const blocks = inputBlocks(doc.input?.parts ?? [], call.words);
   const lines = blocks.filter((b) => b.label === undefined);
-  const result = call.kind === "change" && call.state === "done" ? undefined : doc.result;
+  const result = call.kind === "change" && call.state !== "failed" ? undefined : doc.result;
   return (
     <>
       {lines.map((b, i) => (
@@ -185,7 +186,8 @@ function CallView({ session, agent, call, live, connected, read, refresh, onGone
   }, [session, agent, call.id, call.state, call.endedAt, call.size, connected, asked]);
 
   // A running call is asked for until it has a result, while the window can be
-  // seen. Any other answer waits for what the conversation tells of the call.
+  // seen. That its record is gone is an answer too. A call that bunki-core doesn't
+  // know any more is read from the start again, its part of the conversation too.
   const waits = connected && live && call.state === "running" && doc?.status === "no_result";
   useEffect(() => {
     if (!waits) {
@@ -201,8 +203,13 @@ function CallView({ session, agent, call, live, connected, read, refresh, onGone
         return;
       }
       const answer = await latest.current.read(session, call.id, agent, ending.signal);
-      if (!ending.signal.aborted && answer.ok && answer.doc.status === "ok") {
+      if (ending.signal.aborted || !answer.ok) {
+        return;
+      }
+      if (answer.doc.status === "ok" || answer.doc.status === "record_gone") {
         setDoc(answer.doc);
+      } else if (answer.doc.status === "not_in_record") {
+        setAsked((n) => n + 1);
       }
     };
     later();
@@ -215,15 +222,15 @@ function CallView({ session, agent, call, live, connected, read, refresh, onGone
   let said: string | undefined;
   if (!connected) {
     said = doc === undefined ? SENTENCES.lostEmpty : SENTENCES.lost;
-  } else if (reading && (behind || (doc?.result === undefined && !(doc !== undefined && call.state === "running")))) {
+  } else if (behind || (reading && (doc?.result === undefined && !(doc !== undefined && call.state === "running")))) {
     said = SENTENCES.reading;
   } else if (doc === undefined) {
     said = SENTENCES.unreadable;
   } else {
     said = statusSentence(doc.status, call.state, live);
   }
-  const again = connected && !reading && (doc === undefined || doc.status === "unreadable");
-  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked(asked + 1) : undefined} onGone={onGone} />;
+  const again = connected && !reading && !behind && (doc === undefined || doc.status === "unreadable");
+  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked((n) => n + 1) : undefined} onGone={onGone} />;
 }
 
 // Again is the button that reads a call again. A press takes it away, and so does

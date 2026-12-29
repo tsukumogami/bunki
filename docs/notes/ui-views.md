@@ -1088,7 +1088,9 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   row's words and states come from the conversation shown. A call the page no longer holds
   keeps its last words, but isn't said to run.
 - The page holds at most the latest 200 calls of a burst, so an open row can lose its first
-  ones. It's found by any call it had, as long as the one whose text is shown is in it.
+  ones, and a line that comes between two of its calls parts it. With a call's text shown,
+  the open row is the one that holds that call, and without one it's found by any call it
+  had. A press does nothing only on that row.
 - `refresh` asks for that window again, `from` its start for the newest part and `before` its
   end for an older one. It changes nothing the conversation shows.
 - `OpensRows` is inside the frame, since `OpenPane` is only there, and only around the
@@ -1114,7 +1116,9 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
 - The result of a running call has to show within 2 seconds, and the conversation is read
   every 5. So while its text says `no_result`, the tab asks for the call itself again,
   `RUNNING_MS` after each answer, as long as the session is at work and the window can be
-  seen. bunki-core reads the record from the call's line on for it.
+  seen. bunki-core reads the record from the call's line on for it. This is a timer of the
+  tab's own, for as long as nothing tells the page of a change as it happens. Once something
+  does, the tab can ask on that instead.
 - bunki-core finds a call only in a conversation it has read since it started. On
   `not_in_record` the tab runs `refresh` once, which has to read the part of the
   conversation, or the agent's conversation, that holds the call, and then asks again.
@@ -1135,6 +1139,7 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   gets its box, since the title can't tell it from one elsewhere, which it names by its last
   part alone.
 - What a change that went well answered is left out, since it says nothing the lines don't.
+  The answer can come before the conversation tells how the change went, and waits for that.
 - A row of several calls has their files' names in one box, each name a button on a line of
   the drawing's height.
 - The texts are plain: `<pre dir="ltr">`, one `<code>` for each piece, which keeps signs that

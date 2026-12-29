@@ -59,14 +59,15 @@ function rowOf(items: readonly Item[], call: string): CallRow | undefined {
   return list && joinCalls(list).find((row) => row.calls.some((c) => c.id === call));
 }
 
-// rowNow is the open row in what the page holds, and at the call it was found by. A
-// long run of calls loses its first ones (types.ts), so any call the row had will
-// do, but a row without the call whose text is shown is no use.
+// rowNow is the open row in what the page holds, and at the call it was found by. With
+// a call's text shown it's the row that holds that call, whatever became of the
+// others: a line can come between two calls and part their row. Without one any call
+// the row had will do, since a long run of calls loses its first ones (types.ts).
 function rowNow(items: readonly Item[], { call, picked, row }: Opened): { at: string; row: CallRow } | undefined {
-  for (const at of [call, ...row.calls.map((c) => c.id)]) {
+  for (const at of picked !== undefined ? [picked] : [call, ...row.calls.map((c) => c.id)]) {
     const now = rowOf(items, at);
     if (now !== undefined) {
-      return picked === undefined || now.calls.some((c) => c.id === picked) ? { at, row: now } : undefined;
+      return { at, row: now };
     }
   }
   return undefined;
@@ -87,7 +88,7 @@ function outputOf(session: string, { picked, agent }: Opened, row: CallRow, live
 
 // useOpenRow is what the tab is told of the open row, as it stands in items: what's
 // held of the conversation it's in. live says that a call there can be told to run.
-// at is the call to mark it by.
+// at is the call to mark it by, none when no row there is the open one.
 function useOpenRow(session: string | null, opened: Opened | undefined, items: readonly Item[] | undefined, live: boolean): { open: OpenOutput | undefined; live: boolean; at: string | undefined } {
   const found = useMemo(() => (opened === undefined || items === undefined ? undefined : rowNow(items, opened)), [items, opened]);
   const row = found?.row ?? opened?.row;
@@ -99,7 +100,7 @@ function useOpenRow(session: string | null, opened: Opened | undefined, items: r
       opened.row = found.row;
     }
   });
-  return { open, live: running, at: found?.at ?? opened?.call };
+  return { open, live: running, at: found?.at };
 }
 
 // OutputHere is the open row of the session shown, for the parts of the page that
@@ -144,11 +145,14 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
 
   const press = useCallback(({ ids: [call] }: Pressed, now: readonly Item[] | undefined, agent?: string) => {
     const { session: id, opened: was } = latest.current;
-    const pressed = call === undefined || now === undefined ? undefined : rowOf(now, call);
-    if (id === null || call === undefined || pressed === undefined) {
+    if (id === null || call === undefined || now === undefined) {
       return;
     }
-    if (was !== undefined && was.agent === agent && pressed.calls.some((c) => was.row.calls.some((had) => had.id === c.id))) {
+    const pressed = rowOf(now, call);
+    if (pressed === undefined) {
+      return;
+    }
+    if (was !== undefined && was.agent === agent && rowNow(now, was)?.row.calls.some((c) => c.id === call) === true) {
       return;
     }
     // A row of one call names it, so that its text stays when more join the row.

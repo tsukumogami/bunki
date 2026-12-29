@@ -189,6 +189,52 @@ test("a running call is asked for until it has a result, one read at a time", as
   });
 });
 
+test("a running call whose record goes says so at once", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  await withView(tab(core, { open: row({ calls: [call("c1", { state: "running" })] }) }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    await core.answer(1, without("c1", "record_gone"));
+    assert.equal(status(view), SENTENCES.recordGone);
+    await pass(3 * RUNNING_MS);
+    assert.equal(core.asked.length, 2);
+  });
+});
+
+test("a running call that bunki-core no longer knows has its conversation read again", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const read: string[] = [];
+  const refresh = async (id: string) => read.push(id) > 0;
+  await withView(tab(core, { open: row({ calls: [call("c1", { state: "running" })] }), refresh }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    await core.answer(1, without("c1", "not_in_record"));
+    assert.equal(status(view), SENTENCES.running);
+    assert.deepEqual(read, []);
+    await core.answer(2, without("c1", "not_in_record"));
+    assert.deepEqual(read, ["c1"]);
+    await core.answer(3, without("c1", "not_in_record"));
+    assert.equal(status(view), SENTENCES.notInRecord);
+  });
+});
+
+test("a change's answer waits until it's known how the change went", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const open = (state: "running" | "failed") => tab(core, { open: row({ calls: [call("c1", { kind: "change", state })] }) });
+  await withView(open("running"), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    await core.answer(1, gave("c1", "the change's answer"));
+    assert.ok(!boxes(view).includes("the change's answer"));
+    await view.draw(open("failed"));
+    await core.answer(2, gave("c1", "the change's answer"));
+    assert.ok(boxes(view).includes("the change's answer"));
+  });
+});
+
 test("a running call isn't asked for with no connection, in a window nobody sees, once it can't be said to run, or after it's closed", async (t) => {
   const pass = clock(t);
   const core = new Core();
