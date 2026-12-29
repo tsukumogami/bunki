@@ -14,7 +14,8 @@ type Interest struct{ Windows []Window }
 // files and commits what's found: how much of a conversation to read, and
 // whether a window still answers.
 type Window struct {
-	// Workspace is the root of the workspace it shows.
+	// Workspace is the folder of the workspace it shows, as spelling settles it,
+	// which is how the entries name it too. It's compared as plain text.
 	Workspace string
 
 	// Open is the id of the session whose conversation is open, or empty.

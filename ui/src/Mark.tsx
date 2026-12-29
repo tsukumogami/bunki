@@ -12,19 +12,12 @@ import type { Mark as MarkValue, TaskEntry } from "./types";
 // class the stylesheet colours it by.
 interface Row {
   word: string;
+  // short is what a row deep in the tree shows of a long word. It has to be
+  // the word's beginning: StateWord draws it, then the rest of the word.
+  short?: string;
   className: string;
   shape: ReactNode;
 }
-
-// goneShape is the design's m-gone: a dashed circle with a slash. A session
-// niwa says is gone and one niwa refused a message to because it can't take
-// any are drawn with it, since both say the session can't be resumed.
-const goneShape = (
-  <>
-    <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2" />
-    <path d="M4 12 12 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-  </>
-);
 
 // marks is the one lookup from a mark value to its shape, word and class. A
 // mark value added later is one row here and one colour rule in styles.css.
@@ -44,25 +37,32 @@ const marks: Record<MarkValue, Row> = {
       </>
     ),
   },
-  // A filled gold diamond: the next message is the person's.
+  // A speech bubble: the session's turn ended, and it said something the
+  // person can read and answer. Nothing is held up by it, so it isn't gold.
   your_turn: {
-    word: "Your turn",
-    className: "mark-your-turn",
-    shape: <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor" />,
+    word: "Replied",
+    className: "mark-replied",
+    shape: (
+      <path
+        d="M4 2h8a2.5 2.5 0 0 1 2.5 2.5v4A2.5 2.5 0 0 1 12 11H8.2L4.8 14.2V11H4a2.5 2.5 0 0 1-2.5-2.5v-4A2.5 2.5 0 0 1 4 2Z"
+        fill="currentColor"
+      />
+    ),
   },
-  // The same gold diamond with an exclamation mark knocked out of it: the
+  // The one gold state: a filled diamond with an exclamation mark. The
   // session is stopped on something the person has to answer, a permission
-  // request, a question or a dialog. It's the design's symbol for a session
-  // asking permission, and the stylesheet fills the knocked-out parts with
-  // the surface the mark sits on.
+  // request, a question or a dialog. The stylesheet gives the diamond and the
+  // sign their own colours, the same pair on every surface, so nothing in it
+  // depends on what the mark sits on.
   waiting: {
     word: "Waiting on you",
+    short: "Waiting",
     className: "mark-asks",
     shape: (
       <>
-        <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor" />
-        <rect className="mark-knock" x="7" y="4.6" width="2" height="4.6" rx="1" />
-        <circle className="mark-knock" cx="8" cy="11" r="1.1" />
+        <path className="mark-gold" d="M8 1.5 14.5 8 8 14.5 1.5 8Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+        <rect className="mark-sign" x="7.1" y="4.6" width="1.8" height="4.4" rx="0.9" />
+        <circle className="mark-sign" cx="8" cy="10.9" r="1" />
       </>
     ),
   },
@@ -74,7 +74,7 @@ const marks: Record<MarkValue, Row> = {
   },
   // A dotted circle around a dot.
   unknown: {
-    word: "Unknown",
+    word: "Can't tell",
     className: "mark-unknown",
     shape: (
       <>
@@ -83,19 +83,24 @@ const marks: Record<MarkValue, Row> = {
       </>
     ),
   },
-  // The design's m-gone: niwa says the session's job no longer exists.
+  // A dashed circle with a slash: the session can't be resumed.
   gone: {
     word: "Session gone",
     className: "mark-gone",
-    shape: goneShape,
+    shape: (
+      <>
+        <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2" />
+        <path d="M4 12 12 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </>
+    ),
   },
 };
 
-// waitRow is the new Waiting mark: a ring with a clock hand, in the idle
-// colour. It isn't gold: a session drawn with it waits on checks, another
-// session, a time or something else, not on the person.
+// waitRow is a ring with a clock hand, in the idle colour. It isn't gold: a
+// session drawn with it waits on checks, another session, a time or something
+// else, not on the person, and goes on by itself when that comes.
 const waitRow: Row = {
-  word: "Waiting",
+  word: "Will resume",
   className: "mark-wait",
   shape: (
     <>
@@ -105,12 +110,12 @@ const waitRow: Row = {
   ),
 };
 
-// UnarmedShape is the Unarmed fault's shape: an outlined triangle with a bar
+// StuckShape is the Stuck fault's shape: an outlined triangle with a bar
 // and a dot inside, drawn in the danger colour. It's the only triangle among
 // the marks, so a fault reads as a family of its own: the session isn't
 // interactive and stopped with nothing that will wake it. A collapsed tree
 // node draws it too, beside its count.
-export function UnarmedShape() {
+export function StuckShape() {
   return (
     <>
       <path d="M8 1.8 14.6 13.6H1.4Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
@@ -120,30 +125,21 @@ export function UnarmedShape() {
   );
 }
 
-const unarmedRow: Row = { word: "Unarmed", className: "mark-unarmed", shape: <UnarmedShape /> };
+const stuckRow: Row = { word: "Stuck", className: "mark-stuck", shape: <StuckShape /> };
 
 // WaitMarkValue is the mark a session's wait draws in place of its harness
-// mark (waits.ts): Waiting on you, Your turn, Waiting or Unarmed.
-export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed";
+// mark (waits.ts): Waiting on you, Replied, Will resume, Stuck or Can't tell.
+export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 
-// goneLabels are the words a session shows in place of its mark once niwa
-// refused a message to it with a reason saying it can't take messages any
-// more. The harness process may still be idle then, so the mark alone would
-// read Your turn for a session nobody can answer.
-export const goneLabels: Record<string, string> = {
-  "instance-gone": "Instance gone",
-  "job-entry-gone": "Session gone",
-  "transcript-gone": "Record gone",
-  "unknown-target": "Unknown to niwa",
-};
-
-// GONE_FALLBACK is shown for a reason goneLabels doesn't hold.
-export const GONE_FALLBACK = "Can't take messages";
-
-// refused is how a session that can't take messages is drawn, whatever its
-// mark value. It isn't a mark value, so it has no row in marks, and its word
-// is the reason's.
-const refused: Row = { word: GONE_FALLBACK, className: "mark-refused", shape: goneShape };
+// goneReasons are niwa's reasons for refusing a message that say a part of the
+// session itself is gone: its instance, its job entry or its record. The
+// harness process may still be idle then, so the mark alone would read Replied
+// for a session nobody can answer. A session refused for any other reason,
+// one niwa doesn't know included, can't be told apart from a live one by the
+// refusal, so it reads Can't tell. The reason itself is said in a sentence, in
+// the row's title and where the message box was (TaskEntry's
+// message_sentence).
+const goneReasons: ReadonlySet<string> = new Set(["instance-gone", "job-entry-gone", "transcript-gone"]);
 
 // Marked is the part of a session entry a mark is drawn from.
 export type Marked = Pick<TaskEntry, "mark" | "can_message" | "message_reason">;
@@ -155,10 +151,10 @@ export function goneReason(t: Marked | undefined): string | undefined {
 }
 
 // rowFor picks the state an entry is drawn in. While the connection is lost
-// nothing the page holds can be trusted, so every entry reads Unknown, one
+// nothing the page holds can be trusted, so every entry reads Can't tell, one
 // that can't take messages included. A gone mark comes next, then a refusal,
 // then the mark the session's wait draws, then the mark value, and a value
-// the page doesn't know reads Unknown.
+// the page doesn't know reads Can't tell.
 function rowFor(task: Marked, lost: boolean, wait?: WaitMarkValue): Row {
   if (lost) {
     return marks.unknown;
@@ -168,13 +164,13 @@ function rowFor(task: Marked, lost: boolean, wait?: WaitMarkValue): Row {
   }
   const reason = goneReason(task);
   if (reason !== undefined) {
-    return Object.hasOwn(goneLabels, reason) ? { ...refused, word: goneLabels[reason] ?? GONE_FALLBACK } : refused;
+    return goneReasons.has(reason) ? marks.gone : marks.unknown;
   }
   if (wait === "wait") {
     return waitRow;
   }
   if (wait === "unarmed") {
-    return unarmedRow;
+    return stuckRow;
   }
   if (wait !== undefined) {
     return marks[wait];
@@ -188,13 +184,34 @@ export function markWord(task: Marked, lost = false, wait?: WaitMarkValue): stri
   return rowFor(task, lost, wait).word;
 }
 
+// StateWord is the state's word at the end of a list row, away from its shape,
+// which the row's wordless Mark draws at the start. It carries the state's
+// class, so the stylesheet can make the two states that need someone, Waiting
+// on you and Stuck, stand out from the rest. The part a deep row hides
+// (word-rest) is in the text all the same.
+export function StateWord({ task, lost = false, wait }: { task: Marked; lost?: boolean; wait?: WaitMarkValue | undefined }) {
+  const { className, word, short } = rowFor(task, lost, wait);
+  return (
+    <span className={`state-word ${className}`}>
+      {short === undefined ? (
+        word
+      ) : (
+        <>
+          {short}
+          <span className="word-rest">{word.slice(short.length)}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 // Mark draws a session's state: its shape, then its word. The shape is
 // hidden from assistive technology, which hears the word once. lost says the
 // last read of the session list got no answer. compact draws the shape
-// alone, as the design's rail rows do: the word stays in the text, hidden
+// alone, for a tree's heading: the word stays in the text, hidden
 // from sight but heard by assistive technology. wordless leaves the word out
-// altogether, for a place whose own text already says it (a band entry's
-// second line), so it's heard once there too. wait is the mark the
+// altogether, for a place whose own text already says it (a list row's
+// StateWord, a band entry's second line), so it's heard once there too. wait is the mark the
 // session's wait draws in place of its harness mark, and wordId names the
 // word for a label that points at it.
 export function Mark({
@@ -239,7 +256,7 @@ export type StopValue = "holding" | "not_holding";
 export const stopMarks: Record<StopValue, Row> = {
   // The filled gold diamond with two bars knocked out, a pause: the raiser
   // is stopped on this need, and the need is holding it up. The knocked-out
-  // bars take the surface under the mark, as the Waiting on you mark's do.
+  // bars take the surface under the mark.
   holding: {
     word: "Session is stopped on this",
     className: "mark-holding",

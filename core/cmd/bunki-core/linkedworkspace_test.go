@@ -1,15 +1,19 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -27,7 +31,49 @@ func startLinked(t *testing.T) (s started, link string) {
 		t.Fatal(err)
 	}
 	niwaFile(t, l, "workspace.stdout.txt", fixture.WorkspaceListOf(map[string]string{fixture.WorkspaceName: link}))
-	return start(t, l, l.NiwaDir), link
+	return start(t, l, l.Path()), link
+}
+
+// A window that still has its workspace by the link gets the workspace's session
+// over the feed, and what koto says of it, and its Refresh has niwa asked who
+// started whom there.
+func TestFeedOfAWorkspaceThroughALink(t *testing.T) {
+	s, link := startLinked(t)
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	r := s.feed(t, cred, window(link, ""))
+	r.until("the session, its needs and the lineage", func(feedLineOf) bool {
+		var needs store.Needs
+		if b := r.put["needs/"+id]; b != nil {
+			if err := json.Unmarshal(b, &needs); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r.put["session/"+id] != nil && needs.Status == pagedata.NeedsOK && r.put["lineage/"+s.l.Workspace] != nil
+	})
+	if root := r.session(id).WorkspaceRoot; root != s.l.Workspace {
+		t.Errorf("the feed's session is in %s, want %s", root, s.l.Workspace)
+	}
+
+	lineages := func() int {
+		runs, err := s.l.NiwaRuns()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runs["lineage"]
+	}
+	before, pressed := lineages(), time.Now()
+	if before == 0 {
+		t.Fatal("no lineage run is recorded")
+	}
+	body := `{"workspace":` + strconv.Quote(link) + `}`
+	// Pressed until it shows, since a press during a run is answered by that run.
+	waitFor(t, "the lineage read again", pressed, 10*time.Second, func() bool {
+		if status, answer := do(t, "POST", s.base+"api/refresh", body, map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}); status != 204 {
+			t.Fatalf("a refresh got %d %s", status, answer)
+		}
+		return lineages() > before
+	})
 }
 
 // The page finds a workspace's sessions by its folder, so the workspace and

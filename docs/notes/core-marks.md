@@ -23,8 +23,8 @@ record reads `working` instead while the session's job state,
 whether a session is busy, at most 256 KiB, its `sessionId` matching), reads
 `tempo` `active` or lists work in flight other than an armed self-wake
 (`session_cron`), counted as niwa's `jobActivityFromState` counts it, and
-nothing in it waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`): Your
-turn means the session finished what it was doing. This follows niwa's busy
+nothing in it waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`):
+Replied means the session finished what it was doing. This follows niwa's busy
 rule, and is a guard: Claude Code's process record already reads `busy` while a
 background subagent runs and `shell` while a background shell or Monitor runs.
 The job state's `state:
@@ -35,7 +35,7 @@ with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
 `unknown`. The rail draws `gone` as Session gone, sorted after its live
-siblings, and keeps it out of the band and the home view. A gone session
+siblings, and keeps it out of the count, the Waiting screen and the home view. A gone session
 can't be messaged: the messages route answers `refused` with bunki's own
 reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that
@@ -117,23 +117,23 @@ Which of its readings reach the request table is under
 
 ## The hand-off notice, and sending to a waiting session
 
-A Waiting task with no card has a
+A `waiting` task with no card has a
 hand-off notice in its conversation (`notice`: the kind, for a permission
 request `not_held` when bunki doesn't hold it, `stood_too_long` when bunki
 held it until the standing time ran out or `not_delivered` when the page's
 answer didn't reach the hook, and `claude attach <id>`, the
 niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
-shows Waiting on you as the gold diamond with an exclamation mark knocked
-out, a row of the mark table in `ui/src/Mark.tsx` that only that mark
-draws, puts the session in the rail's band, whose count is the one count of
-what waits on the person, shows the notice with a Copy control for the
+shows Waiting on you as the gold diamond with an exclamation mark
+on it, a row of the mark table in `ui/src/Mark.tsx` that only that mark
+draws, counts the session in the one count of what waits on the person,
+over the list, shows the notice with a Copy control for the
 command, and warns in the message box that sending now declines the wait,
 offering "Send when the turn ends" (held, the default) or "Decline and
 send" (the send mode `decline`), card or notice. "Decline and send" runs
 `niwa retask --json -- <target> <text>` without `--interrupt`, which ends
 the prompt the session is stopped on; so does an `interrupt` send to a task
-bunki-core itself marks Waiting, and only "Interrupt and send" for a
+bunki-core itself marks `waiting`, and only "Interrupt and send" for a
 Working task adds `--interrupt`. A choice not sent goes back to "Send when the
 turn ends" when the task's mark changes, a lost connection's unknown
 included, and the text stays. When a send
@@ -145,9 +145,9 @@ the harness ended the hook first, its `ended_in_session` line becomes
 `declined`), and the answer carries `request_declined`, which the message
 box's notice says. A refused (`busy` included, which still holds the
 message) or unreadable send leaves the request and its card. The held loop
-never delivers to a Waiting task, and a held request marks its task
-Waiting, so a message held behind a card waits until the card is answered
-and the mark leaves Waiting, then goes under the usual rules.
+never delivers to a `waiting` task, and a held request marks its task
+`waiting`, so a message held behind a card waits until the card is answered
+and the mark leaves `waiting`, then goes under the usual rules.
 
 A mark can be out of date by the time a message goes out: a session may stop
 on a person while its transcript is read. So once a message is due, by the mark
@@ -185,10 +185,9 @@ delivery) is listed with `can_message: false` and the reason's sentence until
 niwa lists it with another session id; that is kept in memory only, so the data directory still holds just `lock`,
 `held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
 bunki-core runs (and `copy-id` and `sessions/` once bunki-core opens the
-session manager, [below](core-own-sessions.md#the-session-manager)). The page then shows that reason in place of the task's
-mark (Instance gone, say), in the list and the conversation header, since
-the harness process may still read idle and the mark alone would say Your
-turn.
+session manager, [below](core-own-sessions.md#the-session-manager)). The page then shows Session gone or
+Can't tell in place of the task's mark, in the list and the conversation header, since
+the harness process may still read idle and the mark alone would say Replied.
 
 ## Sessions bunki runs itself
 

@@ -148,7 +148,7 @@ of the page's sentences for them says which (`NOT_DELIVERED` and `ENDED` in
 The harness doesn't end a hook whose request was answered in the session,
 so the session's status record ends it: `marks.Marker` hands each reading,
 per session, to `permreq.Table.Observe` through a function (the record's
-own state, before a held request marks the task Waiting, so a held session
+own state, before a held request marks the task `waiting`, so a held session
 reading `busy` counts as out of `waiting`). Only readings started at
 least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
 first handed the request out, and after the last reading that counted,
@@ -326,9 +326,17 @@ where it is. `items_with_lines` is `items` with each such line whose call is in
 that part put right after the call, under the id it has ahead of the later window
 and without the mark. The field is left out when no line is added. To use it, a
 page draws that list for the part and hides the line it holds under the same id.
-A line can end after the page loaded the part its call is in, so the page
-reads that part again to get it. A session bunki runs itself never has the list:
+A line can end after the page loaded the part its call is in, so such a page
+has to read that part again to get it. A session bunki runs itself never has the list:
 its lines are placed by time alone, and none is marked.
+
+A group's `list` of calls is split with it. Each piece lists the latest 200 of
+its own calls and has its own `more`, so for a group of more than 200 calls the
+pieces' lists joined can hold calls that the group's own list in `items` leaves
+out. The state of a call can also change after the page loaded its part: one
+that was running there ends later, whoever runs the session. A page that shows
+the states has to read the part again for that. Today's page doesn't show them,
+and it keeps an earlier part as it first read it.
 
 - A line's id is made once, when its request arrives, and never changes.
 - A line that splits a group leaves the group's id to the first piece. A later
@@ -345,7 +353,7 @@ its lines are placed by time alone, and none is marked.
   newest answer, and hides its marked copy of a line only while that answer has
   the line; it doesn't throw the copy away.
 - Take out the added lines and join the pieces they split, and the list is
-  `items`.
+  `items`, but for the `list` and `more` of a group of more than 200 calls.
 
 A line is added only when exactly one call fits it and no other line fits that
 call alone. The part alone can't show that: its calls' results, and equal calls,

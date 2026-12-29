@@ -1,4 +1,4 @@
-// The end of each scroll area: the rail with its band, the home view and a
+// The end of each scroll area: the rail with its count, the home view and a
 // conversation with its tool calls hidden and shown. The window itself never
 // scrolls; each region under the top bar scrolls on its own and stops at its
 // last item.
@@ -194,7 +194,7 @@ function checkEnd(region: FakeElement, what: string): void {
 const WS = "/work/ws";
 const HOUR = 60 * 60 * 1000;
 // SESSIONS is more rows than any window shows, so the rail scrolls; every
-// fifth session waits on the person, so the band and the home view list
+// fifth session waits on the person, so the count and the home view say
 // entries too.
 const SESSIONS = 60;
 
@@ -321,13 +321,13 @@ async function withPage(t: TestContext, view: RailView, body: (root: FakeElement
 }
 
 for (const view of ["tree", "flat"] as const) {
-  test(`the rail, drawn as ${view === "tree" ? "a tree" : "one flat run"} with its band, stops at its last row`, async (t) => {
+  test(`the rail, drawn as ${view === "tree" ? "a tree" : "one flat run"} with the count over it, stops at its last row`, async (t) => {
     await withPage(t, view, async (root) => {
       const r = rail(root);
       assert.equal(elements(r).filter((e) => e.localName === "button" && e.hasClass("task")).length, SESSIONS, "every session has its row");
       assert.ok(
-        elements(r).some((e) => e.hasClass("band")),
-        "the band is drawn above the rows",
+        elements(r).some((e) => e.hasClass("rail-waiting")),
+        "the count is drawn above the rows",
       );
       if (view === "tree") {
         assert.ok(

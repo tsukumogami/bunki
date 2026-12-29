@@ -252,8 +252,6 @@ test("one rule paints the pointer's look and one the press, and only a link in r
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
-    ":root button:enabled:hover .mark-knock { fill: var(--hover); }",
-    ":root button:enabled:active .mark-knock { fill: var(--press); }",
   ]);
 });
 
@@ -299,7 +297,7 @@ function unlike(on: Sheet, e: El): string[] {
   );
 }
 
-test("the selected row keeps fills of its own under the pointer and while pressed, in the tree, the flat list and the band", () => {
+test("the selected row keeps fills of its own under the pointer and while pressed, in the tree, the flat list and the count", () => {
   const seen = new Set<string>();
   const wrong = new Set<string>();
   const unruled = without(".tasks .selected");
@@ -316,7 +314,7 @@ test("the selected row keeps fills of its own under the pointer and while presse
     }
   }
   assert.deepEqual([...wrong], []);
-  assert.deepEqual([...seen].sort(), ["band-entry selected", "band-tree-heading selected", "flat", "need-raiser selected", "task selected", "tree", "turn-entry selected"]);
+  assert.deepEqual([...seen].sort(), ["flat", "rail-waiting selected", "task selected", "tree"]);
 });
 
 test("a control with a look missing, one that never answers, and a look that changes more than the fill are each reported", () => {
@@ -342,7 +340,9 @@ test("a control with a look missing, one that never answers, and a look that cha
     assert.match(row(`.task:hover {\n ${property}: ${value};\n}`), new RegExp(`under the pointer, its ${property} goes from`), property);
     assert.match(row(`.task:active {\n ${property}: ${value};\n}`), new RegExp(`pressed, its ${property} goes from`), property);
   }
-  // The part cut out of a mark follows the fill, or it shows as a square.
+  // A part cut out of a mark inside a control has to follow the fill, or it
+  // shows as a square. No control holds such a mark today, so the stylesheet
+  // has no rule for it, and one drawn without its rules is reported.
   const cut = (
     <button className="task">
       <svg className="mark-shape">
@@ -350,9 +350,12 @@ test("a control with a look missing, one that never answers, and a look that cha
       </svg>
     </button>
   );
-  assert.equal(row("", cut), "");
-  assert.match(row(":root .tasks button:enabled:hover .mark-knock {\n fill: var(--rail);\n}", cut), /^under the pointer, a mark's knocked-out part isn't the fill under it\npressed, a mark's knocked-out part isn't the fill under it$/);
-  assert.match(row(":root .tasks button:enabled:active .mark-knock {\n fill: var(--rail);\n}", cut), /^pressed, a mark's knocked-out part isn't the fill under it$/);
+  const hover = "\n:root button:enabled:hover .mark-knock {\n fill: var(--hover);\n}";
+  const press = "\n:root button:enabled:active .mark-knock {\n fill: var(--press);\n}";
+  assert.match(row("", cut), /^under the pointer, a mark's knocked-out part isn't the fill under it\npressed, a mark's knocked-out part isn't the fill under it$/);
+  assert.equal(row(hover + press, cut), "");
+  assert.match(row(hover + press + "\n:root .tasks button:enabled:hover .mark-knock {\n fill: var(--rail);\n}", cut), /^under the pointer, a mark's knocked-out part isn't the fill under it\npressed, a mark's knocked-out part isn't the fill under it$/);
+  assert.match(row(hover + press + "\n:root .tasks button:enabled:active .mark-knock {\n fill: var(--rail);\n}", cut), /^pressed, a mark's knocked-out part isn't the fill under it$/);
   // A part inside the control counts too.
   const named = (
     <button className="task">

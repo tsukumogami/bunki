@@ -1,5 +1,5 @@
 // A session the window doesn't have open asks for a permission: its row and
-// the band read Waiting on you well inside the release checks' 5 seconds,
+// the count read Waiting on you well inside the release checks' 5 seconds,
 // without waiting for the page's 5-second list refresh (bunki#121). The
 // fake core counts changes to the requests it holds as bunki-core does,
 // answering GET /api/changes, and answers the list from its fields.
@@ -111,13 +111,13 @@ function row(root: FakeElement, name: string): FakeElement {
   return found[0] as FakeElement;
 }
 
-function bandHeading(root: FakeElement): string {
-  const found = elements(root).filter((e) => e.hasClass("band-heading"));
-  assert.equal(found.length, 1, `one band heading: ${root.textContent}`);
+function countButton(root: FakeElement): string {
+  const found = elements(root).filter((e) => e.hasClass("rail-waiting"));
+  assert.equal(found.length, 1, `one count: ${root.textContent}`);
   return (found[0] as FakeElement).textContent;
 }
 
-test("a session that isn't open reads Waiting on you in its row and the band soon after it asks", async (t) => {
+test("a session that isn't open reads Waiting on you in its row and the count soon after it asks", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const core = new FakeCore();
   core.tasks = [task("p1-one", "your_turn"), task("p1-two", "working")];
@@ -145,8 +145,8 @@ test("a session that isn't open reads Waiting on you in its row and the band soo
 
     const two = row(container, "p1-two").textContent;
     assert.ok(two.includes(WAITING), `p1-two's row reads ${WAITING} within ${LIMIT_MS} ms of asking, with no 5-second refresh: it reads ${two}`);
-    assert.ok(bandHeading(container).startsWith(`${WAITING} 1`), `the band counts p1-two: ${bandHeading(container)}`);
-    assert.ok(row(container, "p1-one").textContent.includes("Your turn"), `p1-one is still Your turn: ${row(container, "p1-one").textContent}`);
+    assert.ok(countButton(container).startsWith(`${WAITING}1`), `the count has p1-two: ${countButton(container)}`);
+    assert.ok(row(container, "p1-one").textContent.includes("Replied"), `p1-one is still Replied: ${row(container, "p1-one").textContent}`);
     // The change's read is answered from the recent list, not a new niwa read.
     assert.ok(core.calls.includes("/api/tasks?recent=1"), `the page read the list from the recent read: ${core.calls.join(", ")}`);
   } finally {

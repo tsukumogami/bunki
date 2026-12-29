@@ -147,6 +147,40 @@ export interface Item {
   tool?: string;
   outcome?: PermissionOutcome;
   reason?: string;
+  // list is a burst's calls in the record's order, its latest 200.
+  list?: CallFact[];
+  // more is how many calls of the burst came before those in list.
+  more?: number;
+}
+
+// CallFact is what a burst's list tells of one tool call. The page doesn't use
+// it yet.
+export interface CallFact {
+  // id is a hash of the harness's id for the call.
+  id: string;
+  // kind is what the call was.
+  kind: "command" | "read" | "change" | "agent" | "other";
+  // about says in at most 200 characters what the call did.
+  about: string;
+  // files are the files a read or a change names: the path in the session's
+  // folder, or the name alone when a file isn't clearly in it. Absent when they
+  // aren't known, as a command's are.
+  files?: string[];
+  // file_count is how many files the call names. Absent means not known, not none.
+  file_count?: number;
+  // state is whether the call is at work or how it ended. A background call may
+  // have ended when it's in an earlier part: its end isn't looked for there.
+  // Unknown means that bunki-core can't tell from what it read of the record.
+  // docs/notes/core-sessions.md says how sure denied, failed and stopped are, and
+  // what to settle before a page shows them.
+  state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
+  // at is when the call started.
+  at?: string;
+  // ended_at is when it ended, absent while it's at work or not known.
+  ended_at?: string;
+  // size is the result's, in bytes. Absent means not known or no text: a call that
+  // ended in the background has none, whatever it answered.
+  size?: number;
 }
 
 export interface Conversation {
@@ -380,7 +414,7 @@ export const WAIT_STATUSES: readonly WaitStatus[] = ["ok", "unconfirmed", "unrea
 
 // ModeStatus is a bunki.mode/v1 document's status: whether koto counts a
 // stopped session as interactive, a read that can't tell, or not_asked when
-// the core doesn't mark the session Your turn and koto wasn't asked.
+// the core doesn't mark the session your_turn and koto wasn't asked.
 export type ModeStatus = "interactive" | "not_interactive" | "unreadable" | "not_asked";
 
 export const MODE_STATUSES: readonly ModeStatus[] = ["interactive", "not_interactive", "unreadable", "not_asked"];

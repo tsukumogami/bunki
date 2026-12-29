@@ -33,8 +33,8 @@ export function startsWithheld(doc: Workspaces | "failed" | null): boolean {
   return setupItems(doc).some((item) => item.state === "failing");
 }
 
-// SetupBand runs across the page under the top bar, over the rail and the
-// main area alike, whichever view shows: one entry per setup item, its
+// SetupBand runs over the main area under the top bar, whichever view shows
+// and whether the list is open or folded: one entry per setup item, its
 // sentence and then each line of its fix in a block of its own, which can be
 // selected and copied. It draws nothing while the list is empty.
 //
@@ -51,7 +51,10 @@ export function startsWithheld(doc: Workspaces | "failed" | null): boolean {
 // page has read the result, with the items it found, or null when there's no
 // new answer. A page without the app has none, and the band then has no
 // button.
-export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheckAgain?: (() => Promise<SetupItem[] | null>) | undefined }) {
+//
+// covered says that the session list lies over the band, which then takes no
+// focus.
+export function SetupBand({ items, covered = false, onCheckAgain }: { items: SetupItem[]; covered?: boolean; onCheckAgain?: (() => Promise<SetupItem[] | null>) | undefined }) {
   const [checking, setChecking] = useState(false);
   // checked is the sentence the last press ended with, written once: a later
   // read that changes the items doesn't change what that check found. Null
@@ -74,7 +77,7 @@ export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheck
     return null;
   }
   return (
-    <section className="setup-band" role="status" aria-label={SETUP_LABEL}>
+    <section className="setup-band" role="status" aria-label={SETUP_LABEL} inert={covered}>
       <ul className="setup-items">
         {items.map((item, i) => (
           // The index keeps two items that came with one id apart.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startSession, withCredential, type CredentialStore, type Fetch, type StartResult } from "./api";
 import { App } from "./App";
+import type { FrameStorage } from "./Frame";
 import type { Bridge } from "./notify";
 import type { PresenceHost } from "./presence";
 import type { RailViewStore } from "./railView";
@@ -28,6 +29,9 @@ interface Props {
   // viewStore keeps the rail's Tree or Flat choice; it's handed to the page
   // as it is.
   viewStore?: RailViewStore | undefined;
+  // frameStorage keeps the list's fold and width, handed to the page as it
+  // is.
+  frameStorage?: FrameStorage | undefined;
   // workspace is the window's workspace, handed to the page as it is.
   workspace?: WindowWorkspace | undefined;
   // bridge is the desktop app's channel to its main process, handed to the
@@ -43,7 +47,7 @@ type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused"
 // Start gets the page its credential, then shows the page. It exchanges the
 // start code once per load, however often React runs its effects, and each
 // later one once as it comes.
-export function Start({ fetchFn, store, code, laterCodes, viewStore, workspace, bridge, presence }: Props) {
+export function Start({ fetchFn, store, code, laterCodes, viewStore, frameStorage, workspace, bridge, presence }: Props) {
   const [state, setState] = useState<State>({ kind: "starting" });
   const started = useRef(false);
   // Every credential the core refused this page. bunki-core makes a new one
@@ -124,6 +128,7 @@ export function Start({ fetchFn, store, code, laterCodes, viewStore, workspace, 
         fetchFn={authed}
         onRefused={refused}
         viewStore={viewStore}
+        frameStorage={frameStorage}
         workspace={workspace}
         bridge={bridge}
         presence={presence}

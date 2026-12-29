@@ -299,10 +299,20 @@ func TestASessionWhoseWorkspaceIsNamedAnotherWay(t *testing.T) {
 	c.RemovalEnded("d-b", niwarun.Removed)
 	unread := listed("/two:c")
 	unread.Workspaces = append(unread.Workspaces, tasks.Workspace{Root: "/link", State: tasks.WorkspaceRootUnreadable})
+	since := stamped(c.now())
 	c.niwa.set(func() { c.niwa.result = unread })
 	for range 2 {
 		c.List(ctx)
 		c.wantSessions("with its workspace named another way", "d-a", "d-c")
+		// The page finds a session's workspace by the session's own spelling of it.
+		var stale []string
+		for _, w := range c.listEntry().StaleWorkspaces {
+			stale = append(stale, w.Root+" since "+w.Since)
+		}
+		if want := []string{"/link since " + since, "/real since " + since}; !slices.Equal(stale, want) {
+			t.Errorf("with it named another way, the workspaces out of date are %q, want %q", stale, want)
+		}
+		c.jump(3 * time.Second)
 		if _, found := c.ForAct(ctx, "d-a"); found != Listed {
 			t.Errorf("an act on a session listed before finds it %v, want still listed", found)
 		}

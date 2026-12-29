@@ -65,7 +65,8 @@ from a niwa older than v0.67.0 with nothing declined and no worktree note, which
 still shows niwa's notice that the session's authority changed (v0.58.0 and
 later) and its authority block (v0.58.3 and later)), one line
 per burst of tool calls (two or more where a permission request's line
-stands beside its call), every text
+stands beside its call), with what each call did and how it ended ("What each
+call is told as"), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
@@ -342,13 +343,104 @@ bunki doesn't know reading `none`): running directors with their trees, then
 managers, then workers and sessions with role `none`, then every session that
 is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
-Siblings, the flat run and the band aren't grouped, and with a niwa that
-leaves the field out the tree is newest first as before. The band and the
-home view hold, saying "Reading needs..." with no count and no entry but an
-ask that was open ([ui-views.md](ui-views.md), "An ask, closed and open"),
-until every listed root's lineage has answered once (`settled` in
-`arrange`) and every top session has had a needs answer, so the first
-count drawn is the one those reads leave.
+Siblings, the flat run and what waits aren't grouped, and with a niwa that
+leaves the field out the tree is newest first as before. The Waiting
+screen and the home view show what has been read so far, and the count has a plus
+([ui-views.md](ui-views.md), "The rail and what waits"), until every listed
+root's lineage has answered once (`settled` in `arrange`) and every top session
+has had a needs answer.
+
+## What each call is told as
+
+A burst's item has a `list` of its calls (`pagedata.CallFact`), the latest 200 in
+order, and `more`, how many came before those. The page doesn't draw them yet. A
+burst split by a permission request gives each part its own calls. All of it is in
+`core/internal/transcript/callfacts.go`.
+
+- A call's id is a hash of the harness's own, so it stays the same wherever a read
+  starts. A call with none goes by its line's id.
+- `about` and `files` are all that's told of what a call was given. A command or an
+  agent is named by its own `description`, exactly as written; a command without one
+  by its program's name, and as "a command" when its first word isn't a plain name,
+  since `TOKEN=... npm test` would show the token. No other tool's `description` is
+  read: it can be what the tool sends. A file is named by its path in the session's
+  folder and, anywhere else, by its name alone. The paths are compared as text; no file is looked at.
+  When it isn't clear where a path leads, it counts as outside. An absolute one is
+  clear. Any other is taken from where the session was only when it starts with a
+  letter, a digit, `.`, `_` or `-` and has no colon, so `~/a`, `~name/a`, `$HOME/a`
+  and `C:/a` give the last part alone, and so does every path with a backslash.
+  The cost is that a relative `(group)/a`, `@scope/a` or `[id]/a` in the folder
+  shows only `a`. When the path of the folder the session was in takes more than
+  4,096 bytes in the record, it isn't used, since reading it costs its length for
+  every call, and the file shows its name alone. Space around a path is dropped
+  first. The words are cut at 200 characters and a file's name at 1,024. A command
+  has no files at all, not a count of zero, because nobody knows.
+- Nothing is taken from what a result says but its size. How the call ended comes
+  from the marks beside it.
+- None of it changes with time alone: no age and no growing size, since the store
+  would then send the entry again each second. A late result or notice does change
+  a burst many turns back, though, and the store then sends every item from that
+  one on (`entry.tail`).
+
+| State | What the record says |
+|-------|----------------------|
+| `running` | no result, and no later turn |
+| `background` | the result says it was sent there, and no notice of its end was read |
+| `done`, `failed` | a result without or with `is_error`, or a notice that says `completed` or `failed` |
+| `denied` | an error with a `toolDenialKind` other than `interrupted` and `cancelled`, and none of the marks of `stopped` |
+| `stopped` | an error that says it was interrupted or cancelled, or a notice that says `stopped` or `killed` |
+| `unknown` | a later turn began, or a part of the record that could hold the result couldn't be read; or the harness says it doesn't know |
+
+A result or a notice wins over `unknown` whenever it comes. `Call.Done`, which
+places a permission line, is also set when a turn ends with no result, so the state
+doesn't come from it. A window that ends before another reads up to 4 MiB on
+(`laterCaps`) for the results of its calls. A call with none by then is `unknown`,
+never `running`. It's `running` only when the record itself ends within those 4 MiB
+and no later turn began, as in the latest window. No notice is looked for there, so a
+call in the background stays `background`.
+
+The names come from records written by many versions of the harness, from 2.1.263 to
+2.1.358, some of them hosted by another program. They were looked at by field name
+and fixed mark only.
+
+- Each call has an `id` and each result names it in `tool_use_id`. Every line with a
+  result holds one, and the marks stand beside the message, so they're read only on
+  such a line. `is_error` is often left out for a call that went well.
+- `toolDenialKind` stands on a refused call from 2.1.277 on. It's `user-rejected`,
+  `permission-rule` (a hook's refusal too), `automode-unavailable`,
+  `automode-blocked`, `interrupted` or `cancelled`. The last two read `stopped` and
+  the others `denied`, though `cancelled` is a guess (see "Not known" below).
+  `permissionDecision` stands beside it on some lines, and its `source`
+  tells more: `user_reject` for a person in the terminal, `config` when nobody was
+  there to ask, `hook` for a hook. `config` was seen with every kind but `cancelled`,
+  so it doesn't say which one it was. A hosted session's line can also have
+  `toolDenialUnanswered: "stream-closed"`; what that means isn't known, and it reads
+  `denied` by its `toolDenialKind`.
+- A call that was cut off says so in `toolCallEnded: "stopped_during_run"`,
+  `interruptedBySendNow` or `interruptedByShutdown`, beside `user-rejected` too, so
+  those are read first. `toolCallEnded: "end_unknown"` is the harness not knowing.
+- `toolUseResult` has a `backgroundTaskId` for a command in the background, `isAsync`
+  for an agent and `taskId` for Monitor and Workflow. The tools that keep a list of
+  tasks have a `taskId` too, which says nothing about the background.
+  `persistedOutputSize` is the size of an output the harness kept in a file.
+- A notice is a user line whose `origin.kind` is `task-notification`, or that has no
+  `origin`, as in older records, and starts with `<task-notification`; or it's an
+  `attachment` with that `commandMode`. The call's id and the status come before its
+  `<summary>`, which can be the agent's text and isn't read.
+
+Not known: how a refusal is marked in a session bunki itself runs, whether a person
+refused it on the card or the request's time ran out. No record of one was at hand.
+If the harness leaves no mark, the row reads `failed` beside bunki's own line, which
+says how the request ended. `resultBlock.ending` is the one place to change, and
+never by the words of the result: those can say anything. An older harness, which
+marks no refusal, has the same `failed`.
+
+Not known either: what `cancelled` means. One line had it beside `toolCallEnded:
+"stopped_before_run"`, and from that line alone it's taken for a call that was called
+off and that nobody refused. `stopped_before_run` itself isn't read: with no
+`cancelled` beside it, the call reads by its other marks.
+
+Both have to be settled before a page shows these states.
 
 ## One spelling for a workspace's folder
 
@@ -410,6 +502,11 @@ too.
   the window says that niwa doesn't list its workspace, until it's loaded again or the
   workspace is picked again. A window isn't sent on to a folder bunki has never
   been able to resolve.
+- What a window tells its feed it shows, and `POST /api/refresh`, go by the same list
+  without waiting for it (`Settler.WorkspaceNow`), so an old spelling gets the
+  workspace's sessions over the feed too. The feed keeps what the page said and settles
+  it again after each beat: a workspace niwa lists only later is right within 5
+  seconds. The store and the watch loop compare plain text and are given the folder.
 - A start goes by niwa's list in the same way (`start` in `api/start.go`). When the disk
   is slow at bunki's first look at a link, the page is given the workspace by the link, and
   a form opened then still names it so once the folder is known.
@@ -433,9 +530,27 @@ Until then, registering the workspace again under the stored case is the way out
 
 The watch loop keeps each open conversation in the store under `talk/<id>`, and
 a stopped session's closing message in its session's entry
-(`core/internal/watch/talk.go`). What's open comes from `Server.Show`, the
-one word the loop gets of what windows show, for the koto reads too. Only tests
-call it until there's a feed; without it no record is looked at.
+(`core/internal/watch/talk.go`). What's open comes from the feeds, for the koto
+reads too (`core/internal/watch/open.go`); with none no record is looked at.
+
+- A window counts until 30 seconds after its last answer (`silentFor`). The page
+  says how long one has been silent, and the loop counts on from there.
+- What an ended feed's windows had open counts for 15 seconds more (`endedFor`), so
+  a broken connection isn't taken for a person leaving. The workspaces they showed
+  stop counting at once.
+- What was read for a window is kept 30 seconds after it went (`lingers`), and a
+  conversation is read on meanwhile. A feed that comes inside them gets it in its
+  first commit, and nothing is run or read for that. A person who opens a closed
+  conversation again in the same page gets it read anew instead: what's kept can be
+  older than the record by a look and a read.
+- At most 32 conversations are open (`maxOpen`), first come first served. One
+  beyond them has an entry that says it's read when another is closed, and gets the
+  first place that's free. One that's only kept takes no place, and is kept only
+  while there's one left beside those that are open: with all 32 taken it goes at
+  once.
+- A closing message is read while a window shows the session's workspace or has the
+  session open, since a window may name an open session with another workspace, or
+  with none.
 
 `core/internal/conversation` puts a window's items and its permission lines
 together, for the route and the loop alike, so the two can't differ. The route
@@ -444,15 +559,22 @@ card, the question and the notice. The loop must never call `Viewed`: no window
 has asked it for the card. `sameInStore` in `core/cmd/bunki-core` compares the
 two in every case the tests of the route's items and permission lines read.
 
-- An open conversation's record is looked at each tick, by one goroutine per
-  session that no other look waits for. It's read when the look differs from the
-  one before the last read, in size, time or file, when the session's permission
-  lines did, when it's opened, or when a window asks for an earlier start. One
-  that's missing, can't be read or was given up on is also read once a minute,
-  and a start that's asked for doesn't hurry that. Don't compare the record's
-  time with when a read began: a line written just after can carry a time from
-  just before.
-- The loop and the route share two places for reads (`ConversationSlots`). The
+- An open conversation's record is looked at each tick. It's read when the look
+  differs from the one before the last read, in size, time or file, when the
+  session's permission lines did, when it's opened, or when a window asks for an
+  earlier start. One that's missing, can't be read or was given up on is also read
+  once a minute, and a start that's asked for doesn't hurry that. Don't compare the
+  record's time with when a read began: a line written just after can carry a time
+  from just before.
+- One goroutine takes a tick's looks at records in turn (`takeRound`). With one for
+  each, waking threads for 32 of them cost a third of what an idle bunki-core
+  takes. A round that isn't done by the next tick has a look that hangs or is slow.
+  That tick then gives each of its looks a goroutine of its own, those the round
+  didn't get to included, so looks that hang, however many, hold the others up for
+  a tick (250 milliseconds) at most. While a look is out, no other is sent to that
+  record, and from the tick after that one goroutine takes the rest again.
+- The loop and the route share two places for reads (`ConversationSlots`), which the
+  route gives back before it writes its answer. The
   route answers 503 when both are taken. The loop waits, closing messages behind
   open conversations, and one closing message at a time. A route's read has no
   time limit, so two that hang keep both places and the loop reads nothing.
@@ -496,7 +618,9 @@ a second the loop looks at:
   and niwa's own `config.toml`, which names the workspaces (`niwarun.ConfigFile`:
   under `XDG_CONFIG_HOME`, else `~/.config`). Whether they changed is all that's
   looked at, never what's in them. On the first look one that's missing has no time,
-  so the time of the folder it was in stands for it.
+  so the time of the folder it was in stands for it. A workspace niwa's answer calls
+  missing that's there at the first look at it has the sessions listed once more: a
+  disk put in between the two gives its files no new time.
 - The harness's status records and the listed sessions' job state files. A record
   of a session niwa hasn't listed has one listing run, and so does a job state that
   came, went or names the session differently: niwa goes by a session's job when it
@@ -511,16 +635,19 @@ a second the loop looks at:
   sessions listed once for each answer niwa gives (`signEnds` in
   `core/internal/watch/status.go`).
 
-Five things have no sign. niwa counts another agent's session as ended once it has
-been idle for a day, but bunki shows those as Unknown whatever niwa says. A
+Seven things have no sign. niwa counts another agent's session as ended once it has
+been idle for a day, but bunki shows those as Can't tell whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. A person's use of a
 session that no look saw working, as when a second question follows the first
 within a second, counts from the next stop on. And a session
 niwa couldn't tell of twice, since its job's folder was still there at the second
-listing, stays Unknown until the next one that something else runs: bunki looks at
+listing, stays Can't tell until the next one that something else runs: bunki looks at
 the job's state file, not at the folder. The same holds when niwa couldn't tell
-because it doesn't trust the folder all jobs are in, and that's then put right. The
+because it doesn't trust the folder all jobs are in, and that's then put right. A
+workspace that goes and comes back between two looks, with the old times on its files,
+was never seen to be away. A `.niwa/sessions`, or another folder of a workspace the
+loop looks at, that's a link counts as missing, so nothing in it signs. The
 last is one session's own file, niwa's record of it or its state, that can't be read
 while its folder can: niwa's answer then lacks the session, or its mode, until the
 next listing after the permission is given back.

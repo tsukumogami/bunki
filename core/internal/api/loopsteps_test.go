@@ -22,7 +22,7 @@ func watchedSteps(t *testing.T) (*watched, *heldKoto, string) {
 		w.srv.SetSteps(koto)
 		w.srv.WatchKoto(t.TempDir(), nil)
 	})
-	w.srv.watch.Show(store.Interest{Windows: []store.Window{{Open: "d1"}}})
+	w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Open: "d1"}}})
 	if got := <-koto.started; got != dir {
 		t.Fatalf("koto was asked about %q, want %q", got, dir)
 	}

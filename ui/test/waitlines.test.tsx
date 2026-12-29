@@ -1,9 +1,8 @@
 // Covers where a stopped session's wait is drawn: the line inside its rail
-// row's button, the selected session's header (named by its name, mark word
-// and line, with the whole wait and when it was recorded), and the line on
-// its band tree heading. A harness hold, Working and a read that can't tell
-// are drawn too, and a wait answer never moves a row or changes the band's
-// count: identical answers draw the same rail, and one answer turned
+// row's button and the selected session's header (named by its name, mark word
+// and line, with the whole wait and when it was recorded). A harness hold,
+// Working and a read that can't tell are drawn too, and a wait answer never
+// moves a row or changes the count over the list: identical answers draw the same rail, and one answer turned
 // unreadable keeps every row and the count where they were.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
@@ -13,6 +12,7 @@ import type { NeedsByTop } from "../src/lineage";
 import { TaskList } from "../src/TaskList";
 import type { Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, WaitItem } from "../src/types";
 import { CANT_TELL, CANT_TELL_UPDATE, sessionWaits, type SessionWaits, type WaitRead, type WaitsBySession } from "../src/waits";
+import { WaitingCount } from "../src/WaitingScreen";
 import { answered } from "./answered";
 import { railFor } from "./railfor";
 
@@ -76,17 +76,17 @@ function shown(r: WaitsBySession = reads): SessionWaits {
 }
 
 function rail(waits: SessionWaits): string {
-  return renderToStaticMarkup(
-    <TaskList list={list} rail={railFor(list, { lineage: answered(list), needs })} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} />,
-  );
+  const from = railFor(list, { lineage: answered(list), needs });
+  const top = <WaitingCount waiting={from.waiting} lost={false} current={false} onOpen={() => {}} />;
+  return renderToStaticMarkup(<TaskList list={list} rail={from} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} top={top} />);
 }
 
 // rows are the rail's session rows in the order drawn: each one's name and
-// its button's inner html.
+// its button's html.
 function rows(html: string): [string, string][] {
-  return [...html.matchAll(/<button type="button" class="task[^"]*"[^>]*>(.*?)<\/button>/g)].map((m) => [
-    /<span class="task-name">([^<]*)<\/span>/.exec(m[1] ?? "")?.[1] ?? "",
-    m[1] ?? "",
+  return [...html.matchAll(/<button type="button" class="task[^"]*"[^>]*>.*?<\/button>/g)].map((m) => [
+    /<span class="task-name">([^<]*)<\/span>/.exec(m[0])?.[1] ?? "",
+    m[0],
   ]);
 }
 
@@ -96,25 +96,28 @@ function row(html: string, name: string): string {
   return found[1];
 }
 
-// headings are the band's tree headings in the order drawn.
-function headings(html: string): string[] {
-  return [...html.matchAll(/<button type="button" class="band-tree-heading[^"]*"[^>]*>(.*?)<\/button>/g)].map((m) => m[1] ?? "");
-}
-
 // text undoes the escapes React writes into text.
 function text(html: string | undefined): string | undefined {
   return html?.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
+// line is what a row's title says its session waits for: the one line of it
+// that isn't the name, the workspace, who started it or when, nor the state's
+// word, which a waiting row's title says whole on a line of its own.
 function line(rowHtml: string): string | undefined {
-  return text(/<span class="task-wait">([^<]*)<\/span>/.exec(rowHtml)?.[1]);
+  const said = (text(/ title="([^"]*)"/.exec(rowHtml)?.[1]) ?? "").split("\n");
+  const rest = said.slice(1).filter((l) => l !== "ws" && l !== "Waiting on you" && !l.startsWith("Started "));
+  assert.ok(rest.length <= 1, `more than one line about the wait: ${rest.join(" | ")}`);
+  // The row itself has no room for it, so it doesn't draw it.
+  assert.ok(rest[0] === undefined || !(text(rowHtml.replace(/ title="[^"]*"/g, "")) ?? "").includes(rest[0]), `the row draws ${rest[0]}`);
+  return rest[0];
 }
 
 function markClass(html: string): string | undefined {
   return /<span class="mark (?:compact )?(mark-[a-z-]+)"/.exec(html)?.[1];
 }
 
-test("a rail row draws its wait line inside the button, with the wait's mark", () => {
+test("a rail row says its wait line in its title, not on the row, with the wait's mark", () => {
   const html = rail(shown());
   assert.equal(line(row(html, "checker")), "Waiting on checks: build");
   assert.equal(markClass(row(html, "checker")), "mark-wait");
@@ -128,7 +131,7 @@ test("a harness hold keeps Waiting on you and says what it holds on, whatever it
   assert.equal(markClass(row(html, "holder")), "mark-asks");
 });
 
-test("a Working session shows no line and keeps the Working mark, even with an armed answer", () => {
+test("a Working session has no line and keeps the Working mark, even with an armed answer", () => {
   const html = rail(shown());
   assert.equal(line(row(html, "busy")), undefined);
   assert.equal(markClass(row(html, "busy")), "mark-working");
@@ -137,19 +140,11 @@ test("a Working session shows no line and keeps the Working mark, even with an a
 test("a read that can't tell says so under the harness mark; an unarmed wait shows nothing", () => {
   const html = rail(shown());
   assert.equal(line(row(html, "stale")), CANT_TELL_UPDATE);
-  assert.equal(markClass(row(html, "stale")), "mark-your-turn");
+  assert.equal(markClass(row(html, "stale")), "mark-replied");
   assert.equal(line(row(html, "plain")), undefined);
-  assert.equal(markClass(row(html, "plain")), "mark-your-turn");
+  assert.equal(markClass(row(html, "plain")), "mark-replied");
   const failed = rail(shown(new Map([...reads, ["stale", { state: "failed" }]])));
   assert.equal(line(row(failed, "stale")), CANT_TELL);
-});
-
-test("the band's tree heading carries its top session's line and wait mark", () => {
-  const html = rail(shown());
-  const asker = headings(html).find((h) => h.includes('<span class="band-name">asker</span>'));
-  assert.ok(asker !== undefined, html);
-  assert.equal(/<span class="band-wait">([^<]*)<\/span>/.exec(asker)?.[1], "Waiting on you: Ask Pick a port +1 more");
-  assert.equal(markClass(asker), "mark-asks");
 });
 
 test("the header is named by the session's name, its mark word and its line, and lists the whole wait", () => {
@@ -159,7 +154,7 @@ test("the header is named by the session's name, its mark word and its line, and
   const ids = (/aria-labelledby="([^"]*)"/.exec(header)?.[1] ?? "").split(" ");
   assert.equal(ids.length, 3);
   const byId = (id: string) => new RegExp(`id="${id.replace(/[:]/g, "\\$&")}"[^>]*>([^<]*)<`).exec(header)?.[1];
-  assert.deepEqual(ids.map(byId), ["checker", "Waiting", "Waiting on checks: build"]);
+  assert.deepEqual(ids.map(byId), ["checker", "Will resume", "Waiting on checks: build"]);
   assert.match(header, /role="group"/);
   const items = [...header.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
   assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5m"]);
@@ -174,11 +169,11 @@ test("a header with no wait line is named by its name and mark word alone", () =
   }
 });
 
-test("wait answers never move a row or change the band's count", () => {
+test("wait answers never move a row or change the count over the list", () => {
   const order = (html: string) => rows(html).map(([n]) => n);
-  const count = (html: string) => /<span class="band-count">([^<]*)<\/span>/.exec(html)?.[1];
-  const tops = (html: string) => headings(html).map((h) => /<span class="band-name">([^<]*)<\/span>/.exec(h)?.[1]);
+  const count = (html: string) => /<span class="rail-count[^"]*">([^<]*)<\/span>/.exec(html)?.[1];
   const first = rail(shown());
+  assert.equal(count(first), "2", "the one that asks and the one held on a permission prompt");
   // Identical answers draw the same rail.
   assert.equal(rail(shown(new Map(reads))), first);
   // Answers turned unreadable, failed, or not yet read keep the order and the count.
@@ -191,7 +186,6 @@ test("wait answers never move a row or change the band's count", () => {
     assert.deepEqual(order(html), order(first));
     assert.equal(rows(html).length, list.tasks.length);
     assert.equal(count(html), count(first));
-    assert.deepEqual(tops(html), tops(first));
   }
   const unreadable = rail(shown(new Map([...reads, ["asker", { state: "read", doc: { status: "unreadable" } } as WaitRead]])));
   assert.equal(line(row(unreadable, "asker")), CANT_TELL);

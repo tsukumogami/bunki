@@ -4,9 +4,10 @@
 // link: `niwa workspace list` prints the folder as it was registered, and
 // `niwa sessions` prints it with every link resolved. bunki goes by the
 // resolved folder everywhere, and gets it here, where each of niwa's answers is
-// read, so that little past that has to tell two spellings apart. Two requests
+// read, so that little past that has to tell two spellings apart. Some requests
 // do, since the page may still have the other one: the address of a window, and
-// a start, which settles its own list again too. Both ask Workspace.
+// a start, which settles its own list again too, ask Workspace. What a window
+// tells its feed it shows, and a refresh, ask WorkspaceNow.
 package spelling
 
 import (
@@ -245,23 +246,38 @@ func (r Reading) End() {
 	r.s.ended = make(chan struct{})
 }
 
+// WorkspaceNow is Workspace without the wait: before niwa's first list it knows
+// none.
+func (s *Settler) WorkspaceNow(spelling string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listedAs(spelling)
+}
+
+// listedAs is what Workspace says of spelling by what's known now. The lock is
+// held.
+func (s *Settler) listedAs(spelling string) (string, bool) {
+	root := filepath.Clean(spelling)
+	folder, ok := s.listed[root]
+	if ok && s.places[root].folder != "" {
+		folder = s.places[root].folder
+	}
+	return folder, folder != ""
+}
+
 // Workspace is the folder of the workspace niwa lists under spelling, and
 // whether it lists one whose folder is known. That may have been learned since
 // niwa gave the list. Workspace looks at nothing on disk, so it can be asked
 // about a path anyone gave. Before niwa's first list it waits for a reading
 // under way.
 func (s *Settler) Workspace(ctx context.Context, spelling string) (string, bool) {
-	root := filepath.Clean(spelling)
 	for {
 		s.mu.Lock()
-		folder, ok := s.listed[root]
-		if ok && s.places[root].folder != "" {
-			folder = s.places[root].folder
-		}
+		folder, known := s.listedAs(spelling)
 		wait, ended := s.taken == 0 && s.reading > 0, s.ended
 		s.mu.Unlock()
 		if !wait {
-			return folder, folder != ""
+			return folder, known
 		}
 		select {
 		case <-ended:

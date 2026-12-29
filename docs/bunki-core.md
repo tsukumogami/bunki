@@ -14,16 +14,20 @@ Each session in the list carries a mark:
 | Mark | What it means |
 |------|---------------|
 | Working | the agent is working |
-| Your turn | its turn ended, and the next message is yours |
+| Replied | its turn ended, and the next message is yours |
 | Waiting on you | it's stopped on a permission, a question or something else only you can settle |
-| Waiting | it's stopped until something other than you happens, such as a check, another session or a time |
-| Unarmed | it stopped with nothing set to wake it, though nobody is expected to answer it |
+| Will resume | it's stopped until something other than you happens, such as a check, another session or a time |
+| Stuck | it stopped with nothing set to wake it, though nobody is expected to answer it |
 | Not running | its process has ended, and a message starts it again |
 | Session gone | it no longer exists |
-| Unknown | bunki can't tell |
+| Can't tell | bunki can't tell what it's doing, or can't reach it |
 
-A session that niwa refused a message to shows the reason in place of its
-mark, such as "Instance gone". A selected session shows its conversation:
+Each session takes one line: its mark, its name and that word. From the tree's
+third level down Waiting on you is shortened to Waiting. The rest is in
+the text the line shows when the pointer rests on it: the whole name, what the
+session waits for, who started it and when. A session niwa refused a message
+to reads Session gone when a part of it no longer exists, and Can't tell for
+any other reason; that text says which. A selected session shows its conversation:
 every prompt, one line per burst of tool calls, the answer to each permission
 request beside the call it was for when bunki can tell which that was, and every
 message the agent
@@ -81,7 +85,7 @@ record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
 
 If the page loses its connection to bunki, it says "Lost connection to
-bunki.", shows every session as Unknown, and starts or sends nothing until
+bunki.", shows every session as Can't tell, and starts or sends nothing until
 bunki answers again.
 
 ## Sessions are niwa's, not bunki's
@@ -116,7 +120,10 @@ Code's status records. With no change it doesn't ask by itself, but while a page
 is open it asks each time the page refreshes its list, every 5 seconds. When niwa
 fails to list the sessions, it's asked again 5 seconds later, and while a
 workspace can't be read, a workspace you named isn't there, the look at niwa's own
-configuration doesn't come back, or niwa's answer isn't a list, once a minute.
+configuration doesn't come back, or niwa's answer isn't a list, once a minute. When
+niwa fails to say which session started which, it's asked again after a minute, or
+sooner when that changes. It's asked for both again when your computer's clock jumps,
+as after a sleep.
 
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal
@@ -125,24 +132,37 @@ is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 bunki-core can also ask koto about a stopped session only when something says the
 answer may have changed: koto wrote one of its files on it, the session or one it
 waits for did something, a time it waits for came, a window came to show its
-workspace, you opened it, or bunki's own mark that you're there ran out. A question
+workspace, you opened it with an answer over a minute old, or bunki's own mark that
+you're there ran out. A question
 koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
 minutes until koto answers. For koto's files it looks at when they were last
-written, and opens none of them.
-Nothing turns this on yet: koto is asked when the page asks.
+written, and opens none of them. While a window shows a workspace it also asks koto
+about every 5 seconds for the questions that wait on you there, and for the
+workflow step of the session that's open. What a session wrote beside its
+question is asked for once, whether for a window or for the page: once more after a
+minute when there was nothing, and 5 minutes or more after koto couldn't say.
 
 bunki-core can also follow the conversations that are open in a window. It then
 looks at each one's record four times a second and reads it when it changed, and
-reads the last message of each session that's done. No window asks for that yet:
-the page still asks for a conversation itself, and with no window asking, none
-of those records is looked at or read for it.
+reads the last message of each session that's done. It follows 32 conversations
+at most, over all windows; one opened beyond those is read once another is closed.
 
-It can follow what the sessions of a workspace need from you in the same way, and
-the workflow step of each session a window has open, by asking koto every 5 to 7
-seconds. What a session wrote beside its question is asked for once, whether for
-that or for the page: once more after a minute when there was nothing, and 5
-minutes or more after koto couldn't say. The page still asks for all of this
-itself, and no window has bunki-core follow it yet.
+A page asks for both by opening a feed, one answer that goes on for as long as the
+page is open and tells it of each change. bunki-core stops following what a window
+showed about 30 seconds after the window went. bunki's own page opens no feed yet:
+it still asks for each thing by the clock, so for now koto is asked when the page
+asks, and none of those records is looked at or read for a window.
+
+A conversation, however it's read, the page's own read every 5 seconds included,
+also carries facts about each tool call: what it did in a few words, the file it
+read or changed, whether it's at work or how it ended, when, and the size of its
+result. The page doesn't show them yet. The few words for a command or an agent are
+the description it was given, exactly as written up to 200 characters; a command
+without one is told by its program's name at most. So a command of one word can be
+there whole, and so can one that its description repeats. Nothing else a call was
+given is there, nor what it answered, and a file is named without its folder unless
+it's clearly in the session's. A line about a permission request still shows the
+command it asked about, as before.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
@@ -162,11 +182,11 @@ can't be read."
 koto lists the questions waiting on you by going through its whole store, so
 that read slows down as the store grows. bunki-core lets it run for up to 30
 seconds, two at a time, and the window shows the questions once it ends.
-"Waiting on you" ends with "reading" while a session's first read goes on, and
-with "may be old" when a later one does and the last answer came over 20
-seconds ago. "incomplete" means that a read of a session's questions failed or
-left some out, or that the session list itself may be missing some sessions,
-because niwa, the window's workspace or a session's record couldn't be read.
+The number beside "Waiting on you" has a plus after it while it may be too low,
+and pressing it says why: a session's first read still goes on, a later one does
+and the last answer came over 20 seconds ago, a read failed or left some out, or
+the session list itself may be missing some sessions, because niwa, the window's
+workspace or a session's record couldn't be read.
 Every other koto read is cut at 3 seconds.
 
 It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the

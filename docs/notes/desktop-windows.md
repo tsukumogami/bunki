@@ -136,7 +136,7 @@ only on an `http:` page, exposes `window.bunki`: seven functions (`observe`,
 every window is sandboxed, isolated and without Node, which
 `desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
 with planted cases. At the end of each
-5-second wait cycle the page sends a snapshot of the needs its band drew
+5-second wait cycle the page sends a snapshot of the open needs
 with a stop mark that can tell (`notifyBatch` in `ui/src/notify.ts`, each
 with its read's time, raiser, title, body and the task a click selects), and
 after each task list whose ids changed, those ids. Main takes a message only
@@ -154,8 +154,8 @@ shows while a bunki window has the focus, at most one shows every 30
 seconds, and title and body are stripped of control, invisible and markup
 characters and cut at 100. A click brings forward the window that sent it
 (else the one on that workspace, else a new one) and selects the session.
-The first refusal turns notifications off until the app restarts, and the
-band's last line then says "Notifications are off".
+The first refusal turns notifications off until the app restarts, and a
+line of the session list then says "Notifications are off".
 
 ## Links and menus
 

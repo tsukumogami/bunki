@@ -12,9 +12,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { NeedsResult } from "../src/api";
 import { useAskStates, useShownTrees } from "../src/askStates";
-import { Band, BAND_LOST } from "../src/Band";
-import { Home } from "../src/Home";
-import { SETTLE_MS } from "../src/cardPlace";
+import { SETTLE_MS, usePointer } from "../src/cardPlace";
 import { COPIED, COPY_FAILED, type Clipboard } from "../src/HandOffNotice";
 import type { NeedsBand, NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
 import { needContent } from "../src/needContent";
@@ -23,7 +21,9 @@ import { OpenAsk } from "../src/OpenAsk";
 import type { Need, NeedContent, TaskEntry, TaskList } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { STOP_UNKNOWN } from "../src/NeedItem";
+import { COUNT_LOST } from "../src/waitingCount";
 import { raiserKey, type RaiserAnswers } from "../src/waits";
+import { Home, WaitingScreen } from "./homeview";
 import { railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -464,6 +464,55 @@ test("a press within 700 ms of an ask's buttons moving does nothing, and one aft
   }
 });
 
+test("a button that comes back to where it was as an ask opens again waits like one that moved, and so does the button that closed it", async () => {
+  // Nothing moves here: buttons only go and come back.
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  proto.getBoundingClientRect = () => ({ top: 10, bottom: 30, left: 0, right: 100 });
+  const clipboard = new FakeClipboard();
+  try {
+    await drawn(<Asks entries={[{ need: need("a") }]} clipboard={clipboard} />, async ({ root }) => {
+      const entry = askOf(root, 0);
+      await click(toggle(entry));
+      const closed = performance.now();
+      await click(toggle(entry));
+      assert.ok(!entry.hasClass("ask-open"));
+      await click(toggle(entry), closed + SETTLE_MS - 1);
+      assert.ok(!entry.hasClass("ask-open"), "a second click so soon doesn't open it again");
+      const opened = performance.now();
+      await click(toggle(entry));
+      assert.ok(entry.hasClass("ask-open"));
+      await click(named(entry, "Copy the command"), opened + SETTLE_MS - 1);
+      assert.deepEqual(clipboard.texts, []);
+      await click(named(entry, "Copy the command"));
+      assert.deepEqual(clipboard.texts, [COMMAND]);
+    });
+  } finally {
+    delete proto.getBoundingClientRect;
+  }
+});
+
+test("an ask that comes under a resting pointer gets no room above it, which would move the others", async () => {
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  proto.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 100 });
+  const Page = ({ asks }: { asks: Need[] }) => {
+    usePointer();
+    return <Asks entries={asks.map((n) => ({ need: n }))} clipboard={new FakeClipboard()} />;
+  };
+  try {
+    await drawn(<Page asks={[]} />, async ({ root, draw }) => {
+      await act(async () => {
+        dom.document.body.dispatchEvent(new FakeEvent("pointermove", { clientX: 50, clientY: 10 }));
+      });
+      await draw(<Page asks={[need("a")]} />);
+      const [room, ...more] = byClass(root, "card-room");
+      assert.ok(room !== undefined && more.length === 0, "one ask");
+      assert.equal(Number.parseFloat(room.style.height ?? "") || 0, 0);
+    });
+  } finally {
+    delete proto.getBoundingClientRect;
+  }
+});
+
 test("an ask takes its width from what holds it: no rule of its own sets one, and its lines wrap", () => {
   const css = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const own = css.flatMap((n) => (n.type === "rule" ? n.selectors.filter((s) => /\.ask\b/.test(s)) : []));
@@ -502,26 +551,28 @@ const RAISERS: RaiserAnswers = new Map([[raiserKey("top", RAISED_BY.name), { sta
 
 const VIEWS: Record<string, (needs: NeedsByTop, lost?: boolean) => ReactElement> = {
   "Waiting on you": (needs, lost = false) => (
-    <Band band={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost }).band} selected={null} onSelect={() => {}} now={Date.now()} />
+    <WaitingScreen rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />
   ),
   "the home view": (needs, lost = false) => (
     <Home list={list("top", "new")} rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />
   ),
 };
 
-async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => ReactElement): Promise<void> {
+// number is what the heading says of two asks: a session's card gives none.
+async function openAskStays(number: string | undefined, bandOf: (needs: NeedsByTop, lost?: boolean) => ReactElement): Promise<void> {
   const read = (...needs: Need[]): NeedsByTop => new Map([["top", { state: "ok", needs, unread: false, familyUnread: false }], NEW]);
   const listed = (id: string) => need(id, { raised_by: RAISED_BY });
   const both = read(listed("a"), listed("b"));
-  // said is the raiser's mark, whether a stop mark shows, and the heading's
+  const unknown = STOP_UNKNOWN.replace(" · ", "");
+  // said is the raiser's state, whether a stop mark shows, and the heading's
   // number.
   const said = (root: FakeElement) => [
-    byClass(root, "need-raiser-mark")[0]?.textContent,
-    root.textContent.includes("Session isn't stopped on this") && !root.textContent.includes(STOP_UNKNOWN),
-    [...byClass(root, "band-figure"), ...byClass(root, "home-figure")][0]?.textContent,
+    [...byClass(root, "need-raiser-mark"), ...byClass(root, "waiting-word")][0]?.textContent,
+    root.textContent.includes("Session isn't stopped on this") && !root.textContent.includes(unknown),
+    byClass(root, "home-figure")[0]?.textContent,
   ];
   await drawn(bandOf(both), async ({ root, draw }) => {
-    assert.deepEqual(said(root), ["Working", true, "2"]);
+    assert.deepEqual(said(root), ["Working", true, number]);
     await click(toggle(askOf(root, 0)));
     const entry = askOf(root, 0);
     const whole = parts(entry);
@@ -530,10 +581,10 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.equal(askOf(root, 0), entry);
     assert.deepEqual(parts(entry), whole);
     assert.equal(unchecked(root), 1);
-    assert.ok(root.textContent.includes(BAND_LOST));
+    assert.ok(root.textContent.includes(COUNT_LOST));
     // Nothing tells then what its session does, or how many asks there are.
-    assert.deepEqual(said(root), ["Unknown", false, undefined]);
-    assert.ok(root.textContent.includes(STOP_UNKNOWN));
+    assert.deepEqual(said(root), ["Can't tell", false, undefined]);
+    assert.ok(root.textContent.includes(unknown));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));
     assert.equal(askOf(root, 0), entry);
@@ -543,22 +594,23 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     await draw(bandOf(both));
     assert.equal(byClass(root, "ask").length, 2);
     assert.equal(unchecked(root), 0);
-    assert.ok(!root.textContent.includes(BAND_LOST));
-    assert.deepEqual(said(root), ["Working", true, "2"]);
+    assert.ok(!root.textContent.includes(COUNT_LOST));
+    assert.deepEqual(said(root), ["Working", true, number]);
 
-    // While a session that has just started has no answer yet, it stays too.
-    await draw(bandOf(new Map([...both].filter(([id]) => id !== "new"))));
-    assert.equal(byClass(root, "ask").length, 1);
+    // While a session that has just started has no answer yet, both stay, with
+    // no number on the heading.
+    const starting = new Map([...both].filter(([id]) => id !== "new"));
+    await draw(bandOf(starting));
+    assert.equal(byClass(root, "ask").length, 2);
     assert.deepEqual(parts(askOf(root, 0)), whole);
-    assert.deepEqual(said(root), ["Working", true, undefined], "one ask kept isn't the count");
-    await click(toggle(askOf(root, 0)));
-    assert.equal(byClass(root, "ask").length, 1, "closing it doesn't take it away");
-    // Nor when the connection goes then and comes back.
+    assert.deepEqual(said(root), ["Working", true, undefined]);
+    // When the connection goes then, the open one alone stays, and both are
+    // back with it.
     await draw(bandOf(both, true));
     assert.equal(byClass(root, "ask").length, 1);
-    await draw(bandOf(new Map([...both].filter(([id]) => id !== "new"))));
-    assert.equal(byClass(root, "ask").length, 1);
-    await click(toggle(askOf(root, 0)));
+    await draw(bandOf(starting));
+    assert.equal(byClass(root, "ask").length, 2);
+    assert.deepEqual(parts(askOf(root, 0)), whole);
     await draw(bandOf(both));
 
     // A failed read keeps both, and the open one says it wasn't checked.
@@ -573,7 +625,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
 }
 
 for (const [view, bandOf] of Object.entries(VIEWS)) {
-  test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(bandOf));
+  test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(view === "the home view" ? "2" : undefined, bandOf));
 }
 
 test("an ask kept while the connection is lost has no notice of the question it was merged with", async () => {

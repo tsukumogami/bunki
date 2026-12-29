@@ -179,7 +179,9 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 	}
 	t.Run("a configuration file that's a link", testLinkedConfig)
 	t.Run("a session with a mode stops", testStopSigns)
+	t.Run("a session with a mode stops while the look hangs", testStopWhileHung)
 	t.Run("a session's process ends", testEndSigns)
+	t.Run("a session's process ends as the folder of the records goes", testEndWithNoFolder)
 	t.Run("two sessions' processes end together", testEndTogether)
 	t.Run("a session's process ends while a listing runs", testEndInAListing)
 	t.Run("a session's process ends out of sight", testEndOutOfSight)
@@ -190,6 +192,7 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 	t.Run("a workspace comes back", testWorkspaceBack)
 	t.Run("a workspace comes before the first look at it", testWorkspaceBeforeLook)
 	t.Run("a named workspace comes back", testNamedWorkspaceBack)
+	t.Run("a named workspace with a relative path", testRelativeRoot)
 	t.Run("a workspace that can't be looked at", testHungWorkspace)
 	t.Run("a workspace niwa can't read", testUnreadWorkspaceRuns)
 	t.Run("niwa's configuration that can't be looked at", testHungConfig)

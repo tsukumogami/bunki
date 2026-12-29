@@ -33,6 +33,11 @@
   --press: var(--rail-selected-press);
 }
 
+.tasks .current {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+}
+
 /* A held message's button keeps the main surfaces' white fill on the rail. */
 .held-task button {
   --hover: var(--main-hover);
@@ -110,18 +115,20 @@ time,
 
 /*
  * The window (App.tsx): a top bar over two regions, the rail and the main
- * area. The main area takes all the width the rail leaves, up to the
- * window's right edge. Each region scrolls on its own under the bar.
+ * area. Frame.tsx sets the rail's width as it's folded, opened or dragged, and
+ * the one below is what it starts from; no window's width narrows it. The main
+ * area takes all the width the rail leaves, up to the window's right edge. Each
+ * region scrolls on its own under the bar.
  *
  * A region is positioned so it holds every box drawn in it, the
- * absolutely positioned ones too (the rail's hidden mark words). A box laid
+ * absolutely positioned ones too (hidden mark words). A box laid
  * out against the window instead would make the window as tall as the
  * region's content, and a scroll that reached the region's end would run on
  * until the window showed nothing (ui/test/scrollend.test.tsx).
  */
 .layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  grid-template-columns: 19rem minmax(0, 1fr);
   grid-template-rows: 44px auto minmax(0, 1fr);
   height: 100vh;
 }
@@ -137,11 +144,189 @@ time,
   box-sizing: border-box;
 }
 
-/* The rail: the same deep blue in light and in dark, with its own inks. */
+/* The rail: one panel with the top bar, with no line between them, light in
+ * the light setting and deep blue in the dark one. It has its own inks. */
 .tasks {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-row: 2 / -1;
+  grid-column: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
   border-right: 1px solid var(--rail-line);
   background: var(--rail);
   color: var(--rail-ink);
+}
+
+/* With no room beside the main area the list lies over it, from the bar's
+ * own place, so the button that folds it hasn't moved. */
+.tasks.over {
+  z-index: 4;
+}
+
+/* Its shadow shows that it lies on top. It falls on the main area alone: the
+ * title bar above is one surface with the list. */
+.tasks.over::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-shadow: 0 0 26px var(--shadow);
+  clip-path: inset(0 -52px 0 0);
+  content: "";
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+/* The main area names its column: placed by itself it would go beside the
+ * layer below, in a third column, and leave the second one no width. */
+.main {
+  grid-column: 2;
+}
+
+/* What the list covered takes no press while the list is there and for a
+ * moment after it has gone: this lies over it, with nothing to see. */
+.veil {
+  z-index: 3;
+  grid-row: 2 / -1;
+  grid-column: 2;
+}
+
+/* The row with the fold button is at the same place over the list and over
+ * the bar, and doesn't scroll. */
+.fold-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+}
+
+.rail-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.rail-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-1) var(--s-2) var(--s-4);
+}
+
+/* The bar is narrow, and its words need the width. */
+.tasks.bar .rail-scroll {
+  padding-inline: var(--s-1);
+}
+
+/* The menu stays where it is while the sessions under it scroll. */
+.menu {
+  flex: none;
+  padding: 0 var(--s-2) var(--s-1);
+}
+
+/* The list's edge, for a drag or the arrow keys. */
+.list-edge {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink);
+  text-align: left;
+}
+
+.menu-label {
+  flex: 1;
+}
+
+.icon-bar {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.icon-item {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  height: 52px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: var(--rail);
+  color: var(--rail-ink-2);
+}
+
+.icon-word {
+  font-size: var(--t-bar);
+  line-height: var(--lh-bar);
+}
+
+.menu-item.current,
+.icon-item.current {
+  border-color: var(--rail-selected-line);
+  background: var(--rail-selected);
+  color: var(--rail-ink);
+  font-weight: 600;
+}
+
+.menu-item:disabled,
+.icon-item:disabled {
+  color: var(--rail-off);
+}
+
+.menu-badge {
+  box-sizing: border-box;
+  min-width: 20px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-3);
+  font-size: var(--t-bar);
+  font-weight: 700;
+  line-height: var(--lh-bar);
+  text-align: center;
+}
+
+.menu-badge.replies {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.icon-item .menu-badge {
+  position: absolute;
+  top: 2px;
+  left: 36px;
+}
+
+/* A number with no fill of its own covers the icon's lines behind it. */
+.icon-item .rail-count:not(.someone) {
+  background: inherit;
 }
 
 /* The third column holds nothing yet and takes no space. */
@@ -162,6 +347,11 @@ time,
   cursor: pointer;
 }
 
+/* The list's own sentences start where its rows' marks do. */
+.task-list > p {
+  padding: 0 var(--s-2);
+}
+
 .task-list ul,
 .items {
   list-style: none;
@@ -170,26 +360,26 @@ time,
 }
 
 /*
- * A row is the design's node: one line, the mark's shape first, then the
- * name, which takes the room left and ends in an ellipsis rather than
- * wrapping, then the workspace (flat run), a collapsed node's count and the
- * age. Whitespace between the parts is no grid item, so it takes no column.
+ * A row (TaskList.tsx) is one line, 30 pixels high whatever its session
+ * waits for: the mark's shape, the name, the workspace (flat run), a
+ * collapsed node's count, and the state's word at the end. When there isn't
+ * room for all of it the workspace gives way first, then the name, which ends
+ * in an ellipsis, and the word last of all.
  */
 .task {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
+  display: flex;
   column-gap: var(--s-2);
   align-items: center;
+  box-sizing: border-box;
   width: 100%;
+  height: 30px;
   min-width: 0;
   white-space: nowrap;
   text-align: left;
-  padding: var(--s-1) var(--s-2);
+  padding: 0 var(--s-2);
   margin-bottom: 0;
   border: 1px solid transparent;
-  border-radius: var(--r-1);
+  border-radius: var(--r-2);
   background: none;
   color: inherit;
   font: inherit;
@@ -198,38 +388,69 @@ time,
   cursor: pointer;
 }
 
+.task > .mark,
+.task > .task-folded {
+  flex: none;
+}
+
 .task-name {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* What a stopped session waits for, on a second line under its name. Every
- * other part keeps the first line. */
-.task > :not(.task-wait) {
-  grid-row: 1;
-}
-
-.task-wait {
-  grid-row: 2;
-  grid-column: 2 / -1;
+.state-word {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--rail-ink-2);
   font-size: var(--t-word);
+  font-weight: 400;
   line-height: var(--lh-word);
+}
+
+/*
+ * From the third level down a name has little room beside the longest word,
+ * Waiting on you, so its last two words are hidden from sight there. The gold
+ * sign says the same, assistive technology still hears the whole of it, and
+ * the row's title says it in full.
+ */
+.task-children .task-children .word-rest {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Its parts stand closer there too, which gives the name 8px more. */
+.task-children .task-children .task {
+  column-gap: var(--s-1);
+}
+
+/* The two states that need someone stand out by their words too. */
+.state-word.mark-asks {
+  color: var(--rail-waiting);
+  font-weight: 600;
+}
+
+.state-word.mark-stuck {
+  color: var(--rail-danger);
 }
 
 /* A wait drawn from the read before one that failed keeps its place and
  * size, set in italics. */
-.task-wait.stale,
 .conversation-wait.stale,
 .conversation-wait-items.stale {
   font-style: italic;
 }
 
 .task .task-workspace {
+  flex: 0 1000 auto;
+  min-width: 2.5rem;
   max-width: 7rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -243,22 +464,21 @@ time,
 }
 
 /*
- * A tree row with its collapse toggle, or the toggle's empty place, after it.
- * A collapsed node that hides Unarmed sessions has their count between the
- * two.
+ * A tree row, then its collapse toggle when it has children. One with none
+ * runs to the list's edge, so its name has the toggle's room. A collapsed node
+ * that hides Stuck sessions has their count between the two.
  */
 .tree-node {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 20px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
 }
 
-.tree-node > .tree-toggle,
-.tree-node > .tree-toggle-place {
+.tree-node > .tree-toggle {
   grid-column: 3;
 }
 
-.tree-unarmed {
+.tree-stuck {
   grid-column: 2;
   display: inline-flex;
   align-items: center;
@@ -269,7 +489,7 @@ time,
   line-height: var(--lh-mono);
 }
 
-.tree-unarmed .mark-shape {
+.tree-stuck .mark-shape {
   margin-right: 0;
 }
 
@@ -295,8 +515,9 @@ time,
 }
 
 .task.selected {
-  border-color: var(--rail-line);
+  border-color: var(--rail-selected-line);
   background: var(--rail-selected);
+  font-weight: 600;
 }
 
 /*
@@ -540,7 +761,7 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors, refusals, the Unarmed fault and the button that
+/* Danger is for errors, refusals, the Stuck fault and the button that
  * removes a session (.remove-danger), never another mark. */
 .problem,
 .refused,
@@ -1041,10 +1262,9 @@ time,
  * A session's mark (Mark.tsx): its state's shape, then its word. The word
  * keeps a text colour, since the mark tokens are held to 3:1 against their
  * surfaces and a word needs 4.5:1. The shape takes its state's token, the
- * rail's variant on the rail. Gold is for what waits on the person, so only
- * the Your turn and Waiting shapes have it. Danger is a fault's, so only the
- * Unarmed shape has it: a session that can't take messages is off, not an
- * error.
+ * rail's variant on the rail. Gold is for what waits on the person, so of the
+ * states only Waiting on you has it. Danger is a fault's, so only Stuck has
+ * it: a session that's gone is off, not an error.
  */
 .mark {
   color: var(--ink-2);
@@ -1064,8 +1284,9 @@ time,
 }
 
 /*
- * A compact mark draws the shape alone, as the design's rail rows do. The
- * word stays in the page for assistive technology, out of sight. The mark is
+ * A compact mark draws the shape alone. A list row's has no word, since the
+ * row says it at its end; a band heading's stays in the page for assistive
+ * technology, out of sight. The mark is
  * only as tall as its shape, so its row centres it on the name whatever the
  * typeface is.
  */
@@ -1087,37 +1308,33 @@ time,
   white-space: nowrap;
 }
 
-.mark-working .mark-shape {
+.mark-working .mark-shape,
+.mark-replied .mark-shape {
   color: var(--working);
 }
 
-.mark-your-turn .mark-shape,
+/*
+ * The Waiting on you diamond is the same gold on every surface, with its own
+ * dark sign on it. Its edge is the gold that shows against the surface.
+ */
 .mark-asks .mark-shape {
   color: var(--waiting-mark);
 }
 
-/* The parts knocked out of the Waiting diamond take the surface under it. */
+.mark-asks .mark-gold {
+  fill: var(--waiting-fill);
+}
+
+.mark-asks .mark-sign {
+  fill: var(--on-waiting-fill);
+}
+
+/* The parts knocked out of a need's stop mark take the surface under it. */
 .mark-knock {
   fill: var(--canvas);
 }
 
-.tasks .mark-knock {
-  fill: var(--rail);
-}
-
-.tasks .task.selected .mark-knock {
-  fill: var(--rail-selected);
-}
-
-.tasks .band-entry .mark-knock {
-  fill: var(--rail-waiting-tint);
-}
-
-.tasks .band-entry.selected .mark-knock {
-  fill: var(--rail-selected);
-}
-
-/* Waiting is the idle colour, never gold: it doesn't wait on the person. */
+/* Will resume is the idle colour, never gold: it doesn't wait on the person. */
 .mark-wait .mark-shape {
   color: var(--idle);
 }
@@ -1127,58 +1344,45 @@ time,
 }
 
 /*
- * Unarmed is the danger colour: the session isn't interactive and stopped
+ * Stuck is the danger colour: the session isn't interactive and stopped
  * with nothing that will wake it, a fault.
  */
-.mark-unarmed .mark-shape {
+.mark-stuck .mark-shape {
   color: var(--danger);
 }
 
-.tasks .mark-unarmed .mark-shape {
+.tasks .mark-stuck .mark-shape {
   color: var(--rail-danger);
 }
 
 /*
- * A need's stop marks, stopped on this and not stopped on this, are gold: they sit on
- * a need, which waits on the person. In the home view they're on the
- * canvas; in the band, on the need's faint gold tint, they take the rail's
- * gold, the tightest pair (3:1 is held by contrast.json).
+ * A need's stop marks, stopped on this and not stopped on this, are gold:
+ * they sit on a need, which waits on the person (3:1 is held by
+ * contrast.json).
  */
 .mark-holding .mark-shape,
 .mark-not-holding .mark-shape {
   color: var(--waiting-mark);
 }
 
-.tasks .band-need .mark-holding .mark-shape,
-.tasks .band-need .mark-not-holding .mark-shape {
-  color: var(--rail-waiting);
-}
-
-/* The bars knocked out of the first take the band need's tint. */
-.tasks .band-need .mark-knock {
-  fill: var(--rail-waiting-tint);
-}
-
 .mark-not-running .mark-shape,
 .mark-unknown .mark-shape,
-.mark-gone .mark-shape,
-.mark-refused .mark-shape {
+.mark-gone .mark-shape {
   color: var(--off);
 }
 
-.tasks .mark-working .mark-shape {
+.tasks .mark-working .mark-shape,
+.tasks .mark-replied .mark-shape {
   color: var(--rail-working);
 }
 
-.tasks .mark-your-turn .mark-shape,
 .tasks .mark-asks .mark-shape {
-  color: var(--rail-waiting);
+  color: var(--rail-waiting-mark);
 }
 
 .tasks .mark-not-running .mark-shape,
 .tasks .mark-unknown .mark-shape,
-.tasks .mark-gone .mark-shape,
-.tasks .mark-refused .mark-shape {
+.tasks .mark-gone .mark-shape {
   color: var(--rail-off);
 }
 
@@ -1205,9 +1409,9 @@ time,
 }
 
 /*
- * The rail's list (TaskList.tsx): the Tree and Flat control, the band of
- * what waits on the person (Band.tsx), then the sessions as a tree per
- * workspace or one flat run (SessionTree.tsx).
+ * The rail's list (TaskList.tsx): what App puts at its top, the Tree and Flat
+ * control, then the sessions as a tree per workspace or one flat run
+ * (SessionTree.tsx).
  */
 .rail-header {
   margin-bottom: var(--s-3);
@@ -1243,19 +1447,9 @@ time,
   outline-offset: -2px;
 }
 
-/*
- * Gold is for what waits on the person: the band's heading, the count
- * inside it and each entry's edge and fill take it, and the band has those
- * only while it holds an entry. An empty band, or one still reading who
- * dispatched whom, has nothing gold.
- */
-.band {
-  margin-bottom: var(--s-4);
-}
-
-.band-heading,
 .rail-heading {
   margin: 0 0 var(--s-1);
+  padding: 0 var(--s-2);
   color: var(--rail-ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1263,163 +1457,7 @@ time,
   letter-spacing: 0.06em;
 }
 
-.band-waiting .band-heading {
-  color: var(--rail-waiting);
-}
-
-.band-empty,
 .tree-note {
-  margin: 0 0 var(--s-1);
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-/*
- * An entry is the design's: a gold left edge over the band's faint gold
- * fill, square on the edge's side and rounded on the other. The selected
- * entry takes the rail's selected look and keeps its edge.
- */
-.band-entry {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px 10px 7px;
-  margin-bottom: var(--s-2);
-  border: 0;
-  border-left: 3px solid var(--rail-waiting);
-  border-radius: 0 var(--r-2) var(--r-2) 0;
-  background: var(--rail-waiting-tint);
-  color: var(--rail-ink);
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  cursor: pointer;
-}
-
-.band-entry.selected {
-  background: var(--rail-selected);
-}
-
-/* An entry's first line: the mark's shape, the name and the workspace. */
-.band-title {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: var(--s-2);
-  align-items: center;
-  white-space: nowrap;
-}
-
-.band-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 700;
-}
-
-/* Its second line, under the name: state, who started it and age, which has a
- * taller line of its own, so they're set on one baseline. */
-.band-line {
-  display: flex;
-  align-items: baseline;
-  margin-left: var(--s-5);
-  min-width: 0;
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  white-space: nowrap;
-}
-
-/* The lead gives way to a long name; the age always shows, as the
-   design's entries keep it. */
-.band-lead {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.band-tail {
-  flex: none;
-  white-space: pre;
-}
-
-/*
- * The band's trees (Band.tsx): each a heading naming its top session, with
- * its mark and number of items, any line saying its needs can't be read,
- * then its items. A heading is drawn as a row is, with no gold but its
- * mark's; the items take the gold edge.
- */
-.band-trees,
-.band-items,
-.turn-entries {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.band-tree {
-  margin-bottom: var(--s-2);
-}
-
-.band-tree-heading,
-.turn-entry {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  column-gap: var(--s-2);
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  white-space: nowrap;
-  text-align: left;
-  padding: var(--s-1) var(--s-2);
-  margin-bottom: var(--s-1);
-  border: 1px solid transparent;
-  border-radius: var(--r-1);
-  background: none;
-  color: var(--rail-ink);
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  cursor: pointer;
-}
-
-.band-tree-heading .band-name {
-  font-weight: 700;
-}
-
-/* The line saying what a tree's top session waits for, under its name. */
-.band-tree-heading > :not(.band-wait) {
-  grid-row: 1;
-}
-
-.band-wait {
-  grid-row: 2;
-  grid-column: 2 / -1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.band-tree-heading.selected,
-.turn-entry.selected {
-  background: var(--rail-selected);
-}
-
-.tasks .band-tree-heading.selected .mark-knock {
-  fill: var(--rail-selected);
-}
-
-.band-figure {
-  color: var(--rail-ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
-}
-
-.band-note {
   margin: 0 0 var(--s-1);
   padding: 0 var(--s-2);
   color: var(--rail-ink-2);
@@ -1427,76 +1465,8 @@ time,
   line-height: var(--lh-word);
 }
 
-/* The heading keeps one line, so an ending never moves the rows below it. */
-.band-heading {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.band-ending {
-  letter-spacing: 0;
-}
-
-/* A need in the band: the gold edge over the faint gold fill an entry has. */
-.band-need {
-  margin-bottom: var(--s-2);
-  padding: var(--s-1) var(--s-3) var(--s-2);
-  border-left: 3px solid var(--rail-waiting);
-  border-radius: 0 var(--r-2) var(--r-2) 0;
-  background: var(--rail-waiting-tint);
-  color: var(--rail-ink);
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-}
-
-.band-need .ask-part h4,
-.band-need .ask-unchecked,
-.band-need .ask-where,
-.band-need .ask-copied,
-.band-need .need-kind,
-.band-need .need-meaning,
-.band-need .need-shortened,
-.band-need .need-raiser {
-  color: var(--rail-ink-2);
-}
-
-.band-need .ask-copy button,
-.band-need .need-more button {
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-1);
-  background: none;
-  color: var(--rail-ink);
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-}
-
-/* Turn ended: no gold but the Your turn mark's. */
-.turn-heading {
-  margin: var(--s-3) 0 var(--s-1);
-  color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.turn-entry {
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-}
-
-.turn-entry .band-title {
-  grid-column: 1 / -1;
-}
-
-.turn-entry .band-line {
-  grid-column: 1 / -1;
-}
-
 /*
- * A need (NeedItem.tsx), in the band or the home view: its kind as a word,
+ * A need (NeedItem.tsx), on the Waiting screen or the home view: its kind as a word,
  * the ask, whose first line is a button that opens it in place (OpenAsk.tsx),
  * then the line naming who raised it, the one control that selects a session.
  */
@@ -1626,21 +1596,6 @@ time,
   cursor: pointer;
 }
 
-.need-raiser.selected {
-  text-decoration: underline;
-}
-
-/* The count is the design's gold pill. */
-.band-waiting .band-count {
-  display: inline-block;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--waiting-fill);
-  color: var(--on-waiting-fill);
-  letter-spacing: 0;
-}
-
-.band-workspace,
 .task-workspace {
   color: var(--rail-ink-2);
   font-size: var(--t-word);
@@ -1661,6 +1616,7 @@ time,
 
 .tree-group-name {
   margin: 0 0 var(--s-1);
+  padding: 0 var(--s-2);
   color: var(--rail-ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1670,18 +1626,28 @@ time,
 /*
  * A generation's indent is these two lengths and nothing else, both the
  * design's: the nested list steps in to where its line runs, under the
- * parent's row, and each item steps in again to clear the line.
+ * parent's mark, and each item steps in again to clear the line. From the
+ * third nested list on, a generation steps in by the second length alone, and
+ * after the fourth not at all, so a deep row keeps room for its state's word.
  *
  * Branch lines: each nested row hangs from a line down its list's left
  * edge, which stops at the last row's own branch.
  */
-.task-children {
-  padding-left: 15px;
+.task-list .task-children {
+  padding-left: 14px;
+}
+
+.task-list .task-children .task-children .task-children {
+  padding-left: 0;
 }
 
 .task-children > li {
   position: relative;
-  padding-left: 14px;
+  padding-left: var(--s-2);
+}
+
+.task-children .task-children .task-children .task-children .task-children > li {
+  padding-left: 0;
 }
 
 .task-children > li::before {
@@ -1701,9 +1667,9 @@ time,
 .task-children > li::after {
   content: "";
   position: absolute;
-  top: 15px;
+  top: 14px;
   left: 0;
-  width: 11px;
+  width: 8px;
   border-top: 1.5px solid var(--rail-line);
 }
 
@@ -1727,7 +1693,6 @@ time,
   gap: var(--s-4);
   padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4));
-  border-bottom: 1px solid var(--rail-line);
   background: var(--rail);
   color: var(--rail-ink);
   -webkit-app-region: drag;
@@ -1738,8 +1703,14 @@ time,
   -webkit-app-region: no-drag;
 }
 
+/* A bar that drags the window takes no press for the page. While the list lies
+ * over the main area, a press here puts it away, so then the bar drags nothing. */
+.topbar.over {
+  -webkit-app-region: no-drag;
+}
+
 /*
- * The setup band (SetupBand.tsx): across the page under the top bar, what
+ * The setup band (SetupBand.tsx): over the main area, under the top bar, what
  * the setup check found failing or couldn't tell about. It's a standing
  * notice with no gold and no danger colour. Each line of a fix is a block
  * of its own that can be selected and copied, whatever the page around it
@@ -1747,7 +1718,7 @@ time,
  */
 .setup-band {
   grid-row: 2;
-  grid-column: 1 / -1;
+  grid-column: 2;
   padding: var(--s-2) var(--s-4);
   border-bottom: 1px solid var(--line-strong);
   background: var(--sunken);
@@ -1849,12 +1820,83 @@ time,
   margin-bottom: var(--s-3);
 }
 
-.rail-new {
+/*
+ * The count of the sessions that wait on the person (WaitingCount). It's one
+ * line high whatever it says, so nothing below it moves when a question opens
+ * or closes. Its number is gold only while a session waits: a plus sign alone
+ * says that something couldn't be read.
+ */
+.rail-waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
   width: 100%;
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--rail-line);
-  background: var(--rail-selected);
+  height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: none;
   color: var(--rail-ink);
+  font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rail-waiting.selected {
+  border-color: var(--rail-selected-line);
+  background: var(--rail-selected);
+  font-weight: 600;
+}
+
+.rail-waiting .icon {
+  flex: none;
+  color: var(--rail-ink-2);
+}
+
+.rail-waiting-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-count {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 20px;
+  padding: 0 var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-3);
+  color: var(--rail-ink-2);
+  font-size: var(--t-bar);
+  line-height: var(--lh-bar);
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-count.someone {
+  background: var(--waiting-fill);
+  color: var(--on-waiting-fill);
+}
+
+/* As high as the fold button beside it, which keeps its place in the bar. It
+ * has a fill of its own, so it doesn't look like the row that's selected. */
+.rail-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-2);
+  border: 1px solid var(--rail-line);
+  background: var(--accent-tint);
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -1912,10 +1954,9 @@ time,
   text-align: left;
 }
 
-/* The name asks for 10rem, at least the width an entry has in a window 480
- * pixels wide, and its line wraps, so there it gets a line of its own rather
- * than what its neighbours leave. It wraps between
- * words, and a longer word ends in an ellipsis; its title has all of it. */
+/* The name asks for 10rem and its line wraps, so a neighbour that would leave it
+ * less goes to the next line instead. It wraps between words, and a longer word
+ * ends in an ellipsis; its title has all of it. */
 .home-name {
   flex: 1 1 10rem;
   min-width: 0;
@@ -2047,6 +2088,141 @@ time,
 
 .home-or {
   color: var(--ink-2);
+}
+
+/*
+ * The Waiting screen (WaitingScreen.tsx): one column in the middle of the main
+ * area, with a card for each session that waits, its gold edge at the top.
+ */
+.waiting-screen {
+  margin: 0 auto;
+}
+
+.waiting-title {
+  margin: 0 0 var(--s-1);
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+}
+
+.waiting-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One card for each session that waits. */
+.waiting-card {
+  margin-bottom: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--waiting-fill);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--line);
+}
+
+.waiting-card-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+  text-align: left;
+}
+
+.waiting-word {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* The shape and the card already say Waiting on you, so only a screen reader
+   needs the word. */
+.waiting-word.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.waiting-under,
+.need-last {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  overflow-wrap: anywhere;
+}
+
+.waiting-item {
+  margin-top: var(--s-2);
+}
+
+.waiting-item.after {
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+
+.waiting-card .home-wait {
+  margin: 0;
+}
+
+.waiting-card .home-need,
+.waiting-card .home-card {
+  padding: 0;
+  border-bottom: 0;
+}
+
+/* The request is asked by the session's card itself, so it draws no card of
+   its own inside it. */
+.waiting-card .permission-card {
+  max-width: none;
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* In a narrow window the buttons go under each other, and the card gives up
+   its side padding, so no button leaves the window. */
+.waiting-card .permission-card .actions {
+  flex-wrap: wrap;
+}
+
+.waiting-card .need-text {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.waiting-card .hand-off {
+  margin: var(--s-2) 0 0;
+}
+
+.waiting-open {
+  margin-top: var(--s-3);
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+@media (max-width: 600px) {
+  .waiting-card {
+    padding-right: var(--s-1);
+    padding-left: var(--s-1);
+  }
 }
 
 /*
@@ -2299,13 +2475,4 @@ time,
 :root .markdown a:active {
   background: none;
   color: var(--ink);
-}
-
-/* The parts knocked out of a mark take the fill under them. */
-:root button:enabled:hover .mark-knock {
-  fill: var(--hover);
-}
-
-:root button:enabled:active .mark-knock {
-  fill: var(--press);
 }

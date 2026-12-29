@@ -142,9 +142,9 @@ test("the page reads each need's raiser by name under its tree, skipping a Not r
       "the one stopped session's harness read",
     );
 
-    // The answers reach the band: the raiser at its turn is stopped on its
+    // The answers reach the home view: the raiser at its turn is stopped on its
     // need (its harness read), the Working one has moved past its.
-    const items = elements(container).filter((e) => e.hasClass("band-need"));
+    const items = elements(container).filter((e) => e.hasClass("home-need"));
     const mark = (text: string) => {
       const item = items.find((i) => elements(i).some((e) => e.hasClass("need-text") && e.textContent === text)) as FakeElement;
       return elements(item).find((e) => e.hasClass("mark-word"))?.textContent ?? "";

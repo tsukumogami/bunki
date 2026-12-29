@@ -37,7 +37,7 @@ func watchedNeeds(t *testing.T) (*watched, *slowRead) {
 		w.srv.WatchKoto(t.TempDir(), nil)
 	})
 	koto.none(t, "with no window's word")
-	w.srv.watch.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
+	w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
 	return w, koto.next(t, "anchor-s1")
 }
 
@@ -118,7 +118,7 @@ func TestTheClockSetWhileKotoRests(t *testing.T) {
 				},
 			})
 		})
-		w.srv.watch.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
+		w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
 		return w, koto, set, looked, asked
 	}
 

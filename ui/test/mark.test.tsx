@@ -1,12 +1,12 @@
 // A session's state is drawn as a shape and its word (src/Mark.tsx). These
-// tests hold what the drawing promises: nine states whose shapes differ
-// without colour, but for gone and refused, which share the design's m-gone,
-// and are the visual design's, a word a screen reader hears once, no
-// inline style, and the stylesheet's side of it, where each shape takes its
-// state's token on the surface it sits on and the Working arc stops, still
-// drawn, under reduced motion. A need's two stop marks (StopMark, stopped on
-// this and not stopped on this) join them: all eleven drawings differ, but for gone
-// and refused. The tests run from ui/, as scripts/test.mjs starts them.
+// tests hold what the drawing promises: eight states whose shapes differ
+// without colour and are the visual design's, whose words differ too, a word a
+// screen reader hears once, no inline style, and the stylesheet's side of it,
+// where each shape takes its state's token on the surface it sits on, gold is
+// the Waiting on you state's alone, and the Working arc stops, still drawn,
+// under reduced motion. A need's two stop marks (StopMark, stopped on this and
+// not stopped on this) join them: all ten drawings differ. The tests run from
+// ui/, as scripts/test.mjs starts them.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -23,33 +23,21 @@ function entry(id: string, mark: MarkValue, over: Partial<TaskEntry> = {}): Task
   return { id, name: id, created: null, agent: "claude", workspace_root: "/ws", mark, ...over };
 }
 
-// The nine states a session is drawn in, each with the class, the word and
-// the design's symbol it should show. The refused one keeps the mark value
-// the core still reports for it, your_turn. Gone is a session niwa says no
-// longer exists; it shares m-gone with the refused one, whose reason says
-// the same thing. Waiting is the gold diamond with
-// an exclamation mark knocked out, the design's symbol for a session asking
-// the person something. Waiting, the ring with a clock hand, is drawn from a
-// stopped session's wait rather than its mark value: the session is at its
-// turn, armed on something that isn't the person. Unarmed, the danger
-// triangle, is drawn from a wait too: the session isn't interactive and
+// The eight states a session is drawn in, each with the class, the word and
+// the design's symbol it should show. Will resume, the ring with a clock
+// hand, is drawn from a stopped session's wait rather than its mark value: the
+// session is at its turn, armed on something that isn't the person. Stuck, the
+// danger triangle, is drawn from a wait too: the session isn't interactive and
 // stopped with nothing that will wake it.
 const states: { state: string; task: TaskEntry; className: string; word: string; symbol: string; wait?: WaitMarkValue }[] = [
   { state: "working", task: entry("row-a", "working"), className: "mark-working", word: "Working", symbol: "m-working" },
-  { state: "your turn", task: entry("row-b", "your_turn"), className: "mark-your-turn", word: "Your turn", symbol: "m-you" },
+  { state: "replied", task: entry("row-b", "your_turn"), className: "mark-replied", word: "Replied", symbol: "m-replied" },
   { state: "not running", task: entry("row-c", "not_running"), className: "mark-not-running", word: "Not running", symbol: "m-off" },
-  { state: "unknown", task: entry("row-d", "unknown"), className: "mark-unknown", word: "Unknown", symbol: "m-unknown" },
-  {
-    state: "refused",
-    task: entry("row-e", "your_turn", { can_message: false, message_reason: "instance-gone" }),
-    className: "mark-refused",
-    word: "Instance gone",
-    symbol: "m-gone",
-  },
-  { state: "waiting", task: entry("row-f", "waiting"), className: "mark-asks", word: "Waiting on you", symbol: "m-perm" },
+  { state: "can't tell", task: entry("row-d", "unknown"), className: "mark-unknown", word: "Can't tell", symbol: "m-unknown" },
+  { state: "waiting on you", task: entry("row-f", "waiting"), className: "mark-asks", word: "Waiting on you", symbol: "m-perm" },
   { state: "gone", task: entry("row-g", "gone"), className: "mark-gone", word: "Session gone", symbol: "m-gone" },
-  { state: "wait", task: entry("row-h", "your_turn"), className: "mark-wait", word: "Waiting", symbol: "m-wait", wait: "wait" },
-  { state: "unarmed", task: entry("row-i", "your_turn"), className: "mark-unarmed", word: "Unarmed", symbol: "m-unarmed", wait: "unarmed" },
+  { state: "will resume", task: entry("row-h", "your_turn"), className: "mark-wait", word: "Will resume", symbol: "m-wait", wait: "wait" },
+  { state: "stuck", task: entry("row-i", "your_turn"), className: "mark-stuck", word: "Stuck", symbol: "m-stuck", wait: "unarmed" },
 ];
 
 // waitOf is what a state's wait says, for the row and the header.
@@ -62,10 +50,6 @@ const waits: SessionWaits = new Map(states.flatMap((s): [string, SessionWait][] 
   const w = waitOf(s);
   return w === undefined ? [] : [[s.task.id, w]];
 }));
-
-// SHARED is the one pair of states allowed to draw the same shape: both say
-// the session can't be resumed, and the word tells them apart.
-const SHARED = "refused and gone";
 
 const list: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: states.map((s) => s.task) };
 const noop = () => {};
@@ -80,8 +64,6 @@ interface Drawn {
 // drawn reads the one mark in html: a span.mark holding an svg and then the
 // word, and nothing else.
 function drawn(html: string): Drawn {
-  // A rail row's mark is compact: the same shape and word, the word kept
-  // out of sight.
   const all = [
     ...html.matchAll(
       /<span class="mark (?:compact )?(mark-[a-z-]+)"><svg ([^>]*)>(.*?)<\/svg><span class="mark-word"(?: id="[^"]*")?>([^<]*)<\/span><\/span>/g,
@@ -90,6 +72,19 @@ function drawn(html: string): Drawn {
   assert.equal(all.length, 1, `expected one mark, a shape followed by its word, in: ${html}`);
   const m = all[0] as RegExpMatchArray;
   return { className: m[1] ?? "", svg: m[2] ?? "", shape: m[3] ?? "", word: (m[4] ?? "").replace("&#x27;", "'") };
+}
+
+// rowDrawn reads a list row: its mark, a shape with no word beside it, and the
+// state's word at the row's end, both in the state's class. Waiting on you comes
+// in two parts, since a deep row shows its beginning alone.
+function rowDrawn(html: string): Drawn {
+  const marks = [...html.matchAll(/<span class="mark compact (mark-[a-z-]+)"><svg ([^>]*)>(.*?)<\/svg><\/span>/g)];
+  assert.equal(marks.length, 1, `expected one mark, a shape alone, in: ${html}`);
+  const word = /<span class="state-word (mark-[a-z-]+)">([^<]*)(?:<span class="word-rest">([^<]*)<\/span>)?<\/span><\/button>$/.exec(html);
+  assert.ok(word !== null, `the state's word doesn't end the row: ${html}`);
+  const m = marks[0] as RegExpMatchArray;
+  assert.equal(word[1], m[1], "the shape and the word are one state's");
+  return { className: m[1] ?? "", svg: m[2] ?? "", shape: m[3] ?? "", word: `${word[2] ?? ""}${word[3] ?? ""}`.replace("&#x27;", "'") };
 }
 
 // rows splits the list's markup into each session's button.
@@ -116,13 +111,12 @@ function geometry(shape: string): string {
   return shape.replace(/\s(class|fill|stroke|opacity)="[^"]*"/g, "");
 }
 
-// sameDrawing names each pair of states whose drawings are equal, but for
-// the one pair SHARED allows.
+// sameDrawing names each pair of states whose drawings are equal.
 function sameDrawing(shapes: [string, string][]): string[] {
   const same: string[] = [];
   shapes.forEach(([a, x], i) => {
     for (const [b, y] of shapes.slice(i + 1)) {
-      if (geometry(x) === geometry(y) && `${a} and ${b}` !== SHARED) {
+      if (geometry(x) === geometry(y)) {
         same.push(`${a} and ${b}`);
       }
     }
@@ -153,10 +147,10 @@ function times(text: string, word: string): number {
   return text.split(word).length - 1;
 }
 
-test("each state shows its shape followed by its word, in the rail's rows and in the conversation's header", () => {
+test("each state shows the same shape and word in the rail's rows and in the conversation's header", () => {
   const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected={null} failed={false} onSelect={noop} />));
   for (const s of states) {
-    const row = drawn(b.get(s.task.name) ?? "");
+    const row = rowDrawn(b.get(s.task.name) ?? "");
     assert.equal(row.className, s.className, `${s.state}, in its row`);
     assert.equal(row.word, s.word, `${s.state}, in its row`);
     const head = drawn(header(s.task, waitOf(s)));
@@ -166,25 +160,25 @@ test("each state shows its shape followed by its word, in the rail's rows and in
   }
 });
 
-test("the nine shapes differ with their classes and colours taken away, but for gone and refused", () => {
+test("the eight states share no shape, with classes and colours taken away, and no word", () => {
   const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape]);
   assert.deepEqual(sameDrawing(shapes), []);
   for (const [state, shape] of shapes) {
     assert.notEqual(geometry(shape), "", `${state} draws nothing`);
   }
-  const shape = (state: string) => geometry(shapes.find(([s]) => s === state)?.[1] ?? "");
-  assert.equal(shape("gone"), shape("refused"), "gone and refused share m-gone");
+  assert.equal(new Set(states.map((s) => s.word)).size, 8);
+  assert.equal(new Set(states.map((s) => s.className)).size, 8);
 });
 
 test("one state's drawing copied onto another is caught, whatever its class and colour", () => {
   const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape]);
   const [, hollow] = shapes[2] as [string, string];
   const copied = shapes.map(([state, shape]): [string, string] =>
-    state === "unknown" ? [state, hollow.replace('fill="none"', 'fill="none" class="other"').replace("currentColor", "red")] : [state, shape],
+    state === "can't tell" ? [state, hollow.replace('fill="none"', 'fill="none" class="other"').replace("currentColor", "red")] : [state, shape],
   );
-  assert.deepEqual(sameDrawing(copied), ["not running and unknown"]);
-  // Gone matching any state but refused is caught too.
-  for (const [target] of shapes.filter(([state]) => state !== "gone" && state !== "refused")) {
+  assert.deepEqual(sameDrawing(copied), ["not running and can't tell"]);
+  // Gone matching any other state is caught too.
+  for (const [target] of shapes.filter(([state]) => state !== "gone")) {
     const [, slashed] = shapes.find(([state]) => state === "gone") as [string, string];
     const onto = shapes.map(([state, shape]): [string, string] => [state, state === target ? slashed : shape]);
     const caught = sameDrawing(onto);
@@ -234,11 +228,8 @@ test("each shape is 14 pixels square and hidden from assistive technology", () =
 test("a row's and the header's accessible text holds the state's word exactly once", () => {
   const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected={null} failed={false} onSelect={noop} />));
   for (const s of states) {
-    // A wait's line is heard too, and says "Waiting on" itself: the mark's
-    // word is counted without it.
-    const unlined = (text: string) => text.replace(waitOf(s)?.line ?? "\0", " ");
-    assert.equal(times(unlined(spoken(b.get(s.task.name) ?? "")), s.word), 1, `${s.state}, in its row`);
-    assert.equal(times(unlined(spoken(header(s.task, waitOf(s)))), s.word), 1, `${s.state}, in the header`);
+    assert.equal(times(spoken(b.get(s.task.name) ?? ""), s.word), 1, `${s.state}, in its row`);
+    assert.equal(times(spoken(header(s.task, waitOf(s))), s.word), 1, `${s.state}, in the header`);
   }
   // The count sees a word that only the hidden shape holds, and one said twice.
   assert.equal(times(spoken('<span class="mark"><svg aria-hidden="true"><title>Working</title></svg></span>'), "Working"), 0);
@@ -246,58 +237,57 @@ test("a row's and the header's accessible text holds the state's word exactly on
   assert.equal(times(spoken('<span class="mark" aria-label="Working"><span>Working</span></span>'), "Working"), 2);
 });
 
-test("a session that can't take messages shows the dashed circle with a slash and its reason's word, never the diamond", () => {
-  const diamond = drawn(renderToStaticMarkup(<Mark task={entry("y", "your_turn")} />)).shape;
-  const slashed = drawn(renderToStaticMarkup(<Mark task={(states[4] as (typeof states)[number]).task} />)).shape;
-  for (const [reason, word] of [
-    ["instance-gone", "Instance gone"],
-    ["job-entry-gone", "Session gone"],
-    ["transcript-gone", "Record gone"],
-    ["unknown-target", "Unknown to niwa"],
-    ["some-later-reason", "Can't take messages"],
-    ["", "Can't take messages"],
-    // A reason that is a name every object has still reads as no word of its own.
-    ["toString", "Can't take messages"],
+test("a session that can't take messages reads Session gone when a part of it is gone, and Can't tell for any other reason", () => {
+  const gone = drawn(renderToStaticMarkup(<Mark task={entry("g", "gone")} />));
+  const unknown = drawn(renderToStaticMarkup(<Mark task={entry("u", "unknown")} />));
+  assert.equal(gone.word, "Session gone");
+  assert.equal(unknown.word, "Can't tell");
+  for (const [reason, want] of [
+    ["instance-gone", gone],
+    ["job-entry-gone", gone],
+    ["transcript-gone", gone],
+    ["unknown-target", unknown],
+    ["some-later-reason", unknown],
+    ["", unknown],
+    // A reason that is a name every object has is no reason niwa gives.
+    ["toString", unknown],
   ] as const) {
     for (const mark of ["your_turn", "waiting", "working", "not_running", "unknown"] as const) {
       const d = drawn(renderToStaticMarkup(<Mark task={entry("g", mark, { can_message: false, message_reason: reason })} />));
-      assert.equal(d.word, word, `${reason} on ${mark}`);
-      assert.equal(d.className, "mark-refused", `${reason} on ${mark}`);
-      assert.equal(d.shape, slashed, `${reason} on ${mark}`);
-      assert.notEqual(d.shape, diamond);
+      assert.deepEqual(d, want, `${reason} on ${mark}`);
     }
+    // A wait read before the refusal doesn't hide it.
+    assert.deepEqual(drawn(renderToStaticMarkup(<Mark task={entry("g", "your_turn", { can_message: false, message_reason: reason })} wait="waiting" />)), want, `${reason} with a wait`);
   }
   // A gone session reads Session gone whatever niwa refused it with.
-  const gone = drawn(renderToStaticMarkup(<Mark task={entry("g", "gone", { can_message: false, message_reason: "instance-gone" })} />));
-  assert.equal(gone.className, "mark-gone");
-  assert.equal(gone.word, "Session gone");
+  assert.deepEqual(drawn(renderToStaticMarkup(<Mark task={entry("g", "gone", { can_message: false, message_reason: "unknown-target" })} />)), gone);
   // No reason at all still counts as refused; can_message true or absent doesn't.
-  assert.equal(drawn(renderToStaticMarkup(<Mark task={entry("g", "your_turn", { can_message: false })} />)).word, "Can't take messages");
-  assert.equal(drawn(renderToStaticMarkup(<Mark task={entry("g", "your_turn", { can_message: true, message_reason: "instance-gone" })} />)).word, "Your turn");
+  assert.deepEqual(drawn(renderToStaticMarkup(<Mark task={entry("g", "your_turn", { can_message: false })} />)), unknown);
+  assert.equal(drawn(renderToStaticMarkup(<Mark task={entry("g", "your_turn", { can_message: true, message_reason: "instance-gone" })} />)).word, "Replied");
 });
 
-test("a mark value the page doesn't know draws the Unknown shape and word", () => {
+test("a mark value the page doesn't know draws the Can't tell shape and word", () => {
   const unknown = drawn(renderToStaticMarkup(<Mark task={entry("u", "unknown")} />));
   for (const value of ["thinking", "", "toString", "constructor"]) {
     assert.deepEqual(drawn(renderToStaticMarkup(<Mark task={entry("o", value as MarkValue)} />)), unknown, value);
   }
 });
 
-test("while the connection is lost every row draws the Unknown shape and word, a refused session's included", () => {
+test("while the connection is lost every row draws the Can't tell shape and word, a gone session's included", () => {
   const unknown = drawn(renderToStaticMarkup(<Mark task={entry("u", "unknown")} />));
   const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list, { lost: true })} selected={null} failed={false} lost onSelect={noop} />));
   assert.equal(b.size, states.length);
   for (const s of states) {
-    assert.deepEqual(drawn(b.get(s.task.name) ?? ""), unknown, s.state);
+    const row = rowDrawn(b.get(s.task.name) ?? "");
+    assert.deepEqual([row.className, row.shape, row.word], [unknown.className, unknown.shape, unknown.word], s.state);
   }
 });
 
 test("no mark carries a style attribute", () => {
   const html =
     renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task, waitOf(s))).join("");
-  // Each state's row and header, and the band's: the Waiting session's tree
-  // heading and its wait, and the three at their turn under Turn ended.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 5);
+  // Each state's row and header.
+  assert.equal(times(html, '<span class="mark '), states.length * 2);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
@@ -319,14 +309,13 @@ function value(selector: string, property: string, media: string | null = null):
 // The token each state's shape takes on the main area and on the rail.
 const colours: Record<string, [string, string]> = {
   "mark-working": ["--working", "--rail-working"],
-  "mark-your-turn": ["--waiting-mark", "--rail-waiting"],
-  "mark-asks": ["--waiting-mark", "--rail-waiting"],
+  "mark-replied": ["--working", "--rail-working"],
+  "mark-asks": ["--waiting-mark", "--rail-waiting-mark"],
   "mark-not-running": ["--off", "--rail-off"],
   "mark-unknown": ["--off", "--rail-off"],
-  "mark-refused": ["--off", "--rail-off"],
   "mark-gone": ["--off", "--rail-off"],
   "mark-wait": ["--idle", "--rail-idle"],
-  "mark-unarmed": ["--danger", "--rail-danger"],
+  "mark-stuck": ["--danger", "--rail-danger"],
 };
 
 test("each shape takes its state's token on the main area and the rail's variant on the rail", () => {
@@ -338,16 +327,26 @@ test("each shape takes its state's token on the main area and the rail's variant
   // The word keeps a text colour: the mark tokens are held to 3:1 only.
   assert.equal(value(".mark", "color"), "var(--ink-2)");
   assert.equal(value(".tasks .mark", "color"), "var(--rail-ink-2)");
+  assert.equal(value(".state-word", "color"), "var(--rail-ink-2)");
+  // Only the two states that need someone have words in a colour of their own.
+  const coloured = rules.flatMap((r) => r.selectors.filter((s) => s.startsWith(".state-word.") && r.declarations.some((d) => d.property === "color")));
+  assert.deepEqual(coloured.sort(), [".state-word.mark-asks", ".state-word.mark-stuck"]);
+  assert.equal(value(".state-word.mark-asks", "color"), "var(--rail-waiting)");
+  assert.equal(value(".state-word.mark-stuck", "color"), "var(--rail-danger)");
 });
 
-test("the parts knocked out of the Waiting diamond take the surface the mark sits on", () => {
-  assert.equal(value(".mark-knock", "fill"), "var(--canvas)", "in the header, on the canvas");
-  assert.equal(value(".tasks .mark-knock", "fill"), "var(--rail)", "in a row on the rail");
-  assert.equal(value(".tasks .task.selected .mark-knock", "fill"), "var(--rail-selected)", "in the selected row");
-  // Only Waiting has knocked-out parts.
+test("only Waiting on you is gold: its diamond and sign keep one pair of colours on every surface", () => {
+  assert.equal(value(".mark-asks .mark-gold", "fill"), "var(--waiting-fill)");
+  assert.equal(value(".mark-asks .mark-sign", "fill"), "var(--on-waiting-fill)");
+  // No rule gives the two another colour where the mark sits on something else.
+  const filled = rules.flatMap((r) => r.selectors.filter((s) => /\.mark-(gold|sign)\b/.test(s)));
+  assert.deepEqual(filled.sort(), [".mark-asks .mark-gold", ".mark-asks .mark-sign"]);
   for (const s of states) {
     const { shape } = drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />));
-    assert.equal(shape.includes("mark-knock"), s.state === "waiting", s.state);
+    assert.equal(/mark-(gold|sign)/.test(shape), s.state === "waiting on you", s.state);
+    assert.ok(!shape.includes("mark-knock"), `${s.state} has a part knocked out`);
+    const gold = (colours[s.className] ?? []).some((token) => token.includes("waiting"));
+    assert.equal(gold, s.state === "waiting on you", `${s.state}'s colour`);
   }
 });
 
@@ -375,7 +374,7 @@ test("contrast.json holds every mark colour as a mark pair on each surface it is
   const lowered = tokens.replace("--rail-off: #A3AEC8;", "--rail-off: #4A5A86;");
   assert.notEqual(lowered, tokens);
   const failures = checkContrast(lowered, config, "src/tokens.css").failures;
-  assert.ok(failures.some((f) => f.startsWith("light: --rail-off on --rail is ") && f.endsWith("too low")), failures.join("\n"));
+  assert.ok(failures.some((f) => f.startsWith("dark: --rail-off on --rail is ") && f.endsWith("too low")), failures.join("\n"));
 });
 
 test("the Working arc turns, the ring doesn't, and under reduced motion the arc stops and stays drawn", () => {
@@ -411,16 +410,16 @@ function stopDrawn(stop: StopValue): Drawn {
   return drawn(renderToStaticMarkup(<StopMark stop={stop} />));
 }
 
-test("the eleven drawings, the nine states' and the two need marks', all differ, but for gone and refused", () => {
+test("the ten drawings, the eight states' and the two need marks', all differ", () => {
   const shapes: [string, string][] = [
     ...states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape]),
     ...stops.map((s): [string, string] => [s.word, stopDrawn(s.stop).shape]),
   ];
-  assert.equal(shapes.length, 11);
+  assert.equal(shapes.length, 10);
   assert.deepEqual(sameDrawing(shapes), []);
   // A need mark copied onto a state is caught.
-  const copied = shapes.map(([name, shape]): [string, string] => [name, name === "your turn" ? (shapes[9] as [string, string])[1] : shape]);
-  assert.deepEqual(sameDrawing(copied), ["your turn and Session is stopped on this"]);
+  const copied = shapes.map(([name, shape]): [string, string] => [name, name === "replied" ? (shapes[8] as [string, string])[1] : shape]);
+  assert.deepEqual(sameDrawing(copied), ["replied and Session is stopped on this"]);
 });
 
 test("a need mark is a shape followed by its word, the visual design's symbol, 14 pixels square and hidden, its word heard once", () => {
@@ -444,16 +443,13 @@ test("a need mark is a shape followed by its word, the visual design's symbol, 1
   assert.ok(stopDrawn("holding").shape.includes("mark-knock"), "holding has its bars knocked out");
 });
 
-test("the need marks are gold, on the main area and on a need in the band, where the knocked-out bars take the need's tint", () => {
+test("the need marks are gold, on a card and on the canvas", () => {
   for (const s of stops) {
     assert.equal(value(`.${s.className} .mark-shape`, "color"), "var(--waiting-mark)", s.word);
-    assert.equal(value(`.tasks .band-need .${s.className} .mark-shape`, "color"), "var(--rail-waiting)", `${s.word}, in the band`);
   }
-  assert.equal(value(".tasks .band-need .mark-knock", "fill"), "var(--rail-waiting-tint)");
   const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
   const has = (fg: string, bg: string) => config.pairs.some((p) => p.fg === fg && p.bg === bg && p.kind === "mark");
   for (const bg of ["--canvas", "--surface"]) {
     assert.ok(has("--waiting-mark", bg), `--waiting-mark on ${bg}`);
   }
-  assert.ok(has("--rail-waiting", "--rail-waiting-tint"), "--rail-waiting on the band need's tint");
 });

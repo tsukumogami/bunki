@@ -34,7 +34,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
 | [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
-| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
+| [ui-views.md](docs/notes/ui-views.md) | the rail, the count, the home view, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
 | [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, the workspace chooser, navigation, preload, notifications, quitting, fuses, and how bunki-core itself shuts down |
 | [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, or what it checks |
@@ -123,6 +123,7 @@ go test -run TestLoadWaits -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
+go test -run TestFeedSchema -v ./core/cmd/bunki-core
 go test -count=1 -run '^TestIdleCost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
 grep -E '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt" || { echo "the processor time of an idle core wasn't measured"; exit 1; }
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
@@ -139,9 +140,9 @@ grep -q -e '^--- PASS: TestPullRequestKindsAreSkills' "$RUNNER_TEMP/kinds.txt" |
 The last two need `BUNKI_TEST_SHIRABE` to name a checkout of
 `tsukumogami/shirabe` at v0.75.0, which CI fetches into `_shirabe`; nothing
 from it is run. Without the variable the test says it's skipped, and the
-`grep` then fails.
+`grep` fails.
 
-Set `RUNNER_TEMP` to any scratch directory when running these locally.
+Locally, set `RUNNER_TEMP` to any scratch directory.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
@@ -230,8 +231,8 @@ Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/ins
 puts the host's runtime back.
 
 The window list's check, then the release configuration, from the repository
-root with goreleaser v2 (Node 22 and Go as above). The snapshot build runs the page's install and build itself,
-then builds the four embedded binaries into `dist/`. goreleaser writes no
+root with goreleaser v2 (Node 22 and Go as above). The snapshot build installs and builds the page itself,
+then the four embedded binaries into `dist/`. goreleaser writes no
 checksums file: `packaging/checksums.sh` writes one `checksums.txt` over a
 folder of assets, as the release does over all of them. The checks after it
 use `sha256sum`, as on Linux, and need `RUNNER_TEMP` set as for the core:
