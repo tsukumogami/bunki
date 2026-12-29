@@ -41,12 +41,13 @@ One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
 fill turns to `--hover`, then `--press`, and nothing else changes, but for
 the three dots in a conversation's header (`.head-button`): drawn in `--ink-2`,
-they turn to `--ink` too, by a rule beside the shared one. They're the design's
-icon button, which is grey so that it stays behind the session's name and takes
-the text's ink once a person reaches for it. The button that removes a session
-has `--danger-hover` and `--danger-press`: the design's red a step lighter
-under the pointer and a step darker while pressed, so the two can be told
-apart from each other and from the button at rest, in light and dark alike. A link in
+they turn to `--ink` too, by a rule beside the shared one. They're grey so
+that they stay behind the session's name, and take the text's ink once a person
+reaches for them. The button that removes a session has `--danger-hover` and
+`--danger-press`: `--danger` 8% lighter under the pointer and 8% darker while
+pressed, in light and dark alike. Before, the light button got darker both
+times, so a press looked like more of the same, while the dark one got lighter
+and then darker, by larger steps. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
