@@ -1323,10 +1323,18 @@ test("a toggle is its row's last 24 pixels, as tall as the row, with its ring in
     "and on a row with the focus with its ring",
   );
   assert.deepEqual(
-    ["border", "border-left", "border-radius", "mask"].map((p) => declared(".task.holds-selected ~ .tree-toggle:not(:focus-visible)", p)),
+    ["border", "border-left", "border-radius", "mask"].map((p) => declared(".task.holds-selected:not(:focus-visible) ~ .tree-toggle:not(:focus-visible)", p)),
     ["1px solid transparent", "0", "0 var(--r-2) var(--r-2) 0", "linear-gradient(var(--rail-ink) 0 0) padding-box"],
-    "a dashed line is the row's own, with the fill inside it",
+    "a dashed line is the row's own, with the fill inside it, and a ring is whole",
   );
+  assert.equal(declared(".task.selected ~ .tree-toggle:focus-visible", "border-radius"), "var(--r-2)", "the toggle's own ring is round there too");
+  // No rule, for a finger or not, takes a part of the toggle from a press, on a
+  // dashed row or any other. A mask doesn't.
+  const lessened = ["pointer-events", "clip-path", "clip", "visibility", "transform", "scale"];
+  const cut = (readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n) => n.type === "rule") as StyleRule[]).filter(
+    (r) => r.selectors.some((s) => /\.tree-(toggle|node|children)[^ >~+]*$/.test(s)) && r.declarations.some((d) => lessened.includes(d.property) || (d.property === "display" && d.value === "none")),
+  );
+  assert.deepEqual(cut.map((r) => r.selectors), [], "the whole toggle takes presses");
   const at = (selector: string) => RAIL_RULES.findIndex((r) => r.selectors.length === 1 && r.selectors[0] === selector);
   assert.ok(at(".task:focus-visible ~ .tree-toggle") > at(".task.selected ~ .tree-toggle"), "on a selected row the ring wins, being the later rule");
   assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"), "-2px", "the part that scrolls would cut a ring outside it");

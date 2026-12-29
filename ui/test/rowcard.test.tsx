@@ -406,11 +406,99 @@ test("a press on the card does nothing to what lies under it, however long it's 
   });
 });
 
-test("for 700 ms after a card went, its place takes no press, and other places do", async (t) => {
+// point has the pointer at a place, over an element.
+const point = (el: FakeElement, x: number, y: number) => send(el, "pointermove", { pointerType: "mouse", clientX: x, clientY: y });
+
+test("a second press where a card was pressed does nothing, by mouse or finger", async (t) => {
+  for (const pointerType of ["mouse", "touch"]) {
+    await laidOut(t, async (page, clock) => {
+      await focus(page.row("one"));
+      const at = { clientX: LIST + 20, clientY: TOP + 10, detail: 1, pointerType };
+      await send(cardOf(), "pointerdown", { ...at, timeStamp: clock.now });
+      assert.equal(cards().length, 0, "the card goes");
+      await send(page.fold, "pointerup", { ...at, timeStamp: clock.now + 60 });
+      await send(page.fold, "click", { ...at, timeStamp: clock.now + 60 });
+      assert.ok(!(await press(page.fold, at.clientX, at.clientY, clock.now + 250)), pointerType);
+      assert.equal(page.left, "list");
+    });
+  }
+});
+
+// corner is the card's upper left corner in the window.
+const corner = () => (cardOf() as unknown as { getBoundingClientRect: () => { left: number; top: number } }).getBoundingClientRect();
+
+// jump takes the pointer from a row straight to a place, in one step, as a fast
+// mouse does: the page draws only after it's there.
+async function jump(from: FakeElement, to: FakeElement, x: number, y: number): Promise<void> {
+  await act(async () => {
+    for (const [el, type] of [[from, "pointerout"], [to, "pointerover"], [to, "pointermove"]] as const) {
+      const event = new FakeEvent(type, { clientX: x, clientY: y });
+      Reflect.set(event, "pointerType", "mouse");
+      el.dispatchEvent(event);
+    }
+  });
+}
+
+test("a pointer that leaves the row straight into the card's place can press there at once", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    await enter(page.row("one"));
+    await clock.tick(REST_MS);
+    const [x, y] = [LIST + 20, TOP + 10];
+    const { left, top } = corner();
+    assert.ok(x > left && y > top, "it's the card's place");
+    await jump(page.row("one"), page.fold, x, y);
+    assert.equal(cards().length, 0, "the card went with the row");
+    assert.ok(await press(page.fold, x, y, clock.now), "the first press");
+    assert.equal(page.left, "bar");
+  });
+});
+
+test("the message box gets the focus with the first press after a row whose card lay over it was pressed", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    await enter(page.row("two"));
+    await clock.tick(REST_MS);
+    const { left, top } = corner();
+    assert.ok(left > LIST && top > 0, "the card is beside the list");
+    assert.ok(await press(page.row("two"), 20, TOP + ROW + 5, clock.now), "the row opens its session");
+    assert.equal(cards().length, 0);
+    const box = elements(page.root).find((e) => e.localName === "textarea");
+    assert.ok(box !== undefined, "the message box is there");
+    const at = { clientX: left + 20, clientY: top + 20, detail: 1, timeStamp: clock.now + 200 };
+    await jump(page.row("two"), box, at.clientX, at.clientY);
+    await send(box, "pointerdown", at);
+    // The browser gives the focus on mousedown, unless it's stopped.
+    if (!(await send(box, "mousedown", at)).defaultPrevented) {
+      box.focus();
+    }
+    same(page.focused, box, "it has the focus");
+  });
+});
+
+test("a card that goes, moves or gets smaller away from the pointer leaves no wait", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    const inside: [number, number] = [LIST + 20, TOP + 100];
+    await point(page.fold, LIST + 20, TOP + 500);
+    await focus(page.row("one"));
+    clock.card = 40;
+    await act(async () => document.dispatchEvent(new FakeEvent("scroll") as unknown as Event));
+    assert.ok(await press(page.fold, ...inside, clock.now + 1), "the part it gave up");
+    assert.equal(page.left, "bar");
+  });
+  await laidOut(t, async (page, clock) => {
+    await point(page.fold, LIST + 20, TOP + 500);
+    await focus(page.row("one"));
+    await key(page.row("one"), "Escape");
+    assert.ok(await press(page.fold, LIST + 20, TOP + 10, clock.now + 1), "gone with Escape");
+    assert.equal(page.left, "bar");
+  });
+});
+
+test("for 700 ms after a card went from under the pointer, its place takes no press, and other places do", async (t) => {
   assert.equal(SETTLE_MS, 700);
   await laidOut(t, async (page, clock) => {
     const inside: [number, number] = [LIST + 20, TOP + 10];
     await focus(page.row("one"));
+    await point(cardOf(), ...inside);
     await key(page.row("one"), "Escape");
     assert.equal(cards().length, 0);
     assert.ok(!(await press(page.fold, ...inside, clock.now + 699)), "at 699 ms");
@@ -429,6 +517,7 @@ test("for 700 ms after a card went, its place takes no press, and other places d
 test("a key presses a button in the place a card left at once", async (t) => {
   await laidOut(t, async (page, clock) => {
     await focus(page.row("one"));
+    await point(cardOf(), LIST + 20, TOP + 10);
     await key(page.row("one"), "Escape");
     // The browser gives a click that a key made the button's own place.
     const click = await send(page.fold, "click", { clientX: LIST + 20, clientY: TOP + 10, timeStamp: clock.now + 1, detail: 0 });
@@ -437,11 +526,12 @@ test("a key presses a button in the place a card left at once", async (t) => {
   });
 });
 
-test("a card that moves or gets smaller leaves a place that takes no press", async (t) => {
+test("a card that moves or gets smaller under the pointer leaves a place that takes no press", async (t) => {
   await laidOut(t, async (page, clock) => {
     // Smaller: the lower part it gave up.
     await focus(page.row("one"));
     const lower: [number, number] = [LIST + 20, TOP + 100];
+    await point(cardOf(), ...lower);
     clock.card = 40;
     await act(async () => document.dispatchEvent(new FakeEvent("scroll") as unknown as Event));
     assert.equal(cards().length, 1);
