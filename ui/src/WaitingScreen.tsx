@@ -8,7 +8,7 @@ import type { BandTree, NeedsBand, Rail } from "./lineage";
 import type { MenuItem } from "./Menu";
 import { WaitingCards } from "./WaitingCards";
 import { cardsOf, countName, howMany, type Waiting } from "./waitingCount";
-import { useInPlace } from "./WaitingTrees";
+import { useInPlace } from "./inPlace";
 
 // WaitingCount is the one button over the session list that says how many
 // sessions wait on the person and opens the Waiting screen. It's always there
@@ -70,7 +70,8 @@ export function WaitingWords({ band, waiting, className }: { band: NeedsBand; wa
 
 interface Props {
   rail: Rail;
-  // trees and asks are App's, as for the home view.
+  // trees are what waits on the person as drawn (useShownTrees), and asks what
+  // they did to each question. App keeps both, so they outlive this screen.
   trees: readonly BandTree[];
   asks: AskStates;
   onSelect: (id: string) => void;
@@ -92,7 +93,7 @@ export function WaitingScreen({ rail, trees, asks, onSelect, fetchFn, tick, onRe
   const { arranged, band, waits, waiting } = rail;
   const { lost } = arranged;
   const workspaces = new Set([...arranged.placed.values()].map((p) => p.workspace)).size > 1;
-  const inPlace = useInPlace(trees, [], { fetchFn, tick, lost, onRefused, onAnswered });
+  const inPlace = useInPlace(trees, { fetchFn, tick, lost, onRefused, onAnswered });
   const screen = useRef<HTMLElement | null>(null);
   const at = now ?? Date.now();
   const cards = useCardOrder(cardsOf(trees), { conversations: inPlace.conversations, asks, lost, reading: band.state === "reading" || band.state === "some_reading", now: at, screen });

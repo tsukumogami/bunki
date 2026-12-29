@@ -102,6 +102,38 @@ test("opened with the mouse the menu itself has the focus, and the first arrow g
   });
 });
 
+test("Escape held down closes the menu and does nothing more until it's pressed again", async () => {
+  await withView(<Menu onRemove={noop} />, async (view) => {
+    for (const letGo of [true, false]) {
+      await view.press(MORE);
+      assert.equal((await view.key("Escape")).defaultPrevented, true);
+      closed(view, "Escape");
+      for (let i = 0; i < 2; i++) {
+        assert.equal((await view.key("Escape", { repeat: true })).defaultPrevented, true, "the key is still down");
+      }
+      assert.equal(view.escapes, 0, "the page goes home on none of them");
+      if (letGo) {
+        await view.send(view.button(MORE), "keyup", { key: "Escape" });
+        assert.equal((await view.key("Escape", { repeat: true })).defaultPrevented, false, "nothing waits once it's let go of");
+      }
+      assert.equal((await view.key("Escape")).defaultPrevented, false, "the next press is the page's");
+      assert.equal((await view.key("Escape", { repeat: true })).defaultPrevented, false);
+      assert.equal(view.escapes, letGo ? 3 : 2);
+      view.escapes = 0;
+    }
+  });
+});
+
+test("an Escape that ends the composing of a letter closes nothing", async () => {
+  await withView(<Menu onRemove={noop} />, async (view) => {
+    await view.press(MORE);
+    assert.equal((await view.key("Escape", { isComposing: true })).defaultPrevented, false, "it's the keyboard's");
+    assert.ok(view.role("menu") !== undefined, "the menu stays");
+    assert.equal((await view.key("Escape")).defaultPrevented, true, "the next Escape is the menu's");
+    closed(view, "Escape");
+  });
+});
+
 test("Escape closes only the menu, and it and Tab give the focus back to the dots", async () => {
   await withView(<Menu onRemove={noop} />, async (view) => {
     for (const [key, init, taken] of [
@@ -115,6 +147,7 @@ test("Escape closes only the menu, and it and Tab give the focus back to the dot
       assert.ok(focused() === view.button(MORE), key);
       assert.equal(event.defaultPrevented, taken, `${key}: the page's own Escape and the browser's Tab`);
     }
+    assert.equal(view.escapes, 0, "the page's own Escape came too late");
     assert.equal((await view.key("Escape")).defaultPrevented, false, "a closed menu takes no Escape");
   });
 });
@@ -212,18 +245,21 @@ test("where the menu stood, a double click's second click reaches nothing for a 
   t.mock.timers.enable({ apis: ["setTimeout"] });
   Reflect.set(FakeElement.prototype, "getBoundingClientRect", () => ({ top: 50, left: 300, width: 200, height: 74 }));
   try {
-    await withView(<Menu onRemove={noop} />, async (view) => {
+    await withView(<Whole removal={new Asked().removal()} />, async (view) => {
       await view.press(MORE);
       await view.press(ASK_REMOVE);
-      const cover = view.all("press-cover")[0];
+      const cover = view.covers()[0];
       assert.ok(cover);
+      const under = view.all("under")[0];
+      assert.ok(under?.hasAttribute("inert"), "the header is under the question");
+      assert.ok(!view.root.contains(cover), "no part of the page that turns inert has the cover");
       const style = Reflect.get(cover, "style") as Record<string, string>;
       assert.deepEqual([style.top, style.left, style.width, style.height], ["50px", "300px", "200px", "74px"]);
       const { act } = await import("react");
       await act(async () => t.mock.timers.tick(699));
-      assert.equal(view.all("press-cover").length, 1);
+      assert.equal(view.covers().length, 1);
       await act(async () => t.mock.timers.tick(1));
-      assert.equal(view.all("press-cover").length, 0);
+      assert.equal(view.covers().length, 0);
     });
   } finally {
     Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");

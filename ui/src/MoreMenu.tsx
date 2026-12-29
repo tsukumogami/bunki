@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { useEscape } from "./escapeKey";
 import { Icon } from "./Icon";
-import { useCover } from "./pressCover";
+import { keepOnePress, useCover } from "./pressCover";
 
 // The menu's words.
 export const MORE = "More";
@@ -24,10 +25,13 @@ interface Props {
 }
 
 interface Item {
+  id: "tools" | "remove";
   label: string;
   className: string;
   onSelect: () => void;
   disabled: boolean;
+  // keys is the shortcut that does the same. The menu only names it: the
+  // conversation listens for it, open or closed.
   keys?: string;
 }
 
@@ -37,7 +41,7 @@ interface Item {
 // key. What changes in the header while it's open leaves it open.
 export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, removing = false }: Props) {
   // open is what takes the focus as the menu opens: the item at one of its
-  // ends, or, after a press with the mouse, the menu itself, which shows no ring.
+  // ends, or, after a press with the mouse, the menu itself.
   const [open, setOpen] = useState<"first" | "last" | "menu" | null>(null);
   const menu = useRef<HTMLDivElement | null>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
@@ -45,8 +49,8 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
   const { shown: covered, cover } = useCover(menu);
 
   const list: Item[] = [
-    ...(hasTools ? [{ label: toolsShown ? HIDE_TOOLS : SHOW_TOOLS, className: "more-item", onSelect: onTools, disabled: false, keys: "Control+O" }] : []),
-    ...(onRemove !== undefined ? [{ label: ASK_REMOVE, className: "more-item more-remove", onSelect: onRemove, disabled: removing }] : []),
+    ...(hasTools ? [{ id: "tools" as const, label: toolsShown ? HIDE_TOOLS : SHOW_TOOLS, className: "more-item", onSelect: onTools, disabled: false, keys: "Control+O" }] : []),
+    ...(onRemove !== undefined ? [{ id: "remove" as const, label: ASK_REMOVE, className: "more-item more-remove", onSelect: onRemove, disabled: removing }] : []),
   ];
   const usable = list.flatMap((item, i) => (item.disabled ? [] : [i]));
   const count = usable.length;
@@ -78,31 +82,20 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
     setOpen(null);
     button.current?.focus();
   };
+  useEscape(isOpen, close);
 
   useEffect(() => {
     if (!isOpen) {
       return;
     }
-    // It's taken on the way down, before the page's own Escape, which would
-    // otherwise go home.
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        event.preventDefault();
-        close();
-      }
-    };
     const onPress = (event: Event) => {
       const on = event.target as Node | null;
       if (menu.current?.contains(on) !== true && button.current?.contains(on) !== true) {
         setOpen(null);
       }
     };
-    document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPress, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("pointerdown", onPress, true);
-    };
+    return () => document.removeEventListener("pointerdown", onPress, true);
   }, [isOpen]);
 
   if (list.length === 0) {
@@ -164,7 +157,7 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
         <div className="more-menu" id={id} ref={menu} role="menu" tabIndex={-1} aria-label={MORE} onKeyDown={onMenuKey} onBlur={onLeave}>
           {list.map((item, i) => (
             <button
-              key={item.className}
+              key={item.id}
               type="button"
               role="menuitem"
               tabIndex={-1}
@@ -189,12 +182,4 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
       {covered}
     </>
   );
-}
-
-// keepOnePress keeps a key held down from pressing again: what one press opens
-// would take the next one.
-export function keepOnePress(event: ReactKeyboardEvent): void {
-  if (event.repeat && (event.key === "Enter" || event.key === " ")) {
-    event.preventDefault();
-  }
 }

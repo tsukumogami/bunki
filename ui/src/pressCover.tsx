@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { CardPlace, SETTLE_MS } from "./cardPlace";
 
 // Cover is where something stood on the screen when it was pressed. id tells one
@@ -17,8 +18,10 @@ interface Cover {
 // pressed. For SETTLE_MS after cover is called, an empty CardPlace, the guard a
 // permission card has, stands there and takes no press, so the focus doesn't
 // move either. Its place is on the screen, not in the page, since giving the
-// focus back may scroll what's under the pointer. ended resolves once it's gone,
-// at once when there's none.
+// focus back may scroll what's under the pointer. It's drawn at the end of the
+// page's body: what was pressed may stand in a part that turns inert with the
+// press, as the menu does when it opens the question, and an inert box lets a
+// click through. ended resolves once it's gone, at once when there's none.
 export function useCover(covered: RefObject<HTMLElement | null>): { shown: ReactNode; cover: () => void; ended: () => Promise<void> } {
   const [place, setPlace] = useState<Cover | null>(null);
   const last = useRef(0);
@@ -48,10 +51,21 @@ export function useCover(covered: RefObject<HTMLElement | null>): { shown: React
       el.style.height = `${place.height}px`;
     }
   };
-  const shown = place !== null && (
-    <CardPlace key={place.id}>
-      <div className="press-cover" ref={placed} />
-    </CardPlace>
-  );
+  const shown =
+    place !== null &&
+    createPortal(
+      <CardPlace key={place.id} className="press-place">
+        <div className="press-cover" ref={placed} />
+      </CardPlace>,
+      document.body,
+    );
   return { shown, cover, ended: () => ending.current };
+}
+
+// keepOnePress keeps a key held down from pressing again: what one press opens
+// would take the next one.
+export function keepOnePress(event: ReactKeyboardEvent): void {
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+  }
 }

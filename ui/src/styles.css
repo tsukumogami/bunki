@@ -206,7 +206,9 @@ time,
 /* With no room beside the main area the list lies over it, from the bar's
  * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
  * up, over the edge the sheet draws outside itself and the top of its own edge,
- * so the title bar and the list stay one surface. It ends where the sheet ends. */
+ * so the title bar and the list stay one surface. It ends where the sheet ends.
+ * It and the veil lie over the question and the cover (.remove-over,
+ * .press-cover), since the list stays usable while the question is open. */
 .tasks.over {
   z-index: 9;
   margin-bottom: var(--s-2);
@@ -341,6 +343,50 @@ time,
 
 .menu-label {
   flex: 1;
+}
+
+/* Between the menu and the sessions, so it doesn't scroll with them. */
+.find-row {
+  flex: none;
+  padding: var(--s-1) var(--s-2) var(--s-2);
+}
+
+/* The field a session's name is typed in (FindField.tsx). The label holds the
+ * icon and the field over it, which leaves room for the icon and lets a press
+ * on it through to itself. */
+.find {
+  position: relative;
+  display: block;
+  color: var(--rail-ink-2);
+}
+
+.find .icon {
+  position: absolute;
+  top: 6px;
+  left: calc(var(--s-2) + 1px);
+  pointer-events: none;
+}
+
+.find input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s-2) 0 calc(var(--s-6) + var(--s-1));
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink);
+}
+
+.find input::placeholder {
+  color: var(--rail-ink-2);
+  opacity: 1;
+}
+
+/* Over the field's own edge, clear of the menu above it. */
+.find input:focus-visible {
+  outline-offset: -1px;
 }
 
 .icon-bar {
@@ -839,8 +885,9 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors, refusals, the Stuck fault and the button that
- * removes a session (.remove-danger), never another mark. */
+/* Danger is for errors, refusals, the Stuck fault, the button that removes a
+ * session (.remove-danger) and the menu item that asks first (.more-remove),
+ * never another mark. */
 .problem,
 .refused,
 .unreadable,
@@ -1544,7 +1591,7 @@ time,
 }
 
 /*
- * A need (NeedItem.tsx), on the Waiting screen or the home view: its kind as a word,
+ * A need (NeedItem.tsx), on the Waiting screen: its kind as a word,
  * the ask, whose first line is a button that opens it in place (OpenAsk.tsx),
  * then the line naming who raised it, the one control that selects a session.
  */
@@ -1991,7 +2038,7 @@ time,
   line-height: var(--lh-name);
 }
 
-/* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
+/* The Waiting screen's column, and what its cards share (WaitingCards.tsx). */
 /*
  * The browser's own scroll anchoring would move a permission card here by
  * itself, so a button could come to rest under a still pointer.
@@ -2001,36 +2048,9 @@ time,
   overflow-anchor: none;
 }
 
-.home-counts {
-  margin: 0 0 var(--s-5);
-  color: var(--ink-2);
-}
-
-.home-heading {
-  margin: 0 0 var(--s-2);
-  color: var(--ink-3);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
 .home-empty {
   margin: 0 0 var(--s-5);
   color: var(--ink-2);
-}
-
-.home-entry {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s-3);
-  width: 100%;
-  padding: var(--s-3) var(--s-1);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-  text-align: left;
 }
 
 /* The name asks for 10rem and its line wraps, so a neighbour that would leave it
@@ -2044,31 +2064,12 @@ time,
   text-overflow: ellipsis;
 }
 
-.home-workspace {
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
 .home-age {
   color: var(--ink-2);
   font-family: var(--f-mono);
   font-size: var(--t-mono);
   line-height: var(--lh-mono);
   font-variant-numeric: tabular-nums;
-}
-
-/* A session at its turn: its closing message's last line, under its name. */
-.home-entry {
-  flex-wrap: wrap;
-}
-
-.home-line {
-  flex-basis: 100%;
-  color: var(--ink-2);
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  overflow-wrap: anywhere;
 }
 
 /* A Waiting session's permission card or hand-off notice, in place under
@@ -2078,51 +2079,13 @@ time,
   border-bottom: 1px solid var(--line);
 }
 
-/* The home view's trees: a heading per tree, its lines, then its items. */
-.home-trees,
-.home-items,
-.home-turn-entries {
+.home-items {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.home-trees {
-  margin-bottom: var(--s-5);
-}
-
-.home-tree-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-3);
-  width: 100%;
-  margin-top: var(--s-3);
-  padding: var(--s-2) var(--s-1);
-  border: 0;
-  border-bottom: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: none;
-  text-align: left;
-}
-
 .home-wait {
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.home-figure {
-  color: var(--ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
-}
-
-.home-note {
-  margin: 0;
-  padding: var(--s-2) var(--s-1);
-  border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -2144,29 +2107,74 @@ time,
   color: var(--ink-2);
 }
 
-.home-turn-heading {
-  margin: 0 0 var(--s-2);
-  color: var(--ink-3);
+/*
+ * Overview (Overview.tsx): one column in the middle of the main area, and in it
+ * an entry of two lines for each session, under a heading for its state.
+ */
+.overview {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.overview h2 {
+  margin: 0 0 2px;
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+}
+
+.overview-lead {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.overview h3 {
+  margin: 18px 0 6px;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  font-weight: 600;
+}
+
+.overview-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  text-align: left;
+}
+
+.overview-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Each line stays one line, so an entry is as high whatever it says. The title
+ * has all of a line that is cut. */
+.overview-name,
+.overview-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-name {
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+/* The line keeps its room while a closing message is still to come. */
+.overview-line {
+  min-height: var(--lh-word);
+  color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.home-turn-entries {
-  margin-bottom: var(--s-5);
-  border-top: 1px solid var(--line);
-}
-
-.home-new {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-3);
-}
-
-.home-or {
-  color: var(--ink-2);
 }
 
 /*
@@ -2561,7 +2569,6 @@ time,
 .head-state {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 6px;
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -2576,6 +2583,16 @@ time,
 .head-state .mark-word {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* The dot stays with the state's word, so a step that wraps never begins with it. */
+.head-mark {
+  white-space: nowrap;
+}
+
+.head-dot {
+  margin-left: 6px;
+  white-space: pre;
 }
 
 .head-step {
@@ -2605,15 +2622,12 @@ time,
   display: grid;
   gap: var(--s-2);
   padding: var(--s-2) 20px;
+  overflow-wrap: anywhere;
 }
 
 .head-lines p,
 .head-lines .conversation-wait-items {
   margin: 0;
-}
-
-.head-lines .remove-notice p {
-  overflow-wrap: anywhere;
 }
 
 /*
@@ -2674,19 +2688,16 @@ time,
   }
 }
 
+/* It opens 3 pixels under the dots, whose button is 32 pixels high and stands
+ * in the middle of the header, however many lines the step takes. */
 .more-menu {
   position: absolute;
   z-index: 4;
-  top: 50px;
+  top: calc(50% + 19px);
   right: 10px;
   min-width: 200px;
   padding: var(--s-1);
   border-radius: 10px;
-}
-
-/* Opened with the mouse, the menu itself has the focus, which shows nothing. */
-.more-menu:focus {
-  outline: none;
 }
 
 .more-item {
@@ -2957,7 +2968,11 @@ time,
   scroll-margin: var(--s-3);
 }
 
+/* The fill itself is .remove-danger's, further up, as .remove-notice's look is.
+ * It lies under the clear border too, so the edge turns with it under the
+ * pointer and while pressed. */
 .remove-acts .remove-danger {
+  border-color: transparent;
   color: var(--on-danger);
 }
 
@@ -2966,6 +2981,12 @@ time,
 .remove-acts button:focus {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* The box around the cover is out of the flow, so the page stays as it is for as
+ * long as the cover stands. */
+.press-place {
+  position: absolute;
 }
 
 /* Where a menu or the card stood, for a moment after a press on it: nothing to
@@ -2977,8 +2998,8 @@ time,
 
 /*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill changes, and the ink of a control drawn in
- * grey, so nothing moves or resizes.
+ * place that says how: the fill changes, and the ink of the header's
+ * grey dots, so nothing moves or resizes.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */

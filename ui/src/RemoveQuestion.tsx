@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { removeSession } from "./api";
 import type { Removal } from "./Conversation";
-import { keepOnePress } from "./MoreMenu";
-import { useCover } from "./pressCover";
+import { useEscape } from "./escapeKey";
+import { keepOnePress, useCover } from "./pressCover";
 
 // RemoveState is where a removal stands. "refused" and "unknown" leave a notice
 // under the header and offer the removal again.
@@ -178,22 +178,8 @@ export function useRemoveQuestion(removal: Removal | undefined, opener: RefObjec
     wasOpen.current = open;
   }, [confirming, removing]);
 
-  // Escape closes the question and sends nothing. It's taken on the way down,
-  // before the page's own Escape, which would otherwise go home.
-  useEffect(() => {
-    if (!confirming) {
-      return;
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
-        return;
-      }
-      event.preventDefault();
-      setState("idle");
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [confirming]);
+  // Escape closes the question and sends nothing.
+  useEscape(confirming, () => setState("idle"));
 
   const confirm = () => {
     const r = latest.current;

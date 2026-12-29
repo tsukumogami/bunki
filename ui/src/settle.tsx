@@ -44,23 +44,43 @@ interface Place {
 
 const differ = (a: number, b: number) => Math.abs(a - b) >= 1;
 
+const overlap = (a: Place, b: Place) =>
+  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) >= 1;
+
+// AT_ONCE are the buttons that take a press as soon as they arrive, but for one
+// that arrives where another button just was: a list's rows, a branch's toggles
+// and Overview's entries. Any other button waits wherever it arrives.
+const AT_ONCE = /^(row|toggle|overview):/;
+
+// Name tells a button from the others: what it's for when it's guarded, and
+// the button itself when it isn't.
+type Name = string | Element;
+
 // useSettle guards every button that `settles` marks, wherever on the page it
 // is. App calls it once.
 //
 // After each change to the page, before it's drawn, and after each scroll and
-// resize, it looks at where the guarded buttons are. One that wasn't there
-// before, or that moved on the screen, takes no press for SETTLE_MS: no click,
-// Enter or Space. A press is judged by when it began, so one already on its way
-// as the button moved, or held since before, is dropped too.
+// resize, it looks at where the buttons are. A guarded one that moved on the
+// screen, or that arrived, takes no press for SETTLE_MS: no click, Enter or
+// Space. A press is judged by when it began, so one already on its way as the
+// button moved, or held since before, is dropped too.
+//
+// A row, a toggle or an entry that arrives waits only where another button,
+// guarded or not, stood until less than SETTLE_MS ago, since a press there may
+// be meant for that one. So the first list takes a press at once, but not the
+// second click of a double-click on a button that stood in its place. Only
+// buttons count, no link or text field.
 //
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
 // what their own press did at once, as folding a branch does, or Esc going to
-// the home view, but for a button that a click brought under the pointer, which
+// Overview, but for a button that a click brought under the pointer, which
 // a double-click would hit.
 export function useSettle(): void {
   useEffect(() => {
-    let last = new Map<string, Place>();
+    let last = new Map<Name, Place>();
+    // left is where buttons were until they moved or went, and when that was.
+    let left: { name: Name; place: Place; at: number }[] = [];
     // since is when each button last moved or arrived.
     const since = new Map<string, number>();
     let scrolledAt = -Infinity;
@@ -74,10 +94,10 @@ export function useSettle(): void {
     // held is what the pointer is pressed on.
     let held: EventTarget | null = null;
 
-    // places finds the guarded buttons that are laid out. The tests' DOM lays
+    // places finds the buttons that are laid out. The tests' DOM lays
     // nothing out, unless a test gives it a layout.
     const places = () => {
-      const found = new Map<string, Place>();
+      const found = new Map<Name, Place>();
       const scrolls = new Map<Element, { down: number; across: number; room: number }>();
       const scrolled = (el: Element | null): { down: number; across: number; room: number } => {
         if (el === null) {
@@ -92,13 +112,12 @@ export function useSettle(): void {
         return sum;
       };
       for (const button of Array.from(document.querySelectorAll("button"))) {
-        const key = button.getAttribute(SETTLES);
-        if (key === null || typeof button.getBoundingClientRect !== "function") {
+        if (typeof button.getBoundingClientRect !== "function") {
           continue;
         }
         const { top, bottom, left, right } = button.getBoundingClientRect();
         if (bottom > top) {
-          found.set(key, { top, bottom, left, right, ...scrolled(button.parentElement ?? null) });
+          found.set(button.getAttribute(SETTLES) ?? button, { top, bottom, left, right, ...scrolled(button.parentElement ?? null) });
         }
       }
       return found;
@@ -108,7 +127,18 @@ export function useSettle(): void {
       const now = performance.now();
       const at = places();
       const byPerson = now - scrolledAt < SCROLLED_MS;
+      left = left.filter((gone) => now - gone.at < SETTLE_MS);
+      for (const [name, place] of last) {
+        const is = at.get(name);
+        if (is === undefined || differ(is.top, place.top) || differ(is.bottom, place.bottom) || differ(is.left, place.left) || differ(is.right, place.right)) {
+          left.push({ name, place, at: now });
+        }
+      }
+      const taken = (key: string, place: Place) => left.some((other) => other.name !== key && overlap(other.place, place));
       for (const [key, place] of at) {
+        if (typeof key !== "string") {
+          continue;
+        }
         const was = last.get(key);
         if (was !== undefined) {
           const down = place.top - was.top;
@@ -120,6 +150,8 @@ export function useSettle(): void {
           if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
             continue;
           }
+        } else if (AT_ONCE.test(key) && !taken(key, place)) {
+          continue;
         }
         if (own !== null && !(own !== "key" && own.x >= place.left && own.x < place.right && own.y >= place.top && own.y < place.bottom)) {
           continue;

@@ -38,6 +38,11 @@ export function focused(): FakeElement | undefined {
 }
 
 export class View {
+  // escapes counts the Escapes that the page itself would go home on: those that
+  // nothing had taken by the time they came to a listener like the app's, which
+  // is there before a menu or a card opens and listens on the way up.
+  escapes = 0;
+
   constructor(
     readonly root: FakeElement,
     readonly draw: (view: ReactElement) => Promise<void>,
@@ -49,6 +54,12 @@ export class View {
 
   all(name: string): FakeElement[] {
     return elements(this.root).filter((e) => e.hasClass(name));
+  }
+
+  // covers are the boxes that stand where something was pressed, which are at the
+  // end of the page's body and not in the view.
+  covers(): FakeElement[] {
+    return elements(dom.document.body).filter((e) => e.hasClass("press-cover"));
   }
 
   button(label: string): FakeElement {
@@ -68,8 +79,9 @@ export class View {
   // send gives an event to an element and returns it.
   async send(el: FakeElement, type: string, init: Record<string, unknown> = {}): Promise<FakeEvent> {
     const event = new FakeEvent(type, init);
-    // FakeEvent has no place for where the focus goes.
+    // FakeEvent has no place for where the focus goes, nor for composing.
     Reflect.set(event, "relatedTarget", init.relatedTarget ?? null);
+    Reflect.set(event, "isComposing", init.isComposing ?? false);
     await act(async () => {
       el.dispatchEvent(event);
     });
@@ -92,6 +104,13 @@ export async function withView(view: ReactElement, body: (view: View) => Promise
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   dom.document.activeElement = dom.document.body;
+  let shown: View | undefined;
+  const goHome = (event: FakeEvent) => {
+    if (Reflect.get(event, "key") === "Escape" && !event.defaultPrevented && shown !== undefined) {
+      shown.escapes++;
+    }
+  };
+  dom.document.addEventListener("keydown", goHome);
   const root = createRoot(container as unknown as Element);
   const draw = async (next: ReactElement) => {
     await act(async () => {
@@ -101,31 +120,36 @@ export async function withView(view: ReactElement, body: (view: View) => Promise
   };
   await draw(view);
   try {
-    await body(new View(container, draw));
+    shown = new View(container, draw);
+    await body(shown);
   } finally {
     await act(async () => {
       root.unmount();
     });
     container.remove();
+    dom.document.removeEventListener("keydown", goHome);
   }
 }
 
 // Whole is the header as a conversation has it: the menu opens the question,
-// and the question's notice stands under the header.
+// the question's notice stands under the header, and what's under the question
+// is inert while it's open.
 export function Whole({ removal, wait, hasTools = true }: { removal?: Removal | undefined; wait?: SessionWait | undefined; hasTools?: boolean }) {
   const dots = useRef<HTMLButtonElement | null>(null);
   const [toolsShown, setToolsShown] = useState(true);
-  const { ask, removing, question, notice } = useRemoveQuestion(removal, dots);
+  const { ask, removing, open, question, notice } = useRemoveQuestion(removal, dots);
   return (
     <div className="column main sheet">
-      <ConversationHeader
-        name="fix-report"
-        mark="your_turn"
-        wait={wait}
-        notice={notice}
-        menu={<MoreMenu button={dots} hasTools={hasTools} toolsShown={toolsShown} onTools={() => setToolsShown(!toolsShown)} onRemove={ask} removing={removing} />}
-      />
-      <textarea />
+      <div className="under" inert={open}>
+        <ConversationHeader
+          name="fix-report"
+          mark="your_turn"
+          wait={wait}
+          notice={notice}
+          menu={<MoreMenu button={dots} hasTools={hasTools} toolsShown={toolsShown} onTools={() => setToolsShown(!toolsShown)} onRemove={ask} removing={removing} />}
+        />
+        <textarea />
+      </div>
       {question}
     </div>
   );

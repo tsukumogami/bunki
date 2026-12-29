@@ -197,15 +197,23 @@ func TestEndingNiwaLate(t *testing.T) {
 		lateRun(t, dir, os.Getenv(holdEnv) != "")
 		return
 	}
-	for _, c := range []struct{ what, hold string }{{"served at once", ""}, {"held", "1"}} {
+	cases := []struct{ what, hold, pids, dir string }{{what: "served at once"}, {what: "held", hold: "1"}}
+	// Both niwas are written before either case starts a process. A process
+	// started while a niwa is being written holds it open for writing until it
+	// runs its own program, and Linux refuses to start the niwa meanwhile, with
+	// "text file busy".
+	for i := range cases {
+		c := &cases[i]
+		c.pids = filepath.Join(t.TempDir(), "pids")
+		c.dir = fakeNiwa(t, "trap '' TERM\n/bin/sleep 60 &\necho \"$$ $!\" > '"+c.pids+"'\necho '{}'\nwait\n")
+	}
+	for _, c := range cases {
 		t.Run(c.what, func(t *testing.T) {
 			t.Parallel()
-			pids := filepath.Join(t.TempDir(), "pids")
-			dir := fakeNiwa(t, "trap '' TERM\n/bin/sleep 60 &\necho \"$$ $!\" > '"+pids+"'\necho '{}'\nwait\n")
 			again := exec.Command(os.Args[0], "-test.run=^TestEndingNiwaLate$", "-test.v=false")
-			again.Env = append(os.Environ(), lateEnv+"="+dir, holdEnv+"="+c.hold, "GOMAXPROCS=1", "GODEBUG=asyncpreemptoff=1")
+			again.Env = append(os.Environ(), lateEnv+"="+c.dir, holdEnv+"="+c.hold, "GOMAXPROCS=1", "GODEBUG=asyncpreemptoff=1")
 			out, err := again.CombinedOutput()
-			ids := pidsOf(t, pids)
+			ids := pidsOf(t, c.pids)
 			t.Cleanup(func() {
 				for _, pid := range ids {
 					if !ended(pid) {

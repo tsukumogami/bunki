@@ -63,6 +63,8 @@ test("Keep it and Escape send nothing and give the focus back to the dots", asyn
         await view.press(KEEP);
       } else {
         assert.ok((await view.key("Escape")).defaultPrevented, "the page's own Escape doesn't get it");
+        assert.ok((await view.key("Escape", { repeat: true })).defaultPrevented, "nor while the key stays down");
+        assert.equal(view.escapes, 0, "the page goes home on neither");
       }
       assert.ok(card(view) === undefined, way);
       onDots(view, way);
@@ -84,6 +86,15 @@ test("Tab and Shift+Tab stay between the two buttons, from the card itself too",
     assert.ok(focused() === view.button(KEEP));
     await view.send(card(view) as FakeElement, "keydown", { key: "Tab", shiftKey: true });
     assert.ok(focused() === view.button(REMOVE_SESSION));
+  });
+});
+
+test("a key held down on the menu's item doesn't answer the card it opened", async () => {
+  await asked(new Asked(), async (view) => {
+    for (const key of ["Enter", " "]) {
+      assert.ok((await view.key(key, { repeat: true })).defaultPrevented, key);
+      assert.ok(!(await view.key(key)).defaultPrevented, `${key}: a press of its own`);
+    }
   });
 });
 
@@ -110,6 +121,7 @@ test("one confirm sends one request, and while niwa removes the card says so and
     assert.equal(at.textContent, REMOVING + "fix-report-0");
     assert.equal(at.getAttribute("aria-busy"), "true");
     assert.ok(focused() === at, "the focus is on the card");
+    assert.equal(at.getAttribute("tabindex"), "-1", "which a browser gives it only with this");
     assert.ok((await view.key("Tab")).defaultPrevented);
     assert.ok(focused() === at, "and Tab leaves it there");
     await view.press(MORE);
@@ -230,9 +242,9 @@ test("where the card stood nothing takes a click for a moment, and what takes th
     await asked(new Asked(), async (view) => {
       await act(async () => t.mock.timers.tick(700));
       await view.press(KEEP);
-      assert.equal(view.all("press-cover").length, 1, "Keep it");
+      assert.equal(view.covers().length, 1, "Keep it");
       await act(async () => t.mock.timers.tick(700));
-      assert.equal(view.all("press-cover").length, 0);
+      assert.equal(view.covers().length, 0);
     });
     for (const [answer, event] of [
       [json(REMOVED), "removed"],
@@ -242,7 +254,7 @@ test("where the card stood nothing takes a click for a moment, and what takes th
       await asked(core, async (view) => {
         await act(async () => t.mock.timers.tick(700));
         await view.press(REMOVE_SESSION);
-        assert.equal(view.all("press-cover").length, 1, "Remove session");
+        assert.equal(view.covers().length, 1, "Remove session");
         await core.answer(answer);
         assert.deepEqual(core.events, [], "not while the second click may come");
         await act(async () => t.mock.timers.tick(700));
@@ -267,6 +279,11 @@ test("the dimming follows the main area's corners, a tall card scrolls, and the 
   assert.equal(of(".remove-card", "max-width"), "420px");
   assert.equal(of(".remove-name", "overflow-wrap"), "anywhere");
   assert.equal(of(".remove-acts .remove-danger", "color"), "var(--on-danger)");
+  assert.equal(of(".remove-acts .remove-danger", "border-color"), "transparent", "its edge turns with the fill");
   assert.equal(of(".remove-acts button:focus", "outline"), of(":focus-visible", "outline"));
   assert.equal(of(".press-cover", "position"), "fixed");
+  assert.ok(Number(of(".press-cover", "z-index")) > Number(of(".remove-over", "z-index")), "over the card");
+  assert.equal(of(".remove-card", "box-sizing"), "border-box", "its padding is within the 420px");
+  assert.ok(Number(of(".remove-dim", "opacity")) > 0.3, "the dimming is seen");
+  assert.equal(of(".press-place", "position"), "absolute", "the header's row leaves no gap for it");
 });

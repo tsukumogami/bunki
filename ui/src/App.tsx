@@ -18,10 +18,10 @@ import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
+import { FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
 import { inHidden } from "./hidden";
-import { Home, NEW_SESSION } from "./Home";
 import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
@@ -31,6 +31,8 @@ import { usePresence, type PresenceHost } from "./presence";
 import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
+import { useGroups } from "./groups";
+import { NEW_SESSION, Overview } from "./Overview";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, type Go, type Screen } from "./screen";
@@ -189,8 +191,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         : { ...fullList, tasks: fullList.tasks.filter((t) => t.workspace_root === root), problems: fullList.problems.filter((p) => concerns(p, root)) },
     [fullList, root],
   );
-  // The screen last asked for (screen.ts), which `go` alone sets. The home
-  // view stands in for Overview.
+  // The screen last asked for (screen.ts), which `go` alone sets. A
+  // window opens on Overview.
   const [asked, setAsked] = useState<Screen>(OVERVIEW);
   const selected = openedSession(asked);
   // Each session's unsent text, kept while another view shows.
@@ -216,7 +218,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // What niwa warned of as it started sessions, shown over each session's
   // conversation until dismissed. The browser's storage keeps them across
   // loads. A start whose answer named no session has its warnings under "",
-  // over the home view, and only in this load.
+  // over Overview, and only in this load.
   const [warned, setWarned] = useState<KeptWarnings[]>(keptWarnings);
   const setWarnings = useCallback((id: string, warnings: StartWarnings | null) => {
     if (id !== "") {
@@ -266,9 +268,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // What the desktop app's setup check found failing or couldn't tell about,
   // from the same document: the band under the top bar draws it. While an
   // item is failing no session can start, so the page offers no way to the
-  // new-session form (the rail's button, the home view's, the chooser's
+  // new-session form (the rail's button, Overview's, the chooser's
   // Make a workspace, which opens the same form) and doesn't draw the form;
-  // one that was open gives way to the home view. An item that can't be told
+  // one that was open gives way to Overview. An item that can't be told
   // withholds nothing. The list, a conversation and its message box never
   // look at this.
   const setup = useMemo(() => setupItems(workspaces), [workspaces]);
@@ -330,7 +332,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   }, [withheld]);
 
   // The rail arranged once per draw, in the rail's order, for the rail and
-  // the home view alike.
+  // Overview alike.
   const arranged = useMemo(() => arrange(list?.tasks ?? [], lineage, names, listFailed, railOrder), [list, lineage, names, listFailed]);
   // Each top session's needs, read on the needs poller's own cycle
   // of 5 to 7 seconds, two at a time, once the rail is settled. While the connection is
@@ -384,8 +386,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     const names = new Map(tasks.map((t) => [t.id, t.name]));
     return sessionWaits(tasks, waits, { needs, names, now: clock, lost: listFailed }, modes);
   }, [list, listFailed, waits, needs, modes, clock]);
-  // What waits on the person, worked out once for the band and the home
-  // view. Each need's stop mark comes from its raiser's read; placement
+  // What waits on the person, worked out once for the count and the
+  // Waiting screen. Each need's stop mark comes from its raiser's read; placement
   // holds where the last band put each need, so a read that can't tell
   // leaves it there and only its mark goes. The time is read afresh here
   // rather than from clock: the memo runs again on every answer, and a
@@ -396,12 +398,15 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const listShort = list !== null && shortFor(list.problems, root);
   const rail = useMemo((): Rail => {
     const now = Date.now();
-    const read = needsBand(arranged, needs, { waits: saidWaits, reads: waits, raisers, prior: placement.current, now, listShort });
+    const read = needsBand(arranged, needs, { reads: waits, raisers, prior: placement.current, now, listShort });
     const band = choosing ? whileChoosing(read) : { ...read, inWorkspace: typeof root === "string" };
     const waiting = waitingOf(band, list !== null);
     const names = new Map([...arranged.placed.values()].map((p) => [p.task.id, p.task.name]));
     return { arranged, waits: rowWaits(saidWaits, waiting, waits, { needs, names, now }), band, waiting };
   }, [arranged, needs, saidWaits, waits, raisers, listShort, root, choosing, list]);
+  // Overview's groups, worked out whatever screen shows: one opened after the
+  // connection is lost then still has the groups from before.
+  const { groups, untold } = useGroups(rail, root);
   // Which questions the person has open, and the trees as drawn, kept here so
   // that both outlive the screen that shows them.
   const asks = useAskStates(root);
@@ -813,7 +818,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // A start closes the form and shows the new session, whose row is selected
   // as soon as the list read that follows names it, with the start's
   // "Started." notice over it. An answer that names no session still closes
-  // the form, to the home view with the notice: the list read shows what
+  // the form, to Overview with the notice: the list read shows what
   // was started. The notice is set after goHome and show, which clear it.
   const openStarted = useCallback(
     (id: string) => {
@@ -953,6 +958,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
 
   const lost = listFailed;
   // The places the list's menu and its icons lead to.
+  const find = useFind(root ?? null);
   const chat = useChat(selected, lost ? undefined : list?.tasks, root);
   const items: MenuItem[] = [
     { name: "new", label: NEW_SESSION, short: "New", tip: NEW_SESSION, onSelect: openForm, current: formOpen, disabled: withheld, barOnly: true },
@@ -997,7 +1003,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
   // The person can be present only in a conversation the window shows, and
-  // only once the list names its workspace: the home view, the form and the
+  // only once the list names its workspace: Overview, the form and the
   // chooser open none.
   const openSession = useMemo(
     () => (choosing || selectedTask === undefined ? null : { workspace: selectedTask.workspace_root, task: selectedTask.id }),
@@ -1052,6 +1058,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
       place={`${screen.name} ${selected ?? ""}`}
+      find={root === null ? undefined : <FindField text={find.text} onText={find.onText} />}
       list={(picked) => (
         <TaskList
           list={list}
@@ -1070,9 +1077,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           onChanged={started}
           rail={rail}
           waits={rail.waits}
+          untold={untold}
           notificationsOff={notifyOff}
           mayLack={(fullList?.problems.length ?? 0) > 0}
           viewStore={viewStore}
+          find={find}
         />
       )}
     >
@@ -1080,7 +1089,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {shownWarnings !== undefined && !choosing && !formOpen && (
         <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
       )}
-      {/* The home view shows only while nothing is selected, so an entry
+      {/* Overview shows only while nothing is selected, so an entry
           always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
         <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
@@ -1089,18 +1098,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
       )}
       {screen.name === "overview" && (
-        <Home
-          list={list}
-          rail={rail}
-          trees={trees}
-          asks={asks}
-          onSelect={show}
-          onNew={offerForm}
-          fetchFn={fetchFn}
-          tick={tick}
-          onRefused={onRefused}
-          onAnswered={started}
-        />
+        <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} />
       )}
       {!choosing && selected !== null && (
         <Conversation

@@ -7,7 +7,7 @@ import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
-import { WaitedOn, waitOf, type InPlace } from "./WaitingTrees";
+import { WaitedOn, waitOf, type InPlace } from "./inPlace";
 import { WAITING_ON_YOU, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";

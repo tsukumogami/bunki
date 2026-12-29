@@ -120,9 +120,10 @@ function readCompound(text: string): { compound: Compound; weight: number } {
   return { compound: c, weight };
 }
 
-// readSelector is null for a ::before or ::after box, which is no element.
+// readSelector is null for a ::before or ::after box or a field's placeholder,
+// none of which is an element.
 function readSelector(text: string): Selector | null {
-  if (/::(before|after)$/.test(text)) {
+  if (/::(before|after|placeholder)$/.test(text)) {
     return null;
   }
   const parts: Selector["parts"] = [];
@@ -246,7 +247,10 @@ export function readSheet(css: string, file: string): Sheet {
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       // The dark setting may change the shadows of what floats, which are boxes
       // before and after it, and no element's.
-      const shadows = node.media === "(prefers-color-scheme: dark)" && node.selectors.every((text) => readSelector(text) === null);
+      const shadows =
+        node.media === "(prefers-color-scheme: dark)" &&
+        node.selectors.every((text) => /::(before|after)$/.test(text) && readSelector(text) === null) &&
+        node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
       if (node.media !== "(prefers-reduced-motion: reduce)" && !room && !shadows) {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
