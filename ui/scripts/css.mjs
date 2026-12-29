@@ -720,7 +720,7 @@ export function lintCss(file, source, options) {
         }
         for (const [re, classes, what, where] of [
           [GOLD, GOLD_CLASSES, "gold", "the Waiting on you mark, a need's stop mark, the count or the edge of a card that asks"],
-          [DANGER, DANGER_CLASSES, "danger", "an error, a refusal or the button that removes a session"],
+          [DANGER, DANGER_CLASSES, "danger", "an error, a refusal, the button that removes a session or the menu item before it"],
         ]) {
           if (!re.test(name)) {
             continue;

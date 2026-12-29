@@ -40,17 +40,21 @@ off the machine values and the wordmark.
 One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
 fill turns to `--hover`, then `--press`, and nothing else changes, but for
-the three dots in a conversation's header (`.head-button`): drawn in `--ink-2`,
-they turn to `--ink` too, by a rule beside the shared one. They're grey so
+controls with a rule of their own, such as the three dots in a conversation's
+header and Tree and Flat in the list. The dots (`.head-button`), drawn in
+`--ink-2`, turn to `--ink` too, by a rule beside the shared one. They're grey so
 that they stay behind the session's name, and take the text's ink once a person
-reaches for them. The button that removes a session has `--danger-hover` and
+reaches for them. Of Tree and Flat (`.rail-view-part`), the one that isn't
+chosen keeps its fill under the pointer, and its word turns to `--rail-ink`. The
+button that removes a session has `--danger-hover` and
 `--danger-press`: `--danger` 8% lighter under the pointer and 8% darker while
 pressed, in light and dark alike, so
 that a press never looks like more of the same. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
-`--rail-selected-press`, so it stays apart from the other rows. Each surface
+`--rail-selected-press`, its own fill mixed with a little of the ink, so it stays
+apart from the other rows. The word Stuck turns to `--rail-danger-lit` on those two. Each surface
 names its own pair near the top of the file; a control with a fill of its own
 names one too. Each text or mark colour drawn on those fills needs a pair in
 `ui/contrast.json`. The light `--waiting-mark` is as dark as it is for that
@@ -60,7 +64,9 @@ were chosen for the look, not because a pair failed.
 views in `ui/test/views.tsx` and reads `ui/src` for one that no view draws, so
 a new control needs a view there. It works the stylesheet out with
 `ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
-of selector is added there.
+of selector is added there. It skips the rules for a low window, so it throws on
+each that its `LOW_RULES` doesn't list whole: a new or changed one is listed
+there with the reason why it hides nothing.
 
 The agent's text in the conversation goes through `AgentText` in
 `ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write
@@ -88,10 +94,10 @@ need's stop mark (`mark-knock`) take the surface the mark sits on.
 A row of the list is one line, 30 pixels high whatever its session waits for:
 the shape, the name and the state's word (`StateWord`), so its mark is
 `compact` and `wordless`. The name gives way first when there's no room. For
-its sake a row with no children has no empty place for a toggle, and from the
-tree's third level down Waiting on you shows as "Waiting", its last two words
-(`word-rest`) hidden from sight alone, and the row's parts stand 4 pixels apart,
-not 8. The installed test measures that such a row shows at least 12 characters
+its sake a toggle takes no room from any row, and from the tree's third level down a row has
+its parts 4 pixels apart, not 8, and Waiting on you shows as
+"Waiting", its last two words (`word-rest`) hidden from sight alone, as in a narrow
+list on a collapsed row that counts Stuck sessions. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.
 Everything else about the session is in the row's title (`rowTitle` in
 `ui/src/TaskList.tsx`). It leaves the state's word to the row, since a screen
@@ -104,8 +110,7 @@ The main area lies on the panel as a sheet, and every screen in it is drawn on
 that; the "Starting" notice before there's a window to draw has none. The
 sheet's look is the class `sheet`, which one element has at a time and no other
 rule copies: its ground (`--sheet`), corners, edge and shadow. The edge is a
-shadow, not a border, since the reading place and the fold measure from the
-element's own edge. The class also gives what lies on it the sheet's colours under
+shadow, not a border, which would take room from what lies on it. The class also gives what lies on it the sheet's colours under
 the usual names (`--surface`, `--canvas`, `--line`, `--sunken`, `--hover`,
 `--press`), so a card or a button is written as anywhere else, and each pair on a
 main surface in `ui/contrast.json` has its twin on the sheet. `.main` holds only

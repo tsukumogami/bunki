@@ -57,6 +57,9 @@ var sentences = map[string]string{
 	// bunki's own, for a session it reads as gone: niwa isn't asked.
 	SessionGone: "This session was removed from Claude Code, so it can't be resumed or messaged.",
 
+	// bunki's own: niwa isn't asked.
+	Waiting: "This session is waiting on you, so bunki didn't send this message.",
+
 	// bunki's own, for a session it runs itself: niwa isn't asked.
 	OwnSession:  "bunki can't reach this session. Nothing was sent.",
 	OwnUnplaced: "bunki couldn't open the sessions it runs itself, and this may be one of them. Nothing was sent.",
@@ -75,6 +78,12 @@ var sentences = map[string]string{
 // reads as gone, whose Claude Code job niwa says no longer exists. bunki
 // turns the message away itself and niwa isn't run.
 const SessionGone = "session-gone"
+
+// Waiting is the reason word bunki gives any message but a declining one to a
+// session that waits on a person: sending it would decline what the session
+// waits on. The answer to one that bunki holds instead carries the word too;
+// the held message doesn't.
+const Waiting = "waiting"
 
 // The reason words bunki gives a message to a session whose process it holds
 // itself. niwa must never get one, so it's turned away when the session can't take

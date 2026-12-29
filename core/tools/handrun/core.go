@@ -281,6 +281,8 @@ func (h *hand) send(ctx context.Context, text, mode string) fault {
 		return ""
 	case mode == atTurnEnd: // bunki's own answer: niwa wasn't asked
 		return notSent
+	case answer.Result == held && answer.Reason != "": // bunki's own answer: the session waits on the person
+		return h.refuse(messageRefused, refusal{Reason: answer.Reason})
 	case answer.Result == held: // niwa answered that the session is busy, and bunki kept the message
 		return h.refuse(messageRefused, refusal{Reason: "busy"})
 	case answer.Result == refused:
