@@ -983,8 +983,10 @@ code,
 
 /*
  * A conversation fills the main area under its header, which never scrolls: the
- * lines under the header, the column that scrolls, and the message box under it. The column takes the height the other two leave.
- * They scroll in themselves when they'd take too much of it. On a low window,
+ * lines under the header, the column that scrolls, and the message box under it.
+ * The column takes the height the other two leave. The lines never scroll by
+ * themselves, so whatever can get long belongs in the column. What stands over the
+ * message box scrolls when it'd take too much. On a low window,
  * at the end of this part, all three scroll as one instead. The main area never
  * scrolls while a conversation shows: what stands over that, a notice about a
  * start, scrolls in itself when it's long.
@@ -1023,11 +1025,7 @@ code,
 }
 
 .conversation-top {
-  position: relative;
-  flex: 0 1 auto;
-  max-height: 30%;
-  box-sizing: border-box;
-  overflow-y: auto;
+  flex: none;
 }
 
 .conversation-view {
@@ -1088,8 +1086,7 @@ code,
   padding: 0 var(--s-4) var(--s-4);
 }
 
-/* These two take the focus themselves and reach the sheet's edge. */
-.conversation-top:focus-visible,
+/* It takes the focus itself and reaches the sheet's edge. */
 .conversation-column:focus-visible {
   outline-offset: -2px;
 }
@@ -1132,7 +1129,6 @@ code,
     scroll-padding-bottom: 2.5rem;
   }
 
-  .conversation-top,
   .conversation-column,
   .conversation-foot {
     max-height: none;

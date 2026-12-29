@@ -618,7 +618,7 @@ test("the notice of a removal scrolls with the lines under the header, and the h
     assert.ok(header.closest(".conversation") === null, "the session's name and the menu would scroll away");
     assert.equal(elements(container).filter((e) => e.getAttribute("role") === "alert").length, 1, "it's announced once");
   });
-  assert.equal(declared(".conversation-top", "overflow-y"), "auto");
+  assert.equal(declared(".conversation-top", "overflow-y"), undefined);
 });
 
 test("unreadable for a session no longer listed shows it as no longer listed", async () => {

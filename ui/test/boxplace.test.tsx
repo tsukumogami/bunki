@@ -1348,9 +1348,8 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
 });
 
-test("the lines under the header take at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
+test("the message box takes at most 50 percent of a conversation and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
   for (const [part, most] of [
-    [".conversation-top", "30%"],
     [".conversation-foot", "50%"],
     [".main:has(.conversation) > .notice", "40%"],
     [".main:has(.conversation) > .remove-notice", "40%"],
@@ -1358,7 +1357,7 @@ test("the lines under the header take at most 30 percent of a conversation, the 
     assert.equal(valueOf(part, "max-height", null), most, part);
     assert.equal(valueOf(part, "overflow-y", null), "auto", part);
   }
-  for (const part of [".conversation-top", ".conversation-column", ".conversation-foot"]) {
+  for (const part of [".conversation-column", ".conversation-foot"]) {
     assert.equal(valueOf(part, "max-height", LOW_WINDOW), "none", part);
     assert.equal(valueOf(part, "overflow-y", LOW_WINDOW), "visible", part);
   }
