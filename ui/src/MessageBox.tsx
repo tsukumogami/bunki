@@ -407,6 +407,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             aria-label="Send"
             disabled={!canSend(text, sending, lost)}
             aria-describedby={turn === null ? undefined : `${id}when`}
+            {...settles(`arrow:${taskId}`)}
           >
             <Icon name="up" />
           </button>

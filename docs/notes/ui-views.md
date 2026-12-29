@@ -166,7 +166,17 @@ message, and measuring them all on every scroll costs more the longer the conver
 so the guard finds the first one in view by halving and measures only those in view.
 That holds as long as they stand one under the other in the page's order and none is in a
 closed or hidden part, where it has no place. One the person
-scrolls into view takes a press at once.
+scrolls into view takes a press at once. Copy in the hand-off notice is guarded wherever
+the notice stands: `HandOffNotice` gives it a name of its own when it's given none.
+
+The message box's arrow (`arrow:` and the session's id) is guarded only as it arrives,
+since a session's draft is in the box as soon as the session opens, and the second click
+of a double-click would send it half written. It moves as the box grows and as a turn
+starts or ends, and it takes a press at once then: a send that did nothing would be
+worse. Only a pointer's press waits, no key and no screen reader, and one that's dropped
+leaves the draft and the focus as they were. "Withdraw" on a held message and "Earlier
+messages" have no guard: a stray press puts the message back into the box, or brings in
+earlier messages.
 
 A button that stays where it is and gets wider or taller over a place another one
 left, or whose neighbour goes from over it, takes no press by pointer in that place

@@ -1109,7 +1109,7 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   await pressWhenStill(task);
   const box = win.locator("form.message-box");
   await box.locator("textarea#message-text").fill("Wrap up and push.");
-  await box.getByRole("button", { name: "Send", exact: true }).click();
+  await pressWhenStill(box.getByRole("button", { name: "Send", exact: true }));
   const retask = () => niwaCalls(layout).find((c) => c.args[0] === "retask");
   assert.ok(await waitFor(() => retask() !== undefined, 10_000), "the send ran no retask");
   const heldDir = join(coreDataDir(home), "held");
@@ -1781,8 +1781,8 @@ function raiseCall(t, dataDir, dir, session, tool, toolInput) {
 // STILL_MS is how long a permission card, a row or an entry has to have stayed
 // in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which a
 // card drops clicks after it appears or moves, and a row or an entry after it
-// moves or appears where another button just was, and a Copy after either, and a
-// margin. Raise it with that.
+// moves or appears where another button just was, and a Copy after either, and the
+// message box's arrow after it appears, and a margin. Raise it with that.
 const STILL_MS = 700 + 200;
 
 /**

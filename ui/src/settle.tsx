@@ -68,6 +68,9 @@ const AT_ONCE = /^(row|toggle|overview):/;
 const COPY = /^message:/;
 const isCopy = (name: Name) => typeof name === "string" && COPY.test(name);
 
+// ARROW is the message box's arrow, which sends.
+const ARROW = /^arrow:/;
+
 // Name tells a button from the others: what it's for when it's guarded, and
 // the button itself when it isn't.
 type Name = string | Element;
@@ -95,6 +98,12 @@ type Name = string | Element;
 // one under the other in the page's order, each with a place of its own, so the
 // first in view is found by halving, and only those in view are measured.
 // Halving would go wrong with one in a closed or hidden part of the page. One the person scrolled into view takes a press at once.
+//
+// The message box's arrow waits only when it arrives, as with a session just
+// opened, whose draft a double-click would send. It moves as the box grows and
+// as a turn starts or ends, and a send that did nothing then would be worse, so
+// a move never holds it. Nor is a key or a screen reader held back from it, and a
+// press that is held back leaves the focus where it was.
 //
 // A guarded button that stays where it is can still take over another's place:
 // it gets wider or taller over it, or what lay over it goes, as a branch's arrow
@@ -231,6 +240,9 @@ export function useSettle(): void {
             }
             continue;
           }
+          if (ARROW.test(key)) {
+            continue;
+          }
           const shorter = place.room <= was.room - 1;
           if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
             continue;
@@ -310,8 +322,9 @@ export function useSettle(): void {
         began.ended = e.timeStamp;
       }
     };
-    const click = (e: MouseEvent) => {
-      // A click that no press made is a script's, such as a screen reader's.
+    // judge says whether a click, or the pointer going down for one, is dropped,
+    // and what made it: null for a script's, such as a screen reader's.
+    const judge = (e: MouseEvent) => {
       const made = began !== null && (began.ended === undefined || e.timeStamp - began.ended < LET_GO_MS) ? began : null;
       const at = made === null ? e.timeStamp : Math.min(made.at, e.timeStamp);
       let el = e.target as Element | null;
@@ -320,8 +333,21 @@ export function useSettle(): void {
       }
       const key = el === null ? null : el.getAttribute(SETTLES);
       // A key and a screen reader press the button, not a place on it.
-      const onPart = made !== null && !made.byKey && parts.some((part) => part.key === key && at < part.at + SETTLE_MS && inside(part.place, { x: e.clientX, y: e.clientY }));
-      if (key !== null && (onPart || at < (since.get(key) ?? -Infinity) + SETTLE_MS)) {
+      const byPointer = made !== null && !made.byKey;
+      const onPart = byPointer && parts.some((part) => part.key === key && at < part.at + SETTLE_MS && inside(part.place, { x: e.clientX, y: e.clientY }));
+      const waits = key !== null && (byPointer || !ARROW.test(key)) && at < (since.get(key) ?? -Infinity) + SETTLE_MS;
+      return { made, key, dropped: key !== null && (onPart || waits) };
+    };
+    // A press on the arrow would take the focus from where the person types.
+    const down = (e: MouseEvent) => {
+      const { key, dropped } = judge(e);
+      if (dropped && key !== null && ARROW.test(key)) {
+        e.preventDefault();
+      }
+    };
+    const click = (e: MouseEvent) => {
+      const { made, dropped } = judge(e);
+      if (dropped) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -345,6 +371,7 @@ export function useSettle(): void {
     document.addEventListener("pointerup", ended, true);
     document.addEventListener("pointercancel", ended, true);
     document.addEventListener("keyup", ended, true);
+    document.addEventListener("mousedown", down, true);
     document.addEventListener("click", click, true);
     return () => {
       clearTimeout(clear);
@@ -360,6 +387,7 @@ export function useSettle(): void {
       document.removeEventListener("pointerup", ended, true);
       document.removeEventListener("pointercancel", ended, true);
       document.removeEventListener("keyup", ended, true);
+      document.removeEventListener("mousedown", down, true);
       document.removeEventListener("click", click, true);
     };
   }, []);

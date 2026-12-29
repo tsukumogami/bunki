@@ -854,7 +854,9 @@ and it sends no message and starts no session until the list is back.
 ### send-a-message
 
 Write a message to a session that has finished its turn, isn't running or is marked Can't tell, and
-send it. The session gets exactly that text, and the window says it was sent.
+send it. The session gets exactly that text, and the window says it was sent. For 700 ms after the
+session opens a click on the arrow does nothing, so a double-click on a session doesn't send the
+draft in its box. Enter and Space on the arrow send at once.
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
@@ -867,6 +869,9 @@ send it. The session gets exactly that text, and the window says it was sent.
 - hand: Send a message once the session's turn has ended. Passes when the send answers
   delivered and the session replies to that text. Hosted tests can't show it: their niwa is a
   stand-in, and no session answers.
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry doesn't send the draft in the box that came under it" 76fe446d41dc
+- test: `ui/test/settle.test.tsx` "the arrow takes ${how} at once in a session just opened" 7a55432ce0c4
+- test: `ui/test/settle.test.tsx` "the arrow takes a click right after ${what}" c92417053b47
 
 ### hold-a-message
 
@@ -1155,7 +1160,7 @@ does nothing, so the second click of a double-click on a session doesn't copy th
 
 - test: `core/internal/api/requests_test.go` "TestConversationNoticeReason" 9074c723361d
 - test: `ui/test/waiting.test.tsx` "the notice after an answer that didn't get through doesn't say a request is still open" 0569bbb54a16
-- test: `desktop/test/installed.test.mjs` "a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard" e22c058c0aab
+- test: `desktop/test/installed.test.mjs` "a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard" ec05f56f2ccf
 - test: `core/cmd/bunki-core/handoff_test.go` "TestEndToEndHandOff" c98cfa45e076
 - test: `ui/test/waiting.test.tsx` "a hand-off notice names the wait, says the page can't answer it and shows the command" 65f6d5a738a2
 - test: `ui/test/waiting.test.tsx` "Copy puts exactly the command on the clipboard and says so" ec268d779f93

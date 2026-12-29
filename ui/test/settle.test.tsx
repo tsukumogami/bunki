@@ -15,6 +15,7 @@ import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
+Reflect.set(dom.document, "oninput", null);
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
@@ -104,6 +105,10 @@ class Page {
   // spoken lays the messages' Copy buttons where Overview's entries were, each a
   // row lower.
   spoken = false;
+  // arrow is where the message box's arrow is, undefined for nowhere, and posts
+  // holds the messages it sent.
+  arrow: number | undefined;
+  posts: string[] = [];
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -114,9 +119,13 @@ class Page {
     readonly root: FakeElement,
   ) {}
 
-  readonly fetch: Fetch = async (input) => {
+  readonly fetch: Fetch = async (input, init) => {
     // An answer never comes in the same task as the press that asked for it.
     await new Promise((resolve) => setTimeout(resolve, 5));
+    if (init?.method === "POST" && input.endsWith("/messages")) {
+      this.posts.push((JSON.parse(String(init.body)) as { text: string }).text);
+      return reply({ result: "delivered", declined: [] });
+    }
     if (input === "/api/tasks") {
       await this.listed;
       const problems = this.unread ? [{ subject: "niwa", error: "the list can't be read" }] : [];
@@ -169,6 +178,9 @@ class Page {
   // Overview's, or what lies where an entry comes: a workspace to choose, or a
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
+    if (this.arrow !== undefined && el.hasClass("message-send")) {
+      return { top: this.arrow, bottom: this.arrow + ROW, left: this.main, right: 800 };
+    }
     // Each kind on the card has a place of its own, so none moves as others come.
     if (this.spoken && el.hasClass("message-copy")) {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
@@ -234,6 +246,47 @@ class Page {
 
   async strike(el: FakeElement, key: "Enter" | " "): Promise<void> {
     await this.send(el, key === "Enter" ? ["keydown", "click", "keyup"] : ["keydown", "keyup", "click"], { key });
+  }
+
+  sender(): FakeElement {
+    const found = this.find((e) => e.hasClass("message-send"))[0];
+    assert.ok(found, "the box has its arrow");
+    return found;
+  }
+
+  field(): FakeElement {
+    const found = this.find((e) => e.localName === "textarea")[0];
+    assert.ok(found, "the box has its field");
+    return found;
+  }
+
+  text(): unknown {
+    return Reflect.get(this.field(), "value") ?? "";
+  }
+
+  async type(text: string): Promise<void> {
+    Reflect.set(this.field(), "value", text);
+    await this.send(this.field(), ["input"]);
+  }
+
+  // pressArrow presses the arrow, and sends the form if the press got through,
+  // as a browser does. It says whether the pointer's press was held back.
+  async pressArrow(how: Strike): Promise<{ down: boolean }> {
+    const el = this.sender();
+    const { top, left, right } = this.rect(el);
+    const where = { timeStamp: this.now, clientX: (left + right) / 2, clientY: top + ROW / 2 };
+    const types = { "a click": ["pointerdown", "mousedown", "pointerup", "mouseup", "click"], Enter: ["keydown", "click", "keyup"], Space: ["keydown", "keyup", "click"] }[how];
+    const events = types.map((type) => new FakeEvent(type, how === "a click" ? where : { timeStamp: this.now, key: how === "Enter" ? "Enter" : " " }));
+    await act(async () => {
+      for (const event of events) {
+        el.dispatchEvent(event);
+        if (event.type === "click" && !event.defaultPrevented) {
+          this.find((e) => e.hasClass("message-box"))[0]?.dispatchEvent(new FakeEvent("submit"));
+        }
+      }
+    });
+    await settle();
+    return { down: events.some((e) => e.type === "mousedown" && e.defaultPrevented) };
   }
 
   // refresh is the page's own read on its timer.
@@ -1141,6 +1194,81 @@ test(`the Copy of a message that comes just after the person scrolled takes a pr
     says(3),
   );
 });
+
+const DRAFT = "Half a thou";
+
+// drafted leaves a draft in session one, whose arrow comes where its entry in
+// Overview is, and goes back to Overview.
+async function drafted(page: Page): Promise<void> {
+  page.arrow = page.rect(page.entry("one")).top;
+  await page.press(page.row("one"), "a click");
+  await page.type(DRAFT);
+  await page.send(page.find((e) => e.hasClass("menu-item"))[0] as FakeElement, ["click"]);
+  assert.equal(page.opened(), undefined, "Overview shows");
+  page.now += 5000;
+}
+
+test("the second click of a double-click on an entry doesn't send the draft in the box that came under it", async (t) => {
+  await withPage(t, async (page) => {
+    await drafted(page);
+    await page.press(page.entry("one"), "a click");
+    assert.equal(page.opened(), "one");
+    assert.equal(page.text(), DRAFT, "the draft is in the box");
+    const before = JSON.stringify([page.sender().className, page.sender().getAttribute("disabled")]);
+    page.now += 180;
+    const { down } = await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [], "the second click");
+    assert.equal(down, true, "the press takes no focus");
+    assert.equal(page.text(), DRAFT, "the draft stays");
+    page.now += SETTLED - 181;
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [], "a click 699 ms after");
+    page.now += 1;
+    assert.equal(JSON.stringify([page.sender().className, page.sender().getAttribute("disabled")]), before, "the arrow looks the same");
+    assert.deepEqual(await page.pressArrow("a click"), { down: false });
+    assert.deepEqual(page.posts, [DRAFT]);
+  });
+});
+
+for (const how of ["Enter", "Space"] as const) {
+  test(`the arrow takes ${how} at once in a session just opened`, async (t) => {
+    await withPage(t, async (page) => {
+      await drafted(page);
+      await page.press(page.entry("one"), "a click");
+      await page.pressArrow(how);
+      assert.deepEqual(page.posts, [DRAFT]);
+    });
+  });
+}
+
+const STAYS: Record<string, (page: Page) => Promise<void>> = {
+  "typing": (page) => page.type("Now a whole thought"),
+  "text that makes the box grow and moves the arrow": async (page) => {
+    page.arrow = (page.arrow ?? 0) + 2 * ROW;
+    await page.type("One.\nTwo.\nThree.");
+    // Typing alone changes nothing the guard watches; anything else soon does.
+    await act(async () => void resizes.dispatchEvent(new Event("resize")));
+  },
+  "the session's turn ending, which moves the arrow": async (page) => {
+    page.arrow = (page.arrow ?? 0) + 24;
+    page.tasks = page.tasks.map((one) => ({ ...one, mark: "your_turn" }));
+    await page.refresh();
+  },
+};
+
+for (const [what, change] of Object.entries(STAYS)) {
+  test(`the arrow takes a click right after ${what}`, async (t) => {
+    await withPage(t, async (page) => {
+      await drafted(page);
+      await page.press(page.entry("one"), "a click");
+      page.now += SETTLED;
+      await change(page);
+      const text = page.text();
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, [text]);
+    });
+  });
+}
 
 test("only the Copy buttons in view are measured, however many messages there are", async (t) => {
   await withPage(
