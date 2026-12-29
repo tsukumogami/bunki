@@ -4176,7 +4176,7 @@ const NOW = "/api/tasks/alpha/held/h1/send";
 // a press on it sends.
 const ON_HELD = [
   ["Interrupt and send now", {}, 50, `POST ${NOW} {"mode":"interrupt","request":""}`],
-  ["Decline and send", { mark: "waiting", wait: { kind: "permission", card: false } }, 50, `POST ${NOW} {"mode":"decline","request":""}`],
+  ["Decline and send", PERMISSION, 50, `POST ${NOW} {"mode":"decline","request":"r1"}`],
   ["Withdraw", {}, 158, "DELETE /api/tasks/alpha/held?message=h1"],
 ] as const;
 
@@ -4186,6 +4186,9 @@ for (const [name, mark, x, sends] of ON_HELD) {
     const core = new FakeCore();
     core.tasks = [task("alpha", 0, { ...mark, ...(held ? { held: heldMessage("h1") } : {}) })];
     core.items.set("alpha", messages(12));
+    if (name === "Decline and send") {
+      core.cards.set("alpha", card("r1", 2));
+    }
     return core;
   };
 
@@ -4215,8 +4218,13 @@ for (const [name, mark, x, sends] of ON_HELD) {
       const was = page.middle(page.button(name), x);
       const on = await page.down(was);
       assert.ok(on === page.button(name), "the pointer is on it");
-      // The window gets another size, and the conversation's end with it.
-      await page.resize(1);
+      // The window gets another size, and the conversation's end with it. With an
+      // open card the page keeps its place then, so it's scrolled by no one instead.
+      if (name === "Decline and send") {
+        await page.shifted(-20);
+      } else {
+        await page.resize(1);
+      }
       const at = page.middle(page.button(name), x);
       assert.notEqual(at.y, was.y, "it moved");
       await page.up(on);
@@ -4234,7 +4242,10 @@ for (const [name, mark, x, sends] of ON_HELD) {
     const prompt: Item = { id: "p1", kind: "prompt", time: "2026-11-30T10:07:00Z", text: "And the docs." };
     const answers = messages(3).map((item, i) => ({ ...item, id: `a${i}`, text: `Answer ${i}.` }));
     // What comes with it: nothing, answers, or a card, whose buttons stand here
-    // just where this one was across.
+    // just where this one was across. A declined request's card goes with it, and
+    // the messages move down into its room. A link in one can come there: the
+    // guard counts no links, here or after a card's own buttons.
+    const links = name !== "Decline and send";
     for (const [what, more, asks] of [
       ["nothing else", [], false],
       ["an answer", answers.slice(0, 1), false],
@@ -4250,15 +4261,16 @@ for (const [name, mark, x, sends] of ON_HELD) {
           const reached: string[] = [];
           page.root.addEventListener("click", ((e: FakeEvent) => {
             for (let n = e.target; n instanceof FakeElement; n = n.parentNode) {
-              if (n.localName === "button" || n.localName === "a") {
+              if (n.localName === "button" || (links && n.localName === "a")) {
                 reached.push(n.textContent || n.className);
               }
             }
           }) as never);
           core.tasks = [task("alpha", 0, asks ? PERMISSION : {})];
           core.items.set("alpha", [...messages(12), prompt, ...more]);
+          core.cards.delete("alpha");
           if (asks) {
-            core.cards.set("alpha", card("r1", 2));
+            core.cards.set("alpha", card("r2", 2));
           }
           await page.refresh();
           assert.equal(page.find((e) => e.hasClass("held")).length, 0, "it's an ordinary message now");
@@ -4282,17 +4294,44 @@ test("a press on Interrupt and send now that ends once it says Decline and send 
     await page.select("alpha");
     const at = page.middle(page.button("Interrupt and send now"), 50);
     const on = await page.down(at);
-    core.tasks = [task("alpha", 0, { mark: "waiting", wait: { kind: "permission", card: false }, held })];
+    core.tasks = [task("alpha", 0, { ...PERMISSION, held })];
+    core.cards.set("alpha", card("r1", 2));
     await page.refresh();
-    assert.ok(page.button("Decline and send") === on, "the same button says something else, in the same place");
+    assert.ok(page.button("Decline and send") === on, "the same button says something else");
     await page.up(on);
     assert.deepEqual(core.sent, [], "begun before the change");
+    const now = page.middle(page.button("Decline and send"), 50);
     page.now += SETTLED - 1;
-    await page.clickAt(at);
+    await page.clickAt(now);
     assert.deepEqual(core.sent, [], "too soon after the change");
     page.now += 1;
-    await page.clickAt(at);
-    assert.deepEqual(core.sent, [`POST ${NOW} {"mode":"decline","request":""}`]);
+    await page.clickAt(now);
+    assert.deepEqual(core.sent, [`POST ${NOW} {"mode":"decline","request":"r1"}`]);
+  });
+});
+
+test("where Interrupt and send now was, a press reaches nothing once the session waits in its terminal, and Withdraw stays where it stood", async (t) => {
+  const core = new FakeCore();
+  const held = heldMessage("h1");
+  core.tasks = [task("alpha", 0, { held })];
+  core.items.set("alpha", messages(12));
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const at = page.middle(page.button("Interrupt and send now"), 50);
+    const withdraw = page.middle(page.button("Withdraw"), 158);
+    const on = await page.down(at);
+    core.tasks = [task("alpha", 0, { mark: "waiting", wait: { kind: "permission", card: false }, held })];
+    await page.refresh();
+    await page.up(on);
+    for (const wait of [0, 180, SETTLED]) {
+      page.now += wait;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [], `${wait} ms later`);
+    }
+    assert.ok(!page.find((e) => e.localName === "button").some((e) => e.textContent === "Decline and send"), "nothing here declines it");
+    assert.deepEqual(page.middle(page.button("Withdraw"), 158), withdraw);
+    await page.clickAt(withdraw);
+    assert.deepEqual(core.sent, ["DELETE /api/tasks/alpha/held?message=h1"]);
   });
 });
 

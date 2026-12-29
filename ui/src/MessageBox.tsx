@@ -78,7 +78,6 @@ export const DECLINE_AND_SEND = "Decline and send";
 // What declining does, in the description of the button that does it.
 export const TURNS_DOWN = "Sending turns the question down.";
 export const DECLINES_REQUEST = "Sending declines the request.";
-export const DECLINES = "Sending declines what it's waiting on.";
 
 // Turn is what a message has to wait for: the session's work, or the person's
 // answer. An open card says it waits before the list's next read does. null
@@ -210,8 +209,10 @@ interface Props {
   gone?: boolean | undefined;
   // waits is what an open card waits for the person to answer.
   waits?: "question" | "permission" | undefined;
-  // waitsId is the id of that card's request or question. "Decline and send"
-  // names it, so a press never declines another one.
+  // waitsId is the id of the open request or question, also of a question that can
+  // only be answered in the terminal. "Decline and send" names it, so a press never
+  // declines another one. Without it, for a wait bunki has only a notice of, the
+  // button isn't there.
   waitsId?: string | undefined;
   // items are the conversation's, to tell when it shows the held message itself.
   items?: readonly Item[] | undefined;
@@ -386,10 +387,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
-  const sendNow = async (message: string, mode: "interrupt" | "decline") => {
+  const sendNow = async (message: string, now: SendsNow) => {
     setAsked({ id: message });
     setNotice(null);
-    const r = await sendHeldNow(fetchFn, taskId, message, mode, mode === "decline" ? (waitsId ?? "") : "");
+    const r = await sendHeldNow(fetchFn, taskId, message, now.mode, now.mode === "decline" ? now.request : "");
     if (r.result === "credential" || r.result === "not-sent") {
       setAsked(null);
       if (r.result === "credential") {
@@ -419,12 +420,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     return <p className="cannot-message">{blocked}</p>;
   }
   const why = notice?.kind === "held" ? notice : null;
+  const now = isBlocked ? undefined : sendsNow(turn, waits, waitsId);
   const sendingHeld = held !== undefined && (held.state === "sending" || (asked?.id === held.id && (asked.until === undefined || asked.until === held)));
   const bubble =
     held === undefined || ((sendingHeld || held.state === "delivered") && recorded(items, held)) ? null : (
       <HeldView
         held={sendingHeld ? { ...held, state: "sending" } : held}
-        now={turn === null || isBlocked ? undefined : { turn, waits, waitsId, disabled: lost || withdrawing, onPress: (mode) => void sendNow(held.id, mode) }}
+        now={now === undefined ? undefined : { what: now, disabled: lost || withdrawing, onPress: () => void sendNow(held.id, now) }}
         withdrawing={withdrawing}
         onWithdraw={() => void withdraw(held.id)}
         onFocusLost={toField}
@@ -524,11 +526,11 @@ export function HeldView({
   onFocusLost,
 }: {
   held: Held;
-  // now is what sending it at once takes; without it there's no button for that.
-  now?: HeldNow | undefined;
+  // now is what sending it at once does; without it there's no button for that.
+  now?: { what: SendsNow; disabled: boolean; onPress: () => void } | undefined;
   withdrawing: boolean;
   onWithdraw: () => void;
-  // onFocusLost is told when the buttons go with the focus on one.
+  // onFocusLost is told when a button goes with the focus on it.
   onFocusLost?: (() => void) | undefined;
 }) {
   if (held.state === "returned") {
@@ -540,50 +542,68 @@ export function HeldView({
       <p className="text">{held.text}</p>
       <div className="held-when">
         <p>{waiting ? "Goes when this turn ends" : held.state === "delivered" ? "Sent" : "Sending"}</p>
-        {waiting && <HeldButtons id={held.id} now={now} withdrawing={withdrawing} onWithdraw={onWithdraw} onFocusLost={onFocusLost} />}
+        {waiting && (
+          <span className="held-buttons">
+            {now !== undefined && <NowButton id={held.id} {...now} onFocusLost={onFocusLost} />}
+            <WithdrawButton id={held.id} withdrawing={withdrawing} onWithdraw={onWithdraw} onFocusLost={onFocusLost} />
+          </span>
+        )}
       </div>
     </aside>
   );
 }
 
-interface HeldNow {
-  turn: "working" | "waiting";
-  waits: "question" | "permission" | undefined;
-  waitsId: string | undefined;
-  disabled: boolean;
-  onPress: (mode: "interrupt" | "decline") => void;
+// SendsNow is what sending the waiting message at once does: it interrupts the
+// session's work, or it declines the request or the question named.
+type SendsNow = { mode: "interrupt" } | { mode: "decline"; request: string; does: string };
+
+function sendsNow(turn: Turn, waits: "question" | "permission" | undefined, waitsId: string | undefined): SendsNow | undefined {
+  if (turn === "working") {
+    return { mode: "interrupt" };
+  }
+  if (turn === null || waitsId === undefined) {
+    return undefined;
+  }
+  return { mode: "decline", request: waitsId, does: waits === "permission" ? DECLINES_REQUEST : TURNS_DOWN };
 }
 
-// HeldButtons are what can be done with a message while it waits. Each is guarded
-// by what it does, to which message and to which request (settle.tsx), so one that
-// comes to mean something else takes no press meant for what it was. When they go
-// with the focus on one, the focus goes to the field.
-function HeldButtons({ id, now, withdrawing, onWithdraw, onFocusLost }: { id: string; now: HeldNow | undefined; withdrawing: boolean; onWithdraw: () => void; onFocusLost?: (() => void) | undefined }) {
-  const row = useRef<HTMLSpanElement | null>(null);
-  const lost = useRef(onFocusLost);
-  lost.current = onFocusLost;
+// useFocusKept gives the focus to onLost when the button it's on goes.
+function useFocusKept(onLost: (() => void) | undefined) {
+  const button = useRef<HTMLButtonElement | null>(null);
+  const lost = useRef(onLost);
+  lost.current = onLost;
   useLayoutEffect(() => {
-    const own = row.current;
+    const own = button.current;
     return () => {
-      if (own?.contains(document.activeElement) === true) {
+      if (own !== null && document.activeElement === own) {
         lost.current?.();
       }
     };
   }, []);
-  const mode = now?.turn === "waiting" ? "decline" : "interrupt";
-  const does = mode === "interrupt" ? undefined : now?.waits === "question" ? TURNS_DOWN : now?.waits === "permission" ? DECLINES_REQUEST : DECLINES;
+  return button;
+}
+
+// NowButton and WithdrawButton are what can be done with a message while it waits.
+// Each is guarded by what it does, to which message and to which request
+// (settle.tsx), so one that comes to mean something else takes no press meant for
+// what it was.
+function NowButton({ id, what, disabled, onPress, onFocusLost }: { id: string; what: SendsNow; disabled: boolean; onPress: () => void; onFocusLost?: (() => void) | undefined }) {
+  const button = useFocusKept(onFocusLost);
+  const [does, request, label] = what.mode === "decline" ? [what.does, what.request, DECLINE_AND_SEND] : [undefined, "", INTERRUPT_NOW];
   return (
-    <span className="held-buttons" ref={row}>
-      {now !== undefined && (
-        <button type="button" title={does} disabled={now.disabled} onClick={() => now.onPress(mode)} {...settles(`held:${mode}:${now.waits ?? ""}:${now.waitsId ?? ""}:${id}`)}>
-          {mode === "decline" ? DECLINE_AND_SEND : INTERRUPT_NOW}
-        </button>
-      )}
-      {/* Not disabled while it runs: a browser takes the focus off a disabled button. */}
-      <button type="button" aria-disabled={withdrawing ? "true" : undefined} onClick={onWithdraw} {...settles(`withdraw:${id}`)}>
-        Withdraw
-      </button>
-    </span>
+    <button type="button" ref={button} title={does} disabled={disabled} onClick={onPress} {...settles(`held:${what.mode}:${does ?? ""}:${request}:${id}`)}>
+      {label}
+    </button>
+  );
+}
+
+function WithdrawButton({ id, withdrawing, onWithdraw, onFocusLost }: { id: string; withdrawing: boolean; onWithdraw: () => void; onFocusLost?: (() => void) | undefined }) {
+  const button = useFocusKept(onFocusLost);
+  // Not disabled while it runs: a browser takes the focus off a disabled button.
+  return (
+    <button type="button" ref={button} aria-disabled={withdrawing ? "true" : undefined} onClick={onWithdraw} {...settles(`withdraw:${id}`)}>
+      Withdraw
+    </button>
   );
 }
 

@@ -190,7 +190,9 @@ The three buttons under a waiting message ("Interrupt and send now", "Decline an
 message and the open card's request or question, so one that comes to mean something
 else counts as new. When the message has become an ordinary one nothing that takes a
 press stands where they were: its Copy comes with a guard of its own, a card moved by it
-starts its own again, and `ui/test/misclick.test.tsx` clicks there to hold that.
+starts its own again, and `ui/test/misclick.test.tsx` clicks there to hold that. A link is
+the exception, as everywhere: once a declined request's card is gone the messages move
+down, and a link in one can come there.
 
 A button that stays where it is and gets wider or taller over a place another one
 left, or whose neighbour goes from over it, takes no press by pointer in that place
@@ -783,13 +785,16 @@ motion. `MessageBox` draws it there through a portal (`OwnPlace` in
 `conversationOrder.ts`), since what comes of it ends in the box. It's an `aside`, by which
 the reading place finds it. There's one at most: bunki-core joins a second
 message to the first after a blank line. Under it stand "Interrupt and send now", or "Decline
-and send" while the session waits, whose description says what it declines, and
-"Withdraw", which puts the text back in the box. A press sends the message by its id and
-names the request or question the button was drawn for; when another one is open by then
-bunki-core leaves the message waiting, and the box says why. From the press until the
+and send" while a request or a question is open that bunki has the id of, whose
+description says what it declines, and "Withdraw", which puts the text back in the box.
+A press sends the message by its id and names the request or question the button was
+drawn for; when another one is open by then bunki-core leaves the message waiting, and
+the box says why. For a wait in the session's terminal, of which bunki has only a
+notice, "Withdraw" stands alone and the message goes at the turn's end: nothing here
+could say which wait a press was for (`sendsNow` in `MessageBox.tsx`). From the press until the
 next task list it says "Sending", and once it's sent, "Sent", until the conversation has it as
-an item (`recorded`), so there's no moment without it. When its buttons go with the
-focus on one, the focus goes to the field, without scrolling the view there.
+an item (`recorded`), so there's no moment without it. When a button goes with the
+focus on it, the focus goes to the field, without scrolling the view there.
 The field is one line high when empty and grows to eight, then scrolls in itself. On a
 low window it grows less, to two lines at 320 pixels high; that rule has the same
 condition as the one that makes the header, the messages and the box scroll as one.

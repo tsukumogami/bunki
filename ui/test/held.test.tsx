@@ -12,7 +12,6 @@ import {
   afterSend,
   arrowSays,
   DECLINE_AND_SEND,
-  DECLINES,
   DECLINES_REQUEST,
   HELD_BUSY,
   HELD_WAITS,
@@ -863,27 +862,31 @@ test("the rail's row takes out the message it shows and leaves the waiting one",
 });
 
 test("sendMessage reads whether a delivered message declined the request", async () => {
-  const declined = await sendMessage(async () => reply(200, { result: "delivered", declined: [], request_declined: true }), "d1", "x", "decline");
+  const declined = await sendMessage(async () => reply(200, { result: "delivered", declined: [], request_declined: true }), "d1", "x");
   assert.deepEqual(declined, { result: "delivered", declined: [], requestDeclined: true });
-  const plain = await sendMessage(async () => reply(200, { result: "delivered", declined: [] }), "d1", "x", "decline");
+  const plain = await sendMessage(async () => reply(200, { result: "delivered", declined: [] }), "d1", "x");
   assert.deepEqual(plain, { result: "delivered", declined: [] });
   const sent = renderToStaticMarkup(<NoticeView notice={{ kind: "sent", text: "x", declined: [] }} />);
   assert.ok(!sent.includes(REQUEST_DECLINED), sent);
 });
 
-// The card counts before the list's next read says that the session waits.
-for (const [mark, waits, says, does] of [
-  ["working", undefined, INTERRUPT_NOW, null],
-  ["waiting", undefined, DECLINE_AND_SEND, DECLINES],
-  ["waiting", "question", DECLINE_AND_SEND, TURNS_DOWN],
-  ["waiting", "permission", DECLINE_AND_SEND, DECLINES_REQUEST],
-  ["working", "question", DECLINE_AND_SEND, TURNS_DOWN],
-  ["your_turn", "permission", DECLINE_AND_SEND, DECLINES_REQUEST],
-  ["your_turn", undefined, null, null],
+// The card counts before the list's next read says that the session waits. A question
+// that's only answered in the terminal has an id and no card to answer in, and a wait
+// bunki has only a notice of has neither: nothing here may decline that one.
+for (const [mark, waits, waitsId, says, does] of [
+  ["working", undefined, undefined, INTERRUPT_NOW, null],
+  ["waiting", undefined, undefined, null, null],
+  ["waiting", undefined, "w1", DECLINE_AND_SEND, TURNS_DOWN],
+  ["waiting", "question", "w1", DECLINE_AND_SEND, TURNS_DOWN],
+  ["waiting", "permission", "w1", DECLINE_AND_SEND, DECLINES_REQUEST],
+  ["working", "question", "w1", DECLINE_AND_SEND, TURNS_DOWN],
+  ["your_turn", "permission", "w1", DECLINE_AND_SEND, DECLINES_REQUEST],
+  ["your_turn", undefined, undefined, null, null],
 ] as const) {
   const offers = [...(says === null ? [] : [says]), "Withdraw"].join(" and ");
-  test(`marked ${mark}, with ${waits ?? "nothing"} open, the waiting message offers ${offers}`, async () => {
-    const box = (blocked: string | null) => <MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} waitsId="w1" held={waiting} blocked={blocked} />;
+  const open = waits ?? (waitsId === undefined ? "nothing" : "a question for the terminal");
+  test(`marked ${mark}, with ${open} open, the waiting message offers ${offers}`, async () => {
+    const box = (blocked: string | null) => <MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} waitsId={waitsId} held={waiting} blocked={blocked} />;
     const { container, root } = await render(box(null));
     assert.deepEqual(buttonsOf(container), [...(says === null ? [] : [[says, does]]), ["Withdraw", null]]);
     await act(async () => root.render(box("It can't take messages.")));
@@ -923,7 +926,6 @@ class NowCore {
 
 for (const [label, mark, waitsId, body] of [
   [INTERRUPT_NOW, "working", undefined, '{"mode":"interrupt","request":""}'],
-  [DECLINE_AND_SEND, "waiting", undefined, '{"mode":"decline","request":""}'],
   [DECLINE_AND_SEND, "waiting", "r7", '{"mode":"decline","request":"r7"}'],
 ] as const) {
   test(`${label}${waitsId === undefined ? "" : " on a request"} sends the message once by its id, and it says Sending until the list has what came of it`, async () => {
@@ -955,9 +957,26 @@ test("a message bunki-core left waiting shows as waiting again, with why, and it
   const { container, root } = await render(core.box(waiting));
   await clickButton(container, INTERRUPT_NOW);
   assert.equal(elements(container).find((e) => e.hasClass("held-notice"))?.textContent, HELD_WAITS);
-  await act(async () => root.render(core.box({ ...waiting }, "waiting")));
-  assert.deepEqual(buttonsOf(container), [[DECLINE_AND_SEND, DECLINES], ["Withdraw", null]]);
+  await act(async () => root.render(core.box({ ...waiting }, "waiting", undefined, undefined, "r7")));
+  assert.deepEqual(buttonsOf(container), [[DECLINE_AND_SEND, DECLINES_REQUEST], ["Withdraw", null]]);
   await act(() => root.unmount());
+});
+
+test("as the session comes to wait in its terminal, the button that sends at once goes, its focus to the field, and Withdraw keeps its own", async () => {
+  for (const [label, field] of [[INTERRUPT_NOW, true], ["Withdraw", false]] as const) {
+    const core = new NowCore(200, {});
+    const { container, root } = await render(core.box(waiting));
+    const button = elements(container).find((e) => e.localName === "button" && e.textContent === label)!;
+    const box = textarea(container);
+    // The tests' DOM moves no focus of its own.
+    Reflect.set(box, "focus", () => (dom.document.activeElement = box));
+    dom.document.activeElement = button;
+    await act(async () => root.render(core.box(waiting, "waiting")));
+    assert.deepEqual(buttonsOf(container), [["Withdraw", null]]);
+    assert.ok(dom.document.activeElement === (field ? box : button), label);
+    assert.deepEqual(core.asked, []);
+    await act(() => root.unmount());
+  }
 });
 
 test("a message that couldn't be sent at once goes back to the box with the reason, after what's there", async () => {

@@ -8,7 +8,7 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { COPY_FAILED } from "../src/HandOffNotice";
-import type { Held, Need, TaskEntry } from "../src/types";
+import type { Card, Held, Need, TaskEntry } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -90,6 +90,8 @@ class Page {
   // stands says that session one waits on a question in its terminal, so its
   // conversation has the notice with a command to copy.
   stands = false;
+  // permission is the request session one waits on.
+  permission: Card | undefined;
   // said is what session one's conversation holds.
   said: { id: string; kind: string; text: string }[] = [];
   // listed is when bunki-core has the list.
@@ -154,7 +156,7 @@ class Page {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...((this.asks || this.stands) && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...((this.asks || this.stands) && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}), ...(this.permission !== undefined && m[1] === "one" ? { card: this.permission } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -1361,12 +1363,14 @@ test("the arrow takes a click at once in a session opened from the list, away fr
   });
 });
 
+const PERMISSION: Card = { id: "r1", tool: "Bash", text: "make", raised_at: "2026-11-30T10:29:00Z", shortened: false, touches_bunki: false };
 const WAITING: Held = { id: "h1", state: "waiting", text: "and the docs", declined: [], created: "2026-11-30T10:30:00Z" };
 
 for (const [name, mark, mode] of [["Decline and send", "waiting", "decline"], ["Interrupt and send now", "working", "interrupt"]] as const) {
   test(`the second click of a double-click on an entry doesn't press ${name}, which came under it`, async (t) => {
     await withPage(t, async (page) => {
       page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
+      page.permission = mark === "waiting" ? PERMISSION : undefined;
       await page.refresh();
       page.now += 5000;
       page.atOnce = page.rect(page.entry("one")).top;
@@ -1395,6 +1399,7 @@ for (const [wide, working, waiting] of ACROSS) {
     await withPage(t, async (page) => {
       const to = async (mark: "working" | "waiting", across: readonly [number, number]) => {
         page.across = across;
+        page.permission = mark === "waiting" ? PERMISSION : undefined;
         page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
         await page.refresh();
       };

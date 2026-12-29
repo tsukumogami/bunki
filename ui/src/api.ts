@@ -441,11 +441,10 @@ export interface Declined {
   label: string;
 }
 
-// SendMode is how a message goes: now, after stopping a Working task's
-// turn, declining what a Waiting task waits on, or held until the turn
-// ends. "decline" is a plain retask, which ends the prompt the session is
-// stopped on without cutting a running tool.
-export type SendMode = "now" | "interrupt" | "decline" | "hold";
+// SendMode is how a message goes: now, after stopping a Working task's turn, or
+// held until the turn ends. None declines what a Waiting task waits on: that's
+// sendHeldNow's, which names it.
+export type SendMode = "now" | "interrupt" | "hold";
 
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
@@ -532,9 +531,9 @@ async function sendAnswer(resp: Response): Promise<SendResult> {
 export type SendHeldResult = SendResult | { result: "elsewhere" };
 
 // sendHeldNow sends the task's held message with the id message before its turn's
-// end. request is the permission request or question a decline was offered for,
-// and empty for a wait in the session's terminal; the core leaves the message
-// waiting when it finds another one open.
+// end. request is the permission request or question a decline was offered for, and
+// empty for an interrupt; the core leaves the message waiting when it finds another
+// one open.
 export async function sendHeldNow(fetchFn: Fetch, id: string, message: string, mode: "interrupt" | "decline", request: string): Promise<SendHeldResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
