@@ -746,8 +746,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     };
   }, [fetchFn]);
 
-  // A newly shown view is read from the top. Only a switch moves the reading
-  // position; a refresh never does.
+  // A newly shown view is read from the top, but for a conversation, whose own
+  // column opens at its end (useReadingPlace). Only a switch moves the main
+  // area; a refresh never does.
   useLayoutEffect(() => {
     if (region.current !== null) {
       region.current.scrollTop = 0;
@@ -983,8 +984,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const lost = listFailed;
   const noticed = conversation?.card === undefined && !asking && !lost ? conversation?.notice : undefined;
   // With nothing to show, the conversation gets no card at all rather than an
-  // empty one: it keeps the reading position by whether there is one. Once the
-  // session has asked a question, its slot counts as one, empty or not.
+  // empty one. Once the session has asked a question, its slot counts as one,
+  // empty or not.
   const carded = conversation?.card !== undefined || asked !== null || noticed !== undefined;
   // While niwa can't read the window's workspace, a conversation read fails for
   // that, not because bunki doesn't respond. The list's own line says so. A page

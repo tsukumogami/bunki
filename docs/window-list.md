@@ -791,6 +791,7 @@ of `docs/window-hand-run.md` says how that went at the last hand run.
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" 42d18d044a7e
 - test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the button again" 7af5df7960cd
+- test: `ui/test/remove.test.tsx` "the notice of a removal scrolls the conversation's top part until it shows, and nothing else: ${name}" eddb0dbae6ca
 - test: `core/internal/api/oldniwa_test.go` "TestTheRemoveRouteNeverRunsAnOldNiwa" 420ec5b78b16
 
 ### answer-a-permission-request

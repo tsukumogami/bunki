@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
@@ -282,10 +282,29 @@ function useCover(promptRef: RefObject<HTMLDivElement | null>): { shown: ReactNo
   return { shown, cover, ended: () => ending.current };
 }
 
-// useRemoval holds a removal's state and gives the header's button and what
-// shows under the header. One confirm sends one request; the answer is
-// handled with the latest props the conversation had.
-function useRemoval(removal: Removal | undefined): { button: ReactNode; below: ReactNode } {
+// showNotice scrolls the header's part of the conversation as far as the notice
+// an answer left needs: to all of it, or to its start when it's taller than
+// that part. A small window would otherwise show nothing of it. Only that part
+// scrolls, which scrollIntoView wouldn't promise.
+function showNotice(notice: HTMLElement | null): void {
+  const part = notice?.closest<HTMLElement>(".conversation-top") ?? null;
+  // Most of the tests' pages lay nothing out.
+  if (notice === null || part === null || typeof notice.getBoundingClientRect !== "function") {
+    return;
+  }
+  const [its, edges] = [notice.getBoundingClientRect(), part.getBoundingClientRect()];
+  if (its.top < edges.top) {
+    part.scrollTop += its.top - edges.top;
+  } else if (its.bottom > edges.bottom) {
+    part.scrollTop += Math.min(its.top - edges.top, its.bottom - edges.bottom);
+  }
+}
+
+// useRemoval holds a removal's state and gives the header's button, the notice
+// an answer left, which scrolls with the header, and the prompt, which is drawn
+// over what follows it. One confirm sends one request; the answer is handled
+// with the latest props the conversation had.
+function useRemoval(removal: Removal | undefined): { button: ReactNode; notice: ReactNode; prompt: ReactNode } {
   const [state, setState] = useState<RemoveState>("idle");
   const [refusal, setRefusal] = useState<RemoveRefusal | null>(null);
   const latest = useRef(removal);
@@ -296,6 +315,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const promptRef = useRef<HTMLDivElement | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
   const { shown: covered, cover, ended } = useCover(promptRef);
   // cancel closes the confirmation, sends nothing and gives the focus back to
   // the button that opened it.
@@ -304,6 +324,12 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
     focusInView(openerRef.current);
   };
   const confirming = state === "confirming";
+  const answered = (state === "refused" || state === "unknown") && removal !== undefined;
+  useLayoutEffect(() => {
+    if (answered) {
+      showNotice(noticeRef.current);
+    }
+  }, [answered]);
 
   // shown says this conversation is still the one on screen. App keys the
   // conversation by session, so another pick unmounts it; a removal that
@@ -395,7 +421,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
         {REMOVE_SESSION}
       </button>
     );
-  const below =
+  const view =
     removal === undefined && state !== "removing" ? null : (
       <RemoveView
         state={state}
@@ -412,9 +438,10 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
     );
   return {
     button,
-    below: (
+    notice: answered ? <div ref={noticeRef}>{view}</div> : null,
+    prompt: (
       <>
-        {below}
+        {answered ? null : view}
         {covered}
       </>
     ),
@@ -516,8 +543,9 @@ export function Conversation({
             </button>
           </p>
         )}
+        {removing.notice}
       </div>
-      {removing.below}
+      {removing.prompt}
       <div className="conversation-view">
         <div className="conversation-column" ref={column} role="group" aria-labelledby={`${id}title`} tabIndex={0}>
           <div className="conversation-flow">

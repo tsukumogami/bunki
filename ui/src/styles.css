@@ -394,11 +394,20 @@ time,
   min-height: 4rem;
 }
 
+/* The page keeps the reading position in the column itself (useReadingPlace in
+ * conversationOrder.ts), so the browser's own scroll anchoring doesn't move it
+ * a second time. */
 .conversation-column {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
   overflow-y: auto;
+  overflow-anchor: none;
+}
+
+/* The same for the main area, which scrolls when no room is left for the
+ * column. */
+.conversation {
   overflow-anchor: none;
 }
 
@@ -792,6 +801,12 @@ time,
 .held {
   padding: var(--s-2) var(--s-3);
   border-left: 3px solid currentColor;
+}
+
+/* In the rail it stands under the session's name. In the message box the gap
+ * between its parts does this. */
+.held-task .held {
+  margin-top: var(--s-4);
 }
 
 .held .text {
@@ -2377,15 +2392,6 @@ time,
   line-height: var(--lh-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/*
- * The page keeps the conversation's reading position itself (useReadingPlace
- * in conversationOrder.ts), so the browser's own scroll anchoring doesn't
- * move it a second time.
- */
-.conversation {
-  overflow-anchor: none;
 }
 
 /* The selected task's workflow step, under the conversation header. */

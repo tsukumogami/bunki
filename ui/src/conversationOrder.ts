@@ -48,15 +48,15 @@ export interface Anchor {
   top: number;
 }
 
-// Kept is what stays in its place when the column's width changes and every text
+// Steady is what stays in its place when the column's width changes and every text
 // breaks its lines anew: the first item or card whose top is in view, by its
 // key and where it stands on the screen. When one reply fills the view, it's
 // the line at the column's upper edge, by the character that starts it and
 // how far from that edge it stands.
-type Kept = { key: string | Element; top: number } | { line: Range; top: number };
+type Steady = { key: string | Element; top: number } | { line: Range; top: number };
 
 // placeOf is where what's kept stands now, or undefined once it's gone.
-function placeOf(kept: Kept, now: Seen): number | undefined {
+function placeOf(kept: Steady, now: Seen): number | undefined {
   if ("key" in kept) {
     return now.boxes.find((b) => b.key === kept.key)?.top;
   }
@@ -106,7 +106,7 @@ function lineAt(el: Element, edge: number): Range | undefined {
 // keep is what to keep from now on. What was kept stays so while it stands
 // where it stood: a window made narrower and wider again, in many small steps,
 // then shows what it showed at first.
-function keep(column: HTMLElement, now: Seen, was: Kept | undefined): Kept | undefined {
+function keep(column: HTMLElement, now: Seen, was: Steady | undefined): Steady | undefined {
   if (was !== undefined) {
     const at = placeOf(was, now);
     if (at !== undefined && Math.abs(at - was.top) < 1 && ("line" in was || (at >= now.top && at < now.bottom))) {
@@ -154,7 +154,7 @@ interface Seen {
   card: Box | undefined;
   reached: number;
   cards: Element[];
-  kept?: Kept | undefined;
+  kept?: Steady | undefined;
 }
 
 // leftOver says a card is only the line an answered question left. It has nothing to
@@ -239,7 +239,7 @@ export interface ReadingPlace {
 // than the column, to its first card's start. While it doesn't follow, the
 // first item in view stays where it is on the screen. When the column's width
 // changes, though, the part of that item over the column's edge breaks its lines
-// anew too, and would move all the rest: then it's what Kept names that stays.
+// anew too, and would move all the rest: then it's what Steady names that stays.
 //
 // A box that grows or shrinks changes the column's height. At the end the view
 // goes with its lower edge; scrolled up, the line being read stays.

@@ -201,14 +201,15 @@ another tree or whose top session leaves.
 The window is a top bar over two regions, the rail and the main area, which
 takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
 column is still in the markup, with `display: none`. The window itself never
-scrolls: each region scrolls on its own and is positioned (`.column` in
-`ui/src/styles.css`), so a box drawn out of the flow in it, such as the
+scrolls: each region scrolls on its own, but for the main area while a
+conversation shows, whose own column scrolls then. Each is positioned (`.column`
+in `ui/src/styles.css`), so a box drawn out of the flow in it, such as the
 rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
-rail with its band in both views, the home view, and a conversation in both
-orders with its tool calls hidden and shown. The top bar also names
+rail with its band in both views, the home view, and a conversation with its
+tool calls hidden and shown. The top bar also names
 the window's workspace and, in the app, has "New window", which opens a
 window on the chooser. While the window chooses its workspace the main area
 shows the chooser instead of the home view or a conversation. The main area
@@ -353,7 +354,9 @@ lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
 A conversation reads oldest first, as a chat does, with no setting and no other
 order. The header, its notices and the tool-call control stay at the top and the
-message box at the bottom. Between them a column scrolls by itself
+message box at the bottom. The notice a refused or unclear removal leaves is one
+of them: the top part scrolls when it's too tall, and the page scrolls it to the
+notice when that comes (`showNotice` in `ui/src/Conversation.tsx`). Between them a column scrolls by itself
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page

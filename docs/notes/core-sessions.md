@@ -90,7 +90,7 @@ the first prompt, for the session check and the request flag. The answer's
 (bunki-core keeps the reader where the last poll of that window stopped, at
 most 32 windows, and reads on from there; a record that was replaced or got
 shorter is read again from the window's start), and
-its "Earlier messages" control, at the old end of the items, under them,
+its "Earlier messages" control, at the old end of the items, over them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
 place of what it holds. Permission lines go into the window whose time range
