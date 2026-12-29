@@ -144,13 +144,43 @@ test("each icon shows its screen and leaves the list folded, at 480 and 1200 wid
       await page.click(page.icon("New"));
       assert.equal(page.view, "new-task");
       assert.equal(page.icon("New").getAttribute("aria-current"), "page");
+      await page.click(page.icon("Waiting"));
+      assert.equal(page.view, "waiting-screen");
+      assert.equal(page.icon("Waiting").getAttribute("aria-current"), "page");
       await page.click(page.icon("Overview"));
       assert.equal(page.view, "home");
       assert.equal(page.icon("Overview").getAttribute("aria-current"), "page");
       assert.equal(page.icon("New").getAttribute("aria-current"), null);
+      assert.equal(page.icon("Waiting").getAttribute("aria-current"), null);
       assert.equal(page.left, "bar");
     });
   }
+});
+
+test("the bar says how many sessions wait on the person, in the open list's number, colour and words", async () => {
+  const core = new Core();
+  const said = (at: FakeElement) => {
+    const number = byClass(at, "rail-count")[0];
+    return [number?.textContent ?? "", number?.hasClass("someone") ?? false, at.getAttribute("aria-label")];
+  };
+  await withPage({ width: 1600, core }, async (page) => {
+    const both = async () => {
+      const list = said(one(page.side, "rail-waiting"));
+      await page.click(page.fold);
+      assert.equal(byClass(page.root, "rail-waiting").length, 0, "the list's own button goes with the list");
+      assert.deepEqual(said(page.icon("Waiting")), list);
+      await page.click(page.fold);
+      return list;
+    };
+    assert.deepEqual(await both(), ["", false, "Waiting on you: No sessions."]);
+    core.tasks = [task("one", "waiting"), task("two", "waiting"), task("three", "working")];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["2", true, "Waiting on you: 2 sessions."]);
+    core.problems = [{ subject: "niwa", error: "couldn't run niwa" }];
+    core.tasks = [task("three", "working")];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["0+", false, "Waiting on you: None found so far. Some sessions may be missing."]);
+  });
 });
 
 test("New is off while no session can start", async () => {

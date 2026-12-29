@@ -17,6 +17,7 @@ export type Screen =
 export type Go = (to: Screen) => void;
 
 export const OVERVIEW: Screen = { name: "overview" };
+export const WAITING: Screen = { name: "waiting" };
 export const NEW_SESSION_FORM: Screen = { name: "new-session" };
 
 export function sameScreen(a: Screen, b: Screen): boolean {
