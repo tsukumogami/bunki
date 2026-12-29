@@ -948,6 +948,26 @@ the pointer, since something else is under it then. Another session keeps the pi
 tab and starts its content anew. A tab calls `onGone` when what holds the focus in it
 is about to go, and the focus then moves to the tab's button.
 
+`Frame.tsx` is the only caller of `paneOf`, as of `frameOf`, and App gives it the tabs
+while a conversation is open. Without them there's no pane and no title bar button.
+Beside the conversation the pane has the layout's third column. While it's in the
+conversation's place the main area stays mounted, `inert` and with `visibility: hidden`,
+so what's typed and where it was scrolled to are kept. Open and enlarged are different
+things: only the first is stored, in the entry of `bunki.frame` that holds the list's
+choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
+so neither choice writes over the other.
+
+Focus that was in a pane that went, or in a conversation the pane now covers, goes to
+the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
+runs before it takes the pane off the page. Escape puts away a laid-over list first and
+then the covering pane, but in a search field with a word in it that word goes first.
+A change of what the main area shows ends the covering too.
+
+After a press on the pane's own button a square of the clear layer stays where it was,
+as after a pick in the laid-over list. A pane that gave the place back by itself, once the
+window had room, leaves the whole layer. The list's edge narrows the pane to 320 before
+it stops, or the keys couldn't widen a list again beside a pane that has narrowed.
+
 Beside the conversation the pane is part of the panel and has its colours. In the
 conversation's place it's the sheet, with the text at a conversation's size, so a
 rule for the sheet's place or its corners names `.pane.over` beside `.main`.
@@ -960,7 +980,8 @@ makes the pane scroll. A workflow without `history` says "The step history can't
 read." over the one step that's known, its state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
 read and a lost connection each have a sentence, and no list.
-`ui/test/sidepane.test.tsx` covers the pane and the tab.
+`ui/test/sidepane.test.tsx` covers the pane and the tab, and `ui/test/pane.test.tsx` the
+whole page with it.
 
 ## The page's store, not in use yet
 
