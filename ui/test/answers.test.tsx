@@ -144,8 +144,13 @@ function goesWithFill(e: El, property: string, from: string | undefined, to: str
     (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)")
   );
 }
-// A tree node's toggle appears under the pointer, which takes no room either.
-const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity"]);
+// A tree node's toggle appears under the pointer, and its arrow is then larger,
+// in the middle of its button and in full ink, which takes no room either.
+const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity", "--arrow", "justify-items", "color"]);
+// The arrow lies over the end of the state's word, which goes out of sight on a
+// row that has one.
+const COVERED_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity"]);
+const isCovered = (part: El) => part.classes.has("state-word") && part.parent?.classes.has("task") === true && part.parent.parent?.classes.has("branch") === true;
 // The word Stuck gets a lighter red on a selected row's fills, to stay readable.
 const STUCK_MAY_CHANGE = new Set([...MAY_CHANGE, "color"]);
 // Tree or Flat, whichever isn't chosen, answers the pointer with its word's ink.
@@ -179,7 +184,8 @@ function problems(on: Sheet, e: El): string[] {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        const may = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck") ? STUCK_MAY_CHANGE : mayChange;
+        const stuck = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck");
+        const may = stuck && STUCK_MAY_CHANGE.has(property) ? STUCK_MAY_CHANGE : isCovered(part) ? COVERED_MAY_CHANGE : mayChange;
         const [from, to] = [rest.get(property), now.get(property)];
         const allowed = may.has(property) || inked(part, property, from, to) || (part === e && goesWithFill(e, property, from, to));
         if (from !== to && (isOff(e) || !allowed)) {
@@ -299,6 +305,10 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb { background: var(--rail-line); }",
     ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
+    ".tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible { --arrow: 14px; justify-items: center; color: var(--rail-ink); }",
+    ".branch:hover .state-word, .branch:has(:focus-visible) .state-word { opacity: 0; }",
+    // Where a finger can press, the arrow has room of its own and the word stays.
+    ".branch:hover .state-word, .branch:has(:focus-visible) .state-word { opacity: 1; }",
     ".rail-view-part:hover { color: var(--rail-ink); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",

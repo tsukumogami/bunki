@@ -1,8 +1,7 @@
-import { useId } from "react";
 import type { AskStates } from "./askStates";
 import { ageSeconds } from "./lineage";
-import { markWord, StopMark, type StopValue, type WaitMarkValue } from "./Mark";
-import { OpenAsk } from "./OpenAsk";
+import { markWord, StopMark, stopWord, type StopValue, type WaitMarkValue } from "./Mark";
+import { NEEDED, neededText, OpenAsk } from "./OpenAsk";
 import { settles } from "./settle";
 import type { Need, NeedKind, TaskEntry } from "./types";
 
@@ -14,9 +13,9 @@ export const kindWords: Record<NeedKind, string> = {
   review: "Review",
 };
 
-// STOP_UNKNOWN ends the raiser line of a need whose raiser read can't tell
-// whether it's stopped on the need, in place of a stop mark.
-export const STOP_UNKNOWN = " · can't tell if it's stopped on this";
+// STOP_UNKNOWN stands in for the stop mark of a need whose raiser read can't
+// tell whether it's stopped on the need.
+export const STOP_UNKNOWN = "Can't tell if the session is stopped on this";
 
 // kindWord is a need's kind as a word. The poller reads a kind the page
 // doesn't know as ask, so every kind here has a word.
@@ -55,54 +54,47 @@ interface Props {
   className: string;
 }
 
-// NeedItem draws one need: its kind as a word with its stop mark beside it,
-// the ask itself, closed or open in its place (OpenAsk), then the line
-// naming who raised it, its mark word when it's listed, and the age since it
-// was raised, as koto counted it when the needs were read; with no stop
-// mark that line ends saying the page can't tell whether the raiser is
-// stopped on it, so a missing mark never reads as "isn't stopped". That
-// line is the one control that selects a session, the raiser; under the raiser's
-// own name (named) it's plain text. The ask's own controls only open it, show
-// its text and copy a line. Nothing in an item settles a need.
+// NeedItem draws one need: the ask itself, closed or open in its place
+// (OpenAsk), then the line naming who raised it, its mark word when it's
+// listed, and the age since it was raised, as koto counted it when the needs
+// were read. That line is the one control that selects a session, the raiser;
+// under the raiser's own name (named) only an age is left of it, as plain text.
+// The ask's own controls only open it, show its text and copy a line. Nothing
+// in an item settles a need.
+//
+// Closed, the ask shows its question alone. What's needed, the need's kind and
+// whether its raiser is stopped on it are the button's hover text and
+// description, and stand first in the open ask, the last two with the stop
+// mark. When that can't be told, words say so in the mark's place, so nothing
+// reads as "isn't stopped".
 //
 // The item is a group named by its kind word, its stop word, what's needed
 // and its question, and Tab stops on it, so a screen reader moving through
 // the Waiting screen hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
 export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, named, target, onSelect, className }: Props) {
-  const id = useId();
-  const kindId = `${id}-kind`;
-  const stopId = `${id}-stop`;
-  const textId = `${id}-text`;
-  const neededId = `${id}-needed`;
   const ago = ageSeconds(need.age_seconds);
-  // What's needed is part of the name once it's known; a line that only says
-  // how the read went is heard on its button instead.
-  const labelledBy = [kindId, stop !== "none" && stopId, need.content?.status === "read" && neededId, textId].filter(Boolean).join(" ");
-  const last = [named?.aged === true ? ago : "", stop === "none" ? STOP_UNKNOWN.replace(" · ", "") : ""].filter((s) => s !== "").join(" · ");
+  const kind = kindWord(need.need_kind);
+  const stopped = stop === "none" ? STOP_UNKNOWN : stopWord(stop);
+  const needed = neededText(need.content)?.text;
+  const name = [kind, stopped, needed, need.text].filter((s) => s !== undefined).join(". ");
+  const hint = [needed === undefined ? undefined : `${NEEDED}: ${needed}`, kind, stopped].filter((s) => s !== undefined).join("\n");
   return (
-    <div className={`need-item ${className}`} role="group" tabIndex={0} aria-labelledby={labelledBy}>
-      <p className="need-kind">
-        <span className="need-kind-word" id={kindId}>
-          {kindWord(need.need_kind)}
-        </span>
-        {stop !== "none" && (
-          <>
-            {" "}
-            <StopMark stop={stop} wordId={stopId} />
-          </>
-        )}
-      </p>
+    <div className={`need-item ${className}`} role="group" tabIndex={0} aria-label={name}>
       <OpenAsk
         identity={need.identity}
         need={need}
         unchecked={unchecked}
         state={states.of(need.identity)}
         onState={states.change}
-        neededId={neededId}
-        questionId={textId}
+        hint={hint}
+        about={
+          <p className="need-kind">
+            <span className="need-kind-word">{kind}</span> {stop === "none" ? <span className="need-stop-unknown">{STOP_UNKNOWN}</span> : <StopMark stop={stop} />}
+          </p>
+        }
       />
-      {named !== undefined && last !== "" && <p className="need-last">{last}</p>}
+      {named?.aged === true && ago !== "" && <p className="need-last">{ago}</p>}
       {named === undefined && (
         <button type="button" className="need-raiser" onClick={() => onSelect(target)} {...settles(`need:${need.identity}:${target}`)}>
           <span className="need-raiser-name">{raiser === undefined ? need.raised_by.name : raiser.name}</span>
@@ -118,7 +110,6 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, na
               <span className="age">{ago}</span>
             </>
           )}
-          {stop === "none" && <span className="need-stop-unknown">{STOP_UNKNOWN}</span>}
         </button>
       )}
     </div>

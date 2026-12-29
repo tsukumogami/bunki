@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { STOP_UNKNOWN } from "../src/NeedItem";
 import type { Need, TaskEntry, WaitDoc } from "../src/types";
 import { WAIT_IN_FLIGHT } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -150,11 +151,11 @@ test("the page reads each need's raiser by name under its tree, skipping a Not r
     const items = elements(container).filter((e) => e.hasClass("home-need"));
     const mark = (text: string) => {
       const item = items.find((i) => elements(i).some((e) => e.hasClass("need-text") && e.textContent === text)) as FakeElement;
-      return elements(item).find((e) => e.hasClass("mark-word"))?.textContent ?? "";
+      return elements(item).find((e) => e.hasClass("ask-toggle"))?.getAttribute("title")?.split("\n").at(-1);
     };
     assert.equal(mark("Text n-turn"), "Session is stopped on this");
     assert.equal(mark("Text n-work"), "Session isn't stopped on this");
-    assert.equal(mark("Text n-off"), "", "a Not running raiser's need is unmarked");
+    assert.equal(mark("Text n-off"), STOP_UNKNOWN, "nobody can tell of a Not running raiser's need");
   } finally {
     for (const h of held.splice(0)) {
       h.answer();
