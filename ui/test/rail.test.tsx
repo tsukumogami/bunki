@@ -1237,6 +1237,13 @@ test("a toggle shows at all times where nothing can hover, and its ring lies ins
   assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"), "-2px", "the part that scrolls would cut a ring outside it");
 });
 
+test("a toggle is no wider than the free end of its row, so it neither hides the state's word nor takes its presses", () => {
+  const side = (declared(".task", "padding") ?? "").split(" ")[1];
+  const edge = (declared(".task", "border") ?? "").split(" ")[0];
+  assert.equal(declared(".tree-toggle", "right"), "0");
+  assert.equal(declared(".tree-toggle", "width"), `${Number.parseFloat(side ?? "") + Number.parseFloat(edge ?? "")}px`);
+});
+
 // Where the arrow can be pressed only a browser tells: installed.test.mjs does.
 test("the list's scrollbar has the 8 pixels beside the rows to itself, scrolled or not, and no sideways one", () => {
   const list = ".task-list .rail-scroll";

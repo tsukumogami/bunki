@@ -2548,6 +2548,8 @@ test("a press on either edge of a branch's arrow folds it and brings it back, al
       return { left: left - half, right: right + half, y: (top + bottom) / 2 };
     });
   const open = () => toggle.getAttribute("aria-expanded");
+  const wordEnd = await toggle.evaluate((button) => button.parentElement.querySelector(".state-word").getBoundingClientRect().right);
+  assert.ok((await toggle.evaluate((button) => button.getBoundingClientRect().left)) >= wordEnd - 0.1, "the arrow's button lies over the state's word");
   // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
   const settled = () => win.waitForTimeout(900);
   let down = 1;

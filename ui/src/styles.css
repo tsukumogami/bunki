@@ -665,8 +665,8 @@ time,
 }
 
 /*
- * The toggle covers the row's right end, its arrow in the 8 pixels after the
- * row's words. An open node's shows under the pointer and with the focus alone;
+ * The toggle is the row's last 8 pixels, after its words: any wider, it would
+ * hide the end of the state's word and take its presses. An open node's shows under the pointer and with the focus alone;
  * the keyboard and a screen reader reach it all the same. A collapsed node's
  * always shows, since it hides something, and so does every one where nothing
  * can hover, or a tap meant for the row would land on an arrow nobody sees.
@@ -676,9 +676,9 @@ time,
   top: 1px;
   right: 0;
   display: grid;
-  justify-items: end;
+  justify-items: center;
   align-items: center;
-  width: 16px;
+  width: 8px;
   height: 28px;
   opacity: 0;
   padding: 0;
@@ -702,11 +702,10 @@ time,
   }
 }
 
-/* The ring lies inside the button, since the part that scrolls would cut it,
- * and the ground keeps the end of the row's word from showing in it. */
+/* The ring lies inside the button: outside it the part that scrolls would cut
+ * it, and it would touch the row's word. */
 .tree-toggle:focus-visible {
   outline-offset: -2px;
-  background: var(--rail);
 }
 
 .tree-toggle svg {

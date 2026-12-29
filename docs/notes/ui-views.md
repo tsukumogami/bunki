@@ -171,8 +171,9 @@ One line stands over the rows and stays while they scroll: the heading
 notice about the list, are in `.rail-scroll` under it. A list of one workspace has no
 line that names it, since the top bar does; with several, each has its line.
 Every tree node with children has
-a toggle that collapses and expands its whole subtree. It lies over the row's right
-end, its arrow in the row's own 8 pixels after the words, and takes no room from it.
+a toggle that collapses and expands its whole subtree. It's the row's own last
+8 pixels, after the words, and takes no room from them: any wider, it hides the end of
+the state's word under the pointer and takes the presses meant for the row.
 An open node's shows only under the pointer or with the focus, a collapsed one's
 always, and every one where nothing can hover; the keyboard and a screen reader reach
 all of them. Nothing may lie over the arrow, or a part of it that's drawn doesn't fold:
