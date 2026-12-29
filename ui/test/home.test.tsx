@@ -759,12 +759,12 @@ test("each New session button shows the form in the main area, never beside a co
     await click(railButton);
     assert.equal(view(root), "form");
     assert.equal(wrapper.hasAttribute("hidden"), false);
-    assert.deepEqual(fieldOrder(root), ["Workspace", "Name (optional)", "Run as", "Request"]);
+    assert.deepEqual(fieldOrder(root), ["What should it do?", "Name (you can leave this empty)", "Workspace", "Run as"]);
     assert.deepEqual(
       elements(form(root))
         .filter((e) => ["input", "select", "textarea"].includes(e.localName))
         .map((e) => e.getAttribute("id")),
-      ["new-task-workspace", "new-task-name", "new-task-run-as", "new-task-text"],
+      ["new-task-text", "new-task-name", "new-task-workspace", "new-task-run-as"],
     );
     assert.equal(title(root), "New session");
 
@@ -782,7 +782,7 @@ test("each New session button shows the form in the main area, never beside a co
     await click(wordmark(root));
     await click(button(rail(root), NEW_SESSION));
     assert.equal(view(root), "form");
-    assert.deepEqual(fieldOrder(root), ["Workspace", "Name (optional)", "Run as", "Request"]);
+    assert.deepEqual(fieldOrder(root), ["What should it do?", "Name (you can leave this empty)", "Workspace", "Run as"]);
 
     // Overview's entries go with it, so the form shows alone.
     assert.equal(byClass(main(root), "overview-entry").length, 0);
@@ -1571,7 +1571,8 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
       // Each is a plain button: Tab reaches it and Enter and Space press it.
       for (const b of [...buttons, ...byClass(main(root), "overview-entry"), ...byClass(main(root), "primary")]) {
         assert.equal(b.localName, "button", b.textContent);
-        assert.equal(b.getAttribute("type"), "button", b.textContent);
+        // Start sends its form.
+        assert.equal(b.getAttribute("type"), b.textContent === "Start" ? "submit" : "button", b.textContent);
         assert.equal(b.hasAttribute("tabindex"), false, b.textContent);
         assert.equal(b.getAttribute("role"), null, b.textContent);
       }
