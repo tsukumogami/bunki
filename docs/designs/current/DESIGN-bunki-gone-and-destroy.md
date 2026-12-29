@@ -685,7 +685,7 @@ shutdown is unreadable.
 | `state-unknown` | The session wasn't removed: its state couldn't be read. |
 | `invalid-record` | The session wasn't removed: its record is damaged. |
 | `concurrency` | The session wasn't removed: something else was being done with it. Try removing it again. |
-| `agent-unsupported` | The session wasn't removed: a session of this kind can't be. |
+| `agent-unsupported` | The session wasn't removed: sessions of this kind can't be removed here. |
 | `workspace-unknown` | The session wasn't removed: its workspace isn't known. |
 | `not-in-workspace` | The session wasn't removed: its workspace wasn't found in its folder. |
 | `usage` | The session wasn't removed: bunki asked for it in a way that wasn't accepted. |
