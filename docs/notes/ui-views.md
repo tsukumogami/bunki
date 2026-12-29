@@ -204,7 +204,7 @@ of three shapes, and `frameOf` in `ui/src/frameShape.ts` alone says which, from 
 window's width, what the person chose and whether they asked to see the list:
 
 - The list, beside the main area, 304 pixels wide until its edge is moved, and
-  248 to 400 after that.
+  288 to 400 after that.
 - The bar, 80 pixels wide, with an icon and a word for each place. It's there when
   the person folded the list, and when the main area would get less than 400 pixels
   beside the list. Nothing is written in the second case, so a wider window has the

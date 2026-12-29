@@ -152,7 +152,7 @@ test("the folded list stays there, hidden, so it's unfolded as it was", async ()
   });
 });
 
-test("the list's edge follows the arrow keys between 248 and 400, and stops where the main area would get too narrow", async () => {
+test("the list's edge follows the arrow keys between 288 and 400, and stops where the main area would get too narrow", async () => {
   await withPage({ width: 1600 }, async (page) => {
     const grip = edge(page);
     assert.ok(grip !== undefined);
@@ -165,8 +165,8 @@ test("the list's edge follows the arrow keys between 248 and 400, and stops wher
     assert.equal(await press("End"), "400px");
     assert.equal(await press("ArrowRight"), "400px");
     assert.equal(grip.getAttribute("aria-valuenow"), "400");
-    assert.equal(await press("Home"), "248px");
-    assert.equal(await press("ArrowLeft"), "248px");
+    assert.equal(await press("Home"), "288px");
+    assert.equal(await press("ArrowLeft"), "288px");
     await page.resize(720);
     assert.equal(await press("End"), "312px");
     assert.equal(page.left, "list");
@@ -191,7 +191,8 @@ test("a drag moves the edge as it goes, is written once at its end, and leaves t
     assert.equal(storage.writes, 1);
     assert.equal(await send("pointermove", 390), "330px", "the pointer moving on without a press");
     await send("pointerdown", 330);
-    assert.equal(await send("pointermove", 260), "260px");
+    assert.equal(await send("pointermove", 300), "300px");
+    assert.equal(await send("pointermove", 100), "288px");
     assert.equal(await send("pointercancel", 0), "330px");
     assert.equal(storage.writes, 1);
   });
@@ -252,6 +253,8 @@ test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 
     return undefined;
   };
   assert.deepEqual([value(".rail-fold", "width"), value(".rail-fold", "height"), value(".icon-item", "height")], ["64px", "34px", "52px"]);
+  // A taller button beside it would push the fold button down.
+  assert.equal(value(".rail-new", "height"), "34px");
   // The row it's in has the same rule over the list and over the bar.
   assert.equal(value(".fold-row", "padding"), "var(--s-1) var(--s-2)");
 });

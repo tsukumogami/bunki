@@ -137,6 +137,9 @@ test("the stylesheet: the layer lies over the main area's column and under the l
     Object.fromEntries(rules.flatMap((r) => (r.type === "rule" && r.selectors.includes(selector) ? r.declarations.map((d) => [d.property, d.value]) : [])));
   assert.equal(of(".veil")["grid-column"], "2");
   assert.equal(of(".veil")["grid-row"], "2 / -1");
+  // Without a column of its own the main area goes beside the layer, in a
+  // third column, and the layer is left with no width.
+  assert.equal(of(".main")["grid-column"], "2");
   assert.ok(Number(of(".tasks.over")["z-index"]) > Number(of(".veil")["z-index"]));
   // Nothing in the main area is drawn over the layer.
   const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => s === ".veil" || s === ".tasks.over") ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));

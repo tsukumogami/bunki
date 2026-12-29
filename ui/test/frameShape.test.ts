@@ -8,7 +8,7 @@ const folded = (width: number): FrameChoice => ({ folded: true, width });
 // The width from which the list fits, for the narrowest, the usual and the
 // widest list.
 const FITS: [number, number][] = [
-  [248, 656],
+  [288, 696],
   [304, 712],
   [400, 808],
 ];
@@ -41,7 +41,7 @@ test("at every width the main area keeps its room, a folded list stays folded, a
 });
 
 test("a width out of bounds is brought to the nearest that's allowed, and one that's no number to the usual", () => {
-  assert.equal(frameOf(1600, open(12), false).column, 248);
+  assert.equal(frameOf(1600, open(12), false).column, 288);
   assert.equal(frameOf(1600, open(4000), false).column, 400);
   assert.equal(frameOf(1600, open(303.6), false).column, 304);
   assert.equal(frameOf(1600, open(Number.NaN), false).column, 304);
@@ -88,13 +88,13 @@ test("fields this version doesn't know are skipped when read and still there aft
 test("the twenty workspaces used last are kept, and one used again counts as used last", () => {
   const storage = store();
   for (let i = 0; i < ROOTS_KEPT; i++) {
-    writeFrame(storage, `/${i}`, { folded: true, width: 248 + i });
+    writeFrame(storage, `/${i}`, { folded: true, width: 288 + i });
   }
-  writeFrame(storage, "/0", { folded: true, width: 248 });
+  writeFrame(storage, "/0", { folded: true, width: 288 });
   writeFrame(storage, "/new", { folded: true, width: 399 });
   assert.equal(Object.keys(storage.doc().roots).length, 20);
   assert.deepEqual(readFrame(storage, "/1"), USUAL);
-  assert.deepEqual(readFrame(storage, "/0"), { folded: true, width: 248 });
+  assert.deepEqual(readFrame(storage, "/0"), { folded: true, width: 288 });
   assert.deepEqual(readFrame(storage, "/new"), { folded: true, width: 399 });
 });
 

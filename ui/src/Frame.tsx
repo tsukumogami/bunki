@@ -3,6 +3,7 @@ import { SETTLE_MS } from "./cardPlace";
 import { ContextPanel } from "./ContextPanel";
 import { frameOf, listWidth, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
+import { Icon } from "./Icon";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "./Menu";
 
 export type FrameStorage = Pick<Storage, "getItem" | "setItem">;
@@ -228,6 +229,7 @@ export function Frame({ root, storage, top, band, items, list, main, children }:
           <FoldButton folded={!listShown} onToggle={toggle} button={fold} />
           {listShown && start !== undefined && start.disabled !== true && (
             <button type="button" className="rail-new" onClick={start.onSelect}>
+              <Icon name="new" />
               {start.label}
             </button>
           )}
