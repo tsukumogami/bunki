@@ -54,7 +54,14 @@ export function useInPlace(
   };
 }
 
-// WaitedOn is what shows under a harness wait: its permission card, else its
+// showsWaitedOn says WaitedOn draws something for a session, which then says
+// what the session waits for.
+export function showsWaitedOn({ task }: Placed, { conversations }: InPlace, fetchFn: Fetch | undefined): boolean {
+  const conversation = conversations.get(task.id);
+  return task.mark === "waiting" && conversation !== undefined && ((conversation.card !== undefined && fetchFn !== undefined) || conversation.notice !== undefined);
+}
+
+// WaitedOn is what shows for a harness wait: its permission card, else its
 // hand-off notice, as its conversation's last read has them.
 export function WaitedOn({ placed: { task }, inPlace: { conversations, answered }, fetchFn, onRefused }: { placed: Placed; inPlace: InPlace; fetchFn?: Fetch | undefined; onRefused?: (() => void) | undefined }) {
   const conversation = conversations.get(task.id);

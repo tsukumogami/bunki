@@ -14,7 +14,7 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Waiting on you
 mark, a need's stop marks, the count, a card of the Waiting screen and the permission request, and the danger tokens only on error and
-refusal selectors and the button that removes a session (the class lists are
+refusal selectors, the button that removes a session and the menu item before it (the class lists are
 `GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
@@ -39,7 +39,17 @@ off the machine values and the wordmark.
 
 One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
-fill turns to `--hover`, then `--press`, and nothing else changes. A link in
+fill turns to `--hover`, then `--press`, and nothing else changes, but for
+controls with a rule of their own, such as the three dots in a conversation's
+header and Tree and Flat in the list. The dots (`.head-button`), drawn in
+`--ink-2`, turn to `--ink` too, by a rule beside the shared one. They're grey so
+that they stay behind the session's name, and take the text's ink once a person
+reaches for them. Of Tree and Flat (`.rail-view-part`), the one that isn't
+chosen keeps its fill under the pointer, and its word turns to `--rail-ink`. The
+button that removes a session has `--danger-hover` and
+`--danger-press`: `--danger` 8% lighter under the pointer and 8% darker while
+pressed, in light and dark alike, so
+that a press never looks like more of the same. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
@@ -74,7 +84,7 @@ in the mark block at the end of `styles.css`. There are eight states, each with
 a word and a shape no other has. A session niwa refused a message to has no
 state of its own: it reads Session gone when the reason says its instance, job
 or record is gone (`goneReasons`), and Can't tell for any other, with the
-reason's sentence in the row's title. A `gone` one reads Session gone whatever
+reason's sentence in the card beside the row. A `gone` one reads Session gone whatever
 niwa refused it with. Of the states only Waiting on you is gold (`mark-asks`,
 the class `ui/scripts/css.mjs` lets take a gold token beside a need's stop
 marks, the count's, a waiting session's and the permission card's): its diamond and sign (`mark-gold`,
@@ -83,15 +93,17 @@ need's stop mark (`mark-knock`) take the surface the mark sits on.
 
 A row of the list is one line, 30 pixels high whatever its session waits for:
 the shape, the name and the state's word (`StateWord`), so its mark is
-`compact` and `wordless`. The name gives way first when there's no room. For
-its sake a toggle takes no room from any row, and from the tree's third level down a row has
+`compact` and `wordless`. The name gives way first when there's no room, but on a
+collapsed row it keeps six letters (see "The tree" in `ui-views.md`). For
+its sake an open branch's toggle takes no room from its row but where a finger can press, and from the tree's third level down a row has
 its parts 4 pixels apart, not 8, and Waiting on you shows as
-"Waiting", its last two words (`word-rest`) hidden from sight alone, as in a narrow
-list on a collapsed row that counts Stuck sessions. The installed test measures that such a row shows at least 12 characters
+"Waiting", its last two words (`word-rest`) hidden from sight alone. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.
-Everything else about the session is in the row's title (`rowTitle` in
-`ui/src/TaskList.tsx`). It leaves the state's word to the row, since a screen
-reader reads both, but for Waiting on you, which it says once.
+Everything else about the session is in the card beside the row, which has the sheet's
+ground and edge (see "The card beside a row" in `ui-views.md`). Its shadow is
+`--card-shade` at half strength: the token's two colours make it light on a light page
+and strong on a dark one, where it's most of what lifts the card.
+
 The title bar, the left side and the window's ground are one panel (`--rail`),
 which `.layout` draws, with no line between them;
 `desktop/src/shared/titlebar.ts` holds the same colours for the window's own
@@ -113,5 +125,9 @@ Scrollbars have no track: where they take room a square one would cover the
 sheet's corners. The colour leaves the bars macOS lays over the page as they are.
 `ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
 how the shadows' colours were worked out.
+What floats over a conversation, the header's menu, its two hints and the card of
+the removal's question, has shadows with an opacity. They're two empty boxes of its
+own, before and after it, since a solid colour can't be worked out over text. The
+dimming under the card is a box of its own for the same reason, in `--dim`.
 `ui/test/mark.test.tsx` fails when two of the drawings are equal
 once class and colour are taken away, or differ from the design page's symbols.
