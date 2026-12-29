@@ -18,7 +18,7 @@ const agent = (id: string, more: Partial<AgentFact> = {}): AgentFact => ({ id, n
 const list = (agents: AgentFact[], more = 0): AgentsRead => ({ kind: "list", agents, more });
 const html = (read: AgentsRead, lost = false) => renderToStaticMarkup(<AgentsList read={read} session="fix-report" lost={lost} onOpen={() => {}} />);
 const heard = (markup: string) => [...markup.matchAll(/<li>(.*?)<\/li>/g)].map((m) => (m[1] ?? "").replace(/<[^>]*>/g, "").replaceAll("&#x27;", "'"));
-const sentence = (markup: string) => [...markup.matchAll(/<p[^>]*>(.*?)<\/p>/g)].map((m) => (m[1] ?? "").replaceAll("&#x27;", "'"));
+const sentence = (markup: string) => [...markup.matchAll(/<p class="agents-note">(.*?)<\/p>/g)].map((m) => (m[1] ?? "").replaceAll("&#x27;", "'"));
 
 test("each row says its agent's name, its state's word and who started it", () => {
   const drawn = html(

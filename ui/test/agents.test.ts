@@ -115,7 +115,7 @@ test("getAgents asks for the session's own path and reads a 503 as busy", async 
   assert.deepEqual(await getAgents(answering(read), "a/b"), { ok: true, value: read });
   assert.deepEqual(paths, ["/api/tasks/a%2Fb/agents"]);
   assert.deepEqual(await getAgents(answering("busy", 503), "a"), { ok: false, reason: "busy" });
-  assert.deepEqual(await getAgents(answering({}, 404), "a"), { ok: false, reason: "failed" });
+  assert.deepEqual(await getAgents(answering({}, 404), "a"), { ok: false, reason: "gone" });
   assert.deepEqual(await getAgents(answering({ schema: "bunki.needs/v1" }), "a"), { ok: false, reason: "failed" });
 });
 
@@ -131,6 +131,7 @@ test("only the core's word or a list with nothing in it says there are no agents
   assert.deepEqual(said({ status: "later" as Agents["status"] }), { kind: "unreadable" });
   assert.deepEqual(readOf({ ok: false, reason: "failed" }), { kind: "unreadable" });
   assert.deepEqual(readOf({ ok: false, reason: "busy" }), { kind: "unreadable" });
+  assert.deepEqual(readOf({ ok: false, reason: "gone" }), { kind: "unreadable" });
 });
 
 test("an agent with no state, or one the page doesn't know, can't be told", () => {
