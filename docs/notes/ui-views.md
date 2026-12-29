@@ -52,7 +52,7 @@ it: the rail draws no band yet, just its alert. The ordinary words come back
 with the next list read that answers.
 
 A tree is a top session and everything drawn under it. Its items are its
-harness waits (a Waiting session, never one niwa refused a message to),
+harness waits (a Waiting on you session, never one niwa refused a message to),
 then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
 and counts once. A koto identity in two trees' answers is drawn once, under
@@ -79,9 +79,9 @@ its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 Under "Turn ended" the band lists the top sessions at their turn whose tree
-isn't drawn, uncounted and with no gold beyond their Your turn mark, each
+isn't drawn, uncounted and with nothing gold, each
 with the mark its row has, there and in the home view, so a stop with nothing
-declared reads Unarmed; a
+declared reads Stuck; a
 session at its turn under a listed session is in neither. The count is the
 number of items, followed by the first ending that holds. While the session
 list has `problems`, a session that waits may be missing from it, so the band is
@@ -132,9 +132,10 @@ takes as its `order` argument (`newestFirst`), so a sort key can replace it
 without touching the tree; the band stays newest first whatever the order. A
 link counts only between two listed sessions of one workspace root, lists
 nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
-list with their true `aria-level`. A generation steps in by the design's two
-lengths, 15px on `.task-children` and 14px on its items, both in
-`ui/css-exceptions.json`; the test fails if another rule adds to them. The
+list with their true `aria-level`. A generation steps in by 14px on `.task-children`
+and 8px on its items; from the third nested list on only by the 8px, and from
+the fifth not at all, so a deep name keeps its room. The test fails if another
+rule adds to them. The
 Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
@@ -180,7 +181,7 @@ tree whole, a closed ask settled elsewhere stays listed too. While the
 connection to bunki-core is lost, or a session that has just started hasn't
 answered yet, the band shows no tree but those with an ask that was open then,
 and only that ask, even once it's closed (`useShownTrees`), with no number in
-the tree's heading. While the connection is lost its raiser reads Unknown and it
+the tree's heading. While the connection is lost its raiser reads Can't tell and it
 has no stop mark, nor the notice of the question it was merged with. An open ask the
 last read didn't check says "bunki couldn't check this ask again. This is what
 it said last." Only a whole read without it takes it away. An answer marked
@@ -501,6 +502,33 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
+## The page's store, not in use yet
+
+`ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
+page to move over to, part by part. Nothing the page loads imports them, so
+the rest of these notes still describes the page.
+
+`store.ts` holds the entries bunki-core's store sends, by key. `Store.apply`
+takes a line of the feed whole or, when a conversation keeps more items than
+the page has, not at all. What didn't change stays the same object, which is
+what `memo` and the two hooks, `useEntry` and `useDerived`, go by. A derived
+value is a function declared once, outside the parts that read it, since the
+function itself is what the store knows it by. It reads through its `get` alone,
+so never the clock: an age is worked out where it's drawn.
+
+The types there repeat the Go types in `core/internal/store`, and
+`ui/test/store.test.tsx` reads the Go source and fails when a JSON name or an
+`omitempty` differs. A change to a field in `reader.go` or `values.go` changes
+`store.ts` with it.
+
+`kept.ts` holds what isn't the feed's to change: the drafts, the ten
+conversations opened last, and the messages sent that the feed hasn't brought
+yet. `drafts.ts` is still the one the page uses.
+
+`redraws.ts` counts how often each part is drawn, when the window's
+`localStorage` has `bunki.redraws` set to `1` as the page loads.
+`window.bunkiRedraws()` then gives the counts by part and id.
+
 ## The question card
 
 A question of the session that bunki-core holds
@@ -521,6 +549,6 @@ sent and why, with the typed words back. A reply dropped that late brings its ca
 even under a newer question.
 While a question the page can answer shows, the message box says to answer it in
 the card below, as it does for a permission card, and while the session is
-Waiting also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
+Waiting on you also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
 `ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

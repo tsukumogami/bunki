@@ -146,15 +146,17 @@ function count(root: FakeElement, text: string): number {
   return root.textContent.split(text).length - 1;
 }
 
-// marks reads each mark's word. A band entry's mark is the shape alone, its
-// word on the entry's second line, so it reads as its state's class.
+// marks reads each session's state where it shows: a row's word, the header's
+// mark. A band entry's mark is the shape alone, its word on the entry's second
+// line, so it reads as its state's class.
 function marks(root: FakeElement): string[] {
+  const inRows = new Set(elements(root).filter((e) => e.hasClass("task")).flatMap((r) => elements(r)));
   return elements(root)
-    .filter((e) => e.hasClass("mark"))
+    .filter((e) => (inRows.has(e) ? e.hasClass("state-word") : e.hasClass("mark")))
     .map((e) => e.textContent || (e.getAttribute("class") ?? "").replace(/^mark compact /, ""));
 }
 
-test("a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers", async (t) => {
+test("a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("t-a", "alpha"), task("t-b", "beta", { mark: "working" })];
   await withPage(t, core, async (root) => {
@@ -166,13 +168,13 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
     assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled with text typed");
     // alpha is at its turn with no parent, so it's in the band as well as in
     // its row; the last mark is the conversation header's.
-    assert.deepEqual(marks(root), ["mark-your-turn", "Your turn", "Working", "Your turn"]);
+    assert.deepEqual(marks(root), ["mark-replied", "Replied", "Working", "Replied"]);
     assert.equal(count(root, LOST), 0);
 
     core.failTasks = true;
     await tick(t, POLL_MS);
     assert.equal(count(root, LOST), 1, root.textContent);
-    assert.deepEqual(marks(root), ["Unknown", "Unknown", "Unknown"], "the list and the header read Unknown, and the band holds no entry");
+    assert.deepEqual(marks(root), ["Can't tell", "Can't tell", "Can't tell"], "the list and the header read Can't tell, and the band holds no entry");
     assert.equal(send()?.hasAttribute("disabled"), true, "Send is disabled while the connection is lost");
 
     // A submit that gets past the disabled button still sends nothing.
@@ -189,7 +191,7 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
     core.failTasks = false;
     await tick(t, POLL_MS);
     assert.equal(count(root, LOST), 0, root.textContent);
-    assert.deepEqual(marks(root), ["mark-your-turn", "Your turn", "Working", "Your turn"], "alpha is back in the band");
+    assert.deepEqual(marks(root), ["mark-replied", "Replied", "Working", "Replied"], "alpha is back in the band");
     assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled again");
     assert.equal(Reflect.get(byId(root, "message-text"), "value"), "heron", "the typed message is kept");
 
@@ -262,7 +264,7 @@ test("a task that can't take messages shows the sentence in place of Send, and i
   });
 });
 
-test("a task whose instance is gone reads Instance gone in the list and the header, never Your turn", async (t) => {
+test("a task whose instance is gone reads Session gone in the list and the header, never Replied", async (t) => {
   const core = new FakeCore();
   const sentence = "This session's niwa instance is gone, so it can't take messages.";
   // The harness process is still idle, so the core's mark stays your_turn;
@@ -273,12 +275,12 @@ test("a task whose instance is gone reads Instance gone in the list and the head
   await withPage(t, core, async (root) => {
     const alpha = elements(root).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("alpha"));
     assert.ok(alpha);
-    assert.ok(!alpha.textContent.includes("Your turn"), `the list entry reads: ${alpha.textContent}`);
-    assert.ok(alpha.textContent.includes("Instance gone"), `the list entry reads: ${alpha.textContent}`);
+    assert.ok(!alpha.textContent.includes("Replied"), `the list entry reads: ${alpha.textContent}`);
+    assert.ok(alpha.textContent.includes("Session gone"), `the list entry reads: ${alpha.textContent}`);
     await dispatch(alpha, "click");
-    assert.ok(!root.textContent.includes("Your turn"), `the page reads: ${root.textContent}`);
-    assert.equal(count(root, "Instance gone"), 2, root.textContent);
-    assert.ok(!elements(root).some((e) => e.getAttribute("class")?.includes("mark-your-turn") === true), "no Your turn cue");
+    assert.ok(!root.textContent.includes("Replied"), `the page reads: ${root.textContent}`);
+    assert.equal(count(root, "Session gone"), 2, root.textContent);
+    assert.ok(!elements(root).some((e) => e.getAttribute("class")?.includes("mark-replied") === true), "no Replied cue");
   });
 });
 

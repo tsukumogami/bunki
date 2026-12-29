@@ -43,7 +43,7 @@ interface Rect {
   height: number;
 }
 
-const RAIL = 288;
+const RAIL = 304;
 const TOP = 60;
 const LINE = 22;
 const LETTER = 6.1;

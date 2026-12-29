@@ -178,7 +178,7 @@ to koto has to send koto's label, not the one shown.
 `GET /api/tasks/{id}/wait` answers
 the `bunki.wait/v1` document of a listed task, what koto says a stopped
 session waits for (`core/internal/waits`). Only a session bunki-core marks
-Your turn or Waiting is read; any other answers `{"status":"not_stopped"}`
+`your_turn` or `waiting` is read; any other answers `{"status":"not_stopped"}`
 without koto. bunki-core runs `koto wait show --harness-session <id>
 --format v1` from `/`, through `kotorun`'s `WaitByHarness`, with the
 listing's environment rule, 3-second `Timeout`, kill and 1 MiB cap
@@ -239,7 +239,7 @@ map's expiry on an injected clock.
 
 `GET /api/tasks/{id}/mode` answers the `bunki.mode/v1` document,
 whether koto counts a stopped session as interactive, which decides a stop
-with nothing armed. Only a session bunki-core marks Your turn (stopped, no
+with nothing armed. Only a session bunki-core marks `your_turn` (stopped, no
 harness hold) is read; any other answers `{"status":"not_asked"}` without
 koto. bunki-core runs `koto session mode get <id>` from `/`, through
 `kotorun`'s `Mode`, with the same `HarnessID`, environment rule, timeout,
@@ -257,15 +257,15 @@ at most one mode read at a time, shared the same way, and at most two start
 koto at once (`ModeSlots` in `core/internal/api/mode.go`), counted apart
 from every other route's slots. The page asks for it only for a session
 whose wait answer is `ok` with nothing armed (`armed` false, or a wait
-that's null or ended): interactive reads Your turn, "Turn ended"; not
-interactive is the Unarmed fault, the danger triangle, with its reason's
+that's null or ended): interactive reads Replied, "Turn ended"; not
+interactive is the Stuck fault, the danger triangle, with its reason's
 line; unreadable or a failed read is can't tell.
 
 ## Waits and modes in the watch loop
 
 `core/internal/watch/koto.go` reads the wait of each stopped session some window
-shows, and its mode when the wait's answer leaves the stop's meaning to it: Your
-turn, `ok` and nothing armed. The answers go into the session's entry in the
+shows, and its mode when the wait's answer leaves the stop's meaning to it: marked
+`your_turn`, `ok` and nothing armed. The answers go into the session's entry in the
 store. What windows show comes from the feeds (`Loop.SetFeed` in `open.go`). The
 page opens none yet, so in the app the loop runs no koto and the routes above are
 all there is.
@@ -334,7 +334,7 @@ of a path only in koto's own form (`waits.Answer.Session`).
   while any read is failing as well, a raiser's wait included (`wantsProgram`), and
   another file there has the failed ones tried again: a koto that gained the waits
   may still lack the mode read, and the one after it have that.
-- A look at the harness's folder that fails marks every session Unknown. That says
+- A look at the harness's folder that fails marks every session Can't tell. That says
   nothing of a stop, so its answers stay. They go when a look says the session works
   again, or it leaves niwa's list. The wait of a listed session that raised a need
   stays too. No read of it starts meanwhile: what a sign asks for is run once a look
@@ -458,9 +458,9 @@ trees there are.
   needs that stayed, so what changed meanwhile counts.
 - A raiser is read by koto's name for it, by the rule the page has (`byName`, and
   `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
-  Unknown or Gone, nor when it's stopped in the same tree and its own wait is of
-  that very koto session. One that was read already keeps its answer while it's
-  Unknown. It's read again when its koto log moves, when a need
+  Can't tell or Session gone, nor when it's stopped in the same tree and its own
+  wait is of that very koto session. One that was read already keeps its answer
+  while it's Can't tell. It's read again when its koto log moves, when a need
   that names it changes, and when a session its answer names stops, starts or ends
   or a time in it comes. It fails and is tried again as a stop is, and takes only
   the slots that reads which fill in may take, after the stops. A koto too old to

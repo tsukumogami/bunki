@@ -544,13 +544,13 @@ a second the loop looks at:
   `core/internal/watch/status.go`).
 
 Seven things have no sign. niwa counts another agent's session as ended once it has
-been idle for a day, but bunki shows those as Unknown whatever niwa says. A
+been idle for a day, but bunki shows those as Can't tell whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. A person's use of a
 session that no look saw working, as when a second question follows the first
 within a second, counts from the next stop on. And a session
 niwa couldn't tell of twice, since its job's folder was still there at the second
-listing, stays Unknown until the next one that something else runs: bunki looks at
+listing, stays Can't tell until the next one that something else runs: bunki looks at
 the job's state file, not at the folder. The same holds when niwa couldn't tell
 because it doesn't trust the folder all jobs are in, and that's then put right. A
 workspace that goes and comes back between two looks, with the old times on its files,

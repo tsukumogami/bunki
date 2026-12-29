@@ -50,9 +50,6 @@ test("a band entry takes the design's gold left edge, its fill, its corners and 
   same(".band-entry", att, ["border-left", "background", "border-radius", "padding"]);
   assert.equal(ours(".band-entry").get("border"), "0", "an entry has no edge but the gold one");
   same(".band-entry.selected", designRule(".att.sel"), ["background"]);
-  // The Waiting diamond's knocked-out parts take the fill they sit on.
-  assert.equal(ours(".tasks .band-entry .mark-knock").get("fill"), "var(--rail-waiting-tint)");
-  assert.equal(ours(".tasks .band-entry.selected .mark-knock").get("fill"), "var(--rail-selected)");
 });
 
 test("the band's count is the design's gold pill", () => {
@@ -75,7 +72,7 @@ test("the permission card takes the design's gold top edge, surface fill, border
 });
 
 test("on the card only its top edge is gold", () => {
-  const gold = /var\(--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-tint)?)\)/;
+  const gold = /var\(--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-[a-z0-9-]+)?)\)/;
   const golden = rules
     .filter((r) => r.selectors.some((s) => s.includes(".permission-card")))
     .flatMap((r) => r.declarations.filter((d) => gold.test(d.value)).map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value} }`));

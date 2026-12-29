@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Group, Placed, TreeNode } from "./lineage";
-import { UnarmedShape } from "./Mark";
+import { StuckShape } from "./Mark";
 import type { TaskEntry } from "./types";
 import { unarmedHidden, type SessionWaits } from "./waits";
 
@@ -14,17 +14,18 @@ export const TREE_UNREADABLE = "The session tree can't be read for this workspac
 export const MAX_NESTING = 100;
 
 // RowOf draws one session's button. The rail passes its own in, so the tree
-// and the flat run draw the same row. workspace is given where rows of
-// several workspaces share a list. folded is the number of sessions a
-// collapsed node hides below it, and is given only for a collapsed node;
-// holds says the selected session is among them.
+// and the flat run draw the same row. workspace is given in the flat run,
+// whose rows sit under no group; the row shows it when the list holds several.
+// folded is the number of sessions a collapsed node hides below it, and is
+// given only for a collapsed node; holds says the selected session is among
+// them.
 export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds?: boolean) => ReactNode;
 
 // Fold is which tree nodes are collapsed, by session id, and how a toggle
 // asks to change one. A node that isn't in collapsed is expanded, so every
 // node opens expanded. selected is the selected session's id, so a collapsed
 // node that hides it can say so. waits is what each session's wait says, so
-// a collapsed node can count the Unarmed sessions it hides.
+// a collapsed node can count the Stuck sessions it hides.
 export interface Fold {
   collapsed: ReadonlySet<string>;
   onToggle: (id: string) => void;
@@ -32,20 +33,20 @@ export interface Fold {
   waits?: SessionWaits | undefined;
 }
 
-// unarmedLabel is what a collapsed node's unarmed count says to assistive
+// stuckLabel is what a collapsed node's stuck count says to assistive
 // technology.
-export function unarmedLabel(n: number): string {
-  return n === 1 ? "1 unarmed session hidden below" : `${n} unarmed sessions hidden below`;
+export function stuckLabel(n: number): string {
+  return n === 1 ? "1 stuck session hidden below" : `${n} stuck sessions hidden below`;
 }
 
-// UnarmedCount is a collapsed node's small Unarmed mark and the number of
-// Unarmed sessions it hides, beside its toggle, so a fault folded away still
+// StuckCount is a collapsed node's small Stuck mark and the number of
+// Stuck sessions it hides, beside its toggle, so a fault folded away still
 // shows. It's drawn only while the number is above zero.
-function UnarmedCount({ n }: { n: number }) {
+function StuckCount({ n }: { n: number }) {
   return (
-    <span className="tree-unarmed mark-unarmed" role="img" aria-label={unarmedLabel(n)} title={unarmedLabel(n)}>
+    <span className="tree-stuck mark-stuck" role="img" aria-label={stuckLabel(n)} title={stuckLabel(n)}>
       <svg className="mark-shape" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <UnarmedShape />
+        <StuckShape />
       </svg>
       <span aria-hidden="true">{n}</span>
     </span>
@@ -91,21 +92,21 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
   );
 }
 
-// nodeRow draws a node's row with its toggle beside it, or the toggle's
-// empty place when it has no children, so every row in the tree ends at the
-// same edge. A collapsed node says how many sessions it hides, whether the
-// selected session is one of them, and how many of them are Unarmed.
+// nodeRow draws a node's row with its toggle beside it when it has children.
+// A row with none runs to the list's edge, where the toggles end, so its name
+// gets the room. A collapsed node says how many sessions it hides, whether the
+// selected session is one of them, and how many of them are Stuck.
 function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const parent = node.children.length > 0;
   const open = !fold.collapsed.has(node.task.id);
   const hidden = parent && !open ? below(node) : undefined;
   const holds = hidden?.some((n) => n.task.id === fold.selected) === true;
-  const unarmed = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
+  const stuck = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
   return (
     <div className="tree-node">
       {row(node.task, undefined, hidden?.length, holds)}
-      {unarmed > 0 && <UnarmedCount n={unarmed} />}
-      {parent ? <Toggle node={node} open={open} fold={fold} /> : <span className="tree-toggle-place" />}
+      {stuck > 0 && <StuckCount n={stuck} />}
+      {parent && <Toggle node={node} open={open} fold={fold} />}
     </div>
   );
 }
@@ -152,8 +153,9 @@ export function SessionTree({ groups, row, fold }: { groups: Group[]; row: RowOf
   );
 }
 
-// FlatList draws every session in one run, each row with its workspace's
-// name, with no group, nesting or level.
+// FlatList draws every session in one run, with no group, nesting or level.
+// Each row is given its workspace's name, which it shows when the list holds
+// several.
 export function FlatList({ entries, row }: { entries: Placed[]; row: RowOf }) {
   return (
     <ul className="flat">

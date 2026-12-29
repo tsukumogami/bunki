@@ -34,7 +34,7 @@ function has(pair: ContrastPair): boolean {
 }
 
 test("the design's token blocks are read in full", () => {
-  assert.equal(design.dark.size, 45);
+  assert.equal(design.dark.size, 47);
   assert.equal(design.light.get("--canvas")?.value, "#F1F3F7");
   assert.equal(design.dark.get("--canvas")?.value, "#0C1222");
   assert.equal(design.light.get("--knock")?.value, "var(--surface)");
@@ -53,9 +53,9 @@ test("one changed hex in the token file fails the comparison", () => {
   assert.deepEqual(compareTokens(design, readTokens(light, TOKENS)), [
     "light: --canvas is #F1F3F8 in the token file and #F1F3F7 in the design",
   ]);
-  const dark = css.replace("--rail: #101831;", "--rail: #101832;");
+  const dark = css.replace("--rail: #0A1022;", "--rail: #0A1023;");
   assert.notEqual(dark, css);
-  assert.deepEqual(compareTokens(design, readTokens(dark, TOKENS)), ["dark: --rail is #101832 in the token file and #101831 in the design"]);
+  assert.deepEqual(compareTokens(design, readTokens(dark, TOKENS)), ["dark: --rail is #0A1023 in the token file and #0A1022 in the design"]);
 });
 
 test("a token missing from the token file fails the comparison", () => {
@@ -75,7 +75,7 @@ test("a colour the design doesn't have fails the comparison", () => {
 
 test("contrast.json holds every pair of the design's contrast table", () => {
   const pairs = designPairs();
-  assert.equal(pairs.length, 91);
+  assert.equal(pairs.length, 90);
   for (const pair of pairs) {
     assert.ok(has(pair), `contrast.json lacks the design's ${pair.kind} pair ${pair.fg} on ${pair.bg}`);
   }
@@ -87,7 +87,7 @@ test("contrast.json holds each mark colour on every surface it shows on", () => 
       assert.ok(has({ fg, bg, kind: "mark" }), `contrast.json lacks the mark pair ${fg} on ${bg}`);
     }
   }
-  for (const fg of ["--rail-working", "--rail-waiting", "--rail-idle", "--rail-off"]) {
+  for (const fg of ["--rail-working", "--rail-waiting-mark", "--rail-idle", "--rail-off"]) {
     for (const bg of ["--rail", "--rail-selected"]) {
       assert.ok(has({ fg, bg, kind: "mark" }), `contrast.json lacks the mark pair ${fg} on ${bg}`);
     }
