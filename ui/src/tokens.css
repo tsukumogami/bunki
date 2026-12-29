@@ -52,8 +52,8 @@
   --main-press: #D2DAEA;
   --rail-hover: #DAE0EE;
   --rail-press: #CCD5E7;
-  --rail-selected-hover: #D6E9FF;
-  --rail-selected-press: #C2DAFF;
+  --rail-selected-hover: #F1F2F3;
+  --rail-selected-press: #DEE0E3;
   --accent-hover: #24439A;
   --accent-press: #1C3580;
   --danger-hover: #8F231C;
@@ -76,6 +76,9 @@
   --r-1: 4px;
   --r-2: 8px;
   --r-3: 12px;
+  --r-4: 5px;
+  --r-5: 7px;
+  --r-6: 9px;
 
   --t-title: 20px;
   --lh-title: 28px;
@@ -107,7 +110,7 @@
     --ink-3: #A0ACC8;
     --accent: #9DB8FF;
     --on-accent: #0C1222;
-    --accent-tint: #1E2C55;
+    --accent-tint: #24345F;
     --working: #9DB8FF;
     --working-tint: #1E2C55;
     --waiting: #F6C453;
@@ -138,8 +141,8 @@
     --main-press: #1B2543;
     --rail-hover: #182242;
     --rail-press: #121B38;
-    --rail-selected-hover: #2A3D8C;
-    --rail-selected-press: #243160;
+    --rail-selected-hover: #233060;
+    --rail-selected-press: #1E2A54;
     --accent-hover: #B7CAFF;
     --accent-press: #85A5F6;
     --danger-hover: #FFAEA3;

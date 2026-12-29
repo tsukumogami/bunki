@@ -74,7 +74,7 @@ interface Compound {
 }
 
 interface Selector {
-  parts: { compound: Compound; child: boolean }[];
+  parts: { compound: Compound; child: boolean; later: boolean }[];
   weight: number;
 }
 
@@ -128,15 +128,21 @@ function readSelector(text: string): Selector | null {
   const parts: Selector["parts"] = [];
   let weight = 0;
   let child = false;
-  for (const token of text.replace(/\s*>\s*/g, " > ").trim().split(/\s+/)) {
+  let later = false;
+  for (const token of text.replace(/\s*([>~])\s*/g, " $1 ").trim().split(/\s+/)) {
     if (token === ">") {
       child = true;
       continue;
     }
+    if (token === "~") {
+      later = true;
+      continue;
+    }
     const read = readCompound(token);
-    parts.push({ compound: read.compound, child });
+    parts.push({ compound: read.compound, child, later });
     weight += read.weight;
     child = false;
+    later = false;
   }
   return { parts, weight };
 }
@@ -197,6 +203,10 @@ function matches(e: El, parts: Selector["parts"], state: State | null, at = part
   }
   if (at === 0) {
     return true;
+  }
+  if (part.later) {
+    const siblings = e.parent?.children ?? [];
+    return siblings.slice(0, siblings.indexOf(e)).some((s) => matches(s, parts, state, at - 1));
   }
   if (part.child) {
     return e.parent !== null && matches(e.parent, parts, state, at - 1);

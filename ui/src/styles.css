@@ -38,6 +38,17 @@
   --press: var(--rail-selected-press);
 }
 
+/* Tree and Flat lie on the fill other buttons turn to, so theirs is a step on. */
+.rail-view-part {
+  --hover: var(--rail-press);
+  --press: var(--rail-selected);
+}
+
+.rail-view-part.chosen {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+}
+
 /* A held message's button keeps the main surfaces' white fill on the rail. */
 .held-task button {
   --hover: var(--main-hover);
@@ -215,12 +226,30 @@ time,
   color: var(--rail-ink-2);
 }
 
+/* The list under the menu: its line over the rows, then the rows, which alone
+ * scroll. */
+.rail-list {
+  flex: 1;
+  min-height: 0;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* The z-index keeps the branch lines' own in here. Where the scrollbar takes
+ * room, a thin one leaves more of it to the names. */
 .rail-scroll {
   position: relative;
+  z-index: 0;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: var(--s-1) var(--s-2) var(--s-4);
+  scrollbar-width: thin;
+  scrollbar-color: var(--rail-line) transparent;
 }
 
 /* The bar is narrow, and its words need the width. */
@@ -259,6 +288,10 @@ time,
   background: none;
   color: var(--rail-ink);
   text-align: left;
+}
+
+.menu-item .icon {
+  color: var(--rail-ink-2);
 }
 
 .menu-label {
@@ -348,7 +381,7 @@ time,
 }
 
 /* The list's own sentences start where its rows' marks do. */
-.task-list > p {
+.rail-scroll > p {
   padding: 0 var(--s-2);
 }
 
@@ -364,7 +397,8 @@ time,
  * waits for: the mark's shape, the name, the workspace (flat run), a
  * collapsed node's count, and the state's word at the end. When there isn't
  * room for all of it the workspace gives way first, then the name, which ends
- * in an ellipsis, and the word last of all.
+ * in an ellipsis, and the word last of all. The padding and the border make
+ * the 8 pixels the words stand in.
  */
 .task {
   display: flex;
@@ -376,7 +410,7 @@ time,
   min-width: 0;
   white-space: nowrap;
   text-align: left;
-  padding: 0 var(--s-2);
+  padding: 0 7px;
   margin-bottom: 0;
   border: 1px solid transparent;
   border-radius: var(--r-2);
@@ -426,9 +460,22 @@ time,
   white-space: nowrap;
 }
 
-/* Its parts stand closer there too, which gives the name 8px more. */
-.task-children .task-children .task {
+/* A child's row has its parts closer, which gives the name 8px more. */
+.task-children .task {
   column-gap: var(--s-1);
+}
+
+/*
+ * In a narrow list a collapsed row that counts Stuck sessions leaves its name
+ * too little room beside Waiting on you, so there the gold sign says it alone.
+ */
+.narrow .tree-stuck ~ .state-word.mark-asks {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* The two states that need someone stand out by their words too. */
@@ -464,22 +511,23 @@ time,
 }
 
 /*
- * A tree row, then its collapse toggle when it has children. One with none
- * runs to the list's edge, so its name has the toggle's room. A collapsed node
- * that hides Stuck sessions has their count between the two.
+ * A tree row, and its collapse toggle over the row's right end when it has
+ * children, which neither the row's words nor its fill make room for. The row
+ * takes its width from the grid, so the rules that step a child's row back
+ * out to the list's edge widen it.
  */
 .tree-node {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.tree-node > .tree-toggle {
-  grid-column: 3;
+.tree-node > .task {
+  width: auto;
 }
 
 .tree-stuck {
-  grid-column: 2;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
@@ -493,17 +541,35 @@ time,
   margin-right: 0;
 }
 
+/*
+ * The toggle starts where the row's words end and reaches to the list's edge,
+ * its arrow in the strip beside the row's fill. An open node's shows under the pointer and with the
+ * focus alone; the keyboard and a screen reader reach it all the same. A
+ * collapsed node's always shows, since it hides something.
+ */
 .tree-toggle {
+  position: absolute;
+  top: 1px;
+  right: -8px;
   display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
+  justify-items: end;
+  align-items: center;
+  width: 16px;
+  height: 28px;
+  opacity: 0;
   padding: 0;
   border: 0;
   border-radius: var(--r-1);
   background: none;
   color: var(--rail-ink-2);
   cursor: pointer;
+}
+
+.tree-node:hover > .tree-toggle,
+.task:focus-visible ~ .tree-toggle,
+.tree-toggle:focus-visible,
+.tree-toggle[aria-expanded="false"] {
+  opacity: 1;
 }
 
 .tree-toggle svg {
@@ -1409,52 +1475,54 @@ time,
 }
 
 /*
- * The rail's list (TaskList.tsx): what App puts at its top, the Tree and Flat
- * control, then the sessions as a tree per workspace or one flat run
- * (SessionTree.tsx).
+ * The rail's list (TaskList.tsx): the line with its heading and the Tree and
+ * Flat control, which stays, then the sessions as a tree per workspace or one
+ * flat run (SessionTree.tsx).
  */
 .rail-header {
-  margin-bottom: var(--s-3);
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--s-2) 0 var(--s-4);
 }
 
 .rail-view {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-2);
+  display: flex;
+  border-radius: var(--r-5);
+  padding: 2px;
+  background: var(--rail-hover);
 }
 
 .rail-view-part {
-  padding: var(--s-1) var(--s-3);
+  padding: 1px 9px;
   border: 0;
+  border-radius: var(--r-4);
   background: none;
   color: var(--rail-ink-2);
   font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   cursor: pointer;
 }
 
 .rail-view-part.chosen {
   background: var(--rail-selected);
   color: var(--rail-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 
-/* The ring is drawn inside the button: the frame around Tree and Flat hides
- * what's outside them. */
+/* The ring is drawn inside the button, clear of the one beside it. */
 .rail-view-part:focus-visible {
   outline-offset: -2px;
 }
 
 .rail-heading {
-  margin: 0 0 var(--s-1);
-  padding: 0 var(--s-2);
+  margin: 0;
   color: var(--rail-ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 400;
 }
 
 .tree-note {
@@ -1631,7 +1699,8 @@ time,
  * after the fourth not at all, so a deep row keeps room for its state's word.
  *
  * Branch lines: each nested row hangs from a line down its list's left
- * edge, which stops at the last row's own branch.
+ * edge, which stops at the last row's own branch. A row's fill runs from the
+ * list's own edge, so the lines lie over it and take no press from it.
  */
 .task-list .task-children {
   padding-left: 14px;
@@ -1650,9 +1719,32 @@ time,
   padding-left: 0;
 }
 
+/* A child's row steps back out by its indents and in again inside. */
+.task-children .task {
+  margin-left: -22px;
+  padding-left: 29px;
+}
+
+.task-children .task-children .task {
+  margin-left: -44px;
+  padding-left: 51px;
+}
+
+.task-children .task-children .task-children .task {
+  margin-left: -52px;
+  padding-left: 59px;
+}
+
+.task-children .task-children .task-children .task-children .task {
+  margin-left: -60px;
+  padding-left: 67px;
+}
+
 .task-children > li::before {
   content: "";
   position: absolute;
+  z-index: 1;
+  pointer-events: none;
   top: 0;
   bottom: 0;
   left: 0;
@@ -1667,6 +1759,8 @@ time,
 .task-children > li::after {
   content: "";
   position: absolute;
+  z-index: 1;
+  pointer-events: none;
   top: 14px;
   left: 0;
   width: 8px;
@@ -1816,10 +1910,6 @@ time,
   cursor: pointer;
 }
 
-.rail-top {
-  margin-bottom: var(--s-3);
-}
-
 /*
  * The count of the sessions that wait on the person (WaitingCount). It's one
  * line high whatever it says, so nothing below it moves when a question opens
@@ -1893,7 +1983,7 @@ time,
   width: 100%;
   height: 34px;
   padding: 0 var(--s-3);
-  border-radius: var(--r-2);
+  border-radius: var(--r-6);
   border: 1px solid var(--rail-line);
   background: var(--accent-tint);
   color: var(--ink);

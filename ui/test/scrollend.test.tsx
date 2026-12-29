@@ -35,8 +35,8 @@ const STYLES = "src/styles.css";
 const sheet = readStylesheet(readFileSync(new URL(`../${STYLES}`, import.meta.url), "utf8"), STYLES) as CssNode[];
 
 // A simple selector's parts: a tag and classes. The page's rules that set
-// position or overflow use nothing else, joined by descendant and child
-// combinators, with ::before or ::after on the last part.
+// position or overflow use nothing else, joined by descendant, child and
+// later-sibling combinators, with ::before or ::after on the last part.
 interface Compound {
   tag: string | null;
   classes: string[];
@@ -45,8 +45,8 @@ interface Compound {
 interface Step {
   compound: Compound;
   // combinator joins this step to the one before it: " " for a descendant,
-  // ">" for a child.
-  combinator: " " | ">";
+  // ">" for a child, "~" for a later sibling.
+  combinator: " " | ">" | "~";
 }
 
 // A Rule is one selector. generated says it draws a ::before or ::after box,
@@ -63,12 +63,12 @@ const COMPOUND = /^([a-z][a-z0-9]*)?((?:\.[a-zA-Z0-9_-]+)*)(::before|::after)?$/
 // rule this test can't read fails it instead of being skipped.
 function parse(selector: string): Rule {
   const steps: Step[] = [];
-  let combinator: " " | ">" = " ";
+  let combinator: Step["combinator"] = " ";
   let generated = false;
-  const tokens = selector.replace(/\s*>\s*/g, " > ").trim().split(/\s+/);
+  const tokens = selector.replace(/\s*([>~])\s*/g, " $1 ").trim().split(/\s+/);
   tokens.forEach((token, i) => {
-    if (token === ">") {
-      combinator = ">";
+    if (token === ">" || token === "~") {
+      combinator = token;
       return;
     }
     const m = COMPOUND.exec(token);
@@ -105,6 +105,10 @@ function matches(e: FakeElement, steps: Step[], at = steps.length - 1): boolean 
   if (step.combinator === ">") {
     const p = parentElement(e);
     return p !== null && matches(p, steps, at - 1);
+  }
+  if (step.combinator === "~") {
+    const siblings = parentElement(e)?.childNodes ?? [];
+    return siblings.slice(0, siblings.indexOf(e)).some((s) => s instanceof FakeElement && matches(s, steps, at - 1));
   }
   for (let p = parentElement(e); p !== null; p = parentElement(p)) {
     if (matches(p, steps, at - 1)) {

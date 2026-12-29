@@ -165,8 +165,15 @@ covers it.
 
 ### The tree
 
+One line stands over the rows and stays while they scroll: the heading
+"Sessions" and the Tree and Flat control (`TaskListHeader`). The rows, and any
+notice about the list, are in `.rail-scroll` under it. A list of one workspace has no
+line that names it, since the top bar does; with several, each has its line.
 Every tree node with children has
-a toggle that collapses and expands its whole subtree; a collapsed row shows
+a toggle that collapses and expands its whole subtree. It lies at the row's right
+end and takes no room from it. An open node's shows only under the pointer or with
+the focus, a collapsed one's always; the keyboard and a screen reader reach both. A
+collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
 selected session is marked (`holds-selected`, a dashed edge, and its count's
 title says so), and the collapsed set is kept while
@@ -178,7 +185,9 @@ nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
 list with their true `aria-level`. A generation steps in by 14px on `.task-children`
 and 8px on its items; from the third nested list on only by the 8px, and from
 the fifth not at all, so a deep name keeps its room. The test fails if another
-rule adds to them. The
+rule adds to them. A child's row steps back out by its indents, so its fill runs the
+list's whole width, and its words in again; the branch lines lie over the fill and
+take no press. The
 Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
@@ -247,7 +256,9 @@ of three shapes, and `frameOf` in `ui/src/frameShape.ts` alone says which, from 
 window's width, what the person chose and whether they asked to see the list:
 
 - The list, beside the main area, 304 pixels wide until its edge is moved, and
-  288 to 400 after that.
+  240 to 400 after that. Under 288 (`NARROW`) it's marked `narrow`: a collapsed row
+  that counts Stuck sessions shows its gold sign without the words Waiting on you,
+  which a screen reader still hears.
 - The bar, 80 pixels wide, with an icon and a word for each place. It's there when
   the person folded the list, and when the main area would get less than 400 pixels
   beside the list. Nothing is written in the second case, so a wider window has the

@@ -363,7 +363,7 @@ test("the line at the upper edge stays in place when one item fills the view, an
     await kept("folded");
     await page.click(page.fold);
     await kept("unfolded");
-    for (const key of ["End", "Home", "ArrowRight", "ArrowRight"]) {
+    for (const key of ["End", "Home", ...Array<string>(8).fill("ArrowRight")]) {
       await press(page, key);
       await kept(`${key} on the edge`);
     }
@@ -486,7 +486,7 @@ test("a message half written stays in its box as the list folds, comes back and 
   });
 });
 
-test("the list's edge follows the arrow keys between 288 and 400, and stops where the main area would get too narrow", async () => {
+test("the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow", async () => {
   await withPage({ width: 1600 }, async (page) => {
     const grip = edge(page);
     assert.ok(grip !== undefined);
@@ -499,8 +499,17 @@ test("the list's edge follows the arrow keys between 288 and 400, and stops wher
     assert.equal(await press("End"), "400px");
     assert.equal(await press("ArrowRight"), "400px");
     assert.equal(grip.getAttribute("aria-valuenow"), "400");
-    assert.equal(await press("Home"), "288px");
-    assert.equal(await press("ArrowLeft"), "288px");
+    const narrow = () => page.side.hasClass("narrow");
+    assert.equal(await press("Home"), "240px");
+    assert.equal(await press("ArrowLeft"), "240px");
+    assert.ok(narrow(), "a collapsed row that counts Stuck sessions leaves its word to its sign");
+    for (let i = 0; i < 5; i++) {
+      await press("ArrowRight");
+    }
+    assert.equal(page.side.style["width"], "280px");
+    assert.ok(narrow());
+    assert.equal(await press("ArrowRight"), "288px");
+    assert.ok(!narrow(), "from 288 on there's room for the word");
     await page.resize(720);
     assert.equal(await press("End"), "312px");
     assert.equal(page.left, "list");
@@ -528,7 +537,7 @@ test("a drag moves the edge as it goes, is written once at its end, and leaves t
     assert.equal(await send("pointermove", 390), "330px", "the pointer moving on without a press");
     await send("pointerdown", 330);
     assert.equal(await send("pointermove", 300), "300px");
-    assert.equal(await send("pointermove", 100), "288px");
+    assert.equal(await send("pointermove", 100), "240px");
     assert.equal(await send("pointercancel", 0), "330px");
     assert.equal(storage.writes, 1);
   });
@@ -616,6 +625,6 @@ test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 
   const others = rules.flatMap((rule) => (rule.type === "rule" ? rule.selectors : [])).filter((s) => /\.(fold-row|rail-fold)/.test(s) && s !== ".fold-row" && s !== ".rail-fold");
   assert.deepEqual(others, [], "a rule for one shape alone could move the button");
   // The hidden attribute hides the folded list unless a rule gives it a display.
-  assert.equal(value(".rail-scroll", "display"), undefined);
+  assert.equal(value(".rail-list", "display"), undefined);
   assert.deepEqual([value(".menu-badge.replies", "background"), value(".menu-badge.replies", "color")], ["var(--accent)", "var(--on-accent)"]);
 });

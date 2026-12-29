@@ -60,7 +60,8 @@ a list row, where the built row has the state's word.
 **Type.** The computer's own typeface for every word a person reads, Shippori
 Mincho B1 for the wordmark alone, and M PLUS 1 Code for machine values. The
 two bundled faces are open-licensed. The scale is on the page, as are spacing
-(4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12). No text in the window is
+(4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12, and 5, 7 and 9 for the list's
+Tree and Flat and New session). No text in the window is
 smaller than 12 pixels.
 
 **Answers.** Every button and row changes its fill under the pointer and again

@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { age, type Placed, type Rail } from "./lineage";
 import { Mark, StateWord, markWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import { NOTIFICATIONS_OFF } from "./notify";
 import type { RailView, RailViewStore } from "./railView";
-import { FlatList, SessionTree } from "./SessionTree";
+import { FlatList, SessionTree, StuckCount } from "./SessionTree";
 import { settles } from "./settle";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
 import { STALE_TITLE, WAITING_ON_YOU, type SessionWait, type SessionWaits } from "./waits";
@@ -79,21 +79,12 @@ export function rowTitle({ task, workspace, starter }: Placed, wait: SessionWait
   return parts.join("\n");
 }
 
-// TaskListHeader opens the rail's list: a place for whatever the caller puts
-// at the very top (top, drawn first so nothing below it moves when it's
-// filled), then the control that chooses between the tree and the flat run.
-// The control is two ordinary buttons, each reached with Tab and worked with
-// Enter or Space, and aria-pressed tells assistive technology which is
+// TaskListHeader is the line over the rows, which stays while they scroll: the
+// list's heading and the control that chooses between the tree and the flat
+// run. The control is two ordinary buttons, each reached with Tab and worked
+// with Enter or Space, and aria-pressed tells assistive technology which is
 // chosen.
-export function TaskListHeader({
-  view,
-  onView,
-  top,
-}: {
-  view: RailView;
-  onView: (view: RailView) => void;
-  top?: ReactNode;
-}) {
+export function TaskListHeader({ view, onView }: { view: RailView; onView: (view: RailView) => void }) {
   const part = (value: RailView, label: string) => (
     <button
       type="button"
@@ -106,7 +97,7 @@ export function TaskListHeader({
   );
   return (
     <div className="rail-header">
-      <div className="rail-top">{top}</div>
+      <h2 className="rail-heading">{SESSIONS}</h2>
       <div className="rail-view" role="group" aria-label="Session list layout">
         {part("tree", "Tree")}
         {part("flat", "Flat")}
@@ -153,9 +144,6 @@ interface Props {
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
-  // top is drawn at the very top of the list, above the Tree and Flat
-  // control.
-  top?: ReactNode;
   // now is the time ages are counted from, in milliseconds; the time of the
   // draw when it isn't given.
   now?: number | undefined;
@@ -163,8 +151,8 @@ interface Props {
 
 // TaskList is the rail's list: every listed session exactly once, as a tree
 // per workspace, or as one flat run when the person chose that. What the
-// sessions wait for isn't in it, only that they wait: App puts the count of
-// those at its top (WaitingCount), and the Waiting screen has the rest. onSelect
+// sessions wait for isn't in it, only that they wait: the count of those is in
+// the menu above it, and the Waiting screen has the rest. onSelect
 // is called on every click of a row, the selected session's included, so the
 // caller can tell a second click from a first.
 export function TaskList({
@@ -181,7 +169,6 @@ export function TaskList({
   notificationsOff,
   mayLack = false,
   viewStore,
-  top,
   now,
 }: Props) {
   const [view, setView] = useState<RailView>(() => viewStore?.get() ?? "tree");
@@ -214,10 +201,10 @@ export function TaskList({
   // the session waits for. The name gives way when there's no room; the word
   // doesn't. The rest is in its title. The flat run gives the workspace's
   // name when it holds several, since its rows sit under no group, and a
-  // collapsed tree node says how many sessions it hides. One that hides the
-  // selected session is marked, so the selection doesn't vanish without a
-  // trace when its row is folded away.
-  const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
+  // collapsed tree node says how many sessions it hides, and how many of them
+  // are Stuck. One that hides the selected session is marked, so the selection
+  // doesn't vanish without a trace when its row is folded away.
+  const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false, stuck = 0) => {
     const wait = waits?.get(t.id);
     const placed = arranged.placed.get(t.id) ?? { task: t, workspace: workspace ?? "" };
     return (
@@ -243,6 +230,12 @@ export function TaskList({
               +{folded}
             </span>
           </>
+        )}
+        {stuck > 0 && (
+          <>
+            {" "}
+            <StuckCount n={stuck} />
+          </>
         )}{" "}
         <StateWord task={t} lost={lost} wait={wait?.mark} />
       </button>
@@ -250,42 +243,43 @@ export function TaskList({
   };
   return (
     <nav className="task-list" aria-label="Sessions">
-      <TaskListHeader view={view} onView={choose} top={top} />
-      {lost && (
-        <p className="notice lost" role="alert">
-          {LOST}
-        </p>
-      )}
-      {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
-      {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
-      {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
-      {/* A workspace's folder as the subject means its sessions dropped out of
-          the list, which happens while the person looks elsewhere. The key
-          goes by the subject, so a line isn't drawn, and said, again when one
-          above it goes. */}
-      {list?.problems.map((p, i, all) => (
-        <p className="problem" role={p.subject.startsWith("/") ? "status" : undefined} key={`${p.subject}-${all.slice(0, i).filter((q) => q.subject === p.subject).length}`}>
-          {p.subject}: {p.error}
-        </p>
-      ))}
-      {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
-      {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
-      {list !== null && !lost && band.choosing !== true && list.tasks.length === 0 && list.problems.length === 0 && (
-        <p className="notice">No sessions yet.</p>
-      )}
-      {list !== null && notificationsOff === true && <p className="notice">{NOTIFICATIONS_OFF}</p>}
-      {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
-      {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
-      {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
-        <section className="held-elsewhere" aria-label={mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}>
-          <h2>{mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}</h2>
-          <ul>
-            {list.held_elsewhere.map((h) => (
-              <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />
-            ))}
-          </ul>
-        </section>
-      )}
+      <TaskListHeader view={view} onView={choose} />
+      <div className="rail-scroll">
+        {lost && (
+          <p className="notice lost" role="alert">
+            {LOST}
+          </p>
+        )}
+        {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
+        {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
+        {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
+        {/* A workspace's folder as the subject means its sessions dropped out of
+            the list, which happens while the person looks elsewhere. The key
+            goes by the subject, so a line isn't drawn, and said, again when one
+            above it goes. */}
+        {list?.problems.map((p, i, all) => (
+          <p className="problem" role={p.subject.startsWith("/") ? "status" : undefined} key={`${p.subject}-${all.slice(0, i).filter((q) => q.subject === p.subject).length}`}>
+            {p.subject}: {p.error}
+          </p>
+        ))}
+        {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
+        {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
+        {list !== null && !lost && band.choosing !== true && list.tasks.length === 0 && list.problems.length === 0 && (
+          <p className="notice">No sessions yet.</p>
+        )}
+        {list !== null && notificationsOff === true && <p className="notice">{NOTIFICATIONS_OFF}</p>}
+        {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
+        {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
+          <section className="held-elsewhere" aria-label={mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}>
+            <h2>{mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}</h2>
+            <ul>
+              {list.held_elsewhere.map((h) => (
+                <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
     </nav>
   );
 }

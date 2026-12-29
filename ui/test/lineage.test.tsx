@@ -151,7 +151,9 @@ async function withPage(
     shape() {
       const navs = elements(container).filter((e) => e.localName === "nav" && e.hasClass("task-list"));
       assert.equal(navs.length, 1, "one nav.task-list");
-      const groups = children(navs[0] as FakeElement, "section").filter((s) => s.hasClass("tree-group"));
+      const scrolls = children(navs[0] as FakeElement, "div").filter((d) => d.hasClass("rail-scroll"));
+      assert.equal(scrolls.length, 1, "one part that scrolls");
+      const groups = children(scrolls[0] as FakeElement, "section").filter((s) => s.hasClass("tree-group"));
       const drawn: string[] = [];
       // item writes one row and the rows nested in it, and checks the level
       // the row reports is the depth it's drawn at.

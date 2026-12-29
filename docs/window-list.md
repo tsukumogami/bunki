@@ -304,12 +304,14 @@ back. The choice is kept the next time the window opens.
 
 ### fold-a-branch
 
-Hide everything under a session and bring it back. While it's hidden, the session says how many
+Hide everything under a session and bring it back, with an arrow that shows on its line under the
+pointer or with the focus, and at all times while it's hidden. Hidden, the session says how many
 are below it, how many of those are stuck, and whether the one being read is among them.
 
 - test: `ui/test/rail.test.tsx` "every tree node with children collapses and expands, and its whole subtree hides and comes back" 6e8e2b97046f
 - test: `ui/test/rail.test.tsx` "a collapsed node that holds the selected session says so, and one that doesn't says nothing" 75f1ef7d0cfd
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Stuck mark and the number of Stuck sessions it hides; one hiding none shows nothing" eab1bbd54001
+- test: `ui/test/rail.test.tsx` "an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row" 7f01b6a8afbb
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 454866315d02
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 1cd4783b404c
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
@@ -328,7 +330,7 @@ at the upper edge when one item fills the view, and a message half written stays
 - test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" c26d7d4ceb13
 - test: `ui/test/fold.test.tsx` "a message half written stays in its box as the list folds, comes back and lies over the conversation" fb0a3bc0be13
 - test: `ui/test/fold.test.tsx` "the first item whose top is in view stays in place as the list folds, comes back and gets wider" 3aa158b85d87
-- test: `ui/test/fold.test.tsx` "the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes" b069a8b67468
+- test: `ui/test/fold.test.tsx` "the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes" d5aed1576050
 - test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 419faf2291f4
 - test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" 1f705fe637b4
 - test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
@@ -342,8 +344,8 @@ at the upper edge when one item fills the view, and a message half written stays
 Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
 whether it's folded, are the same at the next start, for each workspace.
 
-- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 288 and 400, and stops where the main area would get too narrow" dd888dc38904
-- test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" fc3922c4a50f
+- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow" e959f49b5a5d
+- test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" d5f89cab95e9
 - test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 088b2621f170
 
 ### tell-session-state
@@ -351,14 +353,16 @@ whether it's folded, are the same at the next start, for each workspace.
 Tell, for each session, which of eight states it's in, by a shape and a word on its line of the
 list: Working, Waiting on you, Replied, Will resume, Stuck, Not running, Session gone or Can't
 tell. However long the session's name is, the word shows whole, but for Waiting on you, which reads
-Waiting deep in the tree. The line keeps its height when what the session waits for changes.
+Waiting deep in the tree, and which in a narrow list is its sign alone on a session that counts
+stuck ones it hides. The line keeps its height when what the session waits for changes.
 
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows the same shape and word in the rail's rows and in the conversation's header" 6a30321536d8
 - test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 2ca85eaa01c9
-- test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" 600baceb5d95
-- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 8c1e2ee825fe
+- test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" 59798e986c7b
+- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 0cb103f87d59
+- test: `ui/test/rail.test.tsx` "in a narrow list a collapsed row that counts Stuck sessions leaves Waiting on you to its gold sign, from sight alone" df9ae5f94d2d
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 26285eeb4760
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332
