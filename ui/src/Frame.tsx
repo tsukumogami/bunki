@@ -46,6 +46,23 @@ interface Props {
 type Left = "list" | "bar" | "over";
 type Gone = "picked" | "away";
 
+// Spot is where the person pressed, and SPOT how wide and high the place around
+// it is that takes no second click. on is the title bar or the fold button when
+// they pressed it, and top where that was: while it's still there, a second click
+// lands on it again. It isn't when the page was scrolled, as when zoomed in on a
+// low window, and the bar leaves nothing to scroll.
+interface Spot {
+  x: number;
+  y: number;
+  on?: Element | undefined;
+  top?: number | undefined;
+}
+export const SPOT = 48;
+
+function topOf(el: Element | undefined): number | undefined {
+  return typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect().top : undefined;
+}
+
 function windowWidth(): number {
   return typeof window === "undefined" || typeof window.innerWidth !== "number" ? Number.POSITIVE_INFINITY : window.innerWidth;
 }
@@ -118,6 +135,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     const follow = () => {
       noteFocus();
       gone.current = "away";
+      own.current = null;
       setWidth(windowWidth());
     };
     follow();
@@ -125,25 +143,51 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     return () => window.removeEventListener("resize", follow);
   }, [noteFocus]);
 
-  // veiled says that the clear layer over the main area is there: as long as
-  // the list lies over it, and for SETTLE_MS after the list has gone, however
-  // it went. The press that puts the list away lands on the layer, and so does
-  // the second press of a double-click, not on what the list had covered.
-  const [veiled, setVeiled] = useState(over);
-  if (over && !veiled) {
-    setVeiled(true);
-  }
+  // own is set while the page is changed by what the person did, and says where
+  // a second click would hit something the first didn't. It's "free" when there's
+  // no such place, after a key. A press on the title bar or the fold button
+  // leaves none either, as long as they stay where they were.
+  const own = useRef<Spot | "free" | null>(null);
+  const clear = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const mine = (how: Spot | "free") => {
+    own.current = how;
+    clearTimeout(clear.current);
+    clear.current = setTimeout(() => {
+      own.current = null;
+    }, 0);
+  };
+  useEffect(() => () => clearTimeout(clear.current), []);
+  const topbar = useRef<HTMLElement>(null);
+  const notePress = (event: MouseEvent) => {
+    const on = [topbar, fold].find((part) => part.current?.contains(event.target as Node))?.current ?? undefined;
+    mine(event.detail === 0 ? "free" : { x: event.clientX, y: event.clientY, on, top: topOf(on) });
+  };
+
+  // The clear layer lies over the main area as long as the list does. rest is
+  // what's left of it for SETTLE_MS once the list has gone: all of it when the
+  // list went by itself, and only the spot the person pressed when they put it
+  // away, so the second click of a double-click hits nothing.
+  const [rest, setRest] = useState<Spot | "all" | null>(null);
+  const veiled = over || rest !== null;
   useEffect(() => {
-    if (over || !veiled) {
+    if (rest === null) {
       return;
     }
-    const timer = setTimeout(() => setVeiled(false), SETTLE_MS);
+    const timer = setTimeout(() => setRest(null), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [over, veiled]);
+  }, [rest]);
 
   // The layer is nothing to press for its own sake, so it's no control: the
   // fold button and Escape do the same by key.
   const veil = useRef<HTMLDivElement>(null);
+  const spot = over || rest === "all" ? null : rest;
+  useLayoutEffect(() => {
+    if (veil.current !== null && spot !== null) {
+      veil.current.style.left = `${spot.x - SPOT / 2}px`;
+      veil.current.style.top = `${spot.y - SPOT / 2}px`;
+      veil.current.style.width = veil.current.style.height = `${SPOT}px`;
+    }
+  }, [spot]);
   useEffect(() => {
     const layer = veil.current;
     if (!over || layer === null) {
@@ -163,25 +207,36 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     const stay = (event: Event) => event.preventDefault();
     layer.addEventListener("mousedown", stay);
     return () => layer.removeEventListener("mousedown", stay);
-  }, [veiled]);
+  }, [veiled, spot]);
 
-  // After a change of shape the left side has something else under the
-  // pointer, so it takes no press for SETTLE_MS. The fold button is still where
-  // it was: a press on it that comes right after another one undoes that one.
-  // When the shape changed for any other reason, the button waits too.
+  // The page's CSP takes no style attribute, so the widths are set here,
+  // before the browser draws. This comes before the effect that looks where the
+  // fold button is now: the widths can move it.
+  const layout = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (layout.current === null || side.current === null) {
+      return;
+    }
+    side.current.style.width = `${listShown ? frame.list : frame.column}px`;
+    layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
+  }, [frame.column, frame.list, listShown]);
+
+  // After a change of shape that came by itself, as with the window's width, the
+  // left side has something else under the pointer and takes no press for
+  // SETTLE_MS, the fold button included. After the person's own act it takes one
+  // at once, so a second press on the fold button undoes the first.
   const changed = useRef(Number.NEGATIVE_INFINITY);
-  const folding = useRef(false);
-  const folded = useRef(false);
   const drawn = useRef<Left>(frame.left);
   useLayoutEffect(() => {
     if (drawn.current === frame.left) {
       return;
     }
     const wasOver = drawn.current === "over";
+    const how = own.current;
     drawn.current = frame.left;
-    changed.current = performance.now();
-    folded.current = folding.current;
-    folding.current = false;
+    changed.current = how === null ? performance.now() : Number.NEGATIVE_INFINITY;
+    const free = how === "free" || (how?.on !== undefined && topOf(how.on) === how.top);
+    setRest(free ? null : (how ?? (wasOver ? "all" : null)));
     if (!focused.current) {
       return;
     }
@@ -194,9 +249,6 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   // A press by key has a detail of 0 and lands on the control with the focus,
   // which hasn't moved.
   const guard = (event: MouseEvent) => {
-    if (folded.current && fold.current?.contains(event.target as Node)) {
-      return;
-    }
     if (event.detail > 0 && event.timeStamp - changed.current < SETTLE_MS) {
       event.preventDefault();
       event.stopPropagation();
@@ -219,6 +271,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
         return;
       }
       if (!event.repeat) {
+        mine("free");
         held = !event.defaultPrevented && !event.isComposing && escape.current("away");
       }
       if (held) {
@@ -238,7 +291,6 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   }, [place, putAway]);
 
   const toggle = () => {
-    folding.current = true;
     noteFocus();
     gone.current = "away";
     if (frame.room) {
@@ -260,6 +312,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     const onKey = (event: globalThis.KeyboardEvent) => {
       const key = pressed(event);
       const field = findRow.current?.querySelectorAll("input")[0];
+      if (key === "B" || key === "K") {
+        mine("free");
+      }
       if (key === "B") {
         event.preventDefault();
         keys.current.toggle();
@@ -287,20 +342,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   }));
   const start = places.find((item) => item.name === "new");
 
-  // The page's CSP takes no style attribute, so the widths are set here,
-  // before the browser draws.
-  const layout = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (layout.current === null || side.current === null) {
-      return;
-    }
-    side.current.style.width = `${listShown ? frame.list : frame.column}px`;
-    layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
-  }, [frame.column, frame.list, listShown]);
-
   return (
-    <div className="layout" ref={layout}>
-      <header className={over ? "topbar over" : "topbar"} onClickCapture={() => void putAway("away")}>{top}</header>
+    <div className="layout" ref={layout} onClickCapture={notePress}>
+      <header className={over ? "topbar over" : "topbar"} ref={topbar} onClickCapture={() => void putAway("away")}>{top}</header>
       <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < LIST.usual ? " snug" : ""}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
           <FoldButton folded={!listShown} onToggle={toggle} button={fold} />
@@ -336,7 +380,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       <aside className="column context">
         <ContextPanel />
       </aside>
-      {veiled && <div className="veil" ref={veil} />}
+      {veiled && <div className={spot === null ? "veil" : "veil spot"} key={spot === null ? "all" : "spot"} ref={veil} />}
     </div>
   );
 }

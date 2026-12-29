@@ -356,7 +356,8 @@ Type part of a name above the list and see only the sessions that have it, in an
 one list in the usual order, those under another session or in a hidden branch too. When none has
 it, the list says so. Emptying the field, or pressing Escape anywhere but in another field, brings the list back as it was,
 with the same branches hidden and at the same place. What's typed stays when a session is picked.
-A result that just moved, or came where another button was, opens nothing for 700 ms.
+A result that just moved, or came where another button was, opens nothing for 700 ms. Once the
+field is empty, the sessions that come back can be opened at once.
 
 - test: `ui/test/findfield.test.tsx` "a layout turned to during a search stands at its top once the field is empty, and turned back at its old place" d7244030fd60
 - test: `ui/test/findfield.test.tsx` "typing a name draws one flat run of the sessions that have it, those under others too, in the list's order" 72affb9ce3b8
@@ -374,6 +375,7 @@ A result that just moved, or came where another button was, opens nothing for 70
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 607e687b1966
 - test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
+- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 9ec2589e0ab2
 
 ### fold-the-list
 
@@ -382,9 +384,12 @@ starts a session, says how many sessions wait on the person and shows them, goes
 conversation last open, with the number of replies it has given since, and shows the summary of
 every session. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
-is pressed. In a conversation scrolled up, the first item whose top is in view stays where it was,
-or the line at the upper edge when one item fills the view. One at its end stays there. A message
-half written stays as it is.
+is pressed. After each of these the next press works at once. Only the spot where the person picked
+something in the laid-over list, or pressed beside it, takes no second press within 700 ms, nor does
+that of a press on the button when folding moved it, as zoomed in on a low window. When the list
+folds or comes back by itself, everything it changed waits that long. In a conversation scrolled up,
+the first item whose top is in view stays where it was, or the line at the upper edge when one item
+fills the view. One at its end stays there. A message half written stays as it is.
 
 - test: `ui/test/boxplace.test.tsx` "scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is" 4069772d10fa
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
@@ -396,8 +401,12 @@ half written stays as it is.
 - test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" 1f705fe637b4
 - test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
 - test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
-- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 301476e7f3c4
-- test: `ui/test/overlist.test.tsx` "a press outside puts the list away, and the layer takes the presses after it for 700 ms" 0a3c1423e51b
+- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 220c44deb375
+- test: `ui/test/overlist.test.tsx` "${what} puts the list away, and only the spot that was pressed takes no press for 700 ms" ccd1de65d375
+- test: `ui/test/overlist.test.tsx` "a list put away by a key, or by what stays where it was, leaves nothing over the main area" 7f2e4654caa8
+- test: `ui/test/overlist.test.tsx` "a list that goes by itself leaves the layer over the whole main area for 700 ms" cb951b847e0f
+- test: `ui/test/fold.test.tsx` "the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it" a3f3abe227d9
+- test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
 
 ### set-the-list-width
@@ -429,10 +438,10 @@ the line, at once. The line keeps its height when what the session waits for cha
 - test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and the card beside it all of it" 062f85467da5
 - test: `ui/test/rowcard.test.tsx` "a card opens after the pointer rested on a row for 500 ms, and goes with it" bf6ebccb59fa
 - test: `ui/test/rowcard.test.tsx` "a card opens at once when a row gets the keyboard's focus, and goes when the focus leaves" 7157324ab895
-- test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 8523fe9589bd
+- test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 32335b6848ab
 - test: `ui/test/rowcard.test.tsx` "the card stands beside its row, and inside the window at every width from 480 up" 544b6d589373
 - test: `ui/test/rowcard.test.tsx` "the card stays inside the window it's in: with the list laid over at 480, and when the window gets lower" 57c848c8a4dd
-- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" a3e01c53f59a
+- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 8bd603427a95
 - test: `ui/test/rowcard.test.tsx` "Escape closes a card the pointer opened too, and only that" 1d4184f3a638
 - test: `ui/test/rowcard.test.tsx` "any press closes the card, and one elsewhere does what it's for" e36a75f0acf4
 - test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went from under the pointer, its place takes no press, and other places do" 8f3c37dfe607
@@ -488,8 +497,8 @@ too.
 
 - test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
 - test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, Overview entry and conversation header" 869732e9f320
-- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" ff7c6fd4561a
-- test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 18cc5d8c17b0
+- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" bc4e7bdf8cee
+- test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 09469dbfba63
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
 ### see-home-summary

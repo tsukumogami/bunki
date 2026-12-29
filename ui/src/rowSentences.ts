@@ -1,5 +1,5 @@
-import { age, type Placed } from "./lineage";
-import { STALE_TITLE, type SessionWait } from "./waits";
+import type { Placed } from "./lineage";
+import { STALE_TITLE, waitedWords, type SessionWait, type Waited } from "./waits";
 
 // STUCK_ADVICE is what the card of a Stuck session says, and what the person
 // can do about it.
@@ -27,16 +27,16 @@ export interface RowFacts {
 
 // ago is how long ago something was, as the end of a sentence. Every time in the
 // card comes from here.
-function ago(then: string | null, now: number): string | undefined {
-  const words = age(then, now);
-  return words === "" ? undefined : words === "now" ? "just now" : `${words} ago`;
+function ago(then: string | null, now: number, form: keyof Waited): string | undefined {
+  const words = then === null ? undefined : waitedWords((now - Date.parse(then)) / 1000)?.[form];
+  return words === undefined ? undefined : words === "now" ? "just now" : `${words} ago`;
 }
 
 const ended = (line: string) => (/[.!?]$/.test(line) ? line : `${line}.`);
 
 // waitSentence says what the session waits for, or how long ago it stopped when
 // it only waits to be written to. A wait whose reason is vague has its line.
-function waitSentence(wait: SessionWait | undefined, now: number): string | undefined {
+function waitSentence(wait: SessionWait | undefined, now: number, form: keyof Waited): string | undefined {
   if (wait === undefined) {
     return undefined;
   }
@@ -44,7 +44,7 @@ function waitSentence(wait: SessionWait | undefined, now: number): string | unde
     return STUCK_ADVICE;
   }
   if (wait.kind === "next") {
-    const replied = ago(wait.since ?? null, now);
+    const replied = ago(wait.since ?? null, now, form);
     if (replied !== undefined) {
       return `Replied ${replied}.`;
     }
@@ -56,9 +56,9 @@ const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "E
 const count = (n: number) => NUMBERS[n] ?? `${n}`;
 const sessions = (n: number) => `${count(n)} ${n === 1 ? "session" : "sessions"}`;
 
-function startSentence({ task, starter }: Placed, now: number): string | undefined {
+function startSentence({ task, starter }: Placed, now: number, form: keyof Waited): string | undefined {
   const by = starter === undefined ? "" : starter.kind === "person" ? " by you" : ` by ${starter.name}`;
-  const when = ago(task.created, now);
+  const when = ago(task.created, now, form);
   if (when === undefined) {
     return by === "" ? undefined : `Started${by}.`;
   }
@@ -81,17 +81,18 @@ function underSentence({ under = 0, hidden, holds, stuck, placed }: RowFacts): s
 // rowSentences is what a row leaves out: what its session waits for, why it
 // can't take messages, who started it and when, its workspace, and what's under
 // it. The card beside the row shows it, and a screen reader hears it as the
-// row's description. The name and the state's word aren't in it, since the row's
-// own text has both.
-export function rowSentences(facts: RowFacts): string {
+// row's description, with its times in full: "4 minutes ago" where the card has
+// "4 min ago". The name and the state's word aren't in it, since the row's own
+// text has both.
+export function rowSentences(facts: RowFacts, form: keyof Waited): string {
   const { placed, wait, cantTell, several, now } = facts;
   const { task, workspace } = placed;
-  const said = cantTell ? undefined : waitSentence(wait, now);
+  const said = cantTell ? undefined : waitSentence(wait, now, form);
   return [
     said,
     said !== undefined && wait?.stale === true ? ended(STALE_TITLE) : undefined,
     task.can_message === false && task.message_sentence ? ended(task.message_sentence) : undefined,
-    startSentence(placed, now),
+    startSentence(placed, now, form),
     several && workspace !== "" ? `In ${workspace}.` : undefined,
     underSentence(facts),
   ]

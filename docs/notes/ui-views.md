@@ -179,8 +179,9 @@ The person's own scrolling and what their own press moved don't count, but for a
 button that their click brought under the pointer, which a double-click would hit,
 and for rows the browser scrolls back because the list got shorter. Esc, Command or
 Control with K or B, and the keys that move the list's edge are such presses, and so
-is what goes sideways while the edge is dragged. What a drag also moves up or down
-still waits. Frame holds clicks off the list's rows for a moment as it opens. A scrollbar's thumb sends no pointer move while it's
+are emptying a text field, such as the search, and what goes sideways while the edge is
+dragged. What a drag also moves up or down still waits, and so do rows that move because
+the links between sessions arrive, even just after the person opened the list. A scrollbar's thumb sends no pointer move while it's
 dragged, so the scrolls of what the pointer is held down on count as the
 person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
@@ -245,7 +246,8 @@ about a Stuck one, why it takes no messages, who started it and when, its worksp
 list of several, and what's under it. A fact the page doesn't have is left out, and the
 time of a state only stands there where a recorded wait gives it. The row's button has the
 same sentences as its `aria-description`, so a screen reader hears them once, and the card
-is hidden from it.
+is hidden from it. Their times come from `waitedWords` (`ui/src/waits.ts`): "4 min ago" in
+the card, "4 minutes ago" in the description.
 
 The card is drawn in the page's body, since the list would cut it off, and moves
 nothing. `cardPlace` puts it 10 pixels right of the row and keeps it in the window, also
@@ -406,12 +408,19 @@ folded, under the `hidden` attribute, so its open branches and its scroll are ke
 The fold button is one element at one place in all three shapes. Focus the change
 took away goes to the main area after a pick and to the fold button otherwise.
 
-A press never reaches what the change has just put under the pointer. The laid-over
-list has a clear layer beside it (`.veil`), which takes the press that puts the list
-away, and stays for `SETTLE_MS` after that; the left side takes no pointer press for
-as long after any change of shape. The fold button alone takes one when it was itself
-pressed last, so a second press undoes the first; after a change that came by itself it
-waits as the rest does. The main area and the setup band are `inert` while
+After the person's own act the first press works at once, on the left side and in the
+main area. Only the spot they pressed waits, so the second click of a double-click
+hits nothing the first has uncovered. The laid-over list has a clear layer beside it
+(`.veil`), which takes the press that puts the list away. After that press, or one that
+picks something in the list, a square of the layer stays where they pressed (`SPOT`)
+for `SETTLE_MS`. After a key none does, nor after a press on the title bar or the fold
+button while they stay where they were: a second press on the fold button undoes the first.
+Zoomed in on a low window the page itself scrolls under the list, and folding the list ends
+that, so the button jumps down and the wordmark comes under the pointer. Then the square stays.
+
+A change that comes by itself, as with the window's width or a notification, may come
+under a hand already on its way. Then the whole layer stays for `SETTLE_MS`, and the left
+side takes no pointer press for as long, the fold button included. The main area and the setup band are `inert` while
 the list covers them.
 
 The menu's rows and the bar's icons draw one array of `MenuItem` (`ui/src/Menu.tsx`),
