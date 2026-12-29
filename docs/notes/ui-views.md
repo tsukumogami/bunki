@@ -476,7 +476,8 @@ of half a pixel or more, stops that, and the first item in view then stays where
 loads or goes above or below it. When the column's width changes, a long item cut by
 the upper edge breaks its lines anew over the edge too. So then the first item or
 card whose top is in view stays instead, or, when one item fills the view, the line
-at the upper edge does. At the same width the cut item stays, so what's opened in it
+at the upper edge does. Where the scroll's own end or start keeps it from its place,
+it's back there once another width leaves room. At the same width the cut item stays, so what's opened in it
 opens downward from what was pressed. A scroll back to the end starts it again, and so
 do a message that leaves the box and the button that shows over the column's lower
 edge while the end is out of view. That button says "Newest messages", or
@@ -494,9 +495,10 @@ On a low window there's no room for three parts, so the header, the column and t
 scroll as one, `section.conversation`, and the box doesn't stay in place. A window is
 low under 640 pixels high when it's narrower than 900, and under 560 otherwise. One
 media query in `ui/src/styles.css` says so and nothing else does: `scrollerOf` in
-`ui/src/conversationOrder.ts` asks the column's style what scrolls. All of the above
+`ui/src/conversationOrder.ts` asks the column's style what scrolls. The above
 holds there too, with the end where the column's end meets the lower edge and the box
-after it. The field with the focus stays where it is as long as it's in view, and what
+after it, but for two things: a message sent by a person who has scrolled on to the box
+leaves the view there, and the button also shows over a waiting card in the upper half. The field with the focus stays where it is as long as it's in view, and what
 arrives goes up from there: a card that comes isn't scrolled to, and "Waiting on you"
 shows once its buttons are out of view. Without the focus in a field, the box stays
 once the person has scrolled on to it. As the window gets lower or higher, either goes
@@ -512,9 +514,9 @@ that they don't stick out and scroll the column sideways.
 In the message box everything that comes and goes stands over the field: the line
 that says to answer above, the held message, the warnings, what came of the last
 send and the choice of how to send. So the box grows upward, and the field and
-Send keep their places. On a low window that part gets less room and scrolls,
-showing its end, where the choice is; while the choice shows there, the field's
-"Message" caption gives it its line and stays for screen readers only. Tab goes
+Send keep their places. In a window up to 30rem high the field is one line high, and
+while the choice shows, its "Message" caption stays for screen readers only, so more
+of the conversation shows. Tab goes
 from the choice to the field to Send, whose description names the chosen way.
 A switched session opens at its end. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx`, `ui/test/boxplace.test.tsx` and the reading-position

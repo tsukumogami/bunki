@@ -943,6 +943,84 @@ test("scrolled up in a message that fills the view, another width leaves the lin
   });
 });
 
+test("scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is", async (t) => {
+  Reflect.set(window, "innerWidth", 1200);
+  t.after(() => void Reflect.deleteProperty(window, "innerWidth"));
+  await withWrapped(t, [...items(3), longPrompt("long", 4000), ...items(12).slice(4)], async (page, _, resize) => {
+    // The column gets what the list or the bar leaves of the window.
+    const lists = () => Number.parseInt(page.shown("layout").style["gridTemplateColumns"] ?? "", 10);
+    const take = () => resize(1200 - lists());
+    const fold = async () => {
+      await page.fire(elements(page.shown("fold-row")).find((e) => e.localName === "button")!, "click");
+      await take();
+    };
+    await take();
+    await page.scrollTo(page.column().scrollTop + page.layout.rect(page.item("long")).bottom - page.top(page.column()) - 60);
+    const [at, scrolled, open] = [page.top(page.item("m4")), page.column().scrollTop, lists()];
+    await fold();
+    assert.ok(lists() < open, "the list folded");
+    assert.notEqual(page.column().scrollTop, scrolled, "the long message has fewer lines");
+    assert.equal(page.top(page.item("m4")), at, "folded");
+    await fold();
+    assert.equal(lists(), open);
+    assert.equal(page.top(page.item("m4")), at, "back");
+    assert.equal(page.column().scrollTop, scrolled);
+    await act(async () => void page.shown("list-edge").dispatchEvent(new FakeEvent("keydown", { key: "End" })));
+    await take();
+    assert.ok(lists() > open, "the list got wider");
+    assert.equal(page.top(page.item("m4")), at, "with a wider list");
+  });
+});
+
+test("scrolled at one width, another width keeps what's read now, not what was read before", async (t) => {
+  await withWrapped(t, [...items(3), longPrompt("long", 4000), ...items(12).slice(4)], async (page, _, resize) => {
+    await page.scrollTo(page.column().scrollTop + page.layout.rect(page.item("long")).bottom - page.top(page.column()) - 60);
+    await resize(500);
+    await page.scrollTo(page.column().scrollTop - 400);
+    const [long, scrolled] = [page.top(page.item("long")), page.column().scrollTop];
+    await page.scrollTo(scrolled + 520);
+    const read = page.top(page.item("m5"));
+    assert.ok(page.top(page.item("m4")) < page.top(page.column()) && read > page.top(page.column()), "another item is the first whose start shows");
+    assert.equal(page.top(page.item("long")), long - 520);
+    await resize(800);
+    assert.equal(page.top(page.item("m5")), read);
+  });
+});
+
+test("the end of the scroll can keep what's read from its place, and it's back there once there's room", async (t) => {
+  await withWrapped(t, [...items(12), longPrompt("long", 4000)], async (page, _, resize) => {
+    await page.scrollTo(page.column().scrollTop + page.top(page.item("m11")) - page.top(page.column()) - 10);
+    const [at, scrolled] = [page.top(page.item("m11")), page.column().scrollTop];
+    assert.ok(page.fromEnd() > 0, "scrolled up");
+    await resize(8000);
+    assert.equal(page.fromEnd(), 0, "the wide view stands at its end");
+    assert.ok(page.top(page.item("m11")) > at, "there was room to keep the item in place");
+    await resize(800);
+    assert.equal(page.top(page.item("m11")), at);
+    assert.equal(page.column().scrollTop, scrolled);
+
+    await resize(8000);
+    const wide = page.top(page.item("m11"));
+    await page.poll({ items: [...items(12), longPrompt("long", 4000), ...items(20).slice(12)] });
+    assert.equal(page.top(page.item("m11")), wide, "at the same width room below moves nothing");
+  });
+});
+
+test("the start of the scroll can keep what's read from its place, and it's back there once there's room", async (t) => {
+  await withWrapped(t, [longPrompt("long", 4000), ...items(12)], async (page, _, resize) => {
+    const edge = page.top(page.column());
+    await page.scrollTo(page.column().scrollTop + page.layout.rect(page.item("long")).bottom - edge - 400);
+    const [at, scrolled] = [page.top(page.item("m0")), page.column().scrollTop];
+    assert.ok(page.top(page.item("long")) < edge, "the long message is cut");
+    await resize(8000);
+    assert.equal(page.column().scrollTop, 0, "the wide view stands at its start");
+    assert.ok(page.top(page.item("m0")) < at, "there was room to keep the item in place");
+    await resize(800);
+    assert.equal(page.top(page.item("m0")), at);
+    assert.equal(page.column().scrollTop, scrolled);
+  });
+});
+
 test("scrolled up, something opened in a message cut by the upper edge opens downward: at the same width the message stays", async (t) => {
   await withWrapped(t, [...items(3), longPrompt("long", 4000), ...items(12).slice(4)], async (page, wrapped) => {
     const edge = page.top(page.column());

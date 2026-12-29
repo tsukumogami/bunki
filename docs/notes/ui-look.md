@@ -97,8 +97,7 @@ The main area lies on the panel as a sheet, and every screen in it is drawn on
 that; the "Starting" notice before there's a window to draw has none. The
 sheet's look is the class `sheet`, which one element has at a time and no other
 rule copies: its ground (`--sheet`), corners, edge and shadow. The edge is a
-shadow, not a border, since the reading place and the fold measure from the
-element's own edge. The class also gives what lies on it the sheet's colours under
+shadow, not a border, which would take room from what lies on it. The class also gives what lies on it the sheet's colours under
 the usual names (`--surface`, `--canvas`, `--line`, `--sunken`, `--hover`,
 `--press`), so a card or a button is written as anywhere else, and each pair on a
 main surface in `ui/contrast.json` has its twin on the sheet. `.main` holds only

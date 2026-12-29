@@ -208,8 +208,7 @@ time,
 /*
  * The sheet: what the window shows lies on the one element that has this class,
  * and nothing else has its colours and its shadow. Its edge is drawn as a
- * shadow, since a border would move the edge that a fold and the reading place
- * measure from. The top line and the far shadow show in dark alone, where a
+ * shadow, since a border would take room from what lies on it. The top line and the far shadow show in dark alone, where a
  * shadow says little.
  */
 .sheet {
@@ -229,7 +228,7 @@ time,
   margin: 0 var(--s-2) var(--s-2) 0;
 }
 
-/* A low window gives its height to the text. */
+/* A window under 420 pixels high gives its height to the text. */
 @media (max-height: 420px) {
   .main,
   .tasks.over {
@@ -710,10 +709,10 @@ time,
  * On a low window the header, the column and the message box scroll as one, or
  * too few lines of the conversation would show. A narrow window is low sooner,
  * since its header and box break into more lines. This is the one place that says
- * which windows are low, and how high the strip with the button is:
- * conversationOrder.ts reads both from here, by the column's overflow and the
- * conversation's scroll padding. That padding also keeps what has the focus clear
- * of the strip.
+ * which windows are low: conversationOrder.ts reads it from here, by the column's
+ * overflow. It reads the height of the strip with the button from the conversation's
+ * scroll padding, which also keeps what has the focus clear of the strip. The room
+ * after Send and the strip itself, under this part, are as high.
  */
 @media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
   .main:has(.conversation) > .conversation {
@@ -1063,7 +1062,8 @@ time,
   align-self: flex-start;
 }
 
-/* On a low window the field is one line high, so the conversation shows. */
+/* In a window up to 30rem high the field is one line high, so more of the
+ * conversation shows. */
 @media (max-height: 30rem) {
   .message-box {
     gap: var(--s-1);
@@ -1074,12 +1074,8 @@ time,
     height: 2.25rem;
   }
 
-  /* While the choice shows, the field's caption gives it its line, so both
-   * ways to send fit. The caption still names the field. */
-  .message-box:has(.send-mode) > .message-notes {
-    min-height: 4.5rem;
-  }
-
+  /* While the choice shows, the field's caption gives up its line too. It
+   * still names the field. */
   .message-box:has(.send-mode) > .label {
     position: absolute;
     width: 1px;

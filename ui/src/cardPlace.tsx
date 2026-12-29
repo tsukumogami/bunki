@@ -87,12 +87,12 @@ export function usePointer(): void {
 // buttons in a narrow window. drawn is what that button shows, a new object each
 // time it comes, goes or says something else, and byItself is false when a press
 // on it or the person's own scroll did that. On a low window the lid is a strip as
-// wide as the view, strip pixels high, and 0 says there's none. inBox says the person
+// wide as the view, strip pixels high, and 0 says there's none. atBox says the person
 // is at the message box there, which then stays where it is.
 export interface CardView {
   scroller: () => HTMLElement | null;
   strip: () => number;
-  inBox: () => boolean;
+  atBox: () => boolean;
   lid: RefObject<HTMLElement | null>;
   drawn: () => { byItself: boolean };
   following: () => boolean;
@@ -436,7 +436,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const clear = (edges: Edges) => {
       const p = pointer;
       const scroller = view.current?.scroller();
-      const inBox = view.current?.inBox() === true;
+      const inBox = view.current?.atBox() === true;
       if (below !== null && roomBelow > 0) {
         roomBelow = 0;
         below.style.height = "0px";

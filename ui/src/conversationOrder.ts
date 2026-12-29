@@ -106,10 +106,15 @@ function lineAt(el: Element, edge: number): Range | undefined {
 // keep is what to keep from now on. What was kept stays so while it stands
 // where it stood: a window made narrower and wider again, in many small steps,
 // then shows what it showed at first, unless something else moved it in between.
+// It also stays while only the scroll's own end, or its start, keeps the view from
+// putting it back: with the next width there can be room again.
 function keep(column: HTMLElement, now: Seen, was: Steady | undefined): Steady | undefined {
   if (was !== undefined) {
     const at = placeOf(was, now);
     if (at !== undefined && Math.abs(at - was.top) < 1 && ("line" in was || (at >= now.top && at < now.bottom))) {
+      return was;
+    }
+    if (at !== undefined && (at > was.top ? now.scrollTop >= now.most - 1 : now.scrollTop < 1)) {
       return was;
     }
   }
@@ -133,9 +138,9 @@ function keep(column: HTMLElement, now: Seen, was: Steady | undefined): Steady |
 // page's scroll offsets are rounded.
 const AT_END = 4;
 
-// LOW is the height, in pixels, under which a column has no room for the button
+// LOW_COLUMN is the height, in pixels, under which a column has no room for the button
 // beside a card in view: three lines of the card and the button.
-const LOW = 128;
+const LOW_COLUMN = 128;
 
 // scrollerOf is what scrolls a part of the conversation: the part itself, or on a
 // low window the whole conversation. The stylesheet alone says which windows are
@@ -349,7 +354,7 @@ export function useReadingPlace(
     });
     const covers =
       !low &&
-      now.bottom - now.top < LOW &&
+      now.bottom - now.top < LOW_COLUMN &&
       now.card !== undefined &&
       now.card.top < (now.top + now.bottom) / 2 &&
       waits(now.card.key as Element);
@@ -386,7 +391,8 @@ export function useReadingPlace(
         el.scrollTop += shiftOf(inView(was.boxes, was.top), now.boxes) - (now.top - was.top);
         return;
       }
-      // A line's place is counted from the upper edge already.
+      // A line's place is counted from the upper edge already. What's kept is
+      // changed here, so that the note after this finds it in its place.
       const edge = "key" in first ? now.top - was.top : 0;
       first.top += edge;
       el.scrollTop += at - first.top;
@@ -546,7 +552,7 @@ export function useReadingPlace(
       const el = scroller();
       return el === null || el === column.current ? 0 : stripOf(el);
     };
-    return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, inBox: () => seen.current !== null && (seen.current.inBox || typing(seen.current)), hold, note };
+    return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, atBox: () => seen.current !== null && (seen.current.inBox || typing(seen.current)), hold, note };
   }, [column, hold, note]);
   return { button: drawn.button, low: drawn.low, lid, toNewest, left, view };
 }

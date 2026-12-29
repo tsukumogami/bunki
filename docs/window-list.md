@@ -321,9 +321,11 @@ starts a session, says how many sessions wait on the person and shows them, goes
 conversation last open, with the number of replies it has given since, and shows the summary of
 every session. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
-is pressed. In a conversation, the first item whose top is in view stays where it was, or the line
-at the upper edge when one item fills the view, and a message half written stays as it is.
+is pressed. In a conversation scrolled up, the first item whose top is in view stays where it was,
+or the line at the upper edge when one item fills the view. One at its end stays there. A message
+half written stays as it is.
 
+- test: `ui/test/boxplace.test.tsx` "scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is" 4069772d10fa
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
 - test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" c26d7d4ceb13
 - test: `ui/test/fold.test.tsx` "a message half written stays in its box as the list folds, comes back and lies over the conversation" fb0a3bc0be13
@@ -627,10 +629,11 @@ again.
 
 ### go-to-the-newest-messages
 
-Read further up in a conversation without being moved as new messages arrive or the window gets
-wider or narrower, and go back to the newest with one button. It says so when something there
+Read further up in a conversation without being moved as new messages arrive. When the window gets
+wider or narrower, what's being read stays in view as well as the new width allows. Go back to the newest with one button. It says so when something there
 waits for an answer, and goes to that. At the end the conversation goes on with what arrives,
-and sending a message goes there too. In a low window the header, the messages and the message
+and sending a message goes there too, except in a low window for someone who scrolled on to the
+message box. In a low window the header, the messages and the message
 box scroll as one, and what arrives while someone types there leaves the field where it is.
 
 - test: `ui/test/boxplace.test.tsx` "on a low window a conversation shows its end over the strip, follows it, and stays with the line being read" a0713013e46f
