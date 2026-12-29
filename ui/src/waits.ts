@@ -394,6 +394,30 @@ function openNeed(item: WaitItem, doc: WaitDoc, ctx: WaitContext): string | unde
 // timeWords is when a time item's wait ends, as every time in a line of text.
 export { timeWords };
 
+// Waited is how long something has waited: short as the page shows it, "4 min",
+// and full as a screen reader says it, "4 minutes".
+export interface Waited {
+  short: string;
+  full: string;
+}
+
+// waitedWords says a span counted in seconds in whole minutes, hours or days,
+// and "now" under a minute, a negative span included. It's undefined for a span
+// that isn't a number.
+export function waitedWords(seconds: number): Waited | undefined {
+  if (!Number.isFinite(seconds)) {
+    return undefined;
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) {
+    return { short: "now", full: "now" };
+  }
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const [count, unit, word] = days > 0 ? [days, "d", "day"] : hours > 0 ? [hours, "h", "hour"] : [minutes, "min", "minute"];
+  return { short: `${count} ${unit}`, full: `${count} ${word}${count === 1 ? "" : "s"}` };
+}
+
 export const STUCK_SENTENCE = "Stopped, and nothing is set to wake it.";
 
 // needSentences say what a need asks, and holdSentences what a harness hold

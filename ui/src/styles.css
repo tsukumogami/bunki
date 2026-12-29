@@ -450,6 +450,7 @@ code,
 
 .task-list ul,
 .items {
+  isolation: isolate;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -899,6 +900,8 @@ code,
 /* The row under a message always takes its room and only shows on the message
  * under the pointer or with the focus in it. */
 .message-tools {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--s-1);
@@ -909,7 +912,9 @@ code,
   opacity: 0;
 }
 
-/* The row's own height sets most of the gap to what follows. */
+/* The row's own height sets most of the gap to what follows, which its lower
+ * edge reaches into: z-index keeps Copy over that, and .items keeps it under
+ * the button to the newest end. */
 .message > .message-tools,
 .closing > .message-tools {
   margin-bottom: -6px;
@@ -1413,16 +1418,18 @@ code,
 }
 
 .permission-card .label {
+  position: relative;
   margin: 0 0 10px;
   color: var(--ink);
   font-size: var(--t-talk);
   line-height: var(--lh-talk);
 }
 
-/* The tool's own name lies under its readable one, over what follows, so
- * nothing moves when it shows. */
+/* The tool's own name lies under the sentence, over what follows, so nothing
+ * moves when it shows. It's never wider than the sentence's own room: it takes
+ * its place while it's hidden too, and would make the conversation scroll
+ * sideways. */
 .tool-name {
-  position: relative;
   border-bottom: 1px dotted var(--line-strong);
 }
 
@@ -1431,8 +1438,8 @@ code,
   z-index: 1;
   top: 100%;
   left: 0;
-  width: max-content;
-  max-width: 20rem;
+  box-sizing: border-box;
+  max-width: 100%;
   margin-top: var(--s-1);
   padding: var(--s-1) var(--s-2);
   border: 1px solid var(--line);
@@ -1544,8 +1551,10 @@ code,
 
 /*
  * A session's question (QuestionCard.tsx). Every word of the session's sits
- * in its question's one shaded .question-words block, in the machine face,
- * and bunki's own words never do. The card has the permission card's edges, the
+ * in its question's one shaded .question-words block, and bunki's own words
+ * never do: the shade and its line keep the two apart, whatever the session
+ * says. The words are text, like the messages; only a choice's preview, which
+ * can be code, is in the machine face. The card has the permission card's edges, the
  * gold top one with them, since it waits on the person too. Nothing in it is
  * gold.
  */
@@ -1599,15 +1608,16 @@ code,
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--sunken);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .question-header {
   color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .question-option {
@@ -1654,6 +1664,14 @@ code,
 .question-card .question-about {
   margin-left: var(--s-5);
   color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.question-card .question-preview {
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
 }
 
 .question-long,
@@ -2436,10 +2454,10 @@ code,
 }
 
 .home-age {
-  color: var(--ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2606,8 +2624,8 @@ code,
 }
 
 /* The shape and the card already say Waiting on you, so only a screen reader
-   needs the word. */
-.waiting-word.only-heard {
+   needs the word. It also gets how long the session has waited in full words. */
+.only-heard {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2750,6 +2768,7 @@ code,
 
 .remove-place {
   position: relative;
+  margin: 0 var(--s-4);
 }
 
 .remove-confirm {

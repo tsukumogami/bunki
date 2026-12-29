@@ -795,9 +795,8 @@ export const MACHINE = new Set([
   ".task-folded",
   ".tree-stuck",
   ".tasks .age",
-  ".home-age",
   ".permission-card .text",
-  ".question-words",
+  ".question-card .question-preview",
   ".remove-notice .detail",
 ]);
 const DISPLAY = new Set([".wordmark"]);

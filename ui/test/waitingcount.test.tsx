@@ -14,6 +14,7 @@ import type { Card, HandOff, LineageLink, Need, TaskEntry, TaskList as TaskListD
 import { answerTo, COUNT_LOST, countName, howMany, LIST_MAY_LACK, LIST_READING } from "../src/waitingCount";
 import { WaitingCount } from "../src/WaitingScreen";
 import { CANT_TELL, sessionWaits, WAITING_ON_YOU, type WaitsBySession } from "../src/waits";
+import { dayWords } from "../src/times";
 import { answered } from "./answered";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { WaitingScreen } from "./homeview";
@@ -133,9 +134,13 @@ test("one session's questions share a card, and it says how long it has waited a
   ]);
   await mounted(<WaitingScreen rail={rail} onSelect={noop} now={NOW} />, async (root) => {
     const cards = byClass(root, "waiting-card");
-    assert.deepEqual(cards.map((c) => [text(c, "home-name")[0], byClass(c, "home-need").length, text(c, "home-age")[0]]), [["a", 2, "2h"], ["b", 1, "1m"]]);
+    assert.deepEqual(cards.map((c) => [text(c, "home-name")[0], byClass(c, "home-need").length, text(c, "home-age")[0]]), [["a", 2, "2 h"], ["b", 1, "1 min"]]);
+    const age = byClass(cards[0] as FakeElement, "home-age")[0] as FakeElement;
+    assert.equal(age.getAttribute("title"), dayWords(NOW - 7_200_000, NOW), "since when, under the pointer");
+    assert.equal(age.getAttribute("aria-hidden"), "true");
+    assert.equal(text(cards[0] as FakeElement, "only-heard").includes("2 hours"), true, "a screen reader hears it in full");
     assert.deepEqual(text(root, "home-empty"), ["2 sessions wait on you."]);
-    assert.deepEqual(byClass(cards[0] as FakeElement, "need-last").map((e) => e.textContent.split(" · ")[0]).sort(), ["1m", "2h"], "with two, each has its own age");
+    assert.deepEqual(text(cards[0] as FakeElement, "need-age").sort(), ["1 min", "2 h"], "with two, each has its own age");
     assert.equal(byClass(root, "waiting-under").length, 0);
   });
 });

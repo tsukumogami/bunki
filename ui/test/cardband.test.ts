@@ -61,7 +61,7 @@ test("the permission card and the question card take the design's gold top edge,
 
   const cmd = designRule(".card .cmd");
   same(".permission-card .text", cmd, ["background", "border", "border-radius", "padding", "font-family", "color"]);
-  same(".question-words", cmd, ["background", "border", "border-radius", "padding", "font-family"]);
+  same(".question-words", cmd, ["background", "border", "border-radius", "padding"]);
 
   const button = designRule(".b");
   same(".permission-card .actions button", button, ["border", "border-radius", "padding", "background", "color", "font-weight"]);
@@ -70,6 +70,17 @@ test("the permission card and the question card take the design's gold top edge,
   }
   const allow = designRule(".b.allow");
   same(".permission-card .actions .permission-allow", allow, ["background", "color", "border-color"]);
+});
+
+test("a question's words are text like the messages, in their shaded block, and only a choice's preview is in the code font", () => {
+  const face = (selector: string) => ["font-family", "font-size", "line-height"].map((p) => ours(selector).get(p));
+  const small = [undefined, "var(--t-word)", "var(--lh-word)"];
+  assert.deepEqual(face(".question-words"), [undefined, "var(--t-talk)", "var(--lh-talk)"]);
+  assert.deepEqual(face(".question-header"), small);
+  assert.deepEqual(face(".question-card .question-about"), small);
+  assert.deepEqual(face(".question-card .question-preview"), ["var(--f-mono)", "var(--t-mono)", "var(--lh-mono)"]);
+  assert.equal(ours(".question-label").get("font-weight"), "700");
+  assert.equal(ours(".question-words").get("white-space"), "pre-wrap", "spaces and line breaks show as the session wrote them");
 });
 
 // The lint lets a selector take gold for the card's class in it, so this holds

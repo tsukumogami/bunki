@@ -2,13 +2,14 @@ import type { Fetch } from "./api";
 import { notChecked, type AskStates } from "./askStates";
 import { itemKey, waitWord } from "./Band";
 import { waitedFor } from "./cardOrder";
-import { ageSeconds } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
 import { WaitedOn, waitOf, type InPlace } from "./inPlace";
-import { WAITING_ON_YOU, type SessionWaits } from "./waits";
+import { dayWords } from "./times";
+import { WaitedAge } from "./WaitedAge";
+import { WAITING_ON_YOU, waitedWords, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
 
@@ -45,7 +46,8 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const { id, name } = session.task;
         const wait = waits?.get(id)?.mark;
         const word = markWord(session.task, lost, wait);
-        const ago = ageSeconds(waitedFor(card, inPlace.conversations, now));
+        const seconds = waitedFor(card, inPlace.conversations, now);
+        const waited = waitedWords(seconds);
         const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
         return (
@@ -56,10 +58,10 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
               <span className="home-name" title={name}>
                 {name}
               </span>
-              {ago !== "" && (
+              {waited !== undefined && (
                 <>
                   {" "}
-                  <span className="home-age">{ago}</span>
+                  <WaitedAge waited={waited} className="home-age" title={dayWords(now - seconds * 1000, now)} />
                 </>
               )}
             </button>

@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 process.env.TZ = "Europe/Berlin";
 const { clock, dayWords, sameDay, timeWords } = await import("../src/times");
+const { waitedWords } = await import("../src/waits");
 
 const at = (...parts: [number, number, number, number, number]) => new Date(...parts).getTime();
 
@@ -50,4 +51,23 @@ test("nothing else in the page writes a time of day itself", () => {
     const found = /toLocale(Time|Date)String\(|DateTimeFormat|getHours\(|getUTCHours\(/.exec(readFileSync(join("src", file), "utf8"));
     assert.equal(found, null, `src/${file} has ${found?.[0]}`);
   }
+});
+
+test("how long something has waited, short for the page and in full for a screen reader", () => {
+  const MINUTE = 60;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  const words = (seconds: number) => {
+    const waited = waitedWords(seconds);
+    return waited === undefined ? undefined : [waited.short, waited.full];
+  };
+  assert.deepEqual(words(59), ["now", "now"]);
+  assert.deepEqual(words(-HOUR), ["now", "now"], "a time ahead of now");
+  assert.deepEqual(words(MINUTE), ["1 min", "1 minute"]);
+  assert.deepEqual(words(HOUR - 1), ["59 min", "59 minutes"]);
+  assert.deepEqual(words(HOUR), ["1 h", "1 hour"]);
+  assert.deepEqual(words(DAY - 1), ["23 h", "23 hours"]);
+  assert.deepEqual(words(DAY), ["1 d", "1 day"]);
+  assert.deepEqual(words(27 * DAY), ["27 d", "27 days"]);
+  assert.equal(words(NaN), undefined, "a wait nobody can tell");
 });

@@ -1,10 +1,11 @@
 import { useId } from "react";
 import type { AskStates } from "./askStates";
-import { ageSeconds } from "./lineage";
 import { markWord, StopMark, type StopValue, type WaitMarkValue } from "./Mark";
 import { OpenAsk } from "./OpenAsk";
 import { settles } from "./settle";
 import type { Need, NeedKind, TaskEntry } from "./types";
+import { WaitedAge } from "./WaitedAge";
+import { waitedWords } from "./waits";
 
 // kindWords name what a need asks of the person.
 export const kindWords: Record<NeedKind, string> = {
@@ -75,11 +76,13 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, na
   const stopId = `${id}-stop`;
   const textId = `${id}-text`;
   const neededId = `${id}-needed`;
-  const ago = ageSeconds(need.age_seconds);
+  const waited = waitedWords(need.age_seconds);
+  const age = waited !== undefined && <WaitedAge waited={waited} className="need-age" />;
   // What's needed is part of the name once it's known; a line that only says
   // how the read went is heard on its button instead.
   const labelledBy = [kindId, stop !== "none" && stopId, need.content?.status === "read" && neededId, textId].filter(Boolean).join(" ");
-  const last = [named?.aged === true ? ago : "", stop === "none" ? STOP_UNKNOWN.replace(" · ", "") : ""].filter((s) => s !== "").join(" · ");
+  const aged = named?.aged === true && age;
+  const unstopped = stop === "none" ? STOP_UNKNOWN.replace(" · ", "") : "";
   return (
     <div className={`need-item ${className}`} role="group" tabIndex={0} aria-labelledby={labelledBy}>
       <p className="need-kind">
@@ -102,7 +105,13 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, na
         neededId={neededId}
         questionId={textId}
       />
-      {named !== undefined && last !== "" && <p className="need-last">{last}</p>}
+      {named !== undefined && (aged !== false || unstopped !== "") && (
+        <p className="need-last">
+          {aged}
+          {aged !== false && unstopped !== "" && " · "}
+          {unstopped}
+        </p>
+      )}
       {named === undefined && (
         <button type="button" className="need-raiser" onClick={() => onSelect(target)} {...settles(`need:${need.identity}:${target}`)}>
           <span className="need-raiser-name">{raiser === undefined ? need.raised_by.name : raiser.name}</span>
@@ -112,10 +121,10 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, na
               <span className="need-raiser-mark">{markWord(raiser, lost, wait)}</span>
             </>
           )}
-          {ago !== "" && (
+          {age !== false && (
             <>
               {" · "}
-              <span className="age">{ago}</span>
+              {age}
             </>
           )}
           {stop === "none" && <span className="need-stop-unknown">{STOP_UNKNOWN}</span>}

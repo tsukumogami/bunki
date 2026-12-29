@@ -594,7 +594,8 @@ export function Conversation({
 // Body shows the record's items, oldest first, with Earlier messages over
 // them. Tool-call lines show only while toolsShown.
 function Body({ conversation, toolsShown, earlier }: { conversation: ConversationDoc; toolsShown: boolean; earlier?: Earlier | undefined }) {
-  const today = useToday();
+  // An item can come after midnight before useToday has looked for the new day.
+  const today = Math.max(useToday(), ...conversation.items.slice(-1).map((i) => Date.parse(i.time ?? "") || 0));
   switch (conversation.status) {
     case "nothing_recorded":
       return <p className="notice">Nothing recorded yet.</p>;
@@ -698,7 +699,7 @@ function ItemView({ item, today }: { item: Item; today: number }) {
     case "permission":
       return (
         <li data-item={item.id} className="permission-line" tabIndex={item.time ? 0 : undefined}>
-          <span className="permission-words" title={item.tool || undefined}>
+          <span className="permission-words" title={item.tool === QUESTION_TOOL ? undefined : item.tool || undefined}>
             {permissionLine(item)}
           </span>
           <Time time={item.time} today={today} />

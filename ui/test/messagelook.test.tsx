@@ -119,6 +119,14 @@ test("past midnight Today becomes Yesterday, with no new read of the conversatio
   });
 });
 
+test("a message right after midnight is today's before the page has looked for the new day", async (t) => {
+  await drawn(t, new Date(2026, 5, 10, 23, 59, 50), show(TALK), async ({ root, draw, tick }) => {
+    await tick(15_000);
+    await draw(show([...TALK, { id: "p3", kind: "prompt", time: at(11, 0, 0), text: "Still there?" }]));
+    assert.deepEqual(byClass(root, "day-line").map((e) => e.textContent), ["9 June, 9:12", "Yesterday, 8:05", "Today, 0:00"]);
+  });
+});
+
 test("when earlier messages of a day load, the day goes to the first of them and the message keeps its element", async (t) => {
   await drawn(t, new Date(2026, 5, 10, 12, 0), show(TALK.slice(1, 4)), async ({ root, draw }) => {
     const before = itemOf(root, "m1");
@@ -153,6 +161,12 @@ test("the row with the time and Copy takes its room always, and shows on the mes
     over.set("opacity", "0");
     assert.deepEqual([...over], [...rest], `${id}: more than its opacity changes under the pointer`);
   }
+  // The row reaches into the next message, which would take the press on Copy's
+  // lower edge, and stays under the button to the newest end.
+  const row = all(root).find((e) => e.classes.has("message-tools"));
+  const list = all(root).find((e) => e.classes.has("items"));
+  assert.ok(row !== undefined && list !== undefined);
+  assert.deepEqual([sheet.style(row).get("position"), sheet.style(row).get("z-index"), sheet.style(list).get("isolation")], ["relative", "1", "isolate"]);
   // The reader above gives nothing the focus, so its rule is read as written.
   const shown = readStylesheet(css, STYLES).flatMap((n) => (n.type === "rule" && n.declarations.some((d) => d.property === "opacity" && d.value === "1") ? n.selectors : []));
   for (const kind of [".prompt", ".message", ".closing"]) {
@@ -177,6 +191,11 @@ test("an outcome's time keeps its place after the words, however long they are, 
   assert.deepEqual([...over], [...rest], "more than its opacity changes under the pointer");
   const shown = readStylesheet(css, STYLES).flatMap((n) => (n.type === "rule" && n.declarations.some((d) => d.property === "opacity" && d.value === "1") ? n.selectors : []));
   assert.ok(shown.includes(".permission-line:focus > time"));
+});
+
+test("an ended question's line names no tool", () => {
+  const root = readMarkup(renderToStaticMarkup(<body>{show([{ id: "q", kind: "permission", time: at(10, 0, 1), tool: "AskUserQuestion", text: "Which one?", outcome: "answered" }])}</body>));
+  assert.equal(all(root).find((e) => e.classes.has("permission-words"))?.attrs.get("title"), undefined);
 });
 
 test("Copy gives the message as it was written, says so for a while, and says when it couldn't", async (t) => {
@@ -261,6 +280,12 @@ test("the tool's own name is at hand: on hover for every tool, and for one bunki
   // Out of the flow, so nothing moves; no display or visibility, so it's heard.
   assert.deepEqual([rest.get("opacity"), rest.get("position"), rest.get("display"), rest.get("visibility")], ["0", "absolute", undefined, undefined]);
   assert.equal(sheet.style(raw, { on: name, pressed: false }).get("opacity"), "1");
+  // It's placed in the sentence and no wider, so a long one scrolls nothing
+  // sideways, hidden or shown.
+  const label = all(root).find((e) => e.classes.has("label"));
+  assert.ok(label !== undefined);
+  assert.deepEqual([sheet.style(label).get("position"), sheet.style(name).get("position")], ["relative", undefined]);
+  assert.deepEqual(["left", "max-width", "box-sizing", "width", "overflow-wrap"].map((p) => rest.get(p)), ["0", "100%", "border-box", undefined, "anywhere"]);
   const focus = readStylesheet(css, STYLES).some((n) => n.type === "rule" && n.selectors.includes(".tool-name:focus > .tool-raw") && n.declarations.some((d) => d.property === "opacity" && d.value === "1"));
   assert.ok(focus, "the name doesn't show with the focus");
 });

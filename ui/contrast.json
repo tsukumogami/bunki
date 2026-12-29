@@ -144,6 +144,8 @@
     { "fg": "--ink-2", "bg": "--sheet", "kind": "text" },
     { "fg": "--ink-2", "bg": "--sheet-sunken", "kind": "text" },
     { "fg": "--ink-3", "bg": "--sheet", "kind": "text" },
+    { "fg": "--ink-3", "bg": "--sheet-hover", "kind": "text" },
+    { "fg": "--ink-3", "bg": "--sheet-press", "kind": "text" },
     { "fg": "--accent", "bg": "--sheet", "kind": "text" },
     { "fg": "--working", "bg": "--sheet", "kind": "text" },
     { "fg": "--waiting", "bg": "--sheet", "kind": "text" },
