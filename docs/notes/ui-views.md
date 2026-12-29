@@ -1101,6 +1101,9 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   has the agent's conversation read (`AgentTalk`) for as long as the call shows, takes the
   row's words and states from it, and reads it again with `again`. A call that isn't in it
   is gone from the record only when nothing earlier is left out before it.
+- The reader comes from `OneTalk`, which ends it once its agent isn't the opened one. The
+  row stays open in the Output tab when the person goes on to another agent or to the list,
+  so then the tab makes a reader of its own.
 - From an agent's call the way back leads to that agent, at the line that was being read. A
   press between the two takes its own button away, so `way` says that one has just been
   made: the focus goes to the way back, and from there to the row. With the row gone it goes
@@ -1222,9 +1225,9 @@ couldn't be read. What was read before stays on the page in both cases.
 
 `OneTalk`, in the same file, holds the opened agent's `AgentTalk` outside the tab, one
 at most. So a call of the agent, shown where the tab was, reads through the same one,
-and what was read is there when the agent shows again. Another agent or another
-session ends it, also for whoever still watches it. It reads only while something
-watches it.
+and what was read is there when the agent shows again. Opening another agent, another
+session or the list ends it (`useAgentsHere`), also for whoever still watches it. It
+reads only while something watches it.
 
 `AgentsTab` takes `onOpen`, which opens a call of the opened agent's, and `open`, the
 id of the call that's open. `onOpen` gets the pressed row, the agent's id and its
@@ -1232,14 +1235,18 @@ id of the call that's open. `onOpen` gets the pressed row, the agent's id and it
 it the agent's rows can't be pressed. The row of a call that started an agent the page
 can't match goes to the list of agents instead. `AgentTalk.again` reads the held
 window at once, for a call the core no longer knows, and says whether that worked and
-which items came. It joins a read under way, and nothing repeats it.
+which items came. It joins a read under way, and nothing repeats it. Whoever asks has
+to watch the talk first: while nothing does, the answer is at once that it didn't work.
 
 `useKeptLine` (`ui/src/linePlace.ts`) brings an agent that shows again back to the line
 that was being read, also when more was written or read in front meanwhile. It keeps
 the item at the upper edge and how far down that item the edge is, in `Opened`. In a
 pane of another width that's a share of the item's height, so there the line is close
 and not exact. When the item is gone, or the person was at the end, the agent shows its
-end. A press on another agent, or on the same one again, starts at the end too.
+end. A press on another agent, or on the same one again, starts at the end too. The
+runs of calls the person unfolded are unfolded again (`useUnfolded`), since the line can
+be in one of them. The session's own conversation stays while its session is open,
+so nothing keeps that for it.
 
 What an agent was asked later (the item kind `asked`) stands where it came, in the
 same box (`ui/src/Asked.tsx`), and never looks like the person's own message.

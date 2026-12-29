@@ -5,6 +5,7 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { AGENTS_POLL_MS } from "../src/agents";
+import { useAgentsHere, type Here } from "../src/agentsHere";
 import type { Fetch } from "../src/api";
 import { countRedraws, type Redraws } from "../src/redraws";
 import { BACK } from "../src/SidePane";
@@ -20,6 +21,8 @@ class AgentCore extends Core {
   asked: string[] = [];
   // slow holds back the answers about a session's agents until it's called.
   slow: Map<string, () => void> | undefined;
+  // mute leaves the reads of an agent's conversation without an answer.
+  mute = false;
   readonly all: Fetch = async (input, init) => {
     const list = /^\/api\/tasks\/([^/]+)\/agents$/.exec(input)?.[1];
     const talk = /^\/api\/tasks\/([^/]+)\/agents\/([^/?]+)\/conversation/.exec(input);
@@ -35,6 +38,9 @@ class AgentCore extends Core {
       }
       const agents = this.agents.get(list) ?? [];
       return reply({ schema: "bunki.agents/v1", task: { id: list, name: list }, status: agents.length === 0 ? "none" : "read", agents });
+    }
+    if (this.mute) {
+      return new Promise<Response>(() => {});
     }
     const [, id, agent] = talk as RegExpExecArray;
     return reply({ schema: "bunki.agent/v1", task: { id, name: id }, agent, status: "ok", start: "0", end: "1", earlier: false, items: [{ id: "x1", kind: "message", text: `Said by ${agent}.` }] });
@@ -343,6 +349,76 @@ test("only the opened agent's conversation is read, and nobody's once another ta
     await page.click(byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("read the log")) as FakeElement);
     assert.deepEqual(await read(), ["b1"]);
   });
+});
+
+test("an agent opened in each of two sessions is read again on the way from one session to the other", async (t) => {
+  const tick = clock(t);
+  const made = core();
+  made.agents.set("two", [{ id: "b1", name: "read the log", call: "elsewhere", state: "working" }]);
+  await withAgents(1600, made, async (page) => {
+    // shows is whose conversation the pane shows and has read again a while later.
+    const shows = async () => {
+      const said = /Said by (\w+)\./.exec(one(page.root, "agent-view").textContent)?.[1];
+      made.asked = [];
+      await tick(AGENTS_POLL_MS * 3);
+      return [said, ...new Set(made.asked.flatMap((path) => /agents\/([^/]+)\/conversation$/.exec(path)?.[1] ?? []))];
+    };
+    await page.click(agentRow(page));
+    await page.click(page.row("two"));
+    await page.click(byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("read the log")) as FakeElement);
+    assert.deepEqual(await shows(), ["b1", "b1"]);
+    await page.click(page.row("one"));
+    assert.deepEqual(await shows(), ["a1", "a1"]);
+    await page.click(page.row("two"));
+    assert.deepEqual(await shows(), ["b1", "b1"]);
+  });
+});
+
+test("an agent that shows again has what was read of it at once", async () => {
+  const made = core();
+  await withAgents(1600, made, async (page) => {
+    await page.click(agentRow(page));
+    await page.click(tab(page, "Steps"));
+    made.mute = true;
+    await page.click(tab(page, "Agents"));
+    assert.ok(one(page.root, "agent-view").textContent.includes("Said by a1."));
+  });
+});
+
+test("what reads an agent's conversation ends as another agent, the list or another session is opened, also for who still watches", async (t) => {
+  const reading = new Set<string>();
+  const fetchFn = ((path: string, init: { signal: AbortSignal }) => {
+    const agent = /agents\/([^/]+)\/conversation/.exec(path)?.[1];
+    if (agent !== undefined) {
+      reading.add(agent);
+      init.signal.addEventListener("abort", () => reading.delete(agent));
+    }
+    return new Promise<Response>(() => {});
+  }) as unknown as Fetch;
+  let here = null as Here | null;
+  function Holds({ id }: { id: string }) {
+    here = useAgentsHere(id, id, false, fetchFn, undefined);
+    return null;
+  }
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.createElement("div"));
+  t.after(() => act(() => root.unmount()));
+  const draw = (id: string) => act(() => root.render(<Holds id={id} />));
+  // opened opens an agent and watches it for good, as a call of it would.
+  const opened = (id: string) => {
+    here!.shown.open("one", id);
+    here!.talkOf("one", id).watch(() => {});
+  };
+  draw("one");
+  opened("a");
+  assert.deepEqual([...reading], ["a"]);
+  opened("b");
+  assert.deepEqual([...reading], ["b"]);
+  here!.shown.close("one");
+  assert.deepEqual([...reading], []);
+  opened("a");
+  draw("two");
+  assert.deepEqual([...reading], []);
 });
 
 test("with 200 agents, a change to one draws no item of the conversation again", async (t) => {

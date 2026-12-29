@@ -170,7 +170,12 @@ async function onThePage(t: TestContext, agents: AgentFact[], held: Talk = talk(
     },
   });
   const shown = new AgentsShown();
-  let its = reads(held);
+  // An agent's conversation can change while it shows.
+  const changing = (at: Talk) => {
+    let told = () => {};
+    return { ...reads(at), get: () => at, watch: (fn: () => void) => ((told = fn), () => {}), change: (to: Talk) => ((at = to), told()) };
+  };
+  let its = changing(held);
   const talkOf = () => its;
   const show = () =>
     act(async () => {
@@ -197,7 +202,7 @@ async function onThePage(t: TestContext, agents: AgentFact[], held: Talk = talk(
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     });
-  return { pane, reread, show, hide: () => act(() => root.render(null)), wrote: (now: Talk) => (its = reads(now)), its: () => its, shown, button, press, focus: () => doc.activeElement };
+  return { pane, reread, show, hide: () => act(() => root.render(null)), wrote: (now: Talk) => (its = changing(now)), arrives: (now: Talk) => act(() => its.change(now)), its: () => its, shown, button, press, focus: () => doc.activeElement };
 }
 
 test("opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was", async (t) => {
@@ -233,7 +238,7 @@ test("an agent that shows again takes no focus, and one pressed for elsewhere do
   assert.ok(focus() === button("All agents"), "a second press on the same agent");
 });
 
-test("going back brings the agent's row into view, and a row that comes back by itself doesn't", async (t) => {
+test("going back brings the agent's row into view", async (t) => {
   const { show, shown, button, press } = await onThePage(t, [agent("a"), agent("b")]);
   const brought: string[] = [];
   Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement, how: { block: string }) {
@@ -274,9 +279,9 @@ test("a second press on the opened agent keeps who asked it, also while the list
   shown.open("one", "a", "read the notes");
   shown.get("one")!.starter = { kind: "session" };
   shown.open("one", "a", "read the notes");
-  assert.deepEqual(shown.get("one"), { id: "a", name: "read the notes", starter: { kind: "session" } });
+  assert.deepEqual(shown.get("one"), { id: "a", name: "read the notes", starter: { kind: "session" }, unfolded: new Set() });
   shown.open("one", "b");
-  assert.deepEqual(shown.get("one"), { id: "b" });
+  assert.deepEqual(shown.get("one"), { id: "b", unfolded: new Set() });
 });
 
 test("while the list is being read an opened agent has its name and starter, and no state", () => {
@@ -362,6 +367,56 @@ test("a call that started an agent the page can't match opens the list of agents
   assert.deepEqual(pressed, []);
 });
 
+test("a run of calls that was unfolded is so again when the agent shows again, also once it has more calls", async (t) => {
+  // Only the calls from the from-th on are told of.
+  const run = (n: number, from = 0) =>
+    talk({ items: [{ id: "i1", kind: "burst", calls: n, more: from, tools: ["Bash"], list: upTo(n).slice(from).map((i) => ({ id: `c${i}`, kind: "command", about: `Step ${i}`, state: "done" })) }] });
+  const page = await onThePage(t, [agent("a"), agent("b")], run(9));
+  const rows = () => elements(page.pane).filter((e) => e.hasClass("call-row") && e.textContent.startsWith("Step")).length;
+  page.shown.open("one", "a");
+  await page.show();
+  const folded = rows();
+  assert.ok(folded < 9);
+  page.press(page.button("Show"));
+  assert.equal(rows(), 9);
+  page.hide();
+  page.wrote(run(10));
+  await page.show();
+  assert.equal(rows(), 10);
+  page.arrives(run(22, 8));
+  page.hide();
+  page.wrote(run(32, 18));
+  await page.show();
+  assert.equal(rows(), 14);
+  page.press(page.button("Hide"));
+  page.hide();
+  await page.show();
+  assert.equal(rows(), folded);
+  page.press(page.button("Show"));
+  act(() => page.shown.open("one", "b"));
+  assert.equal(rows(), folded, "another agent's are folded");
+});
+
+test("an agent whose line was hidden after it came back stays where it is as more arrives", async (t) => {
+  const held = (...ids: number[]) => talk({ items: [{ id: "i1", kind: "burst", calls: 1, tools: ["Bash"], list: [{ id: "c1", kind: "command", about: "Look", state: "done" }] }, ...said(...ids).items!] });
+  const page = await onThePage(t, [agent("a")], held(...upTo(8)));
+  const { pane } = page;
+  laidOut(t, pane);
+  page.shown.open("one", "a");
+  await page.show();
+  pane.scrollTop = 30;
+  act(() => void pane.dispatchEvent(new FakeEvent("scroll")));
+  page.hide();
+  pane.scrollTop = 0;
+  await page.show();
+  assert.equal(pane.scrollTop, 30);
+  act(() => page.shown.setRanShown(false));
+  const at = pane.scrollTop;
+  assert.ok(at < 300);
+  page.arrives(held(...upTo(9)));
+  assert.equal(pane.scrollTop, at);
+});
+
 // laidOut has every item 100 pixels high at its place in pane, which shows 300 of
 // them and scrolls. width is the items' width, and high how high they are then.
 function laidOut(t: TestContext, pane: FakeElement) {
@@ -424,6 +479,24 @@ test("an agent that shows again stands at the line that was being read, also onc
   page.wrote(said(5, 6, 7, 8));
   await page.show();
   assert.equal(pane.scrollTop, 500);
+  // It's gone only at the first read after: what was held showed first.
+  scroll(30);
+  away();
+  await page.show();
+  assert.equal(pane.scrollTop, 30);
+  page.arrives(said(7, 8, 9));
+  assert.equal(pane.scrollTop, 300);
+  // The person has gone on to another item before that read, so that one stays.
+  page.arrives(said(5, 6, 7, 8, 9));
+  scroll(30);
+  away();
+  await page.show();
+  assert.equal(pane.scrollTop, 30);
+  scroll(430);
+  page.arrives(said(6, 7, 8, 9));
+  assert.equal(pane.scrollTop, 230);
+  page.arrives(said(5, 6, 7, 8));
+  scroll(500);
   // At the end it follows what arrives meanwhile.
   away();
   page.wrote(said(5, 6, 7, 8, 9));

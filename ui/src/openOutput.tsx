@@ -2,7 +2,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, us
 import { agentState, useAgents } from "./agents";
 import { AGENTS_TAB, AgentsHere, type Here } from "./agentsHere";
 import { AgentsTab } from "./AgentsTab";
-import type { TalkReads } from "./agentTalk";
+import { AgentTalk, type TalkReads } from "./agentTalk";
 import type { OpenCall } from "./AgentView";
 import { getConversation, type ConversationWindow, type Fetch } from "./api";
 import { joinCalls, rowState, rowWords, type CallRow } from "./callRows";
@@ -115,6 +115,8 @@ export interface OutputHere {
   call: string | undefined;
   read: ReadCall;
   refresh: Refresh;
+  // talkWith is a reader of an agent's conversation that nothing else has.
+  talkWith: (session: string, agent: string) => TalkReads;
   onPick: (call: string | undefined) => void;
   // onPress opens a row of the conversation, and onAgentPress one of an agent's.
   onPress: (row: Pressed) => void;
@@ -179,7 +181,8 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
     },
     [fetchFn],
   );
-  return { opened, open: own.open, live: own.live, call: own.at, read, refresh, onPick, onPress, onAgentPress, way, opens };
+  const talkWith = useCallback((id: string, agent: string) => new AgentTalk(fetchFn, id, agent), [fetchFn]);
+  return { opened, open: own.open, live: own.live, call: own.at, read, refresh, talkWith, onPick, onPress, onAgentPress, way, opens };
 }
 
 interface PaneProps {
@@ -202,8 +205,12 @@ export function OutputPane({ output, lost, onGone }: PaneProps & { lost: boolean
 // long as it shows.
 function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { here: Here; opened: Opened; agent: string }) {
   const { session, reads, talkOf, lost } = here;
-  const { read, onPick, way, opens } = output;
-  const talk = useMemo<TalkReads>(() => talkOf(session.id, agent), [talkOf, session.id, agent]);
+  const { read, talkWith, onPick, way, opens } = output;
+  // The reader that the Agents tab uses ends unless its agent is the opened one
+  // (OneTalk). A row stays open here when the person goes on to another agent or to
+  // the list, so then it's read by one of this tab's own.
+  const shared = here.shown.get(session.id)?.id === agent;
+  const talk = useMemo<TalkReads>(() => (shared ? talkOf : talkWith)(session.id, agent), [shared, talkOf, talkWith, session.id, agent]);
   const { items } = useSyncExternalStore(talk.watch, talk.get, talk.get);
   const list = useAgents(reads, session.id);
   const fact = list.kind === "list" ? list.agents.find((a) => a.id === agent) : undefined;

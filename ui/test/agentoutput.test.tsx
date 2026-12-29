@@ -217,6 +217,32 @@ test("the way back leads to the call's agent also when another was opened since"
   });
 });
 
+test("an agent's call is read again, and its row followed, also with another agent or the list open", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const another of [true, false]) {
+    const core = new AgentCalls();
+    await opened(core, async (page) => {
+      await press(page, rowIn(inside(page), "Ran the reader's tests"));
+      await page.click(tab(page, "Agents"));
+      await press(page, one(inside(page), "head-button"));
+      if (another) {
+        await press(page, byClass(page.root, "agent-row")[1] as FakeElement);
+      }
+      core.known.clear();
+      core.asked = [];
+      await page.click(tab(page, "Output"));
+      assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+      core.asked = [];
+      for (let i = 0; i < 6; i++) {
+        t.mock.timers.tick(1000);
+        await page.click(one(page.root, "refresh"));
+      }
+      assert.ok(core.asked.includes("conversation of a1"), core.asked.join());
+      assert.ok(!core.asked.includes("conversation of a2"), core.asked.join());
+    });
+  }
+});
+
 test("a call that started an agent the page can't match opens the list of agents", async () => {
   const core = new AgentCalls();
   await opened(core, async (page) => {

@@ -5,12 +5,13 @@ import type { Line } from "./linePlace";
 // so a second press on the same agent can be told from none. name is the
 // agent's, and starter who asked it, as far as the page has known them since.
 // line is what the person was reading when the pane went on to something else,
-// none at the end.
+// none at the end, and unfolded the calls whose runs the person unfolded.
 export interface Opened {
   id: string;
   name?: string;
   starter?: AgentRow["starter"];
   line?: Line | undefined;
+  unfolded?: Set<string>;
 }
 
 // AgentsShown is what the page shows of the agents: which one is opened in each
@@ -40,9 +41,9 @@ export class AgentsShown {
   // agent that was open stays with it.
   open(session: string, id: string, name?: string): void {
     const was = this.opened.get(session);
-    const opened: Opened = { id };
+    const opened: Opened = { id, unfolded: new Set() };
     if (was?.id === id) {
-      Object.assign(opened, { name: was.name, starter: was.starter });
+      Object.assign(opened, { name: was.name, starter: was.starter, unfolded: was.unfolded });
     }
     if (name !== undefined) {
       opened.name = name;
