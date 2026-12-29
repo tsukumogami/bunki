@@ -1068,9 +1068,10 @@ code,
 }
 
 /*
- * On a low window the header, the column and the message box scroll as one, or
- * too few lines of the conversation would show. A narrow window is low sooner,
- * since its header and box break into more lines. This is the one place that says
+ * On a low window the lines under the header, the column and the message box
+ * scroll as one, or too few lines of the conversation would show. The header
+ * itself stays. A narrow window is low sooner, since those lines and the box
+ * break into more lines. This is the one place that says
  * which windows are low: conversationOrder.ts reads it from here, by the column's
  * overflow. It reads the height of the strip with the button from the conversation's
  * scroll padding, which also keeps what has the focus clear of the strip. The room

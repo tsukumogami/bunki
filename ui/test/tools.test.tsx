@@ -5,7 +5,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
-import { Conversation, isToolsShortcut, TOOLS_SHORTCUT } from "../src/Conversation";
+import { Conversation, isToolsShortcut } from "../src/Conversation";
 import { HandOffNotice } from "../src/HandOffNotice";
 import { HIDE_TOOLS, SHOW_TOOLS } from "../src/MoreMenu";
 import { PermissionCard } from "../src/PermissionCard";
@@ -153,7 +153,6 @@ test("only Ctrl+O with no other modifier toggles tool calls, and a key someone e
     });
     assert.deepEqual(bursts(root), [], "a Ctrl+O already handled is left alone");
   });
-  assert.equal(TOOLS_SHORTCUT, "Ctrl+O");
   assert.equal(isToolsShortcut({ key: "o", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }), true);
 });
 

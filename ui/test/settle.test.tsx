@@ -8,9 +8,11 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { COPY_FAILED } from "../src/HandOffNotice";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import type { Need, TaskEntry } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { dots, menuItem } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -91,6 +93,9 @@ class Page {
   beside = false;
   // width is a row's.
   width = 304;
+  // head lays the three dots of a conversation's header over the first entry's
+  // place.
+  head = false;
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -155,6 +160,9 @@ class Page {
     if (entry >= 0) {
       const top = TOP + (entry + (this.under ? 1 : 0)) * ROW;
       return { top, bottom: top + ROW, left: this.under ? 0 : this.main, right: 800 };
+    }
+    if (this.head && (dots(this.root) as unknown) === el) {
+      return { top: TOP, bottom: TOP + ROW, left: 700, right: 736 };
     }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
@@ -738,6 +746,60 @@ test("the second click of a double-click on an entry opens no row that lay under
     },
   );
 });
+
+// asked is what of the header's removal shows.
+function asked(page: Page): string {
+  return page.find((e) => ["menu", "alertdialog"].includes(e.getAttribute("role") ?? "")).map((e) => e.getAttribute("role")).join();
+}
+
+function overTheDots(page: Page): void {
+  page.head = true;
+}
+
+test("the second click of a double-click on an entry opens neither the header's menu nor its question, and a click of its own does", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 718, clientY: TOP + ROW / 2 };
+      const click = ["pointerdown", "pointerup", "click"];
+      const button = (): FakeElement => {
+        const found = dots(page.root);
+        assert.ok(found, "the header has its three dots");
+        return found;
+      };
+      await page.send(page.entry("one"), click, at);
+      assert.equal(page.opened(), "one");
+      page.now += 180;
+      await page.send(button(), click, at);
+      assert.equal(asked(page), "", "the second click");
+      page.now += SETTLED;
+      await page.send(button(), click, at);
+      assert.equal(asked(page), "menu", "a click of its own");
+      const item = menuItem(page.root, ASK_REMOVE);
+      assert.ok(item);
+      await page.send(item, click, { clientX: 650, clientY: TOP + 3 * ROW });
+      assert.equal(asked(page), "alertdialog", "and the item's question");
+    },
+    overTheDots,
+  );
+});
+
+for (const key of ["Enter", " "] as const) {
+  test(`${key === " " ? "Space" : key} opens a session and then the header's menu with no wait`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await page.strike(page.entry("one"), key);
+        assert.equal(page.opened(), "one");
+        const button = dots(page.root);
+        assert.ok(button);
+        await page.strike(button, key);
+        assert.equal(asked(page), "menu");
+      },
+      overTheDots,
+    );
+  });
+}
 
 test("the keys that open and fold the list hold up no entry they move, and the same move by itself does", async (t) => {
   for (const key of ["b", "k", undefined]) {

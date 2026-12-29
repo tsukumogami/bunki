@@ -306,7 +306,8 @@ export interface ReadingPlace {
 // A box that grows or shrinks changes the column's height. At the end the view
 // goes with its lower edge; scrolled up, the line being read stays.
 //
-// On a low window the header, the column and the box scroll as one (scrollerOf).
+// On a low window the lines under the header, the column and the box scroll as
+// one (scrollerOf), and the header stays.
 // The end is where the column's end meets the lower edge, and the box comes
 // after it. The field a person types in stays where it is as long as it's in view,
 // however it got there, and what arrives goes up from there. Without the focus in
@@ -558,7 +559,7 @@ export function useReadingPlace(
   }, [column, cards, note]);
 
   // show scrolls to all of el, or to its start when it's taller than what can be
-  // seen. Only the header's part scrolls, or on a low window the conversation,
+  // seen. Only the lines' box under the header scrolls, or on a low window the conversation,
   // which scrollIntoView wouldn't promise. In a commit that brings el it has to
   // come after hold, which would take el for something new above what's being read
   // and move the view on by its height. The view is then held where this leaves

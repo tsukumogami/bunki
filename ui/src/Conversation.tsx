@@ -143,12 +143,9 @@ export interface Removal {
   onRefused?: (() => void) | undefined;
 }
 
-// TOOLS_SHORTCUT is the one key that shows and hides tool calls, the same on
-// Linux and macOS (Control, not Command, on a Mac). aria-keyshortcuts names
-// it as assistive technology expects.
-export const TOOLS_SHORTCUT = "Ctrl+O";
-
-// isToolsShortcut is Control and O with no other modifier.
+// isToolsShortcut is Control and O with no other modifier, the one key that
+// shows and hides tool calls, the same on Linux and macOS (Control, not
+// Command, on a Mac). The menu's item names it in aria-keyshortcuts.
 export function isToolsShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
   return event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "o";
 }

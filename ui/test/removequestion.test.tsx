@@ -124,6 +124,10 @@ test("one confirm sends one request, and while niwa removes the card says so and
     assert.equal(at.getAttribute("tabindex"), "-1", "which a browser gives it only with this");
     assert.ok((await view.key("Tab")).defaultPrevented);
     assert.ok(focused() === at, "and Tab leaves it there");
+    assert.ok((await view.key("Escape")).defaultPrevented, "the page's own Escape doesn't get it");
+    assert.ok((await view.key("Escape", { repeat: true })).defaultPrevented, "nor while the key stays down");
+    assert.equal(view.escapes, 0, "the page goes home on neither");
+    assert.ok(card(view) === at, "and the card stays");
     await view.press(MORE);
     assert.ok(view.button(ASK_REMOVE).hasAttribute("disabled"));
     await core.answer(json(REFUSAL));

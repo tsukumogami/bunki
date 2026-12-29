@@ -181,8 +181,14 @@ export function useRemoveQuestion(removal: Removal | undefined, opener: RefObjec
     wasOpen.current = open;
   }, [confirming, removing]);
 
-  // Escape closes the question and sends nothing.
-  useEscape(confirming, () => setState("idle"));
+  // Escape closes the question and sends nothing. Once the removal is sent it
+  // does nothing, and the page doesn't get it either: going home would leave
+  // before the answer.
+  useEscape(open, () => {
+    if (confirming) {
+      setState("idle");
+    }
+  });
 
   const confirm = () => {
     const r = latest.current;

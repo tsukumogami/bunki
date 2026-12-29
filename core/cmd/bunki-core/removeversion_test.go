@@ -53,8 +53,8 @@ func TestNoRemovalWithAnOlderNiwa(t *testing.T) {
 	}
 	const getIt = "bunki needs niwa v0.71.0 or later. To install or update it, run this in a terminal: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh"
 	for _, c := range []struct{ answer, reason, sentence string }{
-		{fixture.OldNiwaVersion, "too-old", getIt},
-		{fixture.DevNiwaVersion, "version-unknown", "bunki can't read this niwa's version, so it won't remove a session with it. " + getIt},
+		{fixture.OldNiwaVersion, "too-old", "The session wasn't removed: " + getIt},
+		{fixture.DevNiwaVersion, "version-unknown", "The session wasn't removed: bunki can't read this niwa's version. " + getIt},
 	} {
 		if err := l.SetNiwaVersion(c.answer); err != nil {
 			t.Fatal(err)

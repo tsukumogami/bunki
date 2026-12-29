@@ -296,7 +296,8 @@ const tryAgainSoon = "You can try again in a few minutes."
 // table because several of its words (unknown-target, concurrency,
 // invalid-record, usage) already carry message sentences in the shared one.
 // They name neither niwa nor an instance: the page shows them to everyone who
-// removes a session, with niwa's own words under them.
+// removes a session, with niwa's own words under them. A removal niwa isn't
+// asked for has its sentences in the api package, where three do name niwa.
 var removeSentences = map[string]string{
 	RemovalRunning:             "This session is already being removed.",
 	"session-running":          "The session wasn't removed: it's still running. Stop it first.",

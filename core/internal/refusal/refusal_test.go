@@ -288,7 +288,9 @@ func TestEveryRemovalWordHasItsSentence(t *testing.T) {
 }
 
 // The page shows a removal's sentence as it is, to a person who may know
-// nothing of niwa. niwa's own words stand under it.
+// nothing of niwa. niwa's own words stand under it. This is every reason niwa
+// refuses for; the three sentences of the api package that say to install or
+// update niwa name it on purpose.
 func TestNoRemovalSentenceNamesNiwaOrAnInstance(t *testing.T) {
 	check := func(what, sentence string) {
 		t.Helper()

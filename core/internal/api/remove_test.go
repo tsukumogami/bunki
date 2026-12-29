@@ -425,21 +425,24 @@ func TestRemoveWithNoVersionToRead(t *testing.T) {
 	if calls := r.ran(); len(calls) != 0 {
 		t.Fatalf("Remove never runs with no version to read, but it ran %q", calls)
 	}
-	if res.Result != "refused" || res.Reason != "missing" || res.Sentence != NiwaMissingSentence {
+	if res.Result != "refused" || res.Reason != "missing" || res.Sentence != RemoveNiwaMissingSentence {
 		t.Fatalf("got %+v, want refused as with no niwa", res)
 	}
 }
 
+// howToGetNiwa is how a sentence tells a person to install or update niwa.
+const howToGetNiwa = "To install or update it, run this in a terminal: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh"
+
 // removalsHeldBack are the readings that hold a removal back, and what the
-// page is told with each.
+// page is told with each, word for word.
 var removalsHeldBack = []struct {
 	version          niwarun.Version
 	reason, sentence string
 }{
-	{niwarun.VersionTooOld, "too-old", NiwaTooOldSentence},
-	{niwarun.VersionMissing, "missing", NiwaMissingSentence},
-	{niwarun.VersionUnread, "unreadable", NiwaNoAnswer},
-	{niwarun.VersionUnknown, "version-unknown", NiwaUnknownSentence},
+	{niwarun.VersionTooOld, "too-old", "The session wasn't removed: bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + howToGetNiwa},
+	{niwarun.VersionMissing, "missing", "The session wasn't removed: bunki can't find niwa. " + howToGetNiwa},
+	{niwarun.VersionUnread, "unreadable", "The session wasn't removed: a check before it took too long. Try again in a moment."},
+	{niwarun.VersionUnknown, "version-unknown", "The session wasn't removed: bunki can't read this niwa's version. bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + howToGetNiwa},
 }
 
 // heldVersion is a ready niwa whose fresh reading waits until read is closed.

@@ -471,23 +471,24 @@ Key assumptions:
 
 #### Chosen: an in-page confirmation under the header, then home
 
-A "Remove session" button sits in the conversation header of every listed
-session and is hidden while the connection is lost. It opens an
-`alertdialog` under the header: "Remove <rail name>? niwa removes this
-session's instance folder and its Claude Code entry. Sessions it started
-stay. If the instance holds work that isn't pushed, niwa refuses and nothing
-is removed." with "Remove session" and "Cancel"; Cancel and Escape close it
-with no request. After confirming, the dialog becomes "Removing the
-session…" and the header's button is disabled until the answer.
+The menu in the conversation header of every listed session has a "Remove
+session..." item, which is missing while the connection is lost. It opens an
+`alertdialog` over the whole conversation: "Remove this session?", the rail
+name, and "It leaves the list and its folder is deleted. Its conversation can
+usually be brought back from a terminal until about 30 days after it was last
+used. Sessions it started stay, and nothing is removed if it has work that
+isn't pushed." with "Keep it" and "Remove session"; Keep it and Escape close
+it with no request. After confirming, the dialog becomes "Removing the
+session…" until the answer, and Escape does nothing.
 
 On `removed` the window calls `goHome()` and starts a list read at once. On
 `refused` a notice under the header shows the core's sentence and, under it
 in mono, niwa's detail verbatim; the session's row, mark and box are
-unchanged and the button is offered again. On `unreadable`, or a request
+unchanged and the item is offered again. On `unreadable`, or a request
 that doesn't reach the core or answers something the page can't read, the
 notice says "bunki can't tell whether the session was removed. Check the
 session list." and the page starts a list read: if the session is still
-listed the button is offered again, and if not the conversation shows
+listed the item is offered again, and if not the conversation shows
 today's "This session is no longer listed." A refused credential takes the
 existing `onRefused` path.
 

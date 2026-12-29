@@ -245,6 +245,36 @@ test("Esc closes the question, sends nothing and stays on the session", async ()
   });
 });
 
+// While a removal runs Esc does nothing, but the list isn't covered: a slow
+// removal doesn't hold the person there.
+test("Esc while the session is being removed neither closes the card nor goes home, and another session still opens from the list", async () => {
+  for (const way of ["wait", "leave"]) {
+    const core = new Core(task(), [task({ id: "t-2", name: "other-session" })]);
+    let answer: (r: Response) => void = () => {};
+    core.remove = () => new Promise<Response>((resolve) => (answer = resolve));
+    await opened(core, async (container) => {
+      await confirmRemoval(container);
+      const at = dialog(container);
+      assert.ok(at, "the card stays while the removal runs");
+      await dispatch(at, new FakeEvent("keydown", { key: "Escape" }));
+      assert.ok(dialog(container) === at, "Esc leaves the card");
+      assert.ok(conversationShown(container), "and the session");
+      const named = (): string | undefined => elements(container).find((e) => e.hasClass("head-name"))?.textContent;
+      if (way === "leave") {
+        await click(elements(container).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("other-session")));
+        assert.equal(named(), "other-session");
+        assert.equal(dialog(container), undefined, "the card goes with its session");
+      }
+      await act(async () => answer(json(REFUSAL)));
+      await settle();
+      assert.equal(core.removals.length, 1);
+      assert.equal(named(), way === "leave" ? "other-session" : "fix-report", "the answer takes nobody anywhere");
+      const told = elements(container).some((e) => e.hasClass("remove-notice"));
+      assert.equal(told, way === "wait", "the refusal is said to who stayed");
+    });
+  }
+});
+
 // recordFocus runs run with every focus() the page asks for noted, and gives
 // run a way to read the last one. The fake DOM's own focus does nothing.
 async function recordFocus(run: (focused: () => FakeElement | undefined) => Promise<void>): Promise<void> {

@@ -3,6 +3,7 @@ import { Covered } from "./covered";
 import { useEscape } from "./escapeKey";
 import { Icon } from "./Icon";
 import { keepOnePress, useCover } from "./pressCover";
+import { settles } from "./settle";
 
 // The menu's words.
 export const MORE = "More";
@@ -151,6 +152,8 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
+        // The second click of a double-click that opened the session may land here.
+        {...settles("more")}
         // A click that a key or a screen reader made counts no presses.
         onClick={(event) => setOpen(isOpen ? null : event.detail === 0 ? "first" : "menu")}
         onKeyDown={(event) => {

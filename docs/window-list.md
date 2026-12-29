@@ -264,7 +264,8 @@ and brings the list back first if it's folded. The same with B folds the list an
 Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
 card beside a session, or a list laid over the page, is put away first, then the menu in a
 conversation's header is closed, then a search is emptied. While bunki asks whether to remove a
-session, Escape keeps the session, Tab keeps to the two answers and the two keys do nothing.
+session, Escape keeps the session, Tab keeps to the two answers and the two keys do nothing. While
+the session is being removed, Escape does nothing.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" e32a076853b0
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
@@ -984,8 +985,10 @@ then, and while a message is on its way its text can't be sent a second time.
 ### remove-a-session
 
 Remove a session from the menu in its conversation's header after confirming it, or change your
-mind and keep it; a double click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays. When only a program that still uses its folder, a check that ran out of time,
+mind and keep it; a double click on either choice does no more than one click. The second click of
+a double click that opened the session from Overview opens neither the menu nor the question. While
+the session is being removed another one still opens from the list. When the removal is refused, the
+window says why and the session stays. When only a program that still uses its folder, a check that ran out of time,
 or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
 went, the session's view, if still open, says so. Removing a session from the opened app needs niwa
 0.74.0 or later. With 0.59.1 up to that version the window says "The session wasn't
@@ -1002,6 +1005,9 @@ of `docs/window-hand-run.md` says how that went at the last hand run.
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Keep it reaches nothing" 1864c5f486ae
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Remove session reaches nothing, answer: ${answer}" cfb9cbf74482
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the question" 46e865075678
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry opens neither the header's menu nor its question, and a click of its own does" 1a7a0fba2407
+- test: `ui/test/settle.test.tsx` "${key === " " ? "Space" : key} opens a session and then the header's menu with no wait" 9826f9e9cea6
+- test: `ui/test/remove.test.tsx` "Esc while the session is being removed neither closes the card nor goes home, and another session still opens from the list" f41286728ef8
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" 293b2693923e
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043

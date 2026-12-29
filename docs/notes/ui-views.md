@@ -144,7 +144,8 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 ### A press after something moved
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
-carries `settles("...")`: the rows, a branch's toggle and the entries. Give a new
+carries `settles("...")`: the rows, a branch's toggle, the entries and the three dots
+of a conversation's header, which can come where an entry of Overview was pressed. Give a new
 list's buttons that attribute and they're covered. A button that moved on the
 screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
 when the press began. It covers any such button, not just the one under the
@@ -611,7 +612,7 @@ A part of the record that's too long to read is an `omitted` item. In the conver
 and with no role, saying something is left out there. A conversation opens with its tool
 calls hidden: an item of the header's menu, there once the conversation has any,
 and Ctrl+O on Linux and macOS
-alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), show and hide the
+alike (`isToolsShortcut` in `ui/src/Conversation.tsx`), show and hide the
 lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
 What was sent to a session stands at the right on a shade of its own, as typed,
@@ -879,14 +880,18 @@ and the line under the header says so.
 The menu and the question take Escape on the way down, before the page's own
 Escape would go home, and keep taking it while the key stays down
 (`escapeKey.ts`), so one press closes one thing. An Escape that ends the
-composing of a letter is the keyboard's and closes neither. A line that changes under the
+composing of a letter is the keyboard's and closes neither. While the card says
+"Removing the session…" Escape does nothing: it neither closes the card nor goes
+home. Another session still opens from the list meanwhile. A line that changes under the
 header closes neither and moves no focus. Opened by key the menu puts the focus on
 an item; opened with the mouse it takes the focus itself, and the first arrow goes
 to the first item. The browser then draws the page's ring around the menu only when
 the keyboard was used last, and no rule takes it away. The question covers the main area only, so the
-list stays usable; what draws it has to make everything under it `inert` while
-`open` is true, and to put it in a box that doesn't scroll itself, or the dimming
-scrolls away. After a press on an item or a button, `pressCover.tsx` keeps an
+list stays usable; what draws it has to make the header and the conversation under
+it `inert` while `open` is true, and to put it in a box that doesn't scroll itself, or the dimming
+scrolls away. A start's warnings, which stand above the header, don't turn `inert`:
+the dimming keeps the pointer from them, but Tab from the list still reaches their
+Dismiss. After a press on an item or a button, `pressCover.tsx` keeps an
 empty box in the same place for a moment, so a double click's second click reaches
 nothing. The box is drawn at the end of the page's body, since the header turns
 `inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.
