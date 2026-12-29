@@ -438,9 +438,12 @@ code,
   padding-inline: var(--s-1);
 }
 
-/* The menu stays where it is while the sessions under it scroll. */
+/* The menu stays where it is while the sessions under it scroll. It's a grid so
+ * that an item can lie over its neighbours by its z-index alone. */
 .menu {
+  display: grid;
   flex: none;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0 var(--s-2) var(--s-1);
 }
 
@@ -563,7 +566,6 @@ code,
 
 /* The focus ring reaches over the items beside it, the current one too. */
 .menu :focus-visible {
-  position: relative;
   z-index: 1;
 }
 
