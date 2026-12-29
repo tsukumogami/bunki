@@ -48,14 +48,14 @@ test("npm test with nothing set starts node with --test, the time limit and ever
   const copy = copyWith(t, { "a.test.ts": PASSES, "b.test.tsx": PASSES, "helper.ts": "" });
   const run = recorded(copy, []);
   assert.equal(run.status, 0, run.stderr);
-  startsNode(copy, ["--test-timeout=600000"], ["a.test.mjs", "b.test.mjs"]);
+  startsNode(copy, ["--test-timeout=1800000"], ["a.test.mjs", "b.test.mjs"]);
 });
 
 test("npm test hands the number of files to run at once to node, before the bundles", (t) => {
   const copy = copyWith(t, { "a.test.ts": PASSES, "b.test.tsx": PASSES });
   const run = recorded(copy, ["--test-concurrency=12"]);
   assert.equal(run.status, 0, run.stderr);
-  startsNode(copy, ["--test-concurrency=12", "--test-timeout=600000"], ["a.test.mjs", "b.test.mjs"]);
+  startsNode(copy, ["--test-concurrency=12", "--test-timeout=1800000"], ["a.test.mjs", "b.test.mjs"]);
 });
 
 test("npm test hands on a name pattern and a time limit, and keeps the memory limit to itself", (t) => {

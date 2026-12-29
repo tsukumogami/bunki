@@ -23,8 +23,9 @@ any setting it doesn't know, before it builds anything. The settings:
   the number.
 - `--memory-limit=<MB>`: how much memory one file's process may hold, 8192
   unless given.
-- `--test-timeout=<ms>`: how long one file may take, 600000 (ten minutes) unless
-  given. This one is node's own.
+- `--test-timeout=<ms>`: how long one file may take, 1800000 (30 minutes) unless
+  given. This one is node's own. The longest file takes about 4 minutes on an
+  ordinary hosted run and has come to 10 on a slow one.
 
 node counts a file with no test that matches the name pattern as passed, so
 look at the count of tests in a filtered run.

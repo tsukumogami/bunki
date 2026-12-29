@@ -18,7 +18,7 @@ const USAGE = `npm test runs every test file in test/, or only the ones named, a
   <file>                       a test file in test/, as in npm test -- rail.test.tsx
   --test-name-pattern=<text>   only the tests whose name matches
   --test-concurrency=<n>       how many files run at once; node picks it unless given
-  --test-timeout=<ms>          how long one file may take, 600000 unless given
+  --test-timeout=<ms>          how long one file may take, 1800000 unless given
   --memory-limit=<MB>          how much memory one file's process may hold, 8192 unless given`;
 
 const LOOK_EVERY_MS = 2000;
@@ -67,7 +67,7 @@ const files = named.size === 0 ? all : [...named];
 const limit = Number(options.get("--memory-limit") ?? 8192) * 2 ** 20;
 options.delete("--memory-limit");
 if (!options.has("--test-timeout")) {
-  options.set("--test-timeout", "600000");
+  options.set("--test-timeout", "1800000");
 }
 
 rmSync(out, { recursive: true, force: true });
