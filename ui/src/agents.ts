@@ -161,8 +161,13 @@ interface Held {
 // it asks for nothing. An answer counts only for the read the page still waits
 // for, so one that comes late for a session left meanwhile is dropped, also when
 // that session is chosen again.
+//
+// What was last held outlives its last watcher by as long as it can stand, so a
+// part that takes over from one that goes, as the pane does from the row it
+// covers, starts from what that one showed.
 export class AgentReads {
   private readonly held = new Map<string, Held>();
+  private left: { id: string; held: Held } | undefined;
   // taken is the last answer looked at for each session: the poller hands over
   // all of them each time one changes.
   private readonly taken = new Map<string, AgentsRead>();
@@ -198,7 +203,7 @@ export class AgentReads {
   // watch has the agents of session id read until the function it returns is
   // called, and calls fn when what's held for it changes.
   watch(id: string, fn: () => void): () => void {
-    const held = this.held.get(id) ?? { watchers: new Set(), read: READING, at: -Infinity };
+    const held = this.held.get(id) ?? this.kept(id) ?? { watchers: new Set(), read: READING, at: -Infinity };
     // Each watch has an entry of its own, so one function can watch twice.
     const watcher = () => fn();
     held.watchers.add(watcher);
@@ -210,6 +215,7 @@ export class AgentReads {
       if (held.watchers.size === 0 && this.held.get(id) === held) {
         this.held.delete(id);
         this.taken.delete(id);
+        this.left = { id, held };
       }
       if (this.held.size === 0) {
         this.unlisten?.();
@@ -221,7 +227,18 @@ export class AgentReads {
 
   // get is what's held for session id. Before the first answer that's reading.
   get(id: string): AgentsRead {
-    return this.held.get(id)?.read ?? READING;
+    return (this.held.get(id) ?? this.kept(id))?.read ?? READING;
+  }
+
+  // kept is what was held for session id until its last watcher went, if it's a
+  // list, or the word that there's none, that can still stand.
+  private kept(id: string): Held | undefined {
+    const held = this.left?.id === id ? this.left.held : undefined;
+    return held !== undefined && this.stands(held) ? held : undefined;
+  }
+
+  private stands({ read, at }: Held): boolean {
+    return (read.kind === "list" || read.kind === "none") && this.now() - at < AGENTS_KEPT_MS;
   }
 
   // run asks for what's watched, or for nothing. After a stop the last list
@@ -243,7 +260,7 @@ export class AgentReads {
         continue;
       }
       this.taken.set(id, next);
-      if (next.kind === "reading" && (held.read.kind === "list" || held.read.kind === "none") && this.now() - held.at < AGENTS_KEPT_MS) {
+      if (next.kind === "reading" && this.stands(held)) {
         continue;
       }
       held.at = this.now();

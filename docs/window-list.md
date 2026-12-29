@@ -917,6 +917,7 @@ covers the conversation, and going back leads to the same row.
 
 - test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" e8ed8a33216e
 - test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
+- test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" c631a0808f0e
 - test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens nothing and claims no more than its call" 27a09c95416c
 
 ### show-the-pane

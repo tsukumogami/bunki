@@ -217,3 +217,30 @@ test("an agent that shows again takes no focus, and one pressed for elsewhere do
   act(() => shown.open("one", "b"));
   assert.ok(focus() === button("All agents"), "a second press on the same agent");
 });
+
+test("going back brings the agent's row into view, and a row that comes back by itself doesn't", async (t) => {
+  const { show, shown, button, press } = await onThePage(t, [agent("a"), agent("b")]);
+  const brought: string[] = [];
+  Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement, how: { block: string }) {
+    brought.push(`${this.textContent.split(" ")[0]} ${how.block}`);
+  });
+  t.after(() => Reflect.deleteProperty(FakeElement.prototype, "scrollIntoView"));
+  shown.open("one", "b");
+  await show();
+  assert.deepEqual(brought, []);
+  press(button("All agents"));
+  assert.deepEqual(brought, ["b nearest"]);
+});
+
+test("while the list is being read an opened agent has its name and starter, and no state", () => {
+  const opened = { id: "a" };
+  const draw = (read: AgentsRead) =>
+    renderToStaticMarkup(<AgentView opened={opened} session="fix-report" read={read} talk={reads(talk())} onBack={() => {}} />);
+  draw({ kind: "list", more: 0, agents: [agent("a", { name: "read the notes", state: "working" })] });
+  const reading = draw({ kind: "reading" });
+  assert.match(reading, />read the notes</);
+  assert.match(reading, /Asked by fix-report/);
+  assert.doesNotMatch(reading, /agent-state|can't tell/i);
+  assert.match(reading, /Reading this session&#x27;s agents\./);
+  assert.match(draw({ kind: "unreadable" }), /Can&#x27;t tell/);
+});

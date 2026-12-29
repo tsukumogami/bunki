@@ -1081,6 +1081,14 @@ reads the records again, the list stays until 10 seconds after it was last read.
 row that goes while it has the focus hands it to the list's box and gets it back
 when it returns, and the scroll place comes back too.
 
+A list outlives its last watcher by the same 10 seconds. An agent opened over the
+conversation needs that: the row it was opened from has stopped watching before the
+tab starts, and the agent would lose its state until the next answer.
+
+The agents' rows and All agents are under the guard for rows that move
+(`ui/src/settle.tsx`), since the list and an opened agent take each other's place. The
+second click of a double-click opens and closes nothing.
+
 An agent stands under the one that started it, 22 pixels further in for each level
 and no further after the third. Among those with one starter the agents at work come
 first, one with an agent at work below it included, then the one started last. The
@@ -1100,7 +1108,12 @@ Under it stands what the agent was asked at its start and by whom, then its
 conversation, drawn by the main conversation's own `Items`, and a last line that says
 where to write, since an agent takes no messages. What the agent runs now says so in
 its row, so there's no `WorkingLine`. Hiding what the session ran hides it here too. Going back
-gives the focus to the row that was pressed and puts the list where it was.
+gives the focus to the row that was pressed, puts the list where it was, and scrolls
+it only as far as that row needs to be seen.
+
+While the list is being read the view shows no state: that isn't yet to say it can't
+be told. The name and the starter stay from what the page last knew, also after
+another tab was shown (`Opened` in `ui/src/agentsShown.ts`).
 
 `AgentTalk` (`ui/src/agentTalk.ts`) reads the conversation from
 `GET /api/tasks/{id}/agents/{agent}/conversation`, one second and a half from one

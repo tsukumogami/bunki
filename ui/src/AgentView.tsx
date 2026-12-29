@@ -8,6 +8,7 @@ import { EarlierControl, Items } from "./Conversation";
 import { useReadingPlace } from "./conversationOrder";
 import { Icon } from "./Icon";
 import { scrollerOf } from "./scroller";
+import { settles } from "./settle";
 import type { AgentState } from "./types";
 
 export const ALL_AGENTS = "All agents";
@@ -23,6 +24,7 @@ const LAST: Record<AgentState, string> = {
 };
 
 const READING = "Reading this agent's conversation.";
+const READING_LIST = "Reading this session's agents.";
 const NO_CONNECTION = "The connection is lost, so this agent can't be read.";
 const NOTHING = "Nothing recorded yet.";
 const RECORD_GONE = "This agent's record is no longer on this computer.";
@@ -65,18 +67,21 @@ function askedBy(starter: AgentRow["starter"], session: string): string | undefi
   }
 }
 
-// useRow is what the list last said of agent id. Its name and its starter stay
-// when it leaves the list or the list can't be read, but its state doesn't.
-function useRow(read: AgentsRead, id: string): { name: string; state: AgentState; starter: AgentRow["starter"] } {
+// useRow is what the list last said of the opened agent. Its name and its
+// starter stay when it leaves the list or the list can't be read, also while the
+// pane shows another tab, but its state doesn't. The state is undefined while the
+// list is being read: that isn't yet to say it can't be told.
+function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentState | undefined; starter: AgentRow["starter"] } {
+  const { id } = opened;
   const row = useMemo(() => (read.kind === "list" ? orderAgents(read.agents).find((r) => r.agent.id === id) : undefined), [read, id]);
-  const last = useRef(row);
   if (row !== undefined) {
-    last.current = row;
+    opened.name = row.agent.name;
+    opened.starter = row.starter;
   }
   return {
-    name: last.current?.agent.name ?? id,
-    state: row === undefined ? "unknown" : agentState(row.agent),
-    starter: last.current?.starter ?? { kind: "unknown" },
+    name: opened.name ?? id,
+    state: row !== undefined ? agentState(row.agent) : read.kind === "reading" ? undefined : "unknown",
+    starter: opened.starter ?? { kind: "unknown" },
   };
 }
 
@@ -107,7 +112,7 @@ export function AgentView({
 }) {
   const { id } = opened;
   const { items, first, earlier, earlierState, trouble } = useSyncExternalStore(talk.watch, talk.get, talk.get);
-  const { name, state, starter } = useRow(read, id);
+  const { name, state, starter } = useRow(read, opened);
   const box = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const column = useRef<HTMLElement | null>(null);
@@ -128,7 +133,7 @@ export function AgentView({
   const by = askedBy(starter, session);
   const text = first.kind === "known" ? first.text : undefined;
   const note = first.kind === "further" ? FURTHER_BACK : undefined;
-  let last = LAST[state];
+  let last = state === undefined ? READING_LIST : LAST[state];
   if (lost) {
     last = NO_CONNECTION;
   } else if (trouble !== null) {
@@ -139,14 +144,14 @@ export function AgentView({
   return (
     <div className="agent-view" ref={box}>
       <div className="agent-head">
-        <button type="button" className="head-button" aria-label={ALL_AGENTS} title={ALL_AGENTS} ref={back} onClick={onBack}>
+        <button type="button" className="head-button" aria-label={ALL_AGENTS} title={ALL_AGENTS} ref={back} onClick={onBack} {...settles("agent:back")}>
           <Icon name="back" />
         </button>
-        {!lost && <AgentMark state={state} />}
+        {!lost && state !== undefined && <AgentMark state={state} />}
         <h3 className="agent-name" title={name}>
           {name}
         </h3>
-        {!lost && <span className="agent-state">{agentWord(state)}</span>}
+        {!lost && state !== undefined && <span className="agent-state">{agentWord(state)}</span>}
       </div>
       {(by !== undefined || text !== undefined || note !== undefined) && <AskedBox by={by} text={text} note={note} />}
       {items !== null && (

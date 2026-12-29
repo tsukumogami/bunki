@@ -4,6 +4,7 @@ import { agentState, orderAgents, useAgents, type AgentRow, type AgentsRead } fr
 import { AgentsHere, type Here } from "./agentsHere";
 import { AgentView } from "./AgentView";
 import { scrollerOf } from "./scroller";
+import { settles } from "./settle";
 
 // The conversation says beside the pane that the connection is lost, so the tab
 // says only what it keeps from being read, as the steps do.
@@ -42,10 +43,12 @@ function left(e: FocusEvent<HTMLElement>): boolean {
 }
 
 // Place is where the person is in the list: how far they scrolled, and the row
-// that gets the focus once it shows.
+// that gets the focus once it shows. back says that the person comes back to
+// that row from its agent, so it's brought into view too.
 interface Place {
   top: number;
   handed: string | null;
+  back?: boolean;
 }
 
 // useKeptPlace keeps the person's place while the list goes and comes back. A
@@ -87,6 +90,11 @@ function useKeptPlace(rows: readonly AgentRow[] | null, place: RefObject<Place>)
     } else {
       place.current.handed = null;
       back.focus({ preventScroll: true });
+      // The tests' DOM has no scrollIntoView.
+      if (place.current.back === true && typeof back.scrollIntoView === "function") {
+        back.scrollIntoView({ block: "nearest" });
+      }
+      place.current.back = false;
     }
   }, [rows, place]);
 
@@ -128,7 +136,7 @@ export const AgentsList = memo(function AgentsList({
   session: string;
   lost?: boolean;
   place?: RefObject<Place>;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, name: string) => void;
 }) {
   const own = useRef<Place>({ top: 0, handed: null });
   const list = !lost && read.kind === "list" ? read : null;
@@ -144,7 +152,7 @@ export const AgentsList = memo(function AgentsList({
             const state = agentState(agent);
             return (
               <li key={agent.id}>
-                <button type="button" className="agent-row" onClick={() => onOpen(agent.id)} {...row(agent.id)}>
+                <button type="button" className="agent-row" onClick={() => onOpen(agent.id, agent.name)} {...row(agent.id)} {...settles(`agent:${agent.id}`)}>
                   {Array.from({ length: Math.min(level, MOST_STEPS) }, (_, i) => (
                     <span key={i} className="agent-step" />
                   ))}
@@ -180,7 +188,7 @@ function Tab({ session, reads, talkOf, shown, lost }: Here) {
   const place = useRef<Place>({ top: 0, handed: null });
   const id = opened?.id;
   const talk = useMemo(() => (id === undefined ? null : talkOf(session.id, id)), [talkOf, session.id, id]);
-  const open = useCallback((agent: string) => shown.open(session.id, agent), [shown, session.id]);
+  const open = useCallback((agent: string, name: string) => shown.open(session.id, agent, name), [shown, session.id]);
   // The agent's row in the conversation is marked for as long as this shows it.
   useLayoutEffect(() => (id === undefined ? undefined : shown.show(session.id, id)), [shown, session.id, id]);
   if (opened === null || talk === null) {
@@ -198,6 +206,7 @@ function Tab({ session, reads, talkOf, shown, lost }: Here) {
       takesFocus={shown}
       onBack={() => {
         place.current.handed = opened.id;
+        place.current.back = true;
         shown.close(session.id);
       }}
     />

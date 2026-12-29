@@ -1,9 +1,9 @@
 import { useCallback, useContext, useRef, useState, useSyncExternalStore } from "react";
-import type { AgentsRead } from "./agents";
+import { agentState, type AgentsRead } from "./agents";
 import { AGENTS_TAB, AgentsHere } from "./agentsHere";
 import { useInView } from "./inView";
 import { Covered, OpenPane } from "./paneContext";
-import type { AgentFact } from "./types";
+import type { AgentFact, AgentState } from "./types";
 
 // agentOfCall is the agent that a call started, by the call's id. Two agents
 // with one call can't be told apart, so that's none.
@@ -19,7 +19,7 @@ export interface CallsAgent {
   // agent is undefined until one was matched. It stays when the list can't be
   // read, so the row still opens it, but its state doesn't.
   agent: AgentFact | undefined;
-  state: AgentFact["state"];
+  state: AgentState | undefined;
   // lost says the page doesn't hear from bunki-core, so nothing is known to be
   // at work, by the agent or by its call.
   lost: boolean;
@@ -69,12 +69,12 @@ export function useAgentOfCall(call: string): CallsAgent {
   return {
     row: setEl,
     agent,
-    state: lost ? undefined : now?.state,
+    state: lost || now === undefined ? undefined : agentState(now),
     lost,
     shown,
     open: () => {
       if (agent !== undefined) {
-        here?.shown.open(session, agent.id);
+        here?.shown.open(session, agent.id, agent.name);
         openPane(AGENTS_TAB, el);
       }
     },

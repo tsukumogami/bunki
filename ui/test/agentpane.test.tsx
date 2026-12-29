@@ -6,9 +6,10 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { AGENTS_POLL_MS } from "../src/agents";
 import type { Fetch } from "../src/api";
+import { countRedraws, type Redraws } from "../src/redraws";
 import { BACK } from "../src/SidePane";
 import type { AgentFact, AgentState, CallFact } from "../src/types";
-import { elements, type FakeElement, FakeEvent } from "./dom";
+import { elements, FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, one, type Page, same, withPage } from "./framepage";
 
 const call = (id: string, state: CallFact["state"] = "running", kind: CallFact["kind"] = "agent"): CallFact => ({ id, kind, about: `call ${id}`, state });
@@ -191,6 +192,197 @@ test("a row that can't be matched to an agent opens nothing and claims no more t
       assert.equal(agentRow(page).localName, "div");
       assert.ok(agentRow(page).textContent.startsWith("call c1"));
       assert.ok(!agentRow(page).textContent.includes("Finished"));
+    });
+  }
+});
+
+// opensHeld presses the agent's row with the next answer about the agents held
+// back, and gives what the opened agent says until it comes.
+async function opensHeld(page: Page, made: AgentCore): Promise<string> {
+  made.slow = new Map();
+  await page.click(agentRow(page));
+  assert.ok(made.slow.size > 0, "a read is on its way");
+  return one(page.root, "agent-view").textContent;
+}
+
+test("an agent opened over the conversation keeps its name, state and starter while the list is read again", async () => {
+  const made = core();
+  await withAgents(900, made, async (page) => {
+    const text = await opensHeld(page, made);
+    assert.ok(one(page.root, "main").hasClass("covered"));
+    for (const says of ["check the readers", "Working", "Asked by one", "Still working."]) {
+      assert.ok(text.includes(says), `${says}: ${text}`);
+    }
+    assert.ok(!text.includes("tell"), text);
+  });
+});
+
+test("an agent that shows again after its list grew too old has its name and starter, and no state until the list is read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-01T10:00:00Z") });
+  const made = core();
+  // No row of an agent keeps the list read.
+  Reflect.set(made, "items", [{ id: "p", kind: "prompt", text: "Look into it." }]);
+  await withAgents(1600, made, async (page) => {
+    await page.click(byClass(page.root, "agent-row")[0] as FakeElement);
+    await page.click(tab(page, "Steps"));
+    await act(async () => t.mock.timers.tick(3 * AGENTS_POLL_MS));
+    made.slow = new Map();
+    await page.click(tab(page, "Agents"));
+    const view = () => one(page.root, "agent-view");
+    assert.equal(one(view(), "agent-name").textContent, "check the readers");
+    assert.ok(view().textContent.includes("Asked by one"));
+    assert.equal(byClass(view(), "agent-state").length, 0);
+    assert.ok(!view().textContent.includes("tell"), view().textContent);
+    const { slow } = made;
+    made.slow = undefined;
+    await act(async () => slow.get("one")?.());
+    await page.send(page.root, new FakeEvent("noop"));
+    assert.equal(one(view(), "agent-state").textContent, "Working");
+  });
+});
+
+// watchView has the page ask an IntersectionObserver what's in view, and gives
+// how a test says that a row is, or isn't.
+function watchView(t: TestContext): (el: FakeElement, seen: boolean) => Promise<void> {
+  const watching = new Map<FakeElement, (entries: { isIntersecting: boolean }[]) => void>();
+  Reflect.set(
+    globalThis,
+    "IntersectionObserver",
+    class {
+      private el: FakeElement | undefined;
+      constructor(private readonly told: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe(el: FakeElement) {
+        this.el = el;
+        watching.set(el, this.told);
+      }
+      disconnect() {
+        if (this.el !== undefined) {
+          watching.delete(this.el);
+        }
+      }
+    },
+  );
+  t.after(() => Reflect.deleteProperty(globalThis, "IntersectionObserver"));
+  return async (el, seen) => {
+    const told = watching.get(el);
+    assert.ok(told !== undefined, "the row is watched");
+    await act(async () => told([{ isIntersecting: seen }]));
+  };
+}
+
+test("an agent's row has the list read only while it's scrolled into view", async (t) => {
+  const look = watchView(t);
+  const tick = clock(t);
+  const made = core();
+  await withAgents(1600, made, async (page) => {
+    await page.click(tab(page, "Steps"));
+    const asked = async () => {
+      made.asked = [];
+      for (let i = 0; i < 3; i++) {
+        await tick(AGENTS_POLL_MS);
+        await page.send(page.root, new FakeEvent("noop"));
+      }
+      return made.asked.length;
+    };
+    assert.equal(await asked(), 0, "not yet seen");
+    await look(agentRow(page), true);
+    assert.ok((await asked()) >= 2, "in view");
+    await look(agentRow(page), false);
+    assert.equal(await asked(), 0, "scrolled away");
+  });
+});
+
+test("rows under the pane that covers the conversation have nothing read", async (t) => {
+  const look = watchView(t);
+  const tick = clock(t);
+  const made = core();
+  await withAgents(900, made, async (page) => {
+    await look(agentRow(page), true);
+    await page.send(page.root, new FakeEvent("noop"));
+    await page.click(agentRow(page));
+    assert.ok(one(page.root, "main").hasClass("covered"));
+    await page.click(tab(page, "Steps"));
+    made.asked = [];
+    for (let i = 0; i < 3; i++) {
+      await tick(AGENTS_POLL_MS);
+    }
+    assert.deepEqual(made.asked, []);
+  });
+});
+
+test("with 200 agents, a change to one draws no item of the conversation again", async (t) => {
+  const window: Parameters<typeof countRedraws>[0] & { bunkiRedraws?: () => Redraws } = { localStorage: { getItem: () => "1" } };
+  countRedraws(window);
+  t.after(() => countRedraws({ localStorage: { getItem: () => null } }));
+  const tick = clock(t);
+  const made = core();
+  const many = (state: AgentState): AgentFact[] =>
+    Array.from({ length: 200 }, (_, i) => ({ id: `n${i}`, name: `agent ${i}`, call: i === 0 ? "c1" : `other${i}`, state: i < 2 ? state : "finished" }));
+  made.agents.set("one", many("working"));
+  await withAgents(1600, made, async (page) => {
+    assert.equal(byClass(page.root, "agent-row").length, 200);
+    const items = () => JSON.stringify(window.bunkiRedraws?.().item);
+    const before = items();
+    assert.ok(before !== undefined, "the items are counted");
+    made.agents.set("one", many("failed"));
+    await tick(AGENTS_POLL_MS);
+    await page.send(page.root, new FakeEvent("noop"));
+    assert.equal(agentRow(page).textContent, "agent 0 Failed");
+    assert.equal(items(), before);
+  });
+});
+
+test("the second click of a double-click neither closes the agent the first one opened nor opens another", async (t) => {
+  // The first row of the list and the way back lie at one place.
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  const top = (e: FakeElement) => (e.hasClass("agent-row") ? 100 + 30 * byClass(e.parentNode?.parentNode as FakeElement, "agent-row").findIndex((r) => r === e) : 100);
+  proto.getBoundingClientRect = function () {
+    const laid = this.hasClass("agent-row") || this.getAttribute("aria-label") === "All agents";
+    return laid ? { top: top(this), bottom: top(this) + 30, left: 0, right: this.hasClass("agent-row") ? 300 : 30 } : { top: 0, bottom: 0, left: 0, right: 0 };
+  };
+  Object.defineProperty(FakeElement.prototype, "parentElement", {
+    configurable: true,
+    get(this: FakeElement) {
+      return this.parentNode instanceof FakeElement ? this.parentNode : null;
+    },
+  });
+  let now = 10_000;
+  t.mock.method(performance, "now", () => now);
+  t.after(() => {
+    delete proto.getBoundingClientRect;
+    Reflect.deleteProperty(FakeElement.prototype, "parentElement");
+  });
+  await withAgents(1600, core(), async (page) => {
+    now += 5000;
+    const at = { clientX: 10, clientY: 110 };
+    const press = async (el: FakeElement) => {
+      for (const type of ["pointerdown", "pointerup", "click"]) {
+        await page.send(el, new FakeEvent(type, { ...at, timeStamp: now }));
+      }
+    };
+    const opened = () => byClass(page.root, "agent-view").length;
+    await press(byClass(page.root, "agent-row")[0] as FakeElement);
+    assert.equal(opened(), 1);
+    now += 200;
+    await press(back(page));
+    assert.equal(opened(), 1, "it stays open");
+    now += 1000;
+    await press(back(page));
+    assert.equal(opened(), 0, "a later press goes back");
+    now += 200;
+    await press(byClass(page.root, "agent-row")[0] as FakeElement);
+    assert.equal(opened(), 0, "the list stays");
+    now += 1000;
+    await press(byClass(page.root, "agent-row")[0] as FakeElement);
+    assert.equal(opened(), 1);
+  });
+});
+
+test("the row has the same word for each state as the list, also for a state the page doesn't know", async () => {
+  for (const [state, word] of [["finished", "Finished"], ["stopped", "Stopped"], ["unknown", "Can't tell"], ["resting", "Can't tell"]] as const) {
+    await withAgents(1600, core(state as AgentState), async (page) => {
+      assert.equal(agentRow(page).textContent, `check the readers ${word}`);
+      assert.equal(one(byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("check")) as FakeElement, "agent-state").textContent, word);
     });
   }
 });

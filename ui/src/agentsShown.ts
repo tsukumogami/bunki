@@ -1,7 +1,12 @@
+import type { AgentRow } from "./agents";
+
 // Opened is the agent the pane shows for a session. Each press makes a new one,
-// so a second press on the same agent can be told from none.
+// so a second press on the same agent can be told from none. name is the
+// agent's, and starter who asked it, as far as the page has known them since.
 export interface Opened {
   id: string;
+  name?: string;
+  starter?: AgentRow["starter"];
 }
 
 // AgentsShown is what the page shows of the agents: which one is opened in each
@@ -28,9 +33,10 @@ export class AgentsShown {
   }
 
   // open is a press on an agent, in the list or on its row.
-  open(session: string, id: string): void {
-    this.pressed = { id };
-    this.opened.set(session, this.pressed);
+  open(session: string, id: string, name?: string): void {
+    const opened: Opened = name === undefined ? { id } : { id, name };
+    this.pressed = opened;
+    this.opened.set(session, opened);
     this.tell();
   }
 
