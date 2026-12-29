@@ -188,6 +188,12 @@ interface Seen {
   kept?: Steady | undefined;
 }
 
+// typing says the person is in the message box of a low window, with what has the
+// focus there in view.
+function typing(seen: Seen): boolean {
+  return seen.field !== undefined && seen.field.bottom > seen.top && seen.field.top < seen.bottom;
+}
+
 // leftOver says a card is only the line an answered question left. It has nothing to
 // press, so the view doesn't keep it in its place: what comes under it shows.
 function leftOver(card: Element): boolean {
@@ -295,8 +301,9 @@ export interface ReadingPlace {
 //
 // On a low window the header, the column and the box scroll as one (scrollerOf).
 // The end is where the column's end meets the lower edge, and the box comes
-// after it. Once the person has scrolled on to the box, the field they type in
-// stays where it is, or else the box, and what arrives goes up from there. As a
+// after it. The field a person types in stays where it is as long as it's in view,
+// however it got there, and what arrives goes up from there. Without the focus in
+// one, the box stays once they've scrolled on to it. As a
 // window gets low or stops being low, a view at the end stays there, and else
 // what's being read keeps its distance from the upper edge.
 //
@@ -424,20 +431,21 @@ export function useReadingPlace(
     } else if (now.end === 0 || (!cut && now.scrollTop > from && now.end - now.scrollTop <= AT_END)) {
       following.current = true;
     }
+    const sameField = was?.field !== undefined && was.field.key === now.field?.key;
     if (was === null) {
       goToEnd();
+    } else if ((sameField && typing(was)) || (following.current && (was.inBox || (now.inBox && now.scrollTop > from)))) {
+      // The field keeps its place too when a line comes over it in the box.
+      const by = sameField && was.field !== undefined && now.field !== undefined ? now.field.top - was.field.top : now.foot - was.foot;
+      const shift = by + (now.scrollTop - from);
+      if (Math.abs(shift) >= 1) {
+        el.scrollTop += shift;
+      }
     } else if (!following.current) {
       const scrolled = now.scrollTop - from;
       const kept = now.width === was.width ? undefined : was.kept;
       const at = kept === undefined ? undefined : placeOf(kept, now);
       const shift = kept === undefined || at === undefined ? shiftOf(inView(was.boxes, was.top), now.boxes, scrolled) : at - kept.top + scrolled;
-      if (Math.abs(shift) >= 1) {
-        el.scrollTop += shift;
-      }
-    } else if (was.inBox || (now.inBox && now.scrollTop > from)) {
-      // The field keeps its place too when a line comes over it in the box.
-      const by = was.field !== undefined && was.field.key === now.field?.key ? now.field.top - was.field.top : now.foot - was.foot;
-      const shift = by + (now.scrollTop - from);
       if (Math.abs(shift) >= 1) {
         el.scrollTop += shift;
       }
@@ -535,7 +543,7 @@ export function useReadingPlace(
       const el = scroller();
       return el === null || el === column.current ? 0 : stripOf(el);
     };
-    return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, inBox: () => seen.current?.inBox === true, hold, note };
+    return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, inBox: () => seen.current !== null && (seen.current.inBox || typing(seen.current)), hold, note };
   }, [column, hold, note]);
   return { button: drawn.button, low: drawn.low, lid, toNewest, left, view };
 }

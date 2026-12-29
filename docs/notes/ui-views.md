@@ -395,9 +395,11 @@ low under 640 pixels high when it's narrower than 900, and under 560 otherwise. 
 media query in `ui/src/styles.css` says so and nothing else does: `scrollerOf` in
 `ui/src/conversationOrder.ts` asks the column's style what scrolls. All of the above
 holds there too, with the end where the column's end meets the lower edge and the box
-after it. Once the person has scrolled on to the box, the field with the focus stays
-where it is, or else the box, and what arrives goes up from there: a card that comes
-isn't scrolled to, and "Waiting on you" shows. That button stands on a strip over the
+after it. The field with the focus stays where it is as long as it's in view, and what
+arrives goes up from there: a card that comes isn't scrolled to, and "Waiting on you"
+shows once its buttons are out of view. Without the focus in a field, the box stays
+once the person has scrolled on to it. A short conversation still fills the window, so
+what arrives takes up its empty room first. That button stands on a strip over the
 whole lower edge, 2.5rem high. What's under the strip counts as out of view whether
 the strip shows or not, and `scroll-padding-bottom` keeps what Tab reaches and the line
 being typed clear of it, so the two heights go together. As a window gets low or stops

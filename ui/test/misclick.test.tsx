@@ -281,7 +281,11 @@ class Layout {
       return this.left(this.main, this.view - this.over(), el);
     }
     if (this.low && (el.hasClass("conversation-view") || el.hasClass("conversation-column"))) {
-      return this.held(el);
+      // A short conversation's column takes up the room that's left.
+      const view = el.hasClass("conversation-view") ? el : (el.parentNode as FakeElement);
+      const section = view.parentNode as FakeElement;
+      const others = this.blocks(section).reduce((sum, c) => sum + (c === view ? 0 : this.height(c)), STRIP);
+      return Math.max(this.held(el), this.height(section) - others);
     }
     if (el.hasClass("conversation-view")) {
       const box = el.parentNode as FakeElement;

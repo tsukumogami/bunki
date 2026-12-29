@@ -249,7 +249,7 @@ const SIZES = /^(gap|padding(-\w+)?|margin(-\w+)?|(min-|max-)?(width|height)|pos
 // LOW are the low windows' conditions, for the message box and for what scrolls,
 // and SCROLLS the properties that say the latter.
 const LOW = ["(max-height: 30rem)", "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)"];
-const SCROLLS = /^(display|flex|overflow-y|scroll-padding-bottom|content)$/;
+const SCROLLS = /^(display|flex|flex-direction|overflow-y|scroll-padding-bottom|content)$/;
 
 export function readSheet(css: string, file: string): Sheet {
   const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {

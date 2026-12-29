@@ -2,7 +2,8 @@
 // which lays nothing out: the conversation's top, the column that scrolls and
 // the message box under it. The box takes the height of what's in it, and the
 // column what's left, as the page's styles have it. On a low window the three
-// scroll as one, each as tall as what's in it.
+// scroll as one, each as tall as what's in it, but for a short conversation,
+// whose column takes up the room that's left.
 import { elements, FakeElement } from "./dom";
 
 // VIEW is the window's height when a test names none.
@@ -135,10 +136,13 @@ export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0
     const [head, foot] = [part(section, "conversation-top"), part(section, "conversation-foot")];
     if (at.low) {
       let y = topOf(section) - section.scrollTop;
+      const short = Math.max(0, at.view - topOf(section) - held(section));
       for (const el of [head, column, foot]) {
         if (el !== undefined) {
-          place(el, y);
-          y += height(el);
+          const spare = el === column ? short : 0;
+          place(el, y + spare);
+          found.set(el, { top: y, bottom: y + spare + height(el) });
+          y += spare + height(el);
         }
       }
       return found.get(el) ?? { top: 0, bottom: 0 };

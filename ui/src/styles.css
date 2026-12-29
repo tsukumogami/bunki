@@ -483,7 +483,6 @@ time,
  */
 @media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
   .main:has(.conversation) > .conversation {
-    display: block;
     overflow-y: auto;
     scroll-padding-bottom: 2.5rem;
   }
@@ -495,12 +494,20 @@ time,
     overflow-y: visible;
   }
 
+  /* A short conversation still fills the window, with the box at the lower edge,
+   * so what arrives takes up the empty room and doesn't push the box down. */
   .conversation-view {
-    display: block;
+    flex: 1 0 auto;
     min-height: 0;
   }
 
+  .conversation-column {
+    display: flex;
+    flex-direction: column;
+  }
+
   .conversation-flow {
+    flex: 1 0 auto;
     min-height: 0;
   }
 

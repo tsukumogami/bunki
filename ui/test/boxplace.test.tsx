@@ -1061,6 +1061,48 @@ test("on a low window a card that arrives while the person types moves neither t
   });
 });
 
+// The box can be in view without a scroll on to it: in a short conversation, and
+// once a card over it is gone.
+for (const [name, count, tall] of [
+  ["a request", 1, 380],
+  ["a request", 1, 580],
+  ["a question", 2, 580],
+  ["three messages", 1, 580],
+] as const) {
+  test(`on a low window ${tall} high with ${count} on it, ${name} coming while the person types leaves the field where it is`, async (t) => {
+    await withLow(t, { items: items(count) }, async (page) => {
+      await page.sized(true, tall);
+      const field = page.field();
+      dom.document.activeElement = field;
+      await page.type("half a");
+      const at = page.top(field);
+      assert.equal(page.whole().scrollTop, 0, "nobody scrolled");
+      const more = { "a request": { card }, "a question": { question }, "three messages": {} }[name];
+      await page.poll({ items: items(name === "three messages" ? count + 3 : count), ...more });
+      assert.equal(page.top(field), at);
+      await page.poll({ items: items(count + 6), ...more });
+      assert.equal(page.top(field), at, "and as more comes");
+      dom.document.activeElement = dom.document.body;
+    });
+  });
+}
+
+test("on a low window a person who types after a card over the box went keeps the field where it is", async (t) => {
+  await withLow(t, { items: items(2), card }, async (page) => {
+    await page.sized(true, 580);
+    await page.wholeTo(0);
+    await page.poll({ items: items(2) });
+    const field = page.field();
+    dom.document.activeElement = field;
+    await page.type("half a");
+    const at = page.top(field);
+    assert.ok(at >= 0 && page.layout.rect(field).bottom <= 580 - STRIP, "the field is in view");
+    await page.poll({ items: items(4) });
+    assert.equal(page.top(field), at);
+    dom.document.activeElement = dom.document.body;
+  });
+});
+
 test("on a low window a person in the box who hasn't the focus in a field keeps the box where it is", async (t) => {
   await withLow(t, { items: items(20) }, async (page) => {
     await page.wholeTo(Number.MAX_SAFE_INTEGER);
