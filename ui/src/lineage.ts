@@ -137,12 +137,10 @@ export function workspaceName(names: WorkspaceNames | undefined, root: string): 
   return last ?? root;
 }
 
-// age says how long ago created was, as the rail shows it: now under a
-// minute, then whole minutes, hours and days. It's empty for a session with
-// no creation time or one the page can't read, and a time ahead of now reads
-// now. waitedWords (waits.ts) is the one for how long something has waited and
-// when a wait was recorded, "4 min": a new step in how these round belongs in
-// both.
+// age says how long ago created was: now under a minute, then whole minutes,
+// hours and days. It's empty for no time or one the page can't read, and a time
+// ahead of now reads now. The page shows it nowhere any more: waitedWords
+// (waits.ts) says every such time, "4 min".
 export function age(created: string | null, now: number): string {
   const at = created === null ? NaN : Date.parse(created);
   if (Number.isNaN(at)) {

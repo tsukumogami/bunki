@@ -12,15 +12,27 @@ export const FIND = "Find a session";
 // FOUND_NONE stands in the list's place when no name holds what was typed.
 export const FOUND_NONE = "No session has that name.";
 
+interface FieldProps {
+  text: string;
+  onText: (text: string) => void;
+  // byKey says that Control or Command with K goes to this field.
+  byKey?: boolean;
+  // input is given by a caller that puts the focus in the field itself.
+  input?: RefObject<HTMLInputElement | null> | undefined;
+}
+
 // FindField is the field a session's name is typed in. It keeps nothing: the
-// caller holds the text and shows what it finds.
+// caller holds the text and shows what it finds. There's one above the list and
+// one on Overview, and never more than one that isn't hidden.
 //
 // Escape empties it from anywhere on the page but another field, once nothing
 // that lies over the page is left to close. The key held down goes on repeating,
-// and that does nothing more. When it was pressed in the list the focus goes to
-// the field, since the row that had it may be drawn anew.
-export function FindField({ text, onText }: { text: string; onText: (text: string) => void }) {
-  const field = useRef<HTMLInputElement>(null);
+// and that does nothing more. When it was pressed beside the field, in the list
+// or on Overview, the focus goes to the field, since what had it may be drawn
+// anew. A field that's hidden leaves the key alone.
+export function FindField({ text, onText, byKey = false, input }: FieldProps) {
+  const own = useRef<HTMLInputElement>(null);
+  const field = input ?? own;
   const now = useRef({ text, onText });
   useLayoutEffect(() => {
     now.current = { text, onText };
@@ -53,14 +65,14 @@ export function FindField({ text, onText }: { text: string; onText: (text: strin
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [field]);
   return (
     <label className="find">
       <Icon name="find" />
       <input
         ref={field}
         type="text"
-        title={`${FIND} (${keyName("K")})`}
+        title={byKey ? `${FIND} (${keyName("K")})` : FIND}
         value={text}
         placeholder={FIND}
         aria-label={FIND}
