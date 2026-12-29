@@ -5,10 +5,11 @@ import { foundIn, seeks } from "./find";
 import { FindField, FOUND_NONE } from "./FindField";
 import { Folded } from "./folded";
 import { groupHeadings, type GroupName, type OverviewGroup } from "./groups";
-import { age, type Rail, type TreeNode } from "./lineage";
+import type { Rail, TreeNode } from "./lineage";
 import { lastLineText } from "./markdown";
 import { Mark, markWord } from "./Mark";
 import { NOTIFICATIONS_OFF } from "./notify";
+import { ago } from "./rowSentences";
 import { TREE_UNREADABLE } from "./SessionTree";
 import { settles } from "./settle";
 import { HELD_UNREADABLE, LOST, REQUESTS_IN_TERMINAL } from "./TaskList";
@@ -219,7 +220,7 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
     }
     const { task, workspace } = placed;
     const wait = waits?.get(id);
-    const ago = age(task.created, at);
+    const started = ago(task.created, at, "short");
     const untold = lost || held.has(id);
     const word = markWord(task, untold, wait?.mark);
     const { shown, rest } = untold || group === "found"
@@ -230,7 +231,7 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
       <button key={`session:${id}`} type="button" className="overview-entry" onClick={() => onSelect(id)} {...settles(`overview:${id}`)}>
         <Mark task={task} lost={untold} compact wordless={shown} wait={wait?.mark} />{" "}
         <span className="overview-text">
-          <span className="overview-name" title={ago === "" ? task.name : `${task.name}, started ${ago === "now" ? "just now" : `${ago} ago`}`}>
+          <span className="overview-name" title={started === undefined ? task.name : `${task.name}, started ${started}`}>
             {arranged.groups.length > 1 ? `${task.name} (${workspace})` : task.name}
           </span>{" "}
           <span className="overview-line" title={line}>
