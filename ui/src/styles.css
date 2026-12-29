@@ -1362,7 +1362,8 @@ code,
 
 /* It grows with its text up to eight lines, then scrolls. What gets the focus on
  * a low window stops above the strip: the margin has the line under the field
- * do so too. */
+ * do so too. It's the field's 6px and 1px of edge, the line's 6px and 18px, and
+ * 7px to spare. */
 .message-field textarea {
   flex: 1;
   align-self: stretch;

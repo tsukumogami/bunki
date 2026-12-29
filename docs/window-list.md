@@ -865,7 +865,7 @@ at once. The focus is in the field again afterwards.
 - test: `ui/test/held.test.tsx` "while the session works the arrow holds a message, and a button that's there once there's text interrupts" 4fbb4b6ca411
 - test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" e2b9c9021a8e
 - test: `ui/test/misclick.test.tsx` "the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that" ea08e5d24501
-- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" 4d579e237337
+- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" df82db659bae
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes
   when the session replies to the message and the command was never let finish. Hosted tests
   can't show it: whether a turn really stops is up to niwa and Claude Code.
@@ -876,8 +876,8 @@ When a message can't be delivered, read why in the window, with the text still t
 it wasn't sent when more than 128 KiB of text bunki handed back already waits for that session.
 When bunki can't tell whether niwa delivered it, or couldn't read niwa's answer, it says so, and
 whether to look at the conversation or the session list before sending it again. Once a session is
-marked gone, a line saying so replaces its message box, or only the arrow when something was typed there,
-which stays to be copied, and a held message that couldn't go to it shows under the session list,
+marked gone, a line saying so replaces its message box, or stands over the field when something was typed there,
+which stays to be copied without the arrow, and a held message that couldn't go to it shows under the session list,
 with why and its text, until it's taken back.
 
 - test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAMessageSentNow" 97b1ecf2ee76
@@ -1075,7 +1075,8 @@ for something else, landing just as the question appears or moves, answers nothi
 When a session waits on a permission request or a question, turn it down by sending a message that
 says what to do instead. Once something is typed, "Decline and send" stands at the end of the line
 under the field and does that for this one message. A press does nothing for 700 ms after the page
-shows another request or question in the place of the one before.
+shows another request or question in the place of the one before. The focus is in the field again
+afterwards.
 
 - test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" fdd86f5758aa
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
@@ -1083,7 +1084,7 @@ shows another request or question in the place of the one before.
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 549733db5941
 - test: `ui/test/misclick.test.tsx` "the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that" ea08e5d24501
 - test: `ui/test/misclick.test.tsx` "Decline and send takes no press for 700 ms after another ${kind} takes the place of the one it was for" 10eab2d66c84
-- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" 4d579e237337
+- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" df82db659bae
 - hand: Ask the session for a command that needs permission, then decline it with a message.
   Passes when bunki no longer shows the request, the command never runs, and the session replies
   to the message. Hosted tests can't show it: only a real niwa and Claude Code end the prompt

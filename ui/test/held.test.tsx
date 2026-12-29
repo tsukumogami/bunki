@@ -775,18 +775,32 @@ test("Decline and send on a Waiting task sends without interrupting and says the
 
 for (const [mark, label] of [["working", "Interrupt and send"], ["waiting", "Decline and send"]] as const) {
   test(`${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere`, async () => {
-    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(200, { result: "delivered", declined: [] })} mark={mark} />);
+    let answer = (_: Response) => {};
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={() => new Promise<Response>((done) => (answer = done))} mark={mark} />);
     const field = container.querySelectorAll("textarea")[0]!;
+    const page = field.ownerDocument!;
     let focused = 0;
-    Reflect.set(field, "focus", () => focused++);
+    Reflect.set(field, "focus", (how?: FocusOptions) => {
+      assert.equal(how?.preventScroll, true, "the focus would scroll the field into view");
+      focused++;
+    });
+    const answered = (body: unknown) => act(async () => answer(reply(200, body)));
     await sendAtOnce(container, "stop here", label);
+    assert.equal(focused, 0, "a held-down Enter would type into the text that's being sent");
+    await answered({ result: "delivered", declined: [] });
     assert.equal(focused, 1, "the button went, and the focus with it");
 
-    const page = field.ownerDocument!;
-    page.activeElement = page.createElement("a");
+    // A refused send keeps the text and so the button, which may still have the focus.
     await sendAtOnce(container, "and here", label);
+    page.activeElement = container.querySelectorAll("button").find((b) => b.textContent === label)!;
+    await answered({ result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" });
+    assert.equal(focused, 2, "the focus stayed on the button");
+
+    page.activeElement = page.createElement("a");
+    await clickButton(container, label);
+    await answered({ result: "delivered", declined: [] });
     page.activeElement = page.body;
-    assert.equal(focused, 1, "the focus was taken from where the person put it");
+    assert.equal(focused, 2, "the focus was taken from where the person put it");
     await act(() => root.unmount());
   });
 }

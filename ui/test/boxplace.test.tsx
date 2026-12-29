@@ -117,7 +117,7 @@ class Page {
   held: Held | undefined;
   // listed says the session is still in the list.
   listed = true;
-  // answer is what a send gets, and posted what the page sent, to any path.
+  // answer is what a send gets, once it's there, and posted what the page sent, to any path.
   answer: unknown = { result: "delivered" };
   posted: string[] = [];
 
@@ -136,7 +136,7 @@ class Page {
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     if (init?.method === "POST") {
       this.posted.push(input);
-      return json(this.answer);
+      return json(await this.answer);
     }
     if (input === "/api/tasks") {
       const entry: TaskEntry = { id: "t-a", name: "alpha", created: "2026-11-30T10:00:00Z", agent: "claude", workspace_root: "/ws", mark: this.mark };
@@ -1326,6 +1326,32 @@ test("on a low window a person in the box who hasn't the focus in a field keeps 
     const at = page.top(page.shown("conversation-foot"));
     await page.poll({ items: items(22), card });
     assert.equal(page.top(page.shown("conversation-foot")), at);
+  });
+});
+
+// In a browser a focus scrolls its element into view unless it's told not to.
+test("on a low window a refused send leaves the view with a person who scrolled up from the box while it ran", async (t) => {
+  await withLow(t, { items: items(20), card }, async (page) => {
+    await page.wholeTo(Number.MAX_SAFE_INTEGER);
+    const field = page.field();
+    let focused = 0;
+    Reflect.set(field, "focus", (how?: FocusOptions) => {
+      focused++;
+      if (how?.preventScroll !== true) {
+        page.whole().scrollTop += page.layout.rect(field).bottom - SEEN;
+      }
+    });
+    await page.type("and the docs");
+    let refuse = (_: unknown) => {};
+    page.answer = new Promise((done) => (refuse = done));
+    await page.fire(page.atOnce()!, "click");
+    assert.equal(page.posted.length, 1);
+    await page.wholeTo(300);
+    const read = page.top(page.item("m5"));
+    await act(async () => refuse({ result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" }));
+    await settle();
+    assert.equal(focused, 1);
+    assert.equal(page.top(page.item("m5")), read);
   });
 });
 

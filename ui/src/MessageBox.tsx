@@ -179,8 +179,9 @@ interface Props {
   // lost says the last task-list read got no answer; nothing is sent then.
   lost?: boolean | undefined;
   // blocked is the sentence for why the task can't take messages any more,
-  // or null when it can. The box stays, read-only, with the sentence in
-  // place of the arrow and the line; the held strip's Withdraw still works.
+  // or null when it can. The field stays, read-only, the arrow and the line
+  // go, and the sentence stands over the field with the notices; the held
+  // strip's Withdraw still works.
   blocked?: string | null | undefined;
   // gone says the session was removed; blocked is then its sentence, which
   // stands alone unless the box holds a text, which stays to be copied.
@@ -310,12 +311,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   // sendAtOnce puts the focus in the field once the send has answered: its
   // button can't hold it while that runs, and goes with the text. A focus the
-  // person has put elsewhere meanwhile stays there.
+  // person has put elsewhere meanwhile stays there, and the view never moves:
+  // on a low window they may have scrolled up from the box to read.
   const sendAtOnce = async (mode: SendMode, button: HTMLButtonElement) => {
     await send(mode);
     const on = document.activeElement;
     if (on === null || on === document.body || on === button) {
-      form.current?.querySelectorAll("textarea")[0]?.focus();
+      form.current?.querySelectorAll("textarea")[0]?.focus({ preventScroll: true });
     }
   };
 
@@ -472,7 +474,7 @@ export function HeldView({
 
 // NoticeView shows a notice. niwa's detail and the sent text are text
 // children, which React escapes. shown is a sentence the box already shows
-// under the field: a refusal that names the session gone is followed by a
+// over the field: a refusal that names the session gone is followed by a
 // list read that marks it so, with the same sentence, and the notice then
 // keeps only niwa's detail, so the sentence shows once.
 export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: string | null }) {
