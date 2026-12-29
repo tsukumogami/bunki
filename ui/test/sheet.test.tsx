@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { readStylesheet, readTokens, resolveColours, type ContrastConfig, type CssNode } from "../scripts/css.mjs";
+import { contrastRatio, readStylesheet, readTokens, resolveColours, type ContrastConfig, type CssNode } from "../scripts/css.mjs";
 import { GUTTER } from "../src/frameShape";
 import { byClass, one, same, withPage } from "./framepage";
 
@@ -100,12 +100,36 @@ test("a scrollbar that takes room has no track, which would cover the sheet's co
   assert.deepEqual(others, [".layout"]);
 });
 
-test("the sheet and the panel are two colours in light and in dark", () => {
+// An edge or a corner that some other rule gives one of the window's regions, in
+// any window, would undo the ones above without changing them.
+test("no other rule gives a region of the window an edge, corners, a shadow or another way to scroll", () => {
+  const regions = /\.(layout|topbar|setup-band|column|tasks|main|sheet)(?![\w-])[^\s>+~]*$/;
+  const drawn = /^(border|outline|box-shadow|overflow)/;
+  const found = rules.flatMap((r) =>
+    r.selectors.filter((s) => regions.test(s)).flatMap((s) => r.declarations.filter((d) => drawn.test(d.property)).map((d) => `${r.media ?? ""}${s} ${d.property}`)),
+  );
+  assert.deepEqual(found.sort(), [
+    ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`]),
+    ".column overflow-y",
+    ".main:focus outline",
+    ".sheet border-radius",
+    ".sheet box-shadow",
+    ".tasks overflow",
+    ".tasks.over border-radius",
+    ".tasks.over box-shadow",
+    ".tasks.over::before border-radius",
+    ".tasks.over::before box-shadow",
+  ].sort());
+});
+
+test("the sheet stands apart from the panel in light and in dark, and its edge from both", () => {
   for (const mode of ["light", "dark"] as const) {
     const colours = resolveColours(tokens, mode, TOKENS);
-    assert.notEqual(colours.get("--sheet"), colours.get("--rail"), mode);
-    assert.notEqual(colours.get("--sheet-line"), colours.get("--sheet"), mode);
-    assert.notEqual(colours.get("--sheet-line"), colours.get("--rail"), mode);
+    const apart = (a: string, b: string) => contrastRatio(colours.get(a) ?? "", colours.get(b) ?? "");
+    // The two grounds were 1.01 to 1 in dark before the sheet.
+    for (const [a, b] of [["--sheet", "--rail"], ["--sheet-line", "--sheet"], ["--sheet-line", "--rail"]] as const) {
+      assert.ok(apart(a, b) >= 1.15, `${a} on ${b} is ${apart(a, b).toFixed(2)} to 1 in ${mode}`);
+    }
   }
 });
 
