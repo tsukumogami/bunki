@@ -863,9 +863,10 @@ and it sends no message and starts no session until the list is back.
 ### send-a-message
 
 Write a message to a session that has finished its turn, isn't running or is marked Can't tell, and
-send it. The session gets exactly that text, and the window says it was sent. For 700 ms after the
-session opens a click on the arrow does nothing, so a double-click on a session doesn't send the
-draft in its box. Enter and Space on the arrow send at once.
+send it. The session gets exactly that text, and the window says it was sent. When a click
+opens the session and the arrow comes where that click was, or just beside it, a click on the arrow
+does nothing for 700 ms, so a double-click on a session doesn't send the draft in its box. The same
+holds when the arrow comes later than the session. Enter and Space on the arrow send at once.
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
@@ -879,6 +880,8 @@ draft in its box. Enter and Space on the arrow send at once.
   delivered and the session replies to that text. Hosted tests can't show it: their niwa is a
   stand-in, and no session answers.
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry doesn't send the draft in the box that came under it" 76fe446d41dc
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry doesn't send the draft when the arrow comes just beside the pointer and ${what}" 024cb37b4019
+- test: `ui/test/settle.test.tsx` "the arrow takes a click at once in a session opened from the list, away from the pointer" eff2c67d8e77
 - test: `ui/test/settle.test.tsx` "the arrow takes ${how} at once in a session just opened" 7a55432ce0c4
 - test: `ui/test/settle.test.tsx` "the arrow takes a click right after ${what}" c92417053b47
 
@@ -886,8 +889,9 @@ draft in its box. Enter and Space on the arrow send at once.
 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then. The arrow does that whenever the session works or waits, and a line under
-the field says so. When bunki fails to take back a message it still holds, the window says
-so. A second message left while the first still waits is added to it, and one sent at once to a
+the field says so. Right after the session opens, the arrow and the button that sends at once are
+held back from a double-click, as when sending a message. When bunki fails to take back a message it
+still holds, the window says so. A second message left while the first still waits is added to it, and one sent at once to a
 session that turns out to be busy is held too. So is one sent, as an interrupt or not, to a session
 that has meanwhile stopped on a person: it declines nothing, and the window says why it waits. An
 earlier message bunki handed back is kept as well, also across a restart, and shows first. A message
@@ -904,6 +908,7 @@ was sent.
 - test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" e2b9c9021a8e
 - test: `ui/test/held.test.tsx` "the held strip shows a waiting message with a withdraw control, and a sending one without" 91a7005a2bba
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" a8a09e7ee57c
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry doesn't press ${name}, which came under it" e9970b29a681
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the line says when a message goes, and only the button beside it, which says so, declines the wait" fa09f6408106
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 8b0164610f0f
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence over the field and no Send, and its held message can still be withdrawn" 98149563307f

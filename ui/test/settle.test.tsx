@@ -109,6 +109,8 @@ class Page {
   // holds the messages it sent.
   arrow: number | undefined;
   posts: string[] = [];
+  // atOnce is where the button is that sends at once, undefined for nowhere.
+  atOnce: number | undefined;
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -181,6 +183,9 @@ class Page {
     if (this.arrow !== undefined && el.hasClass("message-send")) {
       return { top: this.arrow, bottom: this.arrow + ROW, left: this.main, right: 800 };
     }
+    if (this.atOnce !== undefined && el.hasClass("message-at-once")) {
+      return { top: this.atOnce, bottom: this.atOnce + ROW, left: this.main, right: 800 };
+    }
     // Each kind on the card has a place of its own, so none moves as others come.
     if (this.spoken && el.hasClass("message-copy")) {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
@@ -242,6 +247,14 @@ class Page {
     }
     const { top, left, right } = this.rect(el);
     await this.send(el, ["pointerdown", "pointerup", "click"], { clientX: (left + right) / 2, clientY: top + ROW / 2 });
+  }
+
+  // pressRunning clicks while the clock runs, so that what the click takes away
+  // is gone for a moment by the page's next look, as in a browser.
+  async pressRunning(el: FakeElement): Promise<void> {
+    this.tick = 0.001;
+    await this.press(el, "a click");
+    this.tick = 0;
   }
 
   async strike(el: FakeElement, key: "Enter" | " "): Promise<void> {
@@ -1254,6 +1267,70 @@ test("the second click of a double-click on an entry doesn't send the draft in t
     assert.deepEqual(page.posts, [DRAFT]);
   });
 });
+
+const BESIDE: Record<string, (page: Page) => Promise<void>> = {
+  "stays there": async () => {},
+  "then comes under it": async (page) => {
+    page.arrow = (page.arrow ?? 0) - 24;
+    await act(async () => void resizes.dispatchEvent(new Event("resize")));
+  },
+};
+
+for (const [what, change] of Object.entries(BESIDE)) {
+  test(`the second click of a double-click on an entry doesn't send the draft when the arrow comes just beside the pointer and ${what}`, async (t) => {
+    await withPage(t, async (page) => {
+      await drafted(page);
+      const entry = page.entry("one");
+      page.arrow = page.rect(entry).top + ROW / 2 + 10;
+      await page.pressRunning(entry);
+      page.now += 100;
+      await change(page);
+      page.now += 80;
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, []);
+      page.now += SETTLED;
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, [DRAFT]);
+    });
+  });
+}
+
+test("the arrow takes a click at once in a session opened from the list, away from the pointer", async (t) => {
+  await withPage(t, async (page) => {
+    await drafted(page);
+    await page.pressRunning(page.row("one"));
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [DRAFT]);
+  });
+});
+
+for (const [name, mark] of [["Decline and send", "waiting"], ["Interrupt and send", "working"]] as const) {
+  test(`the second click of a double-click on an entry doesn't press ${name}, which came under it`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await drafted(page);
+        // The arrow is elsewhere, so only this button's own guard counts.
+        page.atOnce = page.arrow;
+        page.arrow = undefined;
+        page.tasks = page.tasks.map((one) => ({ ...one, mark }));
+        await page.refresh();
+        page.now += 5000;
+        await page.press(page.entry("one"), "a click");
+        assert.equal(page.opened(), "one");
+        const button = page.find((e) => e.hasClass("message-at-once"))[0] as FakeElement;
+        assert.equal(button.textContent, name);
+        page.now += 180;
+        await page.press(button, "a click");
+        assert.deepEqual(page.posts, [], "the second click");
+        assert.equal(page.text(), DRAFT, "the draft stays");
+        page.now += SETTLED - 180;
+        await page.press(button, "a click");
+        assert.deepEqual(page.posts, [DRAFT]);
+      },
+    );
+  });
+}
 
 for (const how of ["Enter", "Space"] as const) {
   test(`the arrow takes ${how} at once in a session just opened`, async (t) => {

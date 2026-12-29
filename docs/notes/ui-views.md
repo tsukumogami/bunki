@@ -165,15 +165,22 @@ Overview would otherwise copy the message that came under it. There's one Copy f
 message, and measuring them all on every scroll costs more the longer the conversation,
 so the guard finds the first one in view by halving and measures only those in view.
 That holds as long as they stand one under the other in the page's order and none is in a
-closed or hidden part, where it has no place. One the person
-scrolls into view takes a press at once. Copy in the hand-off notice is guarded wherever
-the notice stands: `HandOffNotice` gives it a name of its own when it's given none.
+closed or hidden part, where it has no place.
+
+A Copy the person scrolls into view takes a press at once. Copy in the hand-off notice is
+guarded wherever the notice stands: `HandOffNotice` gives it a name of its own when it's
+given none.
 
 The message box's arrow (`arrow:` and the session's id) is guarded only as it arrives,
 since a session's draft is in the box as soon as the session opens, and the second click
 of a double-click would send it half written. It moves as the box grows and as a turn
 starts or ends, and it takes a press at once then: a send that did nothing would be
-worse. Only a pointer's press waits, no key and no screen reader, and one that's dropped
+worse. When the person's own click brings it, as in opening a session, it waits only
+under the pointer or within 32 pixels of it (`BESIDE`), its own size: the second click can
+be a little off, and the arrow can move under it before then. Every guarded button but a
+row, a toggle and an entry has that margin, "Decline and send" and "Interrupt and send"
+too. So a session opened from the list takes a click on the arrow at once.
+Only a pointer's press waits for the arrow, no key and no screen reader, and one that's dropped
 leaves the draft and the focus as they were. "Withdraw" on a held message and "Earlier
 messages" have no guard: a stray press puts the message back into the box, or brings in
 earlier messages.

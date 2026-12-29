@@ -54,6 +54,12 @@ const overlap = (a: Place, b: Place) =>
 
 const inside = (place: Place, { x, y }: { x: number; y: number }) => x >= place.left && x < place.right && y >= place.top && y < place.bottom;
 
+// BESIDE is how near a click a button may arrive and still wait: a double-click's
+// second click can be a little off, and the arrow can move under it before then.
+// It's the arrow's size.
+const BESIDE = 32;
+const beside = ({ top, bottom, left, right, ...rest }: Place): Place => ({ ...rest, top: top - BESIDE, bottom: bottom + BESIDE, left: left - BESIDE, right: right + BESIDE });
+
 // onEdge says whether something is the list's edge, which the person drags or
 // moves with a key.
 const onEdge = (target: EventTarget | null) => (target as Partial<Element> | null)?.getAttribute?.("role") === "separator";
@@ -97,7 +103,9 @@ type Name = string | Element;
 // them all would make every scroll dearer as a conversation grows. They stand
 // one under the other in the page's order, each with a place of its own, so the
 // first in view is found by halving, and only those in view are measured.
-// Halving would go wrong with one in a closed or hidden part of the page. One the person scrolled into view takes a press at once.
+// Halving would go wrong with one in a closed or hidden part of the page.
+//
+// A Copy the person scrolled into view takes a press at once.
 //
 // The message box's arrow waits only when it arrives, as with a session just
 // opened, whose draft a double-click would send. It moves as the box grows and
@@ -114,7 +122,8 @@ type Name = string | Element;
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
 // what they did at once themselves: with a press, as in folding a branch, but for
-// a button that a click brought under the pointer, which a double-click would
+// a button that a click brought under the pointer, or any but a row, a toggle
+// and an entry that it brought just beside it, which a double-click could
 // hit; with Esc or one of the keys in keys.ts; by emptying the search; or by
 // moving the list's edge.
 export function useSettle(): void {
@@ -249,6 +258,9 @@ export function useSettle(): void {
             continue;
           }
         } else if (AT_ONCE.test(key) ? !taken(key, place) : byPerson && known.has(key)) {
+          continue;
+        } else if (!AT_ONCE.test(key) && by !== null && by !== "key" && inside(beside(place), by)) {
+          since.set(key, now);
           continue;
         }
         if (by !== null && (by === "key" || !inside(place, by))) {
