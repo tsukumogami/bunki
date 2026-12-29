@@ -5,7 +5,8 @@ Read this before changing the app's windows, navigation, preload bridge, notific
 ## Workspaces and windows
 
 A window with no workspace, or one niwa's ready or empty answer no longer
-lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
+lists, shows the Workspaces screen (`ui/src/Chooser.tsx`), saying so in the second case.
+Below, a chooser is a window with no workspace. Any other window can change its workspace on the same screen;
 a failed read leaves the window on its workspace, and so does a workspace niwa
 only can't read right now ([ui-views.md](ui-views.md#a-workspace-niwa-cant-read)). A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
@@ -28,8 +29,8 @@ once the page holds a newer one changes nothing: `refused` in
 `ui/src/Start.tsx` counts only for the credential it was made for. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
 temporary file: `{version: 1, default, open, places}`, the workspace the person
-last picked, the windows open (at most 20) and where they were. Only a pick in
-a chooser sets `default`; a window counts as open for 1.5 seconds after it
+last picked, the windows open (at most 20) and where they were. Only a pick, in
+any window, sets `default`; a window counts as open for 1.5 seconds after it
 closes (`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it,
 and a quit keeps every window. The next start reopens each open window, or one
 on `default`, or one chooser.
@@ -65,13 +66,19 @@ the size before it kept. A quit during the change itself, or a turn to another
 workspace then, keeps the box the window was at. On the way back nothing is
 read until the window is still and, from full screen, `leave-full-screen` has
 come. Only a window whose address names a workspace is remembered, which
-includes one showing the chooser because niwa no longer lists that workspace. A
-plain chooser, the tool-check page and the stopped-core page aren't: when
+includes one whose workspace niwa no longer lists. A
+chooser, the tool-check page and the stopped-core page aren't: when
 bunki-core stops, the places are taken once more before that page loads, and
 none after.
 
-A chooser whose picked workspace has a kept place goes there, also when the
-window's address still names a workspace niwa no longer lists, fitted as at a
+A window that had a workspace stays where it is when another is picked in it: it's in
+front of the person, who doesn't expect it to jump. The app can't tell a workspace niwa no longer
+lists from any other, so such a window stays too. The picked workspace's kept place isn't
+overwritten by the pick: it stands until the window is moved or resized (`stayed` in
+`windows.ts`), and then the window's place takes over. With none kept, the window's place becomes
+the workspace's at once.
+
+A chooser whose picked workspace has a kept place goes there, fitted as at a
 start (`shows` says so, `moveTo` does it), so New window brings a closed window
 back; with none kept, the chooser's place becomes the workspace's. It goes 700
 milliseconds after the pick (`PICK_SETTLE_MS`, the figure the permission card
