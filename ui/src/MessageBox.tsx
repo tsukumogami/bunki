@@ -187,6 +187,9 @@ interface Props {
   gone?: boolean | undefined;
   // waits is what an open card waits for the person to answer.
   waits?: "question" | "permission" | undefined;
+  // waitsId is the id of that card's request or question. One that takes
+  // another's place makes the button that declines a new one to the click guard.
+  waitsId?: string | undefined;
   // drafts keeps the box's text while the person is elsewhere; without it
   // the text goes with the box.
   drafts?: Drafts | undefined;
@@ -194,7 +197,7 @@ interface Props {
 
 // MessageBox sends a message to the selected task, or holds it for the
 // turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, drafts: kept }: Props) {
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, waitsId, drafts: kept }: Props) {
   const [own] = useState(() => new Drafts());
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
@@ -204,6 +207,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // goes when the person leaves; what's about the text is in the draft's warnings.
   const [notice, setNotice] = useState<Notice | null>(null);
   const handled = useRef(new Set<string>());
+  const form = useRef<HTMLFormElement>(null);
 
   // A delivered message is shown once and its notice cleared; a returned
   // one comes back to the box with its sentence, and is taken back. handled
@@ -304,6 +308,17 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
+  // sendAtOnce puts the focus in the field once the send has answered: its
+  // button can't hold it while that runs, and goes with the text. A focus the
+  // person has put elsewhere meanwhile stays there.
+  const sendAtOnce = async (mode: SendMode, button: HTMLButtonElement) => {
+    await send(mode);
+    const on = document.activeElement;
+    if (on === null || on === document.body || on === button) {
+      form.current?.querySelectorAll("textarea")[0]?.focus();
+    }
+  };
+
   const withdraw = async (message: string) => {
     setWithdrawing(true);
     const r = await withdrawHeld(fetchFn, taskId, message);
@@ -333,6 +348,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // arrow keep their places as it does.
   return (
     <form
+      ref={form}
       className="message-box"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
@@ -409,8 +425,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
               className="message-at-once"
               title={does}
               disabled={!canSend(text, sending, lost)}
-              onClick={() => void send(atOnce)}
-              {...settles(`send:${atOnce}:${waits ?? ""}:${taskId}`)}
+              onClick={(e) => void sendAtOnce(atOnce, e.currentTarget)}
+              {...settles(`send:${atOnce}:${waits ?? ""}:${waitsId ?? ""}:${taskId}`)}
             >
               {atOnce === "decline" ? "Decline and send" : "Interrupt and send"}
             </button>

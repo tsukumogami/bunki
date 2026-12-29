@@ -2894,6 +2894,40 @@ function question(choices: number): Question {
 
 const ASKS = { mark: "waiting", wait: { kind: "question", card: false } } as const;
 
+// Both say Decline and send, in the same place, before and after.
+for (const [kind, mark, raise] of [
+  ["request", PERMISSION, (core: FakeCore, id: string) => core.cards.set("alpha", card(id, 2))],
+  ["question", ASKS, (core: FakeCore, id: string) => core.questions.set("alpha", { ...question(2), id })],
+] as const) {
+  test(`Decline and send takes no press for 700 ms after another ${kind} takes the place of the one it was for`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, mark)];
+    core.items.set("alpha", messages(12));
+    raise(core, "w1");
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await fill(page, "leave it");
+      const button = () => page.all((e) => e.hasClass("message-at-once"), "button beside the line");
+      const at = page.middle(button(), 50);
+      assert.equal(button().textContent, "Decline and send");
+
+      raise(core, "w2");
+      await page.refresh();
+      assert.equal(button().textContent, "Decline and send");
+      assert.deepEqual(page.middle(button(), 50), at, "it stands where it stood");
+      page.now += SETTLED - 10;
+      await page.clickAt(at);
+      await settle();
+      assert.deepEqual(core.sent, [], "a press meant for the first one");
+
+      page.now += 20;
+      await page.clickAt(at);
+      await settle();
+      assert.deepEqual(core.sent, ['{"text":"leave it","mode":"decline"}']);
+    });
+  });
+}
+
 // Where the pointer rests across: over Send answer, or over Dismiss. A choice
 // is under both.
 const SIDES = [ACROSS["Allow once"], ACROSS.Deny];

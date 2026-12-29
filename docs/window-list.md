@@ -858,13 +858,14 @@ was sent.
 
 Stop what a working session is doing and give it a message to act on instead. Once something is
 typed, "Interrupt and send" stands at the end of the line under the field and sends that one message
-at once.
+at once. The focus is in the field again afterwards.
 
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
 - test: `ui/test/held.test.tsx` "while the session works the arrow holds a message, and a button that's there once there's text interrupts" 4fbb4b6ca411
 - test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" e2b9c9021a8e
 - test: `ui/test/misclick.test.tsx` "the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that" ea08e5d24501
+- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" 4d579e237337
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes
   when the session replies to the message and the command was never let finish. Hosted tests
   can't show it: whether a turn really stops is up to niwa and Claude Code.
@@ -1073,13 +1074,16 @@ for something else, landing just as the question appears or moves, answers nothi
 
 When a session waits on a permission request or a question, turn it down by sending a message that
 says what to do instead. Once something is typed, "Decline and send" stands at the end of the line
-under the field and does that for this one message.
+under the field and does that for this one message. A press does nothing for 700 ms after the page
+shows another request or question in the place of the one before.
 
 - test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" fdd86f5758aa
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the line says when a message goes, and only the button beside it, which says so, declines the wait" fa09f6408106
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 549733db5941
 - test: `ui/test/misclick.test.tsx` "the button that sends at once takes no press for 700 ms after it comes or comes to do something else, nor one begun before that" ea08e5d24501
+- test: `ui/test/misclick.test.tsx` "Decline and send takes no press for 700 ms after another ${kind} takes the place of the one it was for" 10eab2d66c84
+- test: `ui/test/held.test.tsx` "${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere" 4d579e237337
 - hand: Ask the session for a command that needs permission, then decline it with a message.
   Passes when bunki no longer shows the request, the command never runs, and the session replies
   to the message. Hosted tests can't show it: only a real niwa and Claude Code end the prompt

@@ -773,6 +773,24 @@ test("Decline and send on a Waiting task sends without interrupting and says the
   await act(() => root.unmount());
 });
 
+for (const [mark, label] of [["working", "Interrupt and send"], ["waiting", "Decline and send"]] as const) {
+  test(`${label} leaves the focus in the message field once the send has answered, unless the person put it elsewhere`, async () => {
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(200, { result: "delivered", declined: [] })} mark={mark} />);
+    const field = container.querySelectorAll("textarea")[0]!;
+    let focused = 0;
+    Reflect.set(field, "focus", () => focused++);
+    await sendAtOnce(container, "stop here", label);
+    assert.equal(focused, 1, "the button went, and the focus with it");
+
+    const page = field.ownerDocument!;
+    page.activeElement = page.createElement("a");
+    await sendAtOnce(container, "and here", label);
+    page.activeElement = page.body;
+    assert.equal(focused, 1, "the focus was taken from where the person put it");
+    await act(() => root.unmount());
+  });
+}
+
 test("sendMessage reads whether a delivered message declined the request", async () => {
   const declined = await sendMessage(async () => reply(200, { result: "delivered", declined: [], request_declined: true }), "d1", "x", "decline");
   assert.deepEqual(declined, { result: "delivered", declined: [], requestDeclined: true });
