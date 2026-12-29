@@ -218,7 +218,7 @@ Switch the system between light and dark, and bunki follows, with nothing to set
 Point at a button, a row or a link and it changes, so it's clear what a click would land on. Press
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 
-- test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer and again while pressed, and nothing else" f43d4ba057f6
+- test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else" 887876f7aaa8
 - test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 3d7d9124f651
 
 ### open-only-what-i-pressed
@@ -311,12 +311,14 @@ back. The choice is kept the next time the window opens.
 ### fold-a-branch
 
 Hide everything under a session and bring it back, with an arrow that shows on its line under the
-pointer or with the focus, and at all times while it's hidden. Hidden, the session says how many
+pointer or with the focus, and at all times while it's hidden or where nothing can hover. Hidden, the session says how many
 are below it, how many of those are stuck, and whether the one being read is among them.
 
 - test: `ui/test/rail.test.tsx` "every tree node with children collapses and expands, and its whole subtree hides and comes back" 6e8e2b97046f
 - test: `ui/test/rail.test.tsx` "a collapsed node that holds the selected session says so, and one that doesn't says nothing" fb9f93382eff
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Stuck mark and the number of Stuck sessions it hides; one hiding none shows nothing" eab1bbd54001
+- test: `desktop/test/installed.test.mjs` "a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll" d6d202fc76d5
+- test: `ui/test/rail.test.tsx` "a toggle shows at all times where nothing can hover, and its ring lies inside it" ebdc462f1bab
 - test: `ui/test/rail.test.tsx` "an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row" 7f01b6a8afbb
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" e67f0f05fc09
@@ -330,12 +332,13 @@ it, the list says so. Emptying the field, or pressing Escape in it, brings the l
 with the same branches hidden and at the same place. What's typed stays when a session is picked.
 A result that just moved, or came where another button was, opens nothing for 700 ms.
 
+- test: `ui/test/findfield.test.tsx` "a layout turned to during a search stands at its top once the field is empty, and turned back at its old place" d7244030fd60
 - test: `ui/test/findfield.test.tsx` "typing a name draws one flat run of the sessions that have it, those under others too, in the list's order" 72affb9ce3b8
 - test: `ui/test/findfield.test.tsx` "a branch folded away is searched too, and is still folded once the field is empty" f2d426cbe91e
 - test: `ui/test/findfield.test.tsx` "only a session's name is searched, not its state or its id" 1196b5ac32ea
 - test: `ui/test/findfield.test.tsx` "the list goes back to its place though a shorter one can't be scrolled that far" 2046efcceb9f
 - test: `ui/test/findfield.test.tsx` "a name no session has is answered in words" e69b601d434d
-- test: `ui/test/findfield.test.tsx` "the list goes back to its place once the field is empty, and what's found is read from its top" db9e6a6846cd
+- test: `ui/test/findfield.test.tsx` "the list goes back to its place once the field is empty, and what's found is read from its top" a8876f586b11
 - test: `ui/test/findfield.test.tsx` "Escape empties the field and does nothing else, and in an empty field it does what it did" 7fe4ec97be3f
 - test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" 891b9cb57522
 - test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
@@ -358,7 +361,7 @@ at the upper edge when one item fills the view, and a message half written stays
 - test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" c26d7d4ceb13
 - test: `ui/test/fold.test.tsx` "a message half written stays in its box as the list folds, comes back and lies over the conversation" fb0a3bc0be13
 - test: `ui/test/fold.test.tsx` "the first item whose top is in view stays in place as the list folds, comes back and gets wider" 3aa158b85d87
-- test: `ui/test/fold.test.tsx` "the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes" b069a8b67468
+- test: `ui/test/fold.test.tsx` "the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes" d5aed1576050
 - test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 5e61f764cc51
 - test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" 1f705fe637b4
 - test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
@@ -381,16 +384,15 @@ whether it's folded, are the same at the next start, for each workspace.
 Tell, for each session, which of eight states it's in, by a shape and a word on its line of the
 list: Working, Waiting on you, Replied, Will resume, Stuck, Not running, Session gone or Can't
 tell. However long the session's name is, the word shows whole, but for Waiting on you, which reads
-Waiting deep in the tree, and which in a narrow list is its sign alone on a session that counts
-stuck ones it hides. The line keeps its height when what the session waits for changes.
+Waiting deep in the tree, and in a narrow list on a session that counts stuck ones it hides. The line keeps its height when what the session waits for changes.
 
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows the same shape and word in the rail's rows and in the conversation's header" 6a30321536d8
 - test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 2ca85eaa01c9
-- test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" 59798e986c7b
+- test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" fe7df1afc395
 - test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 0cb103f87d59
-- test: `ui/test/rail.test.tsx` "in a narrow list a collapsed row that counts Stuck sessions leaves Waiting on you to its gold sign, from sight alone" df9ae5f94d2d
+- test: `ui/test/rail.test.tsx` "in a narrow list a collapsed row that counts Stuck sessions reads Waiting beside its gold sign, and Waiting on you to a screen reader" e5d1cbab98b1
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 26285eeb4760
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332
@@ -473,14 +475,12 @@ shown or answered there. In a workspace with no session it offers to start one.
 When bunki can't read the window's workspace, a session, who started whom, what a session asks of a
 person or the messages it holds, read what it couldn't, while everything it could read stays listed.
 While reading what a session asks takes long, the window says it's still being read, or that what it
-shows may be out of date. When bunki lists the sessions from niwa's records directly, it says that
-too.
+shows may be out of date.
 
 - test: `ui/test/waitingscreen.test.tsx` "a tree whose needs can't be read keeps every card, and the count takes a plus and says whose" f7efefcf1878
 - test: `ui/test/waitingscreen.test.tsx` "what the count can't tell changes its number, its name and the sentences alone: every row and entry is the same, in the same order" e736961ed951
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" 3742712ede8e
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
-- test: `ui/test/page.test.tsx` "the records fallback says so above the list" 2193db8ec1e9
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListRejectsInvalidSessions" 1b7936b14524
 - test: `ui/test/page.test.tsx` "the task list shows problems and a failed refresh" a65996b77f4b
 - test: `ui/test/page.test.tsx` "a list with only problems names them and doesn't say there are no tasks" 2ed002180d4b

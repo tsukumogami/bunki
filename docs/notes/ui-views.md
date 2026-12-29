@@ -171,10 +171,16 @@ One line stands over the rows and stays while they scroll: the heading
 notice about the list, are in `.rail-scroll` under it. A list of one workspace has no
 line that names it, since the top bar does; with several, each has its line.
 Every tree node with children has
-a toggle that collapses and expands its whole subtree. It lies at the row's right
-end and takes no room from it. An open node's shows only under the pointer or with
-the focus, a collapsed one's always; the keyboard and a screen reader reach both. A
-collapsed row shows
+a toggle that collapses and expands its whole subtree. It lies over the row's right
+end, its arrow in the row's own 8 pixels after the words, and takes no room from it.
+An open node's shows only under the pointer or with the focus, a collapsed one's
+always, and every one where nothing can hover; the keyboard and a screen reader reach
+all of them. Nothing may lie over the arrow, or a part of it that's drawn doesn't fold:
+the list's scrollbar has the 8 pixels beside the rows, there whether it scrolls or not
+(`scrollbar-gutter`), and the list's edge (`.list-edge`) begins a pixel inside the
+list's right side. The list hides what's over sideways, since Chrome lays
+out a sideways bar for a moment as a branch opens, which `useSettle` takes for a
+shorter list. A collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
 selected session is marked (`holds-selected`, a dashed edge, and its count's
 title says so), and the collapsed set is kept while
@@ -257,7 +263,7 @@ window's width, what the person chose and whether they asked to see the list:
 
 - The list, beside the main area, 304 pixels wide until its edge is moved, and
   240 to 400 after that. Under 288 (`NARROW`) it's marked `narrow`: a collapsed row
-  that counts Stuck sessions shows its gold sign without the words Waiting on you,
+  that counts Stuck sessions reads Waiting beside its gold sign, not Waiting on you,
   which a screen reader still hears.
 - The bar, 80 pixels wide, with an icon and a word for each place. It's there when
   the person folded the list, and when the main area would get less than 400 pixels
@@ -323,7 +329,9 @@ While something is sought, `TaskList` draws the sessions that have it with `Flat
 and the usual rows, whatever the stored view, and leaves the view and the folded
 branches alone. So there's nothing to put back but the scroll. `useFind` reads that
 before the found rows are drawn, since a browser moves a list that got shorter at once.
-It takes the scrolling element to be the parent of `TaskList`'s own element.
+Its `list` goes on the element that scrolls, `.rail-scroll` in `TaskList`. When Tree or Flat
+turns the list into the other layout during a search, that one stands at its top once the
+field is empty, since the place that was kept is the first one's.
 
 Escape in the field empties it and stops there. Frame hears the key first, so a list laid
 over the page goes away and the text stays.

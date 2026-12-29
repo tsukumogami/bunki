@@ -38,10 +38,11 @@
   --press: var(--rail-selected-press);
 }
 
-/* Tree and Flat lie on the fill other buttons turn to, so theirs is a step on. */
+/* Tree and Flat lie on the fill other buttons turn to. Under the pointer the
+ * one that isn't chosen keeps it, and its word gets the full ink. */
 .rail-view-part {
-  --hover: var(--rail-press);
-  --press: var(--rail-selected);
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
 }
 
 .rail-view-part.chosen {
@@ -293,8 +294,7 @@ time,
   height: 100%;
 }
 
-/* The z-index keeps the branch lines' own in here. Where the scrollbar takes
- * room, a thin one leaves more of it to the names. */
+/* The z-index keeps the branch lines' own in here. */
 .rail-scroll {
   position: relative;
   z-index: 0;
@@ -304,6 +304,35 @@ time,
   padding: var(--s-1) var(--s-2) var(--s-4);
   scrollbar-width: thin;
   scrollbar-color: var(--rail-line) transparent;
+}
+
+/*
+ * The scrollbar lies in the strip beside the rows, whether the list scrolls or
+ * not, so it never covers a row's arrow. The browser's own can lie over the
+ * rows and take the presses there. Its thumb shows under the pointer. The two
+ * properties at auto leave the drawing to the rules below. Sideways the list
+ * hides what's over: a bar there, drawn for one layout as a branch opens, would
+ * change the list's height, and settle.tsx would drop the next press.
+ */
+.task-list .rail-scroll {
+  overflow-x: hidden;
+  padding-right: 0;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  scrollbar-gutter: stable;
+}
+
+.task-list .rail-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.task-list .rail-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--r-1);
+  background: transparent;
+}
+
+.task-list .rail-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--rail-line);
 }
 
 /* The bar is narrow, and its words need the width. */
@@ -317,12 +346,13 @@ time,
   padding: 0 var(--s-2) var(--s-1);
 }
 
-/* The list's edge, for a drag or the arrow keys. */
+/* The list's edge, for a drag or the arrow keys. It lies clear of the rows and
+ * of all but a pixel of the scrollbar. */
 .list-edge {
   position: absolute;
   z-index: 1;
   top: 0;
-  right: -5px;
+  right: -8px;
   bottom: 0;
   width: 9px;
   cursor: col-resize;
@@ -545,11 +575,13 @@ time,
 
 /*
  * From the third level down a name has little room beside the longest word,
- * Waiting on you, so its last two words are hidden from sight there. The gold
+ * Waiting on you, so its last two words are hidden from sight there, and in a
+ * narrow list on a collapsed row that counts Stuck sessions. The gold
  * sign says the same, assistive technology still hears the whole of it, and
  * the row's title says it in full.
  */
-.task-children .task-children .word-rest {
+.task-children .task-children .word-rest,
+.narrow .tree-stuck ~ .state-word .word-rest {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -561,19 +593,6 @@ time,
 /* A child's row has its parts closer, which gives the name 8px more. */
 .task-children .task {
   column-gap: var(--s-1);
-}
-
-/*
- * In a narrow list a collapsed row that counts Stuck sessions leaves its name
- * too little room beside Waiting on you, so there the gold sign says it alone.
- */
-.narrow .tree-stuck ~ .state-word.mark-asks {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 /* The two states that need someone stand out by their words too. */
@@ -646,15 +665,16 @@ time,
 }
 
 /*
- * The toggle starts where the row's words end and reaches to the list's edge,
- * its arrow in the strip beside the row's fill. An open node's shows under the pointer and with the
- * focus alone; the keyboard and a screen reader reach it all the same. A
- * collapsed node's always shows, since it hides something.
+ * The toggle covers the row's right end, its arrow in the 8 pixels after the
+ * row's words. An open node's shows under the pointer and with the focus alone;
+ * the keyboard and a screen reader reach it all the same. A collapsed node's
+ * always shows, since it hides something, and so does every one where nothing
+ * can hover, or a tap meant for the row would land on an arrow nobody sees.
  */
 .tree-toggle {
   position: absolute;
   top: 1px;
-  right: -8px;
+  right: 0;
   display: grid;
   justify-items: end;
   align-items: center;
@@ -674,6 +694,19 @@ time,
 .tree-toggle:focus-visible,
 .tree-toggle[aria-expanded="false"] {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .tree-toggle {
+    opacity: 1;
+  }
+}
+
+/* The ring lies inside the button, since the part that scrolls would cut it,
+ * and the ground keeps the end of the row's word from showing in it. */
+.tree-toggle:focus-visible {
+  outline-offset: -2px;
+  background: var(--rail);
 }
 
 .tree-toggle svg {
@@ -1614,6 +1647,10 @@ time,
   background: var(--rail-selected);
   color: var(--rail-ink);
   font-weight: 600;
+}
+
+.rail-view-part:hover {
+  color: var(--rail-ink);
 }
 
 /* The ring is drawn inside the button, clear of the one beside it. */

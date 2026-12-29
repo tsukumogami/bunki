@@ -55,8 +55,8 @@
   --rail-press: #CCD5E7;
   --rail-selected-hover: #F1F2F3;
   --rail-selected-press: #DEE0E3;
-  --accent-hover: #24439A;
-  --accent-press: #1C3580;
+  --accent-hover: #22418F;
+  --accent-press: #1A3476;
   --danger-hover: #8F231C;
   --danger-press: #781C16;
   --shadow: #131F3A;
@@ -113,7 +113,7 @@
     --surface: #141C30;
     --sunken: #090E1A;
     --line: #2B3756;
-    --line-strong: #6F7DA0;
+    --line-strong: #7482A8;
     --ink: #E8ECF5;
     --ink-2: #B9C4DD;
     --ink-3: #A0ACC8;
@@ -153,8 +153,8 @@
     --rail-press: #121B38;
     --rail-selected-hover: #364576;
     --rail-selected-press: #424F7E;
-    --accent-hover: #B7CAFF;
-    --accent-press: #85A5F6;
+    --accent-hover: #B4C8FF;
+    --accent-press: #86A3EE;
     --danger-hover: #FFAEA3;
     --danger-press: #EE7C6D;
     --shadow: #000000;

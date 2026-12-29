@@ -184,6 +184,9 @@ export function TaskList({
 }: Props) {
   const [view, setView] = useState<RailView>(() => viewStore?.get() ?? "tree");
   const choose = (next: RailView) => {
+    if (next !== view) {
+      find?.turned();
+    }
     setView(next);
     viewStore?.set(next);
   };
@@ -266,7 +269,6 @@ export function TaskList({
         )}
         {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
         {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
-        {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
         {/* A workspace's folder as the subject means its sessions dropped out of
             the list, which happens while the person looks elsewhere. The key
             goes by the subject, so a line isn't drawn, and said, again when one

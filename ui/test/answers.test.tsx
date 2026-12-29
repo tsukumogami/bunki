@@ -41,7 +41,9 @@ function drawn(view: ReactElement, place: Place = "main"): El {
     place === "page" ? (
       view
     ) : place === "rail" ? (
-      <aside className="column tasks">{view}</aside>
+      <div className="layout">
+        <aside className="column tasks">{view}</aside>
+      </div>
     ) : place === "panel" ? (
       <div className="layout">{view}</div>
     ) : (
@@ -128,6 +130,9 @@ const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
 const TOGGLE_MAY_CHANGE = new Set([...MAY_CHANGE, "opacity"]);
 // The word Stuck gets a lighter red on a selected row's fills, to stay readable.
 const STUCK_MAY_CHANGE = new Set([...MAY_CHANGE, "color"]);
+// Tree or Flat, whichever isn't chosen, answers the pointer with its word's ink.
+const isView = (e: El) => e.classes.has("rail-view-part");
+const VIEW_MAY_CHANGE = new Set([...MAY_CHANGE, "color"]);
 
 function inRunningText(e: El): boolean {
   let p = e.parent;
@@ -150,7 +155,7 @@ function problems(on: Sheet, e: El): string[] {
   ];
   const parts = [e, ...all(e)];
   const link = inRunningText(e);
-  const mayChange = link ? LINK_MAY_CHANGE : e.classes.has("tree-toggle") ? TOGGLE_MAY_CHANGE : MAY_CHANGE;
+  const mayChange = link ? LINK_MAY_CHANGE : e.classes.has("tree-toggle") ? TOGGLE_MAY_CHANGE : isView(e) ? VIEW_MAY_CHANGE : MAY_CHANGE;
   for (const [when, state] of looks) {
     for (const part of parts) {
       const rest = on.style(part);
@@ -168,7 +173,7 @@ function problems(on: Sheet, e: El): string[] {
   }
   // look is what answers: the fill, or a link's colour and its underline.
   const look = (state: State | null) => (link ? token(on, e, on.inherited(e, "color", state) ?? "", state) : fill(on, e, state));
-  const line = (state: State | null) => (link ? (on.style(e, state).get("text-decoration-thickness") ?? "auto") : "");
+  const line = (state: State | null) => (isView(e) ? (on.inherited(e, "color", state) ?? "") : link ? (on.style(e, state).get("text-decoration-thickness") ?? "auto") : "");
   const states = [null, looks[0]![1], looks[1]![1]] as const;
   const [rest, hover, press] = [look(states[0]), look(states[1]), look(states[2])];
   const [restLine, hoverLine, pressLine] = [line(states[0]), line(states[1]), line(states[2])];
@@ -181,7 +186,7 @@ function problems(on: Sheet, e: El): string[] {
       out.push(`in ${mode}, it has no pressed look`);
     }
   }
-  if (!link && (hover === rest || press === rest || press === hover)) {
+  if (!link && !isView(e) && (hover === rest || press === rest || press === hover)) {
     return out;
   }
   for (const [when, state] of looks) {
@@ -205,7 +210,7 @@ function problems(on: Sheet, e: El): string[] {
   return out;
 }
 
-test("every button, row and link on every view changes its fill under the pointer and again while pressed, and nothing else", () => {
+test("every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else", () => {
   let on = 0;
   let off = 0;
   const wrong = new Set<string>();
@@ -255,13 +260,15 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a tree node's toggle, a selected row's Stuck and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, and only a tree node's toggle, a selected row's Stuck, Tree and Flat, the list's scrollbar and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
+    ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb { background: var(--rail-line); }",
     ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
+    ".rail-view-part:hover { color: var(--rail-ink); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",

@@ -873,7 +873,7 @@ test("the rail keeps its lines: loading, empty, problems, records, held messages
   } as Partial<TaskListDoc>);
   await mounted(listOf(full), async (root) => {
     const said = root.textContent;
-    assert.ok(said.includes("Reading niwa's session records directly."), said);
+    assert.ok(!said.includes("records"), "where the list was read from says nothing to a person");
     assert.ok(said.includes("/work/broken: couldn't be read"), said);
     assert.ok(said.includes(HELD_UNREADABLE), said);
     assert.ok(said.includes("Messages for sessions no longer listed"), said);
@@ -1200,18 +1200,21 @@ test("a Waiting on you row says the whole word in its text and its title, and a 
       assert.equal(beside.length, ["lead", "middle"].some((n) => title(r)[0] === n) ? 1 : 0, `${title(r)[0]}: what stands beside the row`);
     }
   });
-  // It's hidden from the third level on, from sight alone.
+  // It's hidden from the third level on, and in a narrow list on a collapsed
+  // row that counts Stuck sessions, from sight alone.
   const hiding = RAIL_RULES.filter((r) => r.selectors.some((s) => s.includes(".word-rest")));
-  assert.deepEqual(hiding.map((r) => r.selectors), [[".task-children .task-children .word-rest"]]);
+  assert.deepEqual(hiding.map((r) => r.selectors), [[".task-children .task-children .word-rest", ".narrow .tree-stuck ~ .state-word .word-rest"]]);
   assert.ok(!hiding.some((r) => r.declarations.some((d) => d.property === "display" || d.property === "visibility")), "assistive technology hears it");
 });
 
-test("in a narrow list a collapsed row that counts Stuck sessions leaves Waiting on you to its gold sign, from sight alone", () => {
-  const selector = ".narrow .tree-stuck ~ .state-word.mark-asks";
+test("in a narrow list a collapsed row that counts Stuck sessions reads Waiting beside its gold sign, and Waiting on you to a screen reader", () => {
+  const selector = ".narrow .tree-stuck ~ .state-word .word-rest";
   assert.equal(declared(selector, "position"), "absolute");
   assert.equal(declared(selector, "clip-path"), "inset(50%)");
   assert.equal(declared(selector, "display"), undefined, "assistive technology hears it");
   assert.equal(declared(selector, "visibility"), undefined, "assistive technology hears it");
+  const whole = RAIL_RULES.filter((r) => r.selectors.some((s) => s.startsWith(".narrow") && !s.includes(".word-rest")));
+  assert.deepEqual(whole.map((r) => r.selectors), [], "nothing hides the rest of the word, or the sign");
 });
 
 test("an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row", () => {
@@ -1226,6 +1229,23 @@ test("an open node's toggle shows only under the pointer and with the focus, a c
   assert.deepEqual(shown.map((r) => r.selectors), [
     [".tree-node:hover > .tree-toggle", ".task:focus-visible ~ .tree-toggle", ".tree-toggle:focus-visible", '.tree-toggle[aria-expanded="false"]'],
   ]);
+});
+
+test("a toggle shows at all times where nothing can hover, and its ring lies inside it", () => {
+  const touch = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is StyleRule => n.type === "rule" && n.media === "(hover: none)");
+  assert.deepEqual(touch.map((r) => [r.selectors, r.declarations.map((d) => `${d.property}: ${d.value}`)]), [[[".tree-toggle"], ["opacity: 1"]]]);
+  assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"), "-2px", "the part that scrolls would cut a ring outside it");
+});
+
+// Where the arrow can be pressed only a browser tells: installed.test.mjs does.
+test("the list's scrollbar has the 8 pixels beside the rows to itself, scrolled or not, and no sideways one", () => {
+  const list = ".task-list .rail-scroll";
+  assert.deepEqual(
+    ["padding-right", "scrollbar-gutter", "scrollbar-width", "scrollbar-color", "overflow-x"].map((p) => declared(list, p)),
+    ["0", "stable", "auto", "auto", "hidden"],
+  );
+  assert.equal(declared(`${list}::-webkit-scrollbar`, "width"), "8px");
+  assert.equal(declared(`${list}::-webkit-scrollbar-thumb`, "background"), "transparent", "at rest it isn't seen");
 });
 
 test("a list of one workspace has no line that names it, and says it to a screen reader", async () => {

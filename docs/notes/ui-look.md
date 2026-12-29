@@ -84,7 +84,8 @@ the shape, the name and the state's word (`StateWord`), so its mark is
 `compact` and `wordless`. The name gives way first when there's no room. For
 its sake a toggle takes no room from any row, a child's row has its parts 4 pixels
 apart, not 8, and from the tree's third level down Waiting on you shows as
-"Waiting", its last two words (`word-rest`) hidden from sight alone. The installed test measures that such a row shows at least 12 characters
+"Waiting", its last two words (`word-rest`) hidden from sight alone, as in a narrow
+list on a collapsed row that counts Stuck sessions. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.
 Everything else about the session is in the row's title (`rowTitle` in
 `ui/src/TaskList.tsx`). It leaves the state's word to the row, since a screen

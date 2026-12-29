@@ -2525,6 +2525,55 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   await closeAndCheckGone(t, app, exited);
 });
 
+// The arrow of a branch lies between the row's words and the list's scrollbar and
+// edge. What's drawn of it must fold the branch, so both its outer pixels are
+// pressed. macOS can draw a scrollbar over a list that was just scrolled, so
+// they're pressed again right after a turn of the wheel, in a list that's too long.
+test("a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  // They're under the branch in the list, so it scrolls with the branch closed too.
+  const more = Array.from({ length: 40 }, (_, i) => ({ name: `harbor_page_${i}`, mark: "working", top: true, minutes: 100 + i }));
+  await win.evaluate(answerWithTree, [...DEEP_NAMES, ...more]);
+  await win.locator('.task-list li[aria-level="3"] button.task').first().waitFor({ state: "visible", timeout: 20_000 });
+  const toggle = win.locator('.task-list li[aria-level="2"] .tree-toggle').first();
+  // arrow is the sides of the arrow as drawn, its line's own width included.
+  const arrow = () =>
+    toggle.evaluate((button) => {
+      const path = button.querySelector("path");
+      const { left, right, top, bottom } = path.getBoundingClientRect();
+      const half = (Number.parseFloat(getComputedStyle(path).strokeWidth) * button.querySelector("svg").getBoundingClientRect().width) / button.querySelector("svg").viewBox.baseVal.width / 2;
+      return { left: left - half, right: right + half, y: (top + bottom) / 2 };
+    });
+  const open = () => toggle.getAttribute("aria-expanded");
+  // A branch that moved takes no press for 700 ms, and the arrow turns for 120.
+  const settled = () => win.waitForTimeout(900);
+  let down = 1;
+  for (const scrolled of [false, true]) {
+    for (const side of ["left", "right"]) {
+      for (const from of ["true", "false"]) {
+        const when = `the ${side} pixel, ${from === "true" ? "open" : "closed"}${scrolled ? ", just after a scroll" : ""}`;
+        await settled();
+        assert.equal(await open(), from, when);
+        let at = await arrow();
+        await win.mouse.move(at.left - 100, at.y);
+        if (scrolled) {
+          await win.mouse.wheel(0, 10 * down);
+          down = -down;
+          await win.waitForTimeout(150);
+          at = await arrow();
+        }
+        await win.mouse.click(side === "left" ? at.left + 0.5 : at.right - 0.5, at.y);
+        await win.waitForTimeout(50);
+        assert.equal(await open(), from === "true" ? "false" : "true", when);
+      }
+    }
+  }
+  await closeAndCheckGone(t, app, exited);
+});
+
 // Gold means "waiting on you" and nothing else. In the window, with a
 // session at its turn, nothing is gold: it reads Replied and sits under
 // Overview's Replied, uncounted, and there's no number over the list. With
