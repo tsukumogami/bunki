@@ -1721,18 +1721,21 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   assert.ok(Number(outline[1]) >= 2, "at least 2 pixels wide");
   assert.equal(value(".tasks :focus-visible", "outline-color"), "var(--rail-ink)");
   assert.equal(value(".topbar :focus-visible", "outline-color"), "var(--rail-ink)");
-  const FIELD = ".message-box > .message-field:focus-within";
-  const TYPED_IN = ".message-field textarea:focus-visible";
-  const boxShows = value(FIELD, "border-color") === "var(--accent)" && value(FIELD, "box-shadow") === "0 0 0 3px var(--accent-tint)";
-  assert.equal(value(TYPED_IN, "outline"), "2px solid transparent", "drawn where the system forces its colours, which drops the box's ring");
+  // These fields' outline is clear, since the box around each shows the focus
+  // with its edge and its ring. It isn't none: where the system forces its
+  // colours the ring isn't drawn, and the outline is.
+  const CLEAR = new Map([[".message-field textarea:focus-visible", ".message-box > .message-field:focus-within"]]);
+  for (const [field, box] of CLEAR) {
+    assert.equal(value(field, "outline"), "2px solid transparent", field);
+    assert.equal(value(box, "border-color"), "var(--accent)", box);
+    assert.equal(value(box, "box-shadow"), "0 0 0 3px var(--accent-tint)", box);
+  }
   for (const r of rules) {
     for (const d of r.declarations) {
       if (["outline", "outline-width", "outline-style", "outline-color"].includes(d.property)) {
-        // The main area takes focus only from the page, to hand it on. The
-        // message field's outline may be clear only while the box around it
-        // shows the focus, with its edge and its ring.
+        // The main area takes focus only from the page, to hand it on.
         const taken = /^(none|0)\b/.test(d.value) && !r.selectors.every((s) => s === ".main:focus");
-        const clear = /\btransparent\b/.test(d.value) && !(boxShows && r.selectors.every((s) => s === TYPED_IN));
+        const clear = /\btransparent\b/.test(d.value) && !r.selectors.every((s) => CLEAR.has(s));
         assert.ok(!taken && !clear, `${r.selectors.join(", ")} takes the outline away`);
       }
     }
