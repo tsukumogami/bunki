@@ -6,6 +6,7 @@ import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
 import { pressed } from "./keys";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "./Menu";
+import { Covered, OpenPane } from "./paneContext";
 import { PANE, USUAL_PANE, paneOf, pressPane, readPane, writePane, type Covering, type PaneChoice } from "./paneShape";
 import { PaneButton, SidePane, type PaneTab } from "./SidePane";
 
@@ -117,6 +118,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   if (covering === "opened" && pane.fits) {
     setCovering("none");
   }
+  // tab is the pane's tab the person last picked, which outlasts a fold.
+  const [tab, setTab] = useState<string | undefined>(undefined);
   const paneShown = held === undefined ? "none" : pane.shown;
   const covered = paneShown === "over";
   const beside = paneShown === "beside";
@@ -294,6 +297,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   // another view and sees to it.
   const drawnPane = useRef(paneShown);
   const paneFocused = useRef(false);
+  // opener is what in the conversation opened a pane that then covered it. The
+  // focus goes back there with the conversation, if it's still there.
+  const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (drawnPane.current === paneShown) {
       return;
@@ -304,9 +310,17 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     }
     drawnPane.current = paneShown;
     if (paneFocused.current || (paneShown === "over" && main.current?.contains(document.activeElement) === true)) {
-      paneButton.current?.focus();
+      const from = opener.current;
+      if (paneShown !== "over" && from !== null && document.contains(from) && !inHidden(from)) {
+        from.focus({ preventScroll: true });
+      } else {
+        paneButton.current?.focus();
+      }
     }
     paneFocused.current = false;
+    if (paneShown !== "over") {
+      opener.current = null;
+    }
   }, [paneShown, main]);
 
   // A press by key has a detail of 0 and lands on the control with the focus,
@@ -421,6 +435,19 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       change({ paneOpen: next.paneOpen });
     }
   };
+  // openPane is for the conversation to show a tab of the pane (paneContext.ts).
+  // It stays one function, so nothing is drawn again for it.
+  const openTab = useRef<(name: string, from: HTMLElement | null) => void>(() => {});
+  useLayoutEffect(() => {
+    openTab.current = (name, from) => {
+      setTab(name);
+      if (paneShown === "folded") {
+        opener.current = from;
+        onPaneButton();
+      }
+    };
+  });
+  const openPane = useCallback((name: string, from: HTMLElement | null) => openTab.current(name, from), []);
   // The pane beside the conversation keeps the width it's shown at while the
   // person moves the list's edge, which stops where the conversation has its
   // least. A window that narrowed the pane would otherwise give it what a
@@ -469,11 +496,15 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       {band(over)}
       {/* What the list or the pane covers can't be reached by the keyboard either. */}
       <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
-        {children}
+        <OpenPane value={openPane}>
+          <Covered value={covered}>{children}</Covered>
+        </OpenPane>
       </main>
       {held !== undefined && paneShown !== "folded" && (
         <SidePane
           tabs={held.tabs}
+          picked={tab}
+          onPick={setTab}
           session={held.session}
           over={covered}
           covered={over}
