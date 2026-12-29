@@ -718,7 +718,8 @@ The field is one line high when empty and grows to eight, then scrolls in itself
 low window it grows less, to two lines at 320 pixels high; that rule has the same
 condition as the one that makes the header, the messages and the box scroll as one.
 Everything the box shows of the focus is on the field's box (`:focus-within`), arrow
-included, so the textarea draws no outline of its own.
+included, so the textarea's own outline is transparent. It isn't `none`: where the
+system forces its own colours the box's ring isn't drawn, and that outline is.
 A switched session opens at its end. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx`, `ui/test/boxplace.test.tsx` and the reading-position
 cases in `ui/test/earlier.test.tsx` cover it, over the made-up layout in

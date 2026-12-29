@@ -1565,8 +1565,10 @@ code,
   scroll-margin-bottom: 38px;
 }
 
+/* The box around it shows the focus. Where the system forces its own colours the
+ * box's ring isn't drawn, and this line is. */
 .message-field textarea:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
 }
 
 .message-field textarea::placeholder {
