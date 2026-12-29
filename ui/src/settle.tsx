@@ -48,9 +48,10 @@ const overlap = (a: Place, b: Place) =>
   Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) >= 1;
 
 // AT_ONCE are the buttons that take a press as soon as they arrive, but for one
-// that arrives where another button just was: a list's rows, a branch's toggles
-// and Overview's entries. Any other button waits wherever it arrives.
-const AT_ONCE = /^(row|toggle|overview):/;
+// that arrives where another button just was: a list's rows, a branch's toggles,
+// Overview's entries and the workspaces' lines. Any other button waits wherever
+// it arrives.
+const AT_ONCE = /^(row|toggle|overview|workspace):/;
 
 // Name tells a button from the others: what it's for when it's guarded, and
 // the button itself when it isn't.

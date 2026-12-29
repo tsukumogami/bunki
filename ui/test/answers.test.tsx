@@ -1,6 +1,8 @@
 // Every button and row answers the pointer and a press: its fill changes
 // under the pointer and again while it's pressed, in light and in dark, and
-// nothing else about it does, so nothing moves or resizes. The views of
+// nothing else about it does, so nothing moves or resizes. Only a grey icon or
+// word around the sheet turns to ink too, and New session's edge to the accent
+// colour, neither of which takes room. The views of
 // views.tsx are rendered, every control on them is found, and the stylesheet
 // is worked out on each at rest, under the pointer and pressed (cascade.ts).
 // The colours a control then shows together have to be pairs of
@@ -124,6 +126,15 @@ function fill(on: Sheet, e: El, state: State | null): string {
 const MAY_CHANGE = new Set(["background", "fill"]);
 // What a link in running text may change. Neither takes room.
 const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
+// The two looks that go with the fill, each from and to the one colour.
+const TO_INK = new Set(["rail-fold", "icon-item", "topbar-workspace", "refresh", "new-window"]);
+function goesWithFill(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
+  const has = (classes: Set<string>) => [...classes].some((c) => e.classes.has(c));
+  return (
+    (property === "color" && has(TO_INK) && from === "var(--rail-ink-2)" && to === "var(--rail-ink)") ||
+    (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)")
+  );
+}
 
 function inRunningText(e: El): boolean {
   let p = e.parent;
@@ -152,7 +163,8 @@ function problems(on: Sheet, e: El): string[] {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        if (rest.get(property) !== now.get(property) && (isOff(e) || !mayChange.has(property))) {
+        const allowed = mayChange.has(property) || (part === e && goesWithFill(e, property, rest.get(property), now.get(property)));
+        if (rest.get(property) !== now.get(property) && (isOff(e) || !allowed)) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
       }
@@ -234,6 +246,8 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.tree-toggle", "--rail-hover --rail-press"],
     ["button.rail-new", "--rail-hover --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
+    ["button.new-window", "--rail-hover --rail-press"],
+    ["button.topbar-workspace", "--rail-hover --rail-press"],
     ["button.wordmark", "--rail-hover --rail-press"],
     ["button.setup-check", "--main-hover --main-press"],
     ["button.overview-entry", "--sheet-hover --sheet-press"],
@@ -250,13 +264,15 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and only a link in running text has rules of its own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, and only a link in running text has rules of its own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
+    ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .topbar-workspace:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover { color: var(--rail-ink); }",
+    ":root .rail-new:enabled:hover { border-color: var(--accent); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
   ]);
@@ -283,6 +299,29 @@ test("a link in running text takes no fill: its underline thickens under the poi
   // press looks like the pointer alone.
   assert.match(problems(without(":root .markdown a:hover"), links[0]!).join("\n"), /under the pointer, its background goes from none to var\(--hover\)/);
   assert.match(problems(without(":root .markdown a:active"), links[0]!).join("\n"), /in light, it has no pressed look\nin dark, it has no pressed look/);
+});
+
+test("a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may", () => {
+  const seen = new Set<string>();
+  for (const [, page] of pages) {
+    for (const e of controls(page).filter((c) => !isOff(c) && !c.classes.has("current"))) {
+      const at = (property: string) => [null, { on: e, pressed: false }, { on: e, pressed: true }].map((state) => sheet.style(e, state).get(property));
+      const kind = [...TO_INK].find((c) => e.classes.has(c));
+      if (kind !== undefined) {
+        seen.add(kind);
+        assert.deepEqual(at("color"), ["var(--rail-ink-2)", "var(--rail-ink)", "var(--rail-ink)"], describe(e));
+      }
+      if (e.classes.has("rail-new")) {
+        seen.add("rail-new");
+        assert.deepEqual(at("border-color"), [undefined, "var(--accent)", "var(--accent)"]);
+      }
+    }
+  }
+  assert.deepEqual([...seen].sort(), ["rail-new", ...TO_INK].sort());
+  const row = controls(drawn(<button className="task">a</button>, "rail"))[0]!;
+  const planted = (rule: string) => problems(readSheet(css + rule, "plant.css"), row).join("\n");
+  assert.match(planted(".task:hover {\n color: var(--rail-ink);\n}"), /under the pointer, its color goes from/);
+  assert.match(planted(".task:hover {\n border-color: var(--accent);\n}"), /under the pointer, its border-color goes from/);
 });
 
 // steps is how far two colours are apart, over the three channels.

@@ -245,6 +245,27 @@ export function chooseWorkspace(form: Form, root: string, workspaces: Workspace[
   return { ...form, workspace: root, runAs: keep ? form.runAs : PLAIN.id };
 }
 
+// Entered is what the form holds for one of the window's workspaces, and how
+// its last start stands. Changing the workspace leaves it where it is.
+interface Entered {
+  form: Form;
+  // chosen says the form's workspace is set: the window's was, once, or the
+  // person chose one.
+  chosen: boolean;
+  starting: boolean;
+  notice: StartNotice | null;
+}
+
+const NOTHING_ENTERED: Entered = { form: { workspace: "", runAs: PLAIN.id, name: "", text: "" }, chosen: false, starting: false, notice: null };
+
+// AllEntered is what the form holds for each workspace the window has shown, by
+// its root, and under "" while it has none. What was entered then goes with the
+// window to its first workspace, movedTo.
+interface AllEntered {
+  of: ReadonlyMap<string, Entered>;
+  movedTo: string | null;
+}
+
 interface Props {
   fetchFn: Fetch;
   onRefused?: (() => void) | undefined;
@@ -255,7 +276,8 @@ interface Props {
   // window's workspace.
   onStarted?: ((id: string, root: string, warnings?: StartWarnings) => void) | undefined;
   // workspace is the root the window shows, if any: the form chooses it
-  // once the workspaces document lists it, and again when it changes.
+  // once the workspaces document lists it. The form keeps what's entered for
+  // each workspace the window shows apart.
   workspace?: string | null | undefined;
   // hidden says the page isn't showing the form. It stays mounted then, so
   // its fields, a make's progress and the workspaces it reads carry on.
@@ -326,18 +348,41 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     }
   }, [workspaces, onWorkspaces]);
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
-  const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
+  // here is the workspace the window shows, as the form keeps what's entered.
+  // An answer that may come after the window changed it says whose it is.
+  const here = workspace ?? "";
+  const hereNow = useRef(here);
+  hereNow.current = here;
+  const [entered, setEntered] = useState<AllEntered>({ of: new Map(), movedTo: null });
+  const [shownFor, setShownFor] = useState(here);
+  if (shownFor !== here) {
+    setShownFor(here);
+    if (shownFor === "") {
+      setEntered({ of: new Map(entered.of).set(here, { ...(entered.of.get("") ?? NOTHING_ENTERED), chosen: false }), movedTo: here });
+    }
+  }
+  const { form, chosen: formChosen, starting, notice } = entered.of.get(here) ?? NOTHING_ENTERED;
+  const change = useCallback((whose: string, to: (was: Entered) => Partial<Entered>) => {
+    setEntered(({ of, movedTo }) => {
+      const at = whose === "" && movedTo !== null ? movedTo : whose;
+      const was = of.get(at) ?? NOTHING_ENTERED;
+      return { of: new Map(of).set(at, { ...was, ...to(was) }), movedTo };
+    });
+  }, []);
+  // chooseFirst gives a form with no workspace the first one listed.
+  const chooseFirst = useCallback(
+    (whose: string, first: Workspace | undefined) => {
+      if (first !== undefined) {
+        change(whose, ({ form: f }) => (f.workspace === "" ? { form: { ...f, workspace: first.root } } : {}));
+      }
+    },
+    [change],
+  );
   // The window's workspace is chosen once per root, as soon as the
   // workspaces document lists it. Once the open form has shown a choice that
   // waits until it's closed, so nothing changes under the person, and a choice
-  // of theirs (keepChoice) stands until the window's workspace changes.
-  const presetFor = useRef<string | null>(null);
+  // of theirs stands for as long as the page lives.
   const showed = useRef(false);
-  const windowRoot = useRef(workspace);
-  windowRoot.current = workspace;
-  const keepChoice = useCallback(() => {
-    presetFor.current = windowRoot.current ?? null;
-  }, []);
   useEffect(() => {
     if (workspaces === null || workspaces === "failed" || workspaces.workspaces.length === 0) {
       return;
@@ -347,37 +392,29 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     if (inUse) {
       return;
     }
-    if (workspace === undefined || workspace === null || presetFor.current === workspace) {
+    if (workspace === undefined || workspace === null || formChosen) {
       return;
     }
     if (!workspaces.workspaces.some((w) => w.root === workspace)) {
       return;
     }
-    presetFor.current = workspace;
     // The person didn't choose this one, so their Run as choice is kept though
     // it may not be offered here; submit sends what the form shows.
-    setForm((f) => ({ ...f, workspace }));
-  }, [workspace, workspaces, hidden]);
+    change(workspace, ({ form: f }) => ({ form: { ...f, workspace }, chosen: true }));
+  }, [workspace, workspaces, hidden, formChosen, change]);
   const changeForm = useCallback(
-    (next: Form) => {
-      if (next.workspace !== form.workspace) {
-        keepChoice();
-      }
-      setForm(next);
-    },
-    [form.workspace, keepChoice],
+    (next: Form) => change(here, (was) => ({ form: next, chosen: was.chosen || next.workspace !== was.form.workspace })),
+    [here, change],
   );
-  const [starting, setStarting] = useState(false);
-  const [notice, setNotice] = useState<StartNotice | null>(null);
   // A start closes the form and shows the new session, so its "Started."
   // line would be read only when the form is next opened, about a session
   // started some time ago. It goes once the form is hidden, and the page
   // says "Started." over what opens instead (App.tsx); a refusal stays.
   useEffect(() => {
-    if (hidden) {
-      setNotice((n) => (n?.kind === "started" ? null : n));
+    if (hidden && notice?.kind === "started") {
+      change(here, () => ({ notice: null }));
     }
-  }, [hidden, notice]);
+  }, [hidden, notice, here, change]);
   const [mode, setMode] = useState<Mode>("task");
   const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
   const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
@@ -389,9 +426,11 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const [unread, setUnread] = useState<MakeRecord[]>([]);
   const [defaultParent, setDefaultParent] = useState("");
   const live = useRef(true);
-  // busy is starting, known at once: a second submit before the form is
-  // drawn again finds it set.
-  const busy = useRef(false);
+  // busy holds the workspaces whose form is starting, known at once: a second
+  // submit before the form is drawn again finds it there.
+  const busy = useRef(new Set<string>());
+  // makingFor is whose form a finished make chooses its workspace in.
+  const makingFor = useRef(here);
   const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
   const problem = problems.find((p) => p.subject === form.workspace)?.error;
   const withheld = cannotStart(workspaces, problem, form.workspace);
@@ -436,6 +475,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // then shows the new-task form.
   const reload = useCallback(
     async (pick: (rows: Workspace[]) => Workspace | undefined) => {
+      const whose = hereNow.current;
       const r = await readWorkspaces();
       if (!live.current) {
         return;
@@ -444,15 +484,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         setWorkspaces(r.value);
         const chosen = pick(r.value.workspaces);
         if (chosen !== undefined) {
-          keepChoice();
+          change(whose, ({ form: f }) => ({ form: { ...f, workspace: chosen.root }, chosen: true }));
+        } else {
+          chooseFirst(whose, r.value.workspaces[0]);
         }
-        const first = r.value.workspaces[0];
-        setForm((f) => {
-          if (chosen !== undefined) {
-            return { ...f, workspace: chosen.root };
-          }
-          return f.workspace === "" && first !== undefined ? { ...f, workspace: first.root } : f;
-        });
       } else if (r.reason === "refused") {
         onRefused?.();
       }
@@ -461,7 +496,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setConfirming(false);
       setMode("task");
     },
-    [readWorkspaces, onRefused, keepChoice],
+    [readWorkspaces, onRefused, change, chooseFirst],
   );
 
   // ended handles a make or retry that's no longer running. One that left a
@@ -491,22 +526,17 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
           // was rather than guess at another workspace.
           const made = madeWorkspace(r.value.workspaces, last);
           if (made !== undefined) {
-            keepChoice();
+            change(makingFor.current, ({ form: f }) => ({ form: { ...f, workspace: made.root }, chosen: true }));
+          } else {
+            chooseFirst(makingFor.current, r.value.workspaces[0]);
           }
-          const first = r.value.workspaces[0];
-          setForm((f) => {
-            if (made !== undefined) {
-              return { ...f, workspace: made.root };
-            }
-            return f.workspace === "" && first !== undefined ? { ...f, workspace: first.root } : f;
-          });
         } else if (r.reason === "refused") {
           onRefused?.();
         }
       }
       setMode(next.mode);
     },
-    [readWorkspaces, onRefused, showRecord, keepChoice],
+    [readWorkspaces, onRefused, showRecord, change, chooseFirst],
   );
 
   // showWorkspaces takes one read of the workspaces document: a good one is
@@ -515,15 +545,12 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     (r: Awaited<ReturnType<typeof getWorkspaces>>) => {
       if (r.ok) {
         setWorkspaces(r.value);
-        const first = r.value.workspaces[0];
-        if (first !== undefined) {
-          setForm((f) => (f.workspace === "" ? { ...f, workspace: first.root } : f));
-        }
+        chooseFirst(hereNow.current, r.value.workspaces[0]);
       } else if (r.reason === "refused") {
         onRefused?.();
       }
     },
-    [onRefused],
+    [onRefused, chooseFirst],
   );
 
   useEffect(() => {
@@ -660,7 +687,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // openMake shows the make form and asks the core afresh for the default
   // folder, which an untouched folder takes.
   const openMake = useCallback(() => {
-    setNotice(null);
+    change(hereNow.current, () => ({ notice: null }));
     setMakeNotice(null);
     setMode("make-form");
     void getMakes(fetchFn).then((r) => {
@@ -671,7 +698,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setDefaultParent(parent);
       setFields((f) => withParent(f, parent));
     });
-  }, [fetchFn]);
+  }, [fetchFn, change]);
 
   const backToTask = useCallback(() => {
     setMakeNotice(null);
@@ -682,7 +709,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // one is live, or the new-task box if the record is gone.
   const openRecord = useCallback(
     async (id: string) => {
-      setNotice(null);
+      change(hereNow.current, () => ({ notice: null }));
       setRecordNotice(null);
       const r = await getMakes(fetchFn);
       if (!live.current) {
@@ -707,7 +734,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         await reload(() => undefined);
       }
     },
-    [fetchFn, onRefused, reload, showRecord],
+    [fetchFn, onRefused, reload, showRecord, change],
   );
 
   const retry = useCallback(
@@ -716,6 +743,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         return;
       }
       const kept = record;
+      makingFor.current = hereNow.current;
       setAsking(true);
       setRecordNotice(null);
       const r = await retryRepo(fetchFn, kept.id, repo);
@@ -788,6 +816,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }, [fetchFn, record, asking, reload, onRefused]);
 
   const makeStarted = useCallback((id: string, sent: MakeFields) => {
+    makingFor.current = hereNow.current;
     setRun({ id, kind: "make", name: sent.name.trim(), folder: sent.folder.trim(), listed: false, steps: [], repos: [] });
     setMode("making");
   }, []);
@@ -795,19 +824,19 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const submit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      if (busy.current || !canStart(form, starting, lost, withheld !== null || notFinished(workspaces, form.workspace))) {
+      if (busy.current.has(here) || !canStart(form, starting, lost, withheld !== null || notFinished(workspaces, form.workspace))) {
         return;
       }
       // A choice Run as doesn't show for the chosen workspace isn't sent.
       const sent = offeredRunAs(runAs, chosen).some((o) => o.id === form.runAs) ? form : { ...form, runAs: PLAIN.id };
-      busy.current = true;
-      setStarting(true);
-      setNotice(null);
+      busy.current.add(here);
+      change(here, () => ({ starting: true, notice: null }));
       // The person may have signed in since the pick, so gh is asked again.
       // A case the form is already showing doesn't hold the start; a new one
       // shows first, and the next press starts. An answer that's no longer
       // current means what Run as offers changed while gh was asked, so this
-      // press isn't sent as something the person didn't choose.
+      // press isn't sent as something the person didn't choose, unless it's
+      // the window that changed its workspace: this form is as it was then.
       if (opens !== null && bridge !== undefined) {
         const ask = ++githubAsk.current;
         const problem = await askGithub(bridge);
@@ -815,23 +844,21 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         if (current) {
           setGithub(problem === null ? null : { kind: opens, problem });
         }
-        if (!current || (problem !== null && problem !== githubShown)) {
-          busy.current = false;
-          setStarting(false);
+        if ((!current && hereNow.current === here) || (problem !== null && problem !== githubShown)) {
+          busy.current.delete(here);
+          change(here, () => ({ starting: false }));
           return;
         }
       }
       const r = await startTask(fetchFn, { workspace: sent.workspace, run_as: sent.runAs, text: sent.text, name: sent.name.trim() });
-      busy.current = false;
-      setStarting(false);
+      busy.current.delete(here);
       // The form keeps the person's own choice, not what stood in for it.
       const next = afterStart(form, r);
+      change(here, () => ({ starting: false, ...next }));
       if (next === null) {
         onRefused?.();
         return;
       }
-      setForm(next.form);
-      setNotice(next.notice);
       if (r.result === "started") {
         onStarted?.(r.id, sent.workspace, r.warnings);
       }
@@ -851,7 +878,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         }
       }
     },
-    [fetchFn, readWorkspaces, form, starting, lost, withheld, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
+    [fetchFn, readWorkspaces, here, change, form, starting, lost, withheld, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
   );
 
   // While a setup item is failing the form isn't drawn at all, whatever it

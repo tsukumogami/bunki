@@ -19,6 +19,7 @@ export type Go = (to: Screen) => void;
 export const OVERVIEW: Screen = { name: "overview" };
 export const WAITING: Screen = { name: "waiting" };
 export const NEW_SESSION_FORM: Screen = { name: "new-session" };
+export const WORKSPACES: Screen = { name: "workspaces" };
 
 export function sameScreen(a: Screen, b: Screen): boolean {
   return a.name === "conversation" && b.name === "conversation" ? a.id === b.id : a.name === b.name;
@@ -38,7 +39,7 @@ export function shownScreen(asked: Screen, { choosing, withheld }: { choosing: b
     return asked;
   }
   if (choosing) {
-    return { name: "workspaces" };
+    return WORKSPACES;
   }
   return asked.name === "new-session" ? OVERVIEW : asked;
 }

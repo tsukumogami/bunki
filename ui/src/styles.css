@@ -432,17 +432,29 @@ time,
   display: none;
 }
 
+/* An icon in the middle of a square. The button's word comes after it, past the
+ * square's edge, where only a screen reader finds it. */
 .refresh,
 .new-window {
-  padding: var(--s-1) var(--s-3);
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-1);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0 0 0 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-2);
   background: none;
-  color: inherit;
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  cursor: pointer;
+  color: var(--rail-ink-2);
+  white-space: nowrap;
+}
+
+.topbar .icon,
+.chooser .icon {
+  flex: none;
 }
 
 /* The list's own sentences start where its rows' marks do. */
@@ -1790,9 +1802,9 @@ time,
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: var(--s-4);
+  gap: 6px;
   padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4));
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
   color: var(--rail-ink);
   -webkit-app-region: drag;
   user-select: none;
@@ -1875,14 +1887,32 @@ time,
   color: var(--ink-2);
 }
 
+/* The workspace's name, which leads to the workspaces. A long one is cut, never
+ * the arrow after it. */
 .topbar-workspace {
-  margin: 0;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
   color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.topbar-name {
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.topbar-workspace .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
 }
 
 .topbar-fill {
@@ -2081,22 +2111,26 @@ time,
 }
 
 /*
- * Overview (Overview.tsx): one column in the middle of the main area, and in it
- * an entry of two lines for each session, under a heading for its state.
+ * Overview (Overview.tsx) and the workspaces (Chooser.tsx): one column in the
+ * middle of the main area, and in it an entry of two lines for each session,
+ * under a heading for its state, or for each workspace.
  */
-.overview {
+.overview,
+.chooser {
   max-width: 44rem;
   margin: 0 auto;
 }
 
-.overview h2 {
+.overview h2,
+.chooser h2 {
   margin: 0 0 2px;
   font-size: var(--t-title);
   line-height: var(--lh-title);
   font-weight: 600;
 }
 
-.overview-lead {
+.overview-lead,
+.chooser-lead {
   margin: 0 0 18px;
   color: var(--ink-2);
   font-size: var(--t-row);
@@ -2110,7 +2144,8 @@ time,
   font-weight: 600;
 }
 
-.overview-entry {
+.overview-entry,
+.chooser-choice {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2450,59 +2485,58 @@ time,
   margin: var(--s-1) 0 0;
 }
 
-/* The chooser: a window with no workspace, or one niwa no longer lists. */
-.chooser h2 {
-  font-size: var(--t-title);
-  line-height: var(--lh-title);
-}
-
+/* The workspaces. Their column and lines are Overview's, further up. */
 .chooser-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-  margin: var(--s-4) 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.chooser-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-1);
-  width: 100%;
-  padding: var(--s-3) var(--s-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-1);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.chooser-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.chooser-name {
-  font-weight: 600;
+.chooser-name,
+.chooser-root,
+.chooser-state {
+  display: block;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
 }
 
-.chooser-root {
+.chooser-root,
+.chooser-state {
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
 }
 
+.chooser-root.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .chooser-make {
-  padding: var(--s-1) var(--s-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-1);
+  margin-top: var(--s-3);
+  padding: 5px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
   background: none;
   color: var(--ink);
-  font: inherit;
-  cursor: pointer;
+  font-weight: 600;
 }
 
 /*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill alone changes, so nothing moves or resizes.
+ * place that says how: the fill changes, so nothing moves or resizes. Two
+ * looks go with it under the pointer, further down.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
@@ -2516,6 +2550,20 @@ time,
 :root summary:active,
 :root a:active {
   background: var(--press);
+}
+
+/* Around the sheet, a grey icon or word turns to ink, and New session's edge to
+ * the accent. */
+:root .rail-fold:enabled:hover,
+:root .icon-item:enabled:hover,
+:root .topbar-workspace:enabled:hover,
+:root .refresh:enabled:hover,
+:root .new-window:enabled:hover {
+  color: var(--rail-ink);
+}
+
+:root .rail-new:enabled:hover {
+  border-color: var(--accent);
 }
 
 /*

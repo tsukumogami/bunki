@@ -182,7 +182,9 @@
     { "fg": "--sheet", "bg": "--danger-press", "kind": "text" },
     { "fg": "--ink", "bg": "--rail", "kind": "text" },
     { "fg": "--ink-2", "bg": "--rail", "kind": "text" },
-    { "fg": "--accent", "bg": "--rail", "kind": "mark" }
+    { "fg": "--accent", "bg": "--rail", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-hover", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-press", "kind": "mark" }
   ],
   "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far"]
 }
