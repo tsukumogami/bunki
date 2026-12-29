@@ -14,7 +14,7 @@ import { placementOf, type BandInputs, type LineageByRoot, type NeedsByTop, type
 import { STOP_UNKNOWN } from "../src/NeedItem";
 import { SHORTENED, SHOW_ALL } from "../src/OpenAsk";
 import { TaskList } from "../src/TaskList";
-import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, Workspaces } from "../src/types";
+import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, WaitRecord, Workspaces } from "../src/types";
 import { LIST_MAY_LACK } from "../src/waitingCount";
 import { WaitingCount } from "../src/WaitingScreen";
 import { raiserKey, sessionWaits, type WaitRead } from "../src/waits";
@@ -550,9 +550,12 @@ test("everything a person can press on the Waiting screen is a plain button, in 
   });
 });
 
+// IN_EFFECT is a wait that hasn't ended.
+const IN_EFFECT: WaitRecord = { recorded_at: "2026-12-18T09:55:00Z", activity_hook: "seen", items: [], ended_at: null };
+
 // raiserAnswer is an ok raiser read listing ids, each blocking or not.
 function raiserAnswer(needs: [string, boolean][], over: Partial<WaitDoc> = {}): WaitRead {
-  return { state: "read", doc: { status: "ok", armed: true, wait: null, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over }, at: Date.now() };
+  return { state: "read", doc: { status: "ok", armed: true, wait: IN_EFFECT, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over }, at: Date.now() };
 }
 
 // accessibleName is what aria-labelledby names e: the text of each element
