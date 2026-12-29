@@ -113,12 +113,46 @@ func TestCallsOfARouteGoWithTheSession(t *testing.T) {
 	c.wantCall("of the late answer", ts[1].Entry.ID, late[0].ID, false)
 	c.placedNow()
 
-	// What was noted of one that's gone gives way to the listed one's.
-	c.jump(lingers)
+	// The same while niwa's list leaves the session out for a moment.
+	c.niwa.set(func() { c.niwa.result = listed("/ws:0") })
+	c.Sent()
+	c.run(3 * time.Second)
 	c.NoteCalls(before, "", late)
-	c.wantCall("of one that isn't listed", ts[1].Entry.ID, late[0].ID, false)
-	c.NoteCalls(ts[1], "", own)
-	c.wantCall("of the listed one, after another's", ts[1].Entry.ID, own[0].ID, true)
+	c.niwa.set(func() { c.niwa.result = listed("/ws:1") })
+	c.Sent()
+	c.run(3 * time.Second)
+	c.wantCall("of the one that's listed again", ts[1].Entry.ID, own[0].ID, true)
+	c.placedNow()
+
+	// What was noted before niwa named another harness session gives way to that one's.
+	c.niwa.set(func() {
+		c.niwa.result = listed("/ws:1")
+		c.niwa.result.Sessions[0].SessionID = "after"
+	})
+	c.Sent()
+	c.run(3 * time.Second)
+	now, _ := c.Tasks(t.Context())
+	if len(now) != 1 || now[0].Session.SessionID != "after" {
+		t.Fatalf("niwa lists %+v, want the session with another harness session", now)
+	}
+	c.wantCall("of the harness session before", now[0].Entry.ID, own[0].ID, false)
+	c.NoteCalls(now[0], "", late)
+	c.wantCall("of the one niwa names now", now[0].Entry.ID, late[0].ID, true)
+	c.placedNow()
+}
+
+// A late answer of a harness session niwa no longer names pushes nothing out.
+func TestALateAnswerTakesNoPlace(t *testing.T) {
+	c, ts := listing(t, maxPlaced+1)
+	own := placesOf("a", 1)
+	for _, task := range ts[:maxPlaced] {
+		c.NoteCalls(task, "", own)
+		c.jump(100 * time.Millisecond)
+	}
+	before := ts[maxPlaced]
+	before.Session.SessionID = "before"
+	c.NoteCalls(before, "", own)
+	c.wantCall("read longest ago", ts[0].Entry.ID, own[0].ID, true)
 	c.placedNow()
 }
 

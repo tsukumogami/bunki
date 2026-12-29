@@ -46,8 +46,9 @@ func (p *placedTalk) add(agent string, calls []transcript.CallPlace) {
 }
 
 // note takes in a read of task's conversation, or with agent set of that agent's, that
-// found calls. One that found none takes no place of its own. Past a bound the conversation read longest ago goes first. One that's
-// past it alone keeps what this read found, the newest calls of that.
+// found calls. One that found none takes no place of its own. Past a bound the
+// conversation read longest ago goes first. One that's past it alone keeps what this
+// read found, the newest calls of that.
 func (p *placed) note(now time.Time, task tasks.Task, agent string, calls []transcript.CallPlace) {
 	id := task.Entry.ID
 	t := p.by[id]
@@ -115,9 +116,15 @@ func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallP
 	defer l.mu.Unlock()
 	now := l.now()
 	l.placed.forget(now)
-	// An answer that took long can be of the harness session before the one niwa lists.
-	// It doesn't take the place of what's known of the listed one.
-	if p := l.placed.by[task.Entry.ID]; p == nil || sameRecord(p.task, task) || !sameRecord(p.task, l.known.byID[task.Entry.ID]) {
+	// An answer that took long can be of the harness session before the one niwa lists,
+	// whose calls nobody can ask for. While niwa lists neither, what's known stays.
+	of, listed := l.known.byID[task.Entry.ID]
+	if p := l.placed.by[task.Entry.ID]; !listed && p != nil {
+		of = p.task
+	} else if !listed {
+		of = task
+	}
+	if sameRecord(of, task) {
 		l.placed.note(now, task, agent, calls)
 	}
 	if t := l.reading(task); t != nil {
@@ -153,7 +160,8 @@ func (l *Loop) reading(task tasks.Task) *talk {
 // set of that agent's, by the id the page has for it, and which task the session is,
 // or was when niwa last listed it. The place is empty for a call that isn't known of.
 // known is false when nothing is known of the conversation: no window has it open, it's
-// no longer kept, and no route read it in the last lingers, or niwa no longer lists it.
+// no longer kept, and no route found a call in it in the last lingers, or niwa no
+// longer lists it.
 func (l *Loop) Call(id, agent, call string) (task tasks.Task, place transcript.CallPlace, known bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

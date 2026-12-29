@@ -698,7 +698,7 @@ func TestWhereCallsAreLastsAsLongAsTheWindows(t *testing.T) {
 			t.Errorf("the place of the call of agent one, asked for as %q's, is %+v", agent, place)
 		}
 	}
-	c.wantCall("for a conversation that isn't open", "d-b", "0123456789abcdef", false)
+	c.wantCall("noted with another conversation's harness session", "d-b", "0123456789abcdef", false)
 
 	c.open("d-a")
 	c.run(lingers + time.Second)

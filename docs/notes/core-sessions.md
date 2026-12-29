@@ -623,8 +623,8 @@ agent's. `{call}` is the id the conversation has for it.
   than niwa lists it. It has the loop read nothing. It holds at most 32 conversations
   and 50,000 calls in all, and the conversation read longest ago goes first. One with
   more calls than that alone keeps the newest of its last read. A read that found no
-  call takes no place, and neither does a late answer of a harness session that niwa no
-  longer lists for one it does. With ids as long as the harness's a call takes about 190
+  call takes no place, and neither does a late answer of a harness session other than
+  the one niwa lists for the session. With ids as long as the harness's a call takes about 190
   bytes, so the table at most about 9 MiB (`TestWhatPlacesCost`). The bounds count calls
   and not bytes: longer ids, or many agents with a call or two each, take more.
 - The page reads the conversation it shows every 5 seconds, in a window behind another
@@ -675,8 +675,9 @@ agent's. `{call}` is the id the conversation has for it.
 - An input is given in parts, `removed` and `added` for each edit in turn, in this order
   also when the call has them the other way round. In one over
   256 KiB a part in the middle can be missing, counted in `left_out` of the part
-  before, so a page pairs two neighbours only when that's 0. An input of over 2000
-  parts is given as its JSON, in one.
+  before, so a page pairs two neighbours only when that's 0. Two neighbours can also be
+  of two edits, when a call gives one text for each, which the harness's own don't. An
+  input of over 2000 parts is given as its JSON, in one.
 - One such read runs at once, in a place of its own (`callSlot`), so none takes a place
   from a conversation. It ends at the next line when the page has gone. One that hangs
   on a disk keeps the place, and those behind it are `unreadable` after 10 seconds. The
