@@ -266,7 +266,7 @@ time,
   flex: none;
   align-items: center;
   gap: var(--s-2);
-  padding: var(--s-1) var(--s-2);
+  padding: var(--s-1) var(--s-2) var(--s-2);
 }
 
 .rail-fold {
@@ -316,6 +316,7 @@ time,
  */
 .task-list .rail-scroll {
   overflow-x: hidden;
+  padding-top: 1px;
   padding-right: 0;
   scrollbar-width: auto;
   scrollbar-color: auto;
@@ -363,10 +364,10 @@ time,
 .menu-item {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  gap: 10px;
   width: 100%;
   height: 32px;
-  padding: 0 var(--s-2);
+  padding: 0 7px;
   border: 1px solid transparent;
   border-radius: var(--r-2);
   background: none;
@@ -385,7 +386,7 @@ time,
 /* Between the menu and the sessions, so it doesn't scroll with them. */
 .find-row {
   flex: none;
-  padding: var(--s-1) var(--s-2) var(--s-2);
+  padding: var(--s-1) var(--s-2) 6px;
 }
 
 /* The field a session's name is typed in (FindField.tsx). The label holds the
@@ -399,8 +400,11 @@ time,
 
 .find .icon {
   position: absolute;
-  top: 6px;
+  top: 8px;
   left: calc(var(--s-2) + 1px);
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
   pointer-events: none;
 }
 
@@ -409,9 +413,9 @@ time,
   box-sizing: border-box;
   width: 100%;
   height: 32px;
-  padding: 0 var(--s-2) 0 calc(var(--s-6) + var(--s-1));
+  padding: 0 var(--s-2) 0 34px;
   border: 1px solid var(--rail-line);
-  border-radius: var(--r-2);
+  border-radius: var(--r-6);
   background: none;
   color: var(--rail-ink);
 }
@@ -550,6 +554,12 @@ time,
   cursor: pointer;
 }
 
+/* The ring lies inside the row: outside it the part that scrolls would cut the
+ * first row's. */
+.task:focus-visible {
+  outline-offset: -2px;
+}
+
 .task > .mark,
 .task > .task-folded {
   flex: none;
@@ -590,8 +600,9 @@ time,
   white-space: nowrap;
 }
 
-/* A child's row has its parts closer, which gives the name 8px more. */
-.task-children .task {
+/* From the third level down a row has its parts closer, which gives the name
+ * 8px more. */
+.task-children .task-children .task {
   column-gap: var(--s-1);
 }
 
@@ -666,10 +677,11 @@ time,
 
 /*
  * The toggle is the row's last 8 pixels, after its words: any wider, it would
- * hide the end of the state's word and take its presses. An open node's shows under the pointer and with the focus alone;
- * the keyboard and a screen reader reach it all the same. A collapsed node's
- * always shows, since it hides something, and so does every one where nothing
- * can hover, or a tap meant for the row would land on an arrow nobody sees.
+ * hide the end of the state's word and take its presses. An open node's shows
+ * under the pointer and with the focus alone; the keyboard and a screen reader
+ * reach it all the same. A collapsed node's always shows, since it hides
+ * something, and so does every one where nothing can hover, or a tap meant for
+ * the row would land on an arrow nobody sees.
  */
 .tree-toggle {
   position: absolute;
@@ -1620,7 +1632,7 @@ time,
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--s-2) 0 var(--s-4);
+  padding: 2px 10px var(--s-1) var(--s-4);
 }
 
 .rail-view {
@@ -2060,10 +2072,10 @@ time,
 .rail-waiting {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  gap: 10px;
   width: 100%;
   height: 32px;
-  padding: 0 var(--s-2);
+  padding: 0 7px;
   border: 1px solid transparent;
   border-radius: var(--r-2);
   background: none;
@@ -2128,7 +2140,13 @@ time,
   border: 1px solid var(--rail-line);
   background: var(--accent-tint);
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 600;
+}
+
+.rail-new .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
 }
 
 .primary {

@@ -82,8 +82,8 @@ need's stop mark (`mark-knock`) take the surface the mark sits on.
 A row of the list is one line, 30 pixels high whatever its session waits for:
 the shape, the name and the state's word (`StateWord`), so its mark is
 `compact` and `wordless`. The name gives way first when there's no room. For
-its sake a toggle takes no room from any row, a child's row has its parts 4 pixels
-apart, not 8, and from the tree's third level down Waiting on you shows as
+its sake a toggle takes no room from any row, and from the tree's third level down a row has
+its parts 4 pixels apart, not 8, and Waiting on you shows as
 "Waiting", its last two words (`word-rest`) hidden from sight alone, as in a narrow
 list on a collapsed row that counts Stuck sessions. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.

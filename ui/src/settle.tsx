@@ -29,8 +29,8 @@ const TEXT_FIELDS = new Set(["input", "textarea"]);
 // LET_GO_MS is how long after a press is let go of its click may still come.
 const LET_GO_MS = 1000;
 
-// Place is where a guarded button is on the screen, and how far everything
-// around it was scrolled then.
+// Place is where a button is on the screen, and how far everything around it was
+// scrolled then. Every button's is kept, guarded or not.
 interface Place {
   top: number;
   bottom: number;

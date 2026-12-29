@@ -621,7 +621,7 @@ test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 
   // A taller button beside it would push the fold button down.
   assert.equal(value(".rail-new", "height"), "34px");
   // The row it's in has the same rule over the list and over the bar.
-  assert.equal(value(".fold-row", "padding"), "var(--s-1) var(--s-2)");
+  assert.equal(value(".fold-row", "padding"), "var(--s-1) var(--s-2) var(--s-2)");
   const others = rules.flatMap((rule) => (rule.type === "rule" ? rule.selectors : [])).filter((s) => /\.(fold-row|rail-fold)/.test(s) && s !== ".fold-row" && s !== ".rail-fold");
   assert.deepEqual(others, [], "a rule for one shape alone could move the button");
   // The hidden attribute hides the folded list unless a rule gives it a display.

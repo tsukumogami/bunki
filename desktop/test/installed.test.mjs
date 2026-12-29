@@ -1770,15 +1770,17 @@ function raiseRequest(t, dataDir, dir, session, command) {
 }
 
 // STILL_MS is how long a permission card, a row or an entry has to have stayed
-// in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which
-// they drop clicks after they appear or move, and a margin. Raise it with that.
+// in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which a
+// card drops clicks after it appears or moves, and a row or an entry after it
+// moves or appears where another button just was, and a margin. Raise it with that.
 const STILL_MS = 700 + 200;
 
 /**
  * Presses a button as a person would, once it has been in place long enough to
- * take a click. It's for one that came or moved by itself, as every row of the
- * first list after the app opens does. What the person's own press or key brings
- * takes a click at once, so the tests click there without this. Fails if the
+ * take a click. It's for one that may have come or moved by itself. A row that has
+ * just appeared takes a click at once, unless another button stood there less
+ * than 700 ms before, and a test can't tell whether one did. What the person's
+ * own press or key brings takes a click at once, so the tests click there without this. Fails if the
  * button keeps moving for 10 seconds.
  */
 async function pressWhenStill(button) {
