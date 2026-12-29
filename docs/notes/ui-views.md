@@ -88,6 +88,18 @@ work that has asked something reads it too. A session whose own wait is on a que
 counts for another session reads Will resume, and one whose wait is on a question
 no answer holds reads Can't tell.
 
+koto's wait names a question without saying whom it's for, so the words come from
+the needs answers (`askedOf` in `ui/src/waits.ts`), and a question reads Waiting
+on you only when one of them holds it as the person's. One it names under
+`elsewhere` reads "Waiting on" and the session's name as the list has it, and Will
+resume while the wait is armed, or "another session" when that session isn't
+listed: koto's name for it isn't shown. One no answer holds, as when the two reads
+came at different times, says "Can't tell whom it waits on". One under `settled`
+waits on nobody, so it leads no line, and the header's list has it as "Question
+(done)". Neither list is ever counted, drawn as a card or sent as a notification.
+A partial answer that names a kept question in either takes it out of the
+person's (`merged` in `ui/src/needsPoll.ts`); one it merely leaves out stays.
+
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,
 on the Waiting screen and in Overview's counts line. First comes
@@ -241,7 +253,8 @@ card beside it with what it leaves out: 500 ms (`REST_MS`) after the pointer cam
 finger never, and at once when it gets the focus from the keyboard. The card holds the
 whole name, the state's shape and word, and the sentences of `rowSentences`
 (`ui/src/rowSentences.ts`): what the session waits for or how long ago it stopped, what to do
-about a Stuck one, why it takes no messages, who started it and when, its workspace in a
+about a Stuck one (after whom it waits on, uncut, when a question that isn't known to be the
+person's leads its wait: `notForYou` in `ui/src/waits.ts`), why it takes no messages, who started it and when, its workspace in a
 list of several, and what's under it. A fact the page doesn't have is left out, and the
 time of a state only stands there where a recorded wait gives it. The row's button has the
 same sentences as its `aria-description`, so a screen reader hears them once, and the card

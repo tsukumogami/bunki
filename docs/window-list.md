@@ -519,12 +519,19 @@ the line, at once. The line keeps its height when what the session waits for cha
 ### see-what-it-waits-for
 
 When a stopped session waits for something, such as checks, another session or a time, read what
-that is, in short in the card beside its line in the list and in full on opening it.
+that is, in short in the card beside its line in the list and in full on opening it. A
+question it asked another session shows that session's name, or "another session" when that one isn't
+in the list, and never reads Waiting on you; when nothing says whom a question is for, it says so.
 
+- test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
+- test: `ui/test/elsewhere.test.tsx` "the header's list names the session a question waits on" e5605f513bff
+- test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6
+- test: `ui/test/elsewhere.test.tsx` "a question to another session never reads Waiting on you, in any state, and is never counted" 289e5e63e53c
+- test: `ui/test/elsewhere.test.tsx` "a question no answer says the addressee of can't be told, and never reads Waiting on you" 819b656d136f
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1
 - test: `ui/test/waitlines.test.tsx` "a rail row says its wait in its description, not on the row, with the wait's mark" db76a50f4308
 - test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" 6cbad4b731d4
-- test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
+- test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 1d0cdc05e848
 - test: `ui/test/sessionwait.test.ts` "a time reads H:MM today and D Mon H:MM on another day, in the viewer's zone" 9855ec1441ac
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `ui/test/rail.test.tsx` "a stopped session waiting on checks says so in its row's description and reads Will resume; a Working row's doesn't and it isn't read" a025d5bfa7df
@@ -917,7 +924,7 @@ at that place that something is left out.
 - test: `ui/test/runas.test.tsx` "a session that stopped on an unknown command says so instead of showing nothing" 9ece452012af
 - test: `core/internal/transcript/unknowncommand_test.go` "TestConversationShowsAnUnknownCommand" a55800304766
 - test: `ui/test/refresh.test.tsx` "a selected task that drops out of the list keeps its conversation until another is selected" df7e930cb834
-- test: `core/internal/api/api_test.go` "TestGuard" 56c3987bc074
+- test: `core/internal/api/api_test.go` "TestGuard" 222a3e60a814
 
 ### stay-up-to-date
 

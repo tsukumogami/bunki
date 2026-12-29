@@ -543,7 +543,7 @@ func TestAgentsReadInTheBackground(t *testing.T) {
 		if talk := h.r.src.Conversation(context.Background(), h.task, pagedata.ConversationWindow{Limit: 5}); talk.Status != pagedata.StatusOK {
 			t.Fatalf("while it reads the session's conversation is %q", talk.Status)
 		}
-		if talk, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{Limit: 5}); !ok || talk.Status != pagedata.StatusOK {
+		if talk, _, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{Limit: 5}); !ok || talk.Status != pagedata.StatusOK {
 			t.Fatalf("while it reads the agent's conversation is %q", talk.Status)
 		}
 		doc := h.list(true)
