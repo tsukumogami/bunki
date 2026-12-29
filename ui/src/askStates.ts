@@ -114,11 +114,11 @@ function answering({ answer }: AskState): boolean {
 // came of it, with a command they may still have to run. Such an ask is gone once
 // told, asked of its tree, says that the list can tell: just back in a workspace
 // it can't until the tree is read. A settled one is gone either way.
-function withPressed(trees: readonly BandTree[], told: (tree: BandTree) => boolean, before: readonly BandTree[], states: AskStates): readonly BandTree[] {
+function withPressed(trees: readonly BandTree[], told: (tree: BandTree, identity: string) => boolean, before: readonly BandTree[], states: AskStates): readonly BandTree[] {
   const here = new Set(trees.flatMap((t) => t.items.flatMap((i) => (i.kind === "need" ? [i.need.identity] : []))));
   const out = [...trees];
-  // stays is i as it's drawn on: gone, or not, as long as nobody can say.
-  const stays = (i: NeedOf, tree: BandTree): BandItem => ({ ...untoldNeed(i), ...(states.of(i.need.identity).settled === true || told(tree) ? { gone: true as const } : {}) });
+  // stays is i as it's drawn on: gone, or not, as long as nobody can say. One that was gone still is.
+  const stays = (i: NeedOf, tree: BandTree): BandItem => ({ ...untoldNeed(i), ...(states.of(i.need.identity).settled === true || told(tree, i.need.identity) ? { gone: true as const } : {}) });
   for (const tree of before) {
     const items = tree.items.flatMap((i): BandItem[] => (i.kind === "need" && !here.has(i.need.identity) && answering(states.of(i.need.identity)) ? [stays(i, tree)] : []));
     if (items.length === 0) {
@@ -165,7 +165,7 @@ export function useShownTrees(band: NeedsBand, states: AskStates, root?: string 
   }
   const last = drawn.current.get(root) ?? [];
   if (band.state !== "lost") {
-    const trees = withPressed(band.trees, (tree) => listTells(band, tree), last, states);
+    const trees = withPressed(band.trees, (tree, identity) => listTells(band, tree, identity), last, states);
     drawn.current.set(root, trees);
     kept.current = undefined;
     return trees;
@@ -178,9 +178,10 @@ export function useShownTrees(band: NeedsBand, states: AskStates, root?: string 
 }
 
 // listTells says whether an ask that band lacks has left its tree's list: not while
-// the tree has had no answer that could be read.
-function listTells(band: NeedsBand, tree: BandTree): boolean {
-  const unread = band.troubles.some(({ top, trouble }) => top.task.id === tree.top.task.id && (trouble === "reading" || trouble === "failed" || trouble === "update_koto"));
+// the tree has had no answer that could be read, or one that koto couldn't read whole and
+// that doesn't name the ask as settled or somebody else's.
+function listTells(band: NeedsBand, tree: BandTree, identity: string): boolean {
+  const unread = band.troubles.some(({ top, trouble, named }) => top.task.id === tree.top.task.id && (trouble === "reading" || trouble === "failed" || trouble === "update_koto" || (trouble === "unread" && named?.includes(identity) !== true)));
   return band.state !== "reading" && band.choosing !== true && !unread;
 }
 

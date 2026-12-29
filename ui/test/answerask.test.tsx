@@ -6,14 +6,14 @@ import { test } from "node:test";
 import { act, useEffect, useState, type ReactElement } from "react";
 import { useAnswering } from "../src/answering";
 import { answerPath, getLook, LOOKS_AT_ONCE, PRESS_TIMEOUT_MS, pressAnswer, type Pressed } from "../src/answerPress";
-import { noMore, notSentChanged, notSentGone, saidOf, SENDING, settledBy, USUAL } from "../src/answerWords";
+import { noMore, notSentChanged, notSentGone, notSentNow, saidOf, SENDING, settledBy, USUAL } from "../src/answerWords";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { NO_UNDO } from "../src/AskAnswer";
 import { SETTLE_MS } from "../src/cardPlace";
 import { useAskStates, type AskState } from "../src/askStates";
 import type { BandTree } from "../src/lineage";
-import { NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
+import { askedOf, NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
 import type { Need, Needs, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -254,7 +254,7 @@ test("only bunki-core's own word says that nothing was sent: every other end of 
 test("every end of a press has its own sentence, true with a machine or a command and without one", () => {
   const not = (reason: string, over: object = {}): Pressed => ({ result: "not_recorded", reason, ...over });
   const text = (p: Pressed, open = true) => {
-    const { lines, lead, command } = saidOf(p, YES, { identity: "anchor-lead/000000000007", open });
+    const { lines, lead, command } = saidOf(p, YES, { identity: "anchor-lead/000000000007", open, offered: open });
     return [...lines, ...(lead === undefined ? [] : [lead]), ...(command === undefined ? [] : [command])].join(" ");
   };
   const back = { text: "Send back", shortened: false };
@@ -283,7 +283,7 @@ test("every end of a press has its own sentence, true with a machine or a comman
     [not("timeout", { tryAgain: true }), /wasn't recorded\..*in time/],
     [not("throttled", { tryAgain: true }), /wasn't recorded\..*too many requests/],
     [not("denied"), /wasn't recorded\..*Check this machine's access to the store\. The question stays open\.$/],
-    [not("unreadable"), /wasn't recorded\..*The question stays open\. You can choose an answer again, or answer in the session that asked if it's still running\.$/],
+    [not("unreadable"), /wasn't recorded\..*The question stays open\. Answer in the session that asked if it's still running\.$/],
     [not("copied_home", { command: "koto mend" }), /a copy of another machine's\. Answer where the session that asked runs\. To mend this machine, run this: koto mend$/],
     [not("copied_home"), /This is the usual one\..* koto session new-home-id$/],
     [not("other_answer", { answer: back }), /Another answer stands: "Send back"\.$/],
@@ -295,7 +295,7 @@ test("every end of a press has its own sentence, true with a machine or a comman
   ];
   for (const [p, said] of rows) {
     assert.match(text(p), said, JSON.stringify(p));
-    assert.doesNotMatch(text(p, false), /stays open|choose an answer again/, `${JSON.stringify(p)}: once the question is gone`);
+    assert.doesNotMatch(text(p, false), /stays open|choose an answer again|still running/, `${JSON.stringify(p)}: once the question is gone`);
     if (p.result !== "recorded") {
       assert.doesNotMatch(text(p), /^You answered/, "only a recorded answer reads as one");
     }
@@ -303,9 +303,12 @@ test("every end of a press has its own sentence, true with a machine or a comman
       assert.match(text(p), /"Approve"/, "the card with Try again names the answer it sends");
     }
   }
+  // Without its options under it, a card doesn't say to choose one.
+  assert.match(saidOf(not("refused"), YES, { identity: "lead/1", open: true }).lines.join(" "), /The question stays open\. Answer in the session that asked if it's still running\.$/);
+  assert.equal(saidOf({ result: "recorded", notUploaded: true }, YES, { identity: "a.b~c/1", open: true }).command, "koto session flush a.b~c");
   assert.doesNotMatch(text({ result: "not_known" }), /wasn't|Nothing/, "what isn't known isn't a no");
   // Only a plain name goes into a line that's there to be pasted into a terminal.
-  for (const identity of ["a b/1", "$(x)/1", "-x/1", "none"]) {
+  for (const identity of ["a b/1", "$(x)/1", "-x/1", "~x/1", "none"]) {
     const { lead, command } = saidOf({ result: "recorded", notUploaded: true }, YES, { identity, open: true });
     assert.deepEqual([lead, command], [undefined, undefined], identity);
   }
@@ -424,9 +427,10 @@ test("no buttons without a yes from the look, or without a key; the open questio
 test("an option that needs the person's own words says where to give it, beside the ones with a button", async () => {
   const core = new FakeCore();
   const q = need("lead/q1");
-  core.needs = [{ ...q, choices: [...q.choices, { label: "Do it another way", label_shortened: false, meaning: "done", meaning_shortened: false, own_words: true }] }];
+  const more = { label_shortened: false, meaning: "done", meaning_shortened: false };
+  core.needs = [{ ...q, choices: [...q.choices, { ...more, label: "Do it another way", own_words: true }, { ...more, label: "Wait" }] }];
   await onWaiting(core, async (root) => {
-    assert.equal(place(root), 'ApproveSend back"Do it another way" needs your own words. Give that answer in the session that asked.');
+    assert.equal(place(root), 'ApproveSend back"Do it another way" needs your own words. Give that answer in the session that asked."Wait" can\'t be sent from here. Give that answer in the session that asked.');
     assert.ok(button(root, "Open the session lead"));
     await press(root, "Question lead/q1?");
     assert.equal(byClass(root, "ask-where")[0]?.textContent, PENDING_LEAD);
@@ -529,7 +533,7 @@ test("one confirmation is open at a time: choosing on another question closes th
 });
 
 test("a question that changed while its answer waited to be confirmed takes none, and the card says why", async () => {
-  const asked = { question: JSON.stringify(["Another question?", undefined, need("lead/q1").choices]) };
+  const asked = { question: askedOf(need("lead/q1", { text: "Another question?" })).question };
   const state: AskState = { open: false, all: false, look: "yes", answer: { step: "confirm", key: "approve", label: YES, asked } };
   let change: Partial<AskState> | undefined;
   const ask = <OpenAsk identity="lead/q1" need={need("lead/q1")} unchecked={false} state={state} onState={(_, c) => (change = c)} onAnswer={() => assert.fail("nothing is sent")} />;
@@ -539,10 +543,15 @@ test("a question that changed while its answer waited to be confirmed takes none
     assert.deepEqual(change, { answer: undefined });
   });
   // The same question, whose details arrive meanwhile, is no other one.
-  const same = { question: JSON.stringify([need("lead/q1").text, undefined, need("lead/q1").choices]) };
+  const same = askedOf(need("lead/q1"));
   const read = need("lead/q1", { content: { status: "read", context: { text: "Some background", shortened: false } } });
   await drawn(<OpenAsk identity="lead/q1" need={read} unchecked={false} state={{ ...state, answer: { step: "confirm", key: "approve", label: YES, asked: same } }} onState={() => {}} onAnswer={() => {}} />, async (root) => {
     assert.match(place(root), /Send the answerCancel$/);
+  });
+  // Nor is one that bunki-core offers no keys for just now.
+  const keyless = need("lead/q1", { choices: need("lead/q1").choices.map(({ key: _, ...c }) => c) });
+  await drawn(<OpenAsk identity="lead/q1" need={keyless} unchecked={false} state={{ ...state, answer: { step: "confirm", key: "approve", label: YES, asked: same } }} onState={() => {}} onAnswer={() => {}} />, async (root) => {
+    assert.equal(place(root), `${notSentNow(YES)}Dismiss`);
   });
 });
 
@@ -818,6 +827,11 @@ test("a question that left the list after an answer of which nothing is known is
       await press(root, "Send the answer");
       await round(held);
       assert.match(place(root), /no longer in the list/);
+      core.beside = { unread: true };
+      await round(held);
+      await round(held);
+      assert.match(place(root), /no longer in the list/, "a partial read later doesn't take that back");
+      core.beside = {};
       core.needs = q;
       await round(held);
       await round(held);
@@ -964,31 +978,37 @@ test("back in a workspace while its answer is on its way, the card says so and t
 });
 
 test("back in a workspace whose questions aren't read yet, nothing says that the question is no longer in the list", async () => {
-  const core = new FakeCore();
-  core.press = () => reply(200, { ...RECORDED, result: "not_known" });
-  const real = core.fetch;
-  let failing = false;
-  core.tasks = [task("lead")];
-  const fetchFn: Fetch = (input, init) => (failing && input.endsWith("/needs") ? Promise.resolve(reply(500, {})) : real(input, init));
-  const body = (held: (() => void)[]) => drawn(<App fetchFn={fetchFn} workspace={{ root: WS, choose: () => {}, open: () => {} }} />, async (root) => {
-    await openWaiting(root);
-    await press(root, "Approve");
-    await press(root, "Send the answer");
-    await round(held);
-    failing = true;
-    await change(root, OTHER_WS);
-    await round(held);
-    await change(root, WS);
-    await openWaiting(root);
-    assert.match(place(root), /^bunki can't tell whether your answer "Approve" was recorded\./);
-    assert.doesNotMatch(place(root), /no longer in the list/);
-    failing = false;
-    core.needs = [];
-    await round(held);
-    await round(held);
-    assert.match(place(root), /The question is no longer in the list\./);
-  });
-  await holdingTimers(body);
+  for (const partial of [false, true]) {
+    const core = new FakeCore();
+    core.press = () => reply(200, { ...RECORDED, result: "not_known" });
+    const real = core.fetch;
+    let failing = false;
+    const fetchFn: Fetch = (input, init) => (failing && !partial && input.endsWith("/needs") ? Promise.resolve(reply(500, {})) : real(input, init));
+    const body = (held: (() => void)[]) => drawn(<App fetchFn={fetchFn} workspace={{ root: WS, choose: () => {}, open: () => {} }} />, async (root) => {
+      await openWaiting(root);
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      await round(held);
+      failing = true;
+      if (partial) {
+        core.needs = [];
+        core.beside = { unread: true };
+      }
+      await change(root, OTHER_WS);
+      await round(held);
+      await change(root, WS);
+      await openWaiting(root);
+      assert.match(place(root), /^bunki can't tell whether your answer "Approve" was recorded\./);
+      assert.doesNotMatch(place(root), /no longer in the list/);
+      failing = false;
+      core.needs = [];
+      core.beside = {};
+      await round(held);
+      await round(held);
+      assert.match(place(root), /The question is no longer in the list\./);
+    });
+    await holdingTimers(body);
+  }
 });
 
 test("the page waits for a press longer than bunki-core may take over it", () => {
@@ -1112,6 +1132,7 @@ test("a second answer that's turned down leaves what was said of the first, and 
     [() => reply(503, {}), "Choose another answer"],
     [() => reply(200, { ...RECORDED, result: "not_recorded", reason: "not_checked", try_again: true }), "Choose another answer"],
     [() => reply(200, { ...RECORDED, result: "not_recorded", reason: "settings" }), "Dismiss"],
+    [() => reply(500, {}), "Dismiss"],
     [() => reply(200, RECORDED), undefined],
   ];
   for (const [second, back] of ends) {
@@ -1126,11 +1147,16 @@ test("a second answer that's turned down leaves what was said of the first, and 
       await press(root, "Send back");
       await press(root, "Send the answer");
       assert.equal(core.bodies.length, 2);
+      await round(held);
       assert.ok(!place(root).startsWith(cant), place(root));
+      const both = second().status === 500;
+      if (both) {
+        assert.equal(place(root), `bunki can't tell whether your answer "Send back" was recorded, nor your earlier answer "Approve".${AGAIN.replace("Your first", "Either")}`);
+      }
       await press(root, back ?? "Dismiss");
       if (back === undefined) {
         assert.equal(place(root), "");
-      } else if (back === "Dismiss") {
+      } else if (back === "Dismiss" && !both) {
         assert.equal(place(root), `${cant}The question still shows as open. Your first answer may still count: the session that asked can say what stands.Dismiss`);
       } else {
         assert.equal(place(root), `${cant}${AGAIN}`);
@@ -1146,12 +1172,73 @@ test("a refusal whose reason the page doesn't know reads as not recorded, with w
   await onWaiting(core, async (root) => {
     await press(root, "Approve");
     await press(root, "Send the answer");
-    assert.equal(place(root), "Your answer \"Approve\" wasn't recorded. koto didn't take it.The question stays open.You can choose an answer again, or answer in the session that asked if it's still running.Choose another answer");
+    assert.equal(place(root), "Your answer \"Approve\" wasn't recorded. koto didn't take it.The question stays open.You can choose an answer again, or answer in the session that asked if it's still running.Choose an answer");
     assert.doesNotMatch(root.textContent, /a_made_up_reason/);
     assert.equal(byClass(root, "waiting-card").length, 1);
     assert.equal(byClass(root, "answered-card").length, 0);
     assert.equal(byClass(root, "rail-count")[0]?.textContent, "1");
-    await press(root, "Choose another answer");
+    await press(root, "Choose an answer");
     assert.equal(place(root), "ApproveSend back");
   });
+});
+
+test("the button under a refusal: another answer beside a second try, any answer when nothing says what would help, and else Dismiss", async () => {
+  const ends: [string, string, string][] = [
+    ["unreachable", "Try againChoose another answer", "ApproveSend back"],
+    ["upload_owed", "Choose an answer", "ApproveSend back"],
+    ["refused", "Choose an answer", "ApproveSend back"],
+    ["denied", "Dismiss", "ApproveSend back"],
+    ["unreadable", "Dismiss", "ApproveSend back"],
+    ...["update_koto", "passed_on", "settings", "elsewhere", "store_mismatch", "copied_home", "not_taken"].map((r): [string, string, string] => [r, "Dismiss", ""]),
+  ];
+  for (const [reason, buttons, after] of ends) {
+    const core = new FakeCore();
+    core.press = () => reply(200, { ...RECORDED, result: "not_recorded", reason, ...(reason === "unreachable" ? { try_again: true } : {}) });
+    await onWaiting(core, async (root) => {
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      const under = elements(byClass(root, "ask-answer")[0] as FakeElement).filter((e) => e.localName === "button" && e.getAttribute("aria-label") !== "Copy the command");
+      assert.equal(under.map((e) => e.textContent).join(""), buttons, reason);
+      await click(under.at(-1), reason);
+      assert.equal(place(root), after, reason);
+    });
+  }
+});
+
+test("Try again goes when details arrive that the person hadn't seen", async () => {
+  const core = new FakeCore();
+  core.press = () => reply(200, { ...RECORDED, result: "not_recorded", reason: "unreachable", try_again: true });
+  await holdingTimers((held) =>
+    onWaiting(core, async (root) => {
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      assert.match(place(root), /Try againChoose another answer$/);
+      core.needs = [need("lead/q1", { content: { status: "read", options: [{ label: YES, key: "approve", rule: { text: "A rule.", shortened: false } }] } })];
+      await round(held);
+      assert.match(place(root), /store that keeps the session\.Choose another answer$/);
+    }),
+  );
+});
+
+test("a card keeps its gold edge while an answer to a question that left the list is on its way, and after it neither the edge nor the waiting word", async () => {
+  const core = new FakeCore();
+  let end: (r: Response) => void = () => {};
+  core.press = () => new Promise((resolve) => (end = resolve));
+  await holdingTimers((held) =>
+    onWaiting(core, async (root) => {
+      await press(root, "Approve");
+      // The page's reads alone, not its limit on the press.
+      const reads = held.splice(0);
+      await press(root, "Send the answer");
+      core.needs = [];
+      await round(reads);
+      assert.equal(place(root), SENDING);
+      assert.equal(byClass(root, "waiting-card").length, 1);
+      await act(async () => end(reply(200, RECORDED)));
+      await settle();
+      assert.equal(byClass(root, "waiting-card").length, 0);
+      assert.equal(byClass(root, "answered-card").length, 1);
+      assert.notEqual(byClass(root, "waiting-word")[0]?.textContent, "Waiting on you");
+    }),
+  );
 });

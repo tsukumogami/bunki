@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { noMore, notSentChanged, notSentGone, quoted, saidOf, SENDING } from "./answerWords";
+import { noMore, notSentChanged, notSentGone, notSentNow, quoted, saidOf, SENDING } from "./answerWords";
 import type { AskedText, AskState } from "./askStates";
 import { useEscape } from "./escapeKey";
 import type { ShownText } from "./types";
@@ -39,9 +39,11 @@ export function takesAnswers(state: AskState, options: readonly { key?: string |
 }
 
 // changed says whether a question reads otherwise than when the person picked an
-// answer to it. Details that were still being read then may arrive.
-function changed(was: AskedText | undefined, now: AskedText): boolean {
-  return was !== undefined && (was.question !== now.question || (was.details !== undefined && now.details !== undefined && was.details !== now.details));
+// answer to it. Details that were still being read then may arrive while they're asked
+// whether to send it, since they're drawn over the button. "Try again" asks nothing, so
+// for that one they count as a change.
+function changed(was: AskedText | undefined, now: AskedText, arrived: "arrived may" | "arrived counts"): boolean {
+  return was !== undefined && (was.question !== now.question || (now.details !== undefined && was.details !== now.details && (was.details !== undefined || arrived === "arrived counts")));
 }
 
 interface Props {
@@ -103,7 +105,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   };
 
   const confirming = answer?.step === "confirm" ? answer : undefined;
-  const stopped = confirming === undefined ? undefined : gone ? notSentGone(confirming.label) : picked === undefined || changed(confirming.asked, asked) ? notSentChanged(confirming.label) : undefined;
+  const stopped = confirming === undefined ? undefined : gone ? notSentGone(confirming.label) : changed(confirming.asked, asked, "arrived may") ? notSentChanged(confirming.label) : picked === undefined ? notSentNow(confirming.label) : undefined;
   const confirms = confirming !== undefined && stopped === undefined;
   const cancel = () => {
     if (confirming !== undefined) {
@@ -122,7 +124,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
     at?.focus({ preventScroll: true });
   });
 
-  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes }) : undefined;
+  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes, earlier: answer.before?.label }) : undefined;
   const pressed = answer?.step === "done" ? answer.pressed : undefined;
   // Of an answer that may be recorded, the options come back only once the
   // question was read again, and until then there's nothing to press.
@@ -130,7 +132,10 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   const reread = answer?.step === "done" && answer.reread === true;
   const again = pressed?.result === "not_recorded" && pressed.tryAgain === true;
   const owed = pressed?.result === "not_recorded" && pressed.reason === "upload_owed";
-  const back = !takes ? DISMISS : owed || stopped !== undefined ? CHOOSE : pressed?.result === "not_sent" || (pressed?.result === "not_recorded" && !noMore(pressed)) ? CHOOSE_ANOTHER : DISMISS;
+  // Another answer is offered where the one pressed may be sent again beside it, or never
+  // went. After an owed upload, or a refusal that doesn't say what would help, any answer may
+  // do, the same one too. After a refusal that names what's wrong, another answer wouldn't help.
+  const back = !takes ? DISMISS : owed || stopped !== undefined || said?.choose === true ? CHOOSE : again || pressed?.result === "not_sent" ? CHOOSE_ANOTHER : DISMISS;
   const dismiss = () => {
     const over = pressed !== undefined && noMore(pressed);
     const change: Partial<AskState> = { answer: answer?.before, ...(over && !gone ? { look: "no" } : {}) };
@@ -165,7 +170,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
       )}
       {(said !== undefined || stopped !== undefined) && !unknown && (
         <div className="ask-options">
-          {again && picked !== undefined && !changed(answer?.asked, asked) && (
+          {again && picked !== undefined && !changed(answer?.asked, asked, "arrived counts") && (
             <button type="button" key="again" disabled={off} onClick={send}>
               {TRY_AGAIN}
             </button>

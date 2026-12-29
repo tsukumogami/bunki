@@ -207,7 +207,7 @@ export function useAnswering(states: AskStates, options: Options): Answering {
         return;
       }
       // An earlier answer that may be recorded still may be, unless this one settled it.
-      const stands = settledBy(pressed) || pressed.result === "not_known" ? undefined : before;
+      const stands = settledBy(pressed) ? undefined : before;
       now.change(identity, { answer: { step: "done", key, label, asked, before: stands, pressed }, copied: undefined, ...(settledBy(pressed) ? { settled: true } : {}) });
       latest.current.onAnswered?.();
       if (pressed.result === "not_known") {

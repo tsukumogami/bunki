@@ -342,12 +342,14 @@ The first press picks an option and sends nothing. The place then asks whether t
 answer, with the option's own reason, whole, and the rule it sets for later, where it has
 them, and "Send the answer" sends it once. One question at a time asks that: choosing on
 another closes the first. If the question goes or reads otherwise meanwhile, that answer isn't
-sent and the place says why. Details that were still being read then may arrive. Nothing takes an
-answer back, so that's the one question the page asks. Then the place says what came of it,
+sent and the place says why. Details that were still being read then may arrive.
+While bunki-core offers no key for the answer, the place says that it can't be sent just now.
+Nothing takes an answer back, so that's the one question the page asks. Then the place says what came of it,
 and keeps saying it until the person puts it away or answers again. Leaving the screen drops
 two things: an answer that wasn't sent yet, and the plain word that one was recorded. "Try
 again" is there only when bunki-core says a second try may help (`try_again`), the question
-is still listed and it reads as it did when the person picked the answer (`asked`). It's a new press: the page never sends an answer again by itself, and the
+is still listed and it reads as it did when the person picked the answer (`asked`), with no
+details that came since. It's a new press: the page never sends an answer again by itself, and the
 sentence over it names the answer it sends.
 
 Of an answer that bunki-core can't tell was recorded, there's nothing to press until the
@@ -355,7 +357,8 @@ question has been read again (`reread` in `ui/src/answering.ts`). Still open, it
 back under what was said, with Dismiss. Picking one and not sending it, by Cancel, by choosing
 on another question or by leaving the screen, brings back what was said of the first answer,
 since that one may be recorded. So does putting away the word on a second answer that was turned
-down or not recorded (`before`). Gone from the list, the place says so and points to the
+down or not recorded (`before`). When bunki-core can't tell of the second one either, the place
+names both, and Dismiss goes back to the first. Gone from the list, the place says so and points to the
 session. A partial answer that names it under `settled` or `elsewhere` says it's gone too
 (`standing`), and neither list ever makes the page say that it's answered: a withdrawn
 question is settled as well. One that comes back to the list is read again. The list's own
@@ -365,10 +368,10 @@ What came of a press is kept in the window's memory alone: after a reload a comm
 run is gone. It's kept by workspace (`useAskStates`). In another workspace nothing of it shows,
 and back in the first one its answers are there: those on their way, those that ended meanwhile,
 and those that weren't put away. Until that workspace's questions have been read, nothing says
-that one of them left the list (`listTells`).
+that one of them left the list (`listTells`), and a partial read says so only of one it names.
 
 `ui/src/answerPress.ts` has both requests and `ui/src/answerWords.ts` a sentence
-for each result and reason. Four rules hold there:
+for each result and reason. Five rules hold there:
 
 - The page says a question is answered only from what bunki-core said of a
   press, never because the question left the list.
@@ -377,6 +380,9 @@ for each result and reason. Four rules hold there:
   connection, a 500 or a reply that can't be read is "bunki can't tell".
 - A reason the page has no words for reads as not recorded, with what the person can do
   next, and its code is never shown. A result it doesn't know is "bunki can't tell".
+- "Choose another answer" stands beside "Try again" or after an answer that was never sent.
+  A refusal that names what's wrong has Dismiss alone, since another answer wouldn't help,
+  and one that doesn't has "Choose an answer": the same one may do.
 - A machine or a command that isn't in the reply may be one that koto gave and bunki-core
   left out. No sentence says that koto gave none. In place of a command stands the one
   koto usually gives, built from the question's identity, and said to be the usual one.

@@ -543,12 +543,13 @@ function troublesOf(read: TreeRead | undefined): ReadTrouble[] {
 // said of that workspace only, and choosing that the window has yet to choose
 // one; App sets both. troubles are the top sessions whose needs weren't read
 // whole, with an item or without, each with why: a tree without an item is in
-// no other list here, and the count can't say nobody waits while there's one.
+// no other list here, and the count can't say nobody waits while there's one. named is
+// what a partial answer names as settled or as waiting on somebody else, where it does.
 export interface NeedsBand {
   inWorkspace?: boolean;
   choosing?: boolean;
   trees: BandTree[];
-  troubles: { top: Placed; trouble: ReadTrouble }[];
+  troubles: { top: Placed; trouble: ReadTrouble; named?: string[] }[];
   count: number;
   state: BandState;
   listShort: boolean;
@@ -751,7 +752,8 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     if (read === undefined) {
       reading = true;
     }
-    troubles.push(...troublesOf(read).map((trouble) => ({ top: place(tree.top), trouble })));
+    const named = read?.state === "ok" ? [...(read.settled ?? []), ...(read.elsewhere ?? []).map((q) => q.identity)] : [];
+    troubles.push(...troublesOf(read).map((trouble) => ({ top: place(tree.top), trouble, ...(trouble === "unread" && named.length > 0 ? { named } : {}) })));
     const open = tree.needs;
     const mergedWith = new Map<string, TaskEntry>();
     const waits: BandItem[] = [];

@@ -121,11 +121,13 @@ export function optionsOf(need: Need): Option[] {
 }
 
 // askedOf is the ask's words, to tell whether it changed while the person was asked
-// whether to send an answer to it.
+// whether to send an answer to it. A choice's key isn't one of its words: bunki-core offers
+// none while it reads the question's details again.
 export function askedOf(need: Need): AskedText {
+  const words = (of: unknown) => JSON.stringify(of, (name, value: unknown) => (name === "key" || name === "own_words" ? undefined : value));
   return {
-    question: JSON.stringify([need.text, need.full_text, need.choices]),
-    details: need.content?.status === "read" ? JSON.stringify(need.content) : undefined,
+    question: words([need.text, need.full_text, need.choices]),
+    details: need.content?.status === "read" ? words(need.content) : undefined,
   };
 }
 

@@ -7,26 +7,29 @@ import type { ShownText } from "./types";
 // the question left the list. A machine's name or a command that isn't there may
 // be one koto named and bunki doesn't show, so no sentence says that koto named
 // none. In place of a command that isn't there stands the one koto usually
-// gives.
+// gives. That one may not be what's needed, as when two copies of a session differ, so
+// the line before it says that its own output tells what to do.
 
 export const SENDING = "Sending the answer. This can take a minute and a half.";
 
 // Said is what the card says: its sentences, and the line before a command when
-// there's one to run.
+// there's one to run. choose says that the sentences ask the person to choose an answer again.
 export interface Said {
   lines: string[];
   lead?: string;
   command?: string;
+  choose?: true;
 }
 
 // Asked is what the sentences need to know of the question: its identity, whether
-// it's still in the list, whether it was read again since the press, and whether its
-// options are offered under the sentence.
+// it's still in the list, whether it was read again since the press, whether its
+// options are offered under the sentence, and an earlier answer to it that may be recorded.
 export interface Asked {
   identity: string;
   open: boolean;
   reread?: boolean | undefined;
   offered?: boolean | undefined;
+  earlier?: ShownText | undefined;
 }
 
 // quoted is an answer's label as a sentence names it, whole when it's there.
@@ -37,9 +40,10 @@ export const PENDING = "/shirabe:pending";
 
 const IN_SESSION = "Answer in the session that asked.";
 const STAYS_OPEN = "The question stays open.";
-// CHOOSE_AGAIN is what a person can do after a refusal that says nothing of what would
-// help, one that this page doesn't know included.
+// CHOOSE_AGAIN and IF_RUNNING are what a person can do after a refusal that says nothing of
+// what would help, one that this page doesn't know included.
 const CHOOSE_AGAIN = "You can choose an answer again, or answer in the session that asked if it's still running.";
+const IF_RUNNING = "Answer in the session that asked if it's still running.";
 const NEW_HOME = "koto session new-home-id";
 
 // USUAL stands before the command koto usually gives, when the reply has none.
@@ -50,7 +54,7 @@ export const USUAL = "bunki has no command from koto that it can show. This is t
 // line that's there to be pasted into a terminal.
 function flush(identity: string): string | undefined {
   const session = identity.slice(0, Math.max(0, identity.lastIndexOf("/")));
-  return /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(session) ? `koto session flush ${session}` : undefined;
+  return /^[A-Za-z0-9_][A-Za-z0-9_.~-]*$/.test(session) ? `koto session flush ${session}` : undefined;
 }
 
 // toRun is the command of a reply, or else the usual one, with the line before it.
@@ -66,6 +70,9 @@ function toRun(command: string | undefined, lead: string, usual: string | undefi
 // an earlier answer to the question may have been sent.
 export const notSentGone = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. The question is no longer in the list.`;
 export const notSentChanged = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. The question changed before you sent it.`;
+// notSentNow is for the time bunki-core offers no key for the answer, as while it reads the
+// question's details again.
+export const notSentNow = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. bunki can't send it just now.`;
 
 // settledBy says whether what came of a press shows that the question is no
 // longer open.
@@ -74,14 +81,15 @@ export function settledBy(p: Pressed): boolean {
 }
 
 // noMore says that bunki can't take an answer to the question at all, so the
-// options don't come back after it.
+// options don't come back after it. After copied_home it could once the machine is mended,
+// but the question is only looked at again when the window comes back to its workspace.
 export function noMore(p: Pressed): boolean {
   return p.result === "not_recorded" && ["update_koto", "passed_on", "settings", "elsewhere", "store_mismatch", "copied_home", "not_taken"].includes(p.reason ?? "");
 }
 
 // saidOf puts what came of a press into sentences. label is the answer that was
 // pressed, which every sentence names that has "Try again" under it.
-export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, offered }: Asked): Said {
+export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, offered, earlier }: Asked): Said {
   const yours = `Your answer ${quoted(label)}`;
   const stays = open ? [STAYS_OPEN] : [];
   switch (p.result) {
@@ -95,8 +103,10 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
     }
     case "answered":
       return { lines: [p.reason === "closed" ? "This question was closed without an answer." : p.answer === undefined ? "This question was already answered." : `This question was already answered: ${quoted(p.answer)}.`, "Nothing was sent."] };
-    case "not_known":
-      return { lines: [`bunki can't tell whether your answer ${quoted(label)} was recorded.`, !open ? "The question is no longer in the list. The session that asked can say what stands." : reread === true ? `The question still shows as open${offered === true ? ", so you can answer it again. Your first answer may still count." : ". Your first answer may still count: the session that asked can say what stands."}` : "bunki is reading the question again."] };
+    case "not_known": {
+      const may = `${earlier === undefined ? "Your first" : "Either"} answer may still count`;
+      return { lines: [`bunki can't tell whether your answer ${quoted(label)} was recorded${earlier === undefined ? "" : `, nor your earlier answer ${quoted(earlier)}`}.`, !open ? "The question is no longer in the list. The session that asked can say what stands." : reread === true ? `The question still shows as open${offered === true ? `, so you can answer it again. ${may}.` : `. ${may}: the session that asked can say what stands.`}` : "bunki is reading the question again."] };
+    }
     case "not_sent":
       switch (p.why) {
         case "gone":
@@ -136,7 +146,7 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
     case "denied":
       return { lines: [`${yours} wasn't recorded. The store that keeps the session refused this machine.`, "Check this machine's access to the store.", ...stays] };
     case "unreadable":
-      return { lines: [`${yours} wasn't recorded. koto couldn't tell where the session that asked is kept.`, ...stays, ...(open ? [CHOOSE_AGAIN] : [])] };
+      return { lines: [`${yours} wasn't recorded. koto couldn't tell where the session that asked is kept.`, ...stays, ...(open ? [IF_RUNNING] : [])] };
     case "copied_home":
       return {
         lines: [`${yours} wasn't recorded. This machine's koto folder is a copy of another machine's.`, "Answer where the session that asked runs."],
@@ -149,6 +159,6 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
     case "not_taken":
       return { lines: [`${yours} wasn't recorded. koto takes no answer to this question any more, and doesn't say why.`] };
     default:
-      return { lines: [`${yours} wasn't recorded. koto didn't take it.`, ...stays, ...(open ? [CHOOSE_AGAIN] : [])] };
+      return { lines: [`${yours} wasn't recorded. koto didn't take it.`, ...stays, ...(!open ? [] : [offered === true ? CHOOSE_AGAIN : IF_RUNNING])], ...(offered === true ? { choose: true } : {}) };
   }
 }
