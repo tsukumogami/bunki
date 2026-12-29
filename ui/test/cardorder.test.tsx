@@ -5,7 +5,7 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
-import { CONVERSATION_RETRY_MS, type Fetch } from "../src/api";
+import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
 import { ORDER_WAIT_MS } from "../src/cardOrder";
@@ -575,25 +575,4 @@ test("the conversations are read one at a time, two when one is slow and never t
       assert.equal(elements(page.root).some((e) => e.textContent === "Loading..."), false);
     },
   );
-});
-
-test("a session opened while others hold both of the core's places is asked for again, and only then said to have failed", async (t) => {
-  for (const frees of [true, false]) {
-    await withPage(
-      t,
-      (page) => page.question("asks", 4, 90),
-      async (page) => {
-        await page.pass(LONG_AFTER);
-        page.slots = 0;
-        await page.press(byClass(page.card("asks"), "waiting-card-heading")[0]);
-        const lost = () => page.root.textContent.includes("bunki isn't responding.");
-        assert.equal(lost(), false);
-        page.slots = frees ? 2 : 0;
-        for (let i = 0; i < 4; i++) {
-          await page.pass(CONVERSATION_RETRY_MS);
-        }
-        assert.equal(lost(), !frees);
-      },
-    );
-  }
 });

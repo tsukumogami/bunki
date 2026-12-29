@@ -379,8 +379,7 @@ one read at a time and those with no answer yet
 first, with a second one beside a read that takes longer than a quarter of a
 second, since bunki-core answers 503 to a conversation read past its two
 slots (`useConversations` in `ui/src/conversations.ts`). Leaving the view ends
-its reads, and `getConversation` asks again after a 503, a few times within a
-second, so a session opened meanwhile isn't said not to answer. On the home view a
+its reads, so they don't keep both places from the session opened next. On the home view a
 session with a permission request bunki holds shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows
 the last line with words of its last closing
