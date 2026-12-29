@@ -89,7 +89,7 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
       onClick={() => fold.onToggle(node.task.id)}
       {...settles(`toggle:${node.task.id}`)}
     >
-      <svg width="9" height="9" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <svg width="8" height="8" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
