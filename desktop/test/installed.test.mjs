@@ -3372,8 +3372,8 @@ test("the window opens on Overview, the keyboard reaches every control with its 
     assert.equal(await selectedRows(), 0, `${key} on the wordmark left a row marked selected`);
   }
 
-  // A second click on the selected session's row leaves its conversation, and so do a
-  // double-click and Enter.
+  // After a second click on the selected session's row its conversation still shows, and
+  // so it does after a double-click and Enter.
   await row.click();
   await conversation.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await box.inputValue(), "typed and not sent", "the message box didn't keep its unsent text");
