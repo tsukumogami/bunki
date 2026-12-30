@@ -158,6 +158,26 @@ for (const [mark, plain, atOnce] of [
   });
 }
 
+// On a Mac, Control-click opens the button's menu: the browser sends contextmenu then, and
+// no click.
+test("Control-click on the arrow on a Mac sends nothing, and the browser shows its menu", async (t) => {
+  t.mock.getter(navigator, "platform", () => "MacIntel");
+  const posts: unknown[] = [];
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async (...all) => (posts.push(all), reply(200, { result: "held", declined: [] }))} mark="working" />);
+  await typeIn(container, "heron");
+  const events = ["pointerdown", "mousedown", "contextmenu", "pointerup", "mouseup"].map((type) => new FakeEvent(type, { ctrlKey: true }));
+  await act(async () => {
+    for (const event of events) {
+      arrowOf(container).dispatchEvent(event);
+    }
+  });
+  await settle();
+  assert.equal(posts.length, 0, "messages sent");
+  assert.equal(events.find((e) => e.type === "contextmenu")?.defaultPrevented, false, "the menu opens");
+  assert.equal(valueOf(container), "heron", "the text stays");
+  await act(() => root.unmount());
+});
+
 for (const [what, init, own] of [
   ["Shift", { shiftKey: true }, true],
   ["Shift and Control", { shiftKey: true, ctrlKey: true }, true],
@@ -973,6 +993,26 @@ for (const [label, mark, waitsId, body] of [
     await settle();
     assert.ok(bubbleOf(container)?.textContent.endsWith("Sent"), container.textContent);
     assert.equal(core.asked.filter((one) => one.startsWith("POST")).length, 1);
+    await act(() => root.unmount());
+  });
+}
+
+for (const [label, mark, waitsId] of [
+  [INTERRUPT_NOW, "working", undefined],
+  [DECLINE_AND_SEND, "waiting", "r7"],
+] as const) {
+  test(`${label} pressed twice before the first answer sends once`, async () => {
+    const core = new NowCore(200, { result: "delivered", declined: [] });
+    const { container, root } = await render(core.box(waiting, mark, undefined, undefined, waitsId));
+    const button = () => elements(container).find((e) => e.textContent === label && e.localName === "button");
+    assert.ok(button(), label);
+    for (let press = 0; press < 2; press++) {
+      await act(async () => void button()?.dispatchEvent(new FakeEvent("click")));
+    }
+    core.go();
+    await settle();
+    const sends = core.asked.filter((one) => one.startsWith("POST"));
+    assert.equal(sends.length, 1, `${sends.length} sends where one was expected: ${sends.join(", ")}`);
     await act(() => root.unmount());
   });
 }
