@@ -143,8 +143,8 @@ answer under another listed task's id and two the guard refuses apply
 nothing) and one allowed, one answered in the session whose card two
 task-list readings close, a second request refused while one is held and a
 third replacing it after one reading out of `waiting`, one declined by a
-message sent with "Decline and send" (a plain retask, the hook exiting 0 with
-no output) and one allowed while a message held behind its card waits past
+message that was held first and then sent by its id with the request's (a plain
+retask, the hook exiting 0 with no output) and one allowed while a message held behind its card waits past
 the held loop's 10-second fallback, delivered once the card is answered and
 the turn has ended, each ending in its line in the conversation, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
 retry that clones it. The sentinel then interrupts the core and fails unless it
@@ -445,7 +445,9 @@ The bunki-core it starts, on a free port and never 7471, runs:
   before
 - `niwa retask --json -- <id> <text>`, for `RUN <number>`, `NEXT`, `PING1`,
   `PING2` and `PING4`, each only because this run sent or held that message.
-  `NEXT` declines a question that is still open when a step calls `ready`.
+  `NEXT` is the one of these that doesn't go through bunki, which declines nothing at a
+  question in the terminal: the run gives it to its own niwa itself, to end a question
+  that is still open when a step calls `ready`, and the record says so.
   `PING1` is held, so bunki-core tries it again after niwa answers that the
   session is busy: that's the feature the step is about, not another form of a
   refused command.
@@ -511,8 +513,8 @@ still holds the question for its card at the last look, when the first turn ende
 without a question, when the time ran out with neither a question nor a confirmed
 end, or when the last look read bunki's list and the session wasn't in it, and
 says which. The run goes on after each of these. The next step doesn't send anything;
-the first one after it that does starts with `ready`, which declines a question
-that is open by then with `NEXT`. `turn` decides that a turn has ended, for this
+the first one after it that does starts with `ready`, which ends a question
+that is open by then with `NEXT`, sent with the run's own niwa (`endQuestion`). `turn` decides that a turn has ended, for this
 step and for the messages that are sent once more. It wants two looks in a row
 that find the end, so one first seen at the last look isn't confirmed.
 
@@ -522,13 +524,14 @@ that find the end, so one first seen at the last look isn't confirmed.
 comes late shows too. All ask bunki for up to 500 items (`whole`), since the
 page's 40 can leave out the first turns. What is wrong goes to
 `answer-in-the-terminal`: too many, too few, or a last read that failed or left
-out the start. The step that sent `NEXT` goes on, unless niwa refused it: then
-that step fails and the run ends. `answer-in-the-terminal` fails as well then,
+out the start. The step that sent `NEXT` goes on, unless niwa refused it or gave no
+answer that can be read: then that step fails with niwa's words, `NEXT` isn't sent
+again, and the run ends. `answer-in-the-terminal` fails as well then,
 since `NEXT` never arrived, and so it does when it saw the question and no
 `NEXT` was sent, because the question closed by itself or the run ended first.
 Such a run is repeated. With no question seen and no `NEXT` sent nothing is
 counted. `TestNextArrivesOnce` takes each of these. Two cases it can't tell. With
-two questions declined, a second copy of the first `NEXT` that comes just after
+two questions ended, a second copy of the first `NEXT` that comes just after
 the second is sent looks like the second, should that one be lost. And a second
 copy that comes only after the last read, which follows the reply to `PONG` at
 once, isn't seen. So a test whose stand-in session writes a second copy in that

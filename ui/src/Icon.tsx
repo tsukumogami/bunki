@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 
 // IconName is an icon of the session list's menu, the icon bar or the top bar,
 // the three dots of a conversation's header, one of the pane's beside it, the mark of
-// one line among others, or one of a row for what a session ran.
-export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | "down" | "more" | "pane" | "enlarge" | "shrink" | "check" | "file" | "run" | "on" | "up";
+// one line among others, one of a row for what a session ran, or the message box's arrow.
+export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | "down" | "more" | "pane" | "enlarge" | "shrink" | "check" | "file" | "run" | "on" | "up" | "send";
 
 // The icons' strokes, on a grid of 20 units. Each takes the colour of the
 // text beside it.
@@ -45,6 +45,7 @@ const shapes: Record<IconName, ReactNode> = {
   shrink: <path d="M16.5 8.5h-5v-5M3.5 11.5h5v5M11.5 8.5l5-5M8.5 11.5l-5 5" />,
   check: <path d="m4 10.5 4 4 8-9" />,
   down: <path d="m5 8 5 5 5-5" />,
+  send: <path d="M10 16V4.5M5 9.5l5-5 5 5" />,
   more: <path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth="2.6" />,
   file: <path d="M5 2.5h6.5L15.5 6.5v11H5ZM11.5 2.5v4h4" />,
   run: <path d="m4 6 4 4-4 4M10 14.5h6" />,
