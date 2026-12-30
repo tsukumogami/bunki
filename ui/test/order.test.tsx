@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { inView, shiftOf } from "../src/conversationOrder";
 import type { Conversation as ConversationDoc } from "../src/types";
+import { ran } from "./calls";
 
 test("the item held in place is the first reaching below the column's upper edge", () => {
   const boxes = [
@@ -41,7 +42,7 @@ const doc: ConversationDoc = {
   status: "ok",
   items: [
     { id: "p1", kind: "prompt", text: "First prompt.", request: true },
-    { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    ran("b1", "Read", "Read"),
     { id: "c1", kind: "closing", text: "First closing." },
     { id: "p2", kind: "prompt", text: "Second prompt." },
     { id: "p2:no-closing", kind: "no_closing" },
@@ -80,7 +81,6 @@ function render(): string {
       state="shown"
       card={<p>the permission card</p>}
       footer={<p>the message box</p>}
-      toolsAtOpen
     />,
   );
 }
