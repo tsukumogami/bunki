@@ -366,6 +366,75 @@ func TestWhatBunkiKnowsIsInTheStore(t *testing.T) {
 	}
 }
 
+// A session's wait names the tool its held request is for, and holds nothing else
+// of the request: not its command, a path or an argument, in the feed or in the
+// page's list. When the session's next request is for another tool, the feed says
+// so, and it never sends the one's name beside the other's card.
+func TestAWaitNamesTheToolAlone(t *testing.T) {
+	w := newWatched(t, nil)
+	planted := []string{"frobnicate", "plover", "/made/up/heron", "egret"}
+	w.asks("s1", "Bash", `{"command":"frobnicate --plover /made/up/heron","description":"egret"}`)
+	w.until("the first request's tool", func() bool { e := w.entry("d1"); return e.Wait != nil && e.Wait.Tool == "Bash" })
+	if got, want := asJSON(t, w.entry("d1").Wait), `{"kind":"permission","card":true,"tool":"Bash"}`; got != want {
+		t.Errorf("the feed's wait is %s, want %s", got, want)
+	}
+	// The card alone has the request's text, for the person who answers it.
+	bare := w.entry("d1")
+	if bare.Card == nil || !strings.Contains(bare.Card.Text, planted[0]) {
+		t.Fatalf("the card is %+v, want it to show the command", bare.Card)
+	}
+	bare.Card = nil
+	list := get(t, w.h, "GET", "/api/tasks", nil).Body.String()
+	if !strings.Contains(list, `"tool":"Bash"`) {
+		t.Errorf("the list doesn't name the tool: %s", list)
+	}
+	for _, s := range planted {
+		if strings.Contains(asJSON(t, bare), s) {
+			t.Errorf("the feed's entry has %q outside its card", s)
+		}
+		if strings.Contains(list, s) {
+			t.Errorf("the list has %q", s)
+		}
+	}
+	w.sameAsTheRoutes("with the first request")
+
+	// The table takes the next request once a look has seen the session out of
+	// its wait, and closes the connection of one that comes sooner.
+	w.until("the next request to be held", func() bool {
+		conn, err := net.Dial("unix", w.hook)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		if _, err := conn.Write([]byte(`{"v":1,"session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"/made/up/heron"}}` + "\n")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+		c := w.table.Card("d1")
+		return c != nil && c.Tool == "Edit"
+	})
+	w.until("the next request's tool", func() bool { e := w.entry("d1"); return e.Wait != nil && e.Wait.Tool == "Edit" })
+	for _, v := range w.commits(store.SessionKey("d1")) {
+		if e, _ := v.(store.Session); e.Card != nil && (e.Wait == nil || e.Wait.Tool != e.Card.Tool) {
+			t.Errorf("the feed sent the wait %s beside a card for %s", asJSON(t, e.Wait), e.Card.Tool)
+		}
+	}
+}
+
+// Marks worked out while another request was held don't fit the cards, so the
+// watch loop is told to work them out again.
+func TestAMarkOfTheRequestBeforeIsWorkedOutAgain(t *testing.T) {
+	srv := testServer(nil, &listing{}, &conversations{}, &messenger{})
+	srv.SetRequests(&requests{card: &pagedata.Card{ID: "r2", Tool: "Edit"}})
+	ts := []tasks.Task{{Entry: pagedata.TaskEntry{ID: "d1"}, Session: listedAs("d1", "s1")}}
+	for tool, want := range map[string]bool{"Bash": true, "Edit": false} {
+		read := []marks.Mark{{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true, Tool: tool}}}
+		if got := srv.own(ts, read).Changed; got != want {
+			t.Errorf("a mark for %s beside a card for Edit: changed %v, want %v", tool, got, want)
+		}
+	}
+}
+
 // Both of a session's held messages are in its entry, each with its id. While
 // its session isn't listed, or is marked gone, they're in the list instead, as
 // the page's list has them, and no commit has them in both places or, once

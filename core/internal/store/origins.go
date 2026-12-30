@@ -51,7 +51,7 @@ var origins = []origin{
 	{"Session", fromKoto, []string{"wait_answer", "mode_answer"}},
 	{"Session", fromBunki, []string{"can_message", "message_reason", "message_sentence", "held", "held_beside", "card", "question", "notice"}},
 	{"Wait", fromHarness, []string{"kind"}},
-	{"Wait", fromBunki, []string{"card"}},
+	{"Wait", fromBunki, []string{"card", "tool"}},
 	{"Closing", fromHarness, []string{"time", "text"}},
 	{"Card", fromBunki, []string{"id", "tool", "text", "shortened", "full_text", "touches_bunki", "raised_at"}},
 	{"Question", fromBunki, []string{"id", "raised_at", "questions", "answer_in_session"}},

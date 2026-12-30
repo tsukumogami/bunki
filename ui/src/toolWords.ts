@@ -53,6 +53,17 @@ export function askWords(tool: string): AskWords {
   return { words: "Asks permission to use", name: readable(tool) };
 }
 
+// ASKS_PERMISSION is asksPermission's sentence when it can't say what for.
+export const ASKS_PERMISSION = "Asks for permission.";
+
+// asksPermission is the card's sentence for a place that shows nothing of the
+// request beside it. The name of a tool bunki has no words for isn't shown there:
+// it can be long, and only the card has the rest of the request to explain it.
+export function asksPermission(tool: string | undefined): string {
+  const known = tool === undefined ? undefined : KNOWN.get(tool);
+  return known === undefined ? ASKS_PERMISSION : `Asks permission to ${known.does}.`;
+}
+
 // EndedWords names a request that ended, in the card's words: doing is what was
 // allowed or denied, "a command", and request the request itself, "request to run
 // a command".
