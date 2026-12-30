@@ -202,13 +202,13 @@ says() {
     done
   } > "$file"
 }
-# expect_detach detaches /some/mount, with -force when FORCE is set, and wants
-# this exit code and these detach calls. Only a success may say that the image
-# isn't listed any more.
+# expect_detach detaches /some/mount, or AT when that's set, with -force when
+# FORCE is set, and wants this exit code and these detach calls. Only a success
+# may say that the image isn't listed any more.
 expect_detach() {
   local what=$1 want=$2 code=0
   shift 2
-  "$scripts/hdiutil-retry.sh" detach ${FORCE:+-force} /some/mount > /dev/null 2> "$work/err" || code=$?
+  "$scripts/hdiutil-retry.sh" detach ${FORCE:+-force} "${AT:-/some/mount}" > /dev/null 2> "$work/err" || code=$?
   if [ "$code" -ne "$want" ] || [ "$(grep '^detach' "$FAKE_HDIUTIL_STATE/calls")" != "$(printf 'detach %s\n' "$@")" ]; then
     fail "$what: exit $code instead of $want, or other detach calls than these: $*"
     cat "$FAKE_HDIUTIL_STATE/calls" "$work/err" >&2
@@ -228,6 +228,16 @@ queue detach 16
 says 1 "${other[@]}" /other/mount "${ours[@]}" /some/mount
 says 2 "${other[@]}" /other/mount "${ours[@]}" ""
 expect_detach "a detach whose busy try unmounted the image" 0 /some/mount /dev/disk4
+
+# The same with a mount point that hdiutil info lists by its resolved path, as
+# a Mac does for a temporary folder: /private/var/... for /var/...
+mkdir "$work/resolved"
+ln -s resolved "$work/link"
+reset detach-resolved
+queue detach 16
+says 1 "${ours[@]}" "$(cd "$work/resolved" && pwd -P)"
+says 2 "${ours[@]}" ""
+AT=$work/link expect_detach "a detach whose mount point is listed by its resolved path" 0 "$work/link" /dev/disk4
 
 # A disk is never detached with -force, also when the mount point was.
 reset detach-forced

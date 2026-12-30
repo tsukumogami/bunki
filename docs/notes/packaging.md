@@ -80,8 +80,9 @@ ends. Its attach and detach, and every hdiutil call in CI's image self-test,
 go through `scripts/hdiutil-retry.sh`, which tries a busy image (exit 16)
 again up to five times three seconds apart. A busy detach that only unmounted
 the image is tried again on the image's disk, and one that took the image off
-after all counts as done. When an hdiutil command fails for good, it keeps hdiutil's exit code and prints to stderr, after hdiutil's own
-message, the command, the code and what `hdiutil info` and `df -h` say. It
+after all counts as done. When an hdiutil command fails for good, it keeps
+hdiutil's exit code and prints to stderr, after hdiutil's own message, the
+command, the code and what `hdiutil info` and `df -h` say. It
 refuses `-quiet`, which hides that message: send stdout to `/dev/null`
 instead. `scripts/check-dmg_test.sh` checks all of it but the length of the
 wait against a stand-in hdiutil in the Linux job. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
