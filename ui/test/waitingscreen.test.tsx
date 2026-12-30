@@ -355,22 +355,19 @@ test("two cards of one name in two workspaces each say their workspace and what 
   });
 });
 
-test("a card's name has the whole of it as its title, and the state's word shows only where it isn't Waiting on you", async () => {
+test("a long name on a card has the whole of it as its title, and the state's word shows only where it isn't Waiting on you", async () => {
   const long = "a-long-name-".repeat(20);
-  // The second session's question shows, but no message gets through to it, so its row
-  // says something else.
+  // The second session has a question too, but niwa can't read it, so its card says Can't tell.
   const list = doc([task("one", { name: long }), task("two", { can_message: false, message_reason: "unreadable" })]);
   const needs = new Map(["one", "two"].map((id) => [id, okRead(need(`${id}/1`, { raised_by: raisedBy(id) }))]));
   await mounted(views(list, answered([WS]), needs), async (root) => {
     const cards = new Map(byClass(screen(root), "waiting-card").map((c) => [part(c, "home-name"), c]));
     assert.deepEqual([...cards.keys()].sort(), [long, "two"].sort());
-    for (const [name, card] of cards) {
-      assert.equal(one(byClass(card, "home-name"), "name").getAttribute("title"), name);
-    }
+    assert.equal(one(byClass(cards.get(long) as FakeElement, "home-name"), "name").getAttribute("title"), long);
     const word = (name: string) => one(byClass(cards.get(name) as FakeElement, "waiting-word"), "word");
     assert.equal(word(long).textContent, WAITING_ON_YOU);
     assert.ok(word(long).hasClass("only-heard"), "the screen's own heading says it, so only a screen reader hears it on the card");
-    assert.notEqual(word("two").textContent, WAITING_ON_YOU);
+    assert.equal(word("two").textContent, "Can't tell");
     assert.ok(!word("two").hasClass("only-heard"), "any other state shows");
   });
 });

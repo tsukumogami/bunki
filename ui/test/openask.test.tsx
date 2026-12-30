@@ -553,14 +553,14 @@ const NEW: [string, TreeRead] = ["new", { state: "ok", needs: [], unread: false,
 
 const LINEAGE = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
 
-// raisers answers for the listed, working session that raised every ask here:
-// it isn't stopped on any of them. The page goes by an answer for ten seconds,
-// so each one is as old as the draw it's for, however long the tests before it took.
+// RAISERS answers for the listed, working session that raised every ask here:
+// it isn't stopped on any of them. It has no time on it, so it counts as fresh
+// (WaitRead) however long the tests before took.
 const RAISED_BY = { name: "anchor-top", task_id: "top" };
-const raisers = (): RaiserAnswers => new Map([[raiserKey("top", RAISED_BY.name), { state: "read", doc: { status: "ok", armed: true, wait: null, needs: [] }, at: Date.now() }]]);
+const RAISERS: RaiserAnswers = new Map([[raiserKey("top", RAISED_BY.name), { state: "read", doc: { status: "ok", armed: true, wait: null, needs: [] } }]]);
 
 function waitingScreen(needs: NeedsByTop, lost = false): ReactElement {
-  return <WaitingScreen rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: raisers(), lost })} onSelect={() => {}} />;
+  return <WaitingScreen rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />;
 }
 
 test("on the Waiting screen an open ask alone stays while the connection is lost, and goes when a whole read no longer has it", async () => {

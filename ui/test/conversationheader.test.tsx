@@ -167,7 +167,7 @@ test("the wait's line, a removal's notice and what else goes wrong stand under t
   );
 });
 
-test("a wait whose line says all of it has when it was recorded in a second paragraph, and none where that isn't known", async () => {
+test("where the wait's line says all of it, the time it was recorded follows in a second paragraph, and without a known time there's no second paragraph", async () => {
   const wait = { mark: "waiting", line: "It waits for you.", items: ["It waits for you."] } as unknown as SessionWait;
   for (const recorded of ["Recorded 5 min", undefined]) {
     await withView(<WholeHeader name="x" mark="your_turn" wait={recorded === undefined ? wait : { ...wait, recorded }} />, async (view) => {

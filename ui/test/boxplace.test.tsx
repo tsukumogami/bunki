@@ -1333,7 +1333,8 @@ test("on a low window a removal's notice stays when all of a short conversation 
 // Only a whole text goes on to the end of the conversation once it's shown.
 test("on a low window a removal's notice that's in view leaves the view where it is, however near the end of the conversation is", async (t) => {
   await withPage(t, { items: items(5) }, async (page) => {
-    // The end is NEAR further down, and the notice more than that under the header.
+    // The end is NEAR further down, and the notice at least that far under the header, so
+    // it would still show at the end.
     const NEAR = 5;
     await page.sized(true, 600);
     await page.wholeTo(0);
@@ -1344,7 +1345,7 @@ test("on a low window a removal's notice that's in view leaves the view where it
     await page.fire(page.shown("remove-danger"), "click");
     await settle();
     const seen = page.layout.view - STRIP;
-    assert.ok(page.top(page.shown("remove-notice")) - NEAR >= HEADER, `the notice is at ${page.top(page.shown("remove-notice"))}`);
+    assert.ok(page.top(page.shown("remove-notice")) - NEAR >= HEADER, `the notice would still show at the end: it's at ${page.top(page.shown("remove-notice"))}`);
     assert.equal(page.layout.rect(page.column()).bottom - seen, NEAR, "nothing moved");
     assert.equal(page.whole().scrollTop, 0);
   });
@@ -2201,8 +2202,8 @@ for (const [what, size, low, asked, end] of [
   });
 }
 
-// showAll sends a message that's refused and asks for all of the reason. Whole texts are
-// as high as high says then, and the end of the conversation has its room.
+// showAll sends a message that's refused, presses Show all and hands body the whole text's
+// place. high gives that text's height, asked once the refusal is on the page.
 async function showAll(t: TestContext, high: (page: Page) => number, start: Partial<ConversationDoc>, low: boolean, body: (page: Page, whole: Rect) => Promise<void>): Promise<void> {
   let size = 0;
   const heights: Heights = (el) => (el.hasClass("whole-text") ? size : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el));
@@ -2229,18 +2230,18 @@ test("a whole text exactly as high as the room there is shows from its start wit
   const room = (page: Page) => page.layout.rect(page.column());
   await showAll(t, (page) => room(page).bottom - room(page).top - AFTER, {}, false, async (page, whole) => {
     assert.equal(whole.top, room(page).top, "its start is at the upper edge");
-    assert.equal(whole.bottom, room(page).bottom - AFTER, "and the conversation's end at the lower one");
+    assert.equal(whole.bottom, room(page).bottom - AFTER, "the conversation's end is at the lower edge");
     assert.ok(page.newest() === undefined, "no button lies over it");
   });
 });
 
-test("on a low window a whole text with a question under it ends over the strip with the button to the newest end", async (t) => {
+test("on a low window a whole text with a question under it ends above the strip that holds the button to the newest end", async (t) => {
   await showAll(t, () => 700, { question }, true, async (page, whole) => {
     const strip = page.layout.view - STRIP;
-    assert.equal(whole.bottom, strip, "its last line is right over the strip");
+    assert.equal(whole.bottom, strip, "its last line is right above the strip");
     assert.ok(whole.top >= page.layout.rect(page.whole()).top, "its start is in view");
     const rest = page.layout.rect(page.column()).bottom - strip;
-    assert.ok(whole.top - rest < page.layout.rect(page.whole()).top, "at the end of the conversation it wouldn't be");
+    assert.ok(whole.top - rest < page.layout.rect(page.whole()).top, "at the end of the conversation its start would be out of view");
     assert.equal(page.newest()?.textContent, "Waiting on you");
   });
 });

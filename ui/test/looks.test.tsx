@@ -1,39 +1,53 @@
-// How a few parts of the page look with every rule of the stylesheet in place
-// (cascade.ts), on the whole page where it matters what they lie in: a rule read by
-// its own selector alone says nothing of a stronger or a later one that overrules it.
+// How a few parts of the page look once every rule of the stylesheet is applied
+// (cascade.ts). A test that reads one rule by its selector doesn't see a stronger or a
+// later rule that overrules it. Each part is looked at where it stands on the page,
+// since a rule can depend on that too. docs/notes/ui-look.md says what the pressed
+// shades are for.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AgentView } from "../src/AgentView";
 import type { Fetch } from "../src/api";
-import { AskedBox } from "../src/Asked";
-import { ENLARGE } from "../src/SidePane";
+import { ENLARGE, SidePane } from "../src/SidePane";
+import type { Talk } from "../src/agentTalk";
 import { all, readLive, readMarkup, readSheet, type El, type State } from "./cascade";
-import { elements, type FakeElement } from "./dom";
+import { elements, FakeElement } from "./dom";
 import { byClass, Core, one, type Page, task, withPage } from "./framepage";
 
 const STYLES = "src/styles.css";
 const sheet = readSheet(readFileSync(STYLES, "utf8"), STYLES);
 
-// find is the one element of the page as it's drawn now that has every class named.
+// drawn is every element of the page as it's drawn now, under its body.
+function drawn(page: Page): El[] {
+  const body = page.root.parentNode;
+  assert.ok(body instanceof FakeElement && body.localName === "body");
+  return all(readLive(body));
+}
+
+// find is the one drawn element that has every class named.
 function find(page: Page, ...classes: string[]): El {
-  const found = all(readLive(page.root)).filter((e) => classes.every((c) => e.classes.has(c)));
+  const found = drawn(page).filter((e) => classes.every((c) => e.classes.has(c)));
   assert.equal(found.length, 1, `one .${classes.join(".")}`);
   return found[0] as El;
 }
 
-// valueOf is what e has for a property, its own or its parents', with the names a rule on
-// the way gives a value of its own (--press) followed to that value.
-function valueOf(e: El, property: string, state: State | null = null): string | undefined {
+// token is what e's value for a property comes down to, its own or its parents', following
+// the names the page's rules set (--press). A name no rule sets stays as var(--name).
+function token(e: El, property: string, state: State | null = null): string | undefined {
   const value = sheet.inherited(e, property, state);
   const name = /^var\((--[\w-]+)\)$/.exec(value ?? "")?.[1];
-  return name === undefined ? value : (valueOf(e, name, state) ?? value);
+  return name === undefined ? value : (token(e, name, state) ?? value);
 }
 
-// pressed is the fill of e, a button or one that holds e, while it's held down.
-const pressed = (e: El) => valueOf(e, "background", { on: e, pressed: true });
+// pressed is the fill of e, a button, while it's held down.
+function pressed(e: El): string | undefined {
+  const state = { on: e, pressed: true };
+  assert.equal(sheet.style(e, state).get("background-color"), undefined, "background alone says the fill");
+  return token(e, "background", state);
+}
 
-test("what's chosen around the sheet has its own shade while it's pressed, and a selected row the row's", async () => {
+test("while pressed, what's chosen around the sheet has the shade --rail-current-press, and the open session's row --rail-selected-press", async () => {
   await withPage({ width: 1600 }, async (page) => {
     const chosen = "var(--rail-current-press)";
     assert.equal(pressed(find(page, "menu-item", "current")), chosen, "Overview, in the list's upper part");
@@ -51,27 +65,39 @@ test("what's chosen around the sheet has its own shade while it's pressed, and a
 test("the pane's chosen tab is in full ink and the others are grey at rest, beside the conversation and over it", async () => {
   await withPage({ width: 1600 }, async (page) => {
     await page.click(page.row("two"));
-    const inks = () => {
-      const tabs = all(readLive(page.root)).filter((e) => e.classes.has("pane-tab"));
+    const check = (ink: string, grey: string, where: string) => {
+      const tabs = drawn(page).filter((e) => e.classes.has("pane-tab"));
       assert.ok(tabs.length > 1, "there's a tab that isn't chosen");
-      return tabs.map((e) => [e.classes.has("current"), sheet.inherited(e, "color")]);
+      for (const e of tabs) {
+        const current = e.classes.has("current");
+        assert.equal(token(e, "color"), current ? ink : grey, `${current ? "the chosen tab" : "another tab"}, ${where}`);
+      }
     };
-    const right = () => inks().map(([current]) => [current, current === true ? "var(--ink)" : "var(--ink-2)"]);
     assert.ok(find(page, "pane").classes.has("beside"));
-    assert.deepEqual(inks(), right());
+    check("var(--rail-ink)", "var(--rail-ink-2)", "beside the conversation");
     await page.click(elements(one(page.root, "pane")).find((e) => e.getAttribute("aria-label") === ENLARGE) as FakeElement);
     assert.ok(find(page, "pane").classes.has("over"));
-    assert.deepEqual(inks(), right());
+    check("var(--ink)", "var(--ink-2)", "over it");
   });
 });
 
-test("the counts of who waits and of new replies have one shape in the list and on the icon bar, with digits of their own widths", async () => {
+test("the count of who waits, in the list and on the icon bar, and that of new replies on the bar have the same corners, weight and size and no equal-width digits, and on the bar both stand at the icon's upper right", async () => {
   const core = new Core();
-  const digits = ["font-weight", "font-size", "font-variant-numeric", "font-variant", "font-feature-settings"];
-  const shape = (e: El) => [sheet.style(e).get("border-radius"), ...digits.map((p) => sheet.inherited(e, p))];
-  const usual = ["var(--r-3)", "700", "var(--t-bar)", undefined, undefined, undefined];
-  const place = (e: El) => ["position", "top", "right", "bottom", "left"].map((p) => sheet.style(e).get(p));
-  const overIcon = ["absolute", "2px", undefined, undefined, "38px"];
+  const text = ["font-weight", "font-size", "font-variant-numeric", "font-variant", "font-feature-settings"];
+  // shape is what's set of a count's corners and digits. tabular-nums, by any of the last
+  // three, would give every digit the same width.
+  const shape = (e: El) => {
+    const corners = [...sheet.style(e)].filter(([p]) => /^border-.*radius$/.test(p));
+    const set = text.map((p) => [p, sheet.inherited(e, p)] as const).filter(([, value]) => value !== undefined && value !== "normal");
+    return Object.fromEntries([...corners, ...set]);
+  };
+  const usual = { "border-radius": "var(--r-3)", "font-weight": "700", "font-size": "var(--t-bar)" };
+  // place is all that's set of where a count stands in its icon's button.
+  const place = (e: El) => {
+    assert.equal(sheet.style(e.parent as El).get("position"), "relative", "it's placed in the icon's button");
+    return Object.fromEntries([...sheet.style(e)].filter(([p]) => /^(position|top|right|bottom|left|inset.*|margin.*|transform|translate)$/.test(p)));
+  };
+  const upperRight = { position: "absolute", top: "2px", left: "38px" };
   await withPage({ width: 1600, core }, async (page) => {
     await page.click(page.row("two"));
     await page.click(one(page.side, "rail-waiting"));
@@ -79,9 +105,11 @@ test("the counts of who waits and of new replies have one shape in the list and 
     await page.poll();
     assert.deepEqual(shape(find(page, "rail-count", "someone")), usual, "who waits, in the list");
     await page.click(page.fold);
-    for (const kind of ["someone", "replies"]) {
-      assert.deepEqual(shape(find(page, "menu-badge", kind)), usual, `${kind}, on the bar`);
-      assert.deepEqual(place(find(page, "menu-badge", kind)), overIcon, `${kind}, at the icon's upper right`);
+    for (const [kind, name] of [["someone", "who waits"], ["replies", "new replies"]] as const) {
+      const badge = find(page, "menu-badge", kind);
+      assert.ok(badge.parent?.classes.has("icon-item"));
+      assert.deepEqual(shape(badge), usual, `${name}, on the bar`);
+      assert.deepEqual(place(badge), upperRight, `${name}, on the bar`);
     }
   });
 });
@@ -92,12 +120,16 @@ test("the notice that sends a person to a terminal has the plain edge all round,
   const { fetch } = core;
   const withNotice: Fetch = async (input, init) => {
     const answer = await fetch(input, init);
-    return /\/conversation(\?|$)/.test(input) ? new Response(JSON.stringify({ ...((await answer.json()) as object), notice: { kind: "question", attach: "claude attach one" } })) : answer;
+    if (!/\/conversation(\?|$)/.test(input)) {
+      return answer;
+    }
+    const doc = (await answer.json()) as object;
+    return new Response(JSON.stringify({ ...doc, notice: { kind: "question", attach: "claude attach one" } }));
   };
   Object.assign(core, { fetch: withNotice });
   await withPage({ width: 1600, core }, async (page) => {
-    const edge = () => new Map([...sheet.style(find(page, "hand-off"))].filter(([p]) => /^(border|outline|box-shadow)/.test(p)));
-    const plain = new Map([["border", "1px solid var(--line)"], ["border-radius", "var(--r-3)"]]);
+    const edge = () => Object.fromEntries([...sheet.style(find(page, "hand-off"))].filter(([p]) => /^(border|outline|box-shadow)/.test(p)));
+    const plain = { border: "1px solid var(--line)", "border-radius": "var(--r-3)" };
     await page.click(one(page.side, "rail-waiting"));
     assert.equal(byClass(one(page.root, "waiting-card"), "hand-off").length, 1);
     assert.deepEqual(edge(), plain, "on the card");
@@ -107,27 +139,37 @@ test("the notice that sends a person to a terminal has the plain edge all round,
   });
 });
 
-test("the small words over and under what an agent was asked stand in lines as high as the text's", () => {
-  // lineOf is the height of the line e's words stand in: that of the block that holds them,
-  // since words lower than its line don't make it lower.
+test("the small words over and under what an agent was asked stand in lines as high as the text's, beside the conversation and over it", () => {
+  // lineOf is the height of the line e's words stand in. A span's own smaller line height
+  // doesn't make its block's lines lower, so for a span it's the block's. A span with a
+  // taller one would raise the line, which this doesn't see.
   const lineOf = (e: El): string | undefined => {
     const inline = e.tag === "span" && [undefined, "inline"].includes(sheet.style(e).get("display"));
     return inline && e.parent !== null ? lineOf(e.parent) : sheet.inherited(e, "line-height");
   };
-  for (const pane of ["pane beside", "pane over sheet"]) {
+  const read = { kind: "list" as const, agents: [{ id: "a", name: "a", call: "c", state: "finished" as const }], more: 0 };
+  const later = [{ id: "i1", kind: "asked" as const, text: "And the others." }];
+  const linesOf = (first: Talk["first"], over: boolean) => {
+    const talk: Talk = { items: later, first, earlier: false, earlierState: "idle", trouble: null };
+    const reads = { watch: () => () => {}, get: () => talk, loadEarlier: () => {}, again: () => Promise.resolve({ ok: false, items: [] }) };
+    const agent = <AgentView opened={{ id: "a" }} session="fix-report" read={read} talk={reads} onBack={() => {}} />;
     const root = readMarkup(
       renderToStaticMarkup(
         <body>
-          <aside className={pane}>
-            <AskedBox by="Asked by fix-report" text="Read the notes." note="This is further back." />
-          </aside>
+          <div className="layout">
+            <SidePane tabs={[{ name: "agents", label: "Agents", draw: () => agent }]} session="one" over={over} onSize={() => {}} />
+          </div>
         </body>,
       ),
     );
-    const words = all(root).filter((e) => e.text);
-    assert.equal(words.length, 3, "who asked, the text and the note");
-    const text = words.find((e) => e.classes.has("asked-text")) as El;
-    assert.deepEqual(words.map(lineOf), words.map(() => lineOf(text)), pane);
-    assert.equal(lineOf(text), pane === "pane beside" ? "var(--lh-row)" : "var(--lh-talk)");
+    const words = all(root).filter((e) => e.classes.has("asked")).flatMap((e) => all(e).filter((w) => w.text));
+    return words.map((e) => `${[...e.classes].join(".")} ${lineOf(e)}`);
+  };
+  for (const [over, line] of [[false, "var(--lh-row)"], [true, "var(--lh-talk)"]] as const) {
+    const where = over ? "over it" : "beside the conversation";
+    const by = `asked-by ${line}`;
+    const text = `asked-text ${line}`;
+    assert.deepEqual(linesOf({ kind: "known", text: "Check the readers." }, over), [by, text, by, text], `who asked, the text and a later ask, ${where}`);
+    assert.deepEqual(linesOf({ kind: "further" }, over), [by, by, by, text], `who asked, the note and a later ask, ${where}`);
   }
 });
