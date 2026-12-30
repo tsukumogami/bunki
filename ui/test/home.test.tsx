@@ -16,6 +16,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABLE, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
+import { ran } from "./calls";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { FIND } from "../src/FindField";
@@ -856,7 +857,7 @@ test("a start's Started notice shows in the session it opens until the session's
     // The session's first update is what replaces it.
     core.items.set("started-1", [
       { id: "p1", kind: "prompt", text: "Tidy the notes." },
-      { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+      ran("b1", "Read", "Read"),
     ]);
     await tick(t, POLL_MS);
     assert.ok(!shownStarted(root), main(root).textContent);
@@ -1811,7 +1812,7 @@ test("Overview shows each session at its turn with its closing message's last li
     { id: "p1", kind: "prompt", text: "Write the guide.", request: true },
     { id: "c1", kind: "closing", text: "An old answer." },
     { id: "p2", kind: "prompt", text: "Go on." },
-    { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    ran("b1", "Read", "Read"),
     { id: "c2", kind: "closing", text: "The first draft is pushed.\n\nTell me which of the three install paths to lead with.\n\n" },
   ]);
   await withPage(t, core, async (root) => {

@@ -168,11 +168,16 @@ export function conversationPath(id: string, window: ConversationWindow = {}): s
   return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
+// ConversationResult is a conversation read's result. busy means that bunki-core
+// answered but took no read, mostly because its two places for one were taken: the
+// next read may well be answered, so nothing is known to be lost.
+export type ConversationResult = Result<Conversation> | { ok: false; reason: "busy" };
+
 // getConversation reads a session's conversation. An abort of signal ends the
 // read, and frees its place in bunki-core, which takes two at once.
-export async function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}, signal?: AbortSignal): Promise<Result<Conversation>> {
-  const r = await readTimed<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1", FETCH_TIMEOUT_MS, false, signal);
-  return !r.ok && (r.reason === "busy" || r.reason === "timeout") ? { ok: false, reason: "failed" } : r;
+export async function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}, signal?: AbortSignal): Promise<ConversationResult> {
+  const r = await readTimed<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1", FETCH_TIMEOUT_MS, true, signal);
+  return !r.ok && r.reason === "timeout" ? { ok: false, reason: "failed" } : r;
 }
 
 // getSteps reads the selected task's workflow step.

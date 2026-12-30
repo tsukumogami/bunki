@@ -338,6 +338,10 @@ export class FakeElement extends FakeNode {
     this.namespaceURI = namespaceURI;
   }
 
+  get firstElementChild(): FakeElement | null {
+    return this.childNodes.find((c) => c instanceof FakeElement) ?? null;
+  }
+
   setAttribute(name: string, value: string): void {
     this.attributes.set(name.toLowerCase(), String(value));
     changed();

@@ -73,6 +73,48 @@ test("the button's chevron points down to show the earlier rows and up to hide t
   assert.deepEqual(drawn(), ["m5 12 5-5 5 5"]);
 });
 
+test("rows handed the same things again aren't drawn again, and a call's end draws them", async (t) => {
+  let drawn = 0;
+  const counted: CallFact = {
+    ...call("command", ""),
+    get about() {
+      drawn++;
+      return "Ran npm";
+    },
+  };
+  const list = [counted];
+  const onOpen = () => {};
+  const page = await draw(t, <Rows list={list} live onOpen={onOpen} />);
+  const first = drawn;
+  assert.ok(first > 0);
+  await page.show(<Rows list={list} live onOpen={onOpen} />);
+  assert.equal(drawn, first, "nothing changed");
+  await page.show(<Rows list={[counted, call("command", "Ran go", "failed")]} live onOpen={onOpen} />);
+  assert.ok(drawn > first);
+  assert.match(page.text(), /Failed/);
+});
+
+test("when a long run's oldest calls are left out, its first row stays the same button, so the focus stays", async (t) => {
+  const reads = Array.from({ length: 4 }, (_, i) => read(`src/${i}.go`));
+  const rest = npm(196);
+  const shown = (list: CallFact[], more: number) => <Rows list={list} more={more} live onOpen={() => {}} />;
+  const page = await draw(t, shown([...reads, ...rest], 0));
+  await page.press(page.found("button", "call-earlier")[0]);
+  const rows = () => page.found("button", "call-row").filter((e) => !e.hasClass("call-earlier"));
+  const before = rows();
+  assert.match(before[0]?.textContent ?? "", /Read 4 files/);
+  // Each new call pushes the oldest one out.
+  for (const n of [1, 2, 3]) {
+    await page.show(shown([...reads.slice(n), ...rest, ...npm(n)], n));
+    const now = rows();
+    assert.ok(now[0] === before[0], `after ${n}, the first row is another button`);
+  }
+  assert.match(before[0]?.textContent ?? "", /Read src\/3\.go/);
+  // With its last call left out the row goes, and the next ones stay.
+  await page.show(shown([...rest, ...npm(4)], 4));
+  assert.ok(rows()[0] === before[1]);
+});
+
 test("six rows have no button", async (t) => {
   const page = await draw(t, <Rows list={npm(6)} live />);
   assert.equal(page.found("li").length, 6);
@@ -189,4 +231,16 @@ test("the open row has the accent's tint and a blue edge at its left", () => {
   assert.ok(row !== undefined);
   assert.equal(sheet.style(row).get("background"), "var(--accent-tint)");
   assert.equal(sheet.style(row).get("box-shadow"), "inset 3px 0 0 var(--accent)");
+});
+
+test("the whole words of a command's row, in its title, say the same as the row", () => {
+  for (const [state, says] of [
+    ["done", "Ran the import tests"],
+    ["failed", "Ran the import tests"],
+    ["denied", "Run the import tests"],
+  ] as const) {
+    const html = renderToStaticMarkup(<Rows list={[call("command", "Run the import tests", state)]} live />);
+    assert.ok(html.includes(`title="${says}"`), html);
+    assert.ok(html.includes(`>${says}</span>`), html);
+  }
 });
