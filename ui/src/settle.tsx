@@ -78,6 +78,10 @@ const isCopy = (name: Name) => typeof name === "string" && COPY.test(name);
 // ARROW is the message box's arrow, which sends.
 const ARROW = /^arrow:/;
 
+// WAITING are the buttons under a message that waits (HeldView). What comes in their
+// place can be a link in a message, which a double-click's second click would open.
+const WAITING = /^(held|withdraw):/;
+
 // Name tells a button from the others: what it's for when it's guarded, and
 // the button itself when it isn't.
 type Name = string | Element;
@@ -120,6 +124,10 @@ type Name = string | Element;
 // by pointer, until SETTLE_MS after the other one went. The rest of it does, and
 // so do a key and a screen reader.
 //
+// A link takes no click by pointer where a button under a waiting message stood until
+// less than SETTLE_MS before, unless the person scrolled that button away. No other
+// button holds a link back, and a key and a screen reader open it as always.
+//
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
 // what they did at once themselves: with a press, as in folding a branch, but for
@@ -132,8 +140,9 @@ type Name = string | Element;
 export function useSettle(): void {
   useEffect(() => {
     let last = new Map<Name, Place>();
-    // left is where buttons were until they moved or went, and when that was.
-    let left: { name: Name; place: Place; at: number }[] = [];
+    // left is where buttons were until they moved or went, when that was, and
+    // whether the person scrolled them away.
+    let left: { name: Name; place: Place; at: number; scrolled: boolean }[] = [];
     // parts are the places of others that a button took over where it stands, and
     // when each of those went.
     let parts: { key: string; place: Place; at: number }[] = [];
@@ -217,6 +226,10 @@ export function useSettle(): void {
       const now = performance.now();
       const { found: at, copies } = places();
       const byPerson = now - scrolledAt < SCROLLED_MS;
+      // scrolled says that a button moved with the person's own scrolling, and not
+      // as the browser scrolled back what got shorter.
+      const scrolled = (was: Place, is: Place) =>
+        byPerson && is.room > was.room - 1 && !differ(is.top - was.top, was.down - is.down) && !differ(is.left - was.left, was.across - is.across);
       left = left.filter((gone) => now - gone.at < SETTLE_MS);
       parts = parts.filter((part) => now - part.at < SETTLE_MS);
       for (const [name, place] of last) {
@@ -225,7 +238,7 @@ export function useSettle(): void {
         }
         const is = at.get(name);
         if (is === undefined || differ(is.top, place.top) || differ(is.bottom, place.bottom) || differ(is.left, place.left) || differ(is.right, place.right)) {
-          left.push({ name, place, at: now });
+          left.push({ name, place, at: now, scrolled: is !== undefined && scrolled(place, is) });
         }
       }
       // The last look's buttons count too, those that stay among them, but not
@@ -256,8 +269,7 @@ export function useSettle(): void {
           if (ARROW.test(key)) {
             continue;
           }
-          const shorter = place.room <= was.room - 1;
-          if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
+          if (scrolled(was, place)) {
             continue;
           }
         } else if (AT_ONCE.test(key) ? !taken(key, place) : byPerson && known.has(key)) {
@@ -353,13 +365,18 @@ export function useSettle(): void {
       const made = began !== null && (began.ended === undefined || e.timeStamp - began.ended < LET_GO_MS) ? began : null;
       const at = made === null ? e.timeStamp : Math.min(made.at, e.timeStamp);
       let el = e.target as Element | null;
-      while (el !== null && el.localName !== "button") {
+      while (el !== null && el.localName !== "button" && el.localName !== "a") {
         el = el.parentNode as Element | null;
       }
       const key = el === null ? null : el.getAttribute(SETTLES);
       // A key and a screen reader press the button, not a place on it.
       const byPointer = made !== null && !made.byKey;
-      const onPart = byPointer && parts.some((part) => part.key === key && at < part.at + SETTLE_MS && inside(part.place, { x: e.clientX, y: e.clientY }));
+      const point = { x: e.clientX, y: e.clientY };
+      if (el?.localName === "a") {
+        const meant = left.some(({ name, place, at: went, scrolled }) => typeof name === "string" && WAITING.test(name) && !scrolled && at < went + SETTLE_MS && inside(place, point));
+        return { made, key: null, dropped: byPointer && meant };
+      }
+      const onPart = byPointer && parts.some((part) => part.key === key && at < part.at + SETTLE_MS && inside(part.place, point));
       const waits = key !== null && (byPointer || !ARROW.test(key)) && at < (since.get(key) ?? -Infinity) + SETTLE_MS;
       return { made, key, dropped: key !== null && (onPart || waits) };
     };

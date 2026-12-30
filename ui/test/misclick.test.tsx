@@ -4249,9 +4249,7 @@ for (const [name, mark, x, sends] of ON_HELD) {
     const answers = messages(3).map((item, i) => ({ ...item, id: `a${i}`, text: `Answer ${i}.` }));
     // What comes with it: nothing, answers, or a card, whose buttons stand here
     // just where this one was across. A declined request's card goes with it, and
-    // the messages move down into its room. A link in one can come there: the
-    // guard counts no links, here or after a card's own buttons.
-    const links = name !== "Decline and send";
+    // the messages move down into its room, and a link in one can come there.
     for (const [what, more, asks] of [
       ["nothing else", [], false],
       ["an answer", answers.slice(0, 1), false],
@@ -4267,7 +4265,7 @@ for (const [name, mark, x, sends] of ON_HELD) {
           const reached: string[] = [];
           page.root.addEventListener("click", ((e: FakeEvent) => {
             for (let n = e.target; n instanceof FakeElement; n = n.parentNode) {
-              if (n.localName === "button" || (links && n.localName === "a")) {
+              if (n.localName === "button" || n.localName === "a") {
                 reached.push(n.textContent || n.className);
               }
             }

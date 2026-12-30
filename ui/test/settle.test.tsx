@@ -144,6 +144,9 @@ class Page {
       this.posts.push((JSON.parse(String(init.body)) as { text: string }).text);
       return reply({ result: "delivered", declined: [] });
     }
+    if (init?.method === "DELETE" && input.endsWith("/held?message=h1")) {
+      return reply({ text: WAITING.text });
+    }
     if (init?.method === "POST" && input.endsWith("/held/h1/send")) {
       this.posts.push((JSON.parse(String(init.body)) as { mode: string }).mode);
       return reply({ result: "held", reason: "waiting", declined: [] });
@@ -209,6 +212,10 @@ class Page {
     if (this.atOnce !== undefined && el.getAttribute("data-settles")?.startsWith("held:")) {
       const [left, right] = this.across ?? [this.main, 800];
       return { top: this.atOnce, bottom: this.atOnce + ROW, left, right };
+    }
+    if (this.atOnce !== undefined && el.getAttribute("data-settles")?.startsWith("withdraw:")) {
+      const top = this.atOnce - (this.column()?.scrollTop ?? 0);
+      return { top, bottom: top + ROW, left: 800, right: 900 };
     }
     if (this.spoken && el.hasClass("message-copy")) {
       const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
@@ -1552,6 +1559,73 @@ for (const [name, mark, mode] of [["Decline and send", "waiting", "decline"], ["
     });
   });
 }
+
+// linked opens session one, whose message has a link, with a message that waits, and
+// gives what a click on the link at the button called name does. It says whether the
+// link opens.
+async function linked(page: Page, name: string): Promise<{ button: FakeElement; follow(types?: string[]): Promise<boolean> }> {
+  const mark = name === "Interrupt and send now" ? "working" : "waiting";
+  page.said = [{ id: "m0", kind: "message", text: "See [the docs](https://example.com/docs)." }];
+  page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
+  page.permission = mark === "waiting" ? PERMISSION : undefined;
+  page.atOnce = 600;
+  await page.refresh();
+  await page.press(page.row("one"), "a click");
+  page.now += 5000;
+  const button = page.find((e) => e.localName === "button" && e.textContent === name)[0];
+  assert.ok(button, name);
+  const { top, left, right } = page.rect(button);
+  return {
+    button,
+    async follow(types = ["pointerdown", "pointerup", "click"]) {
+      const link = page.find((e) => e.localName === "a")[0];
+      assert.ok(link, "the link");
+      const events = types.map((type) => new FakeEvent(type, { timeStamp: page.now, ...(type.startsWith("key") ? { key: "Enter" } : { clientX: (left + right) / 2, clientY: top + ROW / 2 }) }));
+      await act(async () => {
+        for (const event of events) {
+          link.dispatchEvent(event);
+        }
+      });
+      return !events.some((event) => event.defaultPrevented);
+    },
+  };
+}
+
+for (const name of ["Decline and send", "Interrupt and send now", "Withdraw"]) {
+  test(`the second click of a double-click on ${name} opens no link that came there, and one 900 ms later does`, async (t) => {
+    await withPage(t, async (page) => {
+      const { button, follow } = await linked(page, name);
+      if (name === "Withdraw") {
+        page.tasks = page.tasks.map(({ held: _, ...one }) => one);
+      }
+      await page.press(button, "a click");
+      await settle();
+      assert.ok(!page.find((e) => e.localName === "button").includes(button), "the button is gone");
+      page.now += 180;
+      assert.equal(await follow(), false, "the second click");
+      assert.equal(await follow(["keydown", "click", "keyup"]), true, "Enter on the link");
+      assert.equal(await follow(["click"]), true, "a screen reader's click");
+      page.now += SETTLED - 181;
+      assert.equal(await follow(), false, "just before the time is over");
+      page.now += 201;
+      assert.equal(await follow(), true, "900 ms after the first click");
+    });
+  });
+}
+
+test("a link opens at once where the person scrolled Withdraw away", async (t) => {
+  await withPage(t, async (page) => {
+    const { button, follow } = await linked(page, "Withdraw");
+    const before = page.rect(button).top;
+    const column = page.column() as FakeElement;
+    await page.send(column, ["wheel"]);
+    column.scrollTop = ROW * 2;
+    await page.send(column, ["scroll"]);
+    assert.equal(page.rect(button).top, before - ROW * 2);
+    page.now += 180;
+    assert.equal(await follow(), true);
+  });
+});
 
 // The button is laid out by hand: ACROSS is from where to where Chrome drew it, first
 // as "Interrupt and send now" and then as "Decline and send", in a window this wide.
