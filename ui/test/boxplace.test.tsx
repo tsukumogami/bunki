@@ -2118,6 +2118,50 @@ for (const low of [false, true]) {
   });
 }
 
+// AFTER is the room under a whole text with no card, as the conversation has at its end.
+const AFTER = 24;
+
+for (const [what, size, low, asked, end] of [
+  ["a whole text that fits shows with the end of the conversation, and no button lies over it", 400, false, false, true],
+  ["a whole text that fits shows with the end of the conversation on a low window too, not with the end of the message box", 400, true, false, true],
+  ["a whole text taller than the column shows from its start, with the button to the newest messages", 1038, false, false, false],
+  ["a whole text whose start a question under it would push out of view at the end stays in view", 400, false, true, false],
+] as const) {
+  test(`${what}, once all of it is asked for`, async (t) => {
+    const heights: Heights = (el) =>
+      el.hasClass("whole-text") ? size : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el);
+    await withPage(t, { items: items(20), ...(asked ? { question } : {}) }, async (page) => {
+      page.layout.low = low;
+      const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+      Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+        configurable: true,
+        get(this: FakeElement) {
+          return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+        },
+      });
+      page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "a long reason" };
+      await page.type("and the docs");
+      await page.submit();
+      await page.fire(page.all().find((e) => e.localName === "button" && e.textContent === SHOW_ALL)!, "click");
+      const whole = page.layout.rect(page.shown("whole-text"));
+      const { top } = page.layout.rect(low ? page.whole() : page.column());
+      const edge = low ? page.layout.view - STRIP : page.layout.rect(page.column()).bottom;
+      if (end) {
+        assert.ok(whole.top >= top, "its start is in view");
+        assert.equal(whole.bottom, edge - AFTER, "the conversation's end is at the lower edge");
+        assert.ok(page.newest() === undefined, "no button lies over it");
+      } else if (asked) {
+        assert.ok(whole.top >= top && whole.bottom <= edge, "all of it is in view");
+        assert.ok(whole.top - page.fromEnd() < top, "at the end its start would be out of view");
+        assert.equal(page.newest()?.textContent, "Waiting on you");
+      } else {
+        assert.equal(whole.top, top, "its start is at the upper edge");
+        assert.equal(page.newest()?.textContent, "Newest messages");
+      }
+    }, VIEW, heights);
+  });
+}
+
 // A browser keeps scrollTop inside what the column holds as soon as something is
 // measured, and tells of it with a scroll. So a text measured without the row for
 // Show all, which then comes, would leave the view above the end.

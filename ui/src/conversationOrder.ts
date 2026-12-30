@@ -348,8 +348,8 @@ function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
 export const OwnPlace = createContext<HTMLElement | null>(null);
 
 // TextPlace is where all of a notice's text goes that the message box, or the notice
-// over the header, shows three lines of: at is the element in the column, null until that's there, and show
-// scrolls to what stands in it.
+// over the header, shows three lines of: at is the element in the column, null until
+// that's there, and show scrolls to what stands in it.
 export const TextPlace = createContext<{ at: HTMLElement | null; show: (el: HTMLElement) => void }>({ at: null, show: () => {} });
 
 // Left is told when a message leaves the box, delivered or held, so the view
@@ -696,10 +696,11 @@ export function useReadingPlace(
   // show scrolls to all of el, or to its start when it's taller than what can be
   // seen. Only the column scrolls, or on a low window the conversation, which
   // scrollIntoView wouldn't promise; what stands over the column is in view
-  // already. In a commit that brings el it has to come after hold, which would
-  // take el for something new above what's being read and move the view on by its
-  // height. The view is then held where this leaves it, so what arrives next
-  // doesn't take the person away from el.
+  // already. A whole text goes on to the end if its start still shows there, so the
+  // button to the newest end doesn't lie over it. In a commit that brings el it has
+  // to come after hold, which would take el for something new above what's being read
+  // and move the view on by its height. The view is then held where this leaves it,
+  // so what arrives next doesn't take the person away from el.
   const show = useCallback((el: HTMLElement) => {
     const part = column.current;
     // Most of the tests' pages lay nothing out.
@@ -718,11 +719,16 @@ export function useReadingPlace(
     } else if (its.bottom > bottom) {
       scroller.scrollTop += Math.min(its.top - top, its.bottom - bottom);
     }
+    const now = look(part, cards.current);
+    const rest = now === null || !now.texts.includes(el) ? 0 : now.end - now.scrollTop;
+    if (rest > 0 && el.getBoundingClientRect().top - rest >= top) {
+      scroller.scrollTop += rest;
+    }
     following.current = false;
     told.current = el;
     note();
     checkCards();
-  }, [column, note]);
+  }, [column, cards, note]);
 
   const view = useMemo((): CardView => {
     const scroller = () => (column.current === null ? null : scrollerOf(column.current));

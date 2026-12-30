@@ -327,7 +327,7 @@ Point at a button, a row or a link and it changes, so it's clear what a click wo
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 So do the name and the question on a card of the Waiting screen, which open what they name.
 
-- test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else, and a Waiting card's name and question stay as they are" 488380d8cc1f
+- test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else, and a Waiting card's name and question stay as they are" 7e8f97311d42
 - test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" eaa35d7bfae3
 - test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 38f8af3fef6c
 
@@ -1238,11 +1238,12 @@ holds when the arrow comes later than the session. Enter and Space on the arrow 
 field Enter sends too, and Shift with Enter starts a new line. An Enter that belongs to a text being
 put together by an input method or a dead key, or that repeats while it's held down, sends nothing.
 Three lines of a long notice over the field show, and Show all puts all of it into the conversation until
-Show less. Several notices at once share one such text: why nothing
-can be sent, then in a short line that the message may have arrived, then the others, the newest first,
+Show less. The view goes on to the end when all of the text still fits there.
+Several notices at once share one such text: why nothing can be sent, then in a short line that the message may have arrived, then the others, the newest first,
 and last the whole warning that it may have arrived.
 
 - test: `ui/test/boxplace.test.tsx` "all of a notice's text shows in the conversation, with the view and the focus, and goes again${low ? ", also on a low window" : ""}" 8279ffef9d64
+- test: `ui/test/boxplace.test.tsx` "${what}, once all of it is asked for" 34015b4022b7
 - test: `ui/test/boxplace.test.tsx` "the view stays at the end as another text takes the place of ${what}, with Show all under both" 213d9c9c2152
 - test: `ui/test/boxplace.test.tsx` "with two whole texts open in the conversation, ${goes} goes and the other stays where it's read" fd42f4dbb7da
 - test: `ui/test/drafts.test.tsx` "a short line that a text may have arrived stands first, over a long newer refusal and the whole warning" 8d13ae02db8b
@@ -1705,6 +1706,7 @@ of it show, and Show all puts the whole of it into the conversation until Show l
 - test: `ui/test/boxplace.test.tsx` "in ${where} a start's warnings are cut to three lines above the header, and all of them show in the conversation, with the view and the focus, until they go again or are dismissed" 27b7a8fa6d09
 - test: `ui/test/boxplace.test.tsx` "with a start's warnings and the message box's text both open in the conversation, ${goes} go first and the other stays where it's read" d5e43041e900
 - test: `ui/test/boxplace.test.tsx` "the question before a removal keeps a start's warnings from use, as it does the header" 78d01514e308
+- test: `ui/test/home.test.tsx` "all of a long warning shows in the conversation as plain text, its markup as the characters it came with" 839fbf300854
 - test: `ui/test/home.test.tsx` "the browser keeps the last 20 starts' warnings, and reads anything malformed as none" 97d45a3e5502
 - test: `ui/test/home.test.tsx` "a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once" 9596bdf6a1eb
 

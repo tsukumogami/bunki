@@ -1030,7 +1030,9 @@ box grows upward and the field and the arrow keep their places. What can get lon
 notice, niwa's explanation, the text that was sent and the calls niwa declined, is cut to
 three lines with "Show all" (`useCutText`), which puts all of it into the conversation,
 in `.conversation-texts` after the message that waits (`TextPlace`), with the view and
-the focus. Several notices at once would push the arrow out of a low window. They share one such
+the focus. The view goes on to the conversation's end if the text's start still shows there, so
+"Newest messages" doesn't lie over the text (`show` in `ui/src/conversationOrder.ts`).
+Several notices at once would push the arrow out of a low window. They share one such
 text (`Notices` in `MessageBox.tsx`): why nothing can be sent, then
 `MAY_HAVE_ARRIVED`, then the others, the newest first, and last the whole warnings that a
 message may have arrived. Those take up to five lines at 480 pixels, so the short line says it

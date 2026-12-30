@@ -1111,6 +1111,30 @@ function said(root: FakeElement): string[] {
     .flatMap((e) => e.textContent.split("\n"));
 }
 
+test("all of a long warning shows in the conversation as plain text, its markup as the characters it came with", async (t) => {
+  const line = `niwa: warning: <b onclick="x()">bold</b> <img src=x> &amp; # no title **not bold** \`no code\` [no link](https://example.com)`;
+  // The tests' DOM has no heights, so nothing would be cut.
+  for (const [name, height] of [["clientHeight", 60], ["scrollHeight", 1020]] as const) {
+    Object.defineProperty(FakeElement.prototype, name, {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.hasClass("cut-text") ? height : undefined;
+      },
+    });
+    t.after(() => Reflect.deleteProperty(FakeElement.prototype, name));
+  }
+  const core = warnedCore();
+  core.startWarned = { warnings: [line] };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    await click(button(one(startWarnings(root), "warnings notice"), "Show all"));
+    const whole = one(byClass(root, "whole-text"), "whole text");
+    assert.ok(whole.closest(".conversation-column") !== null, "it's in the conversation");
+    assert.equal(whole.textContent, `niwa printed warnings as it started this session.\n${line}`);
+    assert.equal(elements(whole).filter((e) => e !== whole).length, 0, "nothing in it was read as markup");
+  });
+});
+
 test("a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once", async (t) => {
   const items = new Map<string, string>();
   withStorage(t, items);
