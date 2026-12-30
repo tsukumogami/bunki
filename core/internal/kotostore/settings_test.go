@@ -232,6 +232,47 @@ func TestNoFileAndBadFile(t *testing.T) {
 	}
 }
 
+// The four methods that print a Settings give the fixed words and nothing else,
+// whatever store it holds and however fmt is asked. The digest of settings.go holds
+// them too, but somebody can renew that.
+func TestPrintsAsFixedWords(t *testing.T) {
+	const words = "store settings"
+	settings := map[string]Settings{"none": {}}
+	for name, env := range map[string]map[string]string{"cloud": madeUp, "local": {nameBackend: backendLocal}} {
+		s, err := Read(instance(t, fileOf(t, env), 0o600))
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings[name] = s
+	}
+	for name, s := range settings {
+		if s.String() != words {
+			t.Errorf("%s: String gives something else than the fixed words", name)
+		}
+		if s.GoString() != words {
+			t.Errorf("%s: GoString gives something else than the fixed words", name)
+		}
+		for _, flags := range []string{"", "+", "-", "#", " ", "0", "+#", "40", ".3", "8.3"} {
+			for verb := 'A'; verb <= 'z'; verb++ {
+				// fmt answers %T, %p and %w itself, and the signs between Z and a are no verbs.
+				if verb > 'Z' && verb < 'a' || strings.ContainsRune("Tpw", verb) {
+					continue
+				}
+				if form := "%" + flags + string(verb); fmt.Sprintf(form, s) != words {
+					t.Errorf("%s: Format gives something else than the fixed words for %s", name, form)
+				}
+			}
+		}
+		direct, err := s.MarshalJSON()
+		if err != nil || string(direct) != `"`+words+`"` {
+			t.Errorf("%s: MarshalJSON gives something else than the fixed words, quoted", name)
+		}
+		if b, err := json.Marshal(s); err != nil || string(b) != `"`+words+`"` {
+			t.Errorf("%s: a Settings in an answer is something else than the fixed words, quoted", name)
+		}
+	}
+}
+
 // TestValuesNeverPrint prints a Settings that holds all seven, as a value, as a
 // pointer and inside other values, and every error, in the ways a log line, an
 // error text or an answer to the page could.
