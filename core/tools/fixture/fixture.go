@@ -251,6 +251,68 @@ func ContentArgs(identity string) []string {
 	return []string{"decisions", "content", "read", "--", identity}
 }
 
+// HistoryOpen is koto's answer to `decisions history` for the fixture's open need,
+// and AnswerTaken its answer to `decisions answer` once an answer is recorded.
+const (
+	HistoryOpen = `{"v":1,"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","status":"open","open":true,"addressee":{"typed":true,"kind":"person","handle":"owner"},"answer":null,"unread":[]}`
+	AnswerTaken = `{"v":1,"question":"` + NeedIdentity + `","status":"in-effect","settled_by":"person-program","program":"bunki"}`
+)
+
+// SetHistory makes every read of what stands on a question that the fake koto in
+// dir runs answer r from now on.
+func SetHistory(dir string, r NeedsReply) error { return writeReply(dir, "history.", r) }
+
+// SetAnswer makes every answer to a question the fake koto in dir is given end as
+// r from now on.
+func SetAnswer(dir string, r NeedsReply) error { return writeReply(dir, "answer.", r) }
+
+// HistoryArgs are koto's arguments for the read of what stands on the need
+// identity.
+func HistoryArgs(identity string) []string {
+	return []string{"decisions", "history", "--", identity}
+}
+
+// AnswerArgs are koto's arguments for a person's answer to the need identity with
+// the option label.
+func AnswerArgs(identity, label string) []string {
+	name, digits, _ := strings.Cut(identity, "/")
+	return []string{"decisions", "answer", "--program", "bunki", "--by", "person:owner", "--option=" + label, "--", name, digits}
+}
+
+// storeSettings are the made-up store settings of the fixture's instance.
+var storeSettings = map[string]string{
+	"KOTO_SESSION_BACKEND":          "cloud",
+	"KOTO_SESSION_CLOUD_ENDPOINT":   "https://store.invalid",
+	"KOTO_SESSION_CLOUD_BUCKET":     "fixture-bucket",
+	"KOTO_SESSION_CLOUD_REGION":     "fixture-region",
+	"KOTO_SESSION_CLOUD_ACCESS_KEY": "fixture-access",
+	"KOTO_SESSION_CLOUD_SECRET_KEY": "fixture-secret",
+}
+
+// StoreEnv is storeSettings as koto's answer gets them, sorted.
+func StoreEnv() []string {
+	var env []string
+	for name, value := range storeSettings {
+		env = append(env, name+"="+value)
+	}
+	slices.Sort(env)
+	return env
+}
+
+// writeStoreSettings writes the settings file of the fixture's instance, as niwa
+// leaves one: only its owner may read it.
+func (l Layout) writeStoreSettings() error {
+	data, err := json.Marshal(map[string]any{"env": storeSettings})
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(l.Instance, ".claude")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "settings.json"), data, 0o600)
+}
+
 // WithoutContentReads is calls less every content read. Those run in the
 // background, apart from the reads a request makes, so they may land between
 // any two others: a test of the others counts and orders these.
@@ -539,6 +601,15 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 	if err := SetContentAt(l.KotoDir, NeedIdentity, NeedsReply{Stdout: NeedContent}); err != nil {
+		return l, err
+	}
+	if err := SetHistory(l.KotoDir, NeedsReply{Stdout: HistoryOpen}); err != nil {
+		return l, err
+	}
+	if err := SetAnswer(l.KotoDir, NeedsReply{Stdout: AnswerTaken}); err != nil {
+		return l, err
+	}
+	if err := l.writeStoreSettings(); err != nil {
 		return l, err
 	}
 	if err := SetLease(l.KotoDir, NeedsReply{Stdout: LeaseAnswer}); err != nil {

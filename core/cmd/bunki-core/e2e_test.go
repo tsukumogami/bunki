@@ -548,6 +548,12 @@ func TestEndToEnd(t *testing.T) {
 	if t.Failed() {
 		t.Logf("bunki-core stderr:\n%s", stderr.String())
 	}
+	// A press was answered above, so bunki-core has had these settings.
+	for _, kv := range fixture.StoreEnv() {
+		if name, value, _ := strings.Cut(kv, "="); name != "KOTO_SESSION_BACKEND" && strings.Contains(stderr.String(), value) {
+			t.Errorf("bunki-core's standard error holds the value of %s", name)
+		}
+	}
 
 	t.Run("niwa calls", func(t *testing.T) {
 		data, err := os.ReadFile(l.CallsLog())
@@ -662,9 +668,13 @@ func TestEndToEnd(t *testing.T) {
 	// --format v1`), its wait as a need's raiser (`wait show <name> --format
 	// v1`, each after one more needs read) and its mode (`session mode get
 	// <id>`), and takes and releases the session's presence lease (`session
-	// mode lease ...`), each from /. The feed it opens has bunki-core read the
+	// mode lease ...`), each from /. It answers the open need once, which reads
+	// what stands on it from / for the look and again for the press, and has koto
+	// record the answer from the instance,
+	// with the store settings of the instance's settings file in place of the local
+	// backend. The feed it opens has bunki-core read the
 	// wait and the mode by itself, once each, and the needs and the step for as
-	// long as it's open. Every call has niwa's environment and koto's local
+	// long as it's open. Every other call has niwa's environment and koto's local
 	// backend: no KOTO_SESSION_ variable of bunki-core's own reaches it.
 	t.Run("koto calls", func(t *testing.T) {
 		calls, err := fixture.ReadCalls(l.KotoLog())
@@ -681,13 +691,14 @@ func TestEndToEnd(t *testing.T) {
 		needsWant := 1 + fixture.ScriptNeedsReads + fixture.ScriptWaitNeedsReads
 		// The feed is the last thing that has koto run. Up to it the calls are
 		// counted one by one.
-		want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2
+		want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2 + 3
 		if len(calls)-contents < want {
-			t.Fatalf("koto was called %d times but for its content reads, want %d before the feed (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls)-contents, want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
+			t.Fatalf("koto was called %d times but for its content reads, want %d before the feed (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, its one lease take and release, and its one answer with the reads of what stands on the question, one for the look and one before the press): %+v", len(calls)-contents, want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
 		needsArgs := fixture.NeedsArgs()
+		answerArgs := fixture.AnswerArgs(fixture.NeedIdentity, fixture.ScriptAnswer)
 		fromRoot := map[string][]string{
 			"needs":   needsArgs,
 			"wait":    fixture.WaitArgs(fixture.SessionID),
@@ -696,6 +707,7 @@ func TestEndToEnd(t *testing.T) {
 			"lease":   fixture.LeaseArgs(l.Workspace),
 			"release": fixture.ReleaseArgs(l.Workspace),
 
+			"history":                    fixture.HistoryArgs(fixture.NeedIdentity),
 			"content":                    fixture.ContentArgs(fixture.NeedIdentity),
 			"content of the wait's need": fixture.ContentArgs(fixture.ScriptNeedIdentity),
 		}
@@ -720,6 +732,8 @@ func TestEndToEnd(t *testing.T) {
 					t.Errorf("koto's %s run ran in %s, want /", root, c.Dir)
 				}
 				reads[root]++
+			case slices.Equal(c.Args, answerArgs):
+				reads["answer"]++
 			case slices.Equal(c.Args, stepsArgs):
 				reads["steps"]++
 			case slices.Equal(c.Args, plainArgs):
@@ -741,6 +755,21 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 			local := false
+			if slices.Equal(c.Args, answerArgs) {
+				var store []string
+				c.Env = slices.DeleteFunc(slices.Clone(c.Env), func(kv string) bool {
+					ours := strings.HasPrefix(kv, "KOTO_SESSION_")
+					if ours {
+						store = append(store, kv)
+					}
+					return ours
+				})
+				slices.Sort(store)
+				if want := fixture.StoreEnv(); !slices.Equal(store, want) {
+					t.Errorf("koto's answer got the store settings %q, want the instance's %q", store, want)
+				}
+				local = true
+			}
 			for _, kv := range c.Env {
 				name, value, _ := strings.Cut(kv, "=")
 				switch {
@@ -766,12 +795,12 @@ func TestEndToEnd(t *testing.T) {
 				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
-		for kind, want := range map[string]int{"steps": 2, "needs": needsWant, "wait": fixture.ScriptWaitReads, "raiser": fixture.ScriptRaiserReads, "mode": fixture.ScriptModeReads, "lease": 1, "release": 1} {
+		for kind, want := range map[string]int{"steps": 2, "needs": needsWant, "wait": fixture.ScriptWaitReads, "raiser": fixture.ScriptRaiserReads, "mode": fixture.ScriptModeReads, "lease": 1, "release": 1, "history": 2, "answer": 1} {
 			if rootReads[kind] != want {
 				t.Errorf("koto's %s run ran %d times, want %d", kind, rootReads[kind], want)
 			}
 		}
-		for kind, want := range map[string]int{"wait": fixture.ScriptFeedReads, "raiser": 0, "mode": fixture.ScriptFeedReads, "lease": 0, "release": 0} {
+		for kind, want := range map[string]int{"wait": fixture.ScriptFeedReads, "raiser": 0, "mode": fixture.ScriptFeedReads, "lease": 0, "release": 0, "history": 0, "answer": 0} {
 			if feedReads[kind] != want {
 				t.Errorf("for the feed, koto's %s run ran %d times, want %d", kind, feedReads[kind], want)
 			}
@@ -781,7 +810,7 @@ func TestEndToEnd(t *testing.T) {
 				t.Errorf("for the feed, koto's %s run ran %d times, want 1 to %d", kind, n, fixture.ScriptFeedCycles)
 			}
 		}
-		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `decisions content read -- <identity>`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /", len(calls))
+		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `decisions content read -- <identity>`, `decisions history -- <identity>`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /, and `decisions answer ...` from the instance", len(calls))
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -2096,7 +2125,8 @@ func shapesSeenProblems(seen []string) []string {
 // kotoShapes are the koto command shapes bunki-core may run: the two
 // session listings of a task's folder, with each row's steps and without,
 // the read of the open needs waiting on the person under one anchor, the
-// read of one need's content by its identity, the
+// read of one need's content by its identity, the read of what stands on it and
+// the person's answer to it, the
 // read of a stopped session's wait by its harness session id, the read of a
 // need's raiser's wait by its koto name, the read of whether a stopped
 // session is interactive, the presence lease's take and release on one
@@ -2117,6 +2147,8 @@ var kotoShapes = []struct {
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
 	{contentShape, []string{"decisions", "content", "read", "--", "(need)"}},
+	{historyShape, []string{"decisions", "history", "--", "(need)"}},
+	{answerShape, []string{"decisions", "answer", "--program", "bunki", "--by", "person:owner", "(option)", "--", "(name)", "(decision)"}},
 	{waitShape, []string{"wait", "show", "--harness-session", "(harness)", "--format", "v1"}},
 	{nameWaitShape, []string{"wait", "show", "(name)", "--format", "v1"}},
 	{modeShape, []string{"session", "mode", "get", "(harness)"}},
@@ -2176,6 +2208,21 @@ const (
 // identity, a session name, a slash and 12 digits. It may start with '-',
 // which the "--" before it keeps from reading as a flag.
 var needArg = regexp.MustCompile(`^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`)
+
+// optionArg and decisionArg are the one form "(option)" and "(decision)" stand
+// for: --option= and the label in one argument, and the 12 digits that end a
+// need's identity.
+var (
+	optionArg   = regexp.MustCompile(`(?s)^--option=.+$`)
+	decisionArg = regexp.MustCompile(`^[0-9]{12}$`)
+)
+
+// historyShape and answerShape name the read of what stands on one need and the
+// person's answer to it.
+const (
+	historyShape = "koto decisions history -- <identity>"
+	answerShape  = "koto decisions answer --program bunki --by person:owner --option=<label> -- <name> <digits>"
+)
 
 // contentShape names the content read of one need.
 const contentShape = "koto decisions content read -- <identity>"
@@ -2256,6 +2303,14 @@ func matchShape(words, args []string) bool {
 		}
 	case w == "(harness)":
 		if !harnessArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(option)":
+		if !optionArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(decision)":
+		if !decisionArg.MatchString(args[0]) {
 			return false
 		}
 	case w == "(name)":
