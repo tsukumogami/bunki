@@ -60,8 +60,9 @@ func callsIn(items []pagedata.Item) (ids []string) {
 	return ids
 }
 
-// A call's text is read for an open conversation, for its latest part and for an
-// earlier one a page read, as long as the record is there.
+// A call's text is read for a conversation a route read just now, and for an open one,
+// for its latest part and for an earlier one a page read, as long as the record is
+// there.
 func TestTheTextOfACall(t *testing.T) {
 	w, f := reading(t, nil)
 	text := prompted("s1", 0) + called("s1", "first", "echo 1", "one")
@@ -83,7 +84,8 @@ func TestTheTextOfACall(t *testing.T) {
 	if len(last) != 1 {
 		t.Fatalf("the latest part has the calls %q, want one", last)
 	}
-	f.wantCall("with no window on it", "d1", last[0], pagedata.CallTextNotInRecord, "")
+	f.wantCall("with no window on it", "d1", last[0], pagedata.CallTextOK, "two")
+	f.wantCall("no read has found", "d1", "0123456789abcdef", pagedata.CallTextNotInRecord, "")
 
 	s := f.feed(`[{"workspace":"/ws","open":"d1"}]`)
 	s.talkOf("the conversation", "d1")
@@ -122,6 +124,7 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(files) })
 	t.Setenv("TMPDIR", files)
+	t.Setenv("GOTMPDIR", files) // t.TempDir goes by it first
 	w, f := reading(t, nil)
 	w.appends("d1", "s1", prompted("s1", 0)+strings.Replace(called("s1", "one", "echo planted", "planted"), "Say it", "described", 1))
 	record := transcript.RecordPath(w.home, "/ws/d1", "s1")
@@ -216,9 +219,13 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 			t.Errorf("%s holds what was planted: %s", where, text)
 		}
 	}
+	own := 0 // the files of bunki-core's data folder
 	err = filepath.WalkDir(files, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err
+		}
+		if filepath.Base(filepath.Dir(path)) == "data" {
+			own++
 		}
 		b, err := os.ReadFile(path)
 		if strings.Contains(string(b), "planted") || strings.Contains(string(b), "described") {
@@ -228,6 +235,9 @@ func TestACallsTextGoesNowhereElse(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if own == 0 {
+		t.Error("no file of bunki-core's was looked at")
 	}
 }
 

@@ -169,7 +169,7 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
 carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines, the
-agents' rows with All agents, both kinds of Copy,
+agents' rows with All agents, both kinds of Copy, the Output tab's way back and its names of calls,
 the message box's arrow, the buttons under a message that waits,
 the three dots of a conversation's header, which can come where an entry of Overview was pressed, and
 Show all and Show less of a text that's cut (`CutText.tsx`). Give a new
@@ -1280,8 +1280,8 @@ comes as its bare name, so two such files of one name count as one.
 
 Without `onOpen` the rows are plain text: no button, no focus and no chevron. Only the
 row of an agent the page knows can be pressed then too (An agent's row in the
-conversation). `App` passes no `onOpen` yet: it's for the Output tab (#599). A row that
-can be opened is a button, and gives its kind and all its calls' ids.
+conversation). `OpensRows` (`ui/src/openOutput.tsx`) passes it, for the Output tab. A row
+that can be opened is a button, and gives its kind and all its calls' ids.
 
 `Conversation` hands `open`, the id of the open call, and `onOpen` down to `Rows`. Only
 the item that lists that call gets `open`, so a press draws the item it opens and the
@@ -1499,6 +1499,124 @@ read and a lost connection each have a sentence, and no list.
 whole page with it, and `ui/test/steps.test.tsx` what the tab says as answers come late,
 out of order or not at all.
 
+## The Output tab
+
+`ui/src/OutputTab.tsx` draws what a row's calls were given and what came back, and
+`ui/src/output.ts` reads it (`GET /api/tasks/{id}/calls/{call}`, `core-sessions.md`) and
+has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the presses.
+`ui/test/openoutput.test.tsx` holds the three together in the whole page, and
+`ui/test/agentoutput.test.tsx` does for the rows of an opened agent.
+`ui/test/outputway.test.tsx` holds where the way back and the focus go as a row changes.
+
+- `useOutput` remembers each session's open row until the page is closed: the call that was
+  pressed, the row as last seen and the window of the conversation it's in, never a text. The
+  row's words and states come from the conversation shown. A call the page no longer holds
+  keeps its last words, but isn't said to run. It's asked for all the same while the session
+  is at work, since nothing else would tell that it ended.
+- With this tab the pane's head holds three tabs and "Back to the conversation". The tabs
+  keep their width. In a narrow window, 480 pixels wide for example, the way back has its
+  words in two lines, set to the left as drawn, and covers no tab.
+- Back on a session, the open row is there before its conversation has come. Until then a call
+  that had no end may have ended or still run, so with no result the tab says what it says
+  while reading, and the list says nothing of the call. The same goes for an agent's call until
+  the list of agents and the agent's conversation have come. While the session or the agent is
+  at work, `unsure` is "unread" then, and "left" once the page no longer holds the open row.
+  Once a read of the conversation has failed, no call is said to run or to be read, as in its
+  rows (`conversationFailed`).
+- The page holds at most the latest 200 calls of a burst, so an open row can lose its first
+  ones, and a line that comes between two of its calls parts it. With a call's text shown,
+  the open row is the one that holds that call, and without one it's found by any call it
+  had, the call that was last shown before the others. A press does nothing only on that row.
+- `refresh` asks for that window again, `from` its start for the newest part and `before` its
+  end for an older one. It changes nothing the conversation shows. It asks again after a
+  busy answer, as `seekCall` does (`pastBusy`). A running call that left the page is read
+  again the same way once bunki-core no longer knows it.
+- `OpensRows` is inside the frame, since `OpenPane` is only there, and only around the
+  conversation. What the pane draws gets it from there, through `output.opens`. A call that
+  started an agent the page can't match opens the list of agents and no output.
+- An agent's row is open the same way, with the agent's id beside it. One row is open at a
+  time, the session's or an agent's, and only where it belongs is it marked. `AgentsOutput`
+  has the agent's conversation read (`AgentTalk`) for as long as the call shows, takes the
+  row's words and states from it, and reads it again with `again`. A call that isn't in it
+  is gone from the record only when nothing earlier is left out before it. A reader made
+  anew holds the latest part alone, so for a call before that `seekCall` reads back from
+  the end, 500 items at a time, until it has the part with the call or the record's start.
+  That can be many reads, so it runs only when a call is opened or come back to, after Try
+  again and once the connection is back, one at a time, and ends with the call's view. Each
+  time a running call is asked for again it's not allowed (`search`), so one that bunki-core
+  forgot meanwhile gets Try again. That takes 30 seconds without any read of the session's
+  conversation or of the agent's, as when the computer slept or another session was shown.
+  It asks again after a busy answer, and waits while the window is hidden. On a made-up
+  record of 20,000 calls the way to the oldest took 81 reads and 3.7 seconds.
+- A hidden window reads nothing of an agent's, so what was asked for in one is asked for
+  again once it shows.
+- The reader comes from `OneTalk`, which ends it once its agent isn't the opened one. The
+  row stays open in the Output tab when the person goes on to another agent or to the list,
+  so then the tab makes a reader of its own.
+- From an agent's call the way back leads to that agent, at the line that was being read. A
+  press between the two takes its own button away, so `way` says that one has just been
+  made: the focus goes to the way back, and from there to the row. With the row gone it goes
+  to the tab's button. A row that newer calls have folded away is unfolded for it. An agent
+  that isn't the opened one any more is opened anew: its row is marked once it's read, and the
+  focus is on the way to all agents, as after any press that opens an agent. A tab picked by
+  hand moves no focus.
+- A row of one call names it in `picked`. Without that name the view goes to the list when
+  more calls join the row.
+- Each call has a view of its own, by its key. A read ends with its view, and an answer that
+  names another session, agent or call is refused, so no answer shows under another call.
+  The text is in the view's state alone and goes with it.
+- A call is read again when it ends or its size changes, and once the connection is back.
+  While that's lost the tab says so above what it had, and until the new read is there it
+  says that it's reading.
+- The result of a running call has to show within 2 seconds, and the conversation is read
+  every 5. So while its text says `no_result`, the tab asks for the call itself again,
+  `RUNNING_MS` after each answer, as long as the session is at work and the window can be
+  seen. bunki-core reads the record from the call's line on for it. This is a timer of the
+  tab's own, for as long as nothing tells the page of a change as it happens. Once something
+  does, the tab can ask on that instead. When nothing is at work any longer the call is read
+  once more: with its row off the page, nothing else would show a result from just before.
+- bunki-core finds a call only in a conversation it has read for the page in the last 30
+  seconds, or holds open on the feed. On
+  `not_in_record` the tab runs `refresh` once, which has to read the part of the
+  conversation, or the agent's conversation, that holds the call, and then asks again.
+  `refresh` says whether that part was read, whether or not the call was in it. Only then
+  does a second `not_in_record` say that the record lost the call. Otherwise the tab says
+  that the output couldn't be read, and "Try again" reads the part again. A read of the call
+  that fails before a search is no such answer either. bunki-core gives
+  its latest window where the record has none at the place asked for. That one isn't the
+  part, so it counts only when it lists the call or is the whole record.
+- "Try again" carries no `settles`, unlike the way back and the names of calls: all a
+  stray press on it does is read again, so it takes a press the moment it comes.
+- "Try again" is there only when another try can help: for `unreadable`, and when no answer
+  came. A status the page doesn't know gets a sentence too. When bunki-core has no such
+  session or agent any more (a 404), the tab says that it's no longer listed (`NOT_LISTED`),
+  and not that the record is gone, which only `record_gone` says: a 404 doesn't tell. For
+  an agent's call every sentence that names a record names the agent's, since that's the one
+  that was read.
+- What had the focus and goes (that button, a text's box, the way back, a name of the
+  list) hands it to the tab's own button, unless a press in the tab says where it goes. When
+  that place is gone too, it goes to the tab's button after all.
+- The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
+  "+" before each line, unless something was left out at the end of the first: then the
+  second starts a box of its own, so the gap isn't taken for the other's.
+- The first look is the drawing's: under the title stands the box with what came back, or
+  a change's lines, with no name above it. What the call was given comes below, and what
+  the title says in full isn't said again, nor is a command's description whose first word
+  the title has in the past. A file at the top of the session's folder still
+  gets its box, since the title can't tell it from one elsewhere, which it names by its last
+  part alone.
+- What a change that went well answered is left out, since it says nothing the lines don't.
+  One that failed, was refused or didn't finish shows it: the lines alone would read as made.
+  The answer can come before the conversation tells how the change went, and waits for that,
+  but not once the change has left what the page holds.
+- A row of several calls has their files' names in one box, each name a button on a line of
+  the drawing's height.
+- The texts are plain: `<pre dir="ltr">`, one `<code>` for each piece, which keeps signs that
+  turn the writing direction inside their piece.
+- A box can be focused and scrolled by key. The view's first line has `role="status"` and
+  says when the text has come, never the text itself. Pressing a call takes its button
+  away, so the focus goes to the way back, and from there to the call again.
+
 ## The agents of a session
 
 `ui/src/AgentsTab.tsx` draws the agents a session started, from
@@ -1585,9 +1703,9 @@ reads only while something watches it.
 
 `AgentsTab` takes `onOpen`, which opens a call of the opened agent's, and `open`, the
 id of the call that's open. `onOpen` gets the pressed row, the agent's id and its
-`AgentTalk`, and has to stay the same function, or every item is drawn again. Nothing
-passes the two yet, nor calls `AgentTalk.again`: they're for the Output tab (#599). The row of a call that started an agent the page
-can't match goes to the list of agents instead. `AgentTalk.again` reads the held
+`AgentTalk`, and has to stay the same function, or every item is drawn again.
+`AgentsPane` (`ui/src/openOutput.tsx`) passes the two, for the Output tab. The row of a call
+that started an agent the page can't match goes to the list of agents instead. `AgentTalk.again` reads the held
 window at once, for a call the core no longer knows, and says whether that worked and
 which items came. It joins a read under way, and nothing repeats it. Whoever asks has
 to watch the talk first: while nothing does, the answer is at once that it didn't work.
@@ -1666,11 +1784,11 @@ The types there repeat the Go types in `core/internal/store`, and
 conversations opened last, and the messages sent that the feed hasn't brought
 yet. `drafts.ts` is still the one the page uses.
 
-`redraws.ts` counts how often each part is drawn. Each item of a conversation and the
-working line count themselves (`useRedrawCount`), but only the tests switch the count on:
-nothing in the page calls `countRedraws` yet. Once it does, a window whose `localStorage`
-has `bunki.redraws` set to `1` as the page loads counts, and `window.bunkiRedraws()` gives
-the counts by part and id.
+`redraws.ts` counts how often each part is drawn. Each item of a conversation, the
+working line and the texts of the Output tab count themselves (`useRedrawCount`), but only
+the tests switch the count on: nothing in the page calls `countRedraws` yet. Once it does,
+a window whose `localStorage` has `bunki.redraws` set to `1` as the page loads counts, and
+`window.bunkiRedraws()` gives the counts by part and id.
 
 ## The question card
 

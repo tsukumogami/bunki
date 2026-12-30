@@ -118,6 +118,13 @@
     { "file": "src/styles.css", "selector": ".pane-body", "property": "padding", "value": "6px 14px 14px" },
     { "file": "src/styles.css", "selector": ".step-row", "property": "padding", "value": "7px var(--s-2)" },
     { "file": "src/styles.css", "selector": ".call-row", "property": "margin", "value": "0 -8px" },
-    { "file": "src/styles.css", "selector": ".call-state", "property": "gap", "value": "6px" }
+    { "file": "src/styles.css", "selector": ".call-state", "property": "gap", "value": "6px" },
+    { "file": "src/styles.css", "selector": ".output-title", "property": "gap", "value": "6px" },
+    { "file": "src/styles.css", "selector": ".output-title", "property": "margin", "value": "2px 0 10px" },
+    { "file": "src/styles.css", "selector": ".output-note", "property": "margin", "value": "0 0 10px" },
+    { "file": "src/styles.css", "selector": ".output-text", "property": "padding", "value": "10px var(--s-3)" },
+    { "file": "src/styles.css", "selector": ".output-text", "property": "border-radius", "value": "10px" },
+    { "file": "src/styles.css", "selector": ".output-calls", "property": "padding", "value": "10px var(--s-2)" },
+    { "file": "src/styles.css", "selector": ".output-calls", "property": "border-radius", "value": "10px" }
   ]
 }

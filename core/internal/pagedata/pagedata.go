@@ -565,7 +565,7 @@ const CallTextSchema = "bunki.call/v1"
 
 // Statuses of a call's text. CallTextNoResult is a call the record has no result
 // of, CallTextRecordGone a record that's no longer there, CallTextNotInRecord a
-// call that isn't in the record, or isn't known of in the open conversation, and
+// call that isn't in the record, or isn't known of just now, and
 // CallTextUnreadable a read that failed, took too long or couldn't reach far enough
 // to tell.
 const (

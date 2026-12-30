@@ -44,16 +44,17 @@ test("Overview, Waiting, a conversation and the new-session form all lie on one 
   });
 });
 
-test("nothing but the sheet has its ground, its edge or its shadow, but for the card beside a row and the title bar's menu, and the form has no frame of its own", () => {
+test("nothing but the sheet has its ground, its edge or its shadow, but for the card beside a row, the title bar's menu and a box in the Output tab, and the form has no frame of its own", () => {
   const users = (name: string) => rules.filter((r) => r.declarations.some((d) => d.value.includes(`var(${name})`))).flatMap((r) => r.selectors);
   // The card beside a row lies on the page as a small sheet: it has the sheet's
   // ground, which its state's shape is knocked out in too, and its edge.
-  const card: Record<string, string[]> = { "--sheet": [".row-card", ".row-card .mark-knock"], "--sheet-line": [".row-card"] };
+  // The drawing gives the Output tab's boxes, which lie on the panel, the sheet's sunken ground.
+  const others: Record<string, string[]> = { "--sheet": [".row-card", ".row-card .mark-knock"], "--sheet-line": [".row-card"], "--sheet-sunken": [".output-text", ".output-calls"] };
   // The menu under the workspace's name takes the sheet's grounds, edge and
   // fills by the sheet's own rule, and none of its shadows.
   const menu = ["--sheet", "--sheet-line", "--sheet-sunken", "--sheet-hover", "--sheet-press"];
   for (const name of ["--sheet", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-sunken", "--sheet-hover", "--sheet-press"]) {
-    assert.deepEqual([...new Set(users(name))], [".sheet", ...(menu.includes(name) ? [".workspace-menu"] : []), ...(card[name] ?? [])], name);
+    assert.deepEqual([...new Set(users(name))], [".sheet", ...(menu.includes(name) ? [".workspace-menu"] : []), ...(others[name] ?? [])], name);
   }
   // The one ground that lies on the sheet is under what was sent to a session, or
   // waits to be.
@@ -163,4 +164,19 @@ test("what lies on the sheet takes its grounds from it, and each pair of a main 
     .map((p) => ({ fg: grounds[p.fg] ?? p.fg, bg: grounds[p.bg] ?? p.bg, kind: p.kind }))
     .filter((want) => !config.pairs.some((p) => p.fg === want.fg && p.bg === want.bg && p.kind === want.kind));
   assert.deepEqual(lacking, []);
+});
+
+test("the Output tab's texts wrap in their box, and what is left out of one is seen", () => {
+  const text = of(".output-text");
+  assert.equal(text["white-space"], "pre-wrap");
+  assert.equal(text["overflow-wrap"], "anywhere");
+  assert.equal(text["unicode-bidi"], "isolate");
+  assert.equal(of(".output-text code")["display"], "block");
+  const { display, color, visibility, opacity } = of(".output-gap");
+  assert.deepEqual({ display, color, visibility, opacity }, { display: "block", color: "var(--ink-2)", visibility: undefined, opacity: undefined });
+  // A screen reader says nothing of what isn't displayed.
+  assert.equal(of(".output-arrived")["display"], undefined);
+  for (const words of [".output-title-words", ".output-call-name"]) {
+    assert.equal(of(words)["overflow-wrap"], "anywhere", words);
+  }
 });

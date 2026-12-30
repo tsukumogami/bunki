@@ -97,8 +97,8 @@ function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentS
 // AgentView is one agent opened: its name and state with the way back to all
 // agents, which stay in view, then who asked it for what, its conversation, and
 // where to write to it. It reads through talk, and what it knows of the agent
-// comes from read. onOpen opens a call of the agent's, and open is the id of the
-// one that's open; nothing passes them yet, they're for the Output tab (#599).
+// comes from read. onOpen opens a call of the agent's in the Output tab, and open is
+// the id of the one that's open there (openOutput.tsx).
 // Without onOpen only the row of an agent the page knows can be pressed. callsShown
 // shows what the agent ran, as in the session's own conversation. When takesFocus
 // says that the person has just pressed for this agent, the focus goes to its All

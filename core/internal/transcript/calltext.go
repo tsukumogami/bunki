@@ -96,8 +96,9 @@ func (s Source) CallText(ctx context.Context, t tasks.Task, p CallPlace) (pageda
 // harness's home, led to path, where locate found the record of the session t points
 // at. That folder can be a link itself, and so can the home and what's above it: where
 // they are is the user's own choice, and locate follows them there. Below it no link
-// is: not the folder of a workspace, and not the record. The session's own folder and
-// what's in it are checked apart, by recordOf for an agent and by readKept for a result.
+// is accepted: not at the folder of a workspace, and not at the record. The session's
+// own folder and what's in it are checked apart, by recordOf for an agent and by
+// readKept for a result.
 func (s Source) linked(t tasks.Task, path string) bool {
 	projects, err := fsread.Resolve(filepath.Join(s.Home, "projects"))
 	return err != nil || path != recordIn(projects, t.Session.InstancePath, t.Session.SessionID)
@@ -221,7 +222,9 @@ func (f *finding) find(ctx context.Context, path string) error {
 // and its result.
 func (f *finding) search(ctx context.Context, path string, start int64) error {
 	// Nearly every line is another call's. One without the id anywhere in it is
-	// left at that, which decoding it would take many times as long to say.
+	// left at that, which decoding it would take many times as long to say. An id
+	// with a character that JSON may write another way can't be looked for like
+	// that. It leaves id nil, which every line contains, so each is decoded.
 	var id []byte
 	if f.place.use != "" && !strings.ContainsFunc(f.place.use, func(r rune) bool { return r <= ' ' || r > '~' || strings.ContainsRune(`"\/<>&`, r) }) {
 		id = []byte(f.place.use)
@@ -325,8 +328,9 @@ func (b resultBlock) text(own string, beside json.RawMessage) *pagedata.CallResu
 	}
 	name, kept, ok := keptFile(beside)
 	if !ok && strings.HasPrefix(out.Head, keptMark) {
-		// The harness kept it and set nothing beside it to say where. It names such a
-		// file after the call. A command can print the mark too, which leads to its own
+		// The harness kept it and set nothing beside it to say where, or the line has
+		// several results, so take left out what's beside them. It names such a file
+		// after the call. A command can print the mark too, which leads to its own
 		// call's file alone, and to none when there isn't one.
 		name, kept, ok = keptOf(b.Use), anySize, true
 	}
@@ -381,7 +385,7 @@ var errNotKept = errors.New("not a file the harness kept for this session")
 // with no link up to its last part. The folder may have none either: resolved, it has to
 // be the same. held is the size.
 func readKept(own, name string, size int64) (head, tail []byte, held int64, err error) {
-	if name == "" || name == "." || name == ".." || size < anySize {
+	if name == "" || name == "." || name == ".." {
 		return nil, nil, 0, errNotKept
 	}
 	dir := filepath.Join(own, keptResults)
@@ -405,7 +409,8 @@ func readKept(own, name string, size int64) (head, tail []byte, held int64, err 
 }
 
 // partsOf is a call's input with all its text: a part for each field, in the order
-// they were given. With more than maxParts it's one part, the input as it is.
+// they were given, but the text an edit removed before the one it added. With more
+// than maxParts it's one part, the input as it is.
 func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	var parts []pagedata.CallPart
 	add := func(label string, value json.RawMessage) {
@@ -426,7 +431,8 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 	}
 	var fields func(object json.RawMessage, top bool) bool
 	fields = func(object json.RawMessage, top bool) bool {
-		return eachField(object, func(name string, value json.RawMessage) bool {
+		removed, added := -1, -1
+		whole := eachField(object, func(name string, value json.RawMessage) bool {
 			// Only the call's own list of edits is one. A list in an edit is given as
 			// it is: each level more would have all the text below it read again.
 			if top && change && name == "edits" && firstByte(value) == '[' {
@@ -443,12 +449,22 @@ func partsOf(tool string, input json.RawMessage) []pagedata.CallPart {
 				}
 				return len(parts) <= maxParts
 			}
+			switch name {
+			case "old_string":
+				removed = len(parts)
+			case "new_string":
+				added = len(parts)
+			}
 			if label, ok := names[name]; ok {
 				name = label
 			}
 			add(name, value)
 			return len(parts) <= maxParts
 		})
+		if change && added >= 0 && added < removed {
+			parts[added], parts[removed] = parts[removed], parts[added]
+		}
+		return whole
 	}
 	if !fields(input, true) || len(parts) > maxParts {
 		parts = nil
