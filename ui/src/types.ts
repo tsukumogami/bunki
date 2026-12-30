@@ -153,10 +153,10 @@ export interface Item {
   more?: number;
 }
 
-// CallFact is what a burst's list tells of one tool call. Rows.tsx and
-// WorkingLine.tsx draw it, and no view shows those yet. All the call was given and answered is at /api/tasks/<id>/calls/<call's
-// id>, with ?agent=<agent's id> for an agent's (schema/bunki.call.v1.json), while a
-// window has the conversation open.
+// CallFact is what a burst's list tells of one tool call, for Rows.tsx and
+// WorkingLine.tsx to draw. All the call was given and answered is at
+// /api/tasks/<id>/calls/<call's id>, with ?agent=<agent's id> for an agent's
+// (schema/bunki.call.v1.json), while a window has the conversation open.
 export interface CallFact {
   // id is a hash of the harness's id for the call.
   id: string;
@@ -173,8 +173,7 @@ export interface CallFact {
   // state is whether the call is at work or how it ended. A background call may
   // have ended when it's in an earlier part: its end isn't looked for there.
   // Unknown means that bunki-core can't tell from what it read of the record.
-  // docs/notes/core-sessions.md says how sure denied, failed and stopped are, and
-  // what to settle before a page shows them.
+  // docs/notes/core-sessions.md says how sure denied, failed and stopped are.
   state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
   // at is when the call started.
   at?: string;

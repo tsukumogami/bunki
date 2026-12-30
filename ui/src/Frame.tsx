@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { SETTLE_MS } from "./cardPlace";
-import { Covered } from "./covered";
+import { Covered, MenuOpen } from "./covered";
 import { ExpandContext } from "./ExpandButton";
 import { Folded } from "./folded";
 import { frameOf, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, USUAL, type FrameChoice } from "./frameShape";
@@ -29,6 +29,9 @@ interface Props {
   // top is what the title bar holds, and band what runs over the main area
   // without scrolling with it. covered says that a list lies over the band.
   top: ReactNode;
+  // menuOpen says a menu of the title bar is open. It lies over all the rest,
+  // so Escape closes it first, and the frame leaves that one to it.
+  menuOpen?: boolean | undefined;
   band: (covered: boolean) => ReactNode;
   // place names what the main area shows. A list laid over it goes when that
   // changes, whoever changed it: a notification, say.
@@ -96,7 +99,7 @@ function windowWidth(): number {
 // The fold button is one element in every shape, which keeps its place on the
 // screen and the keyboard's focus. The main area stays mounted under a pane in its
 // place, so a conversation keeps where it was scrolled to and what's typed in it.
-export function Frame({ root, storage, top, band, place, items, find, list, main, pane: paneHolds, children }: Props) {
+export function Frame({ root, storage, top, menuOpen = false, band, place, items, find, list, main, pane: paneHolds, children }: Props) {
   const [width, setWidth] = useState(windowWidth);
   const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : read(storage, root) }));
   // A window that moves to another workspace takes that one's folds and widths.
@@ -378,6 +381,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const escape = useRef<(event: globalThis.KeyboardEvent) => boolean>(() => false);
   useLayoutEffect(() => {
     escape.current = (event) => {
+      if (menuOpen) {
+        return false;
+      }
       const text = (event.target as { value?: unknown } | null)?.value;
       if (putAway("away")) {
         return true;
@@ -539,9 +545,11 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       {/* What the list or the pane covers can't be reached by the keyboard either. */}
       <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
         <Covered value={over || covered}>
-          <Folded value={!listShown}>
-            <ExpandContext value={expanding}>{children}</ExpandContext>
-          </Folded>
+          <MenuOpen value={menuOpen}>
+            <Folded value={!listShown}>
+              <ExpandContext value={expanding}>{children}</ExpandContext>
+            </Folded>
+          </MenuOpen>
         </Covered>
       </main>
       {paneHolds !== undefined && paneShown !== "folded" && (

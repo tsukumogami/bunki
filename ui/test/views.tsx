@@ -5,12 +5,13 @@
 import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
 import { App } from "../src/App";
-import { Chooser } from "../src/Chooser";
+import { Chooser, READING_WORKSPACES, WORKSPACES_HEADING } from "../src/Chooser";
 import { Conversation } from "../src/Conversation";
 import { WaitItems } from "../src/ConversationHeader";
 import { FIND } from "../src/FindField";
 import { Folded } from "../src/folded";
 import { HandOffNotice } from "../src/HandOffNotice";
+import { Icon } from "../src/Icon";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
@@ -33,6 +34,7 @@ import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
 import { WorkingLine } from "../src/WorkingLine";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
+import { ALL_WORKSPACES, NEW_WINDOW } from "../src/WorkspaceMenu";
 import type {
   CallFact,
   Card,
@@ -51,7 +53,7 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
-import { call, change, read } from "./calls";
+import { call, change, ran as tools, read } from "./calls";
 import { WholeHeader } from "./wholeheader";
 import { Overview, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
@@ -119,8 +121,8 @@ export function conversation(status: ConversationStatus): ConversationDoc {
     items: [
       { id: "u1", kind: "prompt", time: "2026-11-30T10:00:05Z", text: "Fix the report export.", request: true },
       { id: "u2", kind: "prompt", text: "And the changelog.", request: false },
-      { id: "b1", kind: "burst", calls: 1, tools: ["Read"] },
-      { id: "b2", kind: "burst", calls: 3, tools: ["Read", "Edit"] },
+      tools("b1", "Read"),
+      tools("b2", "Read", "Read", "Edit"),
       { id: "c1", kind: "closing", time: "2026-11-30T10:01:00Z", text: "Done." },
       { id: "n1", kind: "no_closing" },
       { id: "line@9", kind: "omitted" },
@@ -490,6 +492,46 @@ export const views: [string, ReactElement, Place?][] = [
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],
+  // Written out like the header's menu above.
+  [
+    "the workspace's name and its open menu, written out",
+    <header className="topbar">
+      <div className="topbar-place">
+        <button type="button" className="topbar-workspace">
+          <span className="topbar-name">heron</span>
+        </button>
+        <div className="more-menu workspace-menu" role="menu" aria-label={WORKSPACES_HEADING}>
+          <p className="menu-sentence" role="status">
+            {READING_WORKSPACES}
+          </p>
+          <div className="menu-workspaces" role="group" aria-label={WORKSPACES_HEADING}>
+            <button type="button" role="menuitemradio" aria-checked className="more-item">
+              <span className="menu-check">
+                <Icon name="check" />
+              </span>
+              <span className="menu-text">
+                heron <span className="menu-root">/work/heron</span>
+              </span>
+            </button>
+            <button type="button" role="menuitemradio" aria-checked={false} className="more-item">
+              <span className="menu-check" />
+              <span className="menu-text">wren</span>
+            </button>
+          </div>
+          <div className="menu-line" role="separator" />
+          <button type="button" role="menuitem" className="more-item">
+            <span className="menu-check" />
+            <span className="menu-text">{NEW_WINDOW}</span>
+          </button>
+          <button type="button" role="menuitem" className="more-item">
+            <span className="menu-check" />
+            <span className="menu-text">{ALL_WORKSPACES}</span>
+          </button>
+        </div>
+      </div>
+    </header>,
+    "rail",
+  ],
   ["the Waiting screen, sessions waiting", <WaitingScreen rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} />],
   ["the Waiting screen, nothing waiting", <WaitingScreen rail={railFor(working)} onSelect={noop} />],
   ["the Waiting screen, connection lost", <WaitingScreen rail={railFor(list, { lost: true })} onSelect={noop} />],
@@ -597,6 +639,7 @@ export const views: [string, ReactElement, Place?][] = [
   ...startNotices.map((notice): [string, ReactElement] => [`a start notice, ${notice.kind}`, <StartNoticeView notice={notice} />]),
   ["a start's warnings", <StartWarningsView warnings={{ lines: ["niwa: a repository was skipped"], leftOut: 1, cutShort: true }} onDismiss={noop} />],
   ["the make form", <MakeFormView fields={fields} making={false} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],
+  ["the make form, empty, with shirabe installed", <MakeFormView fields={{ name: "", repos: "", folder: "" }} making={false} notice={null} onChange={noop} onBack={noop} onSubmit={noop} skillsInstalled={true} />],
   ["the make form, refused fields", <MakeFormView fields={fields} errors={errors} making={true} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],
   ...makeNotices.map((notice): [string, ReactElement] => [`a make notice, ${notice.kind}`, <MakeNoticeView notice={notice} />]),
   ["a make, starting", <MakeView run={run("make", false)} />],

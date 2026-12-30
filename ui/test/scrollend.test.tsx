@@ -21,10 +21,11 @@ import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { ran } from "./calls";
 import { withNeeds } from "./needsfake";
 import type { RailView, RailViewStore } from "../src/railView";
 import type { Item, TaskEntry } from "../src/types";
-import { SHOW_TOOLS } from "../src/MoreMenu";
+import { HIDE_TOOLS } from "../src/MoreMenu";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { chooseIn } from "./menu";
 
@@ -230,7 +231,7 @@ function items(): Item[] {
   const out: Item[] = [];
   for (let i = 1; i <= 40; i++) {
     out.push({ id: `p${i}`, kind: "prompt", text: `Prompt ${i}.`, request: true });
-    out.push({ id: `b${i}`, kind: "burst", calls: 2, tools: ["Read", "Edit"] });
+    out.push(ran(`b${i}`, "Read", "Edit"));
     out.push({ id: `r${i}`, kind: "permission", tool: "Bash", text: "go test ./...", outcome: "allowed", time: "2026-12-01T10:00:00Z" });
     out.push({ id: `c${i}`, kind: "closing", text: `Done with ${i}.` });
   }
@@ -372,8 +373,8 @@ for (const tools of ["hidden", "shown"] as const) {
       await click(rowFor, "session 3's row");
       const m = main(root);
       one(m, (e) => e.hasClass("conversation"), "conversation");
-      if (tools === "shown") {
-        await chooseIn(m, SHOW_TOOLS, (el) => click(el, "the menu's tool calls"));
+      if (tools === "hidden") {
+        await chooseIn(m, HIDE_TOOLS, (el) => click(el, "the menu's tool calls"));
       }
       const bursts = elements(m).filter((e) => e.hasClass("burst"));
       assert.equal(bursts.length > 0, tools === "shown", `the tool calls are ${tools}`);

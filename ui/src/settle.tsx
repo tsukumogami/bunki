@@ -31,7 +31,8 @@ const TEXT_FIELDS = new Set(["input", "textarea"]);
 const LET_GO_MS = 1000;
 
 // Place is where a button is on the screen, and how far everything around it was
-// scrolled then. Every button's is kept, guarded or not, but a message's Copy's.
+// scrolled then. A guarded button's is kept wherever it is, and any other's while
+// it's in view, but a message's Copy's.
 interface Place {
   top: number;
   bottom: number;
@@ -44,6 +45,32 @@ interface Place {
   // covered says that nobody could press it, as under the list laid over a
   // narrow window.
   covered: boolean;
+}
+
+type Around = Pick<Place, "down" | "across" | "room" | "covered">;
+
+// summing gives a function that adds up what's scrolled around an element, and
+// asks each element once.
+function summing(): (el: Element | null) => Around {
+  const seen = new Map<Element, Around>();
+  const around = (el: Element | null): Around => {
+    if (el === null) {
+      return { down: 0, across: 0, room: 0, covered: false };
+    }
+    let sum = seen.get(el);
+    if (sum === undefined) {
+      const outer = around(el.parentElement ?? null);
+      sum = {
+        down: outer.down + el.scrollTop,
+        across: outer.across + el.scrollLeft,
+        room: outer.room + el.scrollHeight - el.clientHeight,
+        covered: outer.covered || el.hasAttribute("inert"),
+      };
+      seen.set(el, sum);
+    }
+    return sum;
+  };
+  return around;
 }
 
 const differ = (a: number, b: number) => Math.abs(a - b) >= 1;
@@ -87,6 +114,13 @@ type Name = string | Element;
 // scroll dearer as a conversation grows. So a row that comes where a Copy just
 // was takes a press at once.
 //
+// A guarded button is measured at every look, in view or out of it. Any other
+// only while it's in view, which the browser tells through an
+// IntersectionObserver. Once rows open something, a long conversation has
+// hundreds of buttons, and measuring 1,000 of them made every scroll dear. The
+// browser tells it once a frame is drawn, so a button counts as out of view until
+// the frame after it came in.
+//
 // A guarded button that stays where it is can still take over another's place:
 // it gets wider or taller over it, or what lay over it goes, as a branch's arrow
 // does with the last session under it. Then only that place on it takes no press
@@ -122,32 +156,65 @@ export function useSettle(): void {
     // held is what the pointer is pressed on.
     let held: EventTarget | null = null;
 
+    // away are the buttons without the guard that are out of view, and known those
+    // the browser was asked about. A new one is measured until it has answered.
+    const away = new Set<Element>();
+    const known = new Set<Element>();
+    // One that comes into view is noted where the browser saw it, since it may go
+    // again, with a guarded one in its place, before the next look. One that goes
+    // out of view is dropped from the last look without counting as gone: scrolled
+    // out of its column it can lie behind another button, and nobody could press it
+    // there. The places that a look saw it leave are in left already. A browser
+    // without the observer, as the tests' DOM is, has them all measured.
+    const views =
+      typeof IntersectionObserver === "undefined"
+        ? undefined
+        : new IntersectionObserver((entries) => {
+            const around = summing();
+            for (const { target, isIntersecting, boundingClientRect } of entries) {
+              if (!known.has(target)) {
+                continue;
+              }
+              if (!isIntersecting) {
+                away.add(target);
+                last.delete(target);
+              } else if (away.delete(target) && !last.has(target)) {
+                const { top, bottom, left, right } = boundingClientRect;
+                last.set(target, { top, bottom, left, right, ...around(target.parentElement ?? null) });
+              }
+            }
+          });
+
+    // changed looks again after a change to the page, and stops watching the
+    // buttons that left it, so none is kept alive.
+    const changed = () => {
+      for (const button of known) {
+        if (!document.body.contains(button)) {
+          known.delete(button);
+          away.delete(button);
+          views?.unobserve(button);
+        }
+      }
+      look();
+    };
+
     // places finds the buttons that are laid out. The tests' DOM lays
     // nothing out, unless a test gives it a layout.
     const places = () => {
       const found = new Map<Name, Place>();
-      type Around = Pick<Place, "down" | "across" | "room" | "covered">;
-      const seen = new Map<Element, Around>();
-      const around = (el: Element | null): Around => {
-        if (el === null) {
-          return { down: 0, across: 0, room: 0, covered: false };
-        }
-        let sum = seen.get(el);
-        if (sum === undefined) {
-          const outer = around(el.parentElement ?? null);
-          sum = {
-            down: outer.down + el.scrollTop,
-            across: outer.across + el.scrollLeft,
-            room: outer.room + el.scrollHeight - el.clientHeight,
-            covered: outer.covered || el.hasAttribute("inert"),
-          };
-          seen.set(el, sum);
-        }
-        return sum;
-      };
+      const around = summing();
       for (const button of Array.from(document.querySelectorAll("button"))) {
         if (button.getAttribute("class") === "message-copy" || typeof button.getBoundingClientRect !== "function") {
           continue;
+        }
+        if (views !== undefined && !button.hasAttribute(SETTLES)) {
+          if (!known.has(button)) {
+            known.add(button);
+            views.observe(button);
+          }
+          if (away.has(button)) {
+            continue;
+          }
         }
         const { top, bottom, left, right } = button.getBoundingClientRect();
         if (bottom > top) {
@@ -301,7 +368,7 @@ export function useSettle(): void {
     };
 
     look();
-    const watcher = new MutationObserver(look);
+    const watcher = new MutationObserver(changed);
     watcher.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
     // A document may have no document.fonts, as in most of the page's tests.
     const fonts = document.fonts as FontFaceSet | undefined;
@@ -321,6 +388,7 @@ export function useSettle(): void {
     return () => {
       clearTimeout(clear);
       watcher.disconnect();
+      views?.disconnect();
       fonts?.removeEventListener("loadingdone", look);
       window.removeEventListener("resize", look);
       document.removeEventListener("scroll", scroll, true);

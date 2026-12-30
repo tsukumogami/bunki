@@ -14,9 +14,10 @@ import {
   type StartWarnings,
 } from "./api";
 import { useAskStates, useShownTrees } from "./askStates";
-import { Chooser, WORKSPACES_HEADING } from "./Chooser";
+import { Chooser, listedState, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
+import { awaitedIn, goesOn, isLost, joined, keepItems, nextConversation, samePart, type Part } from "./conversationParts";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
 import { FIND, FindField, useFind } from "./FindField";
@@ -29,7 +30,6 @@ import { PermissionCard } from "./PermissionCard";
 import { answerable, QuestionSlot } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
-import { Icon } from "./Icon";
 import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
@@ -42,12 +42,14 @@ import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { StepsTab } from "./StepsTab";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
-import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
+import type { Conversation as ConversationDoc, SetupItem, Workspaces } from "./types";
 import { hear, NOTHING_HEARD, standing } from "./unread";
 import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
 import { waitingItem, WaitingScreen } from "./WaitingScreen";
 import { rowWaits, waitingOf } from "./waitingCount";
 import type { WindowWorkspace } from "./windowWorkspace";
+import { WorkspaceMenu } from "./WorkspaceMenu";
+import { useReadOnceEmptied, useWorkspaceReads } from "./workspaceReads";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
@@ -93,11 +95,6 @@ export const WAIT_CLOCK_MS = 30_000;
 // button goes home, which the two characters and the name alone don't say.
 export const WORDMARK = "分岐 bunki";
 export const WORDMARK_NAME = "bunki, home";
-
-// The top bar's controls that read the list again and open another window, on
-// the chooser.
-export const REFRESH = "Refresh";
-export const NEW_WINDOW = "New window";
 
 // nameless is what a start whose answer named no session is kept under: the
 // workspace the window showed as it was sent. No session's id begins so.
@@ -147,31 +144,13 @@ interface Selection {
   generation: number;
 }
 
-// Older is what Earlier messages loaded for the selected session: the items
-// of the windows before the latest one, oldest first, the earliest window's
-// start, and whether the record holds lines before it.
-interface Older {
-  items: Item[];
-  start: string;
-  earlier: boolean;
-}
-
 // Held is where the selected session's conversation stands as the reads see
 // it, under the generation it belongs to: the latest window's start, which
-// each poll reads from, and the older windows.
+// each poll reads from, and the older windows, the earliest first.
 interface Held {
   generation: number;
   start: string | undefined;
-  older: Older | null;
-}
-
-// joined is the conversation the page shows: the older windows' items, then
-// the latest window's, which polls keep up to date.
-function joined(conversation: ConversationDoc | null, older: Older | null): ConversationDoc | null {
-  if (conversation === null || older === null || conversation.status !== "ok") {
-    return conversation;
-  }
-  return { ...conversation, items: [...older.items, ...conversation.items], earlier: older.earlier };
+  parts: Part[];
 }
 
 // unasked is a conversation without what its session waited on.
@@ -214,10 +193,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
   // The conversation is read a window at a time: the latest window, which
   // each poll reads again from its start so new items append, and the
-  // windows Earlier messages loads before it (older).
-  const [older, setOlder] = useState<Older | null>(null);
+  // windows Earlier messages loads before it (parts).
+  const [parts, setParts] = useState<Part[]>([]);
   const [earlierState, setEarlierState] = useState<EarlierState>("idle");
-  const held = useRef<Held>({ generation: 0, start: undefined, older: null });
+  const held = useRef<Held>({ generation: 0, start: undefined, parts: [] });
+  // readingParts is the generation whose older windows are being read again.
+  const readingParts = useRef<number | undefined>(undefined);
   // startedNotice is the start the main area still says "Started." for: the
   // form hides the moment niwa answers, so its own notice would go unread.
   // It holds the session the start opened ("" when the answer named none)
@@ -243,8 +224,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // A failed list read means the connection is lost: every mark shows as
   // Can't tell and nothing is started or sent until a list read answers. A
   // failed conversation read alone says "bunki isn't responding.".
+  // conversationFailed is "busy" when the core only said it's busy, which leaves
+  // a call at work as it was, and "failed" for any other read without a
+  // conversation, a second busy answer in a row included: then no call reads as
+  // running.
   const [listFailed, setListFailed] = useState(false);
-  const [conversationFailed, setConversationFailed] = useState(false);
+  const [conversationFailed, setConversationFailed] = useState<false | "busy" | "failed">(false);
   // steps is the selected task's workflow step, undefined until a read answers.
   const [steps, setSteps] = useState<StepLineState | undefined>(undefined);
   // listFailedNow is listFailed as the step read sees it when its answer
@@ -255,13 +240,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
 
   // tick counts the timer's refreshes. Lineage is read once per tick and
   // apart from refresh(), so a lineage read that's slow or never answers
-  // holds back neither the list nor the conversation; the Refresh control
-  // asks for none, and a root is asked once as soon as the list names it.
+  // holds back neither the list nor the conversation; a root is also asked
+  // once as soon as the list names it.
   const [tick, setTick] = useState(0);
-  // listTurn is the timer's turn (turn, counted as it asks) the last session
-  // list was asked for in.
-  const turn = useRef(0);
-  const [listTurn, setListTurn] = useState(0);
   const lineage = useLineage(fetchFn, lineageRoots(list), tick);
 
   // The workspaces' names, from the document the new-session form reads. The
@@ -269,7 +250,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // doesn't name, the rail shows the last element of the root's path.
   const [names, setNames] = useState<WorkspaceNames>(new Map());
   const gotWorkspaces = useCallback((doc: Workspaces) => {
-    setNames(workspaceNames(doc));
+    const named = workspaceNames(doc);
+    setNames((old) => (old.size === named.size && [...named].every(([at, name]) => old.get(at) === name) ? old : named));
     tell({ workspaces: doc, at: ++order.current });
   }, []);
   // What the page may say of a workspace that document doesn't hold: niwa may
@@ -298,31 +280,39 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // over, with the items it found, or null when there's no new answer: the
   // app refused or failed the check, or the read got no document. Only that
   // read settles it (gotSetup), not another one that was under way.
-  const [setupReads, setSetupReads] = useState(0);
+  // The page's own reads of the workspaces (readByItself) raise setupReads too,
+  // and keepsForm marks them as reads nobody asked for.
+  const [{ setupReads, keepsForm }, setSetupReads] = useState({ setupReads: 0, keepsForm: false });
+  // setupOut says that read is out.
+  const [setupOut, setSetupOut] = useState(false);
+  const askSetup = useCallback((byItself = false) => {
+    setSetupOut(true);
+    setSetupReads((was) => ({ setupReads: was.setupReads + 1, keepsForm: byItself }));
+  }, []);
+  const readByItself = useCallback(() => askSetup(true), [askSetup]);
   const awaitingSetup = useRef<((items: SetupItem[] | null) => void)[]>([]);
   // askedAgainOver is the document a workspace that reads again has had the
-  // form read once more for. A read that got none is asked for again with the
-  // next session list.
+  // form read once more for. A read that got none is made again as any other
+  // (workspaceReads.ts). In a hidden page it waits for the first session list
+  // once the page is in sight.
   const askedAgainOver = useRef<Workspaces | null>(null);
   useEffect(() => {
-    if (askWorkspaces && askedAgainOver.current !== workspaces) {
+    if (!askWorkspaces) {
+      // The next one that can be read again is another matter, also over the
+      // same document.
+      askedAgainOver.current = null;
+    } else if (askedAgainOver.current !== workspaces && presence?.hidden() !== true) {
       askedAgainOver.current = workspaces;
-      setSetupReads((n) => n + 1);
+      readByItself();
     }
-  }, [askWorkspaces, workspaces, fullList]);
+  }, [askWorkspaces, workspaces, fullList, readByItself, presence]);
   // notRead says the last read of the workspaces got no document. The
   // Workspaces screen says so while the page has none at all.
   const [notRead, setNotRead] = useState(false);
   const gotNoWorkspaces = useCallback(() => setNotRead(true), []);
-  const readWorkspaces = useCallback(() => {
-    setNotRead(false);
-    setSetupReads((n) => n + 1);
-  }, []);
   const gotSetup = useCallback((doc: Workspaces | null) => {
+    setSetupOut(false);
     setNotRead(doc === null);
-    if (doc === null) {
-      askedAgainOver.current = null;
-    }
     awaitingSetup.current.splice(0).forEach((settle) => settle(doc === null ? null : setupItems(doc)));
   }, []);
   const checkAgain = useMemo(
@@ -335,11 +325,33 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
               () => false,
             );
             const read = new Promise<SetupItem[] | null>((resolve) => awaitingSetup.current.push(resolve));
-            setSetupReads((n) => n + 1);
+            askSetup();
             const items = await read;
             return finished ? items : null;
           },
-    [bridge],
+    [bridge, askSetup],
+  );
+  // The workspaces are read again and again by themselves (workspaceReads.ts)
+  // while the title bar's menu, the Workspaces screen or the new-session form
+  // shows them, and while something is wrong: the last read brought no list, or
+  // a list without the window's workspace. That says nothing unless the answer
+  // does. The page's first read is out until it has one.
+  const [menuShown, setMenuShown] = useState(false);
+  const reading = setupOut || (workspaces === null && !notRead);
+  const own = listedState(workspaces, root ?? "");
+  const amiss = notRead || (workspaces !== null && (own === "unknown" || (own === "gone" && typeof root === "string")));
+  useWorkspaceReads(presence, menuShown || screen.name === "workspaces" || formOpen || amiss, reading, readByItself);
+  useReadOnceEmptied(presence, list, root, reading, readByItself);
+  const readingNow = useRef(reading);
+  readingNow.current = reading;
+  const showMenu = useCallback(
+    (shown: boolean) => {
+      setMenuShown(shown);
+      if (shown && !readingNow.current) {
+        readByItself();
+      }
+    },
+    [readByItself],
   );
   const askedOnOpen = useRef(false);
   useEffect(() => {
@@ -442,15 +454,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   }, [rail]);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
-  // The refresh in flight, if any. The timer and the Refresh control both go
-  // through refresh(), and one asked for while another runs joins it rather
-  // than starting a second pair of fetches.
+  // The refresh in flight, if any. One asked for while another runs joins it
+  // rather than starting a second pair of fetches.
   const inFlight = useRef<Promise<void> | null>(null);
   // When the timer may next ask for niwa's list (see listRest), on the clock
   // of performance.now, which setting the system's clock doesn't move. Only
-  // the timer keeps to it: the Refresh control, a start and a change of the
-  // change count read at once. A read bunki-core never answered sets no rest,
-  // so a lost connection shows as soon as it would without one.
+  // the timer keeps to it: a start and a change of the change count read at
+  // once. A read bunki-core never answered sets no rest, so a lost connection
+  // shows as soon as it would without one.
   const listDue = useRef(0);
   // The selection generation of the step read in flight, if any. It runs
   // beside the list and conversation reads, not inside their refresh, so a
@@ -466,7 +477,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     const asked = performance.now();
     // A recent list may be from before it was asked for (see Answer).
     const at = recent ? 0 : ++order.current;
-    const inTurn = turn.current;
     const r = await getTasks(fetchFn, recent);
     if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
       // A slow read keeps whatever the page shows: the last list, or the
@@ -483,7 +493,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     if (r.ok) {
       listFailedNow.current = false;
       tell({ list: r.value, at });
-      setListTurn(inTurn);
       setListFailed(false);
       const ids = r.value.tasks.map((t) => t.id);
       if (latestBridge.current !== undefined && !sameIds(sentIds.current, ids)) {
@@ -500,18 +509,72 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     }
   }, [fetchFn, onRefused]);
 
-  // keepOlder sets the older windows, as the reads and the page see them.
-  const keepOlder = useCallback((generation: number, next: Older | null) => {
-    held.current = { ...held.current, generation, older: next };
-    setOlder(next);
+  // keepParts sets the older windows, as the reads and the page see them.
+  const keepParts = useCallback((generation: number, next: Part[]) => {
+    held.current = { ...held.current, generation, parts: next };
+    setParts(next);
   }, []);
 
   // forget drops the windows the page held for the session it leaves.
   const forget = useCallback((generation: number) => {
-    held.current = { generation, start: undefined, older: null };
-    setOlder(null);
+    held.current = { generation, start: undefined, parts: [] };
+    setParts([]);
     setEarlierState("idle");
   }, []);
+
+  // readParts reads each older window that holds a call at work again, since
+  // the call's end shows in the window it began in. It reads one after another, as
+  // bunki-core takes two conversation reads at once from all its windows together,
+  // and not while an earlier round is still under way, so no older answer comes
+  // after a newer one. A window read again keeps
+  // its edges. When one can't be read, or comes with other edges, its calls
+  // can't be told to run any more, until a later read says more. One busy answer
+  // leaves it as it was, a second in a row doesn't.
+  const readParts = useCallback(
+    async (id: string, generation: number) => {
+      if (readingParts.current === generation) {
+        return;
+      }
+      readingParts.current = generation;
+      // read answers whether the round goes on.
+      const read = async (part: Part): Promise<boolean> => {
+        const r = await getConversation(fetchFn, id, { before: part.end });
+        const all = held.current.generation === generation ? held.current.parts : [];
+        const at = samePart(all, part);
+        const now = all[at];
+        // The page may have dropped the window meanwhile, or loaded it anew.
+        if (now === undefined || !goesOn(now)) {
+          return true;
+        }
+        if (!r.ok && r.reason === "refused") {
+          onRefused?.();
+          return false;
+        }
+        const same = r.ok && r.value.status === "ok" && r.value.start === part.start && r.value.end === part.end;
+        const next = same
+          ? { ...now, items: keepItems(now.items, r.value.items), ...awaitedIn(r.value.items, now), busy: false, untold: false }
+          : !r.ok && r.reason === "busy"
+            ? { ...now, busy: true, untold: now.untold || now.busy }
+            : { ...now, busy: false, untold: true };
+        if (next.items !== now.items || next.untold !== now.untold || next.busy !== now.busy || next.unsure !== now.unsure) {
+          keepParts(generation, all.map((p, i) => (i === at ? next : p)));
+        }
+        return true;
+      };
+      try {
+        for (const part of held.current.parts.filter(goesOn)) {
+          if (held.current.generation !== generation || !(await read(part))) {
+            break;
+          }
+        }
+      } finally {
+        if (readingParts.current === generation) {
+          readingParts.current = undefined;
+        }
+      }
+    },
+    [fetchFn, onRefused, keepParts],
+  );
 
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
@@ -521,15 +584,18 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         return;
       }
       if (r.ok) {
-        if (from !== undefined && r.value.start !== from) {
+        if (from !== undefined && !isLost(r.value) && r.value.start !== from) {
           // The core couldn't read from the window's start (the record was
           // replaced or cut) and answered its latest window: that replaces
           // what the page holds.
-          keepOlder(generation, null);
+          keepParts(generation, []);
           setEarlierState("idle");
         }
-        held.current = { ...held.current, generation, start: r.value.status === "ok" ? r.value.start : undefined };
-        setConversation(r.value);
+        // A lost record's answer has no start. The old one stays, so a record that
+        // comes back is read on from there and joins the parts still held.
+        held.current = { ...held.current, generation, start: isLost(r.value) ? from : r.value.start };
+        setConversation((was) => nextConversation(was, r.value));
+        void readParts(id, generation);
         setConversationState("shown");
         const count = r.value.items.length;
         setStartedNotice((n) => {
@@ -551,10 +617,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         setConversationState("gone");
         setConversationFailed(false);
       } else {
-        setConversationFailed(true);
+        // One busy answer loses nothing. A second in a row may, as may one after
+        // a read that failed.
+        const { reason } = r;
+        setConversationFailed((was) => (was === false ? reason : "failed"));
       }
     },
-    [fetchFn, onRefused, keepOlder],
+    [fetchFn, onRefused, keepParts, readParts],
   );
 
   // loadEarlier reads the window before the earliest one the page holds and
@@ -567,14 +636,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     if (id === null || held.current.generation !== generation) {
       return;
     }
-    const before = held.current.older?.start ?? held.current.start;
+    const before = held.current.parts[0]?.start ?? held.current.start;
     if (before === undefined) {
       return;
     }
     setEarlierState("loading");
     const r = await getConversation(fetchFn, id, { before });
     const now = held.current;
-    if (selection.current.generation !== generation || now.generation !== generation || (now.older?.start ?? now.start) !== before) {
+    if (selection.current.generation !== generation || now.generation !== generation || (now.parts[0]?.start ?? now.start) !== before) {
       return;
     }
     if (!r.ok) {
@@ -590,13 +659,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     }
     setEarlierState("idle");
     if (r.value.end === before && r.value.start !== undefined) {
-      keepOlder(generation, { items: [...r.value.items, ...(now.older?.items ?? [])], start: r.value.start, earlier: r.value.earlier === true });
+      const { items, start } = r.value;
+      keepParts(generation, [{ items, start, end: before, earlier: r.value.earlier === true, ...awaitedIn(items), busy: false, untold: false }, ...now.parts]);
       return;
     }
-    keepOlder(generation, null);
+    keepParts(generation, []);
     held.current = { ...held.current, start: r.value.start };
-    setConversation(r.value);
-  }, [fetchFn, onRefused, keepOlder]);
+    setConversation((was) => nextConversation(was, r.value));
+  }, [fetchFn, onRefused, keepParts]);
 
   // loadSteps reads the selected task's step. listRead, when given, ends
   // once the same poll's list read has: the list read itself, or the whole
@@ -650,8 +720,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // that joins one in flight still reads the step, unless a step read for
   // this selection is still running.
   // With recent, the list comes from the core's recent read with its marks
-  // read afresh (see CHANGE_CHECK_MS); the timer and the Refresh control
-  // read niwa's list.
+  // read afresh (see CHANGE_CHECK_MS); the timer reads niwa's list.
   const refresh = useCallback((recent = false): Promise<void> => {
     const { id, generation } = selection.current;
     const running = inFlight.current;
@@ -709,7 +778,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   useEffect(() => {
     void refresh();
     const poll = () => {
-      turn.current++;
       void refresh();
       setTick((n) => n + 1);
     };
@@ -993,19 +1061,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   );
 
   // openWorkspaces shows the workspaces. The page may have read them long ago,
-  // so they're read again.
+  // so they're read again, unless a read is out.
   const openWorkspaces = useCallback(() => {
     go(WORKSPACES);
-    readWorkspaces();
-  }, [go, readWorkspaces]);
-  // The Refresh control reads what the screen shows, so there the workspaces
-  // too.
-  const pressRefresh = () => {
-    void refresh();
-    if (screen.name === "workspaces") {
-      readWorkspaces();
+    setNotRead(false);
+    if (!readingNow.current) {
+      askSetup();
     }
-  };
+  }, [go, askSetup]);
 
   const rootName = root === undefined || root === null ? null : (names.get(root) ?? root.split("/").filter(Boolean).pop() ?? root);
 
@@ -1079,7 +1142,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: findSession, disabled: choosing, barOnly: true },
   ];
 
-  const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
+  const shownConversation = useMemo(() => joined(conversation, parts), [conversation, parts]);
   const question = conversation?.question;
   const asking = question !== undefined && answerable(question);
   // askedIn is the open session once it has asked a question here. The slot
@@ -1131,6 +1194,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   return (
     <Frame
       root={root ?? null}
+      menuOpen={menuShown}
       storage={frameStorage}
       main={region}
       // The pane beside the open conversation, which other views don't have.
@@ -1147,24 +1211,20 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
               {WORDMARK}
             </button>
           </h1>
-          {rootName !== null && (
-            <button type="button" className="topbar-workspace" title={`${rootName}, ${root ?? ""}`} aria-label={`${rootName}, ${WORKSPACES_HEADING}`} onClick={openWorkspaces}>
-              <span className="topbar-name">{rootName}</span>
-              <Icon name="down" />
-            </button>
+          {rootName !== null && typeof root === "string" && (
+            <WorkspaceMenu
+              name={rootName}
+              root={root}
+              workspaces={workspaces}
+              notRead={notRead}
+              none={none}
+              onShown={showMenu}
+              onChoose={choose}
+              onNewWindow={workspace === undefined ? undefined : () => workspace.open(null)}
+              onAll={openWorkspaces}
+            />
           )}
           <span className="topbar-fill" />
-          {/* Each word is the button's name, and its CSS keeps it out of sight. */}
-          <button type="button" className="refresh" title={REFRESH} onClick={pressRefresh}>
-            <Icon name="refresh" />
-            {REFRESH}
-          </button>
-          {workspace !== undefined && (
-            <button type="button" className="new-window" title={NEW_WINDOW} onClick={() => workspace.open(null)}>
-              <Icon name="new-window" />
-              {NEW_WINDOW}
-            </button>
-          )}
         </>
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
@@ -1174,7 +1234,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <TaskList
           list={list}
           selected={selected}
-          failed={conversationFailed && !workspaceUnread}
+          failed={conversationFailed !== false && !workspaceUnread}
           lost={lost}
           onSelect={(id) => {
             // The open session's row, in a list laid over its conversation,
@@ -1203,7 +1263,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {/* Overview shows only while nothing is selected, so an entry
           always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
-        <Chooser workspaces={workspaces} notRead={notRead} current={root} gone={gone} none={none} onChoose={choose} onMake={withheld ? undefined : openToMake} />
+        <Chooser workspaces={workspaces} notRead={notRead} current={root} from={workspace?.from} gone={gone} none={none} onChoose={choose} onMake={withheld ? undefined : openToMake} />
       )}
       {screen.name === "waiting" && (
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
@@ -1226,6 +1286,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
+          unheard={conversationFailed === "failed"}
           card={
             carded ? (
               <>
@@ -1282,9 +1343,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           workspace={root}
           none={none}
           problems={fullList?.problems}
-          turn={listTurn}
           toMake={toMake}
           setupReads={setupReads}
+          keepsForm={keepsForm}
           onSetupRead={gotSetup}
           bridge={bridge}
         />

@@ -353,6 +353,10 @@ export class FakeElement extends FakeNode {
     this.namespaceURI = namespaceURI;
   }
 
+  get firstElementChild(): FakeElement | null {
+    return this.childNodes.find((c) => c instanceof FakeElement) ?? null;
+  }
+
   setAttribute(name: string, value: string): void {
     this.attributes.set(name.toLowerCase(), String(value));
     changed();
@@ -360,6 +364,10 @@ export class FakeElement extends FakeNode {
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name.toLowerCase()) ?? null;
+  }
+
+  getAttributeNames(): string[] {
+    return [...this.attributes.keys()];
   }
 
   hasAttribute(name: string): boolean {
@@ -398,6 +406,11 @@ export class FakeElement extends FakeNode {
   focus(): void {}
 
   blur(): void {}
+
+  // click is a script's click, which counts no presses.
+  click(): void {
+    this.dispatchEvent(new FakeEvent("click", { detail: 0 }));
+  }
 
   // options is a <select>'s option elements, which React walks to mark the
   // chosen one.

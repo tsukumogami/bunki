@@ -905,6 +905,28 @@ for (const key of ["Enter", " "] as const) {
   });
 }
 
+test("an arrow key opens the header's menu while the three dots still take no click, and leaves nothing for the next one", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 718, clientY: TOP + ROW / 2 };
+      const click = ["pointerdown", "pointerup", "click"];
+      await page.send(page.entry("one"), click, at);
+      page.now += 180;
+      const button = dots(page.root);
+      assert.ok(button);
+      // The click the key makes comes now, as in a browser, not long after.
+      button.click = () => void button.dispatchEvent(new FakeEvent("click", { timeStamp: page.now, detail: 0 }));
+      await page.send(button, ["keydown", "keyup"], { key: "ArrowDown" });
+      assert.equal(asked(page), "menu", "the key");
+      page.now += SETTLED;
+      await page.send(button, click, at);
+      assert.equal(asked(page), "", "the next click closes it");
+    },
+    overTheDots,
+  );
+});
+
 test("the keys that open and fold the list hold up no entry they move, and the same move by itself does", async (t) => {
   for (const key of ["b", "k", undefined]) {
     await withPage(t, async (page) => {
@@ -1247,4 +1269,263 @@ test("a message's Copy isn't measured, however many messages there are", async (
       page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
     },
   );
+});
+
+// Views stands in for the browser's IntersectionObserver over a window HEIGHT
+// high. tell() is a frame drawn: it reports what came into view or left it since,
+// and each button at first.
+const HEIGHT = 400;
+class Views {
+  static all = new Set<Views>();
+  // clipped are the buttons scrolled out of a column of their own.
+  static clipped = new Set<FakeElement>();
+  static watch(el: FakeElement): boolean {
+    return [...Views.all].some((views) => views.seen.has(el));
+  }
+  private readonly seen = new Map<FakeElement, boolean | undefined>();
+  constructor(private readonly report: (entries: unknown[]) => void) {
+    Views.all.add(this);
+  }
+  observe(el: FakeElement): void {
+    this.seen.set(el, undefined);
+  }
+  unobserve(el: FakeElement): void {
+    this.seen.delete(el);
+  }
+  disconnect(): void {
+    Views.all.delete(this);
+  }
+  static tell(page: Page): void {
+    for (const views of Views.all) {
+      const entries = [];
+      for (const [target, was] of views.seen) {
+        const boundingClientRect = page.rect(target);
+        const isIntersecting = !Views.clipped.has(target) && boundingClientRect.bottom > Math.max(boundingClientRect.top, 0) && boundingClientRect.top < HEIGHT;
+        if (isIntersecting !== was) {
+          views.seen.set(target, isIntersecting);
+          entries.push({ target, isIntersecting, boundingClientRect });
+        }
+      }
+      views.report(entries);
+    }
+  }
+}
+
+// withPlain is withPage in a browser that reports what's in view, with a button
+// without the guard on the page, such as a conversation's row is. It lies at() in
+// the list's column, or nowhere.
+async function withPlain(t: TestContext, body: (page: Page, plain: FakeElement, lay: (at: (() => number) | null) => void) => Promise<void>): Promise<void> {
+  Reflect.set(globalThis, "IntersectionObserver", Views);
+  try {
+    await withPage(t, async (page) => {
+      const plain = dom.document.createElement("button");
+      let at: (() => number) | null = null;
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        if (el !== plain) {
+          return rect(el);
+        }
+        const top = at?.() ?? 0;
+        return { top, bottom: at === null ? top : top + ROW, left: 0, right: page.width };
+      };
+      await body(page, plain, (to) => (at = to));
+    });
+    assert.equal(Views.all.size, 0, "the page stops watching as it goes");
+  } finally {
+    Reflect.deleteProperty(globalThis, "IntersectionObserver");
+    Views.clipped.clear();
+  }
+}
+
+// scrollTo scrolls the list, by the person's wheel or by itself.
+async function scrollTo(page: Page, top: number, wheel: boolean): Promise<void> {
+  if (wheel) {
+    await page.send(page.list(), ["wheel"]);
+  }
+  page.list().scrollTop = top;
+  await page.send(page.list(), ["scroll"]);
+}
+
+for (const [where, away] of [
+  ["above", 300],
+  ["below", -400],
+] as const) {
+  test(`a guarded row ${where} the window that something moves in under the pointer takes no press for ${SETTLED} ms, and then does`, async (t) => {
+    await withPlain(t, async (page) => {
+      await scrollTo(page, away, true);
+      Views.tell(page);
+      const { top, bottom } = page.rect(page.row("two"));
+      assert.ok(bottom <= 0 || top >= HEIGHT, "it's out of the window");
+      page.now += 5000;
+      await scrollTo(page, 0, false);
+      const moved = page.now;
+      for (const later of [0, SETTLED - 1]) {
+        page.now = moved + later;
+        for (const how of STRIKES) {
+          await page.press(page.row("two"), how);
+          assert.equal(page.opened(), undefined, `${how}, ${later} ms after`);
+        }
+      }
+      page.now = moved + SETTLED;
+      await page.press(page.row("two"), "a click");
+      assert.equal(page.opened(), "two");
+    });
+  });
+}
+
+test(`a guarded row that comes where a button without the guard stood a moment ago takes no press for ${SETTLED} ms`, async (t) => {
+  for (const [came, first] of [
+    ["in view from the start", 0],
+    ["that was scrolled into view", 600],
+  ] as const) {
+    await t.test(came, async (t) => {
+      await withPlain(t, async (page, plain, lay) => {
+        page.tasks = page.tasks.slice(0, 2);
+        await page.refresh();
+        // The row that comes takes the third place in the list.
+        let scrolled = first;
+        lay(() => (page.rows().length === 3 ? 5000 : TOP + 2 * ROW + scrolled));
+        await act(async () => {
+          dom.document.body.appendChild(plain);
+        });
+        Views.tell(page);
+        // The row's answer is under way as the button comes into view, so nothing
+        // looks at the page between the frame that shows it and the row.
+        let answered = () => {};
+        page.listed = new Promise((resolve) => (answered = resolve));
+        page.tasks = [...page.tasks, task("older", 0)];
+        await page.refresh();
+        assert.equal(page.rows().length, 2, "no answer yet");
+        page.now += 1000;
+        scrolled = 0;
+        Views.tell(page);
+        const looks: number[] = [];
+        const rect = page.rect;
+        page.rect = (el) => {
+          if (el === page.row("one") && page.rows().length === 2) {
+            looks.push(page.now);
+          }
+          return rect(el);
+        };
+        answered();
+        await settle();
+        const arrived = page.now;
+        for (const later of [0, SETTLED - 1]) {
+          page.now = arrived + later;
+          for (const how of STRIKES) {
+            await page.press(page.row("older"), how);
+            assert.equal(page.opened(), undefined, `${how}, ${later} ms after`);
+          }
+        }
+        page.now = arrived + SETTLED;
+        await page.press(page.row("older"), "a click");
+        assert.equal(page.opened(), "older");
+        assert.deepEqual(looks, [], "no look came between");
+        plain.remove();
+      });
+    });
+  }
+});
+
+test("where the browser says what's in view, the person's own scrolling still holds nothing up", async (t) => {
+  await withPlain(t, async (page) => {
+    await scrollTo(page, 300, true);
+    Views.tell(page);
+    await scrollTo(page, ROW, true);
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), "three");
+  });
+});
+
+test("a button without the guard is measured only while it's in view, and a guarded one always", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    let top = HEIGHT;
+    lay(() => top);
+    dom.document.body.appendChild(plain);
+    let measured = new Set<unknown>();
+    const look = async () => {
+      const rect = page.rect;
+      measured = new Set();
+      page.rect = (el) => {
+        measured.add(el);
+        return rect(el);
+      };
+      await page.send(page.list(), ["scroll"]);
+      page.rect = rect;
+    };
+    await look();
+    assert.ok(measured.has(plain), "until the browser has said where it is");
+    await scrollTo(page, 300, true);
+    Views.tell(page);
+    await look();
+    assert.ok(measured.has(page.row("one")), "the row above the window");
+    assert.ok(!measured.has(plain), "the button below it");
+    top = HEIGHT - 1;
+    Views.tell(page);
+    await look();
+    assert.ok(measured.has(plain), "the button in view again");
+    plain.remove();
+  });
+});
+
+test("a button without the guard that's scrolled out of its column to behind a guarded one doesn't count as gone from there", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    let top = TOP + 3 * ROW;
+    lay(() => top);
+    dom.document.body.appendChild(plain);
+    await page.send(page.list(), ["scroll"]);
+    Views.tell(page);
+    page.now += 5000;
+    top = TOP + 2 * ROW;
+    Views.clipped.add(plain);
+    await page.send(page.list(), ["wheel", "scroll"]);
+    Views.tell(page);
+    await page.send(page.list(), ["scroll"]);
+    await page.press(page.row("three"), "a click");
+    assert.equal(page.opened(), "three", "at once");
+    plain.remove();
+  });
+});
+
+test("a button that gets the guard while it's out of view is measured at every look from then on", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    lay(() => HEIGHT);
+    dom.document.body.appendChild(plain);
+    await page.send(page.list(), ["scroll"]);
+    Views.tell(page);
+    let measured = 0;
+    const rect = page.rect;
+    page.rect = (el) => {
+      measured += el === plain ? 1 : 0;
+      return rect(el);
+    };
+    await page.send(page.list(), ["scroll"]);
+    assert.equal(measured, 0, "not while it has none");
+    plain.setAttribute("data-settles", "entry:plain");
+    // The change itself has the guard look once.
+    await settle();
+    for (const _ of [1, 2, 3]) {
+      measured = 0;
+      await page.send(page.list(), ["scroll"]);
+      assert.equal(measured, 1);
+    }
+    plain.remove();
+  });
+});
+
+test("a button that leaves the page is no longer watched", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    for (const at of [TOP + 3 * ROW, HEIGHT]) {
+      lay(() => at);
+      dom.document.body.appendChild(plain);
+      await page.send(page.list(), ["scroll"]);
+      assert.ok(Views.watch(plain));
+      Views.tell(page);
+      await act(async () => {
+        plain.remove();
+      });
+      await settle();
+      assert.ok(!Views.watch(plain), at === HEIGHT ? "out of view" : "in view");
+    }
+  });
 });

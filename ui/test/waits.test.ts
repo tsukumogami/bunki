@@ -117,6 +117,25 @@ test("each stopped session's wait is read every 5 seconds, at most 4 in flight",
   p.stop();
 });
 
+test("a session whose wait couldn't be read is asked again in the next cycle, and its answer then stands", async () => {
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  let last: WaitsBySession = new Map();
+  const p = new WaitPoller(reads.read, (a) => (last = a), undefined, clock, () => clock.now);
+  p.start();
+  p.setKeys(["a"]);
+  await flush();
+  reads.answer("a", { ok: false, reason: "failed" });
+  await flush();
+  assert.deepEqual(last.get("a"), { state: "failed" });
+  await clock.advance(WAIT_CYCLE_MS);
+  assert.deepEqual(reads.pending(), ["a"], "asked again by itself");
+  reads.answer("a", OK);
+  await flush();
+  assert.deepEqual(last.get("a"), { state: "read", doc: CHECKS, at: WAIT_CYCLE_MS });
+  p.stop();
+});
+
 test("a busy wait answer is asked again once after 1 second", async () => {
   assert.equal(WAIT_RETRY_MS, 1000);
   const clock = new FakeClock();

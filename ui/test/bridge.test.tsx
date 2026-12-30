@@ -9,7 +9,7 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
-import { App } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { NEEDS_CYCLE_MAX_MS } from "../src/needsPoll";
 import { NOTIFICATIONS_OFF, type Batch, type Bridge } from "../src/notify";
 import type { Need, TaskEntry, WaitDoc } from "../src/types";
@@ -112,7 +112,6 @@ interface Page {
   tasks: TaskEntry[];
   bridge: FakeBridge;
   tick(ms: number): Promise<void>;
-  refresh(): Promise<void>;
   lines(): string[];
 }
 
@@ -153,14 +152,6 @@ async function withPage(t: TestContext, bridge: FakeBridge, body: (page: Page) =
     });
     await settle();
   };
-  page.refresh = async () => {
-    const found = elements(container).filter((e) => e.localName === "button" && e.textContent === "Refresh");
-    assert.equal(found.length, 1, "one refresh control");
-    await act(async () => {
-      (found[0] as FakeElement).dispatchEvent(new FakeEvent("click"));
-    });
-    await settle();
-  };
   page.lines = () =>
     elements(container)
       .filter((e) => e.localName === "p")
@@ -185,10 +176,13 @@ test("the page sends the unfiltered ids after each task list whose ids changed, 
   mockTimers(t);
   await withPage(t, new FakeBridge(), async (page) => {
     assert.deepEqual(page.bridge.listings, [["top", "r", "far"]], "the first list, the other workspace's session included");
-    await page.refresh();
+    const lists = () => page.asked.filter((path) => path === "/api/tasks").length;
+    const before = lists();
+    await page.tick(POLL_MS);
+    assert.equal(lists(), before + 1, "the list was read again");
     assert.equal(page.bridge.listings.length, 1, "the same ids again send nothing");
     page.tasks = [...page.tasks, task("new", "working", "2026-12-18T09:30:00Z")];
-    await page.refresh();
+    await page.tick(POLL_MS);
     assert.deepEqual(page.bridge.listings.at(-1), ["top", "r", "far", "new"]);
     assert.equal(page.bridge.listings.length, 2);
   });

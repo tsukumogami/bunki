@@ -14,7 +14,7 @@ import { ANSWER_ABOVE } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
 import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList, WaitDoc } from "../src/types";
 import { WAIT_CYCLE_MS } from "../src/waits";
-import { NEWEST_MESSAGES, WAITING_ON_YOU } from "../src/Conversation";
+import { NEWEST_MESSAGES, RECORD_GONE, WAITING_ON_YOU } from "../src/Conversation";
 import { SHOW_LESS } from "../src/CutText";
 import { SHOW_ALL } from "../src/OpenAsk";
 import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut } from "./column";
@@ -1067,23 +1067,36 @@ test("scrolled up, something opened in a message cut by the upper edge opens dow
 });
 
 for (const [what, lost, says] of [
-  ["deleted", { status: "nothing_recorded" }, "Nothing recorded yet."],
+  ["deleted", { status: "nothing_recorded" }, RECORD_GONE],
   ["unreadable", { status: "unreadable", error: "it isn't JSON" }, "Couldn't read this session's record: it isn't JSON"],
 ] as const) {
   test(`a record that's ${what} while its conversation is open: the sentence shows over the box, what was typed stays, and the end shows once it's back`, async (t) => {
     await withPage(t, { items: items(30) }, async (page) => {
       await page.type("half a thought");
-      await page.scrollTo(100);
       const field = page.field();
       const box = page.top(field);
       await page.poll(lost);
       const notice = elements(page.column()).find((e) => e.localName === "p" && e.textContent === says);
       assert.ok(notice !== undefined && page.within(notice), page.text());
       assert.ok(page.field() === field && page.typed() === "half a thought" && page.top(field) === box, "the box, its place and its text stay");
+      assert.ok(page.within(page.item("m29")), "the newest message stays over the sentence");
       assert.ok(page.newest() === undefined, "nothing is further down");
       await page.poll({ items: items(30) });
       assert.equal(page.fromEnd(), 0);
       assert.ok(page.within(page.item("m29")), "the newest message shows");
+    });
+  });
+
+  test(`a record that's ${what} while someone reads further up moves nothing, and the button leads to the sentence`, async (t) => {
+    await withPage(t, { items: items(30) }, async (page) => {
+      await page.scrollTo(100);
+      const read = page.top(page.item("m2"));
+      await page.poll(lost);
+      assert.equal(page.top(page.item("m2")), read, "the line being read stays");
+      assert.equal(page.newest()?.textContent, NEWEST_MESSAGES);
+      await page.fire(page.newest()!, "click");
+      const notice = elements(page.column()).find((e) => e.localName === "p" && e.textContent === says);
+      assert.ok(notice !== undefined && page.within(notice), page.text());
     });
   });
 }

@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Check } from "./Check";
 import { Mark } from "./Mark";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP, type StepLineState } from "./StepLine";
 import { stepWords } from "./stepWords";
@@ -186,9 +187,7 @@ function put(row: HTMLElement | null, tip: HTMLElement | null): void {
 function Tick() {
   return (
     <span className="mark compact step-done">
-      <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <Check className="mark-shape" />
     </span>
   );
 }
