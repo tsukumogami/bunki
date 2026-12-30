@@ -232,37 +232,46 @@ func TestNoFileAndBadFile(t *testing.T) {
 	}
 }
 
-// Each of the four methods gives the fixed words and nothing else. It holds them
-// apart from the digest of settings.go, which somebody can renew.
+// The four methods that print a Settings give the fixed words and nothing else,
+// whatever store it holds and however fmt is asked. The digest of settings.go holds
+// them too, but somebody can renew that.
 func TestPrintsAsFixedWords(t *testing.T) {
 	const words = "store settings"
-	read, err := Read(instance(t, fileOf(t, madeUp), 0o600))
-	if err != nil {
-		t.Fatal(err)
+	settings := map[string]Settings{"none": {}}
+	for name, env := range map[string]map[string]string{"cloud": madeUp, "local": {nameBackend: backendLocal}} {
+		s, err := Read(instance(t, fileOf(t, env), 0o600))
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings[name] = s
 	}
-	for name, s := range map[string]Settings{"settings that were read": read, "none": {}} {
+	for name, s := range settings {
 		if s.String() != words {
 			t.Errorf("%s: String gives something else than the fixed words", name)
 		}
 		if s.GoString() != words {
 			t.Errorf("%s: GoString gives something else than the fixed words", name)
 		}
-		var f written
-		if s.Format(&f, 'v'); f.String() != words {
-			t.Errorf("%s: Format gives something else than the fixed words", name)
+		for _, flags := range []string{"", "+", "-", "#", " ", "0", "+#", "40", ".3", "8.3"} {
+			for verb := 'A'; verb <= 'z'; verb++ {
+				// fmt answers %T, %p and %w itself, and the signs between Z and a are no verbs.
+				if verb > 'Z' && verb < 'a' || strings.ContainsRune("Tpw", verb) {
+					continue
+				}
+				if form := "%" + flags + string(verb); fmt.Sprintf(form, s) != words {
+					t.Errorf("%s: Format gives something else than the fixed words for %s", name, form)
+				}
+			}
 		}
-		if b, err := s.MarshalJSON(); err != nil || string(b) != `"`+words+`"` {
+		direct, err := s.MarshalJSON()
+		if err != nil || string(direct) != `"`+words+`"` {
 			t.Errorf("%s: MarshalJSON gives something else than the fixed words, quoted", name)
+		}
+		if b, err := json.Marshal(s); err != nil || string(b) != `"`+words+`"` {
+			t.Errorf("%s: a Settings in an answer is something else than the fixed words, quoted", name)
 		}
 	}
 }
-
-// written is a fmt.State that keeps what's written to it.
-type written struct{ strings.Builder }
-
-func (*written) Width() (int, bool)     { return 0, false }
-func (*written) Precision() (int, bool) { return 0, false }
-func (*written) Flag(int) bool          { return false }
 
 // TestValuesNeverPrint prints a Settings that holds all seven, as a value, as a
 // pointer and inside other values, and every error, in the ways a log line, an
