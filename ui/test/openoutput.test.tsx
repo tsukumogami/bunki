@@ -849,3 +849,31 @@ test("a row pressed without getting the focus leads back to where the focus was,
     same(page.focused, box, "the focus is back in the message box");
   }, 900);
 });
+
+test("a session listed as at work whose conversation is gone or can't be read has no call told to run or to be read", async () => {
+  for (const what of ["gone", "unreadable"]) {
+    const core = new Records();
+    core.record = [burst("b1", ...TWO_RUN)];
+    marks(core, "working");
+    const plain = core.fetch;
+    let gone = false;
+    Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => {
+      if (!gone || !input.includes("/two/conversation")) {
+        return plain(input, init);
+      }
+      const task = { id: "two", name: "two" };
+      return what === "gone" ? new Response("{}", { status: 404 }) : new Response(JSON.stringify({ schema: "bunki.conversation/v1", task, status: "unreadable", items: [], start: "0", end: "0" }));
+    });
+    await opened(core, async (page) => {
+      await press(page, row(page, "2 files"));
+      await page.click(page.row("one"));
+      gone = true;
+      await page.click(page.row("two"));
+      await page.poll();
+      const names = () => byClass(page.root, "output-call").map((e) => e.textContent);
+      assert.deepEqual(names(), ["src/a.tsCan't tell how it ended", "src/b.tsCan't tell how it ended"], what);
+      await press(page, byClass(page.root, "output-call")[0] as FakeElement);
+      assert.ok(text(page).includes(SENTENCES.noResult), `${what}: ${text(page)}`);
+    });
+  }
+});
