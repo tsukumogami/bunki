@@ -234,6 +234,7 @@ the list has been read.
 - test: `ui/test/workspacemenu.test.tsx` "an entry closes the menu, does its one thing and leaves the focus on the name" fc3d716342cd
 - test: `ui/test/workspacemenu.test.tsx` "two workspaces with one name show their folders, and no other does" 1a20f1822190
 - test: `ui/test/workspacemenu.test.tsx` "with no list the menu says so, and New window and All workspaces still work" 99927c4ef701
+- test: `ui/test/workspacemenu.test.tsx` "an arrow key opens the menu at the end it names, also while the button takes no click" cfcbfe889407
 - test: `ui/test/workspacemenu.test.tsx` "the keys move over every entry, and Escape closes the menu alone" cb5137155058
 - test: `ui/test/workspacemenu.test.tsx` "the menu closes when the window loses the focus, and follows it only while it's open" 9ca983a9108c
 - test: `ui/test/workspacemenu.test.tsx` "a screen reader hears why the menu has no workspaces as it opens, and nothing more once it has them" fedb3e93ab1d
@@ -373,11 +374,11 @@ Reach every control with Tab, always seeing which one has the focus, and use it 
 Space. Control with K, or Command with K on a Mac, goes to the search over the list from anywhere,
 and brings the list back first if it's folded. The same with B folds the list and brings it back.
 Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
-card beside a session, or a list laid over the page, is put away first, then the menu in a
-conversation's header is closed, then a search is emptied, or a pane in the conversation's place
-gives it back. While bunki asks whether to remove a session, Escape keeps the session, Tab keeps to
+card beside a session is put away first, then the menu under the workspace's name, then a list laid
+over the page, then the menu in a conversation's header is closed, then a search is emptied, or a
+pane in the conversation's place gives it back. While bunki asks whether to remove a session, Escape keeps the session, Tab keeps to
 the two answers and the two keys do nothing. While the session is being removed, Escape still puts
-away a card beside a session or a list or a pane laid over the page, but it doesn't close the
+away a card beside a session, the workspace's menu, or a list or a pane laid over the page, but it doesn't close the
 question, empty a search or go back to the summary.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" e32a076853b0
@@ -394,6 +395,7 @@ question, empty a search or go back to the summary.
 - test: `ui/test/keys.test.tsx` "Escape does one thing at a time too in a window that began with no workspace" de606a753b88
 - test: `ui/test/keys.test.tsx` "in a prompt that has to be answered first, neither key does anything" 1f024d4a3285
 - test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" 7f747bc44c50
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed" 128440133317
 
 ### use-the-macos-menu
 

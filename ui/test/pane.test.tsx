@@ -283,6 +283,42 @@ test("Escape closes the title bar's menu before it goes back from the enlarged p
   });
 });
 
+test("Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed", async () => {
+  const made = new Core();
+  const usual = made.fetch;
+  const answers: ((response: Response) => void)[] = [];
+  Reflect.set(made, "fetch", (input: string, init?: RequestInit) => (input.endsWith("/remove") ? new Promise<Response>((done) => void answers.push(done)) : usual(input, init)));
+  await withSession(1600, async (page) => {
+    const name = one(page.root, "topbar-workspace");
+    // The menus open, the question's answers and its card.
+    const there = () => ["workspace-menu", "remove-danger", "remove-card"].map((c) => byClass(page.root, c).length);
+    const up = () => page.send(name, new FakeEvent("keyup", { key: "Escape" }));
+    const closes = async (asking: number) => {
+      await page.click(name);
+      assert.deepEqual(there(), [1, asking, 1]);
+      await key(name, page, "Escape");
+      assert.deepEqual(there(), [0, asking, 1]);
+      await page.send(name, new FakeEvent("keydown", { key: "Escape", repeat: true }));
+      assert.deepEqual(there(), [0, asking, 1], "held down it does nothing more");
+      await up();
+    };
+    await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
+    await closes(1);
+    await key(name, page, "Escape");
+    await up();
+    assert.deepEqual(there(), [0, 0, 0], "the next one is the question's");
+    assert.equal(answers.length, 0, "no removal was sent");
+    await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
+    await page.click(one(page.root, "remove-danger"));
+    await closes(0);
+    await key(name, page, "Escape");
+    assert.deepEqual([...there(), page.view], [0, 0, 1, "conversation"], "the removal goes on");
+    // Unanswered, it would keep the test's process there until its time limit.
+    assert.equal(answers.length, 1);
+    await act(async () => answers[0]?.(new Response("{}", { status: 500 })));
+  }, { core: made });
+});
+
 test("a pane in the conversation's place closes the header's menu, and Escape goes back from it before it answers the question whether to remove the session", async () => {
   await withSession(1600, async (page) => {
     const opener = dots(main(page));

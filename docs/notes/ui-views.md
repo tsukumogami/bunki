@@ -404,9 +404,11 @@ but in a text field it's the system's own editing key and is left alone. The bro
 meaning is stopped only where the page's applies, so K does nothing here while a window has
 no field. In a prompt with `aria-modal`, which has to be answered first, neither does. The field and the fold button name their key in their hover text (`keyName`).
 
-One press of Escape closes one thing, in this order: the card beside a row, the list laid
-over the main area, the header's menu or the question before a removal, what's typed in the
-search, then what the view does with it. A pane in the conversation's place goes right after
+One press of Escape closes one thing, in this order: the card beside a row, the menu
+under the workspace's name, the list laid over the main area, the header's menu or the question
+before a removal, what's typed in the search, then what the view does with it. Frame and the
+question leave an Escape to the workspace's menu while it's open (`menuOpen`, `MenuOpen`), also
+while the session is being removed. A pane in the conversation's place goes right after
 the list, unless the focus is in a field that holds something. While the list or a pane
 covers the question it takes no Escape, unless the session is being removed. Each
 listener that used the press calls `preventDefault`, and the next one leaves a press with

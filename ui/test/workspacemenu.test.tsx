@@ -126,6 +126,21 @@ test("with no list the menu says so, and New window and All workspaces still wor
   }
 });
 
+test("an arrow key opens the menu at the end it names, also while the button takes no click", async () => {
+  for (const refused of [false, true]) {
+    for (const [key, at] of [["ArrowDown", 0], ["ArrowUp", 3]] as const) {
+      await withView(menu(), async (view) => {
+        const name = view.button(NAME) as FakeElement;
+        if (refused) {
+          name.click = () => {};
+        }
+        await view.send(name, "keydown", { key });
+        assert.ok(focused() === entry(view, at), `${key}${refused ? ", its click refused" : ""}`);
+      });
+    }
+  }
+});
+
 test("the keys move over every entry, and Escape closes the menu alone", async () => {
   await withView(menu(), async (view) => {
     await view.press(NAME);
