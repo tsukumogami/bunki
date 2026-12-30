@@ -259,20 +259,32 @@ values. These things it doesn't hold, and the person who reads a change has to:
     log, through `os.Stdout`, `os.Stderr` and Go's own logger, and
     `TestNothingGoesPastTheProgramsOutput` runs it again in a process whose whole output
     it reads.
-  - `TestNothingIsPrinted` in `core/internal/api`, `kotorun`, `needs` and `fsread` runs
+  - `TestNothingIsPrinted` in `core/internal/api`, `kotorun`, `needs`, `fsread` and
+    `kotostore` runs
     the package's tests of an answer once more in a process of their own
     (`offreal.Quiet`) and fails on any output, on every way those tests take. A new
     test of the answer has to match the pattern it gives, and a new branch needs a
     test that takes it. In api and kotorun the pattern names the tests by the start of
-    their names; in needs and fsread it's every test.
+    their names; in needs, fsread and kotostore it's every test.
 
-  A line on a way no test takes isn't found. Today that's one way, the `return` after
-  the loop in `askersInstance`, and the program can't take it either: `RaiserTask` gives
-  the id of a session in the list it was handed, and the loop looks for that id in the
-  same list. No settings have been read there yet. A file that opens and then can't be
-  described or read, as on a network drive, is one the tests stand in for
-  (`readOpened` in `fsread`). A line sent to the system's log isn't found, by these
-  tests or by `readonlycheck`.
+  A line on a way no test takes isn't found. That was measured with a log line on one
+  branch at a time, in the functions that send an answer and those they call
+  with a setting, koto's text or an environment in reach: all of `answer.go` in api, needs and
+  kotorun, kotorun's `run`, `find` and `Env`, niwarun's `Env`, fsread's `ReadPrivate`,
+  the escaping in needs and shown, `writeJSON`, and all of kotostore. Two such ways are
+  left there. One is the `return` after the loop in `askersInstance`, and the program
+  can't take it: `RaiserTask` gives the id of a session in the list it was handed, and
+  the loop looks for that id in the same list. No settings have been read there yet. The
+  other is in kotostore's `Read`, for a file that can't be read for another reason than
+  its size, its kind or its permissions; nothing of the file is there then. A file that
+  opens and then can't be described or read, as on a network drive, is one fsread's
+  tests stand in for (`readOpened`).
+
+  What runs before the settings are read isn't covered: finding the asking session in
+  the list, and working out how a folder is spelled. A line there can't print them, and
+  many of its branches are taken by none of these tests. Nor is what no answer runs,
+  such as `hostproc.Env`, which works when bunki-core starts. A
+  line sent to the system's log isn't found, by these tests or by `readonlycheck`.
 
   The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
