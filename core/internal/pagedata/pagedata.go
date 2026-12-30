@@ -565,7 +565,7 @@ const CallTextSchema = "bunki.call/v1"
 
 // Statuses of a call's text. CallTextNoResult is a call the record has no result
 // of, CallTextRecordGone a record that's no longer there, CallTextNotInRecord a
-// call that isn't in the record, or isn't known of in the open conversation, and
+// call that isn't in the record, or isn't known of just now, and
 // CallTextUnreadable a read that failed, took too long or couldn't reach far enough
 // to tell.
 const (
@@ -1061,8 +1061,8 @@ var AnswerResults = []string{AnswerRecorded, AnswerNotRecorded, AnswerAnswered, 
 
 // Why an answer wasn't recorded.
 const (
-	// AnswerNotChecked: bunki couldn't read whether the need is still open, so
-	// it sent nothing.
+	// AnswerNotChecked: bunki couldn't read whether the need is still open, or
+	// where the asking session runs, so it sent nothing.
 	AnswerNotChecked = "not_checked"
 	// AnswerUpdateKoto: this koto would take the answer without checking that
 	// the asking session runs here, so nothing was sent.

@@ -16,9 +16,10 @@
 //     an allowed one: the band's class doesn't let gold onto another mark
 //     drawn inside it, and an error's class doesn't let danger onto one.
 //   - text is a size token with its line height: none under 12 pixels, 12
-//     only on the icon bar's words and badges, a session's name in the list 14 and
-//     conversation text 15. Only machine values and the wordmark have a
-//     typeface other than the system's (lintType in css.mjs).
+//     only on the icon bar's words and badges, a session's name in the list
+//     14, conversation text 15, and an agent's text beside the conversation
+//     14. Only machine values and the wordmark have a typeface other than the
+//     system's (lintType in css.mjs).
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets
@@ -73,6 +74,24 @@ function typePlants() {
       tokens,
       expect: null,
     })),
+    ...[
+      [".agent-view .text", "word", /makes \.agent-view \.text 13px; an agent's text beside the conversation is 14px$/],
+      [".agent-view .markdown p", "talk", /makes \.agent-view \.markdown p 15px; an agent's text beside the conversation is 14px$/],
+      [".pane.over .agent-view .text", "row", /makes \.pane\.over \.agent-view \.text 14px; conversation text is 15px$/],
+    ].map(([selector, name, expect]) => ({ name: `an agent's text of another size, at ${selector}`, sheets: size(selector, name), tokens, expect })),
+    ...["font-size", "font"].map((property) => ({
+      name: `an agent's text with an inherited ${property}`,
+      sheets: add(`.agent-view .message .text {\n  ${property}: inherit;\n}\n`),
+      tokens,
+      expect: /has \.agent-view \.message \.text inherit its size; an agent's text beside the conversation is 14px$/,
+    })),
+    { name: "conversation text with an inherited size", sheets: add(".message .text {\n  font: inherit;\n}\n"), tokens, expect: /has \.message \.text inherit its size; conversation text is 15px$/ },
+    {
+      name: "an agent's text without its size",
+      sheets: sheets.map((s, i) => (i === 0 ? { ...s, text: swap(s.text, "\n.agent-view .text {", "\n.agent-view .other {") } : s)),
+      tokens,
+      expect: /^no rule sets the size of \.agent-view \.text; an agent's text/,
+    },
     { name: "a size token given another value in a rule", sheets: add(".message {\n  --t-talk: 13px;\n}\n"), tokens, expect: /"\.message" gives --t-talk another value; type tokens are set in src\/tokens\.css alone$/ },
     { name: "conversation text moved by its token", sheets, tokens: swap(tokens, "--t-talk: 15px;", "--t-talk: 16px;"), expect: /makes \.prompt \.text 16px; conversation text/ },
     { name: "the code face on a session's name", sheets: face(".task-name", "var(--f-mono)"), tokens, expect: /draws \.task-name in var\(--f-mono\)/ },

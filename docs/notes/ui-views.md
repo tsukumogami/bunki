@@ -168,7 +168,8 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 ### A press after something moved
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
-carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines, both kinds of Copy,
+carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines, the
+agents' rows with All agents, both kinds of Copy, the Output tab's way back and its names of calls,
 the message box's arrow, the buttons under a message that waits,
 the three dots of a conversation's header, which can come where an entry of Overview was pressed, and
 Show all and Show less of a text that's cut (`CutText.tsx`). Give a new
@@ -177,7 +178,8 @@ screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), jud
 when the press began. It covers any such button, not just the one under the
 pointer.
 
-A row, a toggle, an entry of Overview or a workspace's line (`AT_ONCE`) that arrives waits only where
+A row, a toggle, an entry of Overview, a workspace's line, an agent's row or All agents
+(`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
 press there may be meant for that one. Only buttons count, no link or text field, but for
 one case: a link takes no click by pointer where a button under a waiting message stood
@@ -200,8 +202,11 @@ A message's Copy is guarded too: the second click of a double-click on a session
 Overview would otherwise copy the message that came under it. There's one Copy for each
 message, and measuring them all on every scroll costs more the longer the conversation,
 so the guard finds the first one in view by halving and measures only those in view.
-That holds as long as they stand one under the other in the page's order and none is in a
-closed or hidden part, where it has no place.
+It does that once for the conversation and once for the pane's body (`.pane-body`), since
+an open agent has messages of its own beside the conversation's. In each of the two it
+holds as long as they stand one under the other in the page's order and none is in a
+closed or hidden part, where it has no place. Messages in a third column that scrolls by
+itself, or side by side in one, need a halving of their own in `places()`.
 
 A Copy the person scrolls into view takes a press at once. Copy in the hand-off notice is
 guarded wherever the notice stands: `HandOffNotice` gives it a name of its own when it's
@@ -481,7 +486,29 @@ A result that wasn't put away still stands on its card, and the options come bac
 Dismiss. The Waiting screen
 still draws it, marked `gone`, until its result is put away (`withPressed` in
 `ui/src/askStates.ts`), and so does one that leaves the list while its answer is on
-its way. A card that holds nothing else has a plain top edge in place of the gold one.
+its way. A card that holds nothing else has a plain top edge in place of the gold one, and
+its heading is the session's name alone, whatever came of the answer: a "Can't tell" over
+"You answered ..." would read as if bunki couldn't tell whether the answer arrived. A card that
+shows what came of an answer while something in it still waits keeps the mark and the word
+Waiting on you, and leaves out any other state, as while the connection is lost.
+An answer that was picked and withdrawn before it was sent counts too, by the same rule that
+gives the card its sentence (`withdrawn` in `ui/src/AskAnswer.tsx`).
+`ui/test/answeredcard.test.tsx` covers that.
+
+koto has a recorded answer, but a session that ended its turn may not hear of it, and nothing
+in bunki tells it. So the card says to write to the session if it has stopped (`WRITE_TO_IT` in
+`ui/src/answerWords.ts`), and ends as the row of a Stuck session does. `WaitingCards` decides
+where: only under an answer that was recorded, on the asking session's own card, once nothing else
+is open there, and while the session is listed, takes messages, and is Stuck or in a state nobody can
+tell (`mayHaveStopped`), as in the first moments after its turn ended. A session that works or
+resumes by itself needs no message, and one that replied or isn't running may be done. Under a
+parent's card there's no session to write to: the one that asked is gone, takes no messages or isn't
+listed. "This question was already answered" and "Another answer stands" go without it, since nobody
+knows whether the session heard of that answer. The sentence follows the state the session has now,
+and nothing is remembered: a session that works and stops again has it again. That state comes from
+the list (`sessions`), not from the card's item, which keeps its session as it was when koto's list
+last had the question.
+`ui/test/writetoit.test.tsx` covers that.
 
 A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter
 that's still down sends nothing, and Cancel or Escape puts it back on that option. It also
@@ -1265,8 +1292,15 @@ says "Running" and nothing. One sent to the background has the dotted ring of
 Files are counted by the name bunki-core gives. One outside the session's folder
 comes as its bare name, so two such files of one name count as one.
 
-Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
-row that can be opened is a button, and gives its kind and all its calls' ids.
+Without `onOpen` the rows are plain text: no button, no focus and no chevron. Only the
+row of an agent the page knows can be pressed then too (An agent's row in the
+conversation). `OpensRows` (`ui/src/openOutput.tsx`) passes it, for the Output tab. A row
+that can be opened is a button, and gives its kind and all its calls' ids.
+
+`Conversation` hands `open`, the id of the open call, and `onOpen` down to `Rows`. Only
+the item that lists that call gets `open`, so a press draws the item it opens and the
+one it closes, and no other (`openrow.test.tsx`). `onOpen` has to stay one function for
+that.
 
 In the working line the comma after the words belongs to the dots that cut them
 (`text-overflow` with a text of its own), so it stands right after them. A browser
@@ -1394,7 +1428,15 @@ conversation's place the main area stays mounted, `inert` and with `visibility: 
 so what's typed and where it was scrolled to are kept. Open and enlarged are different
 things: only the first is stored, in the entry of `bunki.frame` that holds the list's
 choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
-so neither choice writes over the other.
+so neither choice writes over the other. The tab the pane last showed by a press, on the
+tab or on something in the conversation, is stored there too. One that isn't among the
+pane's tabs gives way to Steps and stays stored, and with none stored the first tab shows.
+
+A part of the conversation opens the pane on a named tab through `OpenPane`
+(`ui/src/paneContext.ts`), which `Frame.tsx` gives as one function that never changes,
+so nothing is drawn again for it. Where the pane then covers the conversation, the focus
+goes back to what was pressed once that ends. `Covered` tells what's in the conversation
+that the pane lies over it.
 
 Focus that was in a pane that went, or in a conversation the pane now covers, goes to
 the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
@@ -1402,8 +1444,8 @@ runs before it takes the pane off the page. When the pane was opened over the
 conversation, the focus goes back to what the person pressed for that (`opener`)
 instead, if it's still there, and after Escape it does so from anywhere: the focus
 may be on the title bar's button or further on by then. `onPaneButton` is the title
-bar button's alone, since it folds an open pane too: a row that opens the pane needs a
-way that only opens it and sets `opener` the same. A list laid over the
+bar button's, and folds an open pane too, so a row that opens the pane calls it only
+while the pane is folded, with its own element for `opener`. A list laid over the
 pane takes the focus from it to the fold button. Escape puts away a laid-over list
 first and then the covering pane, but in a search field with a word in it that word
 goes first. A change of what the main area shows ends the covering too.
@@ -1469,6 +1511,268 @@ read and a lost connection each have a sentence, and no list.
 whole page with it, and `ui/test/steps.test.tsx` what the tab says as answers come late,
 out of order or not at all.
 
+## The Output tab
+
+`ui/src/OutputTab.tsx` draws what a row's calls were given and what came back, and
+`ui/src/output.ts` reads it (`GET /api/tasks/{id}/calls/{call}`, `core-sessions.md`) and
+has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the presses.
+`ui/test/openoutput.test.tsx` holds the three together in the whole page, and
+`ui/test/agentoutput.test.tsx` does for the rows of an opened agent.
+`ui/test/outputway.test.tsx` holds where the way back and the focus go as a row changes.
+
+- `useOutput` remembers each session's open row until the page is closed: the call that was
+  pressed, the row as last seen and the window of the conversation it's in, never a text. The
+  row's words and states come from the conversation shown. A call the page no longer holds
+  keeps its last words, but isn't said to run. It's asked for all the same while the session
+  is at work, since nothing else would tell that it ended.
+- With this tab the pane's head holds three tabs and "Back to the conversation". The tabs
+  keep their width. In a narrow window, 480 pixels wide for example, the way back has its
+  words in two lines, set to the left as drawn, and covers no tab.
+- Back on a session, the open row is there before its conversation has come. Until then a call
+  that had no end may have ended or still run, so with no result the tab says what it says
+  while reading, and the list says nothing of the call. The same goes for an agent's call until
+  the list of agents and the agent's conversation have come. While the session or the agent is
+  at work, `unsure` is "unread" then, and "left" once the page no longer holds the open row.
+  Once a read of the conversation has failed, no call is said to run or to be read, as in its
+  rows (`conversationFailed`).
+- The page holds at most the latest 200 calls of a burst, so an open row can lose its first
+  ones, and a line that comes between two of its calls parts it. With a call's text shown,
+  the open row is the one that holds that call, and without one it's found by any call it
+  had, the call that was last shown before the others. A press does nothing only on that row.
+- `refresh` asks for that window again, `from` its start for the newest part and `before` its
+  end for an older one. It changes nothing the conversation shows. It asks again after a
+  busy answer, as `seekCall` does (`pastBusy`). A running call that left the page is read
+  again the same way once bunki-core no longer knows it.
+- `OpensRows` is inside the frame, since `OpenPane` is only there, and only around the
+  conversation. What the pane draws gets it from there, through `output.opens`. A call that
+  started an agent the page can't match opens the list of agents and no output.
+- An agent's row is open the same way, with the agent's id beside it. One row is open at a
+  time, the session's or an agent's, and only where it belongs is it marked. `AgentsOutput`
+  has the agent's conversation read (`AgentTalk`) for as long as the call shows, takes the
+  row's words and states from it, and reads it again with `again`. A call that isn't in it
+  is gone from the record only when nothing earlier is left out before it. A reader made
+  anew holds the latest part alone, so for a call before that `seekCall` reads back from
+  the end, 500 items at a time, until it has the part with the call or the record's start.
+  That can be many reads, so it runs only when a call is opened or come back to, after Try
+  again and once the connection is back, one at a time, and ends with the call's view. Each
+  time a running call is asked for again it's not allowed (`search`), so one that bunki-core
+  forgot meanwhile gets Try again. That takes 30 seconds without any read of the session's
+  conversation or of the agent's, as when the computer slept or another session was shown.
+  It asks again after a busy answer, and waits while the window is hidden. On a made-up
+  record of 20,000 calls the way to the oldest took 81 reads and 3.7 seconds.
+- A hidden window reads nothing of an agent's, so what was asked for in one is asked for
+  again once it shows.
+- The reader comes from `OneTalk`, which ends it once its agent isn't the opened one. The
+  row stays open in the Output tab when the person goes on to another agent or to the list,
+  so then the tab makes a reader of its own.
+- From an agent's call the way back leads to that agent, at the line that was being read. A
+  press between the two takes its own button away, so `way` says that one has just been
+  made: the focus goes to the way back, and from there to the row. With the row gone it goes
+  to the tab's button. A row that newer calls have folded away is unfolded for it. An agent
+  that isn't the opened one any more is opened anew: its row is marked once it's read, and the
+  focus is on the way to all agents, as after any press that opens an agent. A tab picked by
+  hand moves no focus.
+- A row of one call names it in `picked`. Without that name the view goes to the list when
+  more calls join the row.
+- Each call has a view of its own, by its key. A read ends with its view, and an answer that
+  names another session, agent or call is refused, so no answer shows under another call.
+  The text is in the view's state alone and goes with it.
+- A call is read again when it ends or its size changes, and once the connection is back.
+  While that's lost the tab says so above what it had, and until the new read is there it
+  says that it's reading.
+- The result of a running call has to show within 2 seconds, and the conversation is read
+  every 5. So while its text says `no_result`, the tab asks for the call itself again,
+  `RUNNING_MS` after each answer, as long as the session is at work and the window can be
+  seen. bunki-core reads the record from the call's line on for it. This is a timer of the
+  tab's own, for as long as nothing tells the page of a change as it happens. Once something
+  does, the tab can ask on that instead. When nothing is at work any longer the call is read
+  once more: with its row off the page, nothing else would show a result from just before.
+- bunki-core finds a call only in a conversation it has read for the page in the last 30
+  seconds, or holds open on the feed. On
+  `not_in_record` the tab runs `refresh` once, which has to read the part of the
+  conversation, or the agent's conversation, that holds the call, and then asks again.
+  `refresh` says whether that part was read, whether or not the call was in it. Only then
+  does a second `not_in_record` say that the record lost the call. Otherwise the tab says
+  that the output couldn't be read, and "Try again" reads the part again. A read of the call
+  that fails before a search is no such answer either. bunki-core gives
+  its latest window where the record has none at the place asked for. That one isn't the
+  part, so it counts only when it lists the call or is the whole record.
+- "Try again" carries no `settles`, unlike the way back and the names of calls: all a
+  stray press on it does is read again, so it takes a press the moment it comes.
+- "Try again" is there only when another try can help: for `unreadable`, and when no answer
+  came. A status the page doesn't know gets a sentence too. When bunki-core has no such
+  session or agent any more (a 404), the tab says that it's no longer listed (`NOT_LISTED`),
+  and not that the record is gone, which only `record_gone` says: a 404 doesn't tell. For
+  an agent's call every sentence that names a record names the agent's, since that's the one
+  that was read.
+- What had the focus and goes (that button, a text's box, the way back, a name of the
+  list) hands it to the tab's own button, unless a press in the tab says where it goes. When
+  that place is gone too, it goes to the tab's button after all.
+- The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
+  "+" before each line, unless something was left out at the end of the first: then the
+  second starts a box of its own, so the gap isn't taken for the other's.
+- The first look is the drawing's: under the title stands the box with what came back, or
+  a change's lines, with no name above it. What the call was given comes below, and what
+  the title says in full isn't said again, nor is a command's description whose first word
+  the title has in the past. A file at the top of the session's folder still
+  gets its box, since the title can't tell it from one elsewhere, which it names by its last
+  part alone.
+- What a change that went well answered is left out, since it says nothing the lines don't.
+  One that failed, was refused or didn't finish shows it: the lines alone would read as made.
+  The answer can come before the conversation tells how the change went, and waits for that,
+  but not once the change has left what the page holds.
+- A row of several calls has their files' names in one box, each name a button on a line of
+  the drawing's height.
+- The texts are plain: `<pre dir="ltr">`, one `<code>` for each piece, which keeps signs that
+  turn the writing direction inside their piece.
+- A box can be focused and scrolled by key. The view's first line has `role="status"` and
+  says when the text has come, never the text itself. Pressing a call takes its button
+  away, so the focus goes to the way back, and from there to the call again.
+
+## The agents of a session
+
+`ui/src/AgentsTab.tsx` draws the agents a session started, from
+`GET /api/tasks/{id}/agents` ([what it answers](core-sessions.md)). It's the pane's
+first tab. The sessions started through niwa aren't agents and never show there.
+
+`AgentReads` (`ui/src/agents.ts`) does the reading, outside the components.
+Whatever shows something of a session's agents calls `useAgents` with the session's
+id, and only those parts are drawn again when the answer changes. The page asks at
+once, then every 5 seconds, and gives a read up after 4, so a new agent or an
+agent's end shows within 10. It asks for nothing while nobody watches, or while the
+window is hidden. An answer that comes for a session left meanwhile is dropped, also
+when that session is chosen again.
+
+A failed read, two busy answers in a row or a lost connection put a sentence in the
+list's place at once, so an old Working never stands. When the core answers that it
+reads the records again, the list stays until 10 seconds after it was last read. A
+row that goes while it has the focus hands it to the list's box and gets it back
+when it returns, and the scroll place comes back too.
+
+A list outlives its last watcher by the same 10 seconds. An agent opened over the
+conversation needs that: the row it was opened from has stopped watching before the
+tab starts, and the agent would lose its state until the next answer.
+
+The agents' rows and All agents are under the guard for rows that move
+(`ui/src/settle.tsx`), since the list and an opened agent take each other's place. The
+second click of a double-click opens and closes nothing.
+
+An agent stands under the one that started it, 22 pixels further in for each level
+and no further after the third. Among those with one starter the agents at work come
+first, one with an agent at work below it included, then the one started last. The
+rows are one flat list in the markup, so a screen reader hears the starter in the
+row itself: only what the core says of it, and nothing when it doesn't know.
+
+`ui/src/AgentMark.tsx` has the shapes and words of the five states. Working, Can't
+tell and Stopped's hollow circle are the session marks' own; Failed is that circle
+with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
+`ui/test/agentstab.test.tsx` cover all of this.
+
+### An agent opened
+
+Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with the
+way back, the name and the state, stays at the top of whatever scrolls it. A name too
+long for the pane is cut with dots, and its tooltip has it whole.
+Under it stands what the agent was asked at its start and by whom, then its
+conversation, drawn by the main conversation's own `Items`, and a last line, which says
+where to write while the agent is in the list, since an agent takes no messages. There's no `WorkingLine`, as in the
+design: the row of the call at work says "Running" and the last line "Still working.", so
+it would mostly say the same a third time. How long the call has run isn't shown then.
+Hiding what the session ran hides it here too. Going back
+gives the focus to the row that was pressed, puts the list where it was, and scrolls
+it only as far as that row needs to be seen.
+
+While the list is being read the view shows no state: that isn't yet to say it can't
+be told. The name and the starter stay from what the page last knew, also after
+another tab was shown (`Opened` in `ui/src/agentsShown.ts`). The core lists at most 200
+agents and leaves out those not at work first, but still gives their conversations. So an
+opened agent can leave the list and stay readable: its state is then "Can't tell", and
+the last line says that it's no longer in the list.
+
+`AgentTalk` (`ui/src/agentTalk.ts`) reads the conversation from
+`GET /api/tasks/{id}/agents/{agent}/conversation`, one second and a half from one
+start to the next, so what's recorded shows within 2 seconds. It asks for nothing
+while the window is hidden or no agent is opened. Each poll reads from the first
+message held to the record's end. Earlier messages moves that start back, so a call
+at work in them is read again with the rest.
+
+The core reads two of these conversations at once and answers 503 to a third. The
+polls take one place. The other is for Earlier messages and for one look, up to 500
+items back, for what the agent was asked at its start. When that's further back
+still, the box says so.
+
+The core answers 404 both for an agent it doesn't know and for a session that left
+its list. So the page says that a record is no longer on this computer only when
+the core says there's none, or answers 404 for an agent whose conversation was read
+before while the session's agents can still be read. A read that failed says that it
+couldn't be read. What was read before stays on the page in both cases.
+
+`OneTalk`, in the same file, holds the opened agent's `AgentTalk` outside the tab, one
+at most. So a call of the agent, shown where the tab was, reads through the same one,
+and what was read is there when the agent shows again. Opening another agent, another
+session or the list ends it (`useAgentsHere`), also for whoever still watches it. It
+reads only while something watches it.
+
+`AgentsTab` takes `onOpen`, which opens a call of the opened agent's, and `open`, the
+id of the call that's open. `onOpen` gets the pressed row, the agent's id and its
+`AgentTalk`, and has to stay the same function, or every item is drawn again.
+`AgentsPane` (`ui/src/openOutput.tsx`) passes the two, for the Output tab. The row of a call
+that started an agent the page can't match goes to the list of agents instead. `AgentTalk.again` reads the held
+window at once, for a call the core no longer knows, and says whether that worked and
+which items came. It joins a read under way, and nothing repeats it. Whoever asks has
+to watch the talk first: while nothing does, the answer is at once that it didn't work.
+
+`useKeptLine` (`ui/src/linePlace.ts`) brings an agent that shows again back to the line
+that was being read, also when more was written or read in front meanwhile. It keeps
+the item at the upper edge and how far down that item the edge is, in `Opened`. In a
+pane of another width that's a share of the item's height, so there the line is close
+and not exact. When the item is gone, or the person was at the end, the agent shows its
+end. A press on another agent starts at the end too, and so does one on the same agent's
+row while the pane shows another tab. While the agent itself shows, a press on its row
+only moves the focus. The
+runs of calls the person unfolded are unfolded again (`useUnfolded`), since the line can
+be in one of them. The session's own conversation stays while its session is open,
+so nothing keeps that for it.
+
+What an agent was asked later (the item kind `asked`) stands where it came, in the
+same box (`ui/src/Asked.tsx`), and never looks like the person's own message.
+`ui/test/agentTalk.test.ts` and `ui/test/agentview.test.tsx` cover this.
+
+### An agent's row in the conversation
+
+The row of a call that started an agent (`AgentRowView` in `ui/src/Rows.tsx`) finds
+the agent by the call's id, with `useAgentOfCall` (`ui/src/agentOfCall.ts`). It then
+has the agent's name, mark and state, and a press opens the agent in the pane.
+
+"Finished" comes from the agent's own state wherever that can be had, since a call's
+end isn't always its agent's: one that was given more works on after it. When the
+connection is lost or the list can't be read, an end that was read stays on the row,
+and an agent last seen at work is "Can't tell". A row whose agent was never found has
+what its call alone tells, but for a call that's done: "Can't tell" while the list
+can't be read or the connection is lost, and neither word nor shape while the first
+list is on its way. It has none either while the list is read again for an agent last
+seen at work. A list that was read but has no single agent for a call keeps the call's
+own "Finished". That's so when the agent has no record, when two agents name the same
+call, and when the agent was cut from a list that's too long. An agent's own small file
+names its call. Only where it names none, as for an agent started under a name, or can't
+be read, is the call found through its result instead, and then there's no agent for it
+either when the result shares its line with another's or the record of the agent that made
+the call can't be read.
+
+The row has the agents read only while it's in view (`ui/src/inView.ts`) and the pane
+doesn't cover the conversation. It draws itself alone, and only when its own agent
+changes. What the row and the tab share comes through the context `AgentsHere`
+(`ui/src/agentsHere.ts`), not through the views between them. `AgentsShown`
+(`ui/src/agentsShown.ts`) holds which agent is opened in each session, so another
+session shows what was last opened there, and a press doesn't draw the conversation
+again. The row is marked while the pane shows its agent.
+
+A row opens the pane through `OpenPane` (`ui/src/paneContext.ts`), which `Frame.tsx`
+gives: it shows the tab named, and opens a folded pane as the title bar's button
+does. The focus goes to All agents. When the pane had to cover the conversation, going
+back gives the focus to the row, or to the title bar's button if the row is gone.
+`ui/test/agentpane.test.tsx` covers this in the whole page.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
@@ -1492,11 +1796,11 @@ The types there repeat the Go types in `core/internal/store`, and
 conversations opened last, and the messages sent that the feed hasn't brought
 yet. `drafts.ts` is still the one the page uses.
 
-`redraws.ts` counts how often each part is drawn. Each item of a conversation and the
-working line count themselves (`useRedrawCount`), but only the tests switch the count on:
-nothing in the page calls `countRedraws` yet. Once it does, a window whose `localStorage`
-has `bunki.redraws` set to `1` as the page loads counts, and `window.bunkiRedraws()` gives
-the counts by part and id.
+`redraws.ts` counts how often each part is drawn. Each item of a conversation, the
+working line and the texts of the Output tab count themselves (`useRedrawCount`), but only
+the tests switch the count on: nothing in the page calls `countRedraws` yet. Once it does,
+a window whose `localStorage` has `bunki.redraws` set to `1` as the page loads counts, and
+`window.bunkiRedraws()` gives the counts by part and id.
 
 ## The question card
 

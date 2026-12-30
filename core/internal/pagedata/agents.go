@@ -47,9 +47,10 @@ type Agents struct {
 // said it was for, at most 200 characters, or its id when that isn't known, and
 // Kind the sort of agent. Parent is the id of the agent that started it, absent
 // for one the session started, and may name one that isn't listed. Call is the
-// id the page has for the call that started it. State is absent while the list
-// is still reading. At is when it started, and EndedAt when it ended last,
-// absent when that isn't known and while it works.
+// id the page has for the call that started it, absent when that isn't known,
+// as it can be while the list is still reading. State is absent while it is. At
+// is when it started, and EndedAt when it ended last, absent when that isn't
+// known and while it works.
 type AgentFact struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`

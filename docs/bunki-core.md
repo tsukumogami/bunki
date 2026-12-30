@@ -171,21 +171,28 @@ command it asked about, as before.
 
 bunki-core can also list the agents a session started, with how each stands. It
 reads that only when it's asked: which files the harness keeps for the session's
-agents, the small file about each, and what says how they ended in the session's
-record and in those of the agents that started others. Asked for one agent of that
+agents, the small file about each, and what says which call started them and how they ended in the session's
+record, in those of the agents that started others and at the end of each agent's own. Asked for one agent of that
 list, it reads the agent's record and answers with its conversation as it does for a
 session's: what the agent was asked, what it wrote, and the same few facts about each
-call. bunki's own page asks for neither yet.
+call. bunki's own page asks for the list while the pane's Agents tab or an agent's
+call shows, or the row of a call that started an agent is in view, and for one agent's
+conversation while that agent is open there or a call of its shows.
 
-Asked for one call of a conversation that a window has open, a session's or one of
-its agents', bunki-core reads the record again and answers with all the call was
-given and what it answered, tokens and passwords included if they were there. A
+Asked for one call of a conversation that a window has open or that was read in the last
+30 seconds, a session's or one of its agents', bunki-core reads the record again and
+answers with all the call was given and what it answered, tokens and passwords
+included if they were there. A
 text of more than 256 KiB is given as its first and last 128 KiB. A result the
 harness kept in a file of its own is read from the folder it keeps for that
 session, and from nowhere else. When that file is gone, the answer has the part the
 record holds and says that the rest is missing. The text is in this one answer: bunki-core keeps
 none of it, logs none and writes none to a file. When the record is gone or can't
-be read, the answer says so. bunki's own page doesn't ask for it yet.
+be read, the answer says so. bunki's own page asks for a
+call that a person opened, in the conversation or in an agent's, for as long as the Output
+tab shows it: again while it runs, as it ends, and once the connection is back. It drops
+the text once the tab shows something else or goes. For an older call of an agent's, it can
+have the whole of that agent's record read back, part by part from its end.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

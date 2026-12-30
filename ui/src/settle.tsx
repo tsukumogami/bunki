@@ -96,10 +96,11 @@ const onEdge = (target: EventTarget | null) => (target as Partial<Element> | nul
 
 // AT_ONCE are the buttons that take a press as soon as they arrive, but for one
 // that arrives where another button was at the last look or just before: a
-// list's rows, a branch's toggles, Overview's entries and the workspaces' lines.
-// Any other button waits wherever it arrives, unless the person's own click or key
-// brings it away from the pointer, or they scroll to it, if it's a message's Copy.
-const AT_ONCE = /^(row|toggle|overview|workspace):/;
+// list's rows, a branch's toggles, Overview's entries, the workspaces' lines, and
+// the agents' rows with the way back to them. Any other button waits wherever it
+// arrives, unless the person's own click or key brings it away from the pointer,
+// or they scroll to it, if it's a message's Copy.
+const AT_ONCE = /^(row|toggle|overview|workspace|agent):/;
 
 // COPY are the messages' Copy buttons, one under each message.
 const COPY = /^message:/;
@@ -135,10 +136,12 @@ type Name = string | Element;
 // either, so a row that comes where a Copy just was takes a press at once.
 //
 // A message's Copy is guarded, but there is one for each message, and measuring
-// them all would make every scroll dearer as a conversation grows. They stand
-// one under the other in the page's order, each with a place of its own, so the
-// first in view is found by halving, and only those in view are measured.
-// Halving would go wrong with one in a closed or hidden part of the page.
+// them all would make every scroll dearer as a conversation grows. Those in the
+// conversation stand one under the other in the page's order, and so do those in
+// the pane beside it, as with an agent open there. So in each of these two columns
+// the first in view is found by halving, and only those in view are measured.
+// Halving would go wrong with one in a closed or hidden part of its column, or
+// with two of them side by side in one.
 //
 // A Copy the person scrolled into view takes a press at once.
 //
@@ -251,14 +254,24 @@ export function useSettle(): void {
           found.set(name, { top, bottom, left, right, ...around(button.parentElement ?? null) });
         }
       };
-      const copies = new Map<string, Element>();
+      const copies = new Set<string>();
+      // columns are the Copy buttons by the pane's body they're in, null being the
+      // conversation's.
+      const columns = new Map<Element | null, [string, Element][]>();
       for (const button of Array.from(document.querySelectorAll("button"))) {
         if (typeof button.getBoundingClientRect !== "function") {
           continue;
         }
         const name = button.getAttribute(SETTLES);
         if (name !== null && isCopy(name)) {
-          copies.set(name, button);
+          copies.add(name);
+          const column = button.closest(".pane-body");
+          const above = columns.get(column);
+          if (above === undefined) {
+            columns.set(column, [[name, button]]);
+          } else {
+            above.push([name, button]);
+          }
         } else {
           if (views !== undefined && name === null) {
             if (!known.has(button)) {
@@ -272,24 +285,25 @@ export function useSettle(): void {
           add(name ?? button, button, button.getBoundingClientRect());
         }
       }
-      const all = [...copies];
-      let first = 0;
-      for (let end = all.length; first < end; ) {
-        const middle = (first + end) >> 1;
-        if ((all[middle] as [string, Element])[1].getBoundingClientRect().bottom <= 0) {
-          first = middle + 1;
-        } else {
-          end = middle;
+      for (const all of columns.values()) {
+        let first = 0;
+        for (let end = all.length; first < end; ) {
+          const middle = (first + end) >> 1;
+          if ((all[middle] as [string, Element])[1].getBoundingClientRect().bottom <= 0) {
+            first = middle + 1;
+          } else {
+            end = middle;
+          }
+        }
+        for (const [name, button] of all.slice(first)) {
+          const rect = button.getBoundingClientRect();
+          if (rect.top >= window.innerHeight) {
+            break;
+          }
+          add(name, button, rect);
         }
       }
-      for (const [name, button] of all.slice(first)) {
-        const rect = button.getBoundingClientRect();
-        if (rect.top >= window.innerHeight) {
-          break;
-        }
-        add(name, button, rect);
-      }
-      return { found, copies: new Set(copies.keys()) };
+      return { found, copies };
     };
 
     const look = () => {

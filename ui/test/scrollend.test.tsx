@@ -282,6 +282,10 @@ const fetchFn: Fetch = async (input) => {
   if (s !== null && s[1] !== undefined) {
     return reply(steps(decodeURIComponent(s[1])));
   }
+  if (input.endsWith("/agents")) {
+    const agents = [{ id: "a1", name: "one", state: "working" }, { id: "a2", name: "two", parent: "a1", state: "finished" }];
+    return reply({ schema: "bunki.agents/v1", task: { id: "s", name: "s" }, status: "read", agents });
+  }
   const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
   if (m !== null && m[1] !== undefined) {
     const id = decodeURIComponent(m[1]);
@@ -388,6 +392,14 @@ test("a pane with a long step history stops at its last step, and the conversati
   await withPage(t, "tree", async (root) => {
     const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
     await click(rowFor, "session 5's row");
+    const agents = one(root, (e) => e.hasClass("pane-body"), "pane's content");
+    assert.equal(elements(agents).filter((e) => e.hasClass("agent-row")).length, 2, "every agent is drawn");
+    checkEnd(agents, "the agents");
+    assert.ok(anyOf(one(agents, (e) => e.hasClass("agent-step"), "agent's step"), POSITIONED), "an agent's line stands at its own step");
+    await click(elements(agents).find((e) => e.hasClass("agent-row")), "an agent");
+    one(root, (e) => e.hasClass("agent-head"), "agent's head");
+    checkEnd(one(root, (e) => e.hasClass("pane-body"), "pane's content"), "the opened agent");
+    await click(elements(root).find((e) => e.hasClass("pane-tab") && e.textContent === "Steps"), "the Steps tab");
     const m = main(root);
     const list = one(root, (e) => e.hasClass("pane-body"), "pane's content");
     assert.equal(

@@ -287,6 +287,9 @@ func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 		{"in a folder that's gone", func(top, _, _ string) string { return row("flow", top+"/gone") }, nil, false},
 		{"twice", func(top, _, below string) string { return row("flow", below) + "," + row("flow", top) }, nil, false},
 		{"by a name that only starts the same", func(_, _, below string) string { return row("flow2", below) }, nil, false},
+		// Nobody knows then where the session runs, so the press says that it couldn't check
+		// and may be made again. It isn't "settings": those weren't looked at, and the page
+		// takes that word as final.
 		{"a listing that failed", func(_, _, below string) string { return row("flow", below) }, errors.New("stopped"), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -308,8 +311,12 @@ func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 				t.Fatalf("koto listed %q, want the tree's own instance once", koto.listed)
 			}
 			if !c.want {
-				if got := r.pressed(); got.Reason != pagedata.AnswerSettings || koto.sentCount() != 0 {
-					t.Fatalf("a press = %+v with %d answers sent, want none sent", got, koto.sentCount())
+				reason, again := pagedata.AnswerSettings, false
+				if c.listErr != nil {
+					reason, again = pagedata.AnswerNotChecked, true
+				}
+				if got := r.pressed(); got.Reason != reason || got.TryAgain != again || koto.sentCount() != 0 {
+					t.Fatalf("a press = %+v with %d answers sent, want %s, a second try %v and none sent", got, koto.sentCount(), reason, again)
 				}
 			}
 		})

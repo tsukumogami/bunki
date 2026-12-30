@@ -125,8 +125,17 @@ async function settle(): Promise<void> {
   });
 }
 
-// selected renders the page against fake, selects the fixture's task and
-// hands over the main area, which has the conversation and its header, and the
+// toSteps picks the pane's Steps tab, which isn't the first one.
+async function toSteps(root: FakeElement): Promise<void> {
+  const [tab, ...more] = byClass(root, "pane-tab").filter((e) => e.textContent === "Steps");
+  assert.ok(tab !== undefined && more.length === 0, `one Steps tab: ${root.textContent}`);
+  await act(async () => {
+    tab.dispatchEvent(new FakeEvent("click"));
+  });
+}
+
+// selected renders the page against fake, selects the fixture's task, picks the
+// Steps tab and hands over the main area, which has the conversation and its header, and the
 // whole page.
 async function selected(fake: { fetch: Fetch }, body: (conversation: FakeElement, page: FakeElement) => void): Promise<void> {
   const container = dom.document.createElement("div");
@@ -143,6 +152,8 @@ async function selected(fake: { fetch: Fetch }, body: (conversation: FakeElement
       button.dispatchEvent(new FakeEvent("click"));
     });
     await settle();
+    assert.ok(!byClass(container, "pane-body")[0]?.textContent.includes(NO_STEPS), "the Agents tab says it too");
+    await toSteps(container);
     const main = elements(container).find((e) => e.localName === "main");
     assert.ok(main !== undefined, container.textContent);
     body(main, container);
@@ -396,6 +407,7 @@ async function withSteps(
         button.dispatchEvent(new FakeEvent("click"));
       });
       await settle();
+      await toSteps(container);
     },
     async tick(ms) {
       await act(async () => {

@@ -47,6 +47,23 @@ function changed(was: AskedText | undefined, now: AskedText, arrived: "arrived m
   return was !== undefined && (was.question !== now.question || (now.details !== undefined && was.details !== now.details && (was.details !== undefined || arrived === "arrived counts")));
 }
 
+// withdrawn is what the place says of an answer that was picked and can't be sent as it
+// stands, since the question left the list, changed, or takes no answer just now. The person
+// is then no longer asked whether to send it, so it's what came of the answer.
+export function withdrawn(state: AskState, options: readonly Option[], asked: AskedText, gone: boolean): string | undefined {
+  const { answer } = state;
+  if (answer?.step !== "confirm") {
+    return undefined;
+  }
+  if (gone) {
+    return notSentGone(answer.label);
+  }
+  if (changed(answer.asked, asked, "arrived may")) {
+    return notSentChanged(answer.label);
+  }
+  return takesAnswers(state, options, gone) && options.some((o) => o.key === answer.key) ? undefined : notSentNow(answer.label);
+}
+
 // resultRow says whether what came of an ask's answer stands with its buttons in a row
 // under it, where a card may put a button of its own.
 export function resultRow({ answer }: AskState, gone: boolean): boolean {
@@ -98,6 +115,8 @@ interface Props {
   commandLine: (command: string) => ReactNode;
   // beside is a button of the card's, drawn last in the row under a result (resultRow).
   beside?: ReactNode;
+  // writeToIt says that a recorded answer's words say what to do when the session has stopped.
+  writeToIt?: boolean | undefined;
 }
 
 // AskAnswer is the place under a question where it's answered: a button for
@@ -120,7 +139,7 @@ interface Props {
 // would open below it. Nothing that comes later scrolls.
 // Every button here is behind the ask's guard (CardPlace), so the second click of a
 // double-click does nothing.
-export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine, beside }: Props) {
+export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine, beside, writeToIt }: Props) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const confirmation = useRef<HTMLDivElement>(null);
@@ -146,7 +165,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   };
 
   const confirming = answer?.step === "confirm" ? answer : undefined;
-  const stopped = confirming === undefined ? undefined : gone ? notSentGone(confirming.label) : changed(confirming.asked, asked, "arrived may") ? notSentChanged(confirming.label) : picked === undefined ? notSentNow(confirming.label) : undefined;
+  const stopped = withdrawn(state, options, asked, gone);
   const confirms = confirming !== undefined && stopped === undefined;
   const cancel = () => {
     if (confirming !== undefined) {
@@ -163,10 +182,10 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
   useLayoutEffect(() => {
     const next = focusNext.current;
     focusNext.current = undefined;
-    const withdrawn = confirmed.current && stopped !== undefined;
+    const tookFocus = confirmed.current && stopped !== undefined;
     confirmed.current = confirms;
     if (next === undefined) {
-      if (withdrawn && document.activeElement === document.body) {
+      if (tookFocus && document.activeElement === document.body) {
         box.current?.focus({ preventScroll: true });
       }
       return;
@@ -178,7 +197,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
     }
   });
 
-  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes, earlier: answer.before?.label }) : undefined;
+  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes, earlier: answer.before?.label, writeToIt }) : undefined;
   const pressed = answer?.step === "done" ? answer.pressed : undefined;
   // Of an answer that may be recorded, the options come back only once the
   // question was read again, and until then there's nothing to press.

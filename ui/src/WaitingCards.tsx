@@ -1,19 +1,20 @@
-import { resultRow } from "./AskAnswer";
+import { resultRow, withdrawn } from "./AskAnswer";
 import type { Answering } from "./answering";
 import type { Fetch } from "./api";
 import { notChecked, type AskState, type AskStates } from "./askStates";
 import { itemKey, waitSentence } from "./Band";
 import { waitedFor } from "./cardOrder";
+import type { Placed } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
-import { optionsOf } from "./OpenAsk";
+import { askedOf, optionsOf } from "./OpenAsk";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
 import { showsWaitedOn, WaitedOn, waitOf, type InPlace } from "./inPlace";
 import { dayWords } from "./times";
-import type { Need } from "./types";
+import type { Need, TaskEntry } from "./types";
 import { WaitedAge } from "./WaitedAge";
-import { WAITING_ON_YOU, waitedWords, type SessionWaits } from "./waits";
+import { WAITING_ON_YOU, waitedWords, type SessionWait, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
 // STOPPED_ON_QUESTION is true whether that question is the recorded one or not,
@@ -23,6 +24,9 @@ export const STOPPED_ON_SOMETHING = "The session is stopped on something in its 
 
 interface Props {
   cards: readonly WaitingCard[];
+  // sessions are the listed sessions as the list has them now, by their ids. The card of a
+  // question that left koto's list holds its session as it was then.
+  sessions: ReadonlyMap<string, Placed>;
   // asks is what the person did to each question: App keeps it, so it outlives
   // the screen.
   asks: AskStates;
@@ -40,6 +44,20 @@ interface Props {
   now: number;
 }
 
+const wasRecorded = ({ answer }: AskState) => answer?.step === "done" && answer.pressed.result === "recorded";
+
+// mayHaveStopped says that a session takes a message, and that it's Stuck or that nobody can
+// tell what it does, as in the first moments after its turn ended. One that works or resumes by
+// itself needs no message, one that replied or isn't running may be done, and one stopped on
+// something in its conversation needs that answered. While the connection is lost no message
+// gets through.
+function mayHaveStopped(task: TaskEntry | undefined, wait: SessionWait | undefined, lost: boolean): boolean {
+  if (task === undefined || lost || task.can_message === false) {
+    return false;
+  }
+  return task.mark === "unknown" || (task.mark === "your_turn" && (wait?.kind === "unarmed" || wait?.kind === "cant_tell" || wait?.kind === "pending"));
+}
+
 // WaitingCards draws the Waiting screen's cards, one for each session that
 // waits on the person: its name and how long it has waited, the session it's
 // under where another card has the same name, then all it asks. A permission
@@ -48,7 +66,15 @@ interface Props {
 // with a button that opens the session. So does one whose question stands for the
 // session's own stop as well (item.wait): the session may have a dialog of its own
 // open, which only the conversation shows.
-export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
+//
+// A session's state goes with its name only where the card doesn't say what came of an
+// answer, or still waits on the person. Over "You answered ..." a "Can't tell" would read
+// as if bunki couldn't tell whether the answer arrived, and any other state, such as
+// Working or Session gone, as if it were what became of the answer.
+//
+// koto has a recorded answer, but a session that ended its turn may not hear of it. So the
+// card says once to write to it, where that can be done and may help (mayHaveStopped).
+export function WaitingCards({ cards, sessions, asks, answering, waits, lost, workspaces, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
   if (cards.length === 0) {
     return null;
   }
@@ -78,6 +104,13 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
         // Nothing in the card waits on the person any more: it's there for what came
         // of their answer.
         const over = items.every(({ item }) => item.kind === "need" && item.gone === true && asks.of(item.need.identity).answer?.step !== "sending");
+        // An answer that was picked and withdrawn before it was sent has its sentence too.
+        const told = (need: Need, gone: boolean) => asks.of(need.identity).answer?.step === "done" || withdrawn(asks.of(need.identity), optionsOf(need), askedOf(need), gone) !== undefined;
+        const result = items.some(({ item }) => item.kind === "need" && told(item.need, item.gone === true));
+        const nameOnly = over || (result && word !== WAITING_ON_YOU);
+        // The last question of the session's own whose answer was recorded, once nothing is
+        // open here.
+        const recorded = over && mayHaveStopped(sessions.get(id)?.task, waits?.get(id), lost) ? shown.filter(({ item }) => item.kind === "need" && item.raiser?.task.id === id && wasRecorded(asks.of(item.need.identity))).at(-1)?.item : undefined;
         // The button that opens the session. Under the one question a card holds it stands
         // beside the buttons of its answer's result, as the design sets buttons side by side.
         const open = !items.every(answerable) && (
@@ -90,8 +123,12 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
         return (
           <li key={id} className={over ? "answered-card" : "waiting-card"}>
             <button type="button" className="waiting-card-heading" onClick={() => onSelect(id)} {...settles(`card:${id}`)}>
-              <Mark task={session.task} lost={lost} wait={wait} wordless />{" "}
-              <span className={word === WAITING_ON_YOU ? "waiting-word only-heard" : "waiting-word"}>{word}</span>{" "}
+              {!nameOnly && (
+                <>
+                  <Mark task={session.task} lost={lost} wait={wait} wordless />{" "}
+                  <span className={word === WAITING_ON_YOU ? "waiting-word only-heard" : "waiting-word"}>{word}</span>{" "}
+                </>
+              )}
               <span className="home-name" title={name}>
                 {name}
               </span>
@@ -125,6 +162,7 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
                       onAnswer={(identity, key, label) => answering.send(tree.top.task.id, identity, key, label)}
                       gone={item.gone}
                       beside={inRow && open}
+                      writeToIt={item === recorded}
                       stop={item.stop}
                       raiser={raiser?.task}
                       wait={raiser === undefined ? undefined : waits?.get(raiser.task.id)?.mark}

@@ -151,7 +151,7 @@ type talk struct {
 	// earlier parts a page read included, by the id the page has for a call: the
 	// session's own under "", and those of each of its agents a page read under the
 	// agent's id. It lasts as long as the conversation is read, whatever becomes of
-	// the record.
+	// the record, but not once niwa names another harness session.
 	calls map[string]map[string]transcript.CallPlace
 
 	// finish is the stop the session is in, nil while it isn't at its turn.
@@ -755,31 +755,6 @@ func (t *talk) notes(agent string, calls []transcript.CallPlace) {
 	for _, c := range calls {
 		t.calls[agent][c.ID] = c
 	}
-}
-
-// NoteCalls notes where the record of task's session has calls, or with agent set
-// that agent's, for a conversation that's open or still kept: those of an earlier part or of an
-// agent, which the Loop doesn't read, or one that was found elsewhere than it was.
-func (l *Loop) NoteCalls(task tasks.Task, agent string, calls []transcript.CallPlace) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t := l.talks.by[task.Entry.ID]; t != nil && t.read() && sameRecord(t.task, task) {
-		t.notes(agent, calls)
-	}
-}
-
-// Call says where the record has a call of session id's conversation, or with agent
-// set of that agent's, by the id the page has for it, and which task the session is,
-// or was when niwa last listed it. The place is empty for a call that isn't known of.
-// open is false when no window has the conversation open and it's no longer kept.
-func (l *Loop) Call(id, agent, call string) (task tasks.Task, place transcript.CallPlace, open bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	t := l.talks.by[id]
-	if t == nil || !t.read() {
-		return tasks.Task{}, transcript.CallPlace{}, false
-	}
-	return t.task, t.calls[agent][call], true
 }
 
 // replaced says whether the file a look found before isn't the one found after,

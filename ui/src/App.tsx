@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { AGENTS_TAB, AgentsHere, useAgentsHere } from "./agentsHere";
 import {
   answerQuestion,
   getChanges,
@@ -19,7 +20,7 @@ import { Chooser, listedState, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { awaitedIn, goesOn, isLost, joined, keepItems, nextConversation, samePart, type Part } from "./conversationParts";
-import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
+import type { ConversationState, EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
 import { FIND, FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
@@ -35,12 +36,14 @@ import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { useGroups } from "./groups";
+import { AgentsPane, OpensRows, OUTPUT_TAB, OutputPane, useOutput } from "./openOutput";
 import { NEW_SESSION, Overview } from "./Overview";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, WORKSPACES, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { StepsTab } from "./StepsTab";
+import { STEPS_TAB } from "./SidePane";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, SetupItem, Workspaces } from "./types";
@@ -1177,6 +1180,15 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const shownWarnings = warned.find((w) => w.id === (selected ?? nameless(root)));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
+  // unheard says that no call of the conversation reads as running.
+  const unheard = conversationFailed === "failed";
+  // The open row of the conversation, for the pane's Output tab. Its calls can be
+  // told to run as the conversation tells it, once that has been read. This has to
+  // match live in Conversation.tsx, or the tab and the row say different things of one
+  // call. A session in untold needs no look here: its wait is pending, so its mark is
+  // your_turn.
+  const atWork = selectedGone === undefined && conversationState !== "gone" && !unheard && (conversation === null || conversation.status === "ok") && (selectedMark === "working" || selectedMark === "waiting");
+  const output = useOutput(fetchFn, selected, shownConversation, atWork, held);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
   // The person can be present only in a conversation the window shows, and
   // only once the list names its workspace: Overview, the form and the
@@ -1203,7 +1215,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           onRefused,
         };
 
+  const agents = useAgentsHere(choosing ? null : selected, selectedName, lost, fetchFn, onRefused);
+
   return (
+    <AgentsHere value={agents}>
     <Frame
       root={root ?? null}
       menuOpen={menuShown}
@@ -1213,7 +1228,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       pane={
         choosing || selected === null
           ? undefined
-          : { session: selected, tabs: [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+          : { session: selected, tabs: [
+                { name: AGENTS_TAB, label: "Agents", draw: (onGone) => <AgentsPane output={output} onGone={onGone} /> },
+                { name: OUTPUT_TAB, label: "Output", draw: (onGone) => <OutputPane output={output} lost={lost} onGone={onGone} /> },
+                { name: STEPS_TAB, label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> },
+              ],
+            }
       }
       items={items}
       top={
@@ -1285,8 +1305,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} find={{ text: sought, onText: setSought, input: overviewField }} />
       )}
       {!choosing && selected !== null && (
-        <Conversation
+        <OpensRows
           key={selected}
+          output={output}
+          open={output.call}
           name={selectedName}
           mark={selectedMark}
           cantTell={lost || untold.has(selected)}
@@ -1296,10 +1318,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
           steps={steps}
+          onToolsShown={agents?.shown.setRanShown}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
-          unheard={conversationFailed === "failed"}
+          unheard={unheard}
           over={
             shownWarnings === undefined || formOpen
               ? undefined
@@ -1371,5 +1394,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         />
       </div>
     </Frame>
+    </AgentsHere>
   );
 }

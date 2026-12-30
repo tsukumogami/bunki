@@ -801,7 +801,10 @@ export const MACHINE = new Set([
 const DISPLAY = new Set([".wordmark"]);
 
 // The text whose size is fixed: what it is, its size in pixels, the
-// selectors that must set it, and which selectors speak about it at all.
+// selectors that must set it, and which selectors speak about it at all. An
+// entry with whole takes no inherited size from them either: the size around an
+// agent's text isn't the text's own.
+// A selector that reaches an agent's text from another start, such as .pane .agent-view .text, falls under the conversation's entry and is held to 15, which is strict on purpose.
 const FIXED = [
   {
     what: "a session's name in the list",
@@ -813,10 +816,20 @@ const FIXED = [
     what: "conversation text",
     size: 15,
     must: [".prompt .text", ".message .text", ".closing .text", ".held .text"],
+    whole: true,
     // Anything inside a message, however it's reached, but for code and
     // headings, which have sizes of their own, buttons and the line above
     // the text.
-    about: /^(?!\.permission-card ).*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|button|\.label)(?![\w-]))/,
+    about: /^(?!\.permission-card |\.agent-view ).*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|button|\.label)(?![\w-]))/,
+  },
+  {
+    // In the conversation's place the pane's selectors begin with .pane.over,
+    // so the entry above holds an agent's text there.
+    what: "an agent's text beside the conversation",
+    size: 14,
+    must: [".agent-view .text"],
+    about: /^\.agent-view .*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|button|\.label)(?![\w-]))/,
+    whole: true,
   },
 ];
 
@@ -828,8 +841,9 @@ const SYSTEM_STACK = '-apple-system,BlinkMacSystemFont,"Segoe UI",Ubuntu,Cantare
  * Checks the type the sheets ({ file, text }) draw with against the token
  * file's text. Every font-size is a --t- token with its own --lh- line
  * height beside it, or inherit; no text is under 12 pixels, and none is 12
- * but the bar's words; a session's name in the list is 14 and conversation
- * text 15; and a typeface other than the system's is only on machine values
+ * but the bar's words; a session's name in the list is 14, conversation
+ * text 15, and an agent's text beside the conversation 14, which it can't
+ * inherit; and a typeface other than the system's is only on machine values
  * and the wordmark. Returns one line per problem.
  */
 export function lintType(sheets, tokensSource, tokensFile) {
@@ -871,6 +885,13 @@ export function lintType(sheets, tokensSource, tokensFile) {
           const allowed = d.value === "var(--f-mono)" ? MACHINE : d.value === "var(--f-display)" ? DISPLAY : new Set();
           for (const s of node.selectors.filter((s) => !allowed.has(s))) {
             problems.push(`${at} draws ${s} in ${d.value}; only machine values (MACHINE in scripts/css.mjs) and the wordmark have a typeface other than the system's`);
+          }
+        }
+        if ((d.property === "font" || d.property === "font-size") && d.value === "inherit") {
+          for (const fixed of FIXED.filter((f) => f.whole)) {
+            for (const s of node.selectors.filter((s) => fixed.about.test(s))) {
+              problems.push(`${at} has ${s} inherit its size; ${fixed.what} is ${fixed.size}px`);
+            }
           }
         }
         if (d.property !== "font-size" || d.value === "inherit") {

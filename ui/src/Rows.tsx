@@ -1,8 +1,9 @@
-import { memo, useMemo, useRef, useState } from "react";
-import { Check } from "./Check";
+import { memo, useMemo, useRef, type ReactNode } from "react";
+import { AgentMark, agentWord } from "./AgentMark";
+import { useAgentOfCall } from "./agentOfCall";
 import { Icon } from "./Icon";
-import { Mark } from "./Mark";
-import { agentMark, earlierCount, joinCalls, rowState, rowWords, type AgentMark, type CallRow, type Words } from "./callRows";
+import { agentMark, earlierCount, joinCalls, rowState, rowWords, type CallRow, type Words } from "./callRows";
+import { useUnfolded } from "./linePlace";
 import type { CallFact } from "./types";
 
 // Pressed is what a press on a row gives: the row's kind, which says where it
@@ -41,35 +42,71 @@ export function WordsView({ words, comma = false }: { words: Words; comma?: bool
   );
 }
 
-// An agent that finished has a check. The other shapes are a session's marks.
-function AgentShape({ mark }: { mark: AgentMark }) {
-  return mark === "done" ? <Check className="call-check" /> : <Mark task={{ mark }} compact wordless />;
-}
-
-function RowView({ row, live, open, onOpen }: { row: CallRow; live: boolean; open: boolean; onOpen: ((row: Pressed) => void) | undefined }) {
-  const state = rowState(row, live);
+// Line is a row as it's drawn: a button with onPress, and plain text without.
+function Line({ shape, words, state, open, onPress, row }: { shape: ReactNode; words: Words; state: string; open: boolean; onPress: (() => void) | undefined; row?: (el: HTMLElement | null) => void }) {
   const inside = (
     <>
-      {row.kind === "agent" ? <AgentShape mark={agentMark(row, live)} /> : <Icon name={row.kind === "read" || row.kind === "change" ? "file" : "run"} small />}
-      <WordsView words={rowWords(row)} />{" "}
+      {shape}
+      <WordsView words={words} />{" "}
       <span className="call-state">
         {state}
-        {onOpen !== undefined && <Icon name="on" small />}
+        {onPress !== undefined && <Icon name="on" small />}
       </span>
     </>
   );
-  if (onOpen === undefined) {
-    return <div className="call-row">{inside}</div>;
+  if (onPress === undefined) {
+    return (
+      <div className="call-row" ref={row}>
+        {inside}
+      </div>
+    );
   }
   return (
-    <button
-      type="button"
-      className={open ? "call-row call-open" : "call-row"}
-      aria-current={open ? "true" : undefined}
-      onClick={() => onOpen({ kind: row.kind, ids: row.calls.map((c) => c.id) })}
-    >
+    <button type="button" className={open ? "call-row call-open" : "call-row"} aria-current={open ? "true" : undefined} onClick={onPress} ref={row}>
       {inside}
     </button>
+  );
+}
+
+interface RowProps {
+  row: CallRow;
+  live: boolean;
+  open: boolean;
+  onOpen: ((row: Pressed) => void) | undefined;
+}
+
+function pressOf({ row, onOpen }: RowProps): (() => void) | undefined {
+  return onOpen && (() => onOpen({ kind: row.kind, ids: row.calls.map((c) => c.id) }));
+}
+
+function RowView(props: RowProps) {
+  const { row, live, open } = props;
+  return <Line shape={<Icon name={row.kind === "read" || row.kind === "change" ? "file" : "run"} small />} words={rowWords(row)} state={rowState(row, live)} open={open} onPress={pressOf(props)} />;
+}
+
+// AgentRowView is the row of a call that started an agent. It has the agent's
+// name and state once the agent is known, and opens it. Until then the state is
+// what the call alone tells. An end of the call's isn't always the agent's, which
+// can have been given more. So a call that's done says nothing while the list is
+// on its way, and "Can't tell" when it can't be read. Once a list was read and has
+// no single agent for the call, its own word stands.
+function AgentRowView(props: RowProps) {
+  const { row, open } = props;
+  const { agent, state: own, list, lost, shown, open: openAgent, row: element } = useAgentOfCall(row.id);
+  const live = props.live && !lost;
+  const call = row.calls[0]?.state;
+  const doubted = own === undefined && list !== "read" && (call === "done" || (call === "running" && lost));
+  const silent = doubted && list === "reading";
+  const state = doubted && !silent ? "unknown" : own;
+  return (
+    <Line
+      shape={<AgentMark state={silent ? undefined : (state ?? agentMark(row, live))} />}
+      words={agent === undefined ? rowWords(row) : { text: agent.name }}
+      state={silent ? "" : state === undefined ? rowState(row, live) : agentWord(state)}
+      open={open || shown}
+      onPress={agent === undefined ? pressOf(props) : openAgent}
+      row={element}
+    />
   );
 }
 
@@ -97,7 +134,8 @@ function useRowKeys(rows: readonly CallRow[]): string[] {
 // Rows draws one run of calls. more is how many calls came before those in
 // list. live says the session is Working or Waiting on you and the page still
 // hears from it: without that, a call with no result can't be told to run.
-// Without onOpen nothing can be opened, and the rows are plain text. open is
+// Without onOpen the rows are plain text, but for that of an agent the page
+// knows, which has a press of its own. open is
 // the id of the call that's open: the row that holds it shows so, also once
 // more calls have joined it. onFold is told before the earlier rows open or
 // close, so that who scrolls can leave the button where it is.
@@ -120,7 +158,7 @@ export const Rows = memo(function Rows({
   onOpen?: ((row: Pressed) => void) | undefined;
   onFold?: (() => void) | undefined;
 }) {
-  const [all, setAll] = useState(false);
+  const [all, turn] = useUnfolded(list);
   const rows = useMemo(() => joinCalls(list), [list]);
   const keys = useRowKeys(rows);
   const earlier = earlierCount(rows);
@@ -138,7 +176,7 @@ export const Rows = memo(function Rows({
           aria-expanded={all}
           onClick={() => {
             onFold?.();
-            setAll(!all);
+            turn();
           }}
         >
           <Icon name={all ? "up" : "down"} small />
@@ -148,11 +186,14 @@ export const Rows = memo(function Rows({
         </button>
       )}
       <ul className="call-list">
-        {rows.slice(from).map((row, i) => (
-          <li key={keys[from + i]}>
-            <RowView row={row} live={live} open={open !== undefined && row.calls.some((c) => c.id === open)} onOpen={onOpen} />
-          </li>
-        ))}
+        {rows.slice(from).map((row, i) => {
+          const View = row.kind === "agent" ? AgentRowView : RowView;
+          return (
+            <li key={keys[from + i]}>
+              <View row={row} live={live} open={open !== undefined && row.calls.some((c) => c.id === open)} onOpen={onOpen} />
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

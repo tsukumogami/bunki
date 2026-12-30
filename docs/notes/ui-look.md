@@ -39,7 +39,10 @@ M PLUS 1 Code, for machine values, and Shippori Mincho B1, for the wordmark.
 `npm run lint` also fails on a type size under 12px, 12px anywhere, a
 session's name in the list that isn't 14px, conversation text that isn't
 15px, a size without its line height, and a typeface other than the system's
-off the machine values and the wordmark.
+off the machine values and the wordmark. An agent's text in the pane is 14px
+beside the conversation and 15px in its place: selectors that begin with
+`.agent-view` are held to the first, and those that begin with `.pane.over` to
+the second. Neither text may inherit its size.
 
 One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the

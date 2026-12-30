@@ -4,6 +4,10 @@
 // page goes in the list here once, and both read it.
 import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
+import { AgentsList } from "../src/AgentsTab";
+import type { AgentsRead } from "../src/agents";
+import type { Talk } from "../src/agentTalk";
+import { AgentView } from "../src/AgentView";
 import { App } from "../src/App";
 import { Chooser, READING_WORKSPACES, WORKSPACES_HEADING } from "../src/Chooser";
 import { Conversation } from "../src/Conversation";
@@ -55,6 +59,8 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { SENTENCES, type CallText } from "../src/output";
+import { CallBody, OutputTab, type OpenOutput } from "../src/OutputTab";
 import { call, change, ran as tools, read } from "./calls";
 import { WholeHeader } from "./wholeheader";
 import { Overview, WaitingScreen } from "./homeview";
@@ -401,6 +407,20 @@ const noAnswer = () => Promise.reject(new Error("no answer in this test"));
 // panel over both, or as the whole page. Each has colours of its own.
 export type Place = "rail" | "main" | "panel" | "page";
 
+const agentsView = (read: AgentsRead, lost = false) => <AgentsList read={read} session="fix-report" lost={lost} onOpen={noop} />;
+// agents has one in each state, and one that another started.
+const agents: AgentsRead = {
+  kind: "list",
+  more: 5,
+  agents: [
+    { id: "a1", name: "Read the notes", call: "c1", state: "working", at: "2026-12-17T20:05:00Z" },
+    { id: "a2", name: "Check the links", parent: "a1", call: "c2", state: "finished", at: "2026-12-17T20:06:00Z" },
+    { id: "a3", name: "Look for tests", call: "c3", state: "failed", at: "2026-12-17T20:04:00Z" },
+    { id: "a4", name: "Count the pages", call: "c4", state: "stopped", at: "2026-12-17T20:03:00Z" },
+    { id: "a5", name: "agent-5", state: "unknown" },
+  ],
+};
+
 // menuItems has an item in each state the menu and the bar can draw.
 const menuItems: MenuItem[] = [
   { name: "new", label: "New session", short: "New", tip: "New session", onSelect: noop },
@@ -487,6 +507,24 @@ const headers: [string, ReactElement][] = [
   ],
 ];
 
+// talkOf is agent a2's conversation, as far as it was read.
+const talkOf = (more: Partial<Talk> = {}): Talk => ({
+  items: [
+    { id: "t1", kind: "message", text: "Two pages link to a page that's gone.", time: "2026-12-17T20:06:10Z" },
+    { id: "t2", kind: "burst", calls: 2, tools: ["Bash", "Read"], list: [call("command", "Look for the links", "done"), read("notes/links.md", "running")] },
+    { id: "t3", kind: "asked", text: "Look at the pictures too.", time: "2026-12-17T20:07:00Z" },
+    { id: "t4", kind: "burst", calls: 1, tools: ["Bash"], list: [call("command", "Look for the pictures", "running")] },
+  ],
+  first: { kind: "known", text: "Check every link in the notes." },
+  earlier: false,
+  earlierState: "idle",
+  trouble: null,
+  ...more,
+});
+const agentView = (id: string, talk: Talk, more: { read?: AgentsRead; lost?: boolean; callsShown?: boolean } = {}) => (
+  <AgentView opened={{ id }} session="fix-report" read={agents} talk={{ watch: () => noop, get: () => talk, loadEarlier: noop, again: () => Promise.resolve({ ok: false, items: [] }) }} onBack={noop} {...more} />
+);
+
 // stepRuns are a workflow with its history, and one whose history can't be read.
 export const stepRuns: StepRun[] = [
   {
@@ -505,6 +543,30 @@ export const stepRuns: StepRun[] = [
 export function stepsTab(steps: StepLineState | undefined, lost = false): [PaneTab] {
   return [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} now={Date.parse("2026-12-16T22:05:00Z")} timeZone="UTC" /> }];
 }
+
+const noCall = () => new Promise<never>(noop);
+const readTwo: OpenOutput = {
+  session: "dispatch-0",
+  words: { text: "Read 2 files" },
+  calls: [
+    { id: "k1", kind: "read", words: { text: "Read", file: "reader/rows" }, note: "", state: "done" },
+    { id: "k2", kind: "read", words: { text: "Read", file: "reader/header" }, note: "Failed", state: "failed" },
+  ],
+};
+const callText: CallText = {
+  schema: "bunki.call/v1",
+  session: "dispatch-0",
+  call: "k3",
+  status: "ok",
+  input: {
+    parts: [
+      { label: "command", text: "make test", left_out: 0 },
+      { label: "removed", text: "stop", left_out: 0 },
+      { label: "added", text: "go on", left_out: 0 },
+    ],
+  },
+  result: { head: "3 passed", tail: "1 failed", left_out: 4096, images: 1, others: 2, rest_gone: true },
+};
 
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
@@ -737,6 +799,28 @@ export const views: [string, ReactElement, Place?][] = [
     <PermissionCard taskId="dispatch-0" card={{ ...card, shortened: true, full_text: "make test && make lint" }} fetchFn={noFetch} onAnswered={noop} />,
   ],
   ["a hand-off notice", <HandOffNotice notice={{ kind: "dialog", attach: "claude attach 1" }} />],
+  ["the Output tab with nothing open", <OutputTab open={undefined} live connected read={noCall} onPick={noop} />, "panel"],
+  ["the Output tab, a row of several calls", <OutputTab open={readTwo} live connected read={noCall} onPick={noop} />, "panel"],
+  ["the Output tab, one call of several", <OutputTab open={{ ...readTwo, picked: "k2" }} live connected read={noCall} onPick={noop} />, "panel"],
+  ["a call's text in the Output tab", <CallBody said={undefined} doc={callText} call={{ kind: "command", state: "done", words: { text: "Ran the import tests" } }} />, "panel"],
+  ["a call's text that couldn't be read", <CallBody said={SENTENCES.unreadable} doc={undefined} call={{ kind: "command", state: "done", words: { text: "Ran the import tests" } }} onAgain={noop} />, "panel"],
+  ["the agents of a session, one in each state", agentsView(agents)],
+  ...["a1", "a2", "a3", "a4", "a5"].map((id): [string, ReactElement] => [`agent ${id} opened`, agentView(id, talkOf())]),
+  ["an agent opened, what it ran hidden", agentView("a2", talkOf(), { callsShown: false })],
+  ["an agent opened, not read yet", agentView("a2", talkOf({ items: null, first: { kind: "reading" } }))],
+  ["an agent opened, its start further back", agentView("a2", talkOf({ first: { kind: "further" }, earlier: true }))],
+  ["an agent opened, earlier messages unread", agentView("a2", talkOf({ earlier: true, earlierState: "failed" }))],
+  ["an agent opened, the connection lost", agentView("a1", talkOf(), { lost: true })],
+  ["an agent opened, unreadable", agentView("a2", talkOf({ trouble: "unreadable" }))],
+  ["an agent opened, its record gone", agentView("a2", talkOf({ trouble: "nothing" }))],
+  ["an agent opened, nothing recorded", agentView("a2", talkOf({ items: null, trouble: "nothing" }))],
+  ["an agent opened, not in the list", agentView("a9", talkOf({ items: null, trouble: "gone" }))],
+  ["an agent opened, not known", agentView("a2", talkOf({ items: null, trouble: "gone" }))],
+  ["the agents of a session, one left out", agentsView({ ...agents, more: 1 })],
+  ["a session with no agents", agentsView({ kind: "none" })],
+  ["a session's agents, not read yet", agentsView({ kind: "reading" })],
+  ["a session's agents, unreadable", agentsView({ kind: "unreadable" })],
+  ["a session's agents, the connection lost", agentsView(agents, true)],
   ["the workspaces, the window's own gone", <Chooser workspaces={workspaces("ready")} current="/ws/old" gone onChoose={noop} onMake={noop} />],
   ["the workspaces, none read", <Chooser workspaces={null} notRead onChoose={noop} onMake={noop} />],
   ["the workspaces of a window with none", <Chooser workspaces={workspaces("ready")} onChoose={noop} onMake={noop} />],

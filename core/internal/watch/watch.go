@@ -204,9 +204,10 @@ type Loop struct {
 	ran     map[string]bool
 	doubted map[string]string
 
-	opens opens
-	koto  kotoState
-	talks talks
+	opens  opens
+	koto   kotoState
+	talks  talks
+	placed placed
 
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
@@ -312,6 +313,7 @@ func (l *Loop) tick() {
 	}
 	l.ticks++
 	l.last, l.made = now, made
+	l.placed.forget(now)
 
 	if cur := l.list.running; cur != nil && now.Sub(cur.at) >= limit {
 		l.list.giveUp("niwa didn't answer in 10 seconds")

@@ -391,7 +391,7 @@ question, empty a search or go back to the summary.
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 0909b487ae5f
 - test: `ui/test/moremenu.test.tsx` "the arrows, Home and End move in the menu and round its ends" bae54e44159c
 - test: `ui/test/moremenu.test.tsx` "Escape closes only the menu, and it and Tab give the focus back to the dots" eab69ba1fc8d
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" c95155686ff3
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 440a51746e38
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the question, sends nothing and stays on the session" 7f133ad22fe3
 - test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
@@ -823,7 +823,9 @@ then send that answer or cancel, with Escape too. Before it's sent the window sh
 reason, and scrolls just far enough to show it. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
 another question closes the first, and a question that changed or went meanwhile takes no answer.
 The window then says what came of it: that it's answered, that it wasn't recorded and why, or that
-it can't tell. It gives the machine to answer on or the command to run when it knows them, or
+it can't tell. Under an answer that was recorded, on the asking session's own card with no other
+question open, it also says to write to that session if it has stopped, while the session takes
+messages and is stuck or in a state bunki can't tell. The window gives the machine to answer on or the command to run when it knows them, or
 koto's usual command, said to be that, and a second try where one may help and the question hasn't
 changed. That stays until the person presses Dismiss or answers again, and it's there again when they come back from another workspace. Leaving
 the screen drops only an answer that wasn't sent yet and the plain word that one was recorded. When it
@@ -833,7 +835,10 @@ settled or waits on another session. No button takes a press in the moment it ap
 rule that an option sets for later is said before it's sent. An option that needs the person's own
 words, and a question the window can't take an answer to, say to answer in the session.
 When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
-come without leaving the screen.
+come without leaving the screen. Once nothing on a card waits any more, only the session's name
+heads it, not its state. A card whose question is still open says that it waits on the person,
+beside what came of the answer. When the session's state is another one, or can't be told as
+while the connection is lost, it's left out there too.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 1f86a33653c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
@@ -848,7 +853,7 @@ come without leaving the screen.
 - test: `ui/test/answerask.test.tsx` "no buttons without a yes from the look, or without a key; the open question says where to answer" 4bdfa55b34fc
 - test: `ui/test/answerask.test.tsx` "an option that needs the person's own words says where to give it, beside the ones with a button" b4848ad4b255
 - test: `ui/test/answerask.test.tsx` "a rule that goes with an option is said before it's sent" 9f94f17bf349
-- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" f8598d08af9b
+- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" 5ef836119308
 - test: `ui/test/answerask.test.tsx` "only bunki-core's own word says that nothing was sent: every other end of a press is not known" 5875f049451c
 - test: `ui/test/answerask.test.tsx` "once the question is no longer in the list, its card offers no answer: not the options, not Send, not Try again" d41c43f137b0
 - test: `ui/test/answerask.test.tsx` "picking an answer puts the focus on Cancel, and Cancel or Escape puts it back on that answer; sending keeps it in the place" 4fa60e42ef8f
@@ -892,6 +897,27 @@ come without leaving the screen.
 - test: `ui/test/answerask.test.tsx` "a press that's turned down for the page's credential leaves the card as it was before, and says so to the page" 1d497a293c53
 - test: `ui/test/answerask.test.tsx` "an answered question that koto opens again waits on the person again, and until the list has lacked it once it stays answered" fb5c41c4bf28
 - test: `ui/test/answerask.test.tsx` "an answered question isn't off the list while another session's questions haven't been read" 97e8a3ec3593
+- test: `ui/test/answeredcard.test.tsx` "once a question is answered its card is headed by the session's name alone, before and after the list lets it go" afcd4ac83f86
+- test: `ui/test/answeredcard.test.tsx` "a card whose question left the list is headed by the session's name alone, whatever came of the answer and whatever the session's state" ff024fbc335f
+- test: `ui/test/answeredcard.test.tsx` "a session that takes no messages has its name alone over an answer that didn't get through, with what became of it and the buttons" b883357e59b5
+- test: `ui/test/answeredcard.test.tsx` "a card whose question is still open after an answer keeps the gold mark and the word Waiting on you" d9cfd34b1ec0
+- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card that says what came of an answer isn't headed Can't tell" cf2f2b095cb9
+- test: `ui/test/answeredcard.test.tsx` "an answer that's still being sent as the connection is lost says so under Can't tell, and once the connection is back its result stands there instead" 3da9c8d88b1a
+- test: `ui/test/answeredcard.test.tsx` "a card that still waits says in words what became of the answer, whatever the end, and while the connection is lost too" 9ba2204caa38
+- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card without an answer still says that the session's state can't be told" d0fc842fa918
+- test: `ui/test/answeredcard.test.tsx` "a card with two questions keeps its mark and word while one of them waits, and has the name alone once both are answered" 652f2df45124
+- test: `ui/test/answeredcard.test.tsx` "Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it" 0f6e0c5b6984
+- test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" d261e1c1131d
+- test: `ui/test/writetoit.test.tsx` "a recorded answer is followed by what to do if the session that asked has stopped, uploaded or not, before and after the list lets the question go" c5f4474ab2a0
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't under an answer that wasn't recorded, or of which bunki can't tell" 1587dd0af3e1
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes once the list shows the session working, and comes back when it stops again" 6aa4d0f683d0
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there once the session says that it's done for now, will resume by itself, isn't running or hasn't stopped" 2b9c43e6117e
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session can't be written to: it's gone, off the list, or takes no message" 2f9d9eb9ccde
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session is stopped on something in its conversation" fdee5660b8df
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session waits until nothing else is open on the card, and is there once for two answers" 7d5b365a018e
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session is on a child session's own card, and not under its parent's" 0544783e233d
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes while the connection is lost, when no message gets through, and is back after that" f722e287d075
+- test: `core/internal/api/failedpress_test.go` "TestAPressWithNoListingSendsNothingAndTheNextSendsOnce" 4308958deac2
 
 ### see-which-need-blocks
 
@@ -975,7 +1001,7 @@ terminal after 45 minutes), for the newest 200 of that session, until bunki is q
 sessions have had such lines since.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 8a139ba64bdb
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
@@ -1074,16 +1100,40 @@ themselves.
 
 ### show-tool-calls
 
-See what a session ran, where in the conversation and how each call stands, or hide those rows
-again, from the menu in the conversation's header or with Ctrl+O. A conversation opens with them in
-view.
+See what a session ran, and what an opened agent ran, where in the conversation and how each call
+stands, or hide those rows again, from the menu in the conversation's header or with Ctrl+O. A
+conversation opens with them in view.
 
 - test: `ui/test/moremenu.test.tsx` "the dots open the menu, which offers what there is and nothing else" cfc4fabc9777
 - test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 18bdb53c61d7
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 8a139ba64bdb
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
 - test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 19de02e4e34c
+- test: `ui/test/agentpane.test.tsx` "hiding what the session ran hides what the opened agent ran too, and its last line stays" 92d0839d1e2f
+
+### read-what-a-call-gave
+
+Press a row of what a session ran and read in the pane what that call was given and what came
+back, also a long one's beginning and end, or why there's nothing to read. A row of several calls
+lists them first. The row stays marked, and a session shows its open row again when you come back
+to it. Where the pane has no room it covers the conversation, and going back leads to the row.
+In an opened agent the rows open the same way, with a way back to that agent.
+
+- test: `ui/test/openoutput.test.tsx` "a press on a row opens its text in the pane and marks the row, and a second press leaves it open" 4b120cb6b030
+- test: `ui/test/openoutput.test.tsx` "a row of several files lists them, and one of them opens" b05138a540fd
+- test: `ui/test/openoutput.test.tsx` "a call of an earlier part has that part read again, not the newest" d718630f70f4
+- test: `ui/test/openoutput.test.tsx` "a running call shows its result once it has ended, without a press" 1ef6d2fbd6bb
+- test: `ui/test/openoutput.test.tsx` "a running call's result shows without a new read of the conversation" 380b0c638138
+- test: `ui/test/openoutput.test.tsx` "a call that the record lost says so, and one whose part couldn't be read can be tried again" c31ab5903de8
+- test: `ui/test/openoutput.test.tsx` "another session shows none of it, and the first one's row is open again on the way back" caefd661153b
+- test: `ui/test/openoutput.test.tsx` "a lost connection keeps the row open and says that it may have changed" 181a47d95a15
+- test: `ui/test/openoutput.test.tsx` "where the pane has no room it covers the conversation, and the way back leads to the row" e88256f17c32
+- test: `ui/test/outputtab.test.tsx` "a read that failed can be tried again, and other reasons can't" 401eac668d14
+- test: `ui/test/agentoutput.test.tsx` "a row of an opened agent opens the agent's call, and the way back leads to that row" abf418b58cf2
+- test: `ui/test/agentoutput.test.tsx` "an agent's row of several files leads to one, to the list and to the agent" 512b8dd3c007
+- test: `ui/test/agentoutput.test.tsx` "a call that bunki-core no longer knows shows once the agent's conversation is read again" e978b16c1696
+- test: `ui/test/agentoutput.test.tsx` "a call that started an agent the page can't match opens the list of agents" 3e3ecdbc046c
 
 ### see-what-it-does-now
 
@@ -1123,16 +1173,52 @@ read, the tab says so.
   steps, since this session has none. Hosted tests can't show it: their koto is a stand-in, so
   they can't notice a real one changing its answers.
 
+### see-the-agents
+
+In the pane, see the agents a session started and those they started in turn, each with its name,
+its state and who started it, those at work first. A new agent, or an agent's end, shows within 10
+seconds. When the agents can't be read, or the connection is lost, the window says so and no agent
+is left as working.
+
+- test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 53d4730587fa
+- test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" d2294d1c7493
+- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" eb9e206f863d
+- test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 7a16dafe7d83
+
+### read-an-agent
+
+Open an agent from that list and read what it was asked, by whom, and its conversation as it goes
+on. All agents leads back to the list, at the same place. After a look at another tab of the pane, the
+agent shows the line that was being read again. An agent takes no messages, and its last
+line says where to write.
+
+- test: `ui/test/agentview.test.tsx` "opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was" b386442e57b7
+- test: `ui/test/agentview.test.tsx` "an agent that shows again stands at the line that was being read, also once it has written more" 650fa3328d37
+- test: `ui/test/agentview.test.tsx` "Asked by names the session or the agent that started it, and only what's known" 6838034b0c64
+- test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 1dc56afd3890
+- test: `ui/test/agentview.test.tsx` "a record is said to be gone only when the core says so, and a failed read says it couldn't be read" e65ebe535dcd
+
+### open-an-agent-from-the-conversation
+
+In the conversation, see an agent's name and state on the row of the call that started it, and press
+the row to open the agent beside the conversation. In a window with no room for that, the agent
+covers the conversation, and going back leads to the same row.
+
+- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 80f24853e10e
+- test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
+- test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" fb2135d88da1
+- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens none and claims no more than its call" bf9e9226c36f
+
 ### show-the-pane
 
-Have a pane at the right of a conversation, open at first, with the steps of the workflows running
-in that session: which are done, which one it's at, and when each began. Under the pointer, or on
-reaching it by key, a step shows the workflow's own name for it and the day and time in full. The
-button at the right end of the title bar folds the pane away and opens it again. Another session
-keeps the pane as it is, with that session's steps. In a narrower window the pane gets narrower,
-then folds, before the list does, and comes back with the room.
+Have a pane at the right of a conversation, open at first. Its Steps tab has the steps of the
+workflows running in that session: which are done, which one it's at, and when each began. Under
+the pointer, or on reaching it by key, a step shows the workflow's own name for it and the day and
+time in full. The button at the right end of the title bar folds the pane away and opens it again.
+Another session keeps the pane as it is, with that session's steps. In a narrower window the pane
+gets narrower, then folds, before the list does, and comes back with the room.
 
-- test: `ui/test/pane.test.tsx` "the pane is open beside a conversation from the start, 352 wide, with its session's steps, and no other view has it or its button" 5ac969af2c2e
+- test: `ui/test/pane.test.tsx` "the pane is open beside a conversation from the start, 352 wide, with its session's steps, and no other view has it or its button" 35bd77484c33
 - test: `ui/test/pane.test.tsx` "the button stands last in the title bar, folds the pane away and opens it again, and keeps the focus" 4d297fad254a
 - test: `ui/test/pane.test.tsx` "a narrower window narrows the pane to 320, folds it, and folds the list last, and room brings all of it back" 735a3dc8e7f1
 - test: `ui/test/pane.test.tsx` "a session picked brings the conversation back from under the pane, and a pane beside it stays with that session's steps alone" 1c2e52cccfb2
@@ -1173,13 +1259,15 @@ session goes on counting the person as there.
 ### set-the-pane-width
 
 Make the pane wider or narrower by dragging its edge or with the arrow keys, from 320 pixels to
-where the conversation has 400. Its width, and whether it's open, are the same at the next start,
-for each workspace.
+where the conversation has 400. Its width, whether it's open and the tab
+it shows are the same at the next start, for each workspace.
 
 - test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
+- test: `ui/test/pane.test.tsx` "the tab last picked comes back at the next start, for each workspace, and the first one shows until then" 8ac854b02e18
+- test: `ui/test/pane.test.tsx` "a remembered tab that isn't there falls back to Steps, and stays remembered" a144cbf52dc8
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" dc3229e5d694
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" ba0d1aea2218
 
 ### told-why-nothing-shows
 

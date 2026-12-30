@@ -138,7 +138,7 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
     "Used Read",
     "The export is fixed.",
     "Note it in the changelog.",
-    "Used Grep",
+    "Searched in files",
     "Used Edit",
     "No closing message yet.",
   ];

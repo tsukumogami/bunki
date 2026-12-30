@@ -1,4 +1,4 @@
-import { MODE_STATUSES, WAIT_STATUSES, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type SetupItem, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
+import { MODE_STATUSES, WAIT_STATUSES, type AgentConversation, type Agents, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type SetupItem, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -235,6 +235,46 @@ export function raiserWaitPath(top: string, name: string): string {
 // holds as failed: can't tell.
 export function getRaiserWait(fetchFn: Fetch, top: string, name: string): Promise<WaitResult> {
   return readOrBusy<WaitDoc>(fetchFn, raiserWaitPath(top, name), isWaitDoc, FETCH_TIMEOUT_MS, true);
+}
+
+// AgentsResult is a read of a session's agents. busy means every one of the
+// core's slots for it was taken and it answered 503 at once; the read can be
+// asked again.
+export type AgentsResult = Result<Agents> | { ok: false; reason: "busy" };
+
+export function agentsPath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/agents`;
+}
+
+// getAgents reads the agents a session started.
+export function getAgents(fetchFn: Fetch, id: string): Promise<AgentsResult> {
+  return readOrBusy<Agents>(fetchFn, agentsPath(id), "bunki.agents/v1", FETCH_TIMEOUT_MS, true);
+}
+
+// AgentConversationResult is a read of one agent's conversation. busy means both
+// of the core's places for it were taken; the read can be asked again.
+export type AgentConversationResult = Result<AgentConversation> | { ok: false; reason: "busy" };
+
+// AgentWindow is the part of an agent's conversation to read, as a session's:
+// from a cursor to the end, up to one, or the latest. limit is how many items it
+// holds at least, when the record has them.
+export interface AgentWindow {
+  from?: string;
+  before?: string;
+  limit?: number;
+}
+
+export function agentConversationPath(id: string, agent: string, window: AgentWindow = {}): string {
+  const query = Object.entries(window).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+  const path = `${agentsPath(id)}/${encodeURIComponent(agent)}/conversation`;
+  return query.length === 0 ? path : `${path}?${query.join("&")}`;
+}
+
+// getAgentConversation reads the conversation of one agent of session id. An
+// abort of signal ends the read, and frees its place in bunki-core.
+export async function getAgentConversation(fetchFn: Fetch, id: string, agent: string, window: AgentWindow, signal: AbortSignal): Promise<AgentConversationResult> {
+  const r = await readTimed<AgentConversation>(fetchFn, agentConversationPath(id, agent, window), "bunki.agent/v1", FETCH_TIMEOUT_MS, true, signal);
+  return !r.ok && r.reason === "timeout" ? { ok: false, reason: "failed" } : r;
 }
 
 // ModeResult is a mode read's result. busy means both of the core's mode

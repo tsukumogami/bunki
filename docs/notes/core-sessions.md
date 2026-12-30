@@ -627,7 +627,8 @@ two in every case the tests of the route's items and permission lines read.
 
 - An open conversation whose record goes or can't be read keeps the items it had,
   with what went wrong in `status` and `error` beside them, until there's a record to
-  read again. A session with another harness session's id starts anew: those items
+  read again. They go when the conversation is let go: 30 seconds after its last window
+  closed, or at once when one opens it again in those 30 seconds. A session with another harness session's id starts anew: those items
   were never its own.
 
 ## What one call was given and answered
@@ -639,14 +640,29 @@ agent's. `{call}` is the id the conversation has for it.
 
 - No request can say what to read. The open conversation has a table of where the
   record has each call (`watch.talk.calls`, one for the session and one for each of
-  its agents a page read), and an id that isn't in it reads no record. The loop fills
+  its agents a page read), and an id that isn't in it, or in the next one, reads no record. The loop fills
   it for what it reads, and the two conversation routes for the parts and agents they
   answered with. It goes when no window has the conversation open any more, 30 seconds
   after the last, or at once when a window opens the conversation again in those 30
-  seconds. The loop then fills it only for the window it reads itself. So a call asked
-  for later, or one of an earlier part or of an agent, can be `not_in_record`, or for
-  an agent that's gone a 404. Read that part or that agent's conversation again first.
-- The table has the harness's id for the call and two places, never any text.
+  seconds. The loop reads at most 32 open conversations and has no table for the others.
+- A page that reads without the feed has a second table (`watch.placed`), of what the
+  two conversation routes found. A conversation is in it for 30 seconds after a route's
+  last read of it or of one of its agents, open on the feed or not, and for no longer
+  than niwa lists it. It has the loop read nothing. It holds at most 32 conversations
+  and 50,000 calls in all, and the conversation read longest ago goes first. One with
+  more calls than that alone keeps the newest of its last read. A read that found no
+  call takes no place, and neither does a late answer of a session niwa doesn't list, or
+  of another harness session than the one it lists. With ids as long as the harness's a
+  call takes about 190 bytes, so the table at most about 9 MiB (`TestWhatPlacesCost`).
+  The bounds count calls and not bytes: longer ids, or many agents with a call or two
+  each, take more.
+- The page reads the conversation it shows every 5 seconds, in a window behind another
+  too, but it waits for the session list's read to end first, and a computer sleeps. So
+  30 seconds can pass between two reads, and an earlier part or an agent is read once. A
+  call asked for later than that is `not_in_record`, or for an agent that's gone a 404.
+  The page then reads the part the call is in again and asks once more
+  (`OutputTab`'s `refresh`).
+- Both tables have the harness's id for the call and two places, never any text.
 - A place can hold something else by the time it's read. The line there has to have
   the harness's id, and a result has to name it. If it doesn't, the record is searched
   once from its start, or for a result from its call's line on. So a call is never
@@ -658,15 +674,18 @@ agent's. `{call}` is the id the conversation has for it.
   answer is `unreadable`, though the conversation route reads a record when a project
   folder is a link to another folder under it. A link at `tool-results/` in the
   session's own folder or at a kept file leaves the result with `rest_gone`. So does one
-  at the session's own folder for a call of the session's own. With that folder or the
-  agents' folder a link, an agent's call is `record_gone`, or a 404, as if the agent
+  at the session's own folder for a call of the session's own. With that folder, the
+  agents' folder or the agent's record a link, an agent's call is `record_gone`, or a 404, as if the agent
   weren't there.
 - `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
   limit of one read (256 MiB), a result that could be in a line too long to read, and
   a read that took 10 seconds. A line before the call that couldn't be read isn't
-  counted: when the call isn't found either, it's `not_in_record`. An unlisted agent is a 404 that doesn't repeat its id,
-  but `record_gone` when a page had read the call: its record was there.
+  counted: when the call isn't found either, it's `not_in_record`. Such a line can't be
+  the call's own, since a conversation's read has the same limit for a line and gives
+  no call from one it couldn't read.
+- An agent the session hasn't got is a 404, and the answer doesn't repeat its id. When a
+  page had read the call its record was there, so then it's `record_gone`.
 - A result longer than the record takes is in `<session>/tool-results/`, named by
   `persistedOutputPath` in the line's `toolUseResult`, with its size. Agents' are in
   the same folder, the session's. Only the last part of that path is used, in the
@@ -682,13 +701,17 @@ agent's. `{call}` is the id the conversation has for it.
   aren't used.
 - The harness's records have `api-request-blob` lines too, which repeat results without
   the fields. They aren't lines of the conversation, so don't count them.
-- An input is given in parts, `removed` and `added` for each edit in turn. In one over
+- An input is given in parts, `removed` and `added` for each edit in turn, in this order
+  also when the call has them the other way round. In one over
   256 KiB a part in the middle can be missing, counted in `left_out` of the part
-  before, so a page pairs two neighbours only when that's 0. An input of over 2000
-  parts is given as its JSON, in one.
+  before, so a page pairs two neighbours only when that's 0. Two neighbours can also be
+  of two edits, when a call gives one text for each, which the harness's own don't. An
+  input of over 2000 parts is given as its JSON, in one.
 - One such read runs at once, in a place of its own (`callSlot`), so none takes a place
   from a conversation. It ends at the next line when the page has gone. One that hangs
-  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds.
+  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds. The
+  wait counts in those 10 seconds, so of several long searches asked for at once, as
+  after a large record was replaced, the last can be `unreadable` with nothing wrong.
 - An error's words never leave the read, since a decoder's can quote the record, and
   neither do a panic's.
 
@@ -925,7 +948,8 @@ What the files hold:
   file.
 - The small file, always short, has `description`, `agentType`, `toolUseId`
   (the call that started it) and, for an agent an agent started, `parentAgentId`.
-  It has no time.
+  It has no time. That of an agent started under a name, as a member of a team,
+  has the `name` and names no call.
 - `finished` in it is there from 2.1.301 on, only ever as `true`. Agents whose
   notice says `failed` have it too, so with no notice it can hide a failure: the
   agent is listed as finished. Agents that were killed don't have it.
@@ -946,21 +970,59 @@ What the files hold:
   apart with work between. So a text queued again more than 5 seconds after it first
   was is another end, at that time.
 - The result of the call that started an agent has `toolUseResult.agentId`. With
-  `status` `async_launched` it says nothing of the end. With `completed` the call
-  waited for the agent and its end is there.
+  `status` `async_launched`, or `teammate_spawned` for one started under a name, it says
+  nothing of the end. With `completed` the call waited for the agent and its end is
+  there.
+- An agent started under a name has no notice and no `finished`. Each time its turn
+  ends the harness tells the session so, on a `user` line with `idle_notification` in
+  it. That isn't read. The line can come much later, when the session next takes
+  messages, or never, it has no mark that says whose it is, and another agent's text
+  can copy it.
+- An answer that ended its agent's turn has the `stop_reason` `end_turn`. Written as
+  several lines it has that on each, and the text is in the last. One that failed is
+  marked `isApiErrorMessage`, with `stop_sequence`. A turn that was broken off ends
+  with the harness's line `[Request interrupted by user]`, or `[Request interrupted
+  by user for tool use]`, alone in its `user` line. Behind an end the harness can
+  still write lines with a time, but of other types than `user` and `assistant`.
 - An agent's record is rarely written to more than 5 seconds after its newest end.
 
-How an agent stands: its newest end decides. A line in its record more than 5
-seconds after that, by the times on the lines, means it's at work again. With no
+Which call started an agent: the one its small file names. When it names none, the
+first call by time whose result names the agent. That's nothing to go by while the
+records are still being read, or when that of its starter can't be, so the call is
+absent then.
+
+How an agent started under a name stands: the last `user` or `assistant` line of its
+own record decides. An answer with text that ended its turn makes it finished, a
+failed one failed, and the harness's word that it was broken off stopped. No other
+line does, also not one with a `stop_reason` that isn't known: an agent that works
+must not be told as done. The next line puts it back to work, with no 5 seconds'
+grace, since new work can come within a moment. It's finished too while it waits for
+a task it left running.
+
+How an agent stands: its newest end decides, and for one started under a name that
+last line is an end too. For the others, a line in their own record more than 5
+seconds after the end, by the times on the lines, means they're at work again. With no
 end read, `stoppedByUser` gives stopped, `finished` finished, and an error as the
-result of the call that started it unknown. Any other is working while its session
-is working or waiting on the person, and unknown otherwise. It's unknown too when the
+result of the call that started it unknown. Any other is working while its session is
+working or waiting on the person, and unknown otherwise. It's unknown too when the
 record of the agent that started it can't be read, since that may hold its end.
 
 What isn't known, and what follows:
 
 - How a call that waited marks an agent that failed or was stopped. Its result is
   taken to be an error then, and the agent reads unknown.
+- An agent started under a name that was stopped in the middle of its work, with no
+  word of that in its record, has nothing that says so. It reads working while its
+  session does. So does one that has ended but has no small file, or one that's torn
+  or too big: the `status` of its call's result isn't asked whether it was started
+  under a name.
+- Whether the harness ever gives an agent more on an `attachment` line right after an
+  end. It would read as ended until its next `user` or `assistant` line.
+- Whether a later call's result names an agent too. If the starter's record is
+  missing, or the first call's result shares its line, the later call is told as the
+  one that started it.
+- Other agents were seen to go on by themselves after they were broken off. One
+  started under a name would read stopped until then.
 - What a notice with no `status` means (rarely seen, in 2.1.347). It's passed over.
 - An agent with no small file, or one that's torn or too big, isn't known to be
   another agent's. When it is, and its notice is only in that agent's record, that
@@ -969,7 +1031,9 @@ What isn't known, and what follows:
   have ended twice in the same words: a delivered copy can come late, so only a text
   queued twice counts. Whether that happens isn't known.
 - An agent whose own record can't be read can't be told to have gone back to work
-  after its end: it keeps the end that was read.
+  after its end: it keeps the end that was read. One started under a name has no end
+  when its record can't be read for the first time or since it changed, and reads
+  working while its session does.
 - With no notice, `finished` or `stoppedByUser` also hides that an agent was given
   more and works again.
 - With no agents' folder at all, a session whose only launch still waits for its
@@ -994,10 +1058,10 @@ What isn't known, and what follows:
 How it reads:
 
 - Only the route reads any of this, the loop doesn't. What's kept, for the 32
-  sessions asked for last, is how far each starter's record was read, when each
-  agent started and ended, and what the small files say, an agent's description
-  included. No text of a record or a notice is kept. So an answer has what was recorded before it was asked
-  for.
+  sessions asked for last, is how far each starter's record was read, when each agent
+  started and ended, the ids of the calls that started them, and what the small files
+  say, an agent's description included. No text of a record or a notice is kept. So
+  an answer has what was recorded before it was asked for.
 - A request reads what the records grew by itself, up to 4 MiB (`atOnce`). More is
   read in the background, one session at a time, in a place of its own: a
   conversation never waits for it. The list says `reading` and gives no state
@@ -1015,7 +1079,8 @@ How it reads:
 - Four lists are read at once, in places of their own. With all taken the answer is
   the 503 a conversation gives then.
 - The first and the last line with a time are looked for in 16 MiB of a record. With
-  none there an agent has no start, or counts as not at work again.
+  none there an agent has no start, or counts as not at work again. One started under
+  a name has no end then.
 
 `GET /api/tasks/{id}/agents/{agent}/conversation` (`bunki.agent/v1`) gives one
 agent's conversation, with `limit`, `from` and `before` as a session's takes them.

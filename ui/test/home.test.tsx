@@ -1606,14 +1606,16 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
         const index = e.getAttribute("tabindex");
         // A conversation's column is a stop, so the keys can scroll it.
         const column = index === "0" && what === "a conversation" && e.hasClass("conversation-column");
+        // The agents' list takes the focus of a row that goes, and is no stop.
+        const agents = what === "a conversation" && e.hasClass("agents");
         // So are the pane's edge and its steps, and of its tabs the picked one.
         const inPane =
           what === "a conversation" &&
           byClass(root, "pane").some((pane) => pane.contains(e)) &&
           ((index === "0" && (e.getAttribute("aria-label") === PANE_EDGE || e.hasClass("step-row"))) || (e.hasClass("pane-tab") && index === (e.hasClass("current") ? "0" : "-1")));
         assert.ok(
-          index === null || (index === "-1" && e === main(root)) || e === edge || column || inPane,
-          `${what}: only the main area, which is no Tab stop, the list's edge, a conversation's column and its pane's edge, tabs and steps carry a tab index`,
+          index === null || (index === "-1" && (e === main(root) || agents)) || e === edge || column || inPane,
+          `${what}: only the main area and the agents' list, which are no Tab stops, the list's edge, a conversation's column and its pane's edge, tabs and steps carry a tab index`,
         );
       }
     };
@@ -1621,6 +1623,7 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
     assert.equal(byClass(main(root), "overview-entry").length, 3);
     await click(row(root, "turn"));
     check("a conversation");
+    assert.equal(one(byClass(root, "agents"), "the agents' list").getAttribute("tabindex"), "-1", "it can take the focus");
     await click(button(rail(root), NEW_SESSION));
     check("the form");
     // Hidden, the form's fields are no Tab stop.

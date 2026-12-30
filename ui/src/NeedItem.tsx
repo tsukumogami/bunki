@@ -44,6 +44,8 @@ interface Props {
   gone?: boolean | undefined;
   // beside is a button of the card's for the row under an answer's result.
   beside?: ReactNode;
+  // writeToIt says that a recorded answer's words say what to do when the session has stopped.
+  writeToIt?: boolean | undefined;
   // stop is the need's stop mark (needsBand): its session is stopped on it,
   // isn't, or none when its raiser's read can't tell.
   stop: StopValue | "none";
@@ -84,7 +86,7 @@ interface Props {
 // and its question, and Tab stops on it, so a screen reader moving through
 // the Waiting screen hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, beside, stop, raiser, wait, named, target, onSelect, now, className }: Props) {
+export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, beside, writeToIt, stop, raiser, wait, named, target, onSelect, now, className }: Props) {
   const waited = waitedWords(need.age_seconds);
   const age = waited !== undefined && <WaitedAge waited={waited} className="need-age" title={dayWords(now - need.age_seconds * 1000, now)} />;
   const kind = kindWord(need.need_kind);
@@ -103,6 +105,7 @@ export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, beside
         onAnswer={onAnswer}
         gone={gone}
         beside={beside}
+        writeToIt={writeToIt}
         off={lost}
         hint={hint}
         about={

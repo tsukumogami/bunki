@@ -20,7 +20,7 @@
 // draws, or that isn't a button, a link or a summary, fails too.
 //
 // The same rendered views hold the two sizes the design fixes: a session's
-// name in the list and conversation text.
+// name in the list and conversation text, an agent's beside it included.
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,6 +30,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { MACHINE, readTokens, resolveColours, type ContrastConfig } from "../scripts/css.mjs";
 import { AgentText } from "../src/markdown";
+import { SidePane } from "../src/SidePane";
 import { all, isOff, readMarkup, readSheet, selects, type El, type Sheet, type State } from "./cascade";
 import { views, type Place } from "./views";
 
@@ -351,6 +352,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.setup-check", "--main-hover --main-press"],
     ["button.overview-entry", "--sheet-hover --sheet-press"],
     ["button.chooser-choice", "--sheet-hover --sheet-press"],
+    ["button.agent-row", "--sheet-hover --sheet-press"],
     ["button.permission-deny", "--sheet-hover --sheet-press"],
     ["button.permission-allow", "--accent-hover --accent-press"],
     ["button.question-send", "--accent-hover --accent-press"],
@@ -787,7 +789,8 @@ test("every control written in src/ is a button, a link or a summary, and some v
 
 // The items of a conversation, whose text is all one size: every part of it,
 // a list's paragraphs and a table's cells included. Only code, which has the
-// machine values' size, and a heading, which has its own rule, may differ.
+// machine values' size, and a heading, which has its own rule, may differ. An
+// agent's text is 14 beside the conversation, and 15 in its place.
 const TALK = ["prompt", "message", "closing", "held"];
 const OWN_SIZE = new Set(["code", "pre", "h3", "h4", "h5", "h6"]);
 
@@ -804,7 +807,8 @@ function talkSizes(page: El, using: Sheet): { parts: number; wrong: string[] } {
     }
     out.parts++;
     const size = using.inherited(e, "font-size");
-    if (size !== "var(--t-talk)") {
+    const over = chain.some((p) => p.classes.has("pane") && p.classes.has("over"));
+    if (size !== (inside("agent-view") && !over ? "var(--t-row)" : "var(--t-talk)")) {
       out.wrong.push(`${describe(e)} is ${size}`);
     }
   }
@@ -836,6 +840,33 @@ test("conversation text of another size is found wherever it's set, on a paragra
         assert.notDeepEqual(talkSizes(page, planted).wrong, [], selector);
       }
     }
+  }
+});
+
+test("an agent's text is 14 pixels beside the conversation and 15 in its place, and another size is found in both", () => {
+  const agent = views.find(([name]) => name === "agent a2 opened")![1];
+  const pane = (over: boolean) => drawn(<SidePane tabs={[{ name: "agents", label: "Agents", draw: () => agent }]} session="x" over={over} onSize={() => {}} />, "panel");
+  const talk = drawn(
+    <ol className="items">
+      <li className="message">
+        <AgentText text="One" />
+      </li>
+    </ol>,
+  );
+  const [beside, over] = [pane(false), pane(true)];
+  for (const page of [beside, over, talk]) {
+    const sizes = talkSizes(page, sheet);
+    assert.ok(sizes.parts > 0);
+    assert.deepEqual(sizes.wrong, []);
+  }
+  const planted = (selector: string, name: string) => readSheet(`${css}\n${selector} {\n  font-size: var(--t-${name});\n  line-height: var(--lh-${name});\n}`, STYLES);
+  for (const [page, selector, name] of [
+    [beside, ".agent-view .text", "word"],
+    [beside, ".agent-view .text", "talk"],
+    [over, ".pane.over .agent-view .text", "row"],
+    [talk, ".message .text", "row"],
+  ] as const) {
+    assert.notDeepEqual(talkSizes(page, planted(selector, name)).wrong, [], `${selector} at --t-${name}`);
   }
 });
 
