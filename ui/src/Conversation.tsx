@@ -2,7 +2,7 @@ import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, use
 import { AgentText } from "./markdown";
 import { InColumn, SETTLE_MS } from "./cardPlace";
 import { hasRunning, isLost } from "./conversationParts";
-import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
+import { Left, OwnPlace, TextPlace, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { ConversationHeader, HeaderLines, WaitItems } from "./ConversationHeader";
 import { MessageTools } from "./MessageTools";
 import { MoreMenu } from "./MoreMenu";
@@ -176,6 +176,8 @@ export function Conversation({
   }, []);
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
+  const [own, setOwn] = useState<HTMLElement | null>(null);
+  const [texts, setTexts] = useState<HTMLElement | null>(null);
   const { button, low, lid, toNewest, left, folding, show, view } = useReadingPlace(column, cards);
   // The person has to see what came of a removal, wherever they've scrolled to.
   // This stands after useReadingPlace so that it runs after its hold.
@@ -193,6 +195,7 @@ export function Conversation({
       reasonBox.current.focus({ preventScroll: true });
     }
   }, [reasonShown, reasonBox, show]);
+  const textPlace = useMemo(() => ({ at: texts, show }), [texts, show]);
   useScrollingKeys(scroller, column);
   const id = useId();
   const nameId = `${id}title`;
@@ -246,10 +249,11 @@ export function Conversation({
           <div className="conversation-column" ref={column} role="group" aria-labelledby={nameId} tabIndex={0}>
             <div className="conversation-flow">
               {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} live={live} working={working} earlier={earlier} onFold={folding} />}
-              {/* The page's own messages go here, after the last item. It's empty
-                  as yet. */}
-              <div className="conversation-own" />
               <WorkingLine calls={calls} working={working} />
+              {/* The message box draws the message that waits here. The line over
+                  it can come and go without moving its buttons at the end. */}
+              <div className="conversation-own" ref={setOwn} />
+              <div className="conversation-texts" ref={setTexts} />
               {reason.whole}
               <WaitItems lineId={lineId} wait={wait} />
               <div className="conversation-cards" ref={cards}>
@@ -260,7 +264,11 @@ export function Conversation({
           </div>
         </div>
         <div className="conversation-foot">
-          <Left value={left}>{footer}</Left>
+          <OwnPlace value={own}>
+            <TextPlace value={textPlace}>
+              <Left value={left}>{footer}</Left>
+            </TextPlace>
+          </OwnPlace>
         </div>
         {low && newest}
       </section>

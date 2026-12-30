@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { settles } from "./settle";
 import type { HandOff } from "./types";
 
@@ -48,8 +48,9 @@ interface Props {
   notice: HandOff;
   // clipboard is where Copy puts the command; the browser's by default.
   clipboard?: Clipboard | undefined;
-  // name is Copy's name to the guard for buttons that move (settle.tsx), where
-  // the notice stands among others.
+  // name is Copy's name to the guard for buttons that move (settle.tsx). A
+  // notice that comes anew without one, as in a session just opened, has a new
+  // name, so its Copy waits.
   name?: string | undefined;
 }
 
@@ -61,6 +62,7 @@ interface Props {
 // string goes in as a text child, which React escapes.
 export function HandOffNotice({ notice, clipboard, name }: Props) {
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
+  const id = useId();
   const kind = notice.kind in waitSentences ? notice.kind : "dialog";
   const reason =
     kind === "permission" && notice.reason !== undefined && notice.reason in reasonSentences
@@ -94,7 +96,7 @@ export function HandOffNotice({ notice, clipboard, name }: Props) {
           <p>{look ? LOOK_LEAD : ATTACH_LEAD}</p>
           <div className="attach">
             <code>{attach}</code>
-            <button type="button" onClick={() => void copy()} {...(name === undefined ? {} : settles(name))}>
+            <button type="button" onClick={() => void copy()} {...settles(name ?? `copy:${id}`)}>
               Copy
             </button>
           </div>

@@ -143,7 +143,8 @@ func (s *ownStage) post(t *testing.T, mode, text string) ActResult {
 }
 
 // Where a message to a session bunki runs goes, by the mode, a request that's open,
-// the turn, and a message held before it, which stays held whatever happens.
+// the turn, and a message held before it, which stays held whatever happens. None
+// declines: "decline", which an older page sends, goes where "now" does.
 func TestAMessageToASessionBunkiRunsItself(t *testing.T) {
 	for _, c := range []struct {
 		mode                   string
@@ -158,16 +159,16 @@ func TestAMessageToASessionBunkiRunsItself(t *testing.T) {
 		{mode: modeDecline, working: true},
 		{mode: modeInterrupt, working: true, call: "interrupt"},
 		{mode: modeNow, open: true, working: true},
-		{mode: modeDecline, open: true, working: true, call: "decline"},
+		{mode: modeDecline, open: true, working: true},
 		{mode: modeInterrupt, open: true, working: true},
 		{mode: modeInterrupt, open: true},
 		{mode: modeNow, open: true},
 		{mode: modeHold, open: true, working: true},
 		{mode: modeNow, holding: true},
-		{mode: modeDecline, holding: true, call: "message"},
+		{mode: modeDecline, holding: true},
 		{mode: modeInterrupt, holding: true, working: true, call: "interrupt"},
 		{mode: modeNow, open: true, holding: true, working: true},
-		{mode: modeDecline, open: true, holding: true, working: true, call: "decline"},
+		{mode: modeDecline, open: true, holding: true, working: true},
 		{mode: modeInterrupt, open: true, holding: true, working: true},
 		{mode: modeHold, open: true, holding: true, working: true},
 	} {

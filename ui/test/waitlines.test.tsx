@@ -165,7 +165,7 @@ test("the header is named by the session's name, its mark word and its line, and
   const byId = (id: string) => new RegExp(`id="${id.replace(/[:]/g, "\\$&")}"[^>]*>([^<]*)<`).exec(header + lines)?.[1];
   assert.deepEqual(ids.map(byId), ["checker", "Will resume", "Waiting on checks: build"]);
   assert.match(header, /role="group"/);
-  assert.match(lines, new RegExp(`<div class="conversation-own"></div><ul class="conversation-wait-items" aria-labelledby="${ids[2]}">.*?</ul><div class="conversation-cards"><section>A card</section>`));
+  assert.match(lines, new RegExp(`<div class="conversation-own"></div><div class="conversation-texts"></div><ul class="conversation-wait-items" aria-labelledby="${ids[2]}">.*?</ul><div class="conversation-cards"><section>A card</section>`));
   assert.ok(lines.indexOf("conversation-column") < lines.indexOf("conversation-wait-items"), "it scrolls with the messages");
   const items = [...lines.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
   assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5 min"]);

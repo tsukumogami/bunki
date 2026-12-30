@@ -171,11 +171,10 @@ first-open prompts are recorded in the section's setup notes.
 
 - **Setup:** a session whose mark reads "Working", with a request long
   enough to keep it working for a minute.
-- **Do:** Write a message. Under "The session is working", leave the
-  default, "Send when the turn ends", and press Send. "Interrupt and send"
-  isn't part of this clause.
-- **Expect:** the held block "Waiting to be sent when the turn ends" under
-  the conversation, then "Sending now" when the turn ends, and the session's
+- **Do:** Write a message and press the arrow in the Message box. "Interrupt
+  and send now" isn't part of this clause.
+- **Expect:** the message at the conversation's end with "Goes when this turn ends" under
+  it, then "Sending" when the turn ends, and the session's
   next turn answering the message.
 
 ## J3c: A question goes out to a terminal
@@ -209,7 +208,7 @@ first-open prompts are recorded in the section's setup notes.
   text is back in the Message box with "niwa still reads this session as
   working though its turn has ended, so bunki stopped holding this
   message." Record which outcome showed, the seconds it took, and whether
-  the reply showed as held ("Waiting to be sent when the turn ends") first.
+  the reply showed as held ("Goes when this turn ends") first.
   A reply delivered without being held means niwa didn't read the session
   as busy: the line says so and that the hand-back wasn't exercised.
 

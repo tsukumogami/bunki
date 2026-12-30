@@ -1,6 +1,6 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { checkCards, type CardView } from "./cardPlace";
-import { NOT_OPEN } from "./QuestionCard";
+import { NOT_OPEN, SESSION_REGION } from "./QuestionCard";
 
 // A conversation reads as a chat does: the oldest item first, the newest at
 // the end of a column that scrolls, then what waits on the person, and the
@@ -11,8 +11,8 @@ import { NOT_OPEN } from "./QuestionCard";
 // (data-item in Conversation.tsx), so the same item is found after a redraw.
 export const ITEM_ATTRIBUTE = "data-item";
 
-// Box is where an item or a card sits on the screen. key
-// is an item's id, or a card's element: another request is another card.
+// Box is where an item, the message that waits or a card sits on the screen. key
+// is an item's id, or the element: another request is another card.
 export interface Box {
   key: string | Element;
   top: number;
@@ -186,12 +186,12 @@ interface Seen {
   scrollHeight: number;
   top: number;
   bottom: number;
-  // boxes are the items, then a notice's whole text and the list of what the
-  // session waits for, then the cards. under is how high those two are, 0
-  // without them, and text the whole text's element.
+  // boxes are the items, then the message that waits, the notices' whole texts and the
+  // list of what the session waits for, then the cards. under is how high the texts and the list
+  // are, 0 without them, and texts are the whole texts' elements.
   boxes: Box[];
   under: number;
-  text: Element | undefined;
+  texts: Element[];
   card: Box | undefined;
   reached: number;
   cards: Element[];
@@ -222,6 +222,35 @@ function reach(card: Element): number {
   return (Array.from(card.querySelectorAll("button")).at(-1) ?? card).getBoundingClientRect().bottom;
 }
 
+// lastLine is where the last line of el's text is, or undefined without any.
+function lastLine(el: Element): DOMRect | undefined {
+  for (const node of Array.from(el.childNodes).reverse()) {
+    if (node.nodeType !== TEXT) {
+      const found = lastLine(node as Element);
+      if (found !== undefined) {
+        return found;
+      }
+    } else if ((node.nodeValue ?? "").trim() !== "") {
+      // The tests' DOM has no ranges.
+      if (typeof document.createRange !== "function") {
+        return el.getBoundingClientRect();
+      }
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return Array.from(range.getClientRects()).at(-1);
+    }
+  }
+  return undefined;
+}
+
+// unread says no whole line of what a request or a question asks shows under top. Its
+// buttons come after those words, so the last line is the one to look at.
+function unread(card: Element, top: number): boolean {
+  const words = Array.from(card.querySelectorAll(`div[aria-label="${SESSION_REGION}"]`)).at(-1) ?? card.querySelectorAll("pre")[0];
+  const line = words && lastLine(words);
+  return line !== undefined && line.top < top;
+}
+
 // look measures the column; null under a DOM that lays nothing out.
 function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | null {
   if (column === null || typeof column.getBoundingClientRect !== "function" || !(column.scrollHeight >= 0)) {
@@ -237,35 +266,42 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
   const bottom = low ? edge - stripOf(el) : edge;
   const foot = box("", column).bottom;
   const focused = low ? document.activeElement : null;
+  // The message field is measured with the edge of its box.
+  const lower = focused?.id === "message-text" ? (focused.closest(".message-box") ?? focused) : focused;
   const most = endOf(el);
   const end = low ? Math.max(0, Math.min(most, el.scrollTop + foot - bottom)) : most;
   const items = Array.from(column.querySelectorAll("li")).flatMap((el) => {
     const id = el.getAttribute(ITEM_ATTRIBUTE);
     return id === null ? [] : [box(id, el)];
   });
+  // The person's message that waits stands between the two (HeldView).
+  const waiting = Array.from(column.querySelectorAll("aside")).map((el) => box(el, el));
   const shown = Array.from(cards?.querySelectorAll("section") ?? [])
     .map((el) => box(el, el))
     .filter((b) => b.bottom > b.top);
-  const beside = Array.from(cards?.parentNode?.childNodes ?? []) as Element[];
-  const text = beside.find((el) => el.className === "whole-text");
+  // A whole text stands beside the cards, or with the message box's (TextPlace).
+  const beside = (Array.from(cards?.parentNode?.childNodes ?? []) as Element[]).flatMap((el) =>
+    el.className === "conversation-texts" ? (Array.from(el.childNodes) as Element[]) : [el],
+  );
+  const texts = beside.filter((el) => el.className === "whole-text");
   const list = beside.find((el) => el.className.includes("conversation-wait-items"));
-  const between = [text, list].flatMap((el) => (el === undefined ? [] : [box(el, el)]));
+  const between = [...texts, ...(list === undefined ? [] : [list])].map((el) => box(el, el));
   const card = shown.find((b) => b.bottom > top && b.top < bottom && !leftOver(b.key as Element));
   return {
     low,
     end,
     most,
     foot,
-    field: focused === null || !el.contains(focused) || focused.closest(".conversation-foot") === null ? undefined : box(focused, focused),
+    field: focused === null || !el.contains(focused) || focused.closest(".conversation-foot") === null ? undefined : { ...box(focused, focused), bottom: box("", lower ?? focused).bottom },
     inBox: low && el.scrollTop > end + AT_END,
     width: column.clientWidth,
     scrollTop: el.scrollTop,
     scrollHeight: el.scrollHeight,
     top,
     bottom,
-    boxes: [...items, ...between, ...shown],
+    boxes: [...items, ...waiting, ...between, ...shown],
     under: between.reduce((sum, b) => sum + b.bottom - b.top, 0),
-    text,
+    texts,
     card,
     reached: card === undefined ? 0 : reach(card.key as Element),
     cards: shown.map((b) => b.key as Element),
@@ -306,6 +342,15 @@ function roomOver(column: HTMLElement | null, keep: boolean): boolean {
 function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
   return a.length === b.length && a.every((el, i) => el === b[i]);
 }
+
+// OwnPlace is the element under the conversation's last item and the line that says the
+// session works, where the message box draws the person's message that waits. It's null until the column is there.
+export const OwnPlace = createContext<HTMLElement | null>(null);
+
+// TextPlace is where all of a notice's text goes that the message box shows three
+// lines of: at is the element in the column, null until that's there, and show
+// scrolls to what stands in it.
+export const TextPlace = createContext<{ at: HTMLElement | null; show: (el: HTMLElement) => void }>({ at: null, show: () => {} });
 
 // Left is told when a message leaves the box, delivered or held, so the view
 // goes to the end, where it shows.
@@ -357,7 +402,9 @@ export interface ReadingPlace {
 // The end is where the column's end meets the lower edge, and the box comes
 // after it. The field a person types in stays where it is as long as it's in view,
 // however it got there, and what arrives goes up from there. Without the focus in
-// one, the box stays once they've scrolled on to it. As a
+// one, the box stays once they've scrolled on to it. A request or a question that
+// comes then shows from its start if no whole line of what it asks would show: the
+// field may leave the view, and the next key brings it back. As a
 // window gets low or stops being low, a view at the end stays there, and else
 // what's being read keeps its distance from the upper edge.
 //
@@ -508,9 +555,10 @@ export function useReadingPlace(
     if (was === null) {
       goToEnd();
     } else if ((sameField && typing(was)) || (following.current && (was.inBox || (now.inBox && now.scrollTop > from)))) {
-      // The field keeps its place too when a line comes over it in the box. As the
+      // The field keeps its place too when a line comes over it in the box, and
+      // it grows upwards: the arrow stays. As the
       // window gets lower or higher both go with its lower edge, but not over the upper.
-      const [then, here] = sameField && was.field !== undefined && now.field !== undefined ? [was.field.top, now.field.top] : [was.foot, now.foot];
+      const [then, here] = sameField && was.field !== undefined && now.field !== undefined ? [was.field.bottom, now.field.bottom] : [was.foot, now.foot];
       const edge = now.bottom - was.bottom;
       const by = here - then + (now.scrollTop - from) - edge;
       const shift = edge < 0 ? Math.min(by, Math.max(0, here - now.top)) : by;
@@ -530,7 +578,7 @@ export function useReadingPlace(
       // into its place rather than keeping its own, which would show what stood
       // far above.
       const [first, next] = read;
-      const away = first !== undefined && first.key === was.text && now.text === undefined;
+      const away = first !== undefined && was.texts.some((el) => el === first.key) && !now.texts.some((el) => el === first.key);
       if (away && next !== undefined) {
         next.top = Math.max(first.top, was.top);
       }
@@ -564,6 +612,12 @@ export function useReadingPlace(
           el.scrollTop += by;
         }
       }
+    }
+    // The person at the box of a low window keeps their place as a card comes, unless
+    // no line of what it asks is in view there.
+    const came = now.low && following.current && was !== null ? now.cards.find((card) => !was.cards.includes(card) && waits(card)) : undefined;
+    if (came !== undefined && unread(came, now.top)) {
+      el.scrollTop = Math.min(now.most, startOf(el, came));
     }
     if (folded.current) {
       folded.current = false;

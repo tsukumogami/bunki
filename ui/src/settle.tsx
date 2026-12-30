@@ -5,7 +5,9 @@ import { pressed } from "./keys";
 // A row of the session list, or an entry of another list, can move under a
 // resting pointer: a session starts or ends, the setup band comes, the page
 // scrolls. This guard keeps a press meant for what was there before from
-// opening what's there now. The cards have a guard of their own, CardPlace,
+// opening what's there now. The buttons that send, decline, withdraw and copy are under
+// it too, and so is a link that comes where a button under a waiting message was.
+// The cards have a guard of their own, CardPlace,
 // which also makes room for them; rows never move to make room.
 
 // SETTLES is the attribute that puts a button under the guard. Its value says
@@ -13,7 +15,9 @@ import { pressed } from "./keys";
 // comes back with the same value in the same place hasn't moved.
 const SETTLES = "data-settles";
 
-// settles gives the attribute for a button that does what key says.
+// settles gives the attribute for a button that does what key says. What stands before
+// key's first colon can change how the guard treats the button: see AT_ONCE, COPY,
+// ARROW and WAITING.
 export function settles(key: string): { "data-settles": string } {
   return { [SETTLES]: key };
 }
@@ -32,7 +36,7 @@ const LET_GO_MS = 1000;
 
 // Place is where a button is on the screen, and how far everything around it was
 // scrolled then. A guarded button's is kept wherever it is, and any other's while
-// it's in view, but a message's Copy's.
+// it's in view, but of the messages' Copy buttons only those in view.
 interface Place {
   top: number;
   bottom: number;
@@ -80,6 +84,12 @@ const overlap = (a: Place, b: Place) =>
 
 const inside = (place: Place, { x, y }: { x: number; y: number }) => x >= place.left && x < place.right && y >= place.top && y < place.bottom;
 
+// BESIDE is how near a click a button may arrive and still wait: a double-click's
+// second click can be a little off, and the arrow can move under it before then.
+// It's the arrow's size.
+const BESIDE = 32;
+const beside = ({ top, bottom, left, right, ...rest }: Place): Place => ({ ...rest, top: top - BESIDE, bottom: bottom + BESIDE, left: left - BESIDE, right: right + BESIDE });
+
 // onEdge says whether something is the list's edge, which the person drags or
 // moves with a key.
 const onEdge = (target: EventTarget | null) => (target as Partial<Element> | null)?.getAttribute?.("role") === "separator";
@@ -87,8 +97,20 @@ const onEdge = (target: EventTarget | null) => (target as Partial<Element> | nul
 // AT_ONCE are the buttons that take a press as soon as they arrive, but for one
 // that arrives where another button was at the last look or just before: a
 // list's rows, a branch's toggles, Overview's entries and the workspaces' lines.
-// Any other button waits wherever it arrives.
+// Any other button waits wherever it arrives, unless the person's own click or key
+// brings it away from the pointer, or they scroll to it, if it's a message's Copy.
 const AT_ONCE = /^(row|toggle|overview|workspace):/;
+
+// COPY are the messages' Copy buttons, one under each message.
+const COPY = /^message:/;
+const isCopy = (name: Name) => typeof name === "string" && COPY.test(name);
+
+// ARROW is the message box's arrow, which sends.
+const ARROW = /^arrow:/;
+
+// WAITING are the buttons under a message that waits (HeldView). What comes in their
+// place can be a link in a message, which a double-click's second click would open.
+const WAITING = /^(held|withdraw):/;
 
 // Name tells a button from the others: what it's for when it's guarded, and
 // the button itself when it isn't.
@@ -110,9 +132,21 @@ type Name = string | Element;
 // second click of a double-click on a button that stood in its place. Only
 // buttons count, no link or text field, and none under the list laid over a
 // narrow window, where nobody could press it. A message's Copy doesn't count
-// either: there is one for each message, and measuring them all would make every
-// scroll dearer as a conversation grows. So a row that comes where a Copy just
-// was takes a press at once.
+// either, so a row that comes where a Copy just was takes a press at once.
+//
+// A message's Copy is guarded, but there is one for each message, and measuring
+// them all would make every scroll dearer as a conversation grows. They stand
+// one under the other in the page's order, each with a place of its own, so the
+// first in view is found by halving, and only those in view are measured.
+// Halving would go wrong with one in a closed or hidden part of the page.
+//
+// A Copy the person scrolled into view takes a press at once.
+//
+// The message box's arrow waits only when it arrives, as with a session just
+// opened, whose draft a double-click would send. When it moves, as with a window
+// that gets another size, a send that did nothing would be worse, so a move never
+// holds it. Nor is a key or a screen reader held back from it, and a
+// press that is held back leaves the focus where it was.
 //
 // A guarded button is measured at every look, in view or out of it. Any other
 // only while it's in view, which the browser tells through an
@@ -127,19 +161,25 @@ type Name = string | Element;
 // by pointer, until SETTLE_MS after the other one went. The rest of it does, and
 // so do a key and a screen reader.
 //
+// A link takes no click by pointer where a button under a waiting message stood until
+// less than SETTLE_MS before, unless the person scrolled that button away. No other
+// button holds a link back, and a key and a screen reader open it as always.
+//
 // Two moves don't count. One is the person's own scrolling, which they watch,
 // but not what the browser scrolls back when a list got shorter. The other is
 // what they did at once themselves: with a press, as in folding a branch, but for
-// a button that a click brought under the pointer, which a double-click would
-// hit; with Esc or one of the keys in keys.ts; by emptying the search; or by
-// moving the list's edge. All of these but a press by pointer also end the wait
-// of a button they move, since it was for the place the button has now left. One
-// they don't move goes on waiting.
+// a button that a click brought under the pointer, or one not in AT_ONCE that
+// it brought just beside it, which a double-click could hit; with Esc or one of
+// the keys in keys.ts; by emptying the search; or by moving the list's edge. All
+// of these but a press by pointer also end the wait of a button they move, since
+// it was for the place the button has now left. One they don't move goes on
+// waiting.
 export function useSettle(): void {
   useEffect(() => {
     let last = new Map<Name, Place>();
-    // left is where buttons were until they moved or went, and when that was.
-    let left: { name: Name; place: Place; at: number }[] = [];
+    // left is where buttons were until they moved or went, when that was, and
+    // whether the person scrolled them away.
+    let left: { name: Name; place: Place; at: number; scrolled: boolean }[] = [];
     // parts are the places of others that a button took over where it stands, and
     // when each of those went.
     let parts: { key: string; place: Place; at: number }[] = [];
@@ -153,6 +193,9 @@ export function useSettle(): void {
     // where that was; a key's press has no place.
     let own: { x: number; y: number } | "key" | null = null;
     let clear: ReturnType<typeof setTimeout> | undefined;
+    // copied are the messages' Copy buttons there were at the last look, in view
+    // or not.
+    let copied = new Set<string>();
     // held is what the pointer is pressed on.
     let held: EventTarget | null = null;
 
@@ -203,42 +246,74 @@ export function useSettle(): void {
     const places = () => {
       const found = new Map<Name, Place>();
       const around = summing();
+      const add = (name: Name, button: Element, { top, bottom, left, right }: DOMRect) => {
+        if (bottom > top) {
+          found.set(name, { top, bottom, left, right, ...around(button.parentElement ?? null) });
+        }
+      };
+      const copies = new Map<string, Element>();
       for (const button of Array.from(document.querySelectorAll("button"))) {
-        if (button.getAttribute("class") === "message-copy" || typeof button.getBoundingClientRect !== "function") {
+        if (typeof button.getBoundingClientRect !== "function") {
           continue;
         }
-        if (views !== undefined && !button.hasAttribute(SETTLES)) {
-          if (!known.has(button)) {
-            known.add(button);
-            views.observe(button);
+        const name = button.getAttribute(SETTLES);
+        if (name !== null && isCopy(name)) {
+          copies.set(name, button);
+        } else {
+          if (views !== undefined && name === null) {
+            if (!known.has(button)) {
+              known.add(button);
+              views.observe(button);
+            }
+            if (away.has(button)) {
+              continue;
+            }
           }
-          if (away.has(button)) {
-            continue;
-          }
-        }
-        const { top, bottom, left, right } = button.getBoundingClientRect();
-        if (bottom > top) {
-          found.set(button.getAttribute(SETTLES) ?? button, { top, bottom, left, right, ...around(button.parentElement ?? null) });
+          add(name ?? button, button, button.getBoundingClientRect());
         }
       }
-      return found;
+      const all = [...copies];
+      let first = 0;
+      for (let end = all.length; first < end; ) {
+        const middle = (first + end) >> 1;
+        if ((all[middle] as [string, Element])[1].getBoundingClientRect().bottom <= 0) {
+          first = middle + 1;
+        } else {
+          end = middle;
+        }
+      }
+      for (const [name, button] of all.slice(first)) {
+        const rect = button.getBoundingClientRect();
+        if (rect.top >= window.innerHeight) {
+          break;
+        }
+        add(name, button, rect);
+      }
+      return { found, copies: new Set(copies.keys()) };
     };
 
     const look = () => {
       const now = performance.now();
-      const at = places();
+      const { found: at, copies } = places();
       const byPerson = now - scrolledAt < SCROLLED_MS;
+      // scrolled says that a button moved with the person's own scrolling, and not
+      // as the browser scrolled back what got shorter.
+      const scrolled = (was: Place, is: Place) =>
+        byPerson && is.room > was.room - 1 && !differ(is.top - was.top, was.down - is.down) && !differ(is.left - was.left, was.across - is.across);
       left = left.filter((gone) => now - gone.at < SETTLE_MS);
       parts = parts.filter((part) => now - part.at < SETTLE_MS);
       for (const [name, place] of last) {
+        if (isCopy(name)) {
+          continue;
+        }
         const is = at.get(name);
         if (is === undefined || differ(is.top, place.top) || differ(is.bottom, place.bottom) || differ(is.left, place.left) || differ(is.right, place.right)) {
-          left.push({ name, place, at: now });
+          left.push({ name, place, at: now, scrolled: is !== undefined && scrolled(place, is) });
         }
       }
       // The last look's buttons count too, those that stay among them, but not
       // this look's: a toggle that comes with its row lies over it from the start.
-      const stood = [...left, ...Array.from(last, ([name, place]) => ({ name, place }))];
+      const stood = [...left, ...Array.from(last, ([name, place]) => ({ name, place })).filter(({ name }) => !isCopy(name))];
       const taken = (key: string, place: Place) => stood.some((other) => other.name !== key && !other.place.covered && overlap(other.place, place));
       for (const [key, place] of at) {
         if (typeof key !== "string") {
@@ -261,11 +336,16 @@ export function useSettle(): void {
             }
             continue;
           }
-          const shorter = place.room <= was.room - 1;
-          if (byPerson && !shorter && !differ(down, was.down - place.down) && !differ(across, was.across - place.across)) {
+          if (ARROW.test(key)) {
             continue;
           }
-        } else if (AT_ONCE.test(key) && !taken(key, place)) {
+          if (scrolled(was, place)) {
+            continue;
+          }
+        } else if (AT_ONCE.test(key) ? !taken(key, place) : byPerson && copied.has(key)) {
+          continue;
+        } else if (!AT_ONCE.test(key) && by !== null && by !== "key" && inside(beside(place), by)) {
+          since.set(key, now);
           continue;
         }
         if (by !== null && (by === "key" || !inside(place, by))) {
@@ -282,6 +362,7 @@ export function useSettle(): void {
         }
       }
       last = at;
+      copied = copies;
     };
 
     const wheel = (e: Event) => {
@@ -348,18 +429,37 @@ export function useSettle(): void {
         began.ended = e.timeStamp;
       }
     };
-    const click = (e: MouseEvent) => {
-      // A click that no press made is a script's, such as a screen reader's.
+    // judge says whether a click, or the pointer going down for one, is dropped,
+    // and what made it: null for a script's, such as a screen reader's.
+    const judge = (e: MouseEvent) => {
       const made = began !== null && (began.ended === undefined || e.timeStamp - began.ended < LET_GO_MS) ? began : null;
       const at = made === null ? e.timeStamp : Math.min(made.at, e.timeStamp);
       let el = e.target as Element | null;
-      while (el !== null && el.localName !== "button") {
+      while (el !== null && el.localName !== "button" && el.localName !== "a") {
         el = el.parentNode as Element | null;
       }
       const key = el === null ? null : el.getAttribute(SETTLES);
       // A key and a screen reader press the button, not a place on it.
-      const onPart = made !== null && !made.byKey && parts.some((part) => part.key === key && at < part.at + SETTLE_MS && inside(part.place, { x: e.clientX, y: e.clientY }));
-      if (key !== null && (onPart || at < (since.get(key) ?? -Infinity) + SETTLE_MS)) {
+      const byPointer = made !== null && !made.byKey;
+      const point = { x: e.clientX, y: e.clientY };
+      if (el?.localName === "a") {
+        const meant = left.some(({ name, place, at: went, scrolled }) => typeof name === "string" && WAITING.test(name) && !scrolled && at < went + SETTLE_MS && inside(place, point));
+        return { made, key: null, dropped: byPointer && meant };
+      }
+      const onPart = byPointer && parts.some((part) => part.key === key && at < part.at + SETTLE_MS && inside(part.place, point));
+      const waits = key !== null && (byPointer || !ARROW.test(key)) && at < (since.get(key) ?? -Infinity) + SETTLE_MS;
+      return { made, key, dropped: key !== null && (onPart || waits) };
+    };
+    // A press on the arrow would take the focus from where the person types.
+    const down = (e: MouseEvent) => {
+      const { key, dropped } = judge(e);
+      if (dropped && key !== null && ARROW.test(key)) {
+        e.preventDefault();
+      }
+    };
+    const click = (e: MouseEvent) => {
+      const { made, dropped } = judge(e);
+      if (dropped) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -384,6 +484,7 @@ export function useSettle(): void {
     document.addEventListener("pointerup", ended, true);
     document.addEventListener("pointercancel", ended, true);
     document.addEventListener("keyup", ended, true);
+    document.addEventListener("mousedown", down, true);
     document.addEventListener("click", click, true);
     return () => {
       clearTimeout(clear);
@@ -401,6 +502,7 @@ export function useSettle(): void {
       document.removeEventListener("pointerup", ended, true);
       document.removeEventListener("pointercancel", ended, true);
       document.removeEventListener("keyup", ended, true);
+      document.removeEventListener("mousedown", down, true);
       document.removeEventListener("click", click, true);
     };
   }, []);

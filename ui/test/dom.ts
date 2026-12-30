@@ -60,6 +60,10 @@ export class FakeEvent {
   readonly altKey: boolean;
   readonly shiftKey: boolean;
   readonly repeat: boolean;
+  // isComposing says an input method is putting a text together, and keyCode is
+  // 229 for a key one took.
+  readonly isComposing: boolean;
+  readonly keyCode: number;
 
   constructor(
     readonly type: string,
@@ -71,6 +75,8 @@ export class FakeEvent {
       altKey?: boolean;
       shiftKey?: boolean;
       repeat?: boolean;
+      isComposing?: boolean;
+      keyCode?: number;
       pointerId?: number;
       buttons?: number;
       timeStamp?: number;
@@ -93,6 +99,8 @@ export class FakeEvent {
     this.altKey = init.altKey ?? false;
     this.shiftKey = init.shiftKey ?? false;
     this.repeat = init.repeat ?? false;
+    this.isComposing = init.isComposing ?? false;
+    this.keyCode = init.keyCode ?? 0;
   }
 
   preventDefault(): void {

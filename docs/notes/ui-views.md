@@ -168,7 +168,8 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 ### A press after something moved
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
-carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines,
+carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines, both kinds of Copy,
+the message box's arrow, the buttons under a message that waits,
 the three dots of a conversation's header, which can come where an entry of Overview was pressed, and
 Show all and Show less of a text that's cut (`CutText.tsx`). Give a new
 list's buttons that attribute and they're covered. A button that moved on the
@@ -178,12 +179,14 @@ pointer.
 
 A row, a toggle, an entry of Overview or a workspace's line (`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
-press there may be meant for that one. Only buttons count, no link or text field, and
-none under the list laid over a narrow window (`inert`). A message's Copy
-(`message-copy`) doesn't count either: there's one for each message, and measuring
-them all on every scroll costs more the longer the conversation. Any other button
+press there may be meant for that one. Only buttons count, no link or text field, but for
+one case: a link takes no click by pointer where a button under a waiting message stood
+until less than 700 ms before, since a double-click on "Withdraw" or "Decline and send"
+would open a link in the message that moves there. A key opens it, and so does a click
+where the person scrolled the button away. A button under the list
+laid over a narrow window (`inert`) doesn't count, and a message's Copy doesn't either. Any other button
 without `settles` is measured only while it's in view, which an `IntersectionObserver`
-tells, for the same reason: with 1,000 rows as buttons that takes about a sixth of the
+tells: with 1,000 rows as buttons that takes about a sixth of the
 time. One with `settles` is measured wherever it stands, since something may move it in
 under the pointer. Anywhere else it takes a
 press at once: in the first list after
@@ -192,6 +195,39 @@ button needs no `settles`. Any button that isn't in `AT_ONCE`, like the three do
 wherever it arrives. The second click of
 a double-click on a workspace's line opens no session. A list that was read while the person chose comes with
 their pick, as their own doing, and there too the entry under the pointer waits.
+
+A message's Copy is guarded too: the second click of a double-click on a session in
+Overview would otherwise copy the message that came under it. There's one Copy for each
+message, and measuring them all on every scroll costs more the longer the conversation,
+so the guard finds the first one in view by halving and measures only those in view.
+That holds as long as they stand one under the other in the page's order and none is in a
+closed or hidden part, where it has no place.
+
+A Copy the person scrolls into view takes a press at once. Copy in the hand-off notice is
+guarded wherever the notice stands: `HandOffNotice` gives it a name of its own when it's
+given none.
+
+The message box's arrow (`arrow:` and the session's id) is guarded only as it arrives,
+since a session's draft is in the box as soon as the session opens, and the second click
+of a double-click would send it half written. When it moves, as with a window
+that gets another size, it takes a press at once: a send that did nothing would be
+worse. When the person's own click brings it, as in opening a session, it waits only
+under the pointer or within 32 pixels of it (`BESIDE`), its own size: the second click can
+be a little off, and the arrow can move under it before then. Every guarded button but a
+row, a toggle and an entry has that margin, the buttons under a waiting message
+too. So a session opened from the list takes a click on the arrow at once.
+Only a pointer's press waits for the arrow, no key and no screen reader, and one that's dropped
+leaves the draft and the focus as they were. "Earlier messages" has no guard: a stray
+press only brings in earlier messages.
+
+The three buttons under a waiting message ("Interrupt and send now", "Decline and send",
+"Withdraw") wait whenever they appear or move. Their keys name what they do, the
+message and the open card's request or question, so one that comes to mean something
+else counts as new. When the message has become an ordinary one nothing that takes a
+press stands where they were: its Copy comes with a guard of its own, a card moved by it
+starts its own again, and `ui/test/misclick.test.tsx` clicks there to hold that. A link is
+the exception, as everywhere: once a declined request's card is gone the messages move
+down, and a link in one can come there.
 
 A button that stays where it is and gets wider or taller over a place another one
 left, or whose neighbour goes from over it, takes no press by pointer in that place
@@ -547,8 +583,7 @@ were added. Within each kind they're asked in the order they were added. The lis
 the window has a workspace, and Overview's with Overview, so App adds its own anew when either
 may have come, after the field's.
 
-A test that compares two elements says so with `assert.ok(a === b)`: a failed
-`assert.equal` prints both, and through them the whole page, which takes gigabytes.
+How a test compares two elements is in [ui-tests.md](ui-tests.md).
 
 ## The search by name
 
@@ -905,22 +940,26 @@ low one, so whatever can get long goes into the column instead. Three lines of a
 reason show in the notice, and Show all puts the whole reason, as plain text, into the column.
 The notice then has only its sentence and Show less
 (`useCutText` in `ui/src/CutText.tsx`: `short` for the notice, `whole` for the column).
+Whether a new text is cut is measured with Show all's row in place, which goes in the same
+step if it isn't. Measured without it, the column is higher for a moment, the browser scrolls
+it back, and the view is no longer at its end.
 In a low window the page scrolls to the
 notice when it comes (`show` in `useReadingPlace`, below). Between them a column scrolls by itself
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
-messages, the items with the latest last, an empty place for messages the page
-draws itself (`.conversation-own`), the line for what the session does now (`WorkingLine`),
-the whole reason of a refusal while it's shown, the list of what the session waits for (`WaitItems`), then the permission card, the question card
+messages, the items with the latest last, the line for what the session does now (`WorkingLine`),
+the place where the person's message that waits is drawn (`.conversation-own`), so that its
+buttons don't move as that line comes or goes at the end,
+the box's whole texts (`.conversation-texts`), the whole reason of a refusal while it's shown, the
+list of what the session waits for (`WaitItems`), then the permission card, the question card
 or the hand-off notice. A card is always last, and stays where it is on the screen when
-the reason or the list comes, changes or goes. The working line isn't counted in that yet: when
+what stands between the messages and it comes, changes or goes. The working line isn't counted in that yet: when
 it goes, a card partly in view can move by a line for someone scrolled up. The main region never scrolls while a conversation
-shows: the box takes at most 50 percent of the conversation's height,
-and a notice of a start over it 40 percent of the main area, and each scrolls when it
-needs more. The lines take the height they need. In a window too low for the longest of
-them the column keeps 4rem, and the box's part gives way and scrolls by itself, so Send
-can be reached (`.conversation-foot`). A conversation shorter than the column stands at its lower end, over the
-box.
+shows: a notice of a start over it takes at most 40 percent of the main area, and scrolls when it
+needs more. The lines and the box take the height they need, and nothing in them scrolls
+but the message field. When the window is too low for that, the column keeps 4rem and
+the field gives up lines, down to one (`.message-field`), so Send stays in the window. A
+conversation shorter than the column stands at its lower end, over the box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
 every commit and whenever the column or what it holds changes size. A
@@ -956,7 +995,9 @@ holds there too, with the end where the column's end meets the lower edge and th
 after it, but for two things: a message sent by a person who has scrolled on to the box
 leaves the view there, and the button also shows over a waiting card in the upper half. The field with the focus stays where it is as long as it's in view, and what
 arrives goes up from there: a card that comes isn't scrolled to, and "Waiting on you"
-shows once its buttons are out of view. Without the focus in a field, the box stays
+shows once its buttons are out of view. One exception (`unread`): a request or a question that comes
+with no whole line of what it asks in view, as with a refusal's notice in the box, shows from its
+start. The field keeps the focus, and the next key brings it back into view. Without the focus in a field, the box stays
 once the person has scrolled on to it. As the window gets lower or higher, either goes
 with its lower edge. A short conversation still fills the window, so
 what arrives takes up its empty room first. When a removal's notice comes, the view
@@ -971,13 +1012,52 @@ being low, the end stays the end, and else the first item whose start is in view
 its distance from the upper edge.
 In a narrow window a card's two buttons stand one over the other, the first on top, so
 that they don't stick out and scroll the column sideways.
-In the message box everything that comes and goes stands over the field: the line
-that says to answer above, the held message, the warnings, what came of the last
-send and the choice of how to send. So the box grows upward, and the field and
-Send keep their places. In a window up to 30rem high the field is one line high, and
-while the choice shows, its "Message" caption stays for screen readers only, so more
-of the conversation shows. Tab goes
-from the choice to the field to Send, whose description names the chosen way.
+The message box is one field with the arrow that sends inside it. The warnings and what
+came of the last send stand over it (`.message-notes`), so the
+box grows upward and the field and the arrow keep their places. What can get long in a
+notice, niwa's explanation, the text that was sent and the calls niwa declined, is cut to
+three lines with "Show all" (`useCutText`), which puts all of it into the conversation,
+in `.conversation-texts` after the message that waits (`TextPlace`), with the view and
+the focus. Several notices at once would push the arrow out of a low window. They share one such
+text (`Notices` in `MessageBox.tsx`): why nothing can be sent, then
+`MAY_HAVE_ARRIVED`, then the others, the newest first, and last the whole warnings that a
+message may have arrived. Those take up to five lines at 480 pixels, so the short line says it
+within the three that show. A warning that stands alone has no short line. Nothing stands under the
+field, in any state. Enter sends and Shift with Enter starts a new line; an Enter that
+belongs to an input method or a dead key, or repeats while held down, sends nothing.
+While the session is Working or Waiting on you Enter and the arrow hold the message for the
+turn's end. Command or Control with Enter, or with a click on the arrow, interrupts work and sends at
+once (`sendMode` in `MessageBox.tsx`); while the session waits on the person it holds the message too, so
+no key declines a request by itself. The arrow's title and description say both
+(`arrowSays`), with Command on a Mac, where it's the only modifier for a click: Control
+with a click opens the context menu there. An open card counts as waiting before the
+list's next read says so (`turnOf`). Tab goes from the field to the arrow. For a session
+that can't take messages the arrow goes, and the sentence that says why stands over the
+field with the other notices.
+A message that waits stands at the conversation's end as it will look once it's sent,
+but for a dashed edge that slowly comes and goes, and stands still under reduced
+motion. `MessageBox` draws it there through a portal (`OwnPlace` in
+`conversationOrder.ts`), since what comes of it ends in the box. It's an `aside`, by which
+the reading place finds it. There's one at most: bunki-core joins a second
+message to the first after a blank line. Under it stand "Interrupt and send now", or "Decline
+and send" while a request or a question is open that bunki has the id of, whose
+description says what it declines, and "Withdraw", which puts the text back in the box.
+A press sends the message by its id and names the request or question the button was
+drawn for; when another one is open by then bunki-core leaves the message waiting, and
+the box says why. For a wait in the session's terminal, of which bunki has only a
+notice, "Withdraw" stands alone and the message goes at the turn's end: nothing here
+could say which wait a press was for (`sendsNow` in `MessageBox.tsx`). From the press until the
+next task list it says "Sending", and once it's sent, "Sent", until the conversation has it as
+an item (`recorded`), so there's no moment without it. When a button goes with the
+focus on it, the focus goes to the field, without scrolling the view there.
+The field is one line high when empty and grows to eight, then scrolls in itself. On a
+low window it grows less, to one line at 320 pixels high, and the box has 4 pixels under it, not
+20, since the strip's room comes after them. Both leave a waiting request a whole line of its
+command over Allow once at 480x320 (`boxplace.test.tsx`). That rule has the same
+condition as the one that makes the header, the messages and the box scroll as one.
+Everything the box shows of the focus is on the field's box (`:focus-within`), arrow
+included, so the textarea's own outline is transparent. It isn't `none`: where the
+system forces its own colours the box's ring isn't drawn, and that outline is.
 A switched session opens at its end. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx`, `ui/test/boxplace.test.tsx` and the reading-position
 cases in `ui/test/earlier.test.tsx` cover it, over the made-up layout in
@@ -1108,9 +1188,8 @@ without its warning.
 After emptying the box nothing on the page says so any more, though niwa's
 `wake-unconfirmed` can mean the message still arrives when the session next
 starts. Answers write to the draft of the session they were asked
-for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
-between holding and interrupting, and notices about a message that left the
-box, go with the view. The form stays mounted while another
+for, whichever is open; `ui/test/drafts.test.tsx` covers that. Notices about a
+message that left the box go with the view. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
@@ -1123,7 +1202,7 @@ sessions no longer listed", or, while the whole task list has any problem,
 workspace niwa can't read. That goes by every problem, also one the window
 doesn't show, because a held message's workspace isn't known.
 
-The message box, and that row, take a held
+The waiting message at the conversation's end, and that row, take a held
 message out by the `id` of the one they show (`withdrawHeld`). A list can be
 older than what bunki-core holds, and another window can have taken that
 message already: the answer is then "gone", and whatever else is held stays.
@@ -1426,8 +1505,8 @@ bunki can't tell yet. Once the conversation has the question's line, whose id is
 `request-` and the question's, the card says that the reply went, or that nothing was
 sent and why, with the typed words back. A reply dropped that late brings its card back
 even under a newer question.
-While a question the page can answer shows, the message box says to answer it in
-the card above, as it does for a permission card, and while the session is
-Waiting on you also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
+While a question the page can answer shows, the message box says that the session
+waits on the person, as it does for a permission card, and the description of "Decline
+and send" says that it turns the question down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
 `ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

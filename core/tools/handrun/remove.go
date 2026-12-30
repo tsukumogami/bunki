@@ -197,7 +197,7 @@ func (h *hand) gone(ctx context.Context) removal {
 	})}
 }
 
-// end runs c, the stop or the cleanup, as act does, and prints what niwa said
+// end runs c, as act does, and prints what niwa said
 // when it didn't carry it out.
 func (h *hand) end(ctx context.Context, verb string, c command) (bool, refusal, error) {
 	var said tail

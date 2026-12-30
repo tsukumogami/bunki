@@ -228,9 +228,9 @@ func TestOwnSessionFromStartToEnd(t *testing.T) {
 			// "Decline and send" while a request is open declines it and goes once.
 			r.open()
 			r.send("permission", "now", "delivered")
-			r.card()
-			if got := r.send("merlin", "decline", "delivered"); got["request_declined"] != true {
-				t.Errorf("the page isn't told that the request was declined: %v", got)
+			asked := r.card()
+			if got := r.decline(t, r.cred, r.id(), "merlin", asked.ID); got["result"] != "delivered" || got["request_declined"] != true {
+				t.Errorf("the page isn't told that the message went and the request was declined: %v", got)
 			}
 			if c := r.conversationDoc(t, r.cred, r.id()).Card; c != nil {
 				t.Errorf("the declined request is still a card: %+v", c)
