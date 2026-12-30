@@ -827,8 +827,8 @@ words, and a question the window can't take an answer to, say to answer in the s
 When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
 come without leaving the screen. Once nothing on a card waits any more, only the session's name
 heads it, not its state. A card whose question is still open says that it waits on the person,
-beside what came of the answer. While the connection is lost that can't be told, and such a card
-has the name alone too.
+beside what came of the answer. While the connection is lost that can't be told, and the state
+is left out there too.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
