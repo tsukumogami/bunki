@@ -915,6 +915,8 @@ test("an arrow key opens the header's menu while the three dots still take no cl
       page.now += 180;
       const button = dots(page.root);
       assert.ok(button);
+      // The click the key makes comes now, as in a browser, not long after.
+      button.click = () => void button.dispatchEvent(new FakeEvent("click", { timeStamp: page.now, detail: 0 }));
       await page.send(button, ["keydown", "keyup"], { key: "ArrowDown" });
       assert.equal(asked(page), "menu", "the key");
       page.now += SETTLED;

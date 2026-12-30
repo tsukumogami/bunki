@@ -1220,7 +1220,7 @@ of `docs/window-hand-run.md` says how that went at the last hand run.
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the question" 46e865075678
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry opens neither the header's menu nor its question, and a click of its own does" 1a7a0fba2407
 - test: `ui/test/settle.test.tsx` "${key === " " ? "Space" : key} opens a session and then the header's menu with no wait" 9826f9e9cea6
-- test: `ui/test/settle.test.tsx` "an arrow key opens the header's menu while the three dots still take no click, and leaves nothing for the next one" dad0d1a048d7
+- test: `ui/test/settle.test.tsx` "an arrow key opens the header's menu while the three dots still take no click, and leaves nothing for the next one" 1b8171aa6e4d
 - test: `ui/test/remove.test.tsx` "Esc while the session is being removed neither closes the card nor goes home, and another session still opens from the list" f41286728ef8
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" 293b2693923e
