@@ -159,10 +159,11 @@ test("three looks that fail in a row end the run and its tests", async (t) => {
 
 test("two looks that fail, one that works and two more don't end the run", (t) => {
   // The test in the copy lasts until the fifth look, however long the looks
-  // take, and fails when there hasn't been one after 30 seconds.
-  const fiveLooks = `import { existsSync, readFileSync } from "node:fs"; import { test } from "node:test";
+  // take, and fails when there hasn't been one after 30 seconds. Its test
+  // doesn't start a line, or core/tools/windowlist would take it for this file's.
+  const fiveLooks = `import { existsSync, readFileSync } from "node:fs";
     const looks = () => (existsSync("looks.txt") ? readFileSync("looks.txt", "utf8").length : 0);
-    test("lasts five looks", async () => {
+    import { test } from "node:test"; test("lasts five looks", async () => {
       const end = Date.now() + 30000;
       while (looks() < 5) {
         if (Date.now() > end) throw new Error("only " + looks() + " looks in 30 seconds");
