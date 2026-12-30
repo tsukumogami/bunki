@@ -140,6 +140,8 @@ test("the focus never stays on a row that's gone, and comes back to it with the 
 
   show(list([agent("a")]));
   assert.ok(on(box()), "one row gone from a list that stays");
+  // A browser gives the focus only to what can take it; the tests' DOM to anything.
+  assert.equal(box().getAttribute("tabindex"), "-1", "the box can take it beside a list too");
   show({ kind: "unreadable" }, true);
   show(both);
   assert.ok(on(row("b")), "and back after that");
