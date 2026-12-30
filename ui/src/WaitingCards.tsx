@@ -55,7 +55,7 @@ function mayHaveStopped(task: TaskEntry | undefined, wait: SessionWait | undefin
   if (task === undefined || lost || task.can_message === false) {
     return false;
   }
-  return task.mark === "unknown" || (task.mark === "your_turn" && (wait === undefined || wait.kind === "unarmed" || wait.kind === "cant_tell" || wait.kind === "pending"));
+  return task.mark === "unknown" || (task.mark === "your_turn" && (wait?.kind === "unarmed" || wait?.kind === "cant_tell" || wait?.kind === "pending"));
 }
 
 // WaitingCards draws the Waiting screen's cards, one for each session that

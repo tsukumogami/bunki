@@ -179,7 +179,7 @@ test("a recorded answer is followed by what to do if the session that asked has 
   for (const [more, after] of ends) {
     // Stuck, its old wait for this very answer, stopped on what can't be told, and in no
     // state that can be told.
-    for (const [state, mark, core] of [["Stuck", "your_turn", STUCK], ["the old wait", "your_turn", { wait: OLD_WAIT }], ["no wait", "your_turn", { wait: undefined }], ["no mode", "your_turn", { mode: undefined }], ["unknown", "unknown", {}]] as const) {
+    for (const [state, mark, core] of [["Stuck", "your_turn", STUCK], ["the old wait", "your_turn", { wait: OLD_WAIT }], ["no wait", "your_turn", { wait: undefined }], ["no mode", "your_turn", { mode: undefined }], ["no mode yet", "your_turn", { mode: "not_asked" }], ["unknown", "unknown", {}]] as const) {
       await onWaiting({ ...core, tasks: [session("lead", { mark })], answered: () => reply(200, { ...RECORDED, ...more }) }, async (page) => {
         await page.answer();
         const lines = ['You answered "Approve q1".', SENTENCE, change, ...after];
@@ -214,18 +214,22 @@ test("the sentence about a stopped session isn't under an answer that wasn't rec
 });
 
 test("the sentence about a stopped session goes once the list shows the session working, and comes back when it stops again", async () => {
-  await onWaiting({}, async (page) => {
-    await page.answer();
-    await gone(page);
-    assert.equal(times(page.root), 1);
-    page.core.tasks = [session("lead", { mark: "working" })];
-    await page.read();
-    assert.match(said(page.root)[0] ?? "", /^You answered/);
-    assert.equal(times(page.root), 0, "it works");
-    page.core.tasks = [session("lead")];
-    await page.read();
-    assert.equal(times(page.root), 1, "it stopped");
-  });
+  // The card of a question that left the list keeps the session as it was then, so from
+  // "unknown" it would still say so.
+  for (const mark of ["your_turn", "unknown"] as const) {
+    await onWaiting({ tasks: [session("lead", { mark })] }, async (page) => {
+      await page.answer();
+      await gone(page);
+      assert.equal(times(page.root), 1);
+      page.core.tasks = [session("lead", { mark: "working" })];
+      await page.read();
+      assert.match(said(page.root)[0] ?? "", /^You answered/);
+      assert.equal(times(page.root), 0, "it works");
+      page.core.tasks = [session("lead")];
+      await page.read();
+      assert.equal(times(page.root), 1, "it stopped");
+    });
+  }
 });
 
 test("the sentence about a stopped session isn't there once the session says that it's done for now, will resume by itself or isn't running", async () => {
@@ -254,6 +258,7 @@ test("the sentence about a stopped session isn't there while the session can't b
     ["gone", [session("lead", { mark: "gone" }), session("other")]],
     ["off the list", [session("other")]],
     ["takes no message", [session("lead", { can_message: false }), session("other")]],
+    ["takes no message, in a state nobody can tell", [session("lead", { can_message: false, mark: "unknown" }), session("other")]],
   ];
   for (const [name, tasks] of left) {
     await onWaiting({ tasks: [session("lead"), session("other")] }, async (page) => {
@@ -281,13 +286,23 @@ test("the sentence about a stopped session isn't there while the session is stop
 });
 
 test("the sentence about a stopped session waits until nothing else is open on the card, and is there once for two answers", async () => {
-  await onWaiting({ needs: [need("q1"), need("q2")] }, async (page) => {
+  for (const mark of ["your_turn", "unknown"] as const) {
+    await onWaiting({ tasks: [session("lead", { mark })], needs: [need("q1"), need("q2")] }, async (page) => {
+      await page.answer("q1");
+      assert.equal(said(page.root)[0], 'You answered "Approve q1".');
+      assert.equal(times(page.root), 0, `${mark}: the second question is open`);
+      await page.answer("q2");
+      assert.equal(said(page.root).filter((line) => line.startsWith("You answered")).length, 2);
+      assert.equal(times(page.root), 1, `${mark}: both are answered`);
+    });
+  }
+  // It's under the recorded one when the last wasn't.
+  const replies = [RECORDED, { ...RECORDED, result: "answered", answer: "Send back" }];
+  await onWaiting({ needs: [need("q1"), need("q2")], answered: () => reply(200, replies.shift()) }, async (page) => {
     await page.answer("q1");
-    assert.equal(said(page.root)[0], 'You answered "Approve q1".');
-    assert.equal(times(page.root), 0, "the second question is open");
     await page.answer("q2");
-    assert.equal(said(page.root).filter((line) => line.startsWith("You answered")).length, 2);
-    assert.equal(times(page.root), 1, "both are answered");
+    assert.deepEqual(said(page.root).slice(0, 2), ['You answered "Approve q1".', SENTENCE]);
+    assert.equal(times(page.root), 1);
   });
 });
 
@@ -314,16 +329,18 @@ test("the sentence about a stopped session is on a child session's own card, and
 });
 
 test("the sentence about a stopped session goes while the connection is lost, when no message gets through, and is back after that", async () => {
-  await onWaiting({}, async (page) => {
-    await page.answer();
-    await gone(page);
-    assert.equal(times(page.root), 1);
-    page.core.down = true;
-    await page.read();
-    assert.match(said(page.root)[0] ?? "", /^You answered/);
-    assert.equal(times(page.root), 0);
-    page.core.down = false;
-    await page.read();
-    assert.equal(times(page.root), 1);
-  });
+  for (const mark of ["your_turn", "unknown"] as const) {
+    await onWaiting({ tasks: [session("lead", { mark })] }, async (page) => {
+      await page.answer();
+      await gone(page);
+      assert.equal(times(page.root), 1);
+      page.core.down = true;
+      await page.read();
+      assert.match(said(page.root)[0] ?? "", /^You answered/);
+      assert.equal(times(page.root), 0);
+      page.core.down = false;
+      await page.read();
+      assert.equal(times(page.root), 1);
+    });
+  }
 });

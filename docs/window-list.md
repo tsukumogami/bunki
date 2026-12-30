@@ -899,6 +899,15 @@ while the connection is lost, it's left out there too.
 - test: `ui/test/answeredcard.test.tsx` "a card with two questions keeps its mark and word while one of them waits, and has the name alone once both are answered" 652f2df45124
 - test: `ui/test/answeredcard.test.tsx` "Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it" 0f6e0c5b6984
 - test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" d261e1c1131d
+- test: `ui/test/writetoit.test.tsx` "a recorded answer is followed by what to do if the session that asked has stopped, uploaded or not, before and after the list lets the question go" c5f4474ab2a0
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't under an answer that wasn't recorded, or of which bunki can't tell" 800ba0af0bf4
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes once the list shows the session working, and comes back when it stops again" 6aa4d0f683d0
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there once the session says that it's done for now, will resume by itself or isn't running" ba3a4e4d53cb
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session can't be written to: it's gone, off the list, or takes no message" 6111d535bee6
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session is stopped on something in its conversation" e7c26482c3e9
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session waits until nothing else is open on the card, and is there once for two answers" 7d5b365a018e
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session is on a child session's own card, and not under its parent's" 0544783e233d
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes while the connection is lost, when no message gets through, and is back after that" f722e287d075
 - test: `core/internal/api/failedpress_test.go` "TestAPressWithNoListingSendsNothingAndTheNextSendsOnce" 4308958deac2
 
 ### see-which-need-blocks
