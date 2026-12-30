@@ -408,9 +408,11 @@ but in a text field it's the system's own editing key and is left alone. The bro
 meaning is stopped only where the page's applies, so K does nothing here while a window has
 no field. In a prompt with `aria-modal`, which has to be answered first, neither does. The field and the fold button name their key in their hover text (`keyName`).
 
-One press of Escape closes one thing, in this order: the card beside a row, the list laid
-over the main area, the header's menu or the question before a removal, what's typed in the
-search, then what the view does with it. A pane in the conversation's place goes right after
+One press of Escape closes one thing, in this order: the card beside a row, the menu
+under the workspace's name, the list laid over the main area, the header's menu or the question
+before a removal, what's typed in the search, then what the view does with it. Frame and the
+question leave an Escape to the workspace's menu while it's open (`menuOpen`, `MenuOpen`), also
+while the session is being removed. A pane in the conversation's place goes right after
 the list, unless the focus is in a field that holds something. While the list or a pane
 covers the question it takes no Escape, unless the session is being removed. Each
 listener that used the press calls `preventDefault`, and the next one leaves a press with
@@ -480,9 +482,8 @@ reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
 rail in both views, the Waiting screen, Overview, and a conversation with
 what its session ran hidden and shown. The top bar also has
-the window's workspace, a button that leads to the Workspaces screen, and two icons: Refresh
-and, in the app, New window, which opens a window without a workspace. An icon's word is in the
-button, drawn past its edge and cut off, so it's read out and found by its text. While the window
+the window's workspace, a button that opens the menu under it (below). It has no
+button that reads again: a read that failed is made again by itself. While the window
 chooses its workspace the main area
 shows the Workspaces screen instead of Overview or a conversation. The main area
 otherwise shows
@@ -504,13 +505,51 @@ there. A start handed over from another window always opens its session.
 ## The Workspaces screen, and a window that changes its workspace
 
 `ui/src/Chooser.tsx` draws the screen in both kinds of window. App opens it with
-`openWorkspaces`, which also reads the workspaces again. A window that has no workspace, or whose
+`openWorkspaces`, which also reads the workspaces again unless a read is out. A window that has no workspace, or whose
 workspace is gone, shows it by itself (`choosing`), with "Which workspace should this window show?"
-or the sentence that says it's gone. The menu has Workspaces there too. Refresh reads the workspaces
-again while the screen shows. A read that fails before the page has had any is said on the screen
+or the sentence that says it's gone. The list's menu has Workspaces there too, and a press
+on it while the screen shows reads them at once. A read that fails before the page has had any is said on the screen
 (`notRead`); one that fails later leaves the last lines. Make a workspace isn't drawn while the page
 has no list and one is being read: the lines come where it would stand, so each would drop a press
-for 700 ms (`settle.tsx`). After a failed read, Refresh takes it away again until that read ends.
+for 700 ms (`settle.tsx`). After a failed read, that press takes it away again until its read ends.
+
+`ui/src/WorkspaceMenu.tsx` is the workspace's name in the title bar and the menu under it: the
+workspaces, a line, and the ways after it, New window (only where the page can open one) and All
+workspaces, which opens the screen. A further way is one more line in `ways`. How it opens, closes and
+is moved in is `ui/src/openMenu.ts`, which the menu in a conversation's header uses too. Its
+entries wait the 700 ms wherever a new list puts them, as `settle.tsx` does for every key but those it
+names. In a menu the person has just opened they take a press at once: `settle.tsx` lets a click's own
+changes through, so the arrow keys open the menu with a click on its button, and by themselves where a
+button that just came, as the three dots do, takes none yet. Only the header's menu closes when a list
+or a pane covers the main area (`outOfReach`). The own workspace's entry only closes the menu. The bar
+lies over the page while the menu is open (`.topbar:has(.workspace-menu)`), and can't be dragged then,
+since a drag region takes the press that would close the menu.
+
+`ui/src/workspaceReads.ts` has the workspaces read again 5 seconds after each read has ended, while
+the menu, the screen or the new-session form shows, and on any screen while the last read brought no
+list or one without the window's own workspace (`amiss` in App.tsx). Each read runs
+`niwa workspace list` once. The reads go on in a window without the focus. They rest while the page is
+hidden, and from `IDLE_MS` (`presence.ts`) after the last input or focus. The next one, or the page
+coming back into sight, reads at once. The desktop app's windows aren't throttled in the background,
+so a minimized one counts as in sight, and it's the five minutes that end its reads. At all other
+times the workspaces are read once as the window gets the focus or comes back into sight, if the last
+read is 5 seconds old, and on no timer: a window with nothing wrong has no niwa process started for it.
+So a workspace renamed while its window keeps the focus has its old name there until the next of these
+reads. One more comes when the window's last session leaves the list (`useReadOnceEmptied`), since the
+session list doesn't say that niwa no longer lists the workspace: once per change, not for an empty
+list with a problem, and in a hidden page only once it's in sight. A window whose workspace had no
+sessions hears of it with the next of the other reads. And one comes when a workspace that niwa couldn't
+read, and so left out, can be read again (`askWorkspaces` in `ui/src/unread.ts`), in a hidden page also
+only once it's in sight. After a failure the timer makes it again, not each session list.
+A read that nobody asked for and that finds niwa not ready leaves an open form as it is
+(`keepsForm` in NewTask.tsx). These reads say nothing by themselves: an answer equal to the last
+changes nothing on the page, and one that misses no workspace the last one had doesn't ask for a new
+session list (`hear` in `ui/src/unread.ts`), or "niwa no longer lists the workspace" would go and come
+back with each of them.
+
+New window leaves this window's workspace in the page's storage (`OPENER_KEY` in
+`ui/src/windowWorkspace.ts`). A window that opens without a workspace takes it out as its page loads,
+and marks that workspace's line until it has one of its own. It counts for 20 seconds.
 
 `choose` in App.tsx changes the workspace without loading the page again, so what a session or a
 start left behind outlives it. An answer that comes late must look at what the window shows by
@@ -595,13 +634,12 @@ While it's out of the list Start can't be pressed and the form says why
 (`cannotStart`): the session list's own words when niwa can't read it, else that
 it isn't in niwa's list now. One that's listed though niwa can't read its session
 records takes a start, as bunki-core does. While the chosen workspace is missing
-or has a problem, opening the form reads the workspaces again, and so does the
-session list of each of the timer's turns while it's open, one read at a time. A
-turn's read that fails, or that finds niwa couldn't list its workspaces, leaves
-the form as it is, and the next turn makes another. A list asked for over a
-workspaces document starts none, however long it takes, or the two would go
-round without a pause. An answer older than one already taken is dropped
-(`readWorkspaces`). The Run as choice is the person's too: a read never changes
+or has a problem, opening the form reads the workspaces again; while it's open
+they're read every few seconds anyway (`workspaceReads.ts`). Such a read that
+fails, or that finds niwa couldn't list its workspaces, leaves the form as it is,
+and another is made. One that brings a failing setup item takes the form's place
+with Overview and the band, as bunki-core refuses starts then. An answer older
+than one already taken is dropped (`readWorkspaces`). The Run as choice is the person's too: a read never changes
 it, though the form shows, and sends, Plain request in a workspace that doesn't
 offer it.
 
