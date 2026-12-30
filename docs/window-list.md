@@ -815,7 +815,8 @@ then send that answer or cancel, with Escape too. Before it's sent the window sh
 reason, and scrolls just far enough to show it. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
 another question closes the first, and a question that changed or went meanwhile takes no answer.
 The window then says what came of it: that it's answered, that it wasn't recorded and why, or that
-it can't tell. It gives the machine to answer on or the command to run when it knows them, or
+it can't tell. Under an answer that was recorded it also says to write to the session that asked if
+that has stopped, while it can be written to and is stuck or in a state bunki can't tell. It gives the machine to answer on or the command to run when it knows them, or
 koto's usual command, said to be that, and a second try where one may help and the question hasn't
 changed. That stays until the person presses Dismiss or answers again, and it's there again when they come back from another workspace. Leaving
 the screen drops only an answer that wasn't sent yet and the plain word that one was recorded. When it

@@ -23,13 +23,15 @@ export interface Said {
 
 // Asked is what the sentences need to know of the question: its identity, whether
 // it's still in the list, whether it was read again since the press, whether its
-// options are offered under the sentence, and an earlier answer to it that may be recorded.
+// options are offered under the sentence, an earlier answer to it that may be recorded, and
+// whether to say what to do when the session that asked has stopped.
 export interface Asked {
   identity: string;
   open: boolean;
   reread?: boolean | undefined;
   offered?: boolean | undefined;
   earlier?: ShownText | undefined;
+  writeToIt?: boolean | undefined;
 }
 
 // quoted is an answer's label as a sentence names it, whole when it's there.
@@ -37,6 +39,9 @@ export const quoted = (t: ShownText) => `"${whole(t)}"${t.shortened && t.full_te
 
 // PENDING is what a person types to answer in the session that asked.
 export const PENDING = "/shirabe:pending";
+
+// WRITE_TO_IT ends as the row of a Stuck session does (STUCK_ADVICE in rowSentences.ts).
+export const WRITE_TO_IT = "If the session that asked has stopped, write to it to get it going.";
 
 const IN_SESSION = "Answer in the session that asked.";
 const STAYS_OPEN = "The question stays open.";
@@ -90,12 +95,12 @@ export function noMore(p: Pressed): boolean {
 
 // saidOf puts what came of a press into sentences. label is the answer that was
 // pressed, which every sentence names that has "Try again" under it.
-export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, offered, earlier }: Asked): Said {
+export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, offered, earlier, writeToIt }: Asked): Said {
   const yours = `Your answer ${quoted(label)}`;
   const stays = open ? [STAYS_OPEN] : [];
   switch (p.result) {
     case "recorded": {
-      const lines = [`You answered ${quoted(label)}.`, "If you change your mind, say so in the session that asked."];
+      const lines = [`You answered ${quoted(label)}.`, ...(writeToIt === true ? [WRITE_TO_IT] : []), "If you change your mind, say so in the session that asked."];
       if (p.notUploaded !== true) {
         return { lines: [...lines, ...(p.uploadUnknown === true ? ["bunki can't tell whether the answer was uploaded."] : [])] };
       }

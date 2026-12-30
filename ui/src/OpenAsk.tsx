@@ -205,8 +205,10 @@ interface Props {
   // answer, and off that nothing can be sent just now.
   gone?: boolean | undefined;
   off?: boolean | undefined;
-  // beside is a button of the card's for the row under an answer's result (AskAnswer).
+  // beside is a button of the card's for the row under an answer's result, and writeToIt adds a sentence
+  // to the words of a recorded one (AskAnswer).
   beside?: ReactNode;
+  writeToIt?: boolean | undefined;
   // clipboard is where Copy puts a line; the browser's by default.
   clipboard?: Clipboard | undefined;
   // hint is what the closed ask leaves out, for the button's hover text, which
@@ -227,7 +229,7 @@ interface Props {
 // Its buttons take no press for a moment after they appear or move
 // (CardPlace), so nothing that arrives above an ask opens, closes or copies
 // one that wasn't aimed at.
-export function OpenAsk({ identity, need, unchecked, state, onState, onAnswer, gone = false, off = false, beside, clipboard, hint, about }: Props) {
+export function OpenAsk({ identity, need, unchecked, state, onState, onAnswer, gone = false, off = false, beside, writeToIt, clipboard, hint, about }: Props) {
   const detailsId = useId();
   const { open, all } = state;
   const content = need.content ?? UNREAD;
@@ -286,6 +288,7 @@ export function OpenAsk({ identity, need, unchecked, state, onState, onAnswer, g
           off={off}
           commandLine={(command) => <CopyLine text={command} name={COPY_COMMAND} result={resultOf("run")} onCopy={() => void copy("run", command)} />}
           beside={beside}
+          writeToIt={writeToIt}
         />
       )}
       {open && (
