@@ -310,6 +310,33 @@ test("Escape closes the title bar's menu before it goes back from the enlarged p
   });
 });
 
+test("Escape closes the title bar's menu alone, with the conversation expanded and under a list laid over it", async () => {
+  const menus = (page: Page) => byClass(page.root, "workspace-menu").length;
+  await withSession(1280, async (page) => {
+    await page.click(wide(page));
+    const name = one(page.root, "topbar-workspace");
+    await page.click(name);
+    assert.equal(menus(page), 1);
+    await key(name, page, "Escape");
+    assert.deepEqual([menus(page), page.left, look(page), says(page), page.view], [0, "bar", "folded", "Bring back the list and the pane", "conversation"]);
+    same(page.focused, name, "the focus isn't back on the name");
+    await key(name, page, "Escape");
+    assert.equal(page.view, "overview");
+  });
+  await withSession(480, async (page) => {
+    const name = one(page.root, "topbar-workspace");
+    await page.click(name);
+    // A press on the title bar puts the list away, so only the key lays it over
+    // the page while the menu is open.
+    await page.send(name, new FakeEvent("keydown", { key: "b", ctrlKey: true }));
+    assert.deepEqual([menus(page), page.left], [1, "over"]);
+    await key(name, page, "Escape");
+    assert.deepEqual([menus(page), page.left, page.view], [0, "over", "conversation"]);
+    await key(name, page, "Escape");
+    assert.deepEqual([page.left, page.view], ["bar", "conversation"], "the next one is the list's");
+  });
+});
+
 test("Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed", async () => {
   const made = new Core();
   const usual = made.fetch;

@@ -228,6 +228,7 @@ the list has been read.
 - test: `ui/test/workspacereads.test.tsx` "an entry takes a press at once in a menu the person has just opened, by pointer or by key" 2e6b25eb3a2c
 - test: `ui/test/workspacereads.test.tsx` "a double-click on the name opens no window and changes no workspace" 396b5187561b
 - test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it goes back from the enlarged pane" d645648d3ce3
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu alone, with the conversation expanded and under a list laid over it" a9c3e1adc7ed
 - test: `ui/test/workspacereads.test.tsx` "a list that comes late to an open menu takes no press where it puts the entries, for a moment" cb5212a9eef7
 - test: `ui/test/workspacereads.test.tsx` "a workspace that's gone, and an empty list, are said once and stand through the reads" 44ae2813160c
 - test: `ui/test/workspacemenu.test.tsx` "the menu has the workspaces with the window's own marked, a line, New window and All workspaces, in that order" 32b7f7167a79
