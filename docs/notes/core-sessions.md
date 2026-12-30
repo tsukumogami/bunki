@@ -968,7 +968,8 @@ What isn't known, and what follows:
 - An agent started under a name that was stopped in the middle of its work, with no
   word of that in its record, has nothing that says so. It reads working while its
   session does. So does one that has ended but has no small file, or one that's torn
-  or too big, since nothing else says that it was started under a name.
+  or too big: the `status` of its call's result isn't asked whether it was started
+  under a name.
 - Whether the harness ever gives an agent more on an `attachment` line right after an
   end. It would read as ended until its next `user` or `assistant` line.
 - Whether a later call's result names an agent too. If the starter's record is
@@ -985,7 +986,8 @@ What isn't known, and what follows:
   queued twice counts. Whether that happens isn't known.
 - An agent whose own record can't be read can't be told to have gone back to work
   after its end: it keeps the end that was read. One started under a name has no end
-  then, and reads working while its session does.
+  once its record has changed and can't be read, and reads working while its session
+  does.
 - With no notice, `finished` or `stoppedByUser` also hides that an agent was given
   more and works again.
 - With no agents' folder at all, a session whose only launch still waits for its

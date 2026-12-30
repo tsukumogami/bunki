@@ -528,7 +528,7 @@ func TestAgentsNamedWithANotice(t *testing.T) {
 }
 
 // The name alone says that an agent was started under one, whatever else is in its
-// small file. Its own record then comes before the marks there.
+// small file. A last line that ended its turn then comes before the marks there.
 func TestAgentsNamedByTheirSmallFile(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("name", 1, 9, map[string]any{"name": "a name"})
@@ -544,7 +544,8 @@ func TestAgentsNamedByTheirSmallFile(t *testing.T) {
 	h.step("a turn's end beside the mark", "byhand", "finished", at(20))
 }
 
-// An agent keeps no end from before once its own record can't be read.
+// An agent started under a name keeps no end from before once its record has grown
+// and can't be read.
 func TestAgentsNamedWithAnUnreadableRecord(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads every file")
