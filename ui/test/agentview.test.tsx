@@ -135,6 +135,8 @@ test("an agent that left the list says so, also while its conversation can still
   }
   // What's wrong with its own record comes first.
   assert.equal(last(view(list(agent("b")), talk({ trouble: "unreadable" }))), "bunki couldn't read this agent's conversation.");
+  // So does a lost connection: the list is then an old one.
+  assert.equal(last(view(list(agent("b")), talk(), { lost: true })), last(view(list(agent("a")), talk(), { lost: true })));
 });
 
 test("a lost connection shows no state, and says so", () => {

@@ -117,8 +117,9 @@ class FakeCore {
   // callsSince lists the list and conversation reads made since call n.
   // The step read runs beside them on its own guard, and the needs reads on
   // their own 5-second cycle; test/steps.test.tsx and test/needs.test.tsx
-  // cover them, so they're left out here, and so is the change count read
-  // every second, which test/changes.test.tsx covers.
+  // cover them, so they're left out here, and so are the change count read
+  // every second, which test/changes.test.tsx covers, and the agents' list, which
+  // test/agents.test.ts and test/agentpane.test.tsx cover.
   callsSince(n: number): string[] {
     return this.calls
       .slice(n)

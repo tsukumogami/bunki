@@ -1056,8 +1056,10 @@ says "Running" and nothing. One sent to the background has the dotted ring of
 Files are counted by the name bunki-core gives. One outside the session's folder
 comes as its bare name, so two such files of one name count as one.
 
-Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
-row that can be opened is a button, and gives its kind and all its calls' ids.
+Without `onOpen` the rows are plain text: no button, no focus and no chevron. Only the
+row of an agent the page knows can be pressed then too (An agent's row in the
+conversation). `App` passes no `onOpen` yet: it's for the Output tab (#599). A row that
+can be opened is a button, and gives its kind and all its calls' ids.
 
 `Conversation` hands `open`, the id of the open call, and `onOpen` down to `Rows`. Only
 the item that lists that call gets `open`, so a press draws the item it opens and the
@@ -1298,8 +1300,8 @@ with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
 Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with the
 way back, the whole name and the state, stays at the top of whatever scrolls it.
 Under it stands what the agent was asked at its start and by whom, then its
-conversation, drawn by the main conversation's own `Items`, and a last line that says
-where to write, since an agent takes no messages. There's no `WorkingLine`, as in the
+conversation, drawn by the main conversation's own `Items`, and a last line, which says
+where to write while the agent is in the list, since an agent takes no messages. There's no `WorkingLine`, as in the
 design: the row of the call at work says "Running" and the last line "Still working.", so
 it would say the same a third time. Hiding what the session ran hides it here too. Going back
 gives the focus to the row that was pressed, puts the list where it was, and scrolls
@@ -1338,8 +1340,8 @@ reads only while something watches it.
 
 `AgentsTab` takes `onOpen`, which opens a call of the opened agent's, and `open`, the
 id of the call that's open. `onOpen` gets the pressed row, the agent's id and its
-`AgentTalk`, and has to stay the same function, or every item is drawn again. Without
-it the agent's rows can't be pressed. The row of a call that started an agent the page
+`AgentTalk`, and has to stay the same function, or every item is drawn again. Nothing
+passes the two yet, nor calls `AgentTalk.again`: they're for the Output tab (#599). The row of a call that started an agent the page
 can't match goes to the list of agents instead. `AgentTalk.again` reads the held
 window at once, for a call the core no longer knows, and says whether that worked and
 which items came. It joins a read under way, and nothing repeats it. Whoever asks has

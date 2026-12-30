@@ -3,7 +3,7 @@ import { AgentMark, agentWord } from "./AgentMark";
 import { agentState, orderAgents, useAgents, type AgentRow, type AgentsRead } from "./agents";
 import { AgentsHere, type Here } from "./agentsHere";
 import { AgentView, type OpenCall } from "./AgentView";
-import { scrollerOf } from "./scroller";
+import { nearestScroller } from "./scroller";
 import { settles } from "./settle";
 
 // The conversation says beside the pane that the connection is lost, so the tab
@@ -63,7 +63,7 @@ function useKeptPlace(rows: readonly AgentRow[] | null, place: RefObject<Place>)
   const listed = rows !== null;
 
   useLayoutEffect(() => {
-    const scroller = listed && box.current !== null ? scrollerOf(box.current) : null;
+    const scroller = listed && box.current !== null ? nearestScroller(box.current) : null;
     if (scroller === null) {
       return;
     }

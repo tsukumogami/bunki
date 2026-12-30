@@ -53,8 +53,10 @@ interface Props {
   // each change.
   onToolsShown?: ((shown: boolean) => void) | undefined;
   // open is the id of the call that's open beside the conversation, and onOpen
-  // a press on a row that can be opened; without it none can. It has to stay one
-  // function, or every item is drawn again.
+  // a press on a row that can be opened. Without it only the row of an agent the
+  // page knows can be pressed, which App relies on: it passes neither yet, they're
+  // for the Output tab (#599). onOpen has to stay one function, or every item is
+  // drawn again.
   open?: string | undefined;
   onOpen?: ((row: Pressed) => void) | undefined;
   // scroller is the main area, which the conversation fills. A key that
@@ -299,7 +301,7 @@ interface BodyProps {
   working: boolean;
   earlier?: Earlier | undefined;
   // open is the id of the call that's open, and onOpen a press on a row that can
-  // be opened. Without onOpen no row can.
+  // be opened. Without onOpen only the row of an agent the page knows can.
   open?: string | undefined;
   onOpen?: ((row: Pressed) => void) | undefined;
   onFold: () => void;

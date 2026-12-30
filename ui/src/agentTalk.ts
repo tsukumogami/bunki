@@ -112,7 +112,7 @@ export class AgentTalk {
   // came. The core then knows the calls in it again. A request joins the read
   // that's under way, and none is made again because of its answer. While nothing
   // is read, with nobody watching or the window hidden, it says at once that it
-  // didn't work.
+  // didn't work. Nothing on the page calls it yet: it's for the Output tab (#599).
   readonly again = (): Promise<Again> => {
     if (!this.reading()) {
       return Promise.resolve(NOT_READ);

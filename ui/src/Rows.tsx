@@ -127,7 +127,8 @@ function useRowKeys(rows: readonly CallRow[]): string[] {
 // Rows draws one run of calls. more is how many calls came before those in
 // list. live says the session is Working or Waiting on you and the page still
 // hears from it: without that, a call with no result can't be told to run.
-// Without onOpen nothing can be opened, and the rows are plain text. open is
+// Without onOpen the rows are plain text, but for that of an agent the page
+// knows, which has a press of its own. open is
 // the id of the call that's open: the row that holds it shows so, also once
 // more calls have joined it. onFold is told before the earlier rows open or
 // close, so that who scrolls can leave the button where it is.

@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ITEM_ATTRIBUTE } from "./conversationOrder";
+import { AT_END, ITEM_ATTRIBUTE } from "./conversationOrder";
 import type { CallFact, Item } from "./types";
 
 // Unfolded holds the calls whose runs a person unfolded, for a conversation that
@@ -27,9 +27,6 @@ export function useUnfolded(list: readonly CallFact[]): [all: boolean, turn: () 
     },
   ];
 }
-
-// AT_END is how far from the end still counts as the end, in pixels.
-const AT_END = 4;
 
 // Line is the line a person reads at the upper edge of a conversation: the item
 // that holds it, how far down that item it is, in pixels, and the item's width

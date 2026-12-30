@@ -9,7 +9,7 @@ import { useReadingPlace } from "./conversationOrder";
 import { Icon } from "./Icon";
 import { Unfolded, useKeptLine } from "./linePlace";
 import type { Pressed } from "./Rows";
-import { scrollerOf } from "./scroller";
+import { nearestScroller } from "./scroller";
 import { settles } from "./settle";
 import type { AgentState } from "./types";
 
@@ -77,7 +77,8 @@ function askedBy(starter: AgentRow["starter"], session: string): string | undefi
 // starter stay when it leaves the list or the list can't be read, also while the
 // pane shows another tab, but its state doesn't. The state is undefined while the
 // list is being read: that isn't yet to say it can't be told. left says that the list
-// was read and doesn't have the agent, since the core cuts a long one.
+// was read and doesn't have the agent, since the core cuts a long one. What stays
+// is written into opened while this draws: nobody watches those two fields.
 function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentState | undefined; starter: AgentRow["starter"]; left: boolean } {
   const { id } = opened;
   const row = useMemo(() => (read.kind === "list" ? orderAgents(read.agents).find((r) => r.agent.id === id) : undefined), [read, id]);
@@ -97,9 +98,11 @@ function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentS
 // agents, which stay in view, then who asked it for what, its conversation, and
 // where to write to it. It reads through talk, and what it knows of the agent
 // comes from read. onOpen opens a call of the agent's, and open is the id of the
-// one that's open. Without onOpen its rows can't be pressed. callsShown shows what
-// the agent ran, as in the session's own conversation. It takes the focus when
-// takesFocus says the person has just pressed for it, on the row that had it.
+// one that's open; nothing passes them yet, they're for the Output tab (#599).
+// Without onOpen only the row of an agent the page knows can be pressed. callsShown
+// shows what the agent ran, as in the session's own conversation. When takesFocus
+// says that the person has just pressed for this agent, the focus goes to its All
+// agents button.
 export function AgentView({
   opened,
   session,
@@ -133,7 +136,7 @@ export function AgentView({
   // What the view is put in scrolls it. This stands before useReadingPlace, which
   // looks at the column as it's drawn.
   useLayoutEffect(() => {
-    column.current = box.current === null ? null : scrollerOf(box.current);
+    column.current = box.current === null ? null : nearestScroller(box.current);
   }, []);
   const { folding } = useReadingPlace(column, cards);
   useKeptLine(box, column, opened, items);
