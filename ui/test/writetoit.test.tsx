@@ -194,9 +194,12 @@ test("a recorded answer is followed by what to do if the session that asked has 
 
 test("the sentence about a stopped session isn't under an answer that wasn't recorded, or of which bunki can't tell", async () => {
   const ends: [string, () => Response][] = [
-    ["not recorded", () => reply(200, { ...RECORDED, result: "not_recorded", reason: "unreachable", try_again: true })],
+    // Each reason has words of its own (saidOf in ui/src/answerWords.ts).
+    ...["update_koto", "passed_on", "settings", "elsewhere", "store_mismatch", "upload_owed", "unreachable", "timeout", "throttled", "denied", "unreadable", "copied_home", "closed", "not_taken", "a reason the page doesn't know"].map(
+      (reason): [string, () => Response] => [`not recorded: ${reason}`, () => reply(200, { ...RECORDED, result: "not_recorded", reason })],
+    ),
+    ["not recorded, with a second try", () => reply(200, { ...RECORDED, result: "not_recorded", reason: "unreachable", try_again: true })],
     ["another answer stands", () => reply(200, { ...RECORDED, result: "not_recorded", reason: "other_answer", answer: "Send back" })],
-    ["closed", () => reply(200, { ...RECORDED, result: "not_recorded", reason: "closed" })],
     ["already answered", () => reply(200, { ...RECORDED, result: "answered", answer: "Send back" })],
     ["can't tell", () => reply(500, {})],
     ["not sent", () => reply(503, {})],
@@ -232,12 +235,13 @@ test("the sentence about a stopped session goes once the list shows the session 
   }
 });
 
-test("the sentence about a stopped session isn't there once the session says that it's done for now, will resume by itself or isn't running", async () => {
+test("the sentence about a stopped session isn't there once the session says that it's done for now, will resume by itself, isn't running or hasn't stopped", async () => {
   const armed = (kind: string): WaitDoc => ({ status: "ok", armed: true, wait: { recorded_at: "2026-11-30T10:00:00Z", activity_hook: "seen", items: [{ kind, met: false }], ended_at: null } });
   const states: [string, Partial<Core>][] = [
     ["its turn ended, and somebody sits at it", { mode: "interactive" }],
     ["it waits for its next instruction", { wait: armed("next-instruction") }],
     ["it will resume", { wait: armed("checks") }],
+    ["its wait says it hasn't stopped, before the list shows it working", { wait: { status: "not_stopped" } }],
     ["not running", { tasks: [session("lead", { mark: "not_running" })] }],
   ];
   for (const [name, state] of states) {
@@ -260,29 +264,39 @@ test("the sentence about a stopped session isn't there while the session can't b
     ["takes no message", [session("lead", { can_message: false }), session("other")]],
     ["takes no message, in a state nobody can tell", [session("lead", { can_message: false, mark: "unknown" }), session("other")]],
   ];
-  for (const [name, tasks] of left) {
-    await onWaiting({ tasks: [session("lead"), session("other")] }, async (page) => {
+  // The card keeps the session as it was, so from "unknown" that copy would still say so.
+  for (const mark of ["your_turn", "unknown"] as const) {
+    for (const [name, tasks] of left) {
+      await onWaiting({ tasks: [session("lead", { mark }), session("other")] }, async (page) => {
+        await page.answer();
+        await gone(page);
+        assert.equal(times(page.root), 1);
+        page.core.tasks = tasks;
+        await page.read();
+        assert.match(said(page.root)[0] ?? "", /^You answered/, `${mark}, then ${name}`);
+        assert.equal(times(page.root), 0, `${mark}, then ${name}`);
+      });
+    }
+  }
+});
+
+test("the sentence about a stopped session isn't there while the session is stopped on something in its conversation", async () => {
+  const stops: [string, Partial<TaskEntry>][] = [
+    ["a permission", { wait: { kind: "permission", card: false } }],
+    ["a question", { wait: { kind: "question", card: false } }],
+    ["something with no kind", {}],
+  ];
+  for (const [name, stop] of stops) {
+    await onWaiting({}, async (page) => {
       await page.answer();
       await gone(page);
       assert.equal(times(page.root), 1);
-      page.core.tasks = tasks;
+      page.core.tasks = [session("lead", { mark: "waiting", ...stop })];
       await page.read();
       assert.match(said(page.root)[0] ?? "", /^You answered/, name);
       assert.equal(times(page.root), 0, name);
     });
   }
-});
-
-test("the sentence about a stopped session isn't there while the session is stopped on something in its conversation", async () => {
-  await onWaiting({}, async (page) => {
-    await page.answer();
-    await gone(page);
-    assert.equal(times(page.root), 1);
-    page.core.tasks = [session("lead", { mark: "waiting", wait: { kind: "permission", card: false } })];
-    await page.read();
-    assert.match(said(page.root)[0] ?? "", /^You answered/);
-    assert.equal(times(page.root), 0);
-  });
 });
 
 test("the sentence about a stopped session waits until nothing else is open on the card, and is there once for two answers", async () => {
