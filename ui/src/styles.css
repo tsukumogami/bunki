@@ -1690,6 +1690,12 @@ code,
   color: var(--on-accent);
 }
 
+/* A double click's second press goes to the box under the arrow, which keeps the
+   focus in the field; on a disabled button it would take the focus away. */
+.message-send[data-sending] {
+  pointer-events: none;
+}
+
 .message-send:disabled {
   background: var(--hover);
   color: var(--ink-3);

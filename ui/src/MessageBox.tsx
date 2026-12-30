@@ -480,7 +480,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // before the field is drawn again, and put back right after. An empty field
   // has none to keep.
   const drawn = useRef({ text, ahead: 0 });
-  const caret = useRef<{ start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"]; under: number } | null>(null);
+  const caret = useRef<{ start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"]; scrollTop: (area: HTMLTextAreaElement) => number } | null>(null);
   useLayoutEffect(
     () =>
       drafts.subscribe(() => {
@@ -491,7 +491,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           return;
         }
         const by = (d.ahead ?? 0) - drawn.current.ahead;
-        caret.current = { start: area.selectionStart + by, end: area.selectionEnd + by, direction: area.selectionDirection, under: area.scrollHeight - area.scrollTop };
+        const top = area.scrollTop;
+        const under = area.scrollHeight - top;
+        caret.current = {
+          start: area.selectionStart + by,
+          end: area.selectionEnd + by,
+          direction: area.selectionDirection,
+          // A text put in front moves the words down, one put after them doesn't.
+          scrollTop: (now) => (by === 0 ? top : now.scrollHeight - under),
+        };
       }),
     [drafts, taskId],
   );
@@ -502,7 +510,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     caret.current = null;
     if (area !== undefined && kept !== null) {
       area.setSelectionRange(kept.start, kept.end, kept.direction);
-      area.scrollTop = area.scrollHeight - kept.under;
+      area.scrollTop = kept.scrollTop(area);
     }
   }, [drafts, taskId, text]);
 
@@ -592,6 +600,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             title={arrowSays(turn)}
             aria-label="Send"
             disabled={!canSend(text, sending, lost)}
+            data-sending={sending ? "true" : undefined}
             onClick={(e: MouseEvent) => {
               // Without a modifier the form's own submit sends.
               if (e.metaKey || e.ctrlKey) {

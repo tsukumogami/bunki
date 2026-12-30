@@ -3,6 +3,7 @@
 // left. The whole page is rendered into the fake DOM (see dom.ts) against a
 // fake core whose answers a test can hold up.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
@@ -1082,4 +1083,43 @@ test("a message handed back whose text comes only after the send was refused goe
     assert.equal(boxText(root), "heron\n\nwren\n\nkestrel");
     assert.equal(warnings(root), 1);
   });
+});
+
+for (const [where, during] of [["in front of", true], ["after", false]] as const) {
+  test(`a text that comes back ${where} the typed words leaves them where they're read in a field that scrolls`, async (t) => {
+    const core = new Core();
+    core.sendAnswer = LATER;
+    await withPage(t, core, async (root) => {
+      const answered = during ? await pressedWith(root, core, "heron") : async () => {};
+      if (!during) {
+        await open(root, "a");
+      }
+      await type(root, "grey\nlittle\nwren");
+      const el = likeAField(root, 5, 5);
+      // Lines of 24 pixels.
+      Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 24 * String(boxText(root)).split("\n").length });
+      el.scrollTop = 24;
+      if (!during) {
+        core.hold("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
+        await poll(t);
+      }
+      await answered();
+      assert.equal(boxText(root), during ? "heron\n\ngrey\nlittle\nwren" : "grey\nlittle\nwren\n\nkestrel");
+      assert.equal(el.scrollTop, during ? 24 + 2 * 24 : 24);
+    });
+  });
+}
+
+test("a press on the arrow goes to the box under it while a message is on its way, and to the arrow again after", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  await withPage(t, core, async (root) => {
+    const arrow = () => root.querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Send");
+    const answered = await pressedWith(root, core, "heron");
+    assert.equal(arrow()?.getAttribute("data-sending"), "true");
+    await answered();
+    assert.equal(arrow()?.getAttribute("data-sending"), null);
+  });
+  const css = readFileSync("src/styles.css", "utf8");
+  assert.match(css, /\.message-send\[data-sending\] \{\s*pointer-events: none;/);
 });
