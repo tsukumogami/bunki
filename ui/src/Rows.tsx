@@ -4,6 +4,7 @@ import { useAgentOfCall } from "./agentOfCall";
 import { Icon } from "./Icon";
 import { agentMark, earlierCount, joinCalls, rowState, rowWords, type CallRow, type Words } from "./callRows";
 import { useUnfolded } from "./linePlace";
+import { useRowMark } from "./rowMark";
 import type { CallFact } from "./types";
 
 // Pressed is what a press on a row gives: the row's kind, which says where it
@@ -80,7 +81,8 @@ function pressOf({ row, onOpen }: RowProps): (() => void) | undefined {
 }
 
 function RowView(props: RowProps) {
-  const { row, live, open } = props;
+  const { row, live } = props;
+  const open = useRowMark(props.open);
   return <Line shape={<Icon name={row.kind === "read" || row.kind === "change" ? "file" : "run"} small />} words={rowWords(row)} state={rowState(row, live)} open={open} onPress={pressOf(props)} />;
 }
 
@@ -91,8 +93,9 @@ function RowView(props: RowProps) {
 // on its way, and "Can't tell" when it can't be read. Once a list was read and has
 // no single agent for the call, its own word stands.
 function AgentRowView(props: RowProps) {
-  const { row, open } = props;
-  const { agent, state: own, list, lost, shown, open: openAgent, row: element } = useAgentOfCall(row.id);
+  const { row } = props;
+  const { agent, state: own, list, lost, open: openAgent, row: element } = useAgentOfCall(row.id);
+  const open = useRowMark(props.open, agent?.id);
   const live = props.live && !lost;
   const call = row.calls[0]?.state;
   const doubted = own === undefined && list !== "read" && (call === "done" || (call === "running" && lost));
@@ -103,7 +106,7 @@ function AgentRowView(props: RowProps) {
       shape={<AgentMark state={silent ? undefined : (state ?? agentMark(row, live))} />}
       words={agent === undefined ? rowWords(row) : { text: agent.name }}
       state={silent ? "" : state === undefined ? rowState(row, live) : agentWord(state)}
-      open={open || shown}
+      open={open}
       onPress={agent === undefined ? pressOf(props) : openAgent}
       row={element}
     />
@@ -137,8 +140,9 @@ function useRowKeys(rows: readonly CallRow[]): string[] {
 // Without onOpen the rows are plain text, but for that of an agent the page
 // knows, which has a press of its own. open is
 // the id of the call that's open: the row that holds it shows so, also once
-// more calls have joined it. onFold is told before the earlier rows open or
-// close, so that who scrolls can leave the button where it is.
+// more calls have joined it, unless something else was opened since (rowMark.ts).
+// onFold is told before the earlier rows open or close, so that who scrolls can
+// leave the button where it is.
 //
 // It's drawn again only when one of these changes, so who draws it has to hand
 // over the same list, onOpen and onFold as long as they mean the same, and live

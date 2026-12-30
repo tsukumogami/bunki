@@ -44,13 +44,13 @@ interface Props {
   // with the list and keeps what's typed.
   find?: ReactNode;
   // list draws the sessions. picked is for it to call as the person picks
-  // one: it puts away a list laid over the main area, and says whether there
-  // was one.
-  list: (picked: () => boolean) => ReactNode;
+  // one: it puts away a list or a pane laid over the main area.
+  list: (picked: () => void) => ReactNode;
   main: RefObject<HTMLElement | null>;
   // pane is what the pane beside a conversation holds. Without one there's no
-  // pane and no button for it.
-  pane?: { tabs: readonly [PaneTab, ...PaneTab[]]; session: string } | undefined;
+  // pane and no button for it. onShown is told whether the pane is there or folded
+  // away. It has to stay the same function.
+  pane?: { tabs: readonly [PaneTab, ...PaneTab[]]; session: string; onShown?: ((shown: boolean) => void) | undefined } | undefined;
   children: ReactNode;
 }
 
@@ -131,6 +131,8 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
   const paneShown = paneHolds === undefined ? "none" : pane.shown;
   const covered = paneShown === "over";
   const beside = paneShown === "beside";
+  const onPaneShown = paneHolds?.onShown;
+  useLayoutEffect(() => onPaneShown?.(covered || beside), [onPaneShown, covered, beside]);
 
   // before is what the button that expands the conversation comes back to: the
   // last arrangement in this workspace that left the conversation less room.
@@ -463,8 +465,8 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
   }, []);
 
   const picked = useCallback(() => {
-    const away = putAway("picked");
-    return uncover() || away;
+    putAway("picked");
+    uncover();
   }, [putAway, uncover]);
   // An item puts away what lies over the place it leads to.
   const places = items.map((item) => ({

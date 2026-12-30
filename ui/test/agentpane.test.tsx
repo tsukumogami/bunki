@@ -120,12 +120,12 @@ test("the row of a call that started an agent has the agent's name and state, an
     same(page.focused, back(page), "the focus goes to the agent");
     assert.equal(agentRow(page).getAttribute("aria-current"), "true");
     await page.click(tab(page, "Steps"));
-    assert.equal(agentRow(page).getAttribute("aria-current"), null, "marked only while the pane shows the agent");
+    assert.equal(agentRow(page).getAttribute("aria-current"), "true", "it's still the row opened last");
     tab(page, "Agents").focus();
     await page.click(tab(page, "Agents"));
     same(page.focused, tab(page, "Agents"), "an agent that shows again takes no focus");
     await page.click(back(page));
-    assert.equal(agentRow(page).getAttribute("aria-current"), null);
+    assert.equal(agentRow(page).getAttribute("aria-current"), "true", "beside the list of agents too");
   });
 });
 
@@ -138,6 +138,7 @@ test("without room the agent covers the conversation, and going back gives the f
       assert.ok(inPane(page)?.hasClass("over"));
       assert.ok(one(page.root, "main").hasClass("covered"));
       same(page.focused, back(page), "the focus goes to the agent");
+      assert.deepEqual(rows(page).map((e) => e.getAttribute("aria-current")), ["true", null], "marked under the pane that covers it");
       if (leave === "button") {
         const leaves = elements(page.root).find((e) => e.localName === "button" && e.textContent === BACK) as FakeElement;
         leaves.focus();
@@ -147,6 +148,7 @@ test("without room the agent covers the conversation, and going back gives the f
       }
       assert.ok(inPane(page) === undefined);
       same(page.focused, agentRow(page), `back by ${leave}`);
+      assert.deepEqual(rows(page).map((e) => e.getAttribute("aria-current")), [null, null], "no row is marked once the pane has gone");
     });
   }
 });
@@ -444,6 +446,23 @@ test("a row that can't be matched to an agent opens none and claims no more than
       assert.equal(shape(agentRow(page)), "mark compact mark-working");
     });
   }
+});
+
+test("a row that can't be matched to an agent opens the list of agents, and then no row is marked", async () => {
+  const made = core();
+  made.agents.set("one", [
+    { id: "a1", name: "first", call: "c1", state: "finished" },
+    { id: "a2", name: "second", call: "c1", state: "working" },
+  ]);
+  await withAgents(1600, made, async (page) => {
+    const marks = () => rows(page).map((e) => e.getAttribute("aria-current"));
+    await page.click(rows(page)[1] as FakeElement);
+    assert.deepEqual(marks(), [null, "true"], "an output was opened");
+    await page.click(agentRow(page));
+    assert.equal(tab(page, "Agents").getAttribute("aria-selected"), "true");
+    assert.equal(byClass(page.root, "agent-row").length, 2, "the list shows both");
+    assert.deepEqual(marks(), [null, null], "the output isn't the one opened last any more");
+  });
 });
 
 // opensHeld presses the agent's row with the next answer about the agents held

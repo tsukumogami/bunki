@@ -440,12 +440,14 @@ for (const blank of ["", " "]) {
         assert.notEqual(names(page).indexOf("upload tests"), before, "the row moved");
         for (let i = 1; i <= presses; i++) {
           clock.now += 30;
-          await page.send(page.row("upload tests"), new FakeEvent("click", { timeStamp: clock.now, clientX: 50, clientY: 210, detail: i }));
+          const click = new FakeEvent("click", { timeStamp: clock.now, clientX: 50, clientY: 210, detail: i });
+          await page.send(page.row("upload tests"), click);
+          assert.ok(!click.defaultPrevented && !click.stopped, `press ${i} was dropped`);
         }
-        // A second click on an open session's row leaves it, wherever it comes.
+        // A second click on an open session's row changes nothing.
         const open = byClass(page.side, "task").find((e) => e.getAttribute("aria-current") === "true")?.getAttribute("data-settles");
-        assert.equal(open, presses === 1 ? "row:tests" : undefined, `${presses} presses, ${typed} ms after the name was typed`);
-        assert.equal(page.view, presses === 1 ? "conversation" : "overview");
+        assert.equal(open, "row:tests", `${presses} presses, ${typed} ms after the name was typed`);
+        assert.equal(page.view, "conversation");
       });
       t.mock.restoreAll();
     }

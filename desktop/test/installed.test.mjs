@@ -77,6 +77,7 @@
 // is there again after a quit; and the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
 // controls work, every edge and a corner resize, and the close control quits.
+// Dragged in as far as it goes, the window stops at the app's smallest size.
 //
 // Then a task's permission requests, raised as the harness raises them (the
 // exact command from the plugin's hooks.json, run through sh -c against the
@@ -3169,10 +3170,10 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
 
 // Overview, in the window itself: what it shows on opening, the main
 // area ending 8 pixels from the window's right edge, the keyboard's way through the
-// page with the design's outline on every stop, the three ways home, and
+// page with the design's outline on every stop, the two ways home, and
 // the new-session form in the main area. Nothing here asks another origin
 // for anything.
-test("the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home", async (t) => {
+test("the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark and Esc go home, where a second click on a row doesn't", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -3372,14 +3373,25 @@ test("the window opens on Overview, the keyboard reaches every control with its 
     assert.equal(await selectedRows(), 0, `${key} on the wordmark left a row marked selected`);
   }
 
-  // A second click on the selected session's row goes home.
+  // After a second click on the selected session's row its conversation still shows, and
+  // so it does after a double-click and Enter.
   await row.click();
   await conversation.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await box.inputValue(), "typed and not sent", "the message box didn't keep its unsent text");
-  await row.click();
+  for (const [what, press] of [
+    ["a second click", () => row.click()],
+    ["a double-click", () => row.dblclick()],
+    ["Enter", () => row.press("Enter")],
+  ]) {
+    await press();
+    await sleep(300);
+    assert.equal(await view(), "conversation", `${what} on the selected row`);
+    assert.equal(await selectedRows(), 1, `${what} on the selected row left it unselected`);
+    assert.equal(await box.inputValue(), "typed and not sent", `${what} on the selected row lost the unsent text`);
+  }
+  await wordmark.click();
   await overview.waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await view(), "overview", "a second click on the selected row");
-  assert.equal(await selectedRows(), 0, "a second click on the row left it marked selected");
+  assert.equal(await selectedRows(), 0, "a click on the wordmark left a row marked selected");
 
   // The form: the list's New session button shows it in the main area, never
   // beside a conversation and never in the rail, with its fields in order.
@@ -4130,4 +4142,38 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   const how = await Promise.race([exited, sleep(5_000).then(() => "timeout")]);
   assert.notEqual(how, "timeout", "the close control didn't quit the app within 5 seconds");
   assert.ok(await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", Math.max(0, closedAt + 5_000 - Date.now())), "a bunki process outlived the close control");
+});
+
+// Under MIN_SIZE Send can leave the window (docs/notes/ui-views.md). This drags the
+// real window, as a person would: the setup band's case in the smallest window sets
+// only the page's size, so it passes with no limit on the window. The size is changed
+// in MIN_SIZE, which this case follows.
+test("the window can't be dragged narrower or lower than the app's smallest size", async (t) => {
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { app, proc, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const id = appWindow(proc.pid);
+  const start = { x: 200, y: 50, w: MIN_SIZE.width + 300, h: MIN_SIZE.height + 160 };
+  xdo("windowsize", id, start.w, start.h);
+  xdo("windowmove", id, start.x, start.y);
+  assert.ok(await waitFor(() => sameBox(contentBox(id), start), 5_000), `the window has no room to shrink: ${JSON.stringify(contentBox(id))}`);
+
+  // The bottom-right corner, held just inside the page's edge or just outside it, as in
+  // the case above, and dragged to 250 pixels short of the smallest size each way.
+  for (const inset of [2, -4]) {
+    const was = contentBox(id);
+    const corner = { x: was.x + was.w - 1 - inset, y: was.y + was.h - 1 - inset };
+    await xdrag(corner, { x: was.x + MIN_SIZE.width - 250, y: was.y + MIN_SIZE.height - 250 });
+    if (!sameBox(contentBox(id), was)) {
+      break;
+    }
+  }
+  const size = () => ({ width: contentBox(id).w, height: contentBox(id).h });
+  // A slow window manager may still be on its way there.
+  await waitFor(() => size().width === MIN_SIZE.width && size().height === MIN_SIZE.height, 3_000);
+  const now = size();
+  assert.ok(now.width < start.w && now.height < start.h, `dragging the corner in didn't make the window smaller: ${now.width}x${now.height}`);
+  assert.deepEqual(now, MIN_SIZE, `the window stopped at ${now.width}x${now.height}, not at MIN_SIZE: look at both minWidth and minHeight in desktop/src/main/window.ts, since on Linux losing one lets both go`);
+  await closeAndCheckGone(t, app, exited);
 });
