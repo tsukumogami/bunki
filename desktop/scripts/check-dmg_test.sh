@@ -608,6 +608,9 @@ for then in ours taken unreadable elsewhere; do
       if [ "$still" -ne 0 ]; then fail "check-dmg.sh says that the image is still attached ($then)"; fi
       ;;
   esac
+  if [ "$then" = elsewhere ] && ! grep -q "doesn't list .* after the attach" "$work/err"; then
+    fail "check-dmg.sh doesn't say why it can't detach the image by its path"
+  fi
 done
 
 # A caller reading hdiutil's output gets that alone, also after a busy try.

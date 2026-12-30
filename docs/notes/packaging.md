@@ -83,13 +83,14 @@ go through `scripts/hdiutil-retry.sh`, which tries a busy image (exit 16)
 again up to five times three seconds apart. A busy detach that only unmounted
 the image is tried again on the image's disk, and one that took the image off
 after all counts as done. When both of `check-dmg.sh`'s detaches by mount point
-fail, it detaches the image by its path. An image counts as gone only when
-`hdiutil info` succeeds and lists every image it says there is; an empty or
-incomplete answer is a failure, and nothing more is detached by path. When an
+fail, it detaches the image by its path, if `hdiutil info` listed it by that
+path after the attach. An image counts as gone only when `hdiutil info`
+succeeds and lists every image it says there is; an empty or incomplete answer
+is a failure, and nothing more is detached by path. When an
 hdiutil command fails for good, `hdiutil-retry.sh` keeps hdiutil's exit code
 and prints to stderr, after hdiutil's own message, the command, the code and
-what `hdiutil info` and `df -h` say. It refuses `-quiet`, which hides that message: send stdout to `/dev/null`
-instead. `scripts/check-dmg_test.sh` checks all of it but the length of the
+what `hdiutil info` and `df -h` say. It refuses `-quiet`, which hides that
+message: send stdout to `/dev/null` instead. `scripts/check-dmg_test.sh` checks all of it but the length of the
 wait against a stand-in hdiutil in the Linux job. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
 the Intel bunki-core, a bunki that can run as Node and a script setting
 `ELECTRON_DISABLE_SANDBOX`, and that
