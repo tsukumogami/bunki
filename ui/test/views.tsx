@@ -633,6 +633,7 @@ export const views: [string, ReactElement, Place?][] = [
   ...startNotices.map((notice): [string, ReactElement] => [`a start notice, ${notice.kind}`, <StartNoticeView notice={notice} />]),
   ["a start's warnings", <StartWarningsView warnings={{ lines: ["niwa: a repository was skipped"], leftOut: 1, cutShort: true }} onDismiss={noop} />],
   ["the make form", <MakeFormView fields={fields} making={false} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],
+  ["the make form, empty, with shirabe installed", <MakeFormView fields={{ name: "", repos: "", folder: "" }} making={false} notice={null} onChange={noop} onBack={noop} onSubmit={noop} skillsInstalled={true} />],
   ["the make form, refused fields", <MakeFormView fields={fields} errors={errors} making={true} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],
   ...makeNotices.map((notice): [string, ReactElement] => [`a make notice, ${notice.kind}`, <MakeNoticeView notice={notice} />]),
   ["a make, starting", <MakeView run={run("make", false)} />],
