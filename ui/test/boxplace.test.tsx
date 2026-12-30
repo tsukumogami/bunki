@@ -930,9 +930,9 @@ test("the end shows when a message that waits comes in the frame in which the bo
   });
 });
 
-// On a zoomed page heights end between pixels, and the browser rounds scrollTop to a pixel of
-// the screen. The end worked out from rounded heights is then up to 1.63 pixels off at 80
-// percent zoom.
+// On a zoomed page heights end between pixels, and the browser, it's assumed, rounds scrollTop
+// to a pixel of the screen. The end worked out from rounded heights is then up to 1.63 pixels
+// off at 80 percent zoom.
 test("the end shows when a message that waits comes in the frame in which the box got lower, on a zoomed page", async (t) => {
   await withLines(t, 7, 20, async (page, comes, emptied, at) => {
     const parts = items(20).map((item, i) => (i < 6 ? { ...item, text: PART } : item));
@@ -971,7 +971,7 @@ for (const [up, moved] of [
   });
 }
 
-for (const up of [4, 200]) {
+for (const up of [2.1, 4, 200]) {
   test(`a scroll up by ${up} pixels stands in the frame in which the box got lower and a message that waits comes`, async (t) => {
     await withLines(t, 7, 20, async (page, comes, emptied) => {
       let read = 0;

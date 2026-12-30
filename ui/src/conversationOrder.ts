@@ -540,11 +540,11 @@ export function useReadingPlace(
     let from = was === null ? 0 : Math.min(was.scrollTop, now.most);
     // It also does so when the column gets higher, as when the message box gets lower.
     // What came in the same frame is in now.most already, so back is where the end was
-    // without it. The two heights now.most comes from are each up to 0.5 off, and scrollTop,
+    // without it. The two heights was.most comes from are each up to 0.5 off, and scrollTop,
     // it's assumed, up to half a pixel of the screen: 0.63 at 80 percent zoom, so 1.63 in
-    // all. The most measured in Chrome is 1.56, so less than 2 counts. A view that stood
-    // over back wasn't scrolled by the browser. A low window stays as it was: the box
-    // scrolls there too.
+    // all. The most measured in Chrome is 1.56, so less than 2 counts. Nothing under 80
+    // percent is measured or covered: at 50 the sum reaches 2. A view that stood over back
+    // wasn't scrolled by the browser. A low window stays as it was: the box scrolls there too.
     if (was !== null && !now.low) {
       const grown = now.bottom - now.top - (was.bottom - was.top);
       const back = Math.max(0, was.most - grown);
