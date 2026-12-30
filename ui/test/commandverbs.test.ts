@@ -169,6 +169,18 @@ test("only a command that finished or failed is put into the past", () => {
   }
 });
 
+test("a command that failed never says that it worked", () => {
+  const either = ["Check", "Run", "Look", "Wait", "Compare", "Try", "Inspect", "Test", "Watch", "Search"];
+  for (const [written, past] of [...ALWAYS, ...BEFORE_A_SMALL_WORD]) {
+    const about = `${written} the import tests`;
+    assert.equal(row(about, "failed"), either.includes(written) ? `${past} the import tests` : about);
+    assert.equal(row(about, "done"), `${past} the import tests`);
+  }
+  assert.equal(row("Install the dependencies", "failed"), "Install the dependencies");
+  assert.equal(row("Make sure the page builds", "failed"), "Make sure the page builds");
+  assert.equal(row("Check the log and list the files", "failed"), "Check the log and list the files");
+});
+
 test("an agent's description and another tool's stay as written", () => {
   for (const kind of ["agent", "other", "read", "change"] as const) {
     assert.equal(row("Check the old format", "done", kind), "Check the old format", kind);

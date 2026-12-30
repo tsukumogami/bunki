@@ -70,16 +70,17 @@ function sharedFolder(files: readonly string[]): string | undefined {
 }
 
 // rowWords is what a row says it did. A command's own description has its first
-// word put into the past once it finished or failed, where commandVerbs.ts can. In
-// any other state, and for an agent, a description stays as it was written.
+// word put into the past once it finished or failed, where commandVerbs.ts can: a
+// failed one never says that it worked. In any other state, and for an agent, a
+// description stays as it was written.
 export function rowWords(row: CallRow): Words {
   const files = filesOf(row);
   const [file] = files;
   if (file === undefined) {
     const [call] = row.calls;
     const about = call?.about ?? "";
-    const ended = call?.state === "done" || call?.state === "failed";
-    return { text: row.kind === "command" && ended ? turned(about, "past") : about };
+    const to = call?.state === "done" ? "past" : call?.state === "failed" ? "failed" : undefined;
+    return { text: row.kind === "command" && to !== undefined ? turned(about, to) : about };
   }
   const text = row.kind === "change" ? "Changed" : "Read";
   if (files.length === 1) {

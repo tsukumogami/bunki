@@ -973,7 +973,9 @@ answer (`unheard`). One answer that bunki-core is busy isn't silence: what's sho
 until the next read. A second in a row counts as no answer. Descriptions are shown as somebody wrote them, but for the first
 word of a command's: "Run the import tests" says "Ran" in the row once the command
 finished or failed, and "Running" in the working line. `ui/src/commandVerbs.ts` lists
-the verbs with both forms, and says when one stays as written. The working line also
+the verbs with both forms, and says when one stays as written. A failed command's
+description also stays when the past would say that it worked, as in "Installed the
+dependencies". The working line also
 turns the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
 and it can't tell a description that reads the same ("Ran tests") from those.
 An agent at work says "Working" and one that ended well "Finished", where another call
