@@ -111,6 +111,7 @@ export function WaitingScreen({ rail, trees, asks, answering, onSelect, fetchFn,
       <WaitingWords band={band} waiting={waiting} className="home-empty" />
       <WaitingCards
         cards={cards}
+        sessions={arranged.placed}
         asks={asks}
         answering={answering}
         waits={waits}

@@ -494,6 +494,21 @@ An answer that was picked and withdrawn before it was sent counts too, by the sa
 gives the card its sentence (`withdrawn` in `ui/src/AskAnswer.tsx`).
 `ui/test/answeredcard.test.tsx` covers that.
 
+koto has a recorded answer, but a session that ended its turn may not hear of it, and nothing
+in bunki tells it. So the card says to write to the session if it has stopped (`WRITE_TO_IT` in
+`ui/src/answerWords.ts`), and ends as the row of a Stuck session does. `WaitingCards` decides
+where: only under an answer that was recorded, on the asking session's own card, once nothing else
+is open there, and while the session is listed, takes messages, and is Stuck or in a state nobody can
+tell (`mayHaveStopped`), as in the first moments after its turn ended. A session that works or
+resumes by itself needs no message, and one that replied or isn't running may be done. Under a
+parent's card there's no session to write to: the one that asked is gone, takes no messages or isn't
+listed. "This question was already answered" and "Another answer stands" go without it, since nobody
+knows whether the session heard of that answer. The sentence follows the state the session has now,
+and nothing is remembered: a session that works and stops again has it again. That state comes from
+the list (`sessions`), not from the card's item, which keeps its session as it was when koto's list
+last had the question.
+`ui/test/writetoit.test.tsx` covers that.
+
 A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter
 that's still down sends nothing, and Cancel or Escape puts it back on that option. It also
 scrolls the screen as far as it takes to show the whole confirmation with Cancel's outline, or its
