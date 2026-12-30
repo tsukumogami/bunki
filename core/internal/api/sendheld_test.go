@@ -27,8 +27,10 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
-// slowNiwa takes each retask, says so on entered, and answers once let is closed or
-// the retask's context ends.
+// slowNiwa takes each retask and says so on entered. It answers the first once let is
+// closed or the retask's context ends, and any later one at once: a test that lets the
+// first go only after the other presses have ended would wait without end for a second
+// send, instead of counting it.
 type slowNiwa struct {
 	answer  niwarun.Answer
 	entered chan struct{}
@@ -44,8 +46,12 @@ func newSlowNiwa(answer niwarun.Answer) *slowNiwa {
 func (n *slowNiwa) take(ctx context.Context, call string) niwarun.Answer {
 	n.mu.Lock()
 	n.calls = append(n.calls, call)
+	first := len(n.calls) == 1
 	n.mu.Unlock()
 	n.entered <- struct{}{}
+	if !first {
+		return n.answer
+	}
 	select {
 	case <-n.let:
 		return n.answer
@@ -66,6 +72,14 @@ func (n *slowNiwa) asked() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return slices.Clone(n.calls)
+}
+
+// sentOnce fails with how many sends niwa got, when that isn't call alone.
+func (n *slowNiwa) sentOnce(t *testing.T, call, when string) {
+	t.Helper()
+	if got := n.asked(); !slices.Equal(got, []string{call}) {
+		t.Errorf("%s: %d sends where one was expected: %q, want %q", when, len(got), got, call)
+	}
 }
 
 // press asks for message of session id to be sent now.
@@ -362,6 +376,7 @@ func TestSendHeldTwiceSendsOnce(t *testing.T) {
 	if rec := press(t, srv, "d1", id, modeInterrupt, ""); rec.Code != 409 || !strings.Contains(rec.Body.String(), `"sending"`) {
 		t.Errorf("while it's being sent: %d %s, want 409 and sending", rec.Code, rec.Body.String())
 	}
+	niwa.sentOnce(t, "interrupt heron", "a second press while the first is on its way")
 	data, err := dir.ReadFile("held/d1.json", 1<<20)
 	if err != nil || !strings.Contains(string(data), `"state":"sending"`) {
 		t.Errorf("its file while niwa has it: %s, %v", data, err)
@@ -373,9 +388,7 @@ func TestSendHeldTwiceSendsOnce(t *testing.T) {
 	if rec := press(t, srv, "d1", id, modeInterrupt, ""); rec.Code != 404 {
 		t.Errorf("once it was delivered: %d %s, want 404", rec.Code, rec.Body.String())
 	}
-	if got := niwa.asked(); !slices.Equal(got, []string{"interrupt heron"}) {
-		t.Errorf("retask calls %q, want one", got)
-	}
+	niwa.sentOnce(t, "interrupt heron", "a press after the delivery")
 }
 
 // A bunki-core killed while niwa has the message finds it so at the next start.
@@ -421,9 +434,7 @@ func TestSendHeldFromManyWindowsAtOnce(t *testing.T) {
 	if code := <-codes; code != 200 {
 		t.Errorf("the first press gets %d, want 200", code)
 	}
-	if got := niwa.asked(); !slices.Equal(got, []string{"interrupt heron"}) {
-		t.Errorf("retask calls %q, want one", got)
-	}
+	niwa.sentOnce(t, "interrupt heron", "presses from many windows at once")
 }
 
 // Text held while the message is on its way waits on as a message of its own after a

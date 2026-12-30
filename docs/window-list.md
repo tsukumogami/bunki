@@ -1336,8 +1336,8 @@ windows send it, and one that can't go comes back to the box with the reason.
 - test: `ui/test/held.test.tsx` "${label} pressed from the keyboard leaves the focus in the message field as the buttons go" 50f324bc3dfd
 - test: `core/internal/api/sendheld_test.go` "TestSendHeldNow" efe5e3e1c110
 - test: `core/internal/api/sendheld_test.go` "TestSendHeldTakesOnlyTheSessionsOwnWaitingMessage" 04b05f065631
-- test: `core/internal/api/sendheld_test.go` "TestSendHeldTwiceSendsOnce" 2e666c048f74
-- test: `core/internal/api/sendheld_test.go` "TestSendHeldFromManyWindowsAtOnce" 9fd1cba8bc07
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldTwiceSendsOnce" 2bfaa869beb5
+- test: `core/internal/api/sendheld_test.go` "TestSendHeldFromManyWindowsAtOnce" 725007e5cad6
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes
   when the session replies to the message and the command was never let finish. Hosted tests
   can't show it: whether a turn really stops is up to niwa and Claude Code.
