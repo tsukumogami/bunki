@@ -504,8 +504,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // and not while an earlier round is still under way, so no older answer comes
   // after a newer one. A window read again keeps
   // its edges. When one can't be read, or comes with other edges, its calls
-  // can't be told to run any more, until a later read says more. A busy answer
-  // leaves it as it was.
+  // can't be told to run any more, until a later read says more. One busy answer
+  // leaves it as it was, a second in a row doesn't.
   const readParts = useCallback(
     async (id: string, generation: number) => {
       if (readingParts.current === generation) {
@@ -519,7 +519,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         const at = samePart(all, part);
         const now = all[at];
         // The page may have dropped the window meanwhile, or loaded it anew.
-        if (now === undefined || !goesOn(now) || (!r.ok && r.reason === "busy")) {
+        if (now === undefined || !goesOn(now)) {
           return true;
         }
         if (!r.ok && r.reason === "refused") {
@@ -528,9 +528,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         }
         const same = r.ok && r.value.status === "ok" && r.value.start === part.start && r.value.end === part.end;
         const next = same
-          ? { ...now, items: keepItems(now.items, r.value.items), awaited: awaitedIn(r.value.items, now.awaited), untold: false }
-          : { ...now, untold: true };
-        if (next.items !== now.items || next.untold !== now.untold) {
+          ? { ...now, items: keepItems(now.items, r.value.items), ...awaitedIn(r.value.items, now), busy: false, untold: false }
+          : !r.ok && r.reason === "busy"
+            ? { ...now, busy: true, untold: now.untold || now.busy }
+            : { ...now, busy: false, untold: true };
+        if (next.items !== now.items || next.untold !== now.untold || next.busy !== now.busy || next.unsure !== now.unsure) {
           keepParts(generation, all.map((p, i) => (i === at ? next : p)));
         }
         return true;
@@ -589,7 +591,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         setConversationState("gone");
         setConversationFailed(false);
       } else {
-        setConversationFailed(r.reason);
+        // One busy answer loses nothing. A second in a row may, as may one after
+        // a read that failed.
+        const { reason } = r;
+        setConversationFailed((was) => (was === false ? reason : "failed"));
       }
     },
     [fetchFn, onRefused, keepParts, readParts],
@@ -629,7 +634,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     setEarlierState("idle");
     if (r.value.end === before && r.value.start !== undefined) {
       const { items, start } = r.value;
-      keepParts(generation, [{ items, start, end: before, earlier: r.value.earlier === true, awaited: awaitedIn(items), untold: false }, ...now.parts]);
+      keepParts(generation, [{ items, start, end: before, earlier: r.value.earlier === true, ...awaitedIn(items), busy: false, untold: false }, ...now.parts]);
       return;
     }
     keepParts(generation, []);

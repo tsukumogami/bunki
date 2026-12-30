@@ -969,8 +969,8 @@ whole; of a longer run the last five show, under a button for the others.
 hears from it and that its record can be read. Without it a call with no result says "Can't tell how it ended",
 never "Running", and the working line names no call. The page hears nothing when the list can't be
 read, which makes the mark "Can't tell", or when the last read of the conversation got no
-answer (`unheard`). An answer that bunki-core is busy isn't silence: what's shown stays
-until the next read. Descriptions are shown as somebody wrote them, but for the first
+answer (`unheard`). One answer that bunki-core is busy isn't silence: what's shown stays
+until the next read. A second in a row counts as no answer. Descriptions are shown as somebody wrote them, but for the first
 word of a command's: "Run the import tests" says "Ran" in the row once the command
 finished or failed, and "Running" in the working line. `ui/src/commandVerbs.ts` lists
 the verbs with both forms, and says when one stays as written. The working line also
@@ -1018,7 +1018,8 @@ window together, and a round that's still under way isn't joined by a second. A 
 that can't be read again, or comes with other edges, shows "Can't tell how it ended" for
 those calls until a later read says more. It's also read on while bunki-core can't tell what
 became of a call the page saw running (`awaited`), since a prompt that came in between makes it
-say so and the result can still follow. A call sent to the background from an earlier part
+say so and the result can still follow. After twelve such reads in a row the page gives up
+(`UNSURE_READS`), as some calls never get a result. A call sent to the background from an earlier part
 says so for good: bunki-core looks for no notice of its end past the part's own.
 
 When the record of an open conversation goes, its messages and rows stay with

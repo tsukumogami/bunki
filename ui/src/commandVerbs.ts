@@ -72,7 +72,8 @@ const nounsToo = new Map(NOUNS_TOO.map((verb) => [verb[0], verb]));
 
 // NEXT finds what comes after a comma, a semicolon or a joining word. In lower
 // case and none of SMALL, it may be a second verb, which would be left behind:
-// "Checked the log and list the files".
+// "Checked the log and list the files". A capital mostly begins a name, as in "the
+// log and README.md", so it holds nothing up.
 const NEXT = /(?:[,;]\s*|\b(?:and|then|or|but)\s+)(\p{Ll}[\p{L}'-]*)/gu;
 
 // GOES_ON finds a full stop, a colon or a "&" with a space and more words after it:

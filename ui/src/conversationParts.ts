@@ -7,14 +7,17 @@ import type { CallFact, Conversation, Item } from "./types";
 // Part is one that Earlier messages loaded: its items, oldest first, the
 // cursors of its start and its end, and whether the record holds lines before
 // it. awaited are the ids of the calls the page saw at work in it and hasn't seen
-// end. untold says that it couldn't be read again as it was, so what it said of
-// a call at work may be over.
+// end, and unsure how many reads in a row left all of those untold. busy says that
+// the last read of it was answered busy. untold says that it couldn't be read again
+// as it was, so what it said of a call at work may be over.
 export interface Part {
   items: Item[];
   start: string;
   end: string;
   earlier: boolean;
   awaited: readonly string[];
+  unsure: number;
+  busy: boolean;
   untold: boolean;
 }
 
@@ -26,11 +29,17 @@ export function hasRunning(item: Item): boolean {
   return item.list?.some(isRunning) === true;
 }
 
-// awaitedIn is the ids of items' calls that may still get a result: those at work,
-// and those of was that can't be told now. bunki-core can't tell what became of a call
-// once a prompt came after it, and yet its result can still follow.
-export function awaitedIn(items: Item[], was: readonly string[] = []): string[] {
-  return items.flatMap((item) => (item.list ?? []).filter((c) => isRunning(c) || (c.state === "unknown" && was.includes(c.id))).map((c) => c.id));
+// UNSURE_READS is how many reads in a row wait for a call that can't be told, about
+// a minute's: some calls never get a result.
+export const UNSURE_READS = 12;
+
+// awaitedIn is which of items' calls may still get a result: those at work, and
+// those of was that can't be told now, for UNSURE_READS. bunki-core can't tell what
+// became of a call once a prompt came after it, and yet its result can still follow.
+export function awaitedIn(items: Item[], was: Pick<Part, "awaited" | "unsure"> = { awaited: [], unsure: 0 }): Pick<Part, "awaited" | "unsure"> {
+  const unsure = items.some(hasRunning) ? 0 : was.unsure + 1;
+  const mayEnd = (c: CallFact) => isRunning(c) || (c.state === "unknown" && unsure < UNSURE_READS && was.awaited.includes(c.id));
+  return { awaited: items.flatMap((item) => (item.list ?? []).filter(mayEnd).map((c) => c.id)), unsure };
 }
 
 // goesOn says that a part's calls can still change, so it has to be read again:

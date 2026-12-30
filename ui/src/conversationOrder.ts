@@ -267,26 +267,29 @@ const endOf = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight
 const startOf = (el: HTMLElement, card: Element) => el.scrollTop + card.getBoundingClientRect().top - el.getBoundingClientRect().top;
 
 // roomOver keeps the room over a conversation that's shorter than its column, or
-// gives it up. The room is what the first thing in it stands under, and what's
-// measured after counts the space that thing asks for itself.
-function roomOver(column: HTMLElement | null, keep: boolean): void {
+// gives it up, and says whether it did either. The room is what the first thing in
+// it stands under, and what's measured after counts the space that thing asks for
+// itself.
+function roomOver(column: HTMLElement | null, keep: boolean): boolean {
   const flow = column?.firstElementChild as HTMLElement | null | undefined;
   const first = flow?.firstElementChild;
-  if (!column || !flow || !first || typeof first.getBoundingClientRect !== "function") {
-    return;
+  if (!column || !flow || !first || typeof first.getBoundingClientRect !== "function" || (!keep && !flow.style.paddingTop)) {
+    return false;
   }
   const top = () => first.getBoundingClientRect().top;
   const before = top();
   if (keep) {
     const room = before - (column.getBoundingClientRect().top - column.scrollTop);
-    if (room >= 1) {
-      flow.style.paddingTop = `${room}px`;
-      flow.style.paddingTop = `${room - (top() - before)}px`;
+    if (room < 1) {
+      return false;
     }
-  } else if (flow.style.paddingTop) {
+    flow.style.paddingTop = `${room}px`;
+    flow.style.paddingTop = `${room - (top() - before)}px`;
+  } else {
     flow.style.paddingTop = "";
     scrollerOf(column).scrollTop += top() - before;
   }
+  return true;
 }
 
 function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
@@ -377,8 +380,7 @@ export function useReadingPlace(
   const note = useCallback((byItself = true) => {
     const el = column.current;
     let now = look(el, cards.current);
-    if (now !== null && following.current && now.end - now.scrollTop <= AT_END) {
-      roomOver(el, false);
+    if (now !== null && following.current && now.end - now.scrollTop <= AT_END && roomOver(el, false)) {
       now = look(el, cards.current);
     }
     const was = seen.current;

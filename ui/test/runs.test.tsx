@@ -281,6 +281,21 @@ test("a call the page saw at work is read on while bunki-core can't tell what be
   await page.read();
   assert.deepEqual(core.before(n), [], "it has ended");
 
+  await t.test("but not for good, when no result comes", async (t) => {
+    const core = twoParts();
+    const page = await opened(t, core);
+    await page.press("Earlier messages");
+    withCall(core, "unknown");
+    const n = core.reads.length;
+    for (let i = 0; i < 12; i++) {
+      await page.read();
+    }
+    assert.equal(core.before(n).length, 12);
+    await page.read();
+    await page.read();
+    assert.equal(core.before(n).length, 12, "it isn't read any more");
+  });
+
   await t.test("one that couldn't be told from the start isn't", async (t) => {
     const core = twoParts("unknown");
     const page = await opened(t, core);
@@ -307,11 +322,32 @@ test("while bunki-core is busy, a call goes on as it was", async (t) => {
       }
       await page.read();
       assert.deepEqual(shown(), before);
+      await page.read();
+      assert.ok(page.item("b1").textContent.includes(CANT_TELL), "a second busy answer in a row");
       core.fail = "no";
       core.failBefore = false;
       withCall(core, "failed");
       await page.read();
       assert.match(page.item("b1").textContent, /Failed/);
+    });
+  }
+});
+
+test("a busy answer after a read that failed doesn't say that a call runs", async (t) => {
+  for (const which of ["the latest part", "an earlier part"] as const) {
+    await t.test(which, async (t) => {
+      const core = twoParts();
+      const page = await opened(t, core);
+      await page.press("Earlier messages");
+      for (const answer of ["error", "busy"] as const) {
+        if (which === "the latest part") {
+          core.fail = answer;
+        } else {
+          core.failBefore = answer;
+        }
+        await page.read();
+        assert.ok(page.item("b1").textContent.includes(CANT_TELL), answer);
+      }
     });
   }
 });
