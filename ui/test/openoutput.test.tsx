@@ -314,6 +314,26 @@ test("a row that was parted is open where the call shown is, and the other part 
   });
 });
 
+test("a row of several calls that was parted is open where its first call is", async () => {
+  const [a, b] = FILES as [CallFact, CallFact];
+  const c = fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 });
+  const ways: [CallFact[], CallFact[], string][] = [
+    [[a], [b, c], "Read src/a.ts"],
+    [[a, b], [c], "Read 2 files"],
+  ];
+  for (const [first, second, words] of ways) {
+    const core = new Records();
+    core.record = [burst("b1", a, b, c)];
+    await opened(core, async (page) => {
+      await press(page, row(page, "Read 3 files"));
+      core.record = [burst("b1", ...first), says("m0", "One."), burst("b2", ...second)];
+      await page.poll();
+      assert.deepEqual(marked(page), [words]);
+      assert.ok(one(page.root, "output-title").textContent.includes(words), text(page));
+    });
+  }
+});
+
 test("a row whose call shown left what the page holds isn't marked, and a press opens what it has now", async () => {
   const core = new Records();
   const c = fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 });
