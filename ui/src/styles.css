@@ -1181,8 +1181,11 @@ code,
     flex-direction: column;
   }
 
+  /* The room for the strip is under the box already. A waiting card shows more of
+   * what it asks for this way. */
   .conversation-foot {
     flex: none;
+    padding-bottom: var(--s-1);
   }
 
   /* A short conversation still fills the window, with the box at the lower edge,
@@ -1690,7 +1693,7 @@ code,
  * eight (200px) at 640px, and grows evenly between. */
 @media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
   .message-field textarea {
-    max-height: calc(45vh - 88px);
+    max-height: calc(45vh - 112px);
   }
 }
 

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { checkCards, type CardView } from "./cardPlace";
-import { NOT_OPEN } from "./QuestionCard";
+import { NOT_OPEN, SESSION_REGION } from "./QuestionCard";
 
 // A conversation reads as a chat does: the oldest item first, the newest at
 // the end of a column that scrolls, then what waits on the person, and the
@@ -222,6 +222,35 @@ function reach(card: Element): number {
   return (Array.from(card.querySelectorAll("button")).at(-1) ?? card).getBoundingClientRect().bottom;
 }
 
+// lastLine is where the last line of el's text is, or undefined without any.
+function lastLine(el: Element): DOMRect | undefined {
+  for (const node of Array.from(el.childNodes).reverse()) {
+    if (node.nodeType !== TEXT) {
+      const found = lastLine(node as Element);
+      if (found !== undefined) {
+        return found;
+      }
+    } else if ((node.nodeValue ?? "").trim() !== "") {
+      // The tests' DOM has no ranges.
+      if (typeof document.createRange !== "function") {
+        return el.getBoundingClientRect();
+      }
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return Array.from(range.getClientRects()).at(-1);
+    }
+  }
+  return undefined;
+}
+
+// unread says no whole line of what a request or a question asks shows under top. Its
+// buttons come after those words, so the last line is the one to look at.
+function unread(card: Element, top: number): boolean {
+  const words = Array.from(card.querySelectorAll(`div[aria-label="${SESSION_REGION}"]`)).at(-1) ?? card.querySelectorAll("pre")[0];
+  const line = words && lastLine(words);
+  return line !== undefined && line.top < top;
+}
+
 // look measures the column; null under a DOM that lays nothing out.
 function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | null {
   if (column === null || typeof column.getBoundingClientRect !== "function" || !(column.scrollHeight >= 0)) {
@@ -373,7 +402,9 @@ export interface ReadingPlace {
 // The end is where the column's end meets the lower edge, and the box comes
 // after it. The field a person types in stays where it is as long as it's in view,
 // however it got there, and what arrives goes up from there. Without the focus in
-// one, the box stays once they've scrolled on to it. As a
+// one, the box stays once they've scrolled on to it. A request or a question that
+// comes then shows from its start if no whole line of what it asks would show: the
+// field may leave the view, and the next key brings it back. As a
 // window gets low or stops being low, a view at the end stays there, and else
 // what's being read keeps its distance from the upper edge.
 //
@@ -581,6 +612,12 @@ export function useReadingPlace(
           el.scrollTop += by;
         }
       }
+    }
+    // The person at the box of a low window keeps their place as a card comes, unless
+    // no line of what it asks is in view there.
+    const came = now.low && following.current && was !== null ? now.cards.find((card) => !was.cards.includes(card) && waits(card)) : undefined;
+    if (came !== undefined && unread(came, now.top)) {
+      el.scrollTop = Math.min(now.most, startOf(el, came));
     }
     if (folded.current) {
       folded.current = false;

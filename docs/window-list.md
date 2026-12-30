@@ -823,7 +823,7 @@ sessions have had such lines since.
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a92b3072cf3d
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 566c9273bb7d
 - test: `core/internal/permreq/permreq_test.go` "TestLinesKeepTheNewest200" 8b7499c1ef9c
 - hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
   prompt and the reply are both there, in order. Hosted tests can't show it: they write the
@@ -872,10 +872,14 @@ waits for an answer, and goes to that. At the end the conversation goes on with 
 and sending a message goes there too, except in a low window for someone who scrolled on to the
 message box. In a low window the lines under the header, the messages and the message
 box scroll as one, the header stays, and what arrives while someone types there leaves the field where it is.
+Only a request or a question none of whose words would show then comes into view from its start.
 
 - test: `ui/test/boxplace.test.tsx` "on a low window a conversation shows its end over the strip, follows it, and stays with the line being read" a0713013e46f
-- test: `ui/test/boxplace.test.tsx` "on a low window a card that arrives while the person types moves neither the field nor the view to itself, and no key in the field answers it" f0453a0f18dc
-- test: `ui/test/boxplace.test.tsx` "on a low window ${tall} high with ${count} on it, ${name} coming while the person types leaves the field where it is" e79a3b192de9
+- test: `ui/test/boxplace.test.tsx` "on a low window a card that arrives while the person types moves neither the field nor the view to itself, and no key in the field answers it" eb423a847253
+- test: `ui/test/boxplace.test.tsx` "on a low window ${tall} high with ${count} on it, ${name} coming while the person types leaves the field where it is" df365ae1d016
+- test: `ui/test/boxplace.test.tsx` "on a low window ${name} that comes under a person at the box shows from its start when none of its words would show, and the focus stays in the field" 5ecce22c4b98
+- test: `ui/test/boxplace.test.tsx` "on a low window a request leaves a person who scrolled up where they read, ${name}" 1eeebcbd9301
+- test: `ui/test/boxplace.test.tsx` "at 480x320 a whole line of a request's command shows over Allow once with the field in view, with ${draft}" c00cc2670214
 - test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" d5a18f38746c
 - test: `ui/test/misclick.test.tsx` "the button to the newest end takes no press for 700 ms after it comes" 811dd45b9736
 - test: `ui/test/boxplace.test.tsx` "scrolled up with a long message cut by the upper edge, another width leaves the first item whose start shows where it is" 67e453d66d76
@@ -1067,6 +1071,7 @@ can be sent, then in a short line that the message may have arrived, then the ot
 and last the whole warning that it may have arrived.
 
 - test: `ui/test/boxplace.test.tsx` "all of a notice's text shows in the conversation, with the view and the focus, and goes again${low ? ", also on a low window" : ""}" 8279ffef9d64
+- test: `ui/test/boxplace.test.tsx` "the view stays at the end as another text takes the place of ${what}, with Show all under both" 911dc42d16aa
 - test: `ui/test/boxplace.test.tsx` "with two whole texts open in the conversation, ${goes} goes and the other stays where it's read" 7392a70c81fe
 - test: `ui/test/drafts.test.tsx` "a short line that a text may have arrived stands first, over a long newer refusal and the whole warning" 8d13ae02db8b
 - test: `ui/test/held.test.tsx` "a warning that a message may have arrived is said in one short line where other notices stand with it, and in full where it's alone" d2e654b40d02
@@ -1144,7 +1149,7 @@ was sent.
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" 3ac0db30469d
 - test: `ui/test/held.test.tsx` "why a message is held follows the session: one that worked and now waits says it waits" e5e06ac88cb4
 - test: `ui/test/settle.test.tsx` "${wide} wide, a click meant for Interrupt and send now declines nothing within ${SETTLED} ms of the button saying Decline and send" ec7e4b4da500
-- test: `ui/test/boxplace.test.tsx` "nothing stands under the message field, and the styles give 20 pixels under it in every window" 4bb0af24e731
+- test: `ui/test/boxplace.test.tsx` "nothing stands under the message field, and the styles give 20 pixels under it, or 4 on a low window" 0d169f529abd
 - test: `ui/test/boxplace.test.tsx` "the field and the arrow stay where they are as the session starts, works, waits and ends its turn, with a text and without" a2eb14b07fd8
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
@@ -1286,7 +1291,7 @@ hover and with the focus on it.
 - test: `ui/test/waitingcount.test.tsx` "the count, the rows, the Waiting screen and Overview say the same, before an answer and after it" 251cedf6057f
 - test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 087caf149694
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session says so and reads the conversation again" f9224b721be8
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a92b3072cf3d
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 566c9273bb7d
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 22066cbae6aa
 - test: `ui/test/permission.test.tsx` "Allow once posts allow and reads the conversation again" 08631bc05c8e
 - test: `ui/test/permission.test.tsx` "Deny on a shortened card posts deny without Show all" 8cdf8121f221
@@ -1399,7 +1404,7 @@ open by the time bunki-core has the press, the message stays and nothing is decl
 the field afterwards. While a session waits in its terminal, a message waits for the turn's end; it
 can't be sent by declining from here, and only "Withdraw" stands under it.
 
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a92b3072cf3d
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 566c9273bb7d
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 05c8704ea707
 - test: `core/internal/api/sendheld_test.go` "TestSendHeldNow" efe5e3e1c110
 - test: `ui/test/waiting.test.tsx` "the box of a Waiting task offers nothing that declines the wait, and Send says a message waits" 3544ca8d12ac

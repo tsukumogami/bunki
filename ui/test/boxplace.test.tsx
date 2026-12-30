@@ -1209,13 +1209,34 @@ for (const [what, lost, says] of [
 const LOW_VIEW = 320;
 const SEEN = LOW_VIEW - STRIP;
 
+// A permission card's parts as Chrome draws them: what's over its words, a line of
+// them, and what's from there to the next part. Allow once is ALLOW under the last line.
+const CARD_PARTS: Record<string, number> = { label: 60, "text-line": 20, actions: 78 };
+const ALLOW = 23;
+const TEN_LINES = Array.from({ length: 10 }, (_, i) => `make part-${i}`).join("\n");
+
+// asDrawn is heightOf with a permission card as high as its words make it.
+const asDrawn: Heights = (el) => {
+  if (el.hasClass("permission-card")) {
+    return undefined;
+  }
+  const part = Object.keys(CARD_PARTS).find((name) => el.hasClass(name));
+  return part === undefined ? heightOf(el) : CARD_PARTS[part];
+};
+
 // withLow opens a conversation in a low window, where the lines, the column and
 // the box scroll as one under the header.
-async function withLow(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>): Promise<void> {
-  await withPage(t, start, async (page) => {
-    await page.sized(true, LOW_VIEW);
-    await body(page);
-  });
+async function withLow(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>, heights: Heights = heightOf): Promise<void> {
+  await withPage(
+    t,
+    start,
+    async (page) => {
+      await page.sized(true, LOW_VIEW);
+      await body(page);
+    },
+    VIEW,
+    heights,
+  );
 }
 
 test("on a low window a conversation shows its end over the strip, follows it, and stays with the line being read", async (t) => {
@@ -1325,11 +1346,11 @@ test("on a low window a card that arrives while the person types moves neither t
     await page.poll({ items: items(22) });
     assert.equal(page.top(field), at, "messages go up from the box");
     page.held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
-    await page.poll({ items: items(22), card });
+    await page.poll({ items: items(22), card: { ...card, text: TEN_LINES } });
     assert.ok(page.shown("held"), "the waiting message came at the conversation's end too");
     assert.equal(page.top(field), at, "the field stays");
     assert.ok(page.layout.rect(page.shown("permission-card")).bottom <= at, "the card is over the box");
-    assert.equal(page.newest()?.textContent, WAITING_ON_YOU);
+    assert.ok(page.newest() === undefined, "its buttons are in view, so nothing leads to it");
     for (const key of ["Enter", " "]) {
       for (const type of ["keydown", "keyup"]) {
         const event = new FakeEvent(type, { key, shiftKey: key === "Enter" });
@@ -1342,12 +1363,118 @@ test("on a low window a card that arrives while the person types moves neither t
     assert.ok(dom.document.activeElement === field && page.field() === field, "the focus stays in the field");
     assert.equal(page.typed(), "half a");
     assert.deepEqual(page.posted, [], "nothing was answered or sent");
+    await page.wholeTo(300);
+    assert.equal(page.newest()?.textContent, WAITING_ON_YOU);
     await page.fire(page.newest()!, "click");
     await settle();
     assert.equal(page.top(page.shown("permission-card")), HEADER, "the button leads to the card's start");
     dom.document.activeElement = dom.document.body;
-  });
+  }, asDrawn);
 });
+
+// A refusal keeps its place in the box as a request comes, and takes room from it.
+const refusedOf = (heights: Heights, lines: number): Heights => (el) => (el.hasClass("message-notes") ? 20 * lines : heights(el));
+for (const [name, lines, asks] of [
+  ["a request", 6, { card }],
+  ["a question", 6, { question }],
+  ["a question, with no refusal there,", 0, { question }],
+] as const) {
+  test(`on a low window ${name} that comes under a person at the box shows from its start when none of its words would show, and the focus stays in the field`, async (t) => {
+    await withLow(t, { items: items(20) }, async (page) => {
+      const field = page.field();
+      if (lines > 0) {
+        page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" };
+        await page.type("and the docs");
+        await page.submit();
+      }
+      await page.wholeTo(Number.MAX_SAFE_INTEGER);
+      dom.document.activeElement = field;
+      const at = page.top(field);
+      await page.poll({ items: items(22) });
+      assert.equal(page.top(field), at, "messages go up from the box");
+      await page.poll({ items: items(22), ...asks });
+      assert.equal(page.top(page.shown("question" in asks ? "question-card" : "permission-card")), HEADER, "from its start, under the header");
+      assert.ok(dom.document.activeElement === field && page.field() === field, "the focus stays");
+      if (lines > 0) {
+        assert.equal(page.typed(), "and the docs");
+        assert.ok(page.text().includes("The session is busy."), "and so does the refusal");
+      }
+      dom.document.activeElement = dom.document.body;
+    }, refusedOf(asDrawn, lines));
+  });
+}
+
+for (const [name, lines] of [["with a refusal in the box", 6], ["with none", 0]] as const) {
+  test(`on a low window a request leaves a person who scrolled up where they read, ${name}`, async (t) => {
+    await withLow(t, { items: items(20) }, async (page) => {
+      if (lines > 0) {
+        page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" };
+        await page.type("and the docs");
+        await page.submit();
+      }
+      dom.document.activeElement = page.field();
+      await page.wholeTo(300);
+      const read = page.top(page.item("m5"));
+      await page.poll({ items: items(20), card });
+      assert.equal(page.top(page.item("m5")), read);
+      assert.equal(page.newest()?.textContent, WAITING_ON_YOU);
+      dom.document.activeElement = dom.document.body;
+    }, refusedOf(asDrawn, lines));
+  });
+}
+
+// lengthOf reads a length of the stylesheet, in pixels, for a window tall pixels high.
+function lengthOf(value: string | undefined, tall: number): number {
+  const calc = /^calc\(([0-9]+)vh - ([0-9]+)px\)$/.exec(value ?? "");
+  if (calc !== null) {
+    return (Number(calc[1]) / 100) * tall - Number(calc[2]);
+  }
+  const token = /^var\((--[a-z0-9-]+)\)$/.exec(value ?? "");
+  const px = /^([0-9.]+)px$/.exec(token === null ? (value ?? "") : (new RegExp(`${token[1]}: ([^;]+);`).exec(readFileSync("src/tokens.css", "utf8"))?.[1] ?? ""));
+  assert.ok(px !== null, `a length this test can't read: ${value}`);
+  return Number(px[1]);
+}
+
+// At 480x320 Chrome ends the header at 107. The field's border and padding and the
+// room over it are from the stylesheet too, as is the room under it; the card's
+// parts are Chrome's (CARD_PARTS).
+for (const [draft, wants] of [["an empty field", 32], ["a long draft", 1000]] as const) {
+  test(`at 480x320 a whole line of a request's command shows over Allow once with the field in view, with ${draft}`, async (t) => {
+    const low = 320;
+    const header = 107;
+    const [over, side] = (valueOf(".conversation-foot", "padding", null) ?? "").split(" ");
+    assert.deepEqual([over, side], ["6px", "20px"]);
+    const [inTop, , inBottom] = (valueOf(".message-box > .message-field", "padding", null) ?? "").split(" ");
+    const under = lengthOf(valueOf(".conversation-foot", "padding-bottom", LOW_WINDOW) ?? valueOf(".conversation-foot", "padding", null)?.split(" ")[2], low);
+    const least = lengthOf(valueOf(".message-field textarea", "min-height", null), low);
+    const most = lengthOf(valueOf(".message-field textarea", "max-height", LOW_WINDOW), low);
+    const field = Math.max(least, Math.min(wants, most)) + lengthOf(inTop, low) + lengthOf(inBottom, low) + 2;
+    const columnEnd = lengthOf(valueOf(".conversation-column", "padding", null)?.split(" ")[2], low);
+    const above = columnEnd + lengthOf(over, low);
+    const heights: Heights = (el) => (el.hasClass("conversation-head") ? header : el.hasClass("message-field") ? above + field + under : asDrawn(el));
+    for (const text of ["make", TEN_LINES]) {
+      await withPage(
+        t,
+        { items: items(20) },
+        async (page) => {
+          await page.sized(true, low);
+          await page.wholeTo(Number.MAX_SAFE_INTEGER);
+          dom.document.activeElement = page.field();
+          await page.poll({ items: items(20), card: { ...card, text } });
+          const lines = page.all().filter((e) => e.hasClass("text-line")).map((e) => page.layout.rect(e));
+          const allow = page.top(page.shown("actions")) + ALLOW;
+          const whole = lines.filter((line) => line.top >= header && line.bottom <= allow);
+          assert.ok(whole.length > 0, `the last line is at ${lines.at(-1)?.top}, the header ends at ${header}`);
+          const box = page.layout.rect(page.shown("message-field"));
+          assert.ok(box.bottom - under <= low - STRIP, `the field ends at ${box.bottom - under}`);
+          t.mock.timers.reset();
+        },
+        low,
+        heights,
+      );
+    }
+  });
+}
 
 // Typing draws only the message box again. In a browser it's a ResizeObserver
 // that then has the view put right; without one here, a scroll's event does.
@@ -1414,7 +1541,7 @@ for (const [name, count, tall] of [
       await page.poll({ items: items(count + 6), ...more });
       assert.equal(page.top(field), at, "and as more comes");
       dom.document.activeElement = dom.document.body;
-    });
+    }, asDrawn);
   });
 }
 
@@ -1440,7 +1567,7 @@ test("on a low window a person in the box who hasn't the focus in a field keeps 
     const at = page.top(page.shown("conversation-foot"));
     await page.poll({ items: items(22), card });
     assert.equal(page.top(page.shown("conversation-foot")), at);
-  });
+  }, asDrawn);
 });
 
 // In a browser a focus scrolls its element into view unless it's told not to.
@@ -1750,7 +1877,7 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
 });
 
-test("nothing stands under the message field, and the styles give 20 pixels under it in every window", async (t) => {
+test("nothing stands under the message field, and the styles give 20 pixels under it, or 4 on a low window", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
     // With a draft the box stays for a session that's gone too.
     await page.type("half a thought");
@@ -1762,13 +1889,17 @@ test("nothing stands under the message field, and the styles give 20 pixels unde
       assert.deepEqual(under.map((e) => e.getAttribute("class")), ["only-heard"], mark);
     }
   });
-  // One rule for every window's size gives it.
+  // The room for the strip comes after the 4 (the test above).
   const given = STYLES.flatMap((node) =>
     node.type === "rule" && node.selectors.some((selector) => selector.endsWith(".conversation-foot"))
       ? node.declarations.filter((d) => d.property.startsWith("padding")).map((d) => [d.property, d.value, node.media])
       : [],
   );
-  assert.deepEqual(given, [["padding", "6px 20px 20px", null]]);
+  assert.deepEqual(given, [
+    ["padding", "6px 20px 20px", null],
+    ["padding-bottom", "var(--s-1)", LOW_WINDOW],
+  ]);
+  assert.match(readFileSync("src/tokens.css", "utf8"), /--s-1: 4px;/);
 });
 
 test("the buttons under a waiting message stand 16 pixels apart in every window", () => {
@@ -1852,6 +1983,66 @@ for (const low of [false, true]) {
       await page.fire(button(SHOW_LESS), "click");
       assert.ok(page.shown("whole-text") === undefined);
       assert.equal(page.fromEnd(), 0, "the end shows again");
+    }, VIEW, heights);
+  });
+}
+
+// A browser keeps scrollTop inside what the column holds as soon as something is
+// measured, and tells of it with a scroll. So a text measured without the row for
+// Show all, which then comes, would leave the view above the end.
+for (const [what, part] of [["the message box's notice", "message-notes"], ["the refused removal's reason", "remove-notice"]] as const) {
+  test(`the view stays at the end as another text takes the place of ${what}, with Show all under both`, async (t) => {
+    const CUT: Record<string, number> = { "cut-text": 60, "cut-more": 28 };
+    const heights: Heights = (el) => {
+      const own = Object.keys(CUT).find((name) => el.hasClass(name));
+      if (own !== undefined) {
+        return CUT[own];
+      }
+      return el.hasClass("notice") || el.hasClass("message-notes") || el.hasClass("conversation-top") ? undefined : heightOf(el);
+    };
+    await withPage(t, { items: items(20) }, async (page) => {
+      page.mark = "your_turn";
+      await page.poll({ items: items(20) });
+      const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+      t.after(() => Object.defineProperty(FakeElement.prototype, "scrollHeight", laid));
+      Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+        configurable: true,
+        get(this: FakeElement) {
+          if (!this.hasClass("cut-text")) {
+            return laid.get!.call(this);
+          }
+          // The read puts scrollTop back inside.
+          return page.column().scrollTop >= 0 ? 1020 : 0;
+        },
+      });
+      const refuse = async (detail: string, warns: boolean) => {
+        // The notice before goes as this runs, and comes back with the answer.
+        let refuse = (_: unknown) => {};
+        page.answer = new Promise((done) => (refuse = done));
+        if (part === "message-notes") {
+          if (page.typed() !== "and the docs") {
+            await page.type("and the docs");
+          }
+          await page.submit();
+        } else {
+          for (const name of ["head-button", "more-remove", "remove-danger"]) {
+            await page.fire(page.shown(name), "click");
+          }
+          await settle();
+        }
+        await page.fire(page.column(), "scroll");
+        await act(async () => refuse({ result: "refused", reason: "busy", sentence: `Refused for ${detail}.`, detail, declined: [], may_have_arrived: warns }));
+        await settle();
+        await page.fire(page.column(), "scroll");
+      };
+      for (const detail of ["a long reason", "another long reason", "a third"]) {
+        // In the box a warning that a message may have arrived stays as the next send
+        // runs, so one text takes the other's place in one step.
+        await refuse(detail, part === "message-notes" && detail === "a long reason");
+        assert.ok(page.shown(part).textContent.includes(detail) && page.shown(part).textContent.includes(SHOW_ALL), page.shown(part).textContent);
+        assert.equal(page.fromEnd(), 0, detail);
+        assert.ok(page.newest() === undefined, `${detail}: ${page.newest()?.textContent}`);
+      }
     }, VIEW, heights);
   });
 }

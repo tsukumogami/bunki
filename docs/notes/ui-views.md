@@ -778,12 +778,16 @@ low one, so whatever can get long goes into the column instead. Three lines of a
 reason show in the notice, and Show all puts the whole reason, as plain text, into the column.
 The notice then has only its sentence and Show less
 (`useCutText` in `ui/src/CutText.tsx`: `short` for the notice, `whole` for the column).
+Whether a new text is cut is measured with Show all's row in place, which goes in the same
+step if it isn't. Measured without it, the column is higher for a moment, the browser scrolls
+it back, and the view is no longer at its end.
 In a low window the page scrolls to the
 notice when it comes (`show` in `useReadingPlace`, below). Between them a column scrolls by itself
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
-messages, the items with the latest last, the place where the person's message that
-waits is drawn (`.conversation-own`), the line for what the session does now (`WorkingLine`),
+messages, the items with the latest last, the line for what the session does now (`WorkingLine`),
+the place where the person's message that waits is drawn (`.conversation-own`), so that its
+buttons don't move as that line comes or goes at the end,
 the box's whole texts (`.conversation-texts`), the whole reason of a refusal while it's shown, the
 list of what the session waits for (`WaitItems`), then the permission card, the question card
 or the hand-off notice. A card is always last, and stays where it is on the screen when
@@ -829,7 +833,9 @@ holds there too, with the end where the column's end meets the lower edge and th
 after it, but for two things: a message sent by a person who has scrolled on to the box
 leaves the view there, and the button also shows over a waiting card in the upper half. The field with the focus stays where it is as long as it's in view, and what
 arrives goes up from there: a card that comes isn't scrolled to, and "Waiting on you"
-shows once its buttons are out of view. Without the focus in a field, the box stays
+shows once its buttons are out of view. One exception (`unread`): a request or a question that comes
+with no whole line of what it asks in view, as with a refusal's notice in the box, shows from its
+start. The field keeps the focus, and the next key brings it back into view. Without the focus in a field, the box stays
 once the person has scrolled on to it. As the window gets lower or higher, either goes
 with its lower edge. A short conversation still fills the window, so
 what arrives takes up its empty room first. When a removal's notice comes, the view
@@ -883,7 +889,9 @@ next task list it says "Sending", and once it's sent, "Sent", until the conversa
 an item (`recorded`), so there's no moment without it. When a button goes with the
 focus on it, the focus goes to the field, without scrolling the view there.
 The field is one line high when empty and grows to eight, then scrolls in itself. On a
-low window it grows less, to two lines at 320 pixels high; that rule has the same
+low window it grows less, to one line at 320 pixels high, and the box has 4 pixels under it, not
+20, since the strip's room comes after them. Both leave a waiting request a whole line of its
+command over Allow once at 480x320 (`boxplace.test.tsx`). That rule has the same
 condition as the one that makes the header, the messages and the box scroll as one.
 Everything the box shows of the focus is on the field's box (`:focus-within`), arrow
 included, so the textarea's own outline is transparent. It isn't `none`: where the

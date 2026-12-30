@@ -41,11 +41,15 @@ function WholeText({ id, text, of, words, box }: { id: string; text: string; of:
 // scrolls by itself: three lines of it there, and all of it further down. of is
 // what the text is of. It names the whole text to a screen reader, and its button
 // to the guard for what moves. words is
-// WholeText's. Another text is cut again.
+// WholeText's. Another text is cut again. It's measured with the button there, which
+// goes in the same step where it isn't needed: without it the conversation would be
+// higher for a moment, the browser would scroll it back, and it would no longer
+// be at its end.
 export function useCutText(text: string, of: string, words = false): CutText {
   const line = useRef<HTMLParagraphElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
-  const [cut, setCut] = useState(false);
+  const [measured, setMeasured] = useState({ text: "", cut: false });
+  const cut = measured.text !== text || measured.cut;
   const [asked, setAsked] = useState("");
   const id = useId();
   const shown = text !== "" && asked === text;
@@ -57,7 +61,10 @@ export function useCutText(text: string, of: string, words = false): CutText {
     if (el === null) {
       return;
     }
-    const measure = () => setCut(el.scrollHeight > el.clientHeight);
+    const measure = () => {
+      const cut = el.scrollHeight > el.clientHeight;
+      setMeasured((was) => (was.text === text && was.cut === cut ? was : { text, cut }));
+    };
     measure();
     // The tests' DOM has no ResizeObserver.
     if (typeof ResizeObserver === "undefined") {
