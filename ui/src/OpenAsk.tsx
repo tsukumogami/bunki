@@ -241,7 +241,8 @@ export function OpenAsk({ identity, need, unchecked, state, onState, onAnswer, g
   const answers = answersOf(need);
   const options = optionsOf(need);
   const here = onAnswer !== undefined && (state.answer !== undefined || takesAnswers(state, options, gone));
-  const notHere = onAnswer === undefined || state.look === "no" || !options.some((o) => o.key !== undefined);
+  // The options have no key while the details are still read, which says nothing yet.
+  const notHere = onAnswer === undefined || state.look === "no" || (content.status !== "reading" && !options.some((o) => o.key !== undefined));
   const waiting = read?.waiting ?? [];
   const texts = [needed, question, asked, read?.context, read?.problem, ...answers.flatMap((a) => [a.label, a.meaning, a.option?.reason, a.option?.description, a.option?.rule]), ...waiting];
   const cut = texts.some((t) => t?.shortened === true && t.full_text !== undefined);

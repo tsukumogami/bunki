@@ -397,10 +397,17 @@ for each result and reason. Five rules hold there:
 long as the window shows its workspace, from the first time the Waiting screen draws it, and
 at two at a time, as bunki-core does; more would only take up the browser's connections. A
 look that got no word isn't a no: the question then has no buttons, and nothing says that it
-can't be answered here. It's made again when the person comes back to the screen, or when a
-lost connection does. App calls it so that an answer sent before the person goes to another
-screen still has its result there when they come back. The looks aren't kept by workspace, so
-back in the first one its questions are looked at again.
+can't be answered here. Nor does it while the question's details are still read, when no option
+has its key yet. The look is made again by itself while the person stays on the screen: after
+`LOOK_AGAIN_MS`, then after twice as long each time up to `LOOK_AGAIN_MOST_MS`, so a koto
+that's already slow isn't given more to do, and never while the question has another look under
+way. It stops when the question leaves the list, the page goes or the connection is lost.
+When the person comes back to the screen, or a lost connection does, it's made at once and the
+pauses start anew. `ui/test/answeragain.test.tsx` has this.
+
+App calls `useAnswering` so that an answer sent before the person goes to another screen still
+has its result there when they come back. The looks aren't kept by workspace, so back in the
+first one its questions are looked at again.
 
 One question at a time takes one answer, but nothing limits how many questions have an answer
 on its way at once.

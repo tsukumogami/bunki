@@ -12,7 +12,7 @@ export interface Answering {
   // see is given the questions that are drawn, and looks at the new ones.
   see: (trees: readonly BandTree[]) => void;
   // left is called as the person leaves the Waiting screen: a look that got no word
-  // is made again when they come back.
+  // isn't made again while they're away, but at once when they come back.
   left: () => void;
   // send sends the answer key to a question that top's tree lists.
   send: (top: string, identity: string, key: string, label: ShownText) => void;
@@ -30,6 +30,12 @@ interface Options {
 
 // REREAD_MS is how long after a read that told nothing the question is read again.
 export const REREAD_MS = 5000;
+
+// LOOK_AGAIN_MS is how long after a look that got no word the question is looked at
+// again. A look gets none mostly because koto is slow, so each further pause is twice as
+// long as the one before, up to LOOK_AGAIN_MOST_MS.
+export const LOOK_AGAIN_MS = 10_000;
+export const LOOK_AGAIN_MOST_MS = 120_000;
 
 // hasKeys says whether a question has an answer that can be sent at all.
 export function hasKeys(need: Need): boolean {
@@ -55,30 +61,70 @@ function standing(doc: Needs, identity: string): "open" | "gone" | "unknown" {
 //
 // Each question is looked at once for as long as the window shows its workspace, two
 // at a time, so the looks never take up the browser's connections. Only one that got
-// no word from bunki-core is looked at again, once the person comes back to the screen
-// or the connection does. Until then nothing says that it can't be answered here.
+// no word from bunki-core is looked at again: after a pause while the person stays on the
+// screen, or once they or the connection come back. Until then nothing says that it can't
+// be answered here.
 export function useAnswering(states: AskStates, options: Options): Answering {
   const latest = useRef({ states, ...options });
   latest.current = { states, ...options };
-  const looks = useRef({ running: 0, queue: [] as { top: string; identity: string }[], asked: new Set<string>(), unanswered: new Set<string>(), root: options.root });
+  const looks = useRef({ running: 0, queue: [] as { top: string; identity: string }[], underway: new Set<string>(), asked: new Set<string>(), unanswered: new Map<string, ReturnType<typeof setTimeout> | undefined>(), tries: new Map<string, number>(), root: options.root });
   const sending = useRef(new Set<string>());
   const { lost } = options;
+  // listed has each question on the screen and the top session that lists it now, which may
+  // not be the one a look or a press went through. over says that the page has gone, so
+  // nothing is looked at or read again.
+  const listed = useRef(new Map<string, string>());
+  const over = useRef(false);
 
+  // pump starts the looks that wait, but none for a question that has one under way: a
+  // workspace that was left and shown again may ask for a second. unanswered has each question
+  // whose look got no word, with the timer to its next look when there's one to come.
   const pump = useCallback(() => {
     const l = looks.current;
+    // again looks at a question once more after its pause, unless it left the list or the
+    // connection is lost by then. Back in the list it's new to see, and left covers a
+    // connection that comes back.
+    const again = (identity: string) => {
+      const tries = l.tries.get(identity) ?? 0;
+      l.tries.set(identity, tries + 1);
+      return setTimeout(() => {
+        if (latest.current.lost) {
+          return;
+        }
+        l.unanswered.delete(identity);
+        const top = listed.current.get(identity);
+        if (top === undefined) {
+          l.asked.delete(identity);
+          l.tries.delete(identity);
+          return;
+        }
+        l.queue.push({ top, identity });
+        pump();
+      }, Math.min(LOOK_AGAIN_MS * 2 ** tries, LOOK_AGAIN_MOST_MS));
+    };
     while (l.running < LOOKS_AT_ONCE) {
-      const next = l.queue.shift();
+      const at = l.queue.findIndex((q) => !l.underway.has(q.identity));
+      const next = at < 0 ? undefined : l.queue[at];
       const { fetchFn, states: now } = latest.current;
       if (next === undefined || fetchFn === undefined) {
         return;
       }
+      l.queue.splice(at, 1);
       l.running++;
+      l.underway.add(next.identity);
       void getLook(fetchFn, next.top, next.identity).then((look) => {
         l.running--;
+        l.underway.delete(next.identity);
+        // One that the window no longer asks for, or asks for once more, has no next look
+        // of its own.
+        const current = !over.current && l.asked.has(next.identity) && !l.queue.some((q) => q.identity === next.identity);
         if (look === "yes" || look === "no") {
           now.change(next.identity, { look });
-        } else {
-          l.unanswered.add(next.identity);
+        } else if (current && listed.current.has(next.identity)) {
+          l.unanswered.set(next.identity, look === "none" ? again(next.identity) : undefined);
+        } else if (current) {
+          // The person left the screen meanwhile, or the question left the list.
+          l.asked.delete(next.identity);
         }
         if (look === "credential") {
           latest.current.onRefused?.();
@@ -92,20 +138,16 @@ export function useAnswering(states: AskStates, options: Options): Answering {
   // read says whether it's still open. One that isn't leaves the list by itself, and is
   // read again if it comes back (see). Until the list lacks it too the reading goes on,
   // since it may be back before the list notices. The list's own reads can't tell: one that
-  // finds nothing new changes nothing. listed has each question on the screen and the top
-  // session that lists it now, which may not be the one the press went through. reading are
-  // those with a read under way or to come, and over says that the page has gone, so
-  // nothing is read again.
-  const listed = useRef(new Map<string, string>());
+  // finds nothing new changes nothing. reading are those with a read under way or to come.
   const reading = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const over = useRef(false);
   useEffect(() => {
     const all = timers.current;
+    const { unanswered } = looks.current;
     over.current = false;
     return () => {
       over.current = true;
-      all.forEach((t) => clearTimeout(t));
+      [...all, ...unanswered.values()].forEach((t) => clearTimeout(t));
     };
   }, []);
   const reread = useCallback(async (through: string, identity: string): Promise<void> => {
@@ -151,7 +193,9 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       l.root = now;
       l.queue = [];
       l.asked.clear();
+      l.unanswered.forEach((t) => clearTimeout(t));
       l.unanswered.clear();
+      l.tries.clear();
     }
   }, []);
   const { root } = options;
@@ -190,10 +234,12 @@ export function useAnswering(states: AskStates, options: Options): Answering {
   const left = useCallback(() => {
     const l = looks.current;
     listed.current = new Map();
-    for (const identity of l.unanswered) {
+    for (const [identity, timer] of l.unanswered) {
+      clearTimeout(timer);
       l.asked.delete(identity);
     }
     l.unanswered.clear();
+    l.tries.clear();
   }, []);
   useEffect(() => (lost ? left : undefined), [lost, left]);
 

@@ -745,6 +745,8 @@ question that left koto's list and is opened again waits on the person as before
 settled or waits on another session. No button takes a press in the moment it appears or moves. A
 rule that an option sets for later is said before it's sent. An option that needs the person's own
 words, and a question the window can't take an answer to, say to answer in the session.
+When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
+come without leaving the screen.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
@@ -773,6 +775,8 @@ words, and a question the window can't take an answer to, say to answer in the s
 - test: `ui/test/answerask.test.tsx` "a screen reader hears what comes of an answer: the same status line is there, empty, before the press" eab52d6ce381
 - test: `ui/test/answerask.test.tsx` "a card whose question stands for the session's own stop keeps Open the session" 4027f78f0856
 - test: `ui/test/answerask.test.tsx` "a look that got no word isn't a no: nothing says the question can't be answered here, and it's looked at again when the person comes back" ff2e01fa5ca4
+- test: `ui/test/answeragain.test.tsx` "with koto too slow at first, the buttons come by themselves: no reload, and the person stays on the screen" 40203b2a60cb
+- test: `ui/test/answeragain.test.tsx` "while a question's details are still read, nothing says that it can't be answered here" 8959d5451b5f
 - test: `ui/test/answerask.test.tsx` "while bunki-core can't be reached nothing can be sent, and what came of an answer can still be put away" a2d9cc122fbc
 - test: `ui/test/answerask.test.tsx` "the confirmation has the option's own reason, whole, between the question and the buttons, and nothing for an option without one" 1900fda79b1e
 - test: `ui/test/answerask.test.tsx` "Escape takes the confirmation back and sends nothing, and the Waiting screen stays" 4e5beae4283d
