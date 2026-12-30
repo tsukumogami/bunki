@@ -16,15 +16,20 @@ export interface Opened {
   unfolded?: Set<string>;
 }
 
+// Last is what the person opened last in a session: one of its own rows in the
+// Output tab, or an agent, one of the agent's rows included.
+export type Last = "row" | { agent: string };
+
 // AgentsShown is what the page shows of the agents: which one is opened in each
-// session, whether the pane shows it now, and whether what the sessions ran is
-// in view. It's kept outside the components, so a press on an agent's row draws
-// that row and the pane, and not the conversation.
+// session, what was opened there last, whether the pane is there, and whether what the
+// sessions ran is in view. It's kept outside the components, so a press on an agent's
+// row draws that row and the pane, and not the conversation.
 export class AgentsShown {
   private readonly opened = new Map<string, Opened>();
   private readonly watchers = new Set<() => void>();
   private pressed: Opened | null = null;
-  private inPane: { session: string; id: string } | null = null;
+  private readonly last = new Map<string, Last>();
+  private pane = false;
   private ran = true;
 
   readonly watch = (fn: () => void): (() => void) => {
@@ -52,9 +57,10 @@ export class AgentsShown {
     }
     this.pressed = opened;
     this.opened.set(session, opened);
-    this.tell();
+    this.setLast(session, { agent: id });
   }
 
+  // close goes back to the list of agents. The agent stays the last one opened.
   close(session: string): void {
     this.opened.delete(session);
     this.tell();
@@ -71,22 +77,31 @@ export class AgentsShown {
     return now;
   }
 
-  // show says that the pane shows an agent, until the function it returns is
-  // called.
-  show(session: string, id: string): () => void {
-    const mine = { session, id };
-    this.inPane = mine;
+  // setLast says what the person has just opened in a session, null for neither a row
+  // nor an agent. It decides which row is marked and nothing else: what the pane shows
+  // on return is kept apart from it.
+  setLast(session: string, last: Last | null): void {
+    if (last === null) {
+      this.last.delete(session);
+    } else {
+      this.last.set(session, last);
+    }
     this.tell();
-    return () => {
-      if (this.inPane === mine) {
-        this.inPane = null;
-        this.tell();
-      }
-    };
   }
 
-  shows(session: string, id: string): boolean {
-    return this.inPane?.session === session && this.inPane.id === id;
+  // setPane says whether the pane is there or folded away.
+  readonly setPane = (there: boolean): void => {
+    if (this.pane !== there) {
+      this.pane = there;
+      this.tell();
+    }
+  };
+
+  // isLast says that this was opened last in a session and that the pane is there, so
+  // its row is marked (rowMark.ts).
+  isLast(session: string, what: Last): boolean {
+    const last = this.last.get(session);
+    return this.pane && last !== undefined && (what === "row" || last === "row" ? what === last : what.agent === last.agent);
   }
 
   // ranShown is whether what the session ran is in view, which the conversation's

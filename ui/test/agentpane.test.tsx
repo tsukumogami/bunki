@@ -120,12 +120,12 @@ test("the row of a call that started an agent has the agent's name and state, an
     same(page.focused, back(page), "the focus goes to the agent");
     assert.equal(agentRow(page).getAttribute("aria-current"), "true");
     await page.click(tab(page, "Steps"));
-    assert.equal(agentRow(page).getAttribute("aria-current"), null, "marked only while the pane shows the agent");
+    assert.equal(agentRow(page).getAttribute("aria-current"), "true", "it's still the row opened last");
     tab(page, "Agents").focus();
     await page.click(tab(page, "Agents"));
     same(page.focused, tab(page, "Agents"), "an agent that shows again takes no focus");
     await page.click(back(page));
-    assert.equal(agentRow(page).getAttribute("aria-current"), null);
+    assert.equal(agentRow(page).getAttribute("aria-current"), "true", "beside the list of agents too");
   });
 });
 

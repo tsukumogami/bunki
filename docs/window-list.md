@@ -240,7 +240,7 @@ the list has been read.
 - test: `ui/test/workspacemenu.test.tsx` "the keys move over every entry, and Escape closes the menu alone" cb5137155058
 - test: `ui/test/workspacemenu.test.tsx` "the menu closes when the window loses the focus, and follows it only while it's open" 9ca983a9108c
 - test: `ui/test/workspacemenu.test.tsx` "a screen reader hears why the menu has no workspaces as it opens, and nothing more once it has them" fedb3e93ab1d
-- test: `ui/test/workspacemenu.test.tsx` "the menu ends inside the window at every width, with and without room for the window's controls" 7e49194fcf79
+- test: `ui/test/workspacemenu.test.tsx` "the menu ends inside the window at every width, with and without room for the window's controls" 5ba254d41009
 - test: `ui/test/workspacereads.test.tsx` "the menu reads the workspaces as it opens and every few seconds while it's open, and nothing does once it's closed" 3c75be072a1a
 - test: `ui/test/workspacereads.test.tsx` "an entry a new list has just moved takes no press for a moment" ed0778e0cfa5
 - test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" 0dcfce12a6eb
@@ -389,7 +389,7 @@ away a card beside a session, the workspace's menu, or a list or a pane laid ove
 question, empty a search or go back to the summary.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" e32a076853b0
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 0909b487ae5f
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark and Esc go home, where a second click on a row doesn't" 888ac0ec4c4b
 - test: `ui/test/moremenu.test.tsx` "the arrows, Home and End move in the menu and round its ends" bae54e44159c
 - test: `ui/test/moremenu.test.tsx` "Escape closes only the menu, and it and Tab give the focus back to the dots" eab69ba1fc8d
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 440a51746e38
@@ -561,7 +561,7 @@ hides or covers what had the focus, the button gets it.
 - test: `ui/test/overlist.test.tsx` "a list that goes by itself leaves the layer over the whole main area for 700 ms" cb951b847e0f
 - test: `ui/test/fold.test.tsx` "the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it" a3f3abe227d9
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
-- test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
+- test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 424f103a085c
 - test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
 - test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" c2b1f8a66e40
 - test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
@@ -684,7 +684,7 @@ too.
 ### see-home-summary
 
 Open a window on an overview of its sessions, and go back to it from any of them, by bunki's name, by
-Escape or by choosing that session again: how many are working, how many of them bunki knows to
+Escape or by Overview in the list: how many are working, how many of them bunki knows to
 wait on a person, whether those numbers may be short, and what's wrong with the list. Every
 session is there once, one started by another too, under what it's doing: waiting on the person,
 in progress, replied, needs a look, not running, or can't be told or gone. Under its name a session
@@ -704,7 +704,7 @@ shown or answered there. In a workspace with no session it offers to start one.
 - test: `ui/test/overview.test.tsx` "what's wrong with the list stands above the groups, with the line that notifications are off" 707b762efea6
 - test: `ui/test/overview.test.tsx` "a workspace with no sessions says so and offers a new one, and a short list never says it" db1f2f4be82a
 - test: `ui/test/overviewpage.test.tsx` "after a change of workspace while the connection is lost, nothing of the one before is on Overview" a2da82e15a91
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 0909b487ae5f
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark and Esc go home, where a second click on a row doesn't" 888ac0ec4c4b
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
@@ -789,7 +789,6 @@ counted and has no card.
 - test: `ui/test/waitingscreen.test.tsx` "what the count can't tell changes its number, its name and the sentences alone: every row and entry is the same, in the same order" e736961ed951
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" 3742712ede8e
 - test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" d6ae6d7ae0e6
-- test: `ui/test/home.test.tsx` "a second click on the selected session's row goes home; another row still selects" d8ccc0724f7c
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
@@ -996,7 +995,7 @@ couldn't tell the workflow.
 
 Open a session and read what it was asked and what it wrote back, latest last: what was sent to it
 at the right, what it wrote at the left, and a screen reader hears who wrote each. It opens at the
-latest. When a permission request the window shows is allowed, denied,
+latest. Pressing the open session in the list again, once or twice, leaves it as it is. When a permission request the window shows is allowed, denied,
 declined, or ended in the session, a line there says which (none for one that goes back to the
 terminal after 45 minutes), for the newest 200 of that session, until bunki is quit or 256 other
 sessions have had such lines since.
@@ -1004,6 +1003,7 @@ sessions have had such lines since.
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 8a139ba64bdb
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
+- test: `ui/test/home.test.tsx` "a second click on the selected session's row leaves its conversation showing, in Tree and in Flat; another row still selects" 5607b50d58aa
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
 - test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 566c9273bb7d
@@ -1117,8 +1117,8 @@ conversation opens with them in view.
 
 Press a row of what a session ran and read in the pane what that call was given and what came
 back, also a long one's beginning and end, or why there's nothing to read. A row of several calls
-lists them first. The row stays marked, and a session shows its open row again when you come back
-to it. Where the pane has no room it covers the conversation, and going back leads to the row.
+lists them first. The row is marked until another row or an agent is opened, though not while the
+pane is folded, and a session shows its open row again when you come back to it. Where the pane has no room it covers the conversation, and going back leads to the row.
 In an opened agent the rows open the same way, with a way back to that agent.
 
 - test: `ui/test/openoutput.test.tsx` "a press on a row opens its text in the pane and marks the row, and a second press leaves it open" 4b120cb6b030
@@ -1135,6 +1135,8 @@ In an opened agent the rows open the same way, with a way back to that agent.
 - test: `ui/test/agentoutput.test.tsx` "an agent's row of several files leads to one, to the list and to the agent" 512b8dd3c007
 - test: `ui/test/agentoutput.test.tsx` "a call that bunki-core no longer knows shows once the agent's conversation is read again" e978b16c1696
 - test: `ui/test/agentoutput.test.tsx` "a call that started an agent the page can't match opens the list of agents" 3e3ecdbc046c
+- test: `ui/test/agentoutput.test.tsx` "one row at most is marked, the one opened last, on every tab" 4bc296f472ed
+- test: `ui/test/agentoutput.test.tsx` "no row is marked while the pane is folded, by hand or for want of room, and the mark is back with the pane" 64a62a78a1f9
 
 ### see-what-it-does-now
 
@@ -1193,7 +1195,7 @@ on. All agents leads back to the list, at the same place. After a look at anothe
 agent shows the line that was being read again. An agent takes no messages, and its last
 line says where to write.
 
-- test: `ui/test/agentview.test.tsx` "opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was" b386442e57b7
+- test: `ui/test/agentview.test.tsx` "opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was" 6ec83bdc177d
 - test: `ui/test/agentview.test.tsx` "an agent that shows again stands at the line that was being read, also once it has written more" 650fa3328d37
 - test: `ui/test/agentview.test.tsx` "Asked by names the session or the agent that started it, and only what's known" 6838034b0c64
 - test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 1dc56afd3890
@@ -1202,10 +1204,11 @@ line says where to write.
 ### open-an-agent-from-the-conversation
 
 In the conversation, see an agent's name and state on the row of the call that started it, and press
-the row to open the agent beside the conversation. In a window with no room for that, the agent
+the row to open the agent beside the conversation. The row is marked while its agent is what was
+opened last there, though not while the pane is folded. In a window with no room for that, the agent
 covers the conversation, and going back leads to the same row.
 
-- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 80f24853e10e
+- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 41f324b24563
 - test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
 - test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" fb2135d88da1
 - test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens none and claims no more than its call" bf9e9226c36f
@@ -1489,8 +1492,8 @@ then, and while a message is on its way its text can't be sent a second time.
 
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
-- test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 28b43068be82
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 0909b487ae5f
+- test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home either way and selecting the session again" 62004882cda1
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark and Esc go home, where a second click on a row doesn't" 888ac0ec4c4b
 - test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 42875a863608
 - test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" f13da9419813
 - test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" e1b7e3b37c7e

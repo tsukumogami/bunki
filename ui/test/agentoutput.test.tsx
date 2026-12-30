@@ -88,6 +88,10 @@ const rowIn = (root: FakeElement, words: string) => {
   return found;
 };
 const marked = (root: FakeElement) => byClass(root, "call-row").filter((e) => e.getAttribute("aria-current") === "true").map((e) => e.textContent.trim());
+// What the session's conversation marks when the first agent, or the session's own
+// call, is the one opened last.
+const READERS = ["check the readers Working"];
+const OWN = ["Ran the session's tests"];
 const current = (page: Page) => byClass(page.root, "pane-tab").find((e) => e.getAttribute("aria-selected") === "true")?.textContent;
 const tab = (page: Page, name: string) => byClass(page.root, "pane-tab").find((e) => e.textContent === name) as FakeElement;
 const back = (page: Page) => one(one(page.root, "output-title"), "head-button");
@@ -302,7 +306,7 @@ test("only one row is open, the session's or an agent's", async () => {
   const core = new AgentCalls();
   await opened(core, async (page) => {
     await press(page, rowIn(inside(page), "Ran the reader's tests"));
-    assert.deepEqual(marked(one(page.root, "main")), []);
+    assert.deepEqual(marked(one(page.root, "main")), READERS, "the agent's row, whose call is open");
     await press(page, rowIn(one(page.root, "main"), "Ran the session's tests"));
     assert.ok(inside(page).textContent.includes("mine gave xylophone"));
     assert.ok(core.asked.includes("call mine of the session"));
@@ -980,7 +984,107 @@ test("a session's open row is let go once an agent's is opened", async () => {
     assert.deepEqual(marked(one(page.root, "main")), ["Ran the session's tests"]);
     await page.click(tab(page, "Agents"));
     await press(page, rowIn(inside(page), "Ran the reader's tests"));
-    assert.deepEqual(marked(one(page.root, "main")), []);
+    assert.deepEqual(marked(one(page.root, "main")), READERS, "the agent's row alone");
+  });
+});
+
+const foldPane = (page: Page) => elements(one(page.root, "topbar")).filter((e) => e.localName === "button").at(-1) as FakeElement;
+const fromList = (page: Page, name: string) => byClass(inside(page), "agent-row").find((e) => e.textContent.includes(name)) as FakeElement;
+
+test("one row at most is marked, the one opened last, on every tab", async () => {
+  await opened(new AgentCalls(), async (page) => {
+    const main = one(page.root, "main");
+    assert.deepEqual(marked(main), READERS);
+    await press(page, rowIn(main, "Ran the session's tests"));
+    assert.deepEqual(marked(main), OWN, "an output after an agent");
+    for (const name of ["Agents", "Steps", "Output"]) {
+      await page.click(tab(page, name));
+      assert.deepEqual(marked(main), OWN, `the output's row, on ${name}`);
+    }
+    await press(page, rowIn(main, "check the readers"));
+    assert.deepEqual(marked(main), READERS, "an agent after an output");
+    for (const name of ["Output", "Steps", "Agents"]) {
+      await page.click(tab(page, name));
+      assert.deepEqual(marked(main), READERS, `the agent's row, on ${name}`);
+    }
+    // What the pane shows on return stays as it was: the output is still there.
+    await page.click(tab(page, "Output"));
+    assert.ok(inside(page).textContent.includes("mine gave xylophone"), inside(page).textContent);
+    await page.click(tab(page, "Agents"));
+    assert.ok(inside(page).textContent.includes("Said by a1."));
+
+    // Back on the list of agents the agent's row stays marked, and no older one is.
+    const toList = elements(inside(page)).find((e) => e.getAttribute("aria-label") === "All agents") as FakeElement;
+    await press(page, toList);
+    assert.deepEqual(marked(main), READERS, "beside the list of agents");
+
+    // An agent opened from that list counts as opened last, with a row here or without.
+    await press(page, rowIn(main, "Ran the session's tests"));
+    await page.click(tab(page, "Agents"));
+    await press(page, fromList(page, "look for tests"));
+    assert.deepEqual(marked(main), [], "its call has no row in this conversation");
+    await press(page, elements(inside(page)).find((e) => e.getAttribute("aria-label") === "All agents") as FakeElement);
+    await press(page, fromList(page, "check the readers"));
+    assert.deepEqual(marked(main), READERS, "opened from the list");
+  });
+});
+
+test("no row is marked while the pane is folded, by hand or for want of room, and the mark is back with the pane", async () => {
+  await opened(new AgentCalls(), async (page) => {
+    const main = one(page.root, "main");
+    for (const [words, marks] of [["check the readers", READERS], ["Ran the session's tests", OWN]] as const) {
+      await press(page, rowIn(main, words));
+      assert.deepEqual(marked(main), marks);
+      const shows = inside(page).textContent;
+      await page.click(foldPane(page));
+      assert.equal(byClass(page.root, "pane").length, 0);
+      assert.deepEqual(marked(main), [], `${words}, folded by hand`);
+      await page.click(foldPane(page));
+      assert.deepEqual(marked(main), marks, `${words}, opened again`);
+      assert.equal(inside(page).textContent, shows, "the pane shows what it did");
+
+      await page.resize(900);
+      assert.equal(byClass(page.root, "pane").length, 0);
+      assert.deepEqual(marked(main), [], `${words}, no room`);
+      await page.resize(1600);
+      assert.deepEqual(marked(main), marks, `${words}, room again`);
+    }
+  });
+});
+
+test("each session has its own row opened last, marked on the way back to it", async () => {
+  await opened(new AgentCalls(), async (page) => {
+    const main = () => one(page.root, "main");
+    await page.click(page.row("one"));
+    assert.deepEqual(marked(main()), [], "nothing was opened here");
+    await press(page, rowIn(main(), "Ran the session's tests"));
+    assert.deepEqual(marked(main()), OWN);
+    await page.click(page.row("two"));
+    assert.deepEqual(marked(main()), READERS);
+    await page.click(page.row("one"));
+    assert.deepEqual(marked(main()), OWN);
+    await page.click(foldPane(page));
+    await page.click(page.row("two"));
+    assert.deepEqual(marked(main()), [], "the pane is folded");
+  });
+});
+
+test("folding the pane and opening it draws no item of the conversation again", async (t) => {
+  const counting: { localStorage: Pick<Storage, "getItem">; bunkiRedraws?: () => Redraws } = { localStorage: { getItem: (key) => (key === REDRAWS_KEY ? "1" : null) } };
+  countRedraws(counting);
+  t.after(() => countRedraws({ localStorage: { getItem: () => null } }));
+  await opened(new AgentCalls(), async (page) => {
+    for (const words of ["check the readers", "Ran the session's tests"]) {
+      await press(page, rowIn(one(page.root, "main"), words));
+      const items = () => ({ ...counting.bunkiRedraws?.()["item"] });
+      const before = items();
+      assert.ok("b" in before, "the session's item is counted");
+      await page.click(foldPane(page));
+      assert.equal(byClass(page.root, "pane").length, 0);
+      assert.equal(items()["b"], before["b"], `${words}: drawn again by the fold`);
+      await page.click(foldPane(page));
+      assert.equal(items()["b"], before["b"], `${words}: drawn again by the opening`);
+    }
   });
 });
 
@@ -1088,7 +1192,7 @@ test("a call of an agent opens beside the session's call of the same id", async 
     assert.ok(core.asked.includes("call k1 of a1"), core.asked.join());
     assert.ok(one(page.root, "output-title").textContent.includes("Ran the reader's tests"), inside(page).textContent);
     assert.equal(back(page).getAttribute("aria-label"), TO_AGENT);
-    assert.deepEqual(marked(main), [], "the session's row isn't the open one");
+    assert.deepEqual(marked(main), READERS, "the session's row isn't the open one");
   });
 });
 

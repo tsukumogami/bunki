@@ -195,23 +195,51 @@ test("a screen reader hears why the menu has no workspaces as it opens, and noth
   });
 });
 
-// The name starts 120 pixels after the room macOS's window controls take.
+// LIGHTS is the room macOS keeps for its three window controls, measured in the app.
+// A page outside the app has none, and neither has Linux at this end.
+const LIGHTS = 92;
+
+const CSS = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
+const value = (selector: string, property: string): string => {
+  const rule = CSS.find((r) => r.type === "rule" && r.selectors.join() === selector && r.media === null && r.declarations.some((d) => d.property === property));
+  return (rule?.type === "rule" ? rule.declarations.find((d) => d.property === property)?.value : undefined) ?? "";
+};
+// pixels works a length out: sums, min(), max() and calc() of what it's given, in a window
+// of a width whose controls take inset at the left.
+const pixels = (text: string, width: number, inset: number): number => {
+  const plain = text
+    .replaceAll("var(--menu-room)", `(${value(".workspace-menu", "--menu-room")})`)
+    .replaceAll("var(--bar-start)", `(${value(".topbar", "--bar-start")})`)
+    .replaceAll("var(--s-2)", "8")
+    .replaceAll("var(--s-4)", "16")
+    .replaceAll("env(titlebar-area-x, 0px)", `${inset}`)
+    .replaceAll("100vw", `${width}`)
+    .replaceAll("calc(", "(")
+    .replaceAll("px", "");
+  assert.match(plain, /^(?:min|max|[\d\s(),+-])+$/, text);
+  return vm.runInNewContext(plain, { min: Math.min, max: Math.max }) as number;
+};
+
+test("the wordmark's letters begin where the room for macOS's window controls ends, and 24 pixels in without them", () => {
+  const own = /^\S+ (\S+)$/.exec(value(".wordmark", "padding"))?.[1] ?? "";
+  assert.equal(own, "var(--s-2)");
+  const letters = (inset: number) => pixels(value(".topbar", "padding-left"), 1280, inset) + pixels(own, 1280, inset);
+  assert.equal(letters(LIGHTS), LIGHTS);
+  assert.equal(letters(0), 24);
+});
+
+// The name starts 104 pixels after the bar's own start.
 test("the menu ends inside the window at every width, with and without room for the window's controls", () => {
-  const rule = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").find((r) => r.type === "rule" && r.selectors.join() === ".workspace-menu" && r.media === null);
-  const value = (property: string) => (rule?.type === "rule" ? rule.declarations.find((d) => d.property === property)?.value : undefined) ?? "";
-  // pixels works a length out: sums, min(), max() and calc() of what it's given.
-  const pixels = (text: string, width: number, inset: number): number => {
-    const plain = text.replaceAll("var(--menu-room)", `(${value("--menu-room")})`).replaceAll("env(titlebar-area-x, 0px)", `${inset}`).replaceAll("100vw", `${width}`).replaceAll("calc(", "(").replaceAll("px", "");
-    assert.match(plain, /^(?:min|max|[\d\s(),+-])+$/, text);
-    return vm.runInNewContext(plain, { min: Math.min, max: Math.max }) as number;
-  };
+  const [left, most] = [value(".workspace-menu", "left"), value(".workspace-menu", "max-width")];
   for (const width of [240, 320, 480, 528, 600, 1200]) {
-    for (const inset of [0, 68, 90]) {
-      const start = 120 + inset + pixels(value("left"), width, inset);
-      const widest = pixels(value("max-width"), width, inset);
+    for (const inset of [0, 68, LIGHTS]) {
+      const start = 104 + pixels(value(".topbar", "padding-left"), width, inset) + pixels(left, width, inset);
+      const widest = pixels(most, width, inset);
       assert.ok(start >= 0 && start + widest <= width, `${width} wide, ${inset} for the controls: from ${start}, ${widest} wide`);
       assert.ok(widest >= 200, "it keeps its least width");
     }
   }
-  assert.deepEqual([pixels(value("left"), 1200, 90), pixels(value("max-width"), 1200, 90)], [0, 340], "with room it hangs from the name's start");
+  assert.deepEqual([pixels(left, 1200, LIGHTS), pixels(most, 1200, LIGHTS)], [0, 340], "with room it hangs from the name's start");
+  // Where it takes all there is, it ends 8 pixels from the window's edge.
+  assert.equal(104 + pixels(value(".topbar", "padding-left"), 480, LIGHTS) + pixels(most, 480, LIGHTS), 472);
 });

@@ -627,24 +627,42 @@ test("Esc outside a field goes home and clears the selected look; Esc in the mes
   });
 });
 
-test("a second click on the selected session's row goes home; another row still selects", async (t) => {
+test("a second click on the selected session's row leaves its conversation showing, in Tree and in Flat; another row still selects", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await withPage(t, core, async (root) => {
-    await click(row(root, "turn"));
-    assert.deepEqual(current(root), ["turn"]);
-    await click(row(root, "turn"));
-    assert.equal(view(root), "overview");
-    assert.deepEqual(current(root), []);
+    // A double-click on a row is two of its clicks, and so is Enter pressed twice.
+    const twice = async (from: string) => {
+      for (const press of ["first", "second", "third"]) {
+        await click(row(root, "turn"));
+        assert.deepEqual([view(root), current(root)], ["conversation", ["turn"]], `${from}, the ${press} click`);
+        assert.equal(title(root), "turn");
+      }
+    };
+    for (const layout of ["Flat", "Tree"]) {
+      await click(button(rail(root), layout));
+      await twice(layout);
+      await type(messageBox(root), "half a thought");
+      const [box, reads] = [messageBox(root), core.count("GET /api/tasks/turn/conversation?questions=1")];
+      await click(row(root, "turn"));
+      assert.ok(messageBox(root) === box, "the conversation is drawn anew");
+      assert.equal(Reflect.get(box, "value"), "half a thought");
+      assert.equal(core.count("GET /api/tasks/turn/conversation?questions=1"), reads, "it's read again");
 
-    // Selected from its entry on Overview, left from its row.
+      // From another screen its row opens it.
+      await click(waitingButton(root));
+      await twice(`${layout}, from Waiting on you`);
+      await click(button(rail(root), NEW_SESSION));
+      await twice(`${layout}, from the form`);
+      await click(wordmark(root));
+      assert.equal(view(root), "overview");
+    }
+
+    // Selected from its entry on Overview.
     await click(entryOf(root, "turn"));
-    assert.equal(title(root), "turn");
-    await click(row(root, "turn"));
-    assert.equal(view(root), "overview");
+    await twice("Overview's entry");
 
     // A different row selects that session.
-    await click(row(root, "turn"));
     await click(row(root, "busy"));
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "busy");
@@ -694,14 +712,13 @@ test("the wordmark is a button named bunki, home that shows Overview from a conv
   });
 });
 
-test("text typed and not sent is kept after going home by each of the three ways and selecting the session again", async (t) => {
+test("text typed and not sent is kept after going home either way and selecting the session again", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await withPage(t, core, async (root) => {
     const ways: [string, () => Promise<void>][] = [
       ["Esc", () => esc(row(root, "busy"))],
       ["the wordmark", () => click(wordmark(root))],
-      ["a second click on the row", () => click(row(root, "turn"))],
     ];
     for (const [name, leave] of ways) {
       await click(row(root, "turn"));
