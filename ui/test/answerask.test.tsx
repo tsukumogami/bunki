@@ -199,7 +199,7 @@ function inWorkspace(core: FakeCore, body: (root: FakeElement) => Promise<void>)
 
 async function change(root: FakeElement, to: string): Promise<void> {
   await click(byClass(root, "topbar-workspace")[0], "the workspace in the title bar");
-  await click(byClass(root, "chooser-choice").find((e) => e.getAttribute("title") === to), to);
+  await click(elements(byClass(root, "workspace-menu")[0] as FakeElement).find((e) => e.getAttribute("title") === to), to);
 }
 
 test("a look and a press go to the question's own path, and the press carries the option's key alone", async () => {
