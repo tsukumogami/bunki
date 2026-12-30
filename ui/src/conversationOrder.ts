@@ -136,7 +136,7 @@ function keep(column: HTMLElement, now: Seen, was: Steady | undefined): Steady |
 
 // AT_END is how far from the end still counts as the end, in pixels: a zoomed
 // page's scroll offsets are rounded.
-const AT_END = 4;
+export const AT_END = 4;
 
 // LOW_COLUMN is the height, in pixels, under which a column has no room for the button
 // beside a card in view: three lines of the card and the button.

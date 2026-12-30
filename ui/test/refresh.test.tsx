@@ -117,12 +117,13 @@ class FakeCore {
   // callsSince lists the list and conversation reads made since call n.
   // The step read runs beside them on its own guard, and the needs reads on
   // their own 5-second cycle; test/steps.test.tsx and test/needs.test.tsx
-  // cover them, so they're left out here, and so is the change count read
-  // every second, which test/changes.test.tsx covers.
+  // cover them, so they're left out here, and so are the change count read
+  // every second, which test/changes.test.tsx covers, and the agents' list, which
+  // test/agents.test.ts and test/agentpane.test.tsx cover.
   callsSince(n: number): string[] {
     return this.calls
       .slice(n)
-      .filter((c) => !c.endsWith("/steps") && !c.endsWith("/needs") && c !== CHANGES_PATH)
+      .filter((c) => !c.endsWith("/steps") && !c.endsWith("/needs") && !c.endsWith("/agents") && c !== CHANGES_PATH)
       .sort();
   }
 
@@ -648,7 +649,7 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     const grown = page.rows();
     assert.equal(grown.length, 6);
     closed.forEach((row, i) => assert.ok(grown[i] === row, `row ${i} is another node: ${grown[i]?.textContent}`));
-    const added = ["Alpha's second prompt.", "Used Grep", "No closing message yet."];
+    const added = ["Alpha's second prompt.", "Searched in files", "No closing message yet."];
     added.forEach((text, i) => {
       const row = grown[3 + i];
       assert.ok(row?.textContent.includes(text), `row ${3 + i} holds ${text}: ${row?.textContent}`);

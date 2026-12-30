@@ -389,7 +389,7 @@ question, empty a search or go back to the summary.
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
 - test: `ui/test/moremenu.test.tsx` "the arrows, Home and End move in the menu and round its ends" bae54e44159c
 - test: `ui/test/moremenu.test.tsx` "Escape closes only the menu, and it and Tab give the focus back to the dots" eab69ba1fc8d
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" c95155686ff3
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 440a51746e38
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the question, sends nothing and stays on the session" 7f133ad22fe3
 - test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
@@ -993,7 +993,7 @@ terminal after 45 minutes), for the newest 200 of that session, until bunki is q
 sessions have had such lines since.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 8a139ba64bdb
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
@@ -1092,16 +1092,17 @@ themselves.
 
 ### show-tool-calls
 
-See what a session ran, where in the conversation and how each call stands, or hide those rows
-again, from the menu in the conversation's header or with Ctrl+O. A conversation opens with them in
-view.
+See what a session ran, and what an opened agent ran, where in the conversation and how each call
+stands, or hide those rows again, from the menu in the conversation's header or with Ctrl+O. A
+conversation opens with them in view.
 
 - test: `ui/test/moremenu.test.tsx` "the dots open the menu, which offers what there is and nothing else" cfc4fabc9777
 - test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 18bdb53c61d7
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 8a139ba64bdb
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
 - test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 19de02e4e34c
+- test: `ui/test/agentpane.test.tsx` "hiding what the session ran hides what the opened agent ran too, and its last line stays" 92d0839d1e2f
 
 ### see-what-it-does-now
 
@@ -1141,16 +1142,52 @@ read, the tab says so.
   steps, since this session has none. Hosted tests can't show it: their koto is a stand-in, so
   they can't notice a real one changing its answers.
 
+### see-the-agents
+
+In the pane, see the agents a session started and those they started in turn, each with its name,
+its state and who started it, those at work first. A new agent, or an agent's end, shows within 10
+seconds. When the agents can't be read, or the connection is lost, the window says so and no agent
+is left as working.
+
+- test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 531279d33d4d
+- test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" d2294d1c7493
+- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" eb9e206f863d
+- test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 7a16dafe7d83
+
+### read-an-agent
+
+Open an agent from that list and read what it was asked, by whom, and its conversation as it goes
+on. All agents leads back to the list, at the same place. After a look at another tab of the pane, the
+agent shows the line that was being read again. An agent takes no messages, and its last
+line says where to write.
+
+- test: `ui/test/agentview.test.tsx` "opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was" b386442e57b7
+- test: `ui/test/agentview.test.tsx` "an agent that shows again stands at the line that was being read, also once it has written more" 650fa3328d37
+- test: `ui/test/agentview.test.tsx` "Asked by names the session or the agent that started it, and only what's known" 6838034b0c64
+- test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 1dc56afd3890
+- test: `ui/test/agentview.test.tsx` "a record is said to be gone only when the core says so, and a failed read says it couldn't be read" e65ebe535dcd
+
+### open-an-agent-from-the-conversation
+
+In the conversation, see an agent's name and state on the row of the call that started it, and press
+the row to open the agent beside the conversation. In a window with no room for that, the agent
+covers the conversation, and going back leads to the same row.
+
+- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" ea0aa863f89c
+- test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
+- test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" fb2135d88da1
+- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens nothing and claims no more than its call" 66146770d98b
+
 ### show-the-pane
 
-Have a pane at the right of a conversation, open at first, with the steps of the workflows running
-in that session: which are done, which one it's at, and when each began. Under the pointer, or on
-reaching it by key, a step shows the workflow's own name for it and the day and time in full. The
-button at the right end of the title bar folds the pane away and opens it again. Another session
-keeps the pane as it is, with that session's steps. In a narrower window the pane gets narrower,
-then folds, before the list does, and comes back with the room.
+Have a pane at the right of a conversation, open at first. Its Steps tab has the steps of the
+workflows running in that session: which are done, which one it's at, and when each began. Under
+the pointer, or on reaching it by key, a step shows the workflow's own name for it and the day and
+time in full. The button at the right end of the title bar folds the pane away and opens it again.
+Another session keeps the pane as it is, with that session's steps. In a narrower window the pane
+gets narrower, then folds, before the list does, and comes back with the room.
 
-- test: `ui/test/pane.test.tsx` "the pane is open beside a conversation from the start, 352 wide, with its session's steps, and no other view has it or its button" 5ac969af2c2e
+- test: `ui/test/pane.test.tsx` "the pane is open beside a conversation from the start, 352 wide, with its session's steps, and no other view has it or its button" 35bd77484c33
 - test: `ui/test/pane.test.tsx` "the button stands last in the title bar, folds the pane away and opens it again, and keeps the focus" 4d297fad254a
 - test: `ui/test/pane.test.tsx` "a narrower window narrows the pane to 320, folds it, and folds the list last, and room brings all of it back" 735a3dc8e7f1
 - test: `ui/test/pane.test.tsx` "a session picked brings the conversation back from under the pane, and a pane beside it stays with that session's steps alone" 1c2e52cccfb2
@@ -1191,13 +1228,15 @@ session goes on counting the person as there.
 ### set-the-pane-width
 
 Make the pane wider or narrower by dragging its edge or with the arrow keys, from 320 pixels to
-where the conversation has 400. Its width, and whether it's open, are the same at the next start,
-for each workspace.
+where the conversation has 400. Its width, whether it's open and the tab
+it shows are the same at the next start, for each workspace.
 
 - test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
+- test: `ui/test/pane.test.tsx` "the tab last picked comes back at the next start, for each workspace, and the first one shows until then" 8ac854b02e18
+- test: `ui/test/pane.test.tsx` "a remembered tab that isn't there falls back to Steps, and stays remembered" a144cbf52dc8
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" dc3229e5d694
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" ba0d1aea2218
 
 ### told-why-nothing-shows
 
