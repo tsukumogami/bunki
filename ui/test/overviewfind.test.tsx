@@ -368,21 +368,7 @@ test("a workspace whose list isn't folded gives the focus to the main area, also
         await page.resize(1190);
         assert.equal(page.left, "bar");
       }
-      // A browser gives the focus to the body as the line goes.
-      const doc = page.root.ownerDocument as unknown as { activeElement: FakeElement; body: FakeElement };
-      const { removeChild } = FakeElement.prototype;
-      Reflect.set(FakeElement.prototype, "removeChild", function (this: FakeElement, child: FakeElement) {
-        removeChild.call(this, child);
-        if (child.contains(doc.activeElement)) {
-          doc.activeElement = doc.body;
-        }
-        return child;
-      });
-      try {
-        await page.click(other);
-      } finally {
-        Reflect.deleteProperty(FakeElement.prototype, "removeChild");
-      }
+      await page.click(other);
       assert.equal(page.left, "list", "the other workspace's list isn't folded");
       same(page.focused, main(page), `${resized ? "after" : "without"} a resize`);
     });

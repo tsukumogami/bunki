@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getNeeds, type Fetch, type NeedsResult } from "./api";
 import type { NeedsByTop, TreeRead } from "./lineage";
 import { realClock, type Clock as Timers } from "./poller";
-import { needContent } from "./needContent";
+import { needContent, sending } from "./needContent";
 import type { Elsewhere, Need, NeedChoice, NeedKind } from "./types";
 
 // NEEDS_CYCLE_MS is how often each top session's needs are read, while
@@ -446,7 +446,7 @@ function choice(v: unknown): NeedChoice[] {
   if (typeof c.meaning_full_text === "string") {
     out.meaning_full_text = c.meaning_full_text;
   }
-  return [out];
+  return [{ ...out, ...sending(c) }];
 }
 
 // useNeeds keeps a NeedsPoller running while the view is mounted, reading

@@ -70,7 +70,7 @@ requests, raised by running the exact command from the data folder's
 in its row and counted over the list (the only count), its card
 naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
-lines, Decline and send running a `retask` without `--interrupt`, closing
+lines, Decline and send under a message held meanwhile running a `retask` without `--interrupt`, closing
 the card within 5 seconds and leaving the hook exiting 0 with no output,
 a hook still held when the window closes ending the same way, and a second
 click where a long request's "Show all" was reaching neither button at 1280,

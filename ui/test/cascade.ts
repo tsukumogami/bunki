@@ -308,26 +308,20 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
     ".main:has(.conversation) > .conversation": "overflow-y: auto; scroll-padding-bottom: 2.5rem",
     // So its parts stand at their full height, with nothing cut off.
-    ".conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
+    ".conversation-column": "max-height: none; overflow-y: visible; display: flex; flex-direction: column",
+    ".conversation-foot": "flex: none; padding-bottom: var(--s-1)",
     // The messages take up the empty room, and never less than they need.
     ".conversation-view": "flex: 1 0 auto; min-height: 0",
-    ".conversation-column": "display: flex; flex-direction: column",
     ".conversation-flow": "flex: 1 0 auto; min-height: 0",
     // Empty room after Send, which holds no words.
     ".conversation-foot::after": 'flex: none; height: 2.5rem; content: ""',
+    // The message field grows to fewer lines, and its text scrolls sooner.
+    ".message-field textarea": "max-height: calc(45vh - 112px)",
   },
   "(max-height: 420px)": {
     // The sheet, and what's laid over it, go down to the window's own edge, which
     // takes the place of theirs. No part is hidden and no colour changes.
     ".main, .pane.over, .tasks.over": "margin-bottom: 0; border-bottom-width: 0; border-bottom-right-radius: 0; border-bottom-left-radius: 0",
-  },
-  "(max-height: 30rem)": {
-    // Less room around the field, and one line of text in it, which scrolls.
-    ".message-box": "gap: var(--s-1); padding-top: var(--s-1)",
-    ".message-box textarea": "height: 2.25rem",
-    // The one part that does leave the view: the field's caption, while the
-    // choice of how to send shows. It still names the field.
-    ".message-box:has(.send-mode) > .label": "position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)",
   },
 };
 

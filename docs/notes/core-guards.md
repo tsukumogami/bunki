@@ -203,7 +203,7 @@ One koto run, the answer to a question, gets the settings that say where the
 asking session's record is kept, since koto refuses an answer whose record it
 can't reach. `core/internal/kotostore` reads them from `.claude/settings.json` in
 that session's own instance folder, only when a person presses an answer or a
-card asks once whether it can have buttons, and keeps nothing. It refuses a file
+card asks whether it can have buttons, and keeps nothing. It refuses a file
 that lies outside the instance once links are followed, one other users can read,
 and one that lacks a name koto needs. It never fills a missing one in. The path style
 is the one name koto can do without: left out it isn't passed, and given blank or not
@@ -259,18 +259,36 @@ values. These things it doesn't hold, and the person who reads a change has to:
     log, through `os.Stdout`, `os.Stderr` and Go's own logger, and
     `TestNothingGoesPastTheProgramsOutput` runs it again in a process whose whole output
     it reads.
-  - `TestNothingIsPrinted` in `core/internal/api`, `kotorun`, `needs` and `fsread` runs
+  - `TestNothingIsPrinted` in `core/internal/api`, `kotorun`, `needs`, `fsread` and
+    `kotostore` runs
     the package's tests of an answer once more in a process of their own
     (`offreal.Quiet`) and fails on any output, on every way those tests take. A new
     test of the answer has to match the pattern it gives, and a new branch needs a
     test that takes it. In api and kotorun the pattern names the tests by the start of
-    their names; in needs and fsread it's every test.
+    their names; in needs, fsread and kotostore it's every test.
 
-  A line on a way no test takes isn't found. Two ways can't be taken by a test
-  today: in `askersInstance` a session that `RaiserTask` found and the same list then
-  lacks, and in `fsread`'s `readSmall` a file that was opened and can't be described. A
-  third is taken on Linux only: a private file that was opened and can't be read. Nor is
-  a line sent to the system's log found, by these tests or by `readonlycheck`.
+  A line on a way no test takes isn't found. That was measured with a log line on one
+  branch at a time, in the functions that send an answer and those they call
+  with a setting, koto's text or an environment in reach: all of `answer.go` in api, needs and
+  kotorun, kotorun's `run`, `find` and `Env`, niwarun's `Env`, fsread's `ReadPrivate`,
+  the escaping in needs and shown, `writeJSON`, and all of kotostore. One such way is
+  left there, the `return` after the loop in `askersInstance`, and the program can't
+  take it: `RaiserTask` gives the id of a session in the list it was handed, and the
+  loop looks for that id in the same list. No settings have been read there yet. One
+  branch of kotostore's `Read`, for a file that can't be opened, is taken only when the
+  tests don't run as root. A file that
+  opens and then can't be described or read, as on a network drive, is one fsread's
+  tests stand in for (`readOpened`).
+
+  What runs before the settings are read isn't covered: finding the asking session in
+  the list, and working out how a folder is spelled. A line there can't print them, and
+  many of its branches are taken by none of these tests. Nor is what no answer runs.
+  One of those has bunki-core's whole environment in hand, `hostproc.Env`, which makes
+  the environment of bunki's own sessions, and `TestEnvPrintsNothing` there takes each
+  of its branches and wants no output. The bunki-core that ships opens no such sessions
+  yet, and what carries that environment on from `Env` wasn't measured.
+
+  A line sent to the system's log isn't found, by these tests or by `readonlycheck`.
 
   The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or

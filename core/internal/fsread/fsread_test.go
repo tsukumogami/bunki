@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -156,14 +155,39 @@ func TestReadSmall(t *testing.T) {
 	}
 }
 
-// A file that opens and then can't be read gives an error and no content. Linux has
-// one: a process's own memory, which nothing is mapped at the start of.
-func TestReadPrivateOfAFileThatFailsToRead(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("no such file here")
+// failing is an opened file that can't be described when stat is set, and
+// otherwise gives some of its content and then fails with read.
+type failing struct {
+	*os.File
+	stat, read error
+}
+
+func (f failing) Stat() (fs.FileInfo, error) {
+	if f.stat != nil {
+		return nil, f.stat
 	}
-	if got, err := ReadPrivate("/proc/self/mem", 64); err == nil || got != nil {
-		t.Errorf("ReadPrivate = %d bytes, %v; want an error and none", len(got), err)
+	return f.File.Stat()
+}
+
+func (f failing) Read(p []byte) (int, error) { return copy(p, "made-up"), f.read }
+
+// A file that opens and then can't be described, or can't be read to its end,
+// gives the error and no content.
+func TestAFileThatFailsOnceOpenedGivesNoContent(t *testing.T) {
+	path := writeFile(t, "made-up")
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	accept := func(fs.FileInfo) error { return nil }
+	for name, broken := range map[string]failing{
+		"described": {File: f, stat: syscall.EIO},
+		"read":      {File: f, read: syscall.EIO},
+	} {
+		if got, err := readOpened(broken, path, 64, accept); !errors.Is(err, syscall.EIO) || got != nil {
+			t.Errorf("a file that can't be %s: %q, %v; want its error and no content", name, got, err)
+		}
 	}
 }
 

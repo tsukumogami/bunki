@@ -15,10 +15,12 @@ import { Icon } from "../src/Icon";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
+import { Drafts } from "../src/drafts";
 import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "../src/Menu";
 import { ASK_REMOVE, HIDE_TOOLS, MORE, MoreMenu } from "../src/MoreMenu";
 import { NeedItem } from "../src/NeedItem";
+import type { Pressed } from "../src/answerPress";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
 import { SHOW_ALL } from "../src/OpenAsk";
 import { PermissionCard } from "../src/PermissionCard";
@@ -190,13 +192,20 @@ export const recordNotice = { repo: "org/one", sentence: "bunki didn't start thi
 
 export const notices: Notice[] = [
   { kind: "sent", text: "Done?", declined: [{ tool: "Bash", label: "rm -rf build" }] },
-  { kind: "held", busy: true },
-  { kind: "held", busy: false },
+  { kind: "held", waits: true },
+  { kind: "held", waits: false },
   { kind: "refused", sentence: "niwa refused this message.", detail: "exit status 1" },
   { kind: "unreadable", sentence: "bunki couldn't read niwa's answer." },
   { kind: "not-sent" },
   { kind: "withdraw-failed" },
 ];
+
+// drafted is a message box's text, typed and not sent.
+function drafted(): Drafts {
+  const drafts = new Drafts();
+  drafts.change("dispatch-0", () => ({ text: "And add tests." }));
+  return drafts;
+}
 
 export const startNotices: StartNotice[] = [
   { kind: "started" },
@@ -323,6 +332,41 @@ function askView(className: "home-need", state: Partial<AskState>): ReactElement
     />
   );
 }
+// answeringView is a question with its options as buttons, answer being how far
+// the person is with it.
+function answeringView(answer: AskState["answer"], more: { gone?: boolean; lost?: boolean } = {}): ReactElement {
+  const [first, ...others] = wholeAsk.choices;
+  const need: Need = { ...wholeAsk, choices: [...(first === undefined ? [] : [{ ...first, key: "yes" }]), ...others.map((c) => ({ ...c, own_words: true }))] };
+  return (
+    <NeedItem
+      need={need}
+      unchecked={false}
+      lost={more.lost === true}
+      states={{ of: () => ({ open: false, all: false, look: "yes", answer }), change: noop }}
+      onAnswer={noop}
+      gone={more.gone}
+      stop="none"
+      raiser={undefined}
+      target="top"
+      onSelect={noop}
+      now={Date.now()}
+      className="home-need"
+    />
+  );
+}
+const picked = { key: "yes", label: { text: "Yes", shortened: false } };
+const pressedViews: Pressed[] = [
+  { result: "recorded" },
+  { result: "recorded", notUploaded: true, command: "koto session upload one" },
+  { result: "answered", answer: { text: "No", shortened: false } },
+  { result: "not_known" },
+  { result: "not_sent", why: "gone" },
+  { result: "not_sent", why: "pressing" },
+  { result: "not_sent", why: "turned_down" },
+  ...["not_checked", "unreachable", "timeout", "throttled"].map((reason): Pressed => ({ result: "not_recorded", reason, tryAgain: true })),
+  ...["update_koto", "passed_on", "settings", "elsewhere", "store_mismatch", "upload_owed", "denied", "unreadable", "copied_home", "other_answer", "closed", "not_taken", "refused"].map((reason): Pressed => ({ result: "not_recorded", reason })),
+  { result: "not_recorded", reason: "copied_home", command: "koto config set machine two" },
+];
 const treeNeeds = new Map<string, TreeRead>([
   ...allNeedsRead(treeTasks.tasks),
   ["lead", { state: "ok", needs: [openNeed], unread: true, familyUnread: false }],
@@ -607,6 +651,10 @@ export const views: [string, ReactElement, Place?][] = [
   ]),
   ["a session's question", <QuestionSlot question={question} onAnswer={noAnswer} />],
   ["a session's question, one to answer in its terminal", <QuestionSlot question={{ ...question, answer_in_session: "for_record" }} onAnswer={noAnswer} />],
+  ...(["working", "waiting"] as const).map((mark): [string, ReactElement] => [
+    `the message box with a text in it, ${mark}`,
+    <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark={mark} drafts={drafted()} />,
+  ]),
   ["the message box, connection lost", <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="working" lost={true} />],
   ["the message box, blocked", <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="your_turn" blocked="It can't take messages." />],
   ...heldStates.map((state): [string, ReactElement] => [
@@ -664,6 +712,13 @@ export const views: [string, ReactElement, Place?][] = [
   ["Overview, a tree with a need and a question", <Overview list={treeTasks} rail={treeRail} onSelect={noop} onNew={noop} fetchFn={noFetch} />],
   ["an open ask on the Waiting screen, its command copied", askView("home-need", { all: true, copied: { what: "command", result: "copied" } })],
   ["an open ask on the Waiting screen", askView("home-need", {})],
+  ["a question with its options", answeringView(undefined)],
+  ["a question with its options, bunki-core not reached", answeringView(undefined, { lost: true })],
+  ["a question, its answer to be confirmed", answeringView({ ...picked, step: "confirm" })],
+  ["a question, its answer being sent", answeringView({ ...picked, step: "sending" })],
+  ...pressedViews.flatMap((pressed, i) =>
+    [false, true].map((gone): [string, ReactElement] => [`a question${gone ? " that left the list" : ""}, what came of its answer, ${pressed.result} ${i}`, answeringView({ ...picked, step: "done", pressed }, { gone })]),
+  ),
   ["an open ask on the Waiting screen, a copy failed", askView("home-need", { all: true, copied: { what: "pending", result: "failed" } })],
   [
     "a conversation with a permission card, links and earlier messages",

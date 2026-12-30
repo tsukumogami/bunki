@@ -1035,7 +1035,8 @@ const (
 
 // NeedAnswer says whether bunki can hand koto a person's answer to one need.
 // Buttons is all it says: why not isn't told, since the reason would be about
-// the asking session's settings.
+// the asking session's settings. A look that couldn't find out has no document: it
+// answers 503.
 type NeedAnswer struct {
 	Schema  string `json:"schema"`
 	Buttons bool   `json:"buttons"`

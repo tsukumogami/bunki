@@ -377,7 +377,7 @@ func TestReadShowsTextAndChoicesThroughShown(t *testing.T) {
 func TestRaiserMapsToAListedTaskByAnchorOnly(t *testing.T) {
 	const child = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 	named := tasks.Task{Entry: pagedata.TaskEntry{ID: "t-named", Name: "anchor-" + child + "-x"}, Session: tasks.Session{SessionID: "other-session", SessionName: "anchor-" + child + "-x"}}
-	listed := []tasks.Task{top, task("t-child", child), task("t-s", "abc-s2"), task("t-abc", "abc"), named, task("t-sh1", "shared"), task("t-sh2", "shared")}
+	listed := []tasks.Task{top, task("t-child", child), task("t-s", "abc-s2"), task("t-abc", "abc"), named, task("t-sh1", "shared"), task("t-sh2", "shared"), task("t-bad", "a b")}
 	for _, c := range []struct{ raiser, want string }{
 		{"anchor-" + child, "t-child"},
 		{"anchor-" + child + "-s2", "t-child"},
@@ -398,6 +398,8 @@ func TestRaiserMapsToAListedTaskByAnchorOnly(t *testing.T) {
 		{"xanchor-" + child, ""},
 		{child, ""},
 		{"anchor-", ""},
+		// A rest that can't be a session id, though a listed task has it for one.
+		{"anchor-a b", ""},
 		// A display name.
 		{"t-child", ""},
 		// A session id two listed tasks share.

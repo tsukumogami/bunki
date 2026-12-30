@@ -1,13 +1,17 @@
+import { resultRow } from "./AskAnswer";
+import type { Answering } from "./answering";
 import type { Fetch } from "./api";
-import { notChecked, type AskStates } from "./askStates";
+import { notChecked, type AskState, type AskStates } from "./askStates";
 import { itemKey, waitSentence } from "./Band";
 import { waitedFor } from "./cardOrder";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
+import { optionsOf } from "./OpenAsk";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
 import { showsWaitedOn, WaitedOn, waitOf, type InPlace } from "./inPlace";
 import { dayWords } from "./times";
+import type { Need } from "./types";
 import { WaitedAge } from "./WaitedAge";
 import { WAITING_ON_YOU, waitedWords, type SessionWaits } from "./waits";
 
@@ -22,6 +26,8 @@ interface Props {
   // asks is what the person did to each question: App keeps it, so it outlives
   // the screen.
   asks: AskStates;
+  // answering sends the answer to a question.
+  answering: Answering;
   waits?: SessionWaits | undefined;
   lost: boolean;
   // workspaces says the list holds sessions of several workspaces, so each card
@@ -37,10 +43,12 @@ interface Props {
 // WaitingCards draws the Waiting screen's cards, one for each session that
 // waits on the person: its name and how long it has waited, the session it's
 // under where another card has the same name, then all it asks. A permission
-// request is answered in the card itself.
-// A question is answered in the session, so a card with anything but a
-// permission request ends with a button that opens it.
-export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
+// request is answered in the card itself, and so is a question whose every option
+// has a button. A card with anything else, or with the result of an answer, ends
+// with a button that opens the session. So does one whose question stands for the
+// session's own stop as well (item.wait): the session may have a dialog of its own
+// open, which only the conversation shows.
+export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
   if (cards.length === 0) {
     return null;
   }
@@ -55,7 +63,9 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const waited = waitedWords(seconds);
         const named = cards.filter((c) => c.session.task.name === name).length;
         const where = [workspaces ? session.workspace : "", named === 1 || top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
-        const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
+        const offers = ({ look, answer }: AskState) => look === "yes" && (answer?.step !== "done" || answer.reread === true);
+        const buttons = (need: Need) => offers(asks.of(need.identity)) && optionsOf(need).every((o) => o.key !== undefined);
+        const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "need" ? item.wait === undefined && item.gone !== true && buttons(item.need) : fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
         // A session stopped on a question, or on nobody knows what, that also
         // recorded one may be stopped on that one or on another: a dialog that names
         // an open question of its own session isn't here as a wait. So until the
@@ -65,15 +75,27 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const besides = ({ item }: WaitingCard["items"][number]) => asked && item.kind === "wait" && (item.entry.task.wait?.kind ?? "question") === "question" && !showsWaitedOn(item.entry, inPlace, fetchFn);
         const first = items.filter((i) => !besides(i));
         const shown = [...first, ...items.filter(besides)];
+        // Nothing in the card waits on the person any more: it's there for what came
+        // of their answer.
+        const over = items.every(({ item }) => item.kind === "need" && item.gone === true && asks.of(item.need.identity).answer?.step !== "sending");
+        // The button that opens the session. Under the one question a card holds it stands
+        // beside the buttons of its answer's result, as the design sets buttons side by side.
+        const open = !items.every(answerable) && (
+          <button type="button" className="waiting-open" aria-label={`${OPEN_SESSION} ${name}`} onClick={() => onSelect(id)} {...settles(`open:${id}`)}>
+            {OPEN_SESSION}
+          </button>
+        );
+        const only = items.length === 1 ? items[0]?.item : undefined;
+        const inRow = only?.kind === "need" && resultRow(asks.of(only.need.identity), only.gone === true);
         return (
-          <li key={id} className="waiting-card">
+          <li key={id} className={over ? "answered-card" : "waiting-card"}>
             <button type="button" className="waiting-card-heading" onClick={() => onSelect(id)} {...settles(`card:${id}`)}>
               <Mark task={session.task} lost={lost} wait={wait} wordless />{" "}
               <span className={word === WAITING_ON_YOU ? "waiting-word only-heard" : "waiting-word"}>{word}</span>{" "}
               <span className="home-name" title={name}>
                 {name}
               </span>
-              {waited !== undefined && (
+              {waited !== undefined && !over && (
                 <>
                   {" "}
                   <WaitedAge waited={waited} className="home-age" title={dayWords(now - seconds * 1000, now)} />
@@ -97,9 +119,12 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
                   <li key={itemKey(item)} className={i === 0 ? "waiting-item" : "waiting-item after"}>
                     <NeedItem
                       need={item.need}
-                      unchecked={notChecked(tree, item.need)}
+                      unchecked={item.gone !== true && notChecked(tree, item.need)}
                       lost={lost}
                       states={asks}
+                      onAnswer={(identity, key, label) => answering.send(tree.top.task.id, identity, key, label)}
+                      gone={item.gone}
+                      beside={inRow && open}
                       stop={item.stop}
                       raiser={raiser?.task}
                       wait={raiser === undefined ? undefined : waits?.get(raiser.task.id)?.mark}
@@ -114,11 +139,7 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
                 );
               })}
             </ul>
-            {!items.every(answerable) && (
-              <button type="button" className="waiting-open" aria-label={`${OPEN_SESSION} ${name}`} onClick={() => onSelect(id)} {...settles(`open:${id}`)}>
-                {OPEN_SESSION}
-              </button>
-            )}
+            {!inRow && open}
           </li>
         );
       })}

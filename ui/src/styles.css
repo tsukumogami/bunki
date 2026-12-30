@@ -1111,20 +1111,16 @@ code,
   margin: 0 auto;
 }
 
-/* What stands over the field scrolls when it has too little room, so the
- * field and Send stay in reach. The part gives way as well: in a window too low
- * for the longest lines over the messages it gets lower and scrolls by itself, or
- * Send would be under the window's edge with nothing to scroll. On a low window it
- * scrolls with the rest and keeps its height. */
+/* Nothing scrolls in here. A notice's text is cut to three lines, and all of it
+ * shows in the conversation. With too little room the field gives up lines. */
 .conversation-foot {
   position: relative;
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  max-height: 50%;
+  min-height: 0;
   box-sizing: border-box;
-  overflow-y: auto;
-  /* Its bar and the message box's are the window's, not the conversation's. */
+  /* The message field's bar is the window's, not the conversation's. */
   scrollbar-color: var(--line-strong) transparent;
 }
 
@@ -1137,7 +1133,7 @@ code,
 }
 
 .conversation-foot {
-  padding: 0 var(--s-4) var(--s-4);
+  padding: 6px 20px 20px;
 }
 
 /* It takes the focus itself and reaches the sheet's edge. */
@@ -1183,10 +1179,18 @@ code,
     scroll-padding-bottom: 2.5rem;
   }
 
-  .conversation-column,
-  .conversation-foot {
+  .conversation-column {
     max-height: none;
     overflow-y: visible;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The room for the strip is under the box already. A waiting card shows more of
+   * what it asks for this way. */
+  .conversation-foot {
+    flex: none;
+    padding-bottom: var(--s-1);
   }
 
   /* A short conversation still fills the window, with the box at the lower edge,
@@ -1194,11 +1198,6 @@ code,
   .conversation-view {
     flex: 1 0 auto;
     min-height: 0;
-  }
-
-  .conversation-column {
-    display: flex;
-    flex-direction: column;
   }
 
   .conversation-flow {
@@ -1589,80 +1588,130 @@ code,
 .message-box {
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  width: 100%;
+  max-width: 700px;
   min-height: 0;
-  padding-top: var(--s-3);
+  margin: 0 auto;
 }
 
 .message-box > * {
   flex: none;
 }
 
-/* When it's too tall it shows its end, where the choice stands: the person sees
- * what Send will do. A reversed column opens there and stays there. */
 .message-box > .message-notes {
-  position: relative;
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column-reverse;
-  min-height: 3rem;
-  overflow-y: auto;
-}
-
-.message-notes > div {
   display: grid;
-  flex: none;
   gap: var(--s-2);
+  margin-bottom: var(--s-2);
 }
 
-.message-box > .message-notes:has(> div:empty) {
+.message-box > .message-notes:empty {
   display: none;
 }
 
-.message-box textarea {
-  width: 100%;
+/* The field and its arrow. With too little room for what stands over it too, it
+ * gives up lines, so the arrow stays in reach. */
+.message-box > .message-field {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: flex-end;
+  gap: var(--s-2);
+  min-height: 46px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-3);
+  background: var(--canvas);
   box-sizing: border-box;
 }
 
-.message-box button {
-  align-self: flex-start;
+.message-box > .message-field:hover {
+  border-color: var(--ink-3);
 }
 
-/* In a window up to 30rem high the field is one line high, so more of the
- * conversation shows. */
-@media (max-height: 30rem) {
-  .message-box {
-    gap: var(--s-1);
-    padding-top: var(--s-1);
-  }
+.message-box > .message-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
 
-  .message-box textarea {
-    height: 2.25rem;
-  }
+/* It grows with its text up to eight lines, then scrolls. What gets the focus on
+ * a low window stops above the strip: the margin has the edge of the
+ * box do so too. It's the box's 6px and 1px of edge, and 7px to spare. */
+.message-field textarea {
+  flex: 1;
+  align-self: stretch;
+  field-sizing: content;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 200px;
+  padding: var(--s-1) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-sizing: border-box;
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+  overflow-wrap: anywhere;
+  resize: none;
+  scroll-margin-bottom: 14px;
+}
 
-  /* While the choice shows, the field's caption gives up its line too. It
-   * still names the field. */
-  .message-box:has(.send-mode) > .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+/* The box around it shows the focus. Where the system forces its own colours the
+ * box's ring isn't drawn, and this line is. */
+.message-field textarea:focus-visible {
+  outline: 2px solid transparent;
+}
+
+.message-field textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.message-send:enabled {
+  --hover: var(--accent-hover);
+  --press: var(--accent-press);
+}
+
+.message-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.message-send:disabled {
+  background: var(--hover);
+  color: var(--ink-3);
+}
+
+.held-when button {
+  padding: var(--s-1);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--accent);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* On a low window the field grows less, one line in one 320 pixels high, so a line
+ * of a request's command and the arrow stay in view. The condition is the one
+ * that has the conversation scroll as one. Past its end the field can have its
+ * eight lines: a narrow window goes there from seven, a wide one from five.
+ * With lines of 24px and 8px of padding, the height is one line (32px) at 320px and
+ * seven (176px) at 640px, and grows evenly between. */
+@media (max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem) {
+  .message-field textarea {
+    max-height: calc(45vh - 112px);
   }
 }
 
 .cannot-message {
   margin-top: var(--s-5);
-}
-
-/* It stands where Send was, as tall, so the field stays. */
-.message-box > .cannot-message {
-  min-height: 30px;
-  margin: 0;
-}
-
-.message-box .answer-above {
-  margin: 0;
 }
 
 .message-box .detail {
@@ -1681,6 +1730,82 @@ code,
   margin-top: var(--s-4);
 }
 
+/* A message held for the turn's end stands at the conversation's end and looks as it
+ * will once it's sent, but for the dashed edge. */
+.conversation-own > .held {
+  display: grid;
+  justify-items: end;
+  margin-bottom: var(--s-2);
+  padding: 0;
+  border: 0;
+}
+
+.conversation-own > .held > .text {
+  position: relative;
+  max-width: 80%;
+  margin: 0;
+  padding: 8px 13px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px 14px 5px 14px;
+  background: var(--sheet-bubble);
+  box-sizing: border-box;
+}
+
+/* As high without its buttons, so nothing moves as they go. */
+.held-when {
+  min-height: 1.625rem;
+}
+
+/* While it waits a second edge over the first comes and goes, slowly. */
+.held.waiting > .text::after {
+  position: absolute;
+  inset: -1px;
+  border: 1px dashed var(--accent);
+  border-radius: inherit;
+  opacity: 0;
+  animation: held-waits 2.4s ease-in-out infinite alternate;
+  content: "";
+  pointer-events: none;
+}
+
+@keyframes held-waits {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .held.waiting > .text::after {
+    animation: none;
+  }
+}
+
+.held-when,
+.held-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* One interrupts or declines, the other loses nothing, so they stand further apart. */
+.held-buttons {
+  gap: var(--s-4);
+}
+
+.held-when p {
+  margin: 0;
+}
+
+/* Why it's held stands under it, at the same side. */
+.held-notice {
+  text-align: right;
+}
+
 .held .text {
   font-size: var(--t-talk);
   line-height: var(--lh-talk);
@@ -1695,14 +1820,6 @@ code,
 .held-elsewhere h2 {
   font-size: var(--t-row);
   line-height: var(--lh-row);
-}
-
-.send-mode {
-  border: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: var(--s-1);
 }
 
 .notice.start {
@@ -2365,6 +2482,71 @@ code,
   line-height: var(--lh-word);
 }
 
+/*
+ * Where a question is answered (AskAnswer.tsx), under its sentence: the options as
+ * buttons side by side, none of them filled, as the design draws them. A long
+ * option wraps inside its button. Only the button that sends the answer is filled.
+ */
+.ask-answer:focus-visible {
+  outline-offset: 0;
+}
+
+.ask-answer p {
+  margin: var(--s-1) 0;
+  overflow-wrap: anywhere;
+}
+
+.ask-answer .ask-reason {
+  white-space: pre-wrap;
+}
+
+/* What stands under the buttons, when something does: the details or who asks. */
+.need-item .ask-answer ~ *,
+.need-item .ask:has(.ask-answer) ~ * {
+  margin-top: var(--s-2);
+}
+
+.ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: 10px;
+}
+
+.ask-options button,
+.ask-copy button {
+  max-width: 100%;
+  padding: 5px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ask-options .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ask-options button:disabled {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-3);
+}
+
+.ask-answer .ask-not-here {
+  margin: var(--s-2) 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
 /* No height while it has nothing to say, but still there: with display none a
    screen reader would meet it and its words at once, and might not read them. */
 .ask-unchecked:empty {
@@ -2383,6 +2565,14 @@ code,
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A command to run after an answer stands in the permission card's box. */
+.ask-run code {
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sunken);
 }
 
 /* What came of a Copy has its line before there's anything to say. */
@@ -2992,15 +3182,24 @@ code,
   padding: 0;
 }
 
-/* One card for each session that waits. */
-.waiting-card {
+/* One card for each session that waits. One that's only there for what came of
+   an answer has the gold edge's room without the gold, so nothing moves. */
+.waiting-card,
+.answered-card {
   margin-bottom: 10px;
   padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 3px solid var(--waiting-fill);
   border-radius: var(--r-3);
   background: var(--surface);
   box-shadow: 0 1px 2px var(--sheet-card-shade);
+}
+
+.waiting-card {
+  border-top: 3px solid var(--waiting-fill);
+}
+
+.answered-card {
+  border-top: 3px solid var(--line);
 }
 
 /* Where the name would have next to no room, as in a narrow window zoomed in, the
@@ -3063,6 +3262,7 @@ code,
 }
 
 .waiting-card .home-need,
+.answered-card .home-need,
 .waiting-card .home-card {
   padding: 0;
   border-bottom: 0;
@@ -3086,19 +3286,22 @@ code,
 }
 
 @media (max-width: 320px) {
-  .waiting-card {
+  .waiting-card,
+  .answered-card {
     padding-right: var(--s-1);
     padding-left: var(--s-1);
   }
 }
 
-.waiting-card .need-text {
+.waiting-card .need-text,
+.answered-card .need-text {
   font-size: var(--t-talk);
   line-height: var(--lh-talk);
 }
 
 /* It takes no fill here, so it's as wide as its words' room. */
-.waiting-card .ask-toggle {
+.waiting-card .ask-toggle,
+.answered-card .ask-toggle {
   width: 100%;
   margin-right: 0;
   margin-left: 0;
@@ -3112,6 +3315,11 @@ code,
 /* The button's own margin is all the room under the last question. */
 .waiting-item:last-child .ask-toggle:last-child {
   margin-bottom: 0;
+}
+
+/* "Open the session" beside the buttons of an answer's result. */
+.ask-options .waiting-open {
+  margin-top: 0;
 }
 
 .waiting-open {
@@ -3477,6 +3685,8 @@ code,
  * and whole in the conversation's column. */
 .cut-text {
   display: -webkit-box;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
@@ -4112,6 +4322,7 @@ code,
 .step-row {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--s-2);
   padding: 7px var(--s-2);
@@ -4151,6 +4362,15 @@ code,
 
 .step-tip {
   left: 30px;
+}
+
+/* Words higher than all the pane shows (put in StepsTab.tsx). */
+.step-tip.in-row {
+  position: relative;
+  top: auto;
+  left: 0;
+  flex: 0 0 100%;
+  max-width: 100%;
 }
 
 .step-full {
@@ -4416,7 +4636,9 @@ code,
 :root .waiting-card-heading:enabled:hover,
 :root .waiting-card-heading:enabled:active,
 :root .waiting-card .ask-toggle:enabled:hover,
-:root .waiting-card .ask-toggle:enabled:active {
+:root .waiting-card .ask-toggle:enabled:active,
+:root .answered-card .ask-toggle:enabled:hover,
+:root .answered-card .ask-toggle:enabled:active {
   background: none;
 }
 

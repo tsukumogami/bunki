@@ -59,10 +59,12 @@ during, or one it finds still running when it starts, shows as cut off.
 ### Sending a message
 
 A message goes to a session through `niwa retask`. While a session is Working
-you choose between interrupting it and holding the message until its turn ends,
-the default. A send that finds the session still working is held too, and so is
+the message is held until its turn ends, unless you send it with Command (Control
+elsewhere than on a Mac), which interrupts the session. A held message can still
+be sent at once, or taken back. A send that finds the session still working is held too, and so is
 one that finds it waiting on you: only "Decline and send" declines what it waits
-on. bunki
+on. While it waits in its terminal, a message waits for the turn's end; it can't be sent
+by declining from here. bunki
 keeps one held message per session, survives its own restart with it, and
 delivers it once the turn ends. While niwa says that the session is busy or
 that another niwa command has it, bunki keeps the message and tries again. It
@@ -194,7 +196,7 @@ It runs no program but niwa and koto. (The code that will start Claude Code
 itself is in `core/internal/child`; nothing uses it yet.) It asks koto which
 step a session's workflow is at, what a session needs from you, what a stopped
 session is waiting for and whether a session is interactive. It can hand koto your
-answer to a question too, though bunki's own page has no button for that yet. For that
+answer to a question too, when you send one from the Waiting screen. For that
 one koto run, and to see whether an answer is possible, it reads where the asking
 session's record is kept from the settings file in that session's own folder. It
 keeps none of it, logs none of it and gives the page none of it. It also tells koto you're

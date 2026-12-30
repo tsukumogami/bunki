@@ -17,9 +17,10 @@ export interface CutText {
   box: RefObject<HTMLDivElement | null>;
 }
 
-// WholeText is the text as it came, never read as Markdown. When it goes with the
+// WholeText is the text as it came, never read as Markdown. words says it's what a
+// person or bunki wrote, rather than a program's output. When it goes with the
 // focus on it, the column it stood in gets the focus.
-function WholeText({ id, text, of, box }: { id: string; text: string; of: string; box: RefObject<HTMLDivElement | null> }) {
+function WholeText({ id, text, of, words, box }: { id: string; text: string; of: string; words: boolean; box: RefObject<HTMLDivElement | null> }) {
   useLayoutEffect(() => {
     const own = box.current;
     const column = own?.closest<HTMLElement>(".conversation-column");
@@ -31,7 +32,7 @@ function WholeText({ id, text, of, box }: { id: string; text: string; of: string
   }, [box]);
   return (
     <div className="whole-text" id={id} ref={box} role="group" aria-label={of} tabIndex={-1}>
-      <code>{text}</code>
+      {words ? text : <code>{text}</code>}
     </div>
   );
 }
@@ -39,11 +40,16 @@ function WholeText({ id, text, of, box }: { id: string; text: string; of: string
 // useCutText shows a text of any length over the conversation, where nothing
 // scrolls by itself: three lines of it there, and all of it further down. of is
 // what the text is of. It names the whole text to a screen reader, and its button
-// to the guard for what moves. Another text is cut again.
-export function useCutText(text: string, of: string): CutText {
+// to the guard for what moves. words is
+// WholeText's. Another text is cut again. It's measured with the button there, which
+// goes in the same step where it isn't needed: without it the conversation would be
+// higher for a moment, the browser would scroll it back, and it would no longer
+// be at its end.
+export function useCutText(text: string, of: string, words = false): CutText {
   const line = useRef<HTMLParagraphElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
-  const [cut, setCut] = useState(false);
+  const [measured, setMeasured] = useState({ text: "", cut: false });
+  const cut = measured.text !== text || measured.cut;
   const [asked, setAsked] = useState("");
   const id = useId();
   const shown = text !== "" && asked === text;
@@ -55,7 +61,10 @@ export function useCutText(text: string, of: string): CutText {
     if (el === null) {
       return;
     }
-    const measure = () => setCut(el.scrollHeight > el.clientHeight);
+    const measure = () => {
+      const cut = el.scrollHeight > el.clientHeight;
+      setMeasured((was) => (was.text === text && was.cut === cut ? was : { text, cut }));
+    };
     measure();
     // The tests' DOM has no ResizeObserver.
     if (typeof ResizeObserver === "undefined") {
@@ -75,7 +84,7 @@ export function useCutText(text: string, of: string): CutText {
     short: text !== "" && (
       <>
         {!shown && (
-          <p className="detail cut-text" ref={line}>
+          <p className={words ? "cut-text" : "detail cut-text"} ref={line}>
             {text}
           </p>
         )}
@@ -88,7 +97,7 @@ export function useCutText(text: string, of: string): CutText {
         )}
       </>
     ),
-    whole: shown ? <WholeText id={id} text={text} of={of} box={box} /> : null,
+    whole: shown ? <WholeText id={id} text={text} of={of} words={words} box={box} /> : null,
     shown,
     box,
   };

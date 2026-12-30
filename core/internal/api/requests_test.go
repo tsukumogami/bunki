@@ -2,16 +2,15 @@ package api
 
 import (
 	"encoding/json"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/tsukumogami/bunki/core/internal/appdata"
-	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -376,11 +375,11 @@ func TestTaskListDialogNeedsField(t *testing.T) {
 	}
 }
 
-// "Decline and send" runs retask without --interrupt, while an interrupt for a
-// Working task still interrupts; TestInterruptNeverDeclines has the one for a
-// task that waits. A delivered send declines the
-// request held for the task when it began; a refused or unreadable one
-// leaves it held.
+// "Decline and send" under a message that waits runs retask without --interrupt,
+// while an interrupt for a Working task still interrupts; TestInterruptNeverDeclines
+// has the one for a task that waits. A delivered send declines the request it names;
+// a refused or unreadable one leaves it held, and one that names nothing, for a wait
+// bunki only has a notice of, isn't sent.
 func TestSendWhileWaiting(t *testing.T) {
 	card := func() *pagedata.Card { return &pagedata.Card{ID: "r1", Tool: "Bash", Text: "make release"} }
 	for _, c := range []struct {
@@ -394,32 +393,26 @@ func TestSendWhileWaiting(t *testing.T) {
 		wantResult   string
 	}{
 		{"decline with a card, delivered", "decline", pagedata.MarkWaiting, true, niwarun.Answer{Outcome: niwarun.Delivered}, "/ws s1 heron", true, "delivered"},
-		{"decline with a notice, delivered", "decline", pagedata.MarkWaiting, false, niwarun.Answer{Outcome: niwarun.Delivered}, "/ws s1 heron", false, "delivered"},
+		{"decline with a notice", "decline", pagedata.MarkWaiting, false, niwarun.Answer{Outcome: niwarun.Delivered}, "", false, "held"},
 		{"interrupt for a Working task", "interrupt", pagedata.MarkWorking, false, niwarun.Answer{Outcome: niwarun.Delivered}, "interrupt /ws s1 heron", false, "delivered"},
 		{"decline refused", "decline", pagedata.MarkWaiting, true, niwarun.Answer{Outcome: niwarun.Refused, Reason: "transcript-gone"}, "/ws s1 heron", false, "refused"},
 		{"decline unreadable", "decline", pagedata.MarkWaiting, true, niwarun.Answer{Outcome: niwarun.Unreadable}, "/ws s1 heron", false, "unreadable"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := &messenger{answer: c.answer}
-			srv := testServer(nil, &source{}, &conversations{}, m)
+			srv, st := storeServer(t, openData(t), m)
 			srv.SetMarks(markedAs(c.mark))
-			reqs := &requests{}
+			reqs, request := &requests{}, ""
 			if c.card {
-				reqs.card = card()
+				reqs.card, request = card(), "r1"
 			}
 			srv.SetRequests(reqs)
-			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"`+c.mode+`"}`, acting)
-			if rec.Code != 200 {
-				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-			}
-			var got ActResult
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-				t.Fatal(err)
-			}
+			rec := press(t, srv, "d1", holdText(t, st, "heron"), c.mode, request)
+			got := acted(t, rec)
 			if got.Result != c.wantResult || got.RequestDeclined != c.wantDeclined {
 				t.Fatalf("answer %s, want %s with request_declined %v", rec.Body.String(), c.wantResult, c.wantDeclined)
 			}
-			if len(m.calls) != 1 || m.calls[0] != c.wantCall {
+			if strings.Join(m.calls, "|") != c.wantCall {
 				t.Fatalf("retask calls %q, want %q", m.calls, c.wantCall)
 			}
 			if c.wantDeclined != (len(reqs.declined) == 1) {
@@ -432,33 +425,60 @@ func TestSendWhileWaiting(t *testing.T) {
 	}
 }
 
-// A busy refusal of "Decline and send" holds the message and leaves the
+// A message sent on its own declines nothing, whatever its mode, "decline" from an
+// older page included: it's held while anything waits on the person, whether the page
+// that sent it had read of that or not.
+func TestAMessageDeclinesNothing(t *testing.T) {
+	for name, stage := range map[string]struct {
+		mark string
+		reqs requests
+	}{
+		"a request":                          {pagedata.MarkWaiting, requests{card: &pagedata.Card{ID: "r2"}}},
+		"a request the mark doesn't say yet": {pagedata.MarkWorking, requests{card: &pagedata.Card{ID: "r2"}}},
+		"a question":                         {pagedata.MarkWorking, requests{question: &pagedata.Question{ID: "q2"}}},
+		"a wait in the terminal":             {pagedata.MarkWaiting, requests{}},
+	} {
+		for _, mode := range []string{modeNow, modeInterrupt, modeDecline, modeHold} {
+			t.Run(name+", "+mode, func(t *testing.T) {
+				niwa := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+				srv, st := storeServer(t, openData(t), niwa)
+				srv.SetMarks(markedAs(stage.mark))
+				reqs := stage.reqs
+				srv.SetRequests(&reqs)
+				got := acted(t, send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"`+mode+`"}`, acting))
+				if got.Result != resultHeld || got.RequestDeclined || mode != modeHold && got.Reason != refusal.Waiting {
+					t.Errorf("answer %+v, want held", got)
+				}
+				if m := st.All()["d1"]; m.Text != "heron" || m.State != pagedata.HeldWaiting {
+					t.Errorf("held %+v", m)
+				}
+				if len(niwa.calls) != 0 || len(reqs.declined) != 0 || reqs.card != stage.reqs.card {
+					t.Errorf("retask calls %q, declined %q, card %+v; want none, and the card kept", niwa.calls, reqs.declined, reqs.card)
+				}
+			})
+		}
+	}
+	// With nothing open, "decline" is a plain send.
+	niwa := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	srv, _ := storeServer(t, openData(t), niwa)
+	srv.SetMarks(markedAs(pagedata.MarkYourTurn))
+	srv.SetRequests(&requests{})
+	got := acted(t, send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"decline"}`, acting))
+	if got.Result != resultDelivered || !slices.Equal(niwa.calls, []string{"/ws s1 heron"}) {
+		t.Errorf("answer %+v with retask calls %q, want one plain retask", got, niwa.calls)
+	}
+}
+
+// A busy refusal of "Decline and send" keeps the message waiting and leaves the
 // request held.
 func TestDeclineBusyHoldsAndKeepsTheCard(t *testing.T) {
 	m := &messenger{answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy"}}
-	srv := testServer(nil, &source{}, &conversations{}, m)
+	srv, st := storeServer(t, openData(t), m)
 	srv.SetMarks(markedAs(pagedata.MarkWaiting))
 	reqs := &requests{card: &pagedata.Card{ID: "r1"}}
 	srv.SetRequests(reqs)
-	d, err := appdata.Open(filepath.Join(t.TempDir(), "data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if err := d.MakeDir(held.Dir); err != nil {
-		t.Fatal(err)
-	}
-	store, err := held.Load(d, func() ([]string, error) { return []string{"/ws"}, nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.SetHeld(store)
-	rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"decline"}`, acting)
-	var got ActResult
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	got := acted(t, press(t, srv, "d1", holdText(t, st, "heron"), modeDecline, "r1"))
 	if got.Result != "held" || got.RequestDeclined || reqs.card == nil || len(reqs.declined) != 0 {
-		t.Fatalf("answer %s, card %+v, declined %q; want held with the card kept", rec.Body.String(), reqs.card, reqs.declined)
+		t.Fatalf("answer %+v, card %+v, declined %q; want held with the card kept", got, reqs.card, reqs.declined)
 	}
 }
