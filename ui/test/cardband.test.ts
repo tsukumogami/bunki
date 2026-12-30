@@ -51,6 +51,11 @@ test("a session's card on the Waiting screen takes the permission card's edges a
   same(".waiting-card", designRule(".card"), ["border", "border-top", "border-radius", "background", "padding", "box-shadow"]);
 });
 
+test("the hand-off notice has the cards' plain line and corners, without the gold edge", () => {
+  same(".hand-off", designRule(".card"), ["border", "border-radius"]);
+  assert.equal(ours(".hand-off").get("border-top"), undefined);
+});
+
 test("the permission card and the question card take the design's gold top edge, surface fill, border, corners and buttons", () => {
   const card = designRule(".card");
   assert.equal(card.get("border-top"), "3px solid var(--waiting-fill)");

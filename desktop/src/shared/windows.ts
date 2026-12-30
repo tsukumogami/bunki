@@ -159,7 +159,7 @@ export function serializeRecord(record: WindowRecord): string {
 }
 
 /** The smallest a window gets. */
-export const MIN_SIZE = { width: 480, height: 320 };
+export const MIN_SIZE = { width: 720, height: 680 };
 
 /** The size of a workspace window or a chooser with no place kept. */
 export const DEFAULT_SIZE = { width: 1200, height: 800 };

@@ -125,6 +125,8 @@
     { "fg": "--rail-idle", "bg": "--rail-selected-press", "kind": "mark" },
     { "fg": "--rail-off", "bg": "--rail-selected-press", "kind": "mark" },
     { "fg": "--rail-danger", "bg": "--rail-selected-press", "kind": "mark" },
+    { "fg": "--rail-ink", "bg": "--rail-current-press", "kind": "text" },
+    { "fg": "--accent", "bg": "--rail-current-press", "kind": "mark" },
     { "fg": "--rail-waiting", "bg": "--rail-hover", "kind": "text" },
     { "fg": "--rail-waiting", "bg": "--rail-press", "kind": "text" },
     { "fg": "--rail-waiting", "bg": "--rail-selected-hover", "kind": "text" },
@@ -199,6 +201,10 @@
     { "fg": "--ink-3", "bg": "--sheet-hover", "kind": "mark" },
     { "fg": "--accent", "bg": "--rail-hover", "kind": "mark" },
     { "fg": "--accent", "bg": "--rail-press", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-selected", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-selected-hover", "kind": "mark" },
+    { "fg": "--accent", "bg": "--rail-selected-press", "kind": "mark" },
+    { "fg": "--ink-3", "bg": "--rail", "kind": "text" },
     { "fg": "--danger", "bg": "--sheet-hover", "kind": "text" },
     { "fg": "--danger", "bg": "--sheet-press", "kind": "text" },
     { "fg": "--on-danger", "bg": "--danger", "kind": "text" },
@@ -227,5 +233,5 @@
     { "fg": "--off", "bg": "--rail-hover", "kind": "mark" },
     { "fg": "--off", "bg": "--rail-press", "kind": "mark" }
   ],
-  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--card-shade", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-card-shade", "--dim"]
+  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-card-shade", "--dim"]
 }

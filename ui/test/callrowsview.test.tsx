@@ -220,7 +220,7 @@ test("an agent's check keeps its grey when the row's words turn to ink", () => {
   const page = readMarkup(renderToStaticMarkup(<Rows list={[call("agent", "look")]} live open="none" onOpen={() => {}} />));
   const check = all(page).find((e) => e.classes.has("mark-shape"));
   assert.ok(check !== undefined);
-  assert.equal(sheet.style(check).get("color"), "var(--ink-2)");
+  assert.equal(sheet.style(check).get("color"), "var(--off)");
 });
 
 test("the open row has the accent's tint and a blue edge at its left", () => {

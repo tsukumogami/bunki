@@ -32,7 +32,9 @@ or bunki-core's sentences use a character a file lacks, so rebuild the
 subsets as the README says when that happens. The build copies them to
 `dist/assets` under hashed names and fetches nothing.
 
-The interface is set in the system's own typeface; the page brings only
+The interface is set in the system's own typeface: `--f-ui` names each system's,
+since a Linux browser's `system-ui` can be another face than the desktop's, and
+`npm run lint` holds the list and its order. The page brings only
 M PLUS 1 Code, for machine values, and Shippori Mincho B1, for the wordmark.
 `npm run lint` also fails on a type size under 12px, 12px anywhere, a
 session's name in the list that isn't 14px, conversation text that isn't
@@ -62,10 +64,16 @@ and 8% darker while pressed, in light and dark alike, so that a press never
 looks like more of the same. While it's pressed its words darken as much, from
 `--on-danger` to `--on-danger-press`, as the design has it. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
-under the pointer, and it turns to `--ink` while pressed. The selected row in
+under the pointer, and it turns to `--ink` while pressed. The name and the question
+on a card of the Waiting screen look the same under the pointer and pressed, and
+have only the focus outline. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
 `--rail-selected-press`, its own fill mixed with a little of the ink, so it stays
-apart from the other rows. The word Stuck turns to `--rail-danger-lit` on those two. The open row
+apart from the other rows. What else is chosen around the sheet, which is an
+entry at the top of the list or in the icon bar, Tree or Flat and the pane's tab,
+turns to `--rail-current-press` while pressed, which goes a little further in dark. The grey number
+of Waiting on you turns to the ink with it, in the list and in the icon bar, since
+it would fall under 4.5 to 1 on that fill in dark. The word Stuck turns to `--rail-danger-lit` on the selected row's two fills. The open row
 of what a session ran has `--open-hover` and `--open-press`. Each surface
 names its own pair near the top of the file; a control with a fill of its own
 names one too. Each text or mark colour drawn on those fills needs a pair in
@@ -78,11 +86,11 @@ a new control needs a view there. It works the stylesheet out with
 `ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
 of selector is added there. It skips the rules for a low window, so it throws on
 each that its `LOW_RULES` doesn't list whole: a new or changed one is listed
-there with the reason why it hides nothing. For the dark setting it skips one
-thing, the shadows drawn before and after what floats, whose class names it holds,
-so a new box that floats is added there. Of the rules for forced colours it skips
-only those that hand a round choice or a tick box back to the browser, listed
-whole in `FORCED_RULES`; any other throws.
+there with the reason why it hides nothing. For the dark setting it skips two
+things, the sheet's own shadow, and the shadows drawn before and after what floats,
+whose class names it holds, so a new box that floats is added there. Of the rules for
+forced colours it skips only those that hand a round choice or a tick box back to
+the browser, listed whole in `FORCED_RULES`; any other throws.
 
 The question card's round choices and tick boxes, and the make form's tick boxes,
 have the page's look, not the browser's: 13 pixels, as the browser draws them, so
@@ -132,9 +140,12 @@ its parts 4 pixels apart, not 8, and Waiting on you shows as
 "Waiting", its last two words (`word-rest`) hidden from sight alone. The installed test measures that such a row shows at least 12 characters
 of a long name, and all of a 20-character one before niwa's ending.
 Everything else about the session is in the card beside the row, which has the sheet's
-ground and edge (see "The card beside a row" in `ui-views.md`). Its shadow is
-`--card-shade` at half strength: the token's two colours make it light on a light page
-and strong on a dark one, where it's most of what lifts the card.
+ground and edge (see "The card beside a row" in `ui-views.md`), and the shadow of what
+floats over a conversation.
+
+The focus outline is the accent on every surface, the panel too. The selected row and
+the current item of the menu have their line round them, outside their fill, so the
+list leaves a pixel free at its top and beside its rows, where it would be cut off.
 
 The title bar, the left side and the window's ground are one panel (`--rail`),
 which `.layout` draws, with no line between them;
@@ -144,17 +155,24 @@ The main area lies on the panel as a sheet, and every screen in it is drawn on
 that; the "Starting" notice before there's a window to draw has none. The
 sheet's look is the class `sheet`, which one element has at a time and no other
 rule copies: its ground (`--sheet`), corners, edge and shadow. The edge is a
-shadow, not a border, which would take room from what lies on it. The class also gives what lies on it the sheet's colours under
+border, so it takes a pixel of room on each side and nothing on the sheet can cover
+it. The class also gives what lies on it the sheet's colours under
 the usual names (`--surface`, `--canvas`, `--line`, `--sunken`, `--hover`,
 `--press`), so a card or a button is written as anywhere else, and each pair on a
 main surface in `ui/contrast.json` has its twin on the sheet. `.main` holds only
 the sheet's place: 8 pixels of panel beside and below it, and none below in a
 window up to 420 pixels high, where the text needs the height. A list laid over the
-page ends where the sheet ends, and has the panel's line (`--rail-line`) for an edge,
-but none under the title bar. The colour file
-takes no transparency, so the shadows are solid colours worked out over the panel.
+page goes down to the window's lower end, and has the panel's line (`--rail-line`) for
+an edge on every side but the window's own. The colour file
+takes no transparency, so the shadows are solid colours worked out over the panel. In
+dark the near shadow is 3 pixels soft instead of 2, and darker than the far one, since
+the two would darken each other where they overlap.
 Scrollbars have no track: where they take room a square one would cover the
-sheet's corners. The colour leaves the bars macOS lays over the page as they are.
+sheet's corners. The conversation's and the pane's are thin and in the line of what they lie
+on. A box that scrolls inside one of them takes its colour but not its width, so it's
+named in the same rule; a new one needs its name there. On a low window the whole
+conversation scrolls, so it's in that rule too, and the message box's part under it
+takes the window's own colour back. The colour leaves the bars macOS lays over the page as they are.
 `ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
 how the shadows' colours were worked out.
 What floats over a conversation, the header's menu, its two hints and the card of

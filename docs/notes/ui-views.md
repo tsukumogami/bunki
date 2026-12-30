@@ -137,7 +137,7 @@ waits: `WaitingCards`
 cards are as many as the number says, but for a session that isn't counted. A
 card has the session's name, how long it has waited (its oldest question, or its
 permission request; "4 min" from `waitedWords` in `ui/src/waits.ts`, whose full
-words a screen reader hears), "under" and its top session's name when it has one, its
+words a screen reader hears), "under" and its top session's name when it has one and another card has the same name, its
 workspace when the list holds several, then its items. A permission request is
 answered in the card itself, with no card of its own inside, and so is a question
 whose every option has a button (see "Answering an ask"). A card with anything
@@ -283,9 +283,10 @@ pixels (`NARROW`), and where a finger can press, just under the usual 304 (`snug
 the arrow takes room there.
 
 Nothing may lie over the arrow, or a part of it that's drawn doesn't fold:
-the list's scrollbar has the 8 pixels beside the rows, there whether it scrolls or not
-(`scrollbar-gutter`), and the list's edge (`.list-edge`) begins a pixel inside the
-list's right side. The list hides what's over sideways, since Chrome lays
+of the 8 pixels beside the rows the first is for the selected row's line, which lies
+outside the row, and the list's scrollbar has the other 7, there whether it scrolls or
+not (`scrollbar-gutter`), its thumb always in sight while the list scrolls, and the list's edge (`.list-edge`) begins a pixel inside the
+list's right side, with its line on the sheet's edge. The list hides what's over sideways, since Chrome lays
 out a sideways bar for a moment as a branch opens, which `useSettle` takes for a
 shorter list. A collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
@@ -537,7 +538,8 @@ window's width, what the person chose and whether they asked to see the list:
 - The bar, 80 pixels wide, with an icon and a word for each place. It's there when
   the person folded the list, and when the main area would get less than 400 pixels
   beside the list. Nothing is written in the second case, so a wider window has the
-  list again.
+  list again. The app's smallest window, 720 pixels wide, has room for a list of up to
+  312, so there it folds by itself only when it has been made wider, or zoomed in.
 - The list laid over the main area, from the fold button in a window with no room
   for it. A pick, the fold button, Escape, a press beside it or on the title bar, and
   anything that changes the view under it put it away. The title bar moves the window
@@ -871,6 +873,13 @@ The browser keeps the warnings of the last 20 starts under
 by session, so they survive a reload; a start that names no session shows its
 warnings over Overview, in that load only, until the next such start.
 
+Over a conversation the notice is one text, cut to three lines, with "Show all" beside
+Dismiss when that cuts it (`Cut` in `MessageBox.tsx`, which is `useCutText`). "Show all" puts
+all of it into the conversation, in `.conversation-texts`, with the view and the focus, and the
+notice keeps its first sentence meanwhile. `Conversation` draws the notice there (`over`), so
+that it can reach that place and turns `inert` under the question before a removal. Over
+Overview, which has no such place and scrolls itself, every line shows.
+
 ## Overview
 
 Overview (`ui/src/Overview.tsx`) is the screen a window opens on. It has every
@@ -899,8 +908,10 @@ that asked something isn't among the working ones, since its row reads Waiting o
 you. "No sessions yet." shows, with a New session button, only when the list has
 none and says nothing may be missing.
 
-An entry is the state's mark, the name and one line, cut where it ends, so it's
-two lines high whatever it says. `secondLine` gives the line: a session that
+An entry is the state's mark, the name on one line, cut where it ends, and under it
+what the session says, which wraps, so an entry is as high as that needs. When it
+grows by a line, the entries below move, and `useSettle` drops a press meant for
+one of them. `secondLine` gives what it says: a session that
 replied has its closing message's last line; one whose wait has a sentence
 (`SessionWait.sentence` in `ui/src/waits.ts`: what it asks for, when it goes on,
 or that nothing is set to wake it) has that; any other has its state's word, with
@@ -979,13 +990,22 @@ the place where the person's message that waits is drawn (`.conversation-own`), 
 buttons don't move as that line comes or goes at the end,
 the box's whole texts (`.conversation-texts`), the whole reason of a refusal while it's shown, the
 list of what the session waits for (`WaitItems`), then the permission card, the question card
-or the hand-off notice. A card is always last, and stays where it is on the screen when
+or the hand-off notice. A wait for one thing whose line under the header has that thing's very
+words has no list (`lineSaysAll` in `ui/src/waits.ts`): when it was recorded stands after the line,
+or below it where there's no room. A card is always last, and stays where it is on the screen when
 what stands between the messages and it comes, changes or goes. The working line isn't counted in that yet: when
 it goes, a card partly in view can move by a line for someone scrolled up. The main region never scrolls while a conversation
-shows: a notice of a start over it takes at most 40 percent of the main area, and scrolls when it
-needs more. The lines and the box take the height they need, and nothing in them scrolls
+shows. A notice of a start over it is cut to three lines, and takes at most 40 percent of the main
+area: only in a window too low for those does it scroll. The lines and the box take the height they need, and nothing in them scrolls
 but the message field. When the window is too low for that, the column keeps 4rem and
-the field gives up lines, down to one (`.message-field`), so Send stays in the window. A
+the field gives up lines, down to one (`.message-field`). The setup band over the main area gives way
+before that, and scrolls: its row in `.layout` gets what the main area doesn't need, and at least
+3.5rem, one item's room. With room for both it has its whole height and doesn't scroll. So Send
+stays in the window from the app's smallest size up (`MIN_SIZE` in
+`desktop/src/shared/windows.ts`), with setup items and two long notices at once. Three (a start's
+warnings, a refused removal and a refused message) put it under the edge there (bunki#696), and so can
+fewer in a page zoomed in or a browser's window below that, but not low yet. The wheel
+doesn't bring it. A
 conversation shorter than the column stands at its lower end, over the box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
@@ -1045,7 +1065,9 @@ box grows upward and the field and the arrow keep their places. What can get lon
 notice, niwa's explanation, the text that was sent and the calls niwa declined, is cut to
 three lines with "Show all" (`useCutText`), which puts all of it into the conversation,
 in `.conversation-texts` after the message that waits (`TextPlace`), with the view and
-the focus. Several notices at once would push the arrow out of a low window. They share one such
+the focus. The view goes on to the conversation's end if the text's start still shows there, so
+"Newest messages" doesn't lie over the text (`show` in `ui/src/conversationOrder.ts`).
+Several notices at once would push the arrow out of a low window. They share one such
 text (`Notices` in `MessageBox.tsx`): why nothing can be sent, then
 `MAY_HAVE_ARRIVED`, then the others, the newest first, and last the whole warnings that a
 message may have arrived. Those take up to five lines at 480 pixels, so the short line says it
@@ -1378,9 +1400,7 @@ to the first item. The menu itself never has the page's ring, which a browser wo
 draw around it when the keyboard was used before; an item reached by key has it. The question covers the main area only, so the
 list stays usable; what draws it has to make the header and the conversation under
 it `inert` while `open` is true, and to put it in a box that doesn't scroll itself, or the dimming
-scrolls away. A start's warnings, which stand above the header, don't turn `inert`:
-the dimming keeps the pointer from them, but Tab from the list still reaches their
-Dismiss. After a press on an item or a button, `pressCover.tsx` keeps an
+scrolls away. A start's warnings, which stand above the header, turn `inert` with it. After a press on an item or a button, `pressCover.tsx` keeps an
 empty box in the same place for a moment, so a double click's second click reaches
 nothing. The box is drawn at the end of the page's body, since the header turns
 `inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.

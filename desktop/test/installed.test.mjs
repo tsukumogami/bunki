@@ -132,7 +132,8 @@ import { chromium } from "playwright-core";
 // core.ts uses only erasable TypeScript, so Node runs it as npm test does.
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
 // So does toolcheck.ts, which has the sentences the app writes on the setup line.
-import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
+import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE, toSetupLine } from "../src/shared/toolcheck.ts";
+import { MIN_SIZE } from "../src/shared/windows.ts";
 import { answerWithTree, DEEP_NAMES, deepRows, mustShow } from "./deepnames.mjs";
 import { pressUntilClosed } from "./pressclose.mjs";
 import { waitOrReport, watchListReads, windowReport } from "./windowreport.mjs";
@@ -858,6 +859,86 @@ test("Check again on the band says when it found the same answer, and clears the
   const answer = JSON.parse(await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" }));
   assert.equal(answer.result, "started", JSON.stringify(answer));
   assert.equal(pgrep("bunki-core"), cores, "bunki-core was restarted");
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The page's own tests lay nothing out. The items are the app's own words for each
+// set, put into the answer the page reads, since with those tools really gone there
+// would be no session to open. In the smallest window only the longest set has to
+// scroll: another font could make the other one fit. Send has to be whole under both.
+test("in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll", async (t) => {
+  const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  setSignIn(tools, 1);
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const cdp = await win.context().newCDPSession(win);
+  const size = (width, height) => cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await size(MIN_SIZE.width, MIN_SIZE.height);
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await pressWhenStill(task);
+  await win.locator(".main .conversation .message-send").waitFor({ state: "visible", timeout: 10_000 });
+  const band = win.locator(".setup-band");
+  const items = band.locator(".setup-item");
+  await band.locator("button.setup-check").waitFor({ state: "visible", timeout: 10_000 });
+
+  const stands = () =>
+    win.evaluate(() => {
+      const send = document.querySelector(".message-send").getBoundingClientRect();
+      const main = document.querySelector(".main").getBoundingClientRect();
+      const over = document.querySelector(".setup-band");
+      const hit = document.elementFromPoint(send.x + send.width / 2, send.y + send.height / 2);
+      return {
+        whole: send.bottom <= main.bottom && main.bottom <= window.innerHeight && hit !== null && hit.closest(".message-send") !== null,
+        hidden: over.scrollHeight - over.clientHeight,
+        send: send.bottom,
+        main: main.bottom,
+        band: over.getBoundingClientRect().height,
+      };
+    });
+  // Without scrolls the band may do either.
+  const check = async (what, scrolls) => {
+    const at = await stands();
+    assert.ok(at.whole, `${what}: Send isn't whole in the window: ${JSON.stringify(at)}`);
+    if (scrolls !== undefined) {
+      assert.equal(at.hidden > 1, scrolls, `${what}: the band ${scrolls ? "doesn't scroll" : "scrolls"}: ${JSON.stringify(at)}`);
+    }
+  };
+  assert.equal(await items.count(), 1);
+  await check("one item in the smallest window", false);
+
+  const tools4 = (names, problem) => names.map((name) => ({ name, problem, minimum: "0.99.0" }));
+  const sets = [
+    ["four missing tools", undefined, { tools: tools4(["niwa", "koto", "shirabe", "claude"], "missing") }],
+    ["the four longest items", true, { tools: tools4(["koto", "shirabe"], "too-old"), plugin: { problem: "unreadable" }, signIn: "missing" }],
+  ];
+  await win.evaluate(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const path = new URL(typeof input === "string" ? input : (input.url ?? String(input)), window.location.href).pathname;
+      const answer = await real(input, init);
+      if (!answer.ok || path !== "/api/workspaces" || (init?.method ?? "GET") !== "GET") {
+        return answer;
+      }
+      const doc = { ...(await answer.json()), setup: window.setupStandIn };
+      return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+  });
+  for (const [what, scrolls, report] of sets) {
+    const setup = JSON.parse(toSetupLine(report)).items;
+    assert.equal(setup.length, 4, what);
+    await size(MIN_SIZE.width, MIN_SIZE.height);
+    await win.evaluate((made) => {
+      window.setupStandIn = made;
+    }, setup);
+    await band.locator("button.setup-check").click();
+    await items.filter({ hasText: setup[0].sentence }).waitFor({ state: "visible", timeout: 15_000 });
+    await band.locator(".setup-checked").waitFor({ state: "attached", timeout: 15_000 });
+    assert.equal(await items.count(), 4, what);
+    await check(`${what} in the smallest window`, scrolls);
+    await size(1280, 1000);
+    await check(`${what} in a window with room`, false);
+  }
   await closeAndCheckGone(t, app, exited);
 });
 
@@ -2288,7 +2369,7 @@ test("a second click where Show all was reaches neither Allow once nor Deny, how
   const command = `${"echo line\n".repeat(199)}echo ok\npwd`;
   assert.equal(command.length, CARD_SHOWS + 1);
   const card = win.locator(".permission-card");
-  for (const width of [1280, 640, 480]) {
+  for (const width of [1280, 960, 720, 640, 480]) {
     processRecord(layout, "waiting", "permission prompt");
     const hook = raiseRequest(t, dataDir, work, layout.SessionID, command);
     await card.waitFor({ state: "visible", timeout: 10_000 });
@@ -2474,7 +2555,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     assert.match(src, /^url\("[^"]*\.woff2"\) format\("woff2"\)$/, "a face's source isn't one .woff2 file");
     assert.ok(!src.includes("data:"), "a face is declared from a data: address");
   }
-  assert.match(fonts.ui, /^system-ui,/, "interface text isn't set in the system's typeface");
+  assert.equal(fonts.ui, '-apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", system-ui, sans-serif', "interface text isn't set in the system's typeface");
   assert.match(fonts.machine, /^"?M PLUS 1 Code"?,/, "a machine value isn't set in M PLUS 1 Code");
 
   // The type scale: body text, a rail row's name, a mark's word, the
@@ -3241,8 +3322,9 @@ test("the window opens on Overview, the keyboard reaches every control with its 
       assert.ok(at.byKeyboard, `${where}, doesn't match :focus-visible`);
       assert.equal(at.style, "solid", `${where}, has no solid outline`);
       assert.ok(at.width >= 2, `${where}, has an outline ${at.width} pixels wide`);
-      assert.equal(at.colour, at.onRail ? at.tokens.railInk : at.tokens.accent, `${where}, has an outline of the wrong token`);
+      assert.equal(at.colour, at.tokens.accent, `${where}, has an outline of the wrong token`);
     }
+    // So an outline in the rail's ink fails above.
     assert.notEqual(stops[0].tokens.accent, stops[0].tokens.railInk, `${colorScheme}: the two outline tokens are one colour`);
   }
   await win.emulateMedia({ colorScheme: "light" });
@@ -3707,7 +3789,7 @@ test("windows come back at their own size and place, on the screen, and maximize
     const how = await Promise.race([run.exited, sleep(5_000).then(() => "timeout")]);
     assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
   };
-  // The narrower window folds its list, so the rows are there and not seen.
+  // A list may be folded in the narrower window, its rows there and not seen.
   const ready = async (run) => {
     for (const root of roots) {
       await (await pageOn(run.app, root)).locator(".task-list li button.task").first().waitFor({ state: "attached", timeout: 10_000 });
@@ -3727,9 +3809,9 @@ test("windows come back at their own size and place, on the screen, and maximize
   const first = await launch(t, env);
   await ready(first);
   const [a, b] = await shownWindows(first.proc.pid, 2);
-  xdo("windowsize", a, 700, 500);
+  xdo("windowsize", a, 740, 690);
   xdo("windowmove", a, 100, 80);
-  xdo("windowsize", b, 940, 620);
+  xdo("windowsize", b, 980, 720);
   xdo("windowmove", b, 400, 200);
   await sleep(1_500);
   const wide = await widths(first);
@@ -3754,7 +3836,7 @@ test("windows come back at their own size and place, on the screen, and maximize
 
   // One kept beyond any display.
   const screen = { w: 1600, h: 1000 };
-  const place = { x: 5000, y: 4000, width: 900, height: 640, maximized: false };
+  const place = { x: 5000, y: 4000, width: 900, height: 700, maximized: false };
   writeRecord({ version: 1, default: null, open: [other], places: [{ root: other, ...place }] });
   const third = await launch(t, env);
   await pageOn(third.app, other);
@@ -3782,18 +3864,18 @@ test("windows come back at their own size and place, on the screen, and maximize
   await xclick({ x: Math.round(box.x + fill.x), y: Math.round(box.y + fill.y) }, 2);
   assert.ok(await waitFor(() => !maximized(big), 3_000), "a double-click on the top bar didn't restore the window");
   assert.ok(
-    await waitFor(() => sameBox(contentBox(big), { x: 300, y: 200, w: 900, h: 640 }), 5_000),
+    await waitFor(() => sameBox(contentBox(big), { x: 300, y: 200, w: 900, h: 700 }), 5_000),
     `the window unmaximized to ${JSON.stringify(contentBox(big))}`,
   );
   await quit(fourth);
   const [kept] = readWindowRecord(home).places;
   assert.equal(kept.maximized, false, "the record still says maximized");
-  assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 640 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
+  assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 700 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
 });
 
 test("a window saved under a link opens at its size and place, and the record keeps them for the folder from then on", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
-  saveWindowUnderLink(work, home, layout, { x: 300, y: 200, width: 900, height: 640, maximized: false });
+  saveWindowUnderLink(work, home, layout, { x: 300, y: 200, width: 900, height: 700, maximized: false });
   const kept = () => {
     const place = readWindowRecord(home).places.find((p) => p.root === layout.Workspace);
     return place && { x: place.x, y: place.y, w: place.width, h: place.height };
@@ -3806,7 +3888,7 @@ test("a window saved under a link opens at its size and place, and the record ke
     return id;
   };
 
-  const saved = { x: 300, y: 200, w: 900, h: 640 };
+  const saved = { x: 300, y: 200, w: 900, h: 700 };
   const first = await launch(t, env);
   const id = await opensAt(first, saved);
   assert.ok(await keeps(saved), `the record has ${JSON.stringify(kept())} for the folder`);
@@ -3828,7 +3910,7 @@ test("a window saved under a link opens at its size and place, and the record ke
 test("a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const other = addOtherWorkspace(work, layout);
-  const place = { x: 420, y: 260, width: 760, height: 560, maximized: false };
+  const place = { x: 420, y: 260, width: 760, height: 700, maximized: false };
   writeFileSync(
     join(home, ".config", "bunki", "windows.json"),
     JSON.stringify({ version: 1, default: layout.Workspace, open: [layout.Workspace, other], places: [{ root: other, ...place }] }),
@@ -3918,8 +4000,8 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   }
 
   // Somewhere with room on every side, at a size smaller than the screen.
-  xdo("windowsize", id, 900, 640);
-  xdo("windowmove", id, 300, 200);
+  xdo("windowsize", id, 900, 700);
+  xdo("windowmove", id, 300, 150);
   await sleep(800);
 
   // A page point on the screen: the content box's corner plus the page's
@@ -3953,8 +4035,11 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   assert.ok(dx >= 40 && dx <= 90 && dy >= 25 && dy <= 60, `the drag moved the window ${dx},${dy}`);
 
   // With the list laid over the page, a press on the bar's empty part puts the
-  // list away. After it the bar drags the window again.
-  xdo("windowsize", id, 680, 640);
+  // list away. After it the bar drags the window again. The smallest window has room
+  // for the list at its usual width, and none for the widest.
+  await win.locator(".list-edge").focus();
+  await win.keyboard.press("End");
+  xdo("windowsize", id, 720, 700);
   await win.locator(".tasks.bar").waitFor({ timeout: 5_000 });
   // The left side takes no press for 700 ms after its shape changed.
   await sleep(1_000);
@@ -3970,7 +4055,7 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   await xdrag(hold, { x: hold.x - 80, y: hold.y - 50 });
   const back = geometry(id);
   assert.ok(back.x - still.x <= -40 && back.y - still.y <= -25, `once the list was away, a drag on the top bar moved the window ${back.x - still.x},${back.y - still.y}`);
-  xdo("windowsize", id, 900, 640);
+  xdo("windowsize", id, 900, 700);
   xdo("windowmove", id, moved.x, moved.y);
   await sleep(800);
 
@@ -4005,8 +4090,8 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   );
   xdo("windowactivate", id);
   assert.ok(await waitFor(() => mapState(id) === "IsViewable", 3_000), "the window didn't come back");
-  xdo("windowsize", id, 900, 640);
-  xdo("windowmove", id, 300, 200);
+  xdo("windowsize", id, 900, 700);
+  xdo("windowmove", id, 300, 150);
   await sleep(800);
 
   // Every edge and a corner. The grip is just inside the page's edge, or,

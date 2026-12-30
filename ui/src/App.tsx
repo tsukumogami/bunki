@@ -1289,7 +1289,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       )}
     >
       {startedNotice !== null && !formOpen && <StartNoticeView notice={{ kind: "started" }} />}
-      {shownWarnings !== undefined && !choosing && !formOpen && (
+      {/* Over a conversation the conversation draws them. */}
+      {shownWarnings !== undefined && !choosing && !formOpen && selected === null && (
         <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
       )}
       {/* Overview shows only while nothing is selected, so an entry
@@ -1322,6 +1323,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           removal={removal}
           presenceFailed={presenceFailed}
           unheard={unheard}
+          over={
+            shownWarnings === undefined || formOpen
+              ? undefined
+              : (covered) => <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} over covered={covered} />
+          }
           card={
             carded ? (
               <>

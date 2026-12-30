@@ -55,6 +55,7 @@
   --rail-press: #CCD5E7;
   --rail-selected-hover: #F1F2F3;
   --rail-selected-press: #DEE0E3;
+  --rail-current-press: #DEE0E3;
   --accent-hover: #22418F;
   --accent-press: #1A3476;
   --on-danger: #FFFFFF;
@@ -63,7 +64,6 @@
   --on-danger-press: #EBEBEB;
   --dim: #050914;
   --shadow: #131F3A;
-  --card-shade: #B8BCC4;
   --sheet: #FFFFFF;
   --sheet-line: #BFC9DB;
   --sheet-top: #FFFFFF;
@@ -80,7 +80,7 @@
   --open-press: #C2CEED;
 
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
-  --f-ui: system-ui, sans-serif;
+  --f-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", system-ui, sans-serif;
   --f-mono: "M PLUS 1 Code", "SFMono-Regular", Menlo, Consolas, monospace;
 
   --s-1: 4px;
@@ -162,6 +162,7 @@
     --rail-press: #121B38;
     --rail-selected-hover: #364576;
     --rail-selected-press: #424F7E;
+    --rail-current-press: #455381;
     --accent-hover: #B4C8FF;
     --accent-press: #86A3EE;
     --on-danger: #2A0906;
@@ -170,11 +171,10 @@
     --on-danger-press: #270806;
     --dim: #050914;
     --shadow: #000000;
-    --card-shade: #000000;
     --sheet: #19233F;
     --sheet-line: #2C3961;
     --sheet-top: #29324C;
-    --sheet-shade: #050811;
+    --sheet-shade: #03060C;
     --sheet-shade-far: #050811;
     --sheet-sunken: #111932;
     --sheet-bubble: #2D3B68;

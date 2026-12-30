@@ -766,6 +766,13 @@ function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContex
   return ago === undefined ? { items } : { items, recorded: `${RECORDED} ${ago.short}` };
 }
 
+// lineSaysAll says that a wait is for one thing alone and its line has that
+// thing's very words. The conversation's list would only say it again, so it
+// isn't drawn then, and when the wait was recorded stands after the line.
+export function lineSaysAll(wait: SessionWait): boolean {
+  return wait.items?.length === 1 && wait.items[0] === wait.line;
+}
+
 // unarmedLine is the line of a session that isn't interactive and stopped
 // with nothing armed, from koto's reason. A wait that's null or ended has
 // nothing declared whatever the reason says. A no-signal wait names its

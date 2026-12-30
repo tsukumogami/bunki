@@ -121,7 +121,7 @@ function token(on: Sheet, e: El, value: string, state: State | null): string {
 function fill(on: Sheet, e: El, state: State | null): string {
   for (let p: El | null = e; p !== null; p = p.parent) {
     const value = on.style(p, state).get("background");
-    if (value !== undefined && value !== "none") {
+    if (value !== undefined && value !== "none" && value !== "inherit") {
       return token(on, p, value, state);
     }
   }
@@ -134,7 +134,7 @@ const MAY_CHANGE = new Set(["background", "fill"]);
 // The controls on the sheet drawn in grey that turn to the text's ink as well.
 // Those around the sheet are in TO_INK; a branch's toggle and Tree and Flat have
 // lists of their own below.
-const TURNS_TO_INK = ["head-button", "call-row"];
+const TURNS_TO_INK = ["head-button", "call-row", "pane-tab", "message-copy"];
 
 function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   return TURNS_TO_INK.some((c) => e.classes.has(c)) && property === "color" && from === "var(--ink-2)" && to === "var(--ink)";
@@ -152,6 +152,11 @@ function goesWithFill(e: El, property: string, from: string | undefined, to: str
     (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)") ||
     (property === "color" && has(new Set(["remove-danger"])) && from === "var(--on-danger)" && to === "var(--on-danger-press)")
   );
+}
+// The grey number of Waiting on you, chosen, turns to ink while that's pressed.
+function numbered(e: El, part: El, property: string, from: string | undefined, to: string | undefined): boolean {
+  const chosen = (e.classes.has("rail-waiting") && e.classes.has("selected")) || (e.classes.has("icon-item") && e.classes.has("current"));
+  return chosen && part.classes.has("rail-count") && !part.classes.has("someone") && property === "color" && from === "var(--rail-ink-2)" && to === "var(--rail-ink)";
 }
 // A tree node's toggle appears under the pointer, and its arrow is then larger,
 // in the middle of its button and in full ink, which takes no room either.
@@ -172,6 +177,17 @@ function inRunningText(e: El): boolean {
     p = p.parent;
   }
   return e.tag === "a" && p !== null;
+}
+
+// The name and the question of a card on the Waiting screen read as its words and
+// answer nothing: they look the same under the pointer and pressed, and so do those
+// of a card that stays for what came of an answer.
+function isStill(e: El): boolean {
+  let p = e.parent;
+  while (p !== null && !p.classes.has("waiting-card") && !p.classes.has("answered-card")) {
+    p = p.parent;
+  }
+  return p !== null && (e.classes.has("waiting-card-heading") || e.classes.has("ask-toggle"));
 }
 
 function hasPair(fg: string, bg: string, kind: "text" | "mark"): boolean {
@@ -196,7 +212,7 @@ function problems(on: Sheet, e: El): string[] {
         const stuck = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck");
         const may = stuck && STUCK_MAY_CHANGE.has(property) ? STUCK_MAY_CHANGE : isCovered(part) ? COVERED_MAY_CHANGE : mayChange;
         const [from, to] = [rest.get(property), now.get(property)];
-        const allowed = may.has(property) || inked(part, property, from, to) || (part === e && goesWithFill(e, property, from, to));
+        const allowed = may.has(property) || inked(part, property, from, to) || (part === e && goesWithFill(e, property, from, to)) || (state.pressed && numbered(e, part, property, from, to));
         if (from !== to && (isOff(e) || !allowed)) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
@@ -205,6 +221,16 @@ function problems(on: Sheet, e: El): string[] {
   }
   if (isOff(e)) {
     return out;
+  }
+  // One that answers nothing keeps its fill. What lies on that is checked below, as
+  // for any other.
+  const still = isStill(e);
+  if (still) {
+    for (const [when, state] of looks) {
+      if (fill(on, e, state) !== fill(on, e, null)) {
+        out.push(`${when}, it takes a fill`);
+      }
+    }
   }
   // look is what answers: the fill, or a link's colour and its underline. New
   // session's edge answers with its fill, which only a press changes.
@@ -221,7 +247,7 @@ function problems(on: Sheet, e: El): string[] {
   const states = [null, looks[0]![1], looks[1]![1]] as const;
   const [rest, hover, press] = [look(states[0]), look(states[1]), look(states[2])];
   const [restLine, hoverLine, pressLine] = [line(states[0]), line(states[1]), line(states[2])];
-  for (const mode of ["light", "dark"] as const) {
+  for (const mode of still ? [] : (["light", "dark"] as const)) {
     const of = (name: string) => colours[mode].get(name);
     if (of(hover) === of(rest) && hoverLine === restLine) {
       out.push(`in ${mode}, it looks the same under the pointer`);
@@ -230,7 +256,7 @@ function problems(on: Sheet, e: El): string[] {
       out.push(`in ${mode}, it has no pressed look`);
     }
   }
-  if (!link && !edge && !isView(e) && (hover === rest || press === rest || press === hover)) {
+  if (!still && !link && !edge && !isView(e) && (hover === rest || press === rest || press === hover)) {
     return out;
   }
   for (const [when, state] of looks) {
@@ -254,7 +280,7 @@ function problems(on: Sheet, e: El): string[] {
   return out;
 }
 
-test("every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else", () => {
+test("every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else, and a Waiting card's name and question stay as they are", () => {
   let on = 0;
   let off = 0;
   const wrong = new Set<string>();
@@ -273,6 +299,44 @@ test("every button, row and link on every view changes its fill under the pointe
   assert.deepEqual([...wrong], []);
   assert.ok(on > 100, `only ${on} controls were found`);
   assert.ok(off > 5, `only ${off} controls that are off were found`);
+  const still = pages.flatMap(([, page]) => controls(page).filter(isStill));
+  for (const kind of ["waiting-card-heading", "ask-toggle"]) {
+    const e = still.find((c) => c.classes.has(kind));
+    assert.ok(e !== undefined, `no card's ${kind} was found`);
+    const own = kind === "ask-toggle" ? ".waiting-card .ask-toggle" : ".waiting-card-heading";
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${own}:enabled:hover {\n background: var(--hover);\n}`, "plant.css"), e), ["under the pointer, it takes a fill", "pressed, it takes a fill"]);
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${own}:enabled:active {\n background: var(--press);\n}`, "plant.css"), e), ["pressed, it takes a fill"]);
+    // Its words have to be readable on that fill, as anywhere else.
+    const words = kind === "ask-toggle" ? own : `${own} .home-name`;
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${words} {\n color: var(--line);\n}`, "plant.css"), e), ["under the pointer, --sheet-line on --sheet (text) isn't a pair of contrast.json", "pressed, --sheet-line on --sheet (text) isn't a pair of contrast.json"]);
+    // No card's button holds a mark with a part cut out today, so one is drawn.
+    const cut = controls(
+      drawn(
+        <div className="waiting-card">
+          <button className={kind}>
+            <svg className="mark-shape">
+              <rect className="mark-knock" />
+            </svg>
+          </button>
+        </div>,
+      ),
+    )[0]!;
+    assert.ok(isStill(cut), `the drawn ${kind} isn't one that answers nothing`);
+    assert.deepEqual(problems(sheet, cut), []);
+    assert.deepEqual(problems(readSheet(`${css}\n:root ${own} .mark-knock {\n fill: var(--line);\n}`, "plant.css"), cut), ["under the pointer, a mark's knocked-out part isn't the fill under it", "pressed, a mark's knocked-out part isn't the fill under it"]);
+  }
+  // No view above keeps a card for what came of an answer, so its heading and question are drawn.
+  for (const kind of ["waiting-card-heading", "ask-toggle"]) {
+    const kept = controls(
+      drawn(
+        <div className="answered-card">
+          <button className={kind} />
+        </div>,
+      ),
+    )[0]!;
+    assert.deepEqual(problems(sheet, kept), []);
+    assert.deepEqual(problems(readSheet(`${css}\n:root .answered-card .${kind}:enabled:hover {\n background: var(--hover);\n}`, "plant.css"), kept), ["under the pointer, it takes a fill", "pressed, it takes a fill"], kind);
+  }
 });
 
 test("the rail's, the main area's, the filled and the removing button's looks are each their own pair", () => {
@@ -309,14 +373,15 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, Remove session's words one while pressed, and only a tree node's toggle, the two grey controls, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field, a question's choices, the make form's tick boxes and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, Remove session's words one while pressed, and only a tree node's toggle, the two grey controls, a selected row's Stuck, Tree and Flat, the edges of the list and the pane, the icon bar's number, Overview's search field, a question's choices, the make form's tick boxes, a Waiting card's name and question and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
-    ".task-list .rail-scroll:hover::-webkit-scrollbar-thumb { background: var(--rail-line); }",
     // The line in the edge of the list or the pane, also while it's dragged.
     ".list-edge:hover::after, .list-edge:active::after, .pane-edge:hover::after, .pane-edge:active::after { background: var(--accent); }",
+    // The icon bar's number has its button's own fill, whatever that is.
+    ".icon-item:hover .rail-count:not(.someone), .icon-item.current .rail-count:not(.someone) { background: inherit; }",
     ".task.selected:hover .state-word.mark-stuck, .task.selected:active .state-word.mark-stuck { color: var(--rail-danger-lit); }",
     '.tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible, .tree-toggle[aria-expanded="false"] { opacity: 1; }',
     ".tree-node:hover > .tree-toggle, .task:focus-visible ~ .tree-toggle, .tree-toggle:focus-visible { --arrow: 14px; justify-items: center; color: var(--rail-ink); }",
@@ -338,11 +403,13 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".question-option input:checked:enabled:hover, .make-trust input:checked:enabled:hover { border-color: var(--accent-hover); background: var(--accent-hover); }",
     ".question-option input:checked:enabled:active, .make-trust input:checked:enabled:active { border-color: var(--accent-press); background: var(--accent-press); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
-    ":root .head-button:enabled:hover { color: var(--ink); }",
+    ":root .head-button:enabled:hover, :root .pane-tab:enabled:hover, :root .message-copy:enabled:hover { color: var(--ink); }",
     ":root .call-row:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
+    ":root .rail-waiting.selected:enabled:active .rail-count:not(.someone), :root .icon-item.current:enabled:active .rail-count:not(.someone) { color: var(--rail-ink); }",
+    ":root .waiting-card-heading:enabled:hover, :root .waiting-card-heading:enabled:active, :root .waiting-card .ask-toggle:enabled:hover, :root .waiting-card .ask-toggle:enabled:active, :root .answered-card .ask-toggle:enabled:hover, :root .answered-card .ask-toggle:enabled:active { background: none; }",
     ":root .remove-danger:enabled:active { color: var(--on-danger-press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
     ":root .markdown a:active { background: none; color: var(--ink); }",
@@ -458,8 +525,8 @@ function steps(mode: "light" | "dark", a: string, b: string): number {
 // lined says whether a selected row's line stands clearly around the fill it
 // has. No other row has one.
 function lined(on: Sheet, e: El, mode: "light" | "dark", state: State, own: string): boolean {
-  const line = on.style(e, state).get("border-color");
-  return line !== undefined && line !== "transparent" && steps(mode, token(on, e, line, state), own) >= 60;
+  const line = /^0 0 0 1px (var\(--[\w-]+\))$/.exec(on.style(e, state).get("box-shadow") ?? "")?.[1];
+  return line !== undefined && steps(mode, token(on, e, line, state), own) >= 60;
 }
 
 // unlike is every way a selected row under the pointer or pressed could be
@@ -498,6 +565,24 @@ test("the selected row keeps fills of its own under the pointer and while presse
   }
   assert.deepEqual([...wrong], []);
   assert.deepEqual([...seen].sort(), ["flat", "rail-waiting selected", "task selected", "tree"]);
+});
+
+test("the grey number of Waiting on you turns to ink while the chosen entry is pressed, in the list and in the icon bar, and the gold one keeps its own", () => {
+  const number = (someone: boolean) => <span className={someone ? "rail-count someone" : "rail-count"}>1</span>;
+  for (const [kind, entry] of [
+    ["the list", (n: ReactElement) => <button className="rail-waiting selected">{n}</button>],
+    ["the icon bar", (n: ReactElement) => <button className="icon-item current">{n}</button>],
+  ] as const) {
+    const inks = (someone: boolean) => {
+      const e = controls(drawn(entry(number(someone)), "rail"))[0]!;
+      const n = all(e).find((c) => c.classes.has("rail-count"))!;
+      assert.deepEqual(problems(sheet, e), [], kind);
+      assert.equal(fill(sheet, e, { on: e, pressed: true }), "--rail-current-press", kind);
+      return [null, { on: e, pressed: false }, { on: e, pressed: true }].map((state) => sheet.style(n, state).get("color"));
+    };
+    assert.deepEqual(inks(false), ["var(--rail-ink-2)", "var(--rail-ink-2)", "var(--rail-ink)"], kind);
+    assert.deepEqual(new Set(inks(true)), new Set(["var(--on-waiting-fill)"]), kind);
+  }
 });
 
 test("a control with a look missing, one that never answers, and a look that changes more than the fill are each reported", () => {
@@ -680,12 +765,14 @@ test("in a low window only the page's own listed rules are let through: any othe
   refused(other, ".conversation-foot::after", room);
 });
 
-test("in the dark setting only the shadow of a box before or after what floats may change", () => {
+test("in the dark setting only the sheet's shadow and that of a box before or after what floats may change", () => {
   const read = (selector: string, declarations: string, setting = "(prefers-color-scheme: dark)"): Sheet =>
     readSheet(`${css}\n@media ${setting} {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
   assert.doesNotThrow(() => read(".more-menu::before", "box-shadow: none"));
   assert.throws(() => read(".more-menu::before", "box-shadow: none", "(min-width: 1px)"), /is outside what this reads/);
   assert.doesNotThrow(() => read(".more-menu::after", "opacity: 0.5"));
+  assert.doesNotThrow(() => read(".sheet", "box-shadow: none"));
+  assert.throws(() => read(".sheet", "box-shadow: none", "(min-width: 1px)"), /is outside what this reads/);
   for (const [selector, declarations] of [
     [".more-menu", "box-shadow: none"],
     [".more-menu", "opacity: 0.5"],
@@ -696,6 +783,11 @@ test("in the dark setting only the shadow of a box before or after what floats m
     [".conversation-foot::after", "opacity: 0"],
     [".main .more-menu::before", "opacity: 0"],
     [".more-menu::before,\n  .main::before", "opacity: 0"],
+    [".sheet", "opacity: 0.5"],
+    [".sheet", "box-shadow: none;\n    background: none"],
+    [".more-menu::before,\n  .sheet", "opacity: 0"],
+    [".sheet::before", "box-shadow: none"],
+    [".main", "box-shadow: none"],
   ] as const) {
     assert.throws(() => read(selector, declarations), /is outside what this reads/, `${selector} { ${declarations} }`);
   }

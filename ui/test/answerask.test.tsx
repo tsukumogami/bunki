@@ -412,7 +412,8 @@ test("the question of a session that runs under another is looked at and answere
   core.links = [{ id: "second", parent: "lead" }];
   core.needs = [need("second/q1", { raised_by: { name: "anchor-second", task_id: "second" } })];
   await onWaiting(core, async (root) => {
-    assert.equal(byClass(root, "waiting-under")[0]?.textContent, "under lead");
+    // No other card has its name, so its card doesn't say what it runs under.
+    assert.deepEqual([byClass(root, "home-name")[0]?.textContent, byClass(root, "waiting-under").length], ["second", 0]);
     await press(root, "Approve");
     await press(root, "Send the answer");
     assert.deepEqual(core.calls, ["GET /api/tasks/lead/needs/second/q1/answer", "POST /api/tasks/lead/needs/second/q1/answer"]);

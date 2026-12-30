@@ -60,11 +60,12 @@ function mayHaveStopped(task: TaskEntry | undefined, wait: SessionWait | undefin
 
 // WaitingCards draws the Waiting screen's cards, one for each session that
 // waits on the person: its name and how long it has waited, the session it's
-// under, then all it asks. A permission request is answered in the card itself, and
-// so is a question whose every option has a button. A card with anything else, or
-// with the result of an answer, ends with a button that opens the session. So does one
-// whose question stands for the session's own stop as well (item.wait): the session may
-// have a dialog of its own open, which only the conversation shows.
+// under where another card has the same name, then all it asks. A permission
+// request is answered in the card itself, and so is a question whose every option
+// has a button. A card with anything else, or with the result of an answer, ends
+// with a button that opens the session. So does one whose question stands for the
+// session's own stop as well (item.wait): the session may have a dialog of its own
+// open, which only the conversation shows.
 //
 // A session's state goes with its name only where the card doesn't say what came of an
 // answer, or still waits on the person. Over "You answered ..." a "Can't tell" would read
@@ -86,7 +87,8 @@ export function WaitingCards({ cards, sessions, asks, answering, waits, lost, wo
         const word = markWord(session.task, lost, wait);
         const seconds = waitedFor(card, inPlace.conversations, now);
         const waited = waitedWords(seconds);
-        const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
+        const named = cards.filter((c) => c.session.task.name === name).length;
+        const where = [workspaces ? session.workspace : "", named === 1 || top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const offers = ({ look, answer }: AskState) => look === "yes" && (answer?.step !== "done" || answer.reread === true);
         const buttons = (need: Need) => offers(asks.of(need.identity)) && optionsOf(need).every((o) => o.key !== undefined);
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "need" ? item.wait === undefined && item.gone !== true && buttons(item.need) : fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;

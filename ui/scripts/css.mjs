@@ -323,7 +323,7 @@ export function tokenValue(name, value, file, line) {
   }
   if (name.startsWith("--f-")) {
     const families = splitTop(value, ",").map((f) => f.trim());
-    const ok = families.every((f) => /^"[^"\\]+"$/.test(f) || /^'[^'\\]+'$/.test(f) || /^[a-zA-Z][a-zA-Z0-9-]*$/.test(f));
+    const ok = families.every((f) => /^"[^"\\]+"$/.test(f) || /^'[^'\\]+'$/.test(f) || /^-?[a-zA-Z][a-zA-Z0-9-]*$/.test(f));
     if (ok && GENERIC_FAMILIES.has(families[families.length - 1])) {
       return { kind: "font", value: families.map((f) => f.replace(/^'(.*)'$/, '"$1"')).join(",") };
     }
@@ -833,6 +833,10 @@ const FIXED = [
   },
 ];
 
+// The interface's typeface, as readTokens spells it: each system's own by its
+// name, in this order, then whatever the browser takes for the system's.
+const SYSTEM_STACK = '-apple-system,BlinkMacSystemFont,"Segoe UI",Ubuntu,Cantarell,"Noto Sans",system-ui,sans-serif';
+
 /**
  * Checks the type the sheets ({ file, text }) draw with against the token
  * file's text. Every font-size is a --t- token with its own --lh- line
@@ -845,10 +849,9 @@ const FIXED = [
 export function lintType(sheets, tokensSource, tokensFile) {
   const problems = [];
   const tokens = readTokens(tokensSource, tokensFile).light;
-  const generic = (stack) => stack.split(",").every((f) => GENERIC_FAMILIES.has(f));
   const ui = tokens.get("--f-ui");
-  if (ui === undefined || !generic(ui.value)) {
-    problems.push(`${tokensFile}:${ui?.line ?? 1}: --f-ui is ${ui?.value ?? "missing"}, not the system's typeface`);
+  if (ui?.value !== SYSTEM_STACK) {
+    problems.push(`${tokensFile}:${ui?.line ?? 1}: --f-ui is ${ui?.value ?? "missing"}, not the systems' typefaces, ${SYSTEM_STACK}`);
   }
   for (const [name, token] of tokens) {
     if (/^--t-/.test(name) && parseFloat(token.value) < SMALLEST) {

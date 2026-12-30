@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { askGithub, GithubNotice, type GithubProblem } from "./GithubNotice";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
+import { Cut } from "./MessageBox";
 import type { Bridge } from "./notify";
 import { startsWithheld } from "./SetupBand";
 import { SETTLE_MS } from "./cardPlace";
@@ -1387,14 +1388,43 @@ function leftOutSentence(n: number): string {
 const CUT_SHORT =
   "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
 
+// WARNED comes before what niwa printed.
+const WARNED = "niwa printed warnings as it started this session.";
+
+// ALL_WARNINGS names the notice's whole text to a screen reader.
+const ALL_WARNINGS = "All the warnings from the start";
+
 // StartWarningsView shows what niwa warned of as it started a session, and
 // that some of it may be missing, until the person dismisses it. Each line is
 // a text child, so nothing in it is markup or a link. It takes the look of the
 // notice a removal leaves.
-export function StartWarningsView({ warnings, onDismiss }: { warnings: StartWarnings; onDismiss: () => void }) {
+//
+// over says it stands over a conversation, where nothing scrolls by itself: it's
+// one text there, cut to three lines, and Show all puts all of it into the
+// conversation. covered says that a question lies over both.
+export function StartWarningsView({ warnings, onDismiss, over = false, covered = false }: { warnings: StartWarnings; onDismiss: () => void; over?: boolean; covered?: boolean }) {
+  if (over) {
+    const said = [
+      ...(warnings.lines.length > 0 || warnings.leftOut > 0 ? [WARNED] : []),
+      ...warnings.lines,
+      ...(warnings.leftOut > 0 ? [leftOutSentence(warnings.leftOut)] : []),
+      ...(warnings.cutShort ? [CUT_SHORT] : []),
+    ];
+    return (
+      <section className="remove-notice start-warnings" aria-label="Warnings from the start" inert={covered}>
+        <Cut text={said.join("\n")} of={ALL_WARNINGS} words instead={said[0] ?? ""} />
+        {/* Beside Show all, and drawn as that is. */}
+        <div className="cut-more">
+          <button type="button" onClick={onDismiss} {...settles("dismiss-start-warnings")}>
+            Dismiss
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="remove-notice" aria-label="Warnings from the start">
-      {(warnings.lines.length > 0 || warnings.leftOut > 0) && <p>niwa printed warnings as it started this session.</p>}
+      {(warnings.lines.length > 0 || warnings.leftOut > 0) && <p>{WARNED}</p>}
       {warnings.lines.map((line, i) => (
         <p key={i} className="detail">
           {line}

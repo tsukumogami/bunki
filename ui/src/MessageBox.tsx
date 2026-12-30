@@ -604,8 +604,8 @@ function WithdrawButton({ id, withdrawing, onWithdraw, onFocusLost }: { id: stri
 
 // Cut is a text of any length in a notice: three lines of it, and a button that
 // shows all of it in the conversation, with the view and the focus. of and words are
-// useCutText's.
-function Cut({ text, of, words = false }: { text: string; of: string; words?: boolean }) {
+// useCutText's. instead stands in the three lines' place while all of it shows.
+export function Cut({ text, of, words = false, instead }: { text: string; of: string; words?: boolean; instead?: string }) {
   const { short, whole, shown, box } = useCutText(text, of, words);
   const { at, show } = useContext(TextPlace);
   useLayoutEffect(() => {
@@ -616,6 +616,7 @@ function Cut({ text, of, words = false }: { text: string; of: string; words?: bo
   }, [shown, box, show]);
   return (
     <>
+      {shown && instead !== undefined && <p>{instead}</p>}
       {short}
       {at !== null && createPortal(whole, at)}
     </>

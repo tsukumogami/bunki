@@ -645,6 +645,11 @@ test("the stylesheet: in the title bar a long name is cut before its arrow, and 
   assert.equal(value(".topbar .icon", "flex"), "none");
   assert.equal(value(".wordmark-heading", "flex"), "none", "the wordmark gives none of its width");
   assert.equal(value(".wordmark", "white-space"), "nowrap", "the wordmark stays on one line");
+  // 30 pixels high with its line of 24, and rounded like the workspace's button beside it.
+  assert.equal(value(".wordmark", "line-height"), "var(--lh-wordmark)");
+  assert.equal(value(".wordmark", "padding"), "3px var(--s-2)");
+  assert.equal(value(".wordmark", "border-radius"), "var(--r-2)");
+  assert.equal(value(".topbar-workspace", "border-radius"), "var(--r-2)");
   assert.equal(value(".icon-bar", "grid-template-columns"), "minmax(0, 1fr)", "the icon bar's longest word, Workspaces in bold, would widen its item");
   assert.equal(value(".menu-item.current", "position"), "relative", "the item below would cover the line round the current one under the pointer");
   assert.deepEqual([value(".menu", "display"), value(".menu :focus-visible", "z-index")], ["grid", "1"], "the current item would cover the focus ring of the one beside it");

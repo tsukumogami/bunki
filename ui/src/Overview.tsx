@@ -180,10 +180,10 @@ function troubles(list: TaskListDoc | null, rail: Rail, notificationsOff: boolea
 // a heading for its state. What a session asks is on the Waiting screen; an
 // entry here only opens its session.
 //
-// An entry is two lines high whatever it says: the name, then one line of what
-// it's doing (secondLine), cut where the entry ends. So a closing message moves
-// nothing when it comes. The lost line stands
-// where the counts do, for the same reason.
+// An entry is the name on one line, then what it's doing (secondLine), which wraps.
+// When that grows by a line the entries below move, and useSettle drops a press
+// meant for one of them. The lost line stands where the counts do, so it moves
+// nothing when it comes.
 //
 // The headings and the entries are one run of siblings, so an entry that goes
 // to another group is the same element there and keeps the focus.
@@ -226,7 +226,10 @@ export function Overview({ list, rail, groups, untold: held, onSelect, onNew, no
     const { shown, rest } = untold || group === "found"
       ? { shown: true, rest: "" }
       : secondLine(word, wait, group === "replied" ? closingLine(conversations.get(id)) : "", childrenLine(children.get(id) ?? [], waits, held));
-    const line = !shown ? rest : rest === "" ? word : `${word}. ${rest}`;
+    // Beside lines that are sentences Working is one too. A session that was
+    // found, and one with any other state alone, has the bare word.
+    const alone = word === WORKING && group !== "found" ? `${word}.` : word;
+    const line = !shown ? rest : rest === "" ? alone : `${word}. ${rest}`;
     return (
       <button key={`session:${id}`} type="button" className="overview-entry" onClick={() => onSelect(id)} {...settles(`overview:${id}`)}>
         <Mark task={task} lost={untold} compact wordless={shown} wait={wait?.mark} />{" "}

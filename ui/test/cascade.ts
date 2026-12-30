@@ -301,7 +301,8 @@ const SAME: Record<string, RegExp> = {
 // LOW_RULES are the page's own rules for a low window, whole, by condition and
 // selector. readSheet skips them, so what they set isn't seen here: a rule is
 // listed once it's sure that it hides no part and changes no colour, with the
-// reason. Any other rule, property or value under this condition fails.
+// reason. Any other rule, property or value under these conditions fails, but for
+// the room and the corners readSheet leaves out in every narrow or low window.
 const LOW_RULES: Record<string, Record<string, string>> = {
   "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)": {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
@@ -316,6 +317,11 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     ".conversation-foot::after": 'flex: none; height: 2.5rem; content: ""',
     // The message field grows to fewer lines, and its text scrolls sooner.
     ".message-field textarea": "max-height: calc(45vh - 112px)",
+  },
+  "(max-height: 420px)": {
+    // The sheet, and what's laid over it, go down to the window's own edge, which
+    // takes the place of theirs. No part is hidden and no colour changes.
+    ".main, .pane.over, .tasks.over": "margin-bottom: 0; border-bottom-width: 0; border-bottom-right-radius: 0; border-bottom-left-radius: 0",
   },
 };
 
@@ -337,8 +343,9 @@ export function readSheet(css: string, file: string): Sheet {
     // - what LOW_RULES and FORCED_RULES list;
     // - the room and the sheet's corners in a narrow or a low window;
     // - the shadows of what floats (the menu, the words over the header, the
-    //   removal question), in the dark setting, which are boxes before and after
-    //   it, and no element's;
+    //   removal question, the card beside a row), in the dark setting, which are
+    //   boxes before and after it, and no element's, but for the sheet's own
+    //   shadow, which may change there and nothing else of the sheet's;
     // - motion, and a pointer that doesn't hover, since the tests ask with one
     //   that does. The rules under "(hover: none), (any-pointer: coarse)" are
     //   left out only because rail.test.tsx reads them, so neither goes without
@@ -351,7 +358,8 @@ export function readSheet(css: string, file: string): Sheet {
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       const shadows =
         node.media === "(prefers-color-scheme: dark)" &&
-        node.selectors.every((text) => /^\.(more-menu|head-tip|remove-card)::(before|after)$/.test(text)) &&
+        node.selectors.every((text) => /^(\.(more-menu|head-tip|remove-card|row-card)::(before|after)|\.sheet)$/.test(text)) &&
+        (!node.selectors.includes(".sheet") || node.declarations.every((d) => d.property === "box-shadow")) &&
         node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
       if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)" && node.media !== "(hover: none), (any-pointer: coarse)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);

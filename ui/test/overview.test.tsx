@@ -72,7 +72,7 @@ test("an entry is its state's shape, its name and its state's word, its age in t
   const page = await draw(t, { list: doc([task("one", 0)]), onSelect: (id) => opened.push(id) });
   const [entry] = page.entries();
   assert.ok(entry !== undefined);
-  assert.equal(entry.textContent.replace(/\s+/g, " ").trim(), "one Working");
+  assert.equal(entry.textContent.replace(/\s+/g, " ").trim(), "one Working.", "a sentence, as the other lines are");
   assert.equal(page.all("span", "overview-name")[0]?.getAttribute("title"), "one, started 2 h ago");
   assert.equal(elements(entry).filter((e) => e.localName === "svg").length, 1);
   await act(async () => {
@@ -101,7 +101,7 @@ test("a session that works and asked something is in the second number alone, as
   const needs = new Map([...allNeedsRead(list.tasks), ["asks", { state: "ok" as const, needs: [need], unread: false, familyUnread: false }]]);
   const waits = sessionWaits(list.tasks, new Map(), { needs, names: new Map(), now: NOW });
   const page = await draw(t, { list, rail: answeredRail(list, { needs, waits }) });
-  assert.deepEqual(page.all("span", "overview-line").map((w) => w.textContent), ["Asks you a question.", "Working"]);
+  assert.deepEqual(page.all("span", "overview-line").map((w) => w.textContent), ["Asks you a question.", "Working."]);
   assert.equal(page.lead(), "1 working, 1 waiting on you.");
 });
 
@@ -379,7 +379,7 @@ test("a parent's entry counts the sessions right under it by the word each reads
   const line = (id: string) => elements(page.entries().find((e) => e.getAttribute("data-settles") === `overview:${id}`) ?? page.at).find((e) => e.hasClass("overview-line"))?.textContent;
   assert.equal(line("top"), "Working. 1 working, 1 waiting on you, 1 not running.");
   assert.equal(line("works"), "Working. 1 working.");
-  assert.equal(line("below"), "Working");
+  assert.equal(line("below"), "Working.");
   const every = ["working", "waiting", "your_turn", "not_running", "unknown", "gone"].map((mark, i) => task(`t${i}`, i, { mark: mark as TaskEntry["mark"] }));
   const waits = new Map([
     ["stuck", { kind: "unarmed" as const, mark: "unarmed" as const }],

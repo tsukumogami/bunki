@@ -1057,11 +1057,11 @@ test("niwa's warnings about a start show as text over its session, across a relo
     await startOne(root);
     assert.equal(title(root), "fresh");
     const notice = one(startWarnings(root), "warnings notice");
-    assert.deepEqual(
-      byClass(notice, "detail").map((e) => e.textContent),
-      [line, "niwa: warning: a second one"],
-    );
-    assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "p", "section"], "nothing in a line is markup");
+    assert.deepEqual(said(root).slice(0, 3), ["niwa printed warnings as it started this session.", line, "niwa: warning: a second one"]);
+    assert.equal(said(root).length, 4, "and how many bunki left out");
+    assert.equal(elements(notice).filter((e) => e.localName === "p").length, 1, "over a conversation they're one text");
+    assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "div", "p", "section"], "nothing in a line is markup");
+    assert.ok(elements(notice).filter((e) => e.localName === "div").every((e) => e.hasClass("cut-more")), "the div is the row of Dismiss");
     assert.match(notice.textContent, /niwa printed 2 more warnings, or parts of them\. bunki doesn't show them, because/);
     // Another session doesn't show them.
     await click(row(root, "busy"));
@@ -1104,12 +1104,37 @@ test("a start with no warnings shows and keeps nothing, and one with only a coun
 // What a start says when bunki stopped waiting for the rest of niwa's output.
 const MAY_BE_MISSING = "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
 
-// said are the notice's own paragraphs, niwa's lines among them.
+// said are the notice's own lines, niwa's among them. Over a conversation they're one
+// text, over Overview a paragraph each.
 function said(root: FakeElement): string[] {
   return elements(one(startWarnings(root), "warnings notice"))
     .filter((e) => e.localName === "p")
-    .map((e) => e.textContent);
+    .flatMap((e) => e.textContent.split("\n"));
 }
+
+test("all of a long warning shows in the conversation as plain text, its markup as the characters it came with", async (t) => {
+  const line = `niwa: warning: <b onclick="x()">bold</b> <img src=x> &amp; # no title **not bold** \`no code\` [no link](https://example.com)`;
+  // The tests' DOM has no heights, so nothing would be cut.
+  for (const [name, height] of [["clientHeight", 60], ["scrollHeight", 1020]] as const) {
+    Object.defineProperty(FakeElement.prototype, name, {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.hasClass("cut-text") ? height : undefined;
+      },
+    });
+    t.after(() => Reflect.deleteProperty(FakeElement.prototype, name));
+  }
+  const core = warnedCore();
+  core.startWarned = { warnings: [line] };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    await click(button(one(startWarnings(root), "warnings notice"), "Show all"));
+    const whole = one(byClass(root, "whole-text"), "whole text");
+    assert.ok(whole.closest(".conversation-column") !== null, "it's in the conversation");
+    assert.equal(whole.textContent, `niwa printed warnings as it started this session.\n${line}`);
+    assert.equal(elements(whole).filter((e) => e !== whole).length, 0, "nothing in it was read as markup");
+  });
+});
 
 test("a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once", async (t) => {
   const items = new Map<string, string>();
@@ -1249,6 +1274,10 @@ test("with no storage, or no session named, a start's warnings still show in thi
   await withPage(t, unnamed, async (root) => {
     await startOne(root);
     assert.equal(view(root), "overview");
+    // There's no conversation to put a whole text into, and Overview scrolls.
+    assert.deepEqual(said(root), ["niwa printed warnings as it started this session.", "niwa: warning: x"]);
+    assert.equal(elements(one(startWarnings(root), "warnings notice")).filter((e) => e.localName === "p").length, 2, "a paragraph each");
+    assert.equal(byClass(root, "cut-text").length, 0, "nothing is cut there");
     await click(button(one(startWarnings(root), "warnings notice over Overview"), "Dismiss"));
     assert.equal(startWarnings(root).length, 0);
   });
@@ -1674,9 +1703,7 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
-// An entry's two lines are each cut where the entry ends, so it's as high in a
-// narrow window as in a wide one.
-test("an entry of Overview is two lines high at any width, and a name that's cut is whole in its title", async (t) => {
+test("in an entry of Overview the name is one line, whole in its title where it's cut, and what it says wraps, a long word too", async (t) => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
   const value = (selector: string, property: string) =>
     rules
@@ -1684,9 +1711,9 @@ test("an entry of Overview is two lines high at any width, and a name that's cut
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  for (const line of [".overview-name", ".overview-line"]) {
-    assert.deepEqual([value(line, "display"), value(line, "white-space"), value(line, "overflow"), value(line, "text-overflow")], ["block", "nowrap", "hidden", "ellipsis"], line);
-  }
+  const of = (line: string) => ["display", "white-space", "overflow", "text-overflow", "overflow-wrap"].map((property) => value(line, property));
+  assert.deepEqual(of(".overview-name"), ["block", "nowrap", "hidden", "ellipsis", undefined]);
+  assert.deepEqual(of(".overview-line"), ["block", undefined, undefined, undefined, "anywhere"]);
   assert.equal(value(".overview-text", "min-width"), "0", "the lines may be narrower than their words");
   assert.equal(value(".overview-line", "min-height"), value(".overview-line", "line-height"), "an empty line has a line's room");
 
@@ -1722,13 +1749,15 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
     return found;
   };
 
-  // The keyboard's outline: 2 pixels of the accent everywhere, and the
-  // rail's ink on the rail and the top bar, where the accent wouldn't show.
+  // The keyboard's outline: 2 pixels of the accent everywhere, on the rail and
+  // the top bar too.
   const outline = /^(\d+(?:\.\d+)?)px solid var\(--accent\)$/.exec(value(":focus-visible", "outline") ?? "");
   assert.ok(outline !== null, "the page-wide outline is a solid accent line");
   assert.ok(Number(outline[1]) >= 2, "at least 2 pixels wide");
-  assert.equal(value(".tasks :focus-visible", "outline-color"), "var(--rail-ink)");
-  assert.equal(value(".topbar :focus-visible", "outline-color"), "var(--rail-ink)");
+  const otherColours = (from: Rule[]) => from.filter((r) => r.declarations.some((d) => d.property === "outline-color" && d.value !== "var(--accent)")).flatMap((r) => r.selectors);
+  assert.deepEqual(otherColours(rules), [], "nothing gives it another colour");
+  const planted = readStylesheet(".tasks :focus-visible {\n outline-color: var(--rail-ink);\n}", STYLES).filter((n): n is Rule => n.type === "rule");
+  assert.deepEqual(otherColours(planted), [".tasks :focus-visible"]);
   // These fields' outline is clear, since the box around each shows the focus
   // with its edge and its ring. It isn't none: where the system forces its
   // colours the ring isn't drawn, and the outline is.
@@ -1751,6 +1780,10 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
         const clear = /\btransparent\b/.test(d.value) && !r.selectors.every((s) => CLEAR.has(s));
         assert.ok(!taken && !clear, `${r.selectors.join(", ")} takes the outline away`);
       }
+      if (d.property === "outline" && !/^(none|2px solid transparent)$/.test(d.value)) {
+        assert.equal(d.value, "2px solid var(--accent)", `${r.selectors.join(", ")} has an outline of another width or colour`);
+      }
+      assert.ok(d.property !== "outline-width" && d.property !== "outline-style", `${r.selectors.join(", ")} changes the outline's width or style`);
     }
   }
   assert.equal(value(".main:focus", "outline"), "none");

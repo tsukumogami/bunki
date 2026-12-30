@@ -8,7 +8,9 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { ExpandContext, type Expanding } from "../src/ExpandButton";
 import { PRESENCE_FAILED } from "../src/presence";
 import { RemoveNotice, REMOVE_UNKNOWN } from "../src/RemoveQuestion";
-import { STALE_TITLE, type SessionWait } from "../src/waits";
+import { WaitItems } from "../src/ConversationHeader";
+import type { Need, TaskEntry } from "../src/types";
+import { sessionWait, STALE_TITLE, type SessionWait, type WaitRead } from "../src/waits";
 import { FakeElement } from "./dom";
 import { withView, type View } from "./headerpage";
 import { WholeHeader } from "./wholeheader";
@@ -163,6 +165,50 @@ test("the wait's line, a removal's notice and what else goes wrong stand under t
       assert.deepEqual(names.map((id) => view.find((e) => e.getAttribute("id") === id)?.textContent), ["x", view.all("mark-word")[0]?.textContent, "It waits for you."]);
     },
   );
+});
+
+test("once a question is answered neither its line nor when it was recorded is left under the header", async () => {
+  const id = "a1b2c3d4-0000-4000-8000-000000000001";
+  const now = Date.parse("2026-12-17T10:00:00Z");
+  const asker: TaskEntry = { id: "a", name: "a", created: null, agent: "claude", workspace_root: "/ws", mark: "your_turn" };
+  const need: Need = { identity: id, need_kind: "ask", text: "Pick a port", shortened: false, notify_text: "Pick a port", choices: [], age_seconds: 60, raised_by: { name: "anchor-a", task_id: "a" } };
+  const read: WaitRead = {
+    state: "read",
+    doc: {
+      status: "ok",
+      armed: true,
+      reason: "koto",
+      session: "anchor-a",
+      wait: { recorded_at: "2026-12-17T09:31:00Z", activity_hook: "seen", items: [{ kind: "need", needs: [id], met: false }], ended_at: null },
+      needs: [{ identity: id, need_kind: "ask", blocking: true }],
+    },
+  };
+  const waitOf = (task: TaskEntry, needs: Need[], settled: string[]) =>
+    sessionWait(task, read, { needs: new Map([["a", { state: "ok", needs, settled, unread: false, familyUnread: false }]]), names: new Map(), now, timeZone: "UTC" });
+  const drawn = (task: TaskEntry, wait: SessionWait) => (
+    <>
+      <WholeHeader name="a" mark={task.mark} wait={wait} />
+      <WaitItems lineId="line-id" wait={wait} />
+    </>
+  );
+  const under = (view: View) => view.all("head-lines")[0]?.textContent ?? "";
+  // The session goes to work with the answer, or the needs answer has it as
+  // settled while the session still stands stopped on it.
+  for (const [why, task, settled] of [
+    ["the session works again", { ...asker, mark: "working" }, []],
+    ["the question is settled, and the session still stopped", asker, [id]],
+  ] as const) {
+    await withView(drawn(asker, waitOf(asker, [need], [])), async (view) => {
+      assert.equal(under(view), "Waiting on you: Ask Pick a portRecorded 29 min", why);
+      assert.equal(view.all("conversation-wait-items").length, 0, why);
+      await view.draw(drawn(task, waitOf(task, [], [...settled])));
+      assert.doesNotMatch(under(view), /Pick a port|Recorded/, why);
+      assert.ok(!view.root.textContent.includes("Pick a port"), why);
+      if (task.mark === "working") {
+        assert.ok(!view.root.textContent.includes("Recorded"), why);
+      }
+    });
+  }
 });
 
 test("the lines under the header are no stop for Tab: their box never scrolls", async () => {

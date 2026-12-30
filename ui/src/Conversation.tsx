@@ -35,11 +35,14 @@ interface Props {
   gone?: string | undefined;
   // wait is what the session's wait says (waits.ts): the mark it draws in
   // place of the harness mark, the line under the header, and after the last
-  // message every item of the wait with when it was recorded. None draws the
-  // harness mark alone.
+  // message every item of the wait with when it was recorded, unless the line
+  // says all of it. None draws the harness mark alone.
   wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
+  // over is the notice above the header, whose whole text goes into the
+  // conversation. covered says the question before a removal lies over it.
+  over?: ((covered: boolean) => ReactNode) | undefined;
   // card is what the task waits on: its permission request, its question, or
   // the hand-off notice of a wait the page can't answer. It shows after the
   // newest item, over the message box.
@@ -158,6 +161,7 @@ export function Conversation({
   wait,
   conversation,
   state,
+  over,
   card,
   footer,
   steps,
@@ -238,6 +242,7 @@ export function Conversation({
   // over all of it, so nothing under it can be used.
   return (
     <>
+      <TextPlace value={textPlace}>{over?.(open)}</TextPlace>
       <ConversationHeader
         name={name}
         nameId={nameId}
