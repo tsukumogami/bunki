@@ -159,9 +159,8 @@ textarea {
   padding: var(--s-1) var(--s-2);
 }
 
-/* Machine values: folders, repositories and tool lines. */
+/* Machine values: folders and repositories. */
 code,
-.burst,
 .make-folder,
 .make-repo-name {
   font-family: var(--f-mono);
@@ -1077,11 +1076,14 @@ code,
   overflow-anchor: none;
 }
 
-/* A conversation shorter than the column stands over the message box. */
+/* A conversation shorter than the column stands over the message box. The
+ * padding that roomOver (conversationOrder.ts) sets counts into its height, so
+ * it doesn't grow past the column. */
 .conversation-flow {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  box-sizing: border-box;
   width: 100%;
   max-width: 700px;
   min-height: 100%;
@@ -1516,7 +1518,6 @@ code,
   opacity: 1;
 }
 
-.burst,
 .no-closing {
   margin-bottom: var(--s-3);
   color: var(--ink-3);

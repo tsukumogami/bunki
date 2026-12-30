@@ -9,6 +9,7 @@ import { App, LOST_AFTER_TIMEOUTS, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { HIDE_TOOLS, SHOW_TOOLS } from "../src/MoreMenu";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { ran } from "./calls";
 import { columnOf, HEIGHTS, layOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { chooseIn, dots, menuItem } from "./menu";
@@ -159,10 +160,6 @@ function prompt(id: string, text: string, request = false): Item {
   return { id, kind: "prompt", time: "2026-11-30T10:00:05Z", text, request };
 }
 
-function burst(id: string, calls: number, tools: string[]): Item {
-  return { id, kind: "burst", calls, tools };
-}
-
 function closing(id: string, text: string): Item {
   return { id, kind: "closing", time: "2026-11-30T10:01:00Z", text };
 }
@@ -287,20 +284,22 @@ test("every 5 seconds, with no action, new tasks and new conversation items appe
     assert.ok(page.text().includes("Alpha's first prompt."), page.text());
 
     core.tasks = [...core.tasks, task("t-b", "beta")];
-    core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), burst("a2", 2, ["Read", "Edit"])]);
+    core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), ran("a2", "Read", "Edit")]);
     await page.tick(POLL_MS - 1);
     assert.ok(!page.text().includes("beta"), "nothing new before the 5 seconds are up");
     const opener = dots(page.region());
     assert.ok(opener);
     await page.click(opener);
-    assert.ok(menuItem(page.region(), SHOW_TOOLS) === undefined, "nothing new before the 5 seconds are up");
+    assert.ok(menuItem(page.region(), HIDE_TOOLS) === undefined, "nothing new before the 5 seconds are up");
     await page.click(opener);
 
     await page.tick(1);
     assert.ok(page.text().includes("beta"), page.text());
-    // Tool calls are hidden at open; the new one is there to show.
-    await chooseIn(page.region(), SHOW_TOOLS, page.click);
-    assert.ok(page.text().includes("2 tool calls: Read, Edit"), page.text());
+    for (const row of ["Used Read", "Used Edit"]) {
+      assert.ok(page.text().includes(row), `${row}: ${page.text()}`);
+    }
+    await chooseIn(page.region(), HIDE_TOOLS, page.click);
+    assert.ok(!page.text().includes("Used Read"), page.text());
   });
 });
 
@@ -599,13 +598,13 @@ test("a selected task that drops out of the list keeps its conversation until an
 
 test("a refresh keeps the reading position and the rows already shown", async (t) => {
   const core = seeded();
+  // At its own turn: while a session works, "No closing message yet." isn't shown.
+  core.tasks = [{ ...task("t-a", "alpha"), mark: "your_turn" }];
   const p1 = prompt("a1", "Alpha's first prompt.", true);
-  const b1 = burst("a2", 1, ["Read"]);
+  const b1 = ran("a2", "Read");
   core.conversations.set("t-a", [p1, b1, noClosing("a1")]);
   await withPage(t, core, async (page) => {
     await page.select("alpha");
-    // The tool-call line is one of the rows kept, so it's shown.
-    await chooseIn(page.region(), SHOW_TOOLS, page.click);
     const region = columnOf(page.region());
     region.scrollTop = 240;
     const first = page.rows();
@@ -633,15 +632,15 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     assert.ok(closed[2]?.hasClass("closing"), closed[2]?.className);
     assert.ok(closed[2]?.textContent.includes("Alpha is done."));
 
-    // New items come under the old ones, on the timer and on the control.
-    core.conversations.set("t-a", [p1, b1, c1, prompt("a4", "Alpha's second prompt."), burst("a5", 2, ["Grep"])]);
+    // New items come under the old ones, at one read and the next.
+    core.conversations.set("t-a", [p1, b1, c1, prompt("a4", "Alpha's second prompt."), ran("a5", "Grep", "Grep")]);
     await page.tick(POLL_MS);
     core.conversations.set("t-a", [
       p1,
       b1,
       c1,
       prompt("a4", "Alpha's second prompt."),
-      burst("a5", 2, ["Grep"]),
+      ran("a5", "Grep", "Grep"),
       noClosing("a4"),
     ]);
     await page.refresh();
@@ -649,7 +648,7 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     const grown = page.rows();
     assert.equal(grown.length, 6);
     closed.forEach((row, i) => assert.ok(grown[i] === row, `row ${i} is another node: ${grown[i]?.textContent}`));
-    const added = ["Alpha's second prompt.", "2 tool calls: Grep", "No closing message yet."];
+    const added = ["Alpha's second prompt.", "Used Grep", "No closing message yet."];
     added.forEach((text, i) => {
       const row = grown[3 + i];
       assert.ok(row?.textContent.includes(text), `row ${3 + i} holds ${text}: ${row?.textContent}`);
@@ -707,14 +706,13 @@ test("markup in a refreshed response is shown as text", async (t) => {
     core.tasks = [task("t-a", "<em>alpha</em>")];
     core.conversations.set("t-a", [
       prompt("a1", "Fix <b>empty</b> reports.", true),
-      burst("a2", 1, ["<img src=x>"]),
+      ran("a2", "<img src=x>"),
       { id: "a3", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
     ]);
     await page.tick(POLL_MS);
-    await chooseIn(page.region(), SHOW_TOOLS, page.click);
 
     const text = page.text();
-    for (const shown of ["<em>alpha</em>", "Fix <b>empty</b> reports.", "1 tool call: <img src=x>", "<i>t</i>", "Done <script>alert(1)</script>"]) {
+    for (const shown of ["<em>alpha</em>", "Fix <b>empty</b> reports.", "Used <img src=x>", "<i>t</i>", "Done <script>alert(1)</script>"]) {
       assert.ok(text.includes(shown), `${shown} is shown as text: ${text}`);
     }
     const tags = new Set(page.elements().map((e) => e.localName));
@@ -780,7 +778,7 @@ async function scrolled(region: FakeElement, top: number): Promise<void> {
 
 test("scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end", async (t) => {
   const core = seeded();
-  const items = [prompt("a1", "Alpha's first prompt.", true), burst("a2", 1, ["Read"]), closing("a3", "Alpha is done."), prompt("a4", "Alpha's second prompt."), closing("a5", "Second done.")];
+  const items = [prompt("a1", "Alpha's first prompt.", true), ran("a2", "Read"), closing("a3", "Alpha is done."), prompt("a4", "Alpha's second prompt."), closing("a5", "Second done.")];
   core.conversations.set("t-a", items);
   const layout = layOut(HEIGHTS, LOW);
   t.after(layout.remove);
@@ -788,7 +786,10 @@ test("scrolled up into older items, the view stays put as new items arrive below
     await page.select("alpha");
     const region = columnOf(page.region());
     const last = () => layout.rect(page.rows().at(-1) as FakeElement).bottom - layout.rect(region).bottom;
-    assert.equal(region.scrollTop, 200, "it opens at the end");
+    assert.equal(region.scrollTop, 300, "it opens at the end");
+    // Hiding what the session ran at the end stays at the end.
+    await chooseIn(page.region(), HIDE_TOOLS, page.click);
+    assert.equal(region.scrollTop, 200, "still at the end");
     assert.equal(last(), 0);
     // The person scrolls up: the second row shown, "Alpha is done.", is the
     // first in view, 40 pixels of it above the upper edge.
@@ -799,7 +800,7 @@ test("scrolled up into older items, the view stays put as new items arrive below
     assert.equal(region.scrollTop, 140);
 
     // Two new items arrive below: nothing moves.
-    const more = [...items, prompt("a6", "Third prompt."), burst("a7", 1, ["Read"]), closing("a8", "Third done.")];
+    const more = [...items, prompt("a6", "Third prompt."), ran("a7", "Read"), closing("a8", "Third done.")];
     core.conversations.set("t-a", more);
     await page.tick(POLL_MS);
     assert.deepEqual(
@@ -834,19 +835,18 @@ test("scrolled up into older items, the view stays put as new items arrive below
 
 test("a burst split at a permission line keeps the reading position, and shows nothing twice", async (t) => {
   const core = seeded();
-  const before = [burst("a2", 3, ["Bash"]), prompt("a3", "Alpha's second prompt."), closing("a4", "Done."), prompt("a5", "Third prompt.")];
+  const before = [ran("a2", "Bash", "Bash", "Bash"), prompt("a3", "Alpha's second prompt."), closing("a4", "Done."), prompt("a5", "Third prompt.")];
   const line: Item = { id: "request-1", kind: "permission", time: "2026-11-30T10:00:02.5Z", tool: "Bash", text: "make two", outcome: "allowed" };
   core.conversations.set("t-a", before);
   t.after(layOut(HEIGHTS, LOW).remove);
   await withPage(t, core, async (page) => {
     await page.select("alpha");
-    await chooseIn(page.region(), SHOW_TOOLS, page.click);
     const region = columnOf(page.region());
     // The prompt after the burst is the first row in view.
     await scrolled(region, 140);
 
     // bunki-core now gives the burst as two, with the line between.
-    core.conversations.set("t-a", [burst("a2", 2, ["Bash"]), line, burst("a2-3", 1, ["Bash"]), ...before.slice(1)]);
+    core.conversations.set("t-a", [ran("a2", "Bash", "Bash"), line, ran("a2-3", "Bash"), ...before.slice(1)]);
     await page.tick(POLL_MS);
     assert.deepEqual(
       page.rows().map((r) => r.getAttribute("data-item")),
@@ -859,7 +859,7 @@ test("a burst split at a permission line keeps the reading position, and shows n
     await page.tick(POLL_MS);
     assert.equal(region.scrollTop, 140);
     await scrolled(region, 40);
-    core.conversations.set("t-a", [burst("a2", 2, ["Bash"]), line, burst("a2-3", 1, ["Bash"]), ...before.slice(1)]);
+    core.conversations.set("t-a", [ran("a2", "Bash", "Bash"), line, ran("a2-3", "Bash"), ...before.slice(1)]);
     await page.tick(POLL_MS);
     assert.equal(region.scrollTop, 40, "the first part stays where the burst was");
   });

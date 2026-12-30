@@ -361,6 +361,8 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "the person's own scrolling holds nothing up" 84117fac18fd
 - test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" eb7015418928
 - test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 461cb5c43dbb
+- test: `ui/test/settle.test.tsx` "a guarded row ${where} the window that something moves in under the pointer takes no press for ${SETTLED} ms, and then does" 5cb0e20c1fd7
+- test: `ui/test/settle.test.tsx` "a guarded row that comes where a button without the guard stood a moment ago takes no press for ${SETTLED} ms" 4bfb9cc922c1
 - test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't" e37734c3a1ed
 - test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again" 4af96fa1a465
 - test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting through a key that changes the page but doesn't move it" c187b8fa68a5
@@ -677,7 +679,7 @@ shown or answered there. In a workspace with no session it offers to start one.
 - test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and Overview that it may be short, until the problem goes" 8079787d6ab7
 - test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" d6ae6d7ae0e6
 - test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 904a988cec2a
-- test: `ui/test/home.test.tsx` "Overview shows each session at its turn with its closing message's last line, read again every few refreshes" 4593e6f7b822
+- test: `ui/test/home.test.tsx` "Overview shows each session at its turn with its closing message's last line, read again every few refreshes" 44e8e9111da8
 - test: `ui/test/groups.test.ts` "a session in each of the eight states is in its group, in the design's order" 135b91d98de9
 - test: `ui/test/groups.test.ts` "every session is in one group, a child too, newest first, and an empty group is left out" e41f171dd85f
 - test: `ui/test/overview.test.tsx` "the second line is a reply's closing line, the wait's sentence, or the state's word with the wait's line, then the children" 8acb8ce91556
@@ -876,7 +878,7 @@ terminal after 45 minutes), for the newest 200 of that session, until bunki is q
 sessions have had such lines since.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 5cd318caf4d7
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
@@ -931,7 +933,7 @@ box scroll as one, the header stays, and what arrives while someone types there 
 - test: `ui/test/boxplace.test.tsx` "scrolled up with a long message cut by the upper edge, another width leaves the first item whose start shows where it is" 67e453d66d76
 - test: `ui/test/boxplace.test.tsx` "scrolled up in a message that fills the view, another width leaves the line at the upper edge there" 3fb091687de2
 - test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end, where it shows; a refused one leaves the view" 4f1e633a65f9
-- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 32a4601dc610
+- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8740db132cd9
 - test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" aee57deeaee5
 
 ### read-formatted-messages
@@ -964,14 +966,38 @@ themselves.
 
 ### show-tool-calls
 
-See which tools a session used and where in the conversation, or hide them again, from the menu in
-the conversation's header or with Ctrl+O. A conversation opens with them hidden.
+See what a session ran, where in the conversation and how each call stands, or hide those rows
+again, from the menu in the conversation's header or with Ctrl+O. A conversation opens with them in
+view.
 
 - test: `ui/test/moremenu.test.tsx` "the dots open the menu, which offers what there is and nothing else" cfc4fabc9777
-- test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" 9959759e1647
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 5cd318caf4d7
+- test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 18bdb53c61d7
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/handedon.test.tsx` "tool calls shown in one session's conversation are hidden in the next one opened" 7ecec1506709
+- test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
+- test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 19de02e4e34c
+
+### see-what-it-does-now
+
+While a session is working, read under its messages what it's doing and for how long, and how many
+other calls run beside that.
+
+- test: `ui/test/runs.test.tsx` "the line of what a session does now follows the state in the header, and hides with nothing" 234be89488be
+- test: `ui/test/workingline.test.tsx` "one call at work for 40 seconds, counting on with nothing else drawn again" 76a258286977
+
+### show-earlier-rows
+
+In a long run of calls, which shows its last five rows, open the earlier ones in place and hide
+them again.
+
+- test: `ui/test/runs.test.tsx` "opening a long run's earlier rows leaves the button where it is, ${where}" 8e488bf54491
+- test: `ui/test/runs.test.tsx` "in a conversation shorter than its column, opening a run's earlier rows leaves the button where it is, ${fits}" 445cbb80c9fa
+
+### keep-conversation-without-record
+
+Go on reading an open conversation, what the session ran included, when its record goes.
+
+- test: `ui/test/runs.test.tsx` "an open conversation whose record goes keeps its messages and rows, with the sentence for that under them" 8dc64ca2f1a8
 
 ### follow-workflow-steps
 
@@ -1052,9 +1078,9 @@ Leave the window open and new sessions, messages and states show by themselves w
 without moving what's being read. There's no button for it. After the window has taken a new
 sign-in, a late refusal of the old one closes no session and loses no half-written request.
 
-- test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" c3d1ad5053cd
+- test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" 3e7c12d0bd97
 - test: `ui/test/workspaces.test.tsx` "the title bar has the wordmark and the workspace's name, and no other button" bcf22203d41f
-- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 32a4601dc610
+- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8740db132cd9
 - test: `ui/test/changes.test.tsx` "a session that isn't open reads Waiting on you in its row and the count soon after it asks" e10b2acb6e0f
 - test: `core/cmd/bunki-core/promptness_test.go` "TestPromptness" 2d277dcb0d9b
 - test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 221eaee313fc

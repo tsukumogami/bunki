@@ -53,7 +53,7 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
-import { call, change, read } from "./calls";
+import { call, change, ran as tools, read } from "./calls";
 import { WholeHeader } from "./wholeheader";
 import { Overview, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
@@ -121,8 +121,8 @@ export function conversation(status: ConversationStatus): ConversationDoc {
     items: [
       { id: "u1", kind: "prompt", time: "2026-11-30T10:00:05Z", text: "Fix the report export.", request: true },
       { id: "u2", kind: "prompt", text: "And the changelog.", request: false },
-      { id: "b1", kind: "burst", calls: 1, tools: ["Read"] },
-      { id: "b2", kind: "burst", calls: 3, tools: ["Read", "Edit"] },
+      tools("b1", "Read"),
+      tools("b2", "Read", "Read", "Edit"),
       { id: "c1", kind: "closing", time: "2026-11-30T10:01:00Z", text: "Done." },
       { id: "n1", kind: "no_closing" },
       { id: "line@9", kind: "omitted" },
