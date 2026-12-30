@@ -600,7 +600,7 @@ too.
 
 - test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
 - test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, Overview entry and conversation header" 869732e9f320
-- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" cfb8a8e34054
+- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" 2f1292ee4a31
 - test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 09469dbfba63
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
@@ -616,7 +616,7 @@ nothing when a later part of its record is too long to read. Pressing one opens 
 shown or answered there. In a workspace with no session it offers to start one.
 
 - test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and Overview that it may be short, until the problem goes" 8079787d6ab7
-- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" e8380b4b1dd0
+- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" d6ae6d7ae0e6
 - test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 904a988cec2a
 - test: `ui/test/home.test.tsx` "Overview shows each session at its turn with its closing message's last line, read again every few refreshes" 4593e6f7b822
 - test: `ui/test/groups.test.ts` "a session in each of the eight states is in its group, in the design's order" 135b91d98de9
@@ -706,7 +706,7 @@ counted and has no card.
 - test: `ui/test/waitingscreen.test.tsx` "a tree whose needs can't be read keeps every card, and the count takes a plus and says whose" f7efefcf1878
 - test: `ui/test/waitingscreen.test.tsx` "what the count can't tell changes its number, its name and the sentences alone: every row and entry is the same, in the same order" e736961ed951
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" 3742712ede8e
-- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" e8380b4b1dd0
+- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" d6ae6d7ae0e6
 - test: `ui/test/home.test.tsx` "a second click on the selected session's row goes home; another row still selects" d8ccc0724f7c
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399

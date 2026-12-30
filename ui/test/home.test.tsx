@@ -21,7 +21,6 @@ import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { FIND } from "../src/FindField";
 import { PANE_EDGE } from "../src/Frame";
 import { closingLine, CLOSING_TICKS, NEW_SESSION, NO_SESSIONS } from "../src/Overview";
-import { age } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { UNREADABLE_END } from "../src/NewTask";
 import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
@@ -438,7 +437,6 @@ test("on opening, the main area shows Overview: the counts and every session, an
       ["Waiting on you", "In progress", "Replied"],
     );
     assert.deepEqual(names(root), ["asks (koto)", "busy (tsuku)", "turn (tsuku)"], "with two workspaces each name says its own");
-    assert.equal(age(ago(3), Date.now()), "3h", "the age is the rail's own");
     assert.equal(countText(root), "1", "the count over the list is the same");
     // The mark is the one the rail draws: a shape hidden from assistive
     // technology.

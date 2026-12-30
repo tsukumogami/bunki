@@ -8,9 +8,12 @@
 // The colours a control then shows together have to be pairs of
 // contrast.json, which npm run contrast holds to their floors.
 //
-// A link in running text is the exception: it takes no fill, and its
-// underline and colour answer instead. The rail's selected row answers with
-// fills of its own, so it still reads as selected.
+// Two kinds answer in another way. A link in running text takes no fill, and
+// its underline and colour answer instead. A row for what a session ran is
+// grey at rest, and its words turn to the ink with the fill.
+//
+// The rail's selected row and a row whose call is open answer with fills of
+// their own, so they still read as selected and as open.
 //
 // A second check reads src/ for the page's controls, so one that no view
 // draws, or that isn't a button, a link or a summary, fails too.
@@ -129,7 +132,7 @@ const MAY_CHANGE = new Set(["background", "fill"]);
 // The controls on the sheet drawn in grey that turn to the text's ink as well.
 // Those around the sheet are in TO_INK; a branch's toggle and Tree and Flat have
 // lists of their own below.
-const TURNS_TO_INK = ["head-button"];
+const TURNS_TO_INK = ["head-button", "call-row"];
 
 function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   return TURNS_TO_INK.some((c) => e.classes.has(c)) && property === "color" && from === "var(--ink-2)" && to === "var(--ink)";
@@ -294,6 +297,9 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.permission-allow", "--accent-hover --accent-press"],
     ["button.question-send", "--accent-hover --accent-press"],
     ["button.primary", "--accent-hover --accent-press"],
+    ["button.call-row", "--sheet-hover --sheet-press"],
+    ["button.call-row.call-earlier", "--sheet-hover --sheet-press"],
+    ["button.call-row.call-open", "--open-hover --open-press"],
     ["button.remove-danger", "--danger-hover --danger-press"],
   ];
   for (const [control, pair] of want) {
@@ -302,7 +308,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, Remove session's words one while pressed, and only a tree node's toggle, a grey control, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, Remove session's words one while pressed, and only a tree node's toggle, the two grey controls, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -325,6 +331,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".overview-find .find input:hover { border-color: var(--ink-3); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
+    ":root .call-row:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .refresh:enabled:hover, :root .new-window:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
@@ -471,6 +478,9 @@ test("a control with a look missing, one that never answers, and a look that cha
   const dots = (extra: string) => row(extra, <button className="head-button">a</button>, "main");
   assert.equal(dots(""), "");
   assert.match(dots(":root .head-button:enabled:hover {\n color: var(--accent);\n}"), /under the pointer, its color goes from/);
+  const ran = (extra: string) => row(extra, <button className="call-row">a</button>, "main");
+  assert.equal(ran(""), "");
+  assert.match(ran(":root .call-row:enabled:hover {\n color: var(--accent);\n}"), /under the pointer, its color goes from/);
   // A part cut out of a mark inside a control has to follow the fill, or it
   // shows as a square. No control holds such a mark today, so the stylesheet
   // has no rule for it, and one drawn without its rules is reported.
