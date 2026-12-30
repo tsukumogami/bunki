@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { inView, shiftOf } from "../src/conversationOrder";
 import type { Conversation as ConversationDoc } from "../src/types";
+import { ran } from "./calls";
 
 test("the item held in place is the first reaching below the column's upper edge", () => {
   const boxes = [
@@ -41,7 +42,7 @@ const doc: ConversationDoc = {
   status: "ok",
   items: [
     { id: "p1", kind: "prompt", text: "First prompt.", request: true },
-    { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    ran("b1", "Read", "Read"),
     { id: "c1", kind: "closing", text: "First closing." },
     { id: "p2", kind: "prompt", text: "Second prompt." },
     { id: "p2:no-closing", kind: "no_closing" },
@@ -65,7 +66,7 @@ const MARKERS = {
   header: "<header",
   box: "the message box",
   card: "the permission card",
-  tools: "tools-control",
+  tools: 'aria-label="More"',
   first: "First prompt.",
   closing: "First closing.",
   second: "Second prompt.",
@@ -80,12 +81,11 @@ function render(): string {
       state="shown"
       card={<p>the permission card</p>}
       footer={<p>the message box</p>}
-      toolsAtOpen
     />,
   );
 }
 
-test("a conversation puts the tool-call control at the top, then the oldest item to the latest, the card and the message box", () => {
+test("a conversation puts the header with its menu at the top, then the oldest item to the latest, the card and the message box", () => {
   const html = render();
   const m = MARKERS;
   assert.ok(ascending(at(html, [m.header, m.tools, m.first, m.closing, m.second, m.none, m.card, m.box])), html);

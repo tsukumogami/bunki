@@ -1,6 +1,6 @@
 // Follows the README's "Start your first task" in the page itself: a window
 // with no workspace, on a niwa that lists none, and then each printed step in
-// order, pressing, typing and choosing only what the step names. A control
+// order, pressing and typing only what the step names. A control
 // that isn't there yet when its step comes fails, so a missing step does too.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
@@ -92,12 +92,15 @@ async function dispatch(el: FakeElement, type: string): Promise<void> {
   await settle();
 }
 
-// shown says no element from e up carries the hidden attribute.
+// shown says no element from e up carries the hidden attribute, and none is in a
+// closed details, but for its summary.
 function shown(e: FakeElement): boolean {
+  let under: FakeElement | null = null;
   for (let n: unknown = e; n instanceof FakeElement; n = n.parentNode) {
-    if (n.hasAttribute("hidden")) {
+    if (n.hasAttribute("hidden") || (n.localName === "details" && !n.hasAttribute("open") && under !== null && under.localName !== "summary")) {
       return false;
     }
+    under = n;
   }
   return true;
 }
@@ -132,18 +135,11 @@ function field(root: FakeElement, words: string): FakeElement {
 // follow does what one step says, and fails on a step it can't read.
 async function follow(t: TestContext, root: FakeElement, step: string): Promise<void> {
   const typed = /In \*\*([^*]+)\*\*, type `([^`]*)`/.exec(step);
-  const chosen = /In \*\*([^*]+)\*\*, choose \*\*([^*]+)\*\*/.exec(step);
   const pressed = /[Pp]ress (?:its )?\*\*([^*]+)\*\*/.exec(step);
   if (typed?.[1] !== undefined && typed[2] !== undefined) {
     const el = field(root, typed[1]);
     Reflect.set(el, "value", typed[2]);
     await dispatch(el, "input");
-  } else if (chosen?.[1] !== undefined) {
-    const select = field(root, chosen[1]);
-    const option = select.options.find((o) => o.textContent === chosen[2]);
-    assert.ok(option, `"${chosen[1]}" doesn't offer "${chosen[2]}"`);
-    Reflect.set(select, "value", option.value);
-    await dispatch(select, "change");
   } else if (pressed?.[1] !== undefined) {
     await press(root, pressed[1]);
     // A make is read every second until it ends.
@@ -152,7 +148,7 @@ async function follow(t: TestContext, root: FakeElement, step: string): Promise<
     });
     await settle();
   } else {
-    assert.fail(`this step names nothing to press, type or choose: ${step}`);
+    assert.fail(`this step names nothing to press or type: ${step}`);
   }
 }
 
@@ -199,10 +195,6 @@ test("the README's steps, followed in order, make the workspace and start the re
 test("the steps fail with any one that acts on the page left out", async (t) => {
   const all = steps(README);
   for (const [i, step] of all.entries()) {
-    // Plain request is what the form starts on, so only that step can go.
-    if (step.includes("choose **Plain request**")) {
-      continue;
-    }
     await assert.rejects(async () => {
       const { core } = await firstTask(t, all.filter((_, j) => j !== i));
       assert.ok(core.bodies.has("/api/tasks"), "nothing was started");

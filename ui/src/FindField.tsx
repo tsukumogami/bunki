@@ -1,34 +1,84 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { seeks } from "./find";
+import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
+import { keyName } from "./keys";
+
+// OTHER_FIELDS keep their own Escape.
+const OTHER_FIELDS = new Set(["input", "textarea", "select"]);
 
 export const FIND = "Find a session";
 
 // FOUND_NONE stands in the list's place when no name holds what was typed.
 export const FOUND_NONE = "No session has that name.";
 
+interface FieldProps {
+  text: string;
+  onText: (text: string) => void;
+  // byKey says that Control or Command with K goes to this field.
+  byKey?: boolean;
+  // input is given by a caller that puts the focus in the field itself.
+  input?: RefObject<HTMLInputElement | null> | undefined;
+}
+
 // FindField is the field a session's name is typed in. It keeps nothing: the
-// caller holds the text and shows what it finds.
-export function FindField({ text, onText }: { text: string; onText: (text: string) => void }) {
+// caller holds the text and shows what it finds. There's one above the list and
+// one on Overview, and never more than one that isn't hidden.
+//
+// Escape empties it from anywhere on the page but another field, once nothing
+// that lies over the page is left to close. The key held down goes on repeating,
+// and that does nothing more. When it was pressed beside the field, in the list
+// or on Overview, the focus goes to the field, since what had it may be drawn
+// anew. A field that's hidden leaves the key alone.
+export function FindField({ text, onText, byKey = false, input }: FieldProps) {
+  const own = useRef<HTMLInputElement>(null);
+  const field = input ?? own;
+  const now = useRef({ text, onText });
+  useLayoutEffect(() => {
+    now.current = { text, onText };
+  });
+  // The listener is there from the start, before the page's own for the same key,
+  // which goes home.
+  useEffect(() => {
+    let held = false;
+    const onKey = (event: KeyboardEvent) => {
+      const el = field.current;
+      if (event.key !== "Escape" || el === null) {
+        return;
+      }
+      if (!event.repeat) {
+        const other = event.target !== el && OTHER_FIELDS.has((event.target as { localName?: string } | null)?.localName ?? "");
+        // An Escape that ends the composing of a letter is the keyboard's, and
+        // one that put away a card or a list laid over the page has done its
+        // work.
+        held = !event.defaultPrevented && !event.isComposing && !other && now.current.text !== "" && !inHidden(el);
+        if (held) {
+          if (el.closest(".column")?.contains(document.activeElement) === true) {
+            el.focus();
+          }
+          now.current.onText("");
+        }
+      }
+      if (held) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [field]);
   return (
     <label className="find">
       <Icon name="find" />
       <input
+        ref={field}
         type="text"
+        title={byKey ? `${FIND} (${keyName("K")})` : FIND}
         value={text}
         placeholder={FIND}
         aria-label={FIND}
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => onText(event.target.value)}
-        onKeyDown={(event) => {
-          // An Escape that ends the composing of a letter is the keyboard's, and
-          // one that put away a list laid over the page has done its work.
-          if (!event.defaultPrevented && event.key === "Escape" && text !== "" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            onText("");
-          }
-        }}
       />
     </label>
   );

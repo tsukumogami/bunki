@@ -28,7 +28,7 @@ the text the line shows when the pointer rests on it: the whole name, what the
 session waits for, who started it and when. A session niwa refused a message
 to reads Session gone when a part of it no longer exists, and Can't tell for
 any other reason; that text says which. A selected session shows its conversation:
-every prompt, one line per burst of tool calls, the answer to each permission
+every prompt, a row for each thing the session ran, the answer to each permission
 request beside the call it was for when bunki can tell which that was, and every
 message the agent
 writes, the last one in each turn marked as its closing message. The newest
@@ -60,7 +60,9 @@ during, or one it finds still running when it starts, shows as cut off.
 
 A message goes to a session through `niwa retask`. While a session is Working
 you choose between interrupting it and holding the message until its turn ends,
-the default. A send that finds the session still working is held too. bunki
+the default. A send that finds the session still working is held too, and so is
+one that finds it waiting on you: only "Decline and send" declines what it waits
+on. bunki
 keeps one held message per session, survives its own restart with it, and
 delivers it once the turn ends. While niwa says that the session is busy or
 that another niwa command has it, bunki keeps the message and tries again. It
@@ -156,11 +158,12 @@ asks, and none of those records is looked at or read for a window.
 A conversation, however it's read, the page's own read every 5 seconds included,
 also carries facts about each tool call: what it did in a few words, the file it
 read or changed, whether it's at work or how it ended, when, and the size of its
-result. The page doesn't show them yet. The few words for a command or an agent are
+result. The page makes its rows of them. All that a call was given and what it
+answered is another answer, below. The few words for a command or an agent are
 the description it was given, exactly as written up to 200 characters; a command
 without one is told by its program's name at most. So a command of one word can be
 there whole, and so can one that its description repeats. Nothing else a call was
-given is there, nor what it answered, and a file is named without its folder unless
+given is among those facts, nor what it answered, and a file is named without its folder unless
 it's clearly in the session's. A line about a permission request still shows the
 command it asked about, as before.
 
@@ -172,6 +175,16 @@ list, it reads the agent's record and answers with its conversation as it does f
 session's: what the agent was asked, what it wrote, and the same few facts about each
 call. bunki's own page asks for neither yet.
 
+Asked for one call of a conversation that a window has open, a session's or one of
+its agents', bunki-core reads the record again and answers with all the call was
+given and what it answered, tokens and passwords included if they were there. A
+text of more than 256 KiB is given as its first and last 128 KiB. A result the
+harness kept in a file of its own is read from the folder it keeps for that
+session, and from nowhere else. When that file is gone, the answer has the part the
+record holds and says that the rest is missing. The text is in this one answer: bunki-core keeps
+none of it, logs none and writes none to a file. When the record is gone or can't
+be read, the answer says so. bunki's own page doesn't ask for it yet.
+
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there
@@ -180,12 +193,16 @@ and run shirabe's skills.
 It runs no program but niwa and koto. (The code that will start Claude Code
 itself is in `core/internal/child`; nothing uses it yet.) It asks koto which
 step a session's workflow is at, what a session needs from you, what a stopped
-session is waiting for and whether a session is interactive. It also tells koto you're
+session is waiting for and whether a session is interactive. It can hand koto your
+answer to a question too, though bunki's own page has no button for that yet. For that
+one koto run, and to see whether an answer is possible, it reads where the asking
+session's record is kept from the settings file in that session's own folder. It
+keeps none of it, logs none of it and gives the page none of it. It also tells koto you're
 there while a session is open in the window you're using, and stops once you
 move to another window or touch nothing for five minutes. When koto can't be
-run, the step line reads "The workflow step can't be read." When koto gives a
-run's step but not the steps before it, its history reads "The step history
-can't be read."
+run, the Steps tab in the pane beside the conversation reads "The workflow step
+can't be read." When koto gives a run's step but not the steps before it, the
+tab reads "The step history can't be read." over the step it's at.
 
 koto lists the questions waiting on you by going through its whole store, so
 that read slows down as the store grows. bunki-core lets it run for up to 30
@@ -195,14 +212,18 @@ and pressing it says why: a session's first read still goes on, a later one does
 and the last answer came over 20 seconds ago, a read failed or left some out, or
 the session list itself may be missing some sessions, because niwa, the window's
 workspace or a session's record couldn't be read.
-Every other koto read is cut at 3 seconds.
+Every other koto read is cut at 3 seconds, but for the look at a question before and
+after your answer to it, which has 20. The answer itself has 45. If koto is stopped
+there, bunki says it isn't known whether the answer was recorded.
 
 It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session, and bunki-core refuses to
 remove one: a niwa older than that can remove a folder that a koto session still
 needs. It reads niwa's version again before each removal, and also refuses when
 it can't read a version number there, as with a development build of niwa. It needs koto 0.56.0 or
-later, the first with `wait show` and `session mode get`.
+later, the first with `wait show` and `session mode get`. Handing over an answer
+needs koto 0.64.0, the first that refuses one given on a machine where the asking
+session doesn't run; with an older koto bunki sends none.
 
 ## Build and run it from a clone
 

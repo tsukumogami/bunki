@@ -36,6 +36,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/internal/waits"
 	"github.com/tsukumogami/bunki/core/internal/watch"
 )
@@ -63,8 +64,12 @@ const (
 // couldn't be read, so bunki can't tell whether niwa acted.
 const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session list before trying again."
 
-// ConversationSource reads a window of one task's conversation.
-type ConversationSource = conversation.Source
+// ConversationSource reads a window of one task's conversation, and the text of one
+// of its calls, with where the call is now. transcript.Source is the real one.
+type ConversationSource interface {
+	conversation.Source
+	CallText(ctx context.Context, t tasks.Task, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace)
+}
 
 // Messenger sends a message to a task through niwa, as it is or after
 // stopping the task's turn. niwarun.Runner is the real one.
@@ -93,6 +98,12 @@ type Server struct {
 	page          fs.FS
 	convSlots     chan struct{}
 
+	// callSlot is the one place for reads of a call's text, apart from convSlots so
+	// that they never hold a conversation up (calls.go). callLimit is how long a
+	// request for one may take, callTextLimit unless a test sets it.
+	callSlot  chan struct{}
+	callLimit time.Duration
+
 	// life is the context the server runs under, set by HTTPServer. When it
 	// ends, every request and every task-list, steps and needs read in flight is
 	// cancelled, but for the niwa runs that start a task or send a message,
@@ -108,7 +119,8 @@ type Server struct {
 	// nil says nothing.
 	log io.Writer
 
-	// runs tracks the niwa runs that start a task or send a message.
+	// runs tracks the niwa runs that start a task or send a message, and koto's
+	// of a person's answer.
 	runs runs
 
 	// marker marks the listed tasks; without one, every task is Unknown.
@@ -156,6 +168,15 @@ type Server struct {
 
 	// contents holds each listed ask's content (contents.go).
 	contents *needContents
+
+	// answers gives koto a person's answer to a need; without it, no need can be
+	// answered from the page. answering holds the identities of the needs a press
+	// runs for, and answerLooks bounds the looks that start koto at once
+	// (answer.go).
+	answers     Answerer
+	answerMu    sync.Mutex
+	answering   map[string]bool
+	answerLooks chan struct{}
 
 	// needJoined, when set, is called each time a request joins a needs
 	// read in flight. Only tests set it, before any request is served.
@@ -275,9 +296,13 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		conversations: cs,
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
+		callSlot:      make(chan struct{}, 1),
+		callLimit:     callTextLimit,
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newNeedReads(),
 		contents:      newNeedContents(),
+		answering:     map[string]bool{},
+		answerLooks:   make(chan struct{}, AnswerLookSlots),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
@@ -360,8 +385,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/agents", s.taskAgents)
 	mux.HandleFunc("GET /api/tasks/{id}/agents/{agent}/conversation", s.agentConversation)
+	mux.HandleFunc("GET /api/tasks/{id}/calls/{call}", s.callText)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
+	mux.HandleFunc("GET /api/tasks/{id}/needs/{session}/{decision}/answer", s.lookAnswer)
+	mux.HandleFunc("POST /api/tasks/{id}/needs/{session}/{decision}/answer", s.pressAnswer)
 	mux.HandleFunc("GET /api/tasks/{id}/wait", s.taskWait)
 	mux.HandleFunc("GET /api/tasks/{id}/raisers/{name}/wait", s.raiserWait)
 	mux.HandleFunc("GET /api/tasks/{id}/mode", s.taskMode)
@@ -449,7 +477,8 @@ const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text,
-// and empty where refusal.Detail leaves it out. MayHaveArrived is set for
+// and empty where refusal.Detail leaves it out. A held answer has no
+// Sentence, and a Reason, refusal.Waiting, only when the send met a wait. MayHaveArrived is set for
 // a refusal that leaves it open whether the message arrived (refusal.Unsure).
 // It stays unset on an unreadable answer, which always leaves that open.
 // RequestDeclined is set when a delivered message ended the permission
@@ -478,11 +507,12 @@ const (
 // message sends the page's text to a listed task through niwa retask, run
 // from the task's workspace root, or holds it for the turn's end. niwa's
 // answer alone decides whether the message was delivered. A busy answer
-// becomes a held message. Only an interrupt for a task bunki-core doesn't
-// mark Waiting runs retask with --interrupt; every other send runs it
-// without. A delivered message ends the session's prompt, so the request
-// bunki held for the task when the send began is ended as declined; a
-// refused or unreadable send leaves it held.
+// becomes a held message. So does any send but "Decline and send" for a task
+// that waits on a person by now, whatever the page last read, since only that
+// one may decline a wait bunki-core knows of. Any other interrupt runs retask
+// with --interrupt, and every other send runs it without. A delivered message
+// ends the session's prompt, so the request bunki held for the task when the
+// send began is ended as declined; a refused or unreadable send leaves it held.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
@@ -554,8 +584,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if s.requests != nil {
 		pending = s.requests.Pending(task.Entry.ID)
 	}
+	if body.Mode != modeDecline && (pending != "" || s.waiting(task)) {
+		done()
+		s.holdFor(w, r, heldTask(task), body.Text, refusal.Waiting)
+		return
+	}
 	var answer niwarun.Answer
-	if body.Mode == modeInterrupt && pending == "" && !s.waiting(task) {
+	if body.Mode == modeInterrupt {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
@@ -585,8 +620,8 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
-// waiting reports whether bunki-core marks task Waiting now, so a send
-// to it mustn't interrupt, whatever the page last read.
+// waiting reports whether bunki-core marks task Waiting now, so only
+// "Decline and send" may go to it, whatever the page last read.
 func (s *Server) waiting(task tasks.Task) bool {
 	return s.markOf(task) == pagedata.MarkWaiting
 }
@@ -855,6 +890,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
 			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)
+			s.watch.NoteCalls(t, "", transcript.Places(calls))
 			if h != nil {
 				// Before the lines: a request that ends in between then
 				// shows as its line too, and never as neither.
@@ -946,12 +982,12 @@ func (s *Server) Watch(ctx context.Context) {
 // readTalk reads a session's conversation for the watch loop, as the
 // conversation route does, without what the entry of the session itself has:
 // its card, its question and its notice.
-func (s *Server) readTalk(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+func (s *Server) readTalk(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.CallPlace) {
 	doc, calls := s.conversations.ConversationWithCalls(ctx, t, w)
 	if h, owned := s.holder(t.Entry.ID); h != nil {
 		doc = conversation.Place(ctx, s.conversations, t, doc, calls, s.linesOf(h, owned, t.Entry.ID))
 	}
-	return doc
+	return doc, transcript.Places(calls)
 }
 
 // talkLines tells the permission lines readTalk would put in a session's

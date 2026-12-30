@@ -110,7 +110,8 @@ first-open prompts are recorded in the section's setup notes.
 ## J1b: Make a workspace
 
 - **Setup:** J1a's window.
-- **Do:** Press New session, choose "Make a workspace", and fill the form:
+- **Do:** Press New session, open "More options" if it's closed, press
+  "Make a workspace", and fill the form:
   "Workspace name" a neutral name, "Repositories (one per line)" the walk
   repository, and "Folder". Leave both boxes ticked, "Let sessions start in
   this workspace" and "Let sessions here run shirabe's skills". Press Make.
@@ -120,9 +121,10 @@ first-open prompts are recorded in the section's setup notes.
 ## J1c: Start a session as a shirabe skill
 
 - **Setup:** J1b's workspace, and the window it was made in.
-- **Do:** From the window the workspace was made in, open New session, pick
-  the workspace under Workspace, set Run as to `scope` (a shirabe skill that
-  runs a koto workflow), write a short Request, and press Start. The start
+- **Do:** From the window the workspace was made in, open New session, open
+  "More options" if it's closed, pick the workspace under Workspace, set
+  Run as to `scope` (a shirabe skill that runs a koto workflow), write
+  something short under "What should it do?", and press Start. The start
   may open or bring forward the workspace's own window, so capture both
   windows in quick succession (every half second or so) from Start until
   15 seconds after the session opens. The notice may show for only a second
@@ -131,31 +133,31 @@ first-open prompts are recorded in the section's setup notes.
   moment." across both windows, in one window, which then opens the
   session. None, or one in each window, doesn't read held.
 
-## J1d: The workflow step line
+## J1d: The workflow's steps
 
 - **Setup:** J1c's session, open.
-- **Expect:** under the session's header, the step line reading
-  `<workflow> <state> last activity <time>`. "The workflow step can't be
-  read." isn't a step line.
+- **Expect:** in the pane at the conversation's right, the Steps tab listing
+  the workflow's steps with the current one last and marked as working. "The
+  workflow step can't be read." isn't a list of steps.
 
 ## J2a: Deny a permission card
 
 - **Setup:** a session in J1b's workspace.
 - **Do:** Send a request that runs two commands in turn, each as its own
   Bash call: first a harmless one (for example `touch <file>`), then
-  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks to use Bash" with the
+  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks permission to run a command:" with the
   harmless command, press Deny.
-- **Expect:** the card goes, the conversation shows "Denied Bash: <the
+- **Expect:** the card goes, the conversation shows "Denied a command: <the
   command>", and the session's next action isn't the denied command.
 
 ## J2b: Allow once on an action that needs a credential
 
 - **Setup:** J2a's session, and the walk repository from setup step 6.
-- **Do:** On the next card, "Asks to use Bash", check its full command text
+- **Do:** On the next card, "Asks permission to run a command:", check its full command text
   is exactly the push. Press Allow
   once only then; a card with any other command, a different remote, a
   chained command or extra arguments is denied and noted.
-- **Expect:** "Allowed Bash: <the command>", and the conversation shows the
+- **Expect:** "Allowed a command: <the command>", and the conversation shows the
   push creating the branch. On the walk machine, the bare repository lists
   the new branch.
 
@@ -184,7 +186,7 @@ first-open prompts are recorded in the section's setup notes.
   can't answer it.", "Answer it in a terminal attached to the session:" and
   the `claude attach <id>` command with Copy. Press Copy, run the command in
   a terminal, answer the question there, and detach. A permission card
-  reading "Asks to use AskUserQuestion" instead is a defect (it was #70).
+  reading "Asks permission to use ask user question" instead is a defect (it was #70).
 
 ## J3d: Back in the app
 
@@ -288,7 +290,7 @@ then this one again, so it starts on the latest window.
 ### J5a: Newest last, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, Show tool calls, then Earlier
+- **Expect:** from the top under the header, Earlier
   messages, then the items with the newest at the bottom, then any
   permission card or hand-off notice, and the Message box and Send under them
   all. Earlier messages is out of view until the items are scrolled up.
@@ -756,16 +758,17 @@ niwa and links a niwa issue instead of a bunki one.
   back once expanded. At least three levels checked.
 - **Result line:** `- J7i, Ubuntu: <value>. <levels and controls>; <collapse>; <expand>.`
 
-### J7j: The tool calls' shortcut
+### J7j: The shortcut for what a session ran
 
 - **Do:** Open the conversation of a session that ran tools and has a
-  permission request waiting; press Ctrl+O, then again. Do the same on a
-  session with a question waiting.
-- **Readings:** whether a tool call showed on opening; the control's label
-  and the tool-call lines after each press; the card or the hand-off notice
+  permission request waiting; press Ctrl+O, then again. After each press open
+  the menu behind the header's three dots, read its first item and close it with
+  Escape. Do the same on a session with a question waiting.
+- **Readings:** whether what the session ran showed on opening; the words of the
+  menu's item and the rows after each press; the card or the hand-off notice
   each time.
-- **Expect:** no tool call on opening, Ctrl+O showing them and hiding them
-  again, and the card or notice shown both ways.
+- **Expect:** its rows on opening, Ctrl+O hiding them and showing them again,
+  and the card or notice shown both ways.
 - **Result line:** `- J7j, Ubuntu: <value>. <the conversation>; <each press>; <the card or notice>.`
 
 ### J7k: A renamed session
@@ -800,5 +803,5 @@ answered on Ubuntu by Ctrl+O only.
 | 7, the fonts with the network off | J7g |
 | 8, the top level grouped by role | J7h |
 | 9, collapse controls at every level | J7i |
-| 10, the tool calls' shortcut | J7j |
+| 10, the shortcut for what a session ran | J7j |
 | 11, the current name | J7k |

@@ -264,6 +264,27 @@ var ErrTooLarge = errors.New("file is larger than the read limit")
 // Lines opens a file. A file holding more than limit bytes returns an error
 // matching ErrTooLarge and no content.
 func ReadSmall(path string, limit int64) ([]byte, error) {
+	return readSmall(path, limit, func(fs.FileInfo) error { return nil })
+}
+
+// ErrNotPrivate is returned by ReadPrivate when the file's mode lets its group
+// or everyone read, change or run it.
+var ErrNotPrivate = errors.New("other users can read or change the file")
+
+// ReadPrivate is ReadSmall for a file only its owner may use: any other returns
+// an error matching ErrNotPrivate and no content. The mode is the opened file's
+// own, so a file put in its place meanwhile isn't read in its name.
+func ReadPrivate(path string, limit int64) ([]byte, error) {
+	return readSmall(path, limit, func(info fs.FileInfo) error {
+		if info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("%s: %w", path, ErrNotPrivate)
+		}
+		return nil
+	})
+}
+
+// readSmall is ReadSmall for a file whose description check accepts.
+func readSmall(path string, limit int64, check func(fs.FileInfo) error) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -277,6 +298,9 @@ func ReadSmall(path string, limit int64) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
 	}
+	if err := check(info); err != nil {
+		return nil, err
+	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
@@ -285,6 +309,36 @@ func ReadSmall(path string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %w", path, ErrTooLarge)
 	}
 	return data, nil
+}
+
+// ErrSize is returned by Ends for a file that hasn't the size it should have.
+var ErrSize = errors.New("the file has another size")
+
+// Ends reads the first and the last each bytes of the file at path, opened the
+// same way Lines opens a file, or the whole of it as head when it holds no more
+// than both. The file has to hold size bytes: any other gives an error matching
+// ErrSize and no content.
+func Ends(path string, size int64, each int) (head, tail []byte, err error) {
+	f, info, err := openRecord(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	if info.Size() != size {
+		return nil, nil, fmt.Errorf("%s: %w", path, ErrSize)
+	}
+	if size <= 2*int64(each) {
+		head = make([]byte, size)
+	} else {
+		head, tail = make([]byte, each), make([]byte, each)
+	}
+	if _, err := io.ReadFull(io.NewSectionReader(f, 0, size), head); err != nil {
+		return nil, nil, err
+	}
+	if _, err := io.ReadFull(io.NewSectionReader(f, size-int64(len(tail)), int64(len(tail))), tail); err != nil {
+		return nil, nil, err
+	}
+	return head, tail, nil
 }
 
 // List returns the names of the regular files in dir whose names end in

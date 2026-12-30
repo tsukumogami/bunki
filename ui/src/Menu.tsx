@@ -1,5 +1,6 @@
-import { Fragment, type ReactNode, type RefObject } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Icon, type IconName } from "./Icon";
+import { keyName } from "./keys";
 
 // The words of the button that folds the list and brings it back.
 export const FOLD = "Fold the list into icons";
@@ -51,8 +52,15 @@ function Badge({ item }: { item: MenuItem }) {
   );
 }
 
-// FoldButton folds the list into the bar and brings it back. Key presses that
-// repeat while a key is held down don't press it again.
+// once is for a button that turns something on and off: key presses that repeat
+// while a key is held down don't press it again.
+export function once(event: KeyboardEvent): void {
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+  }
+}
+
+// FoldButton folds the list into the bar and brings it back.
 export function FoldButton({ folded, onToggle, button }: { folded: boolean; onToggle: () => void; button: RefObject<HTMLButtonElement | null> }) {
   const label = folded ? UNFOLD : FOLD;
   return (
@@ -61,13 +69,9 @@ export function FoldButton({ folded, onToggle, button }: { folded: boolean; onTo
       className="rail-fold"
       ref={button}
       aria-label={label}
-      title={label}
+      title={`${label} (${keyName("B")})`}
       onClick={onToggle}
-      onKeyDown={(event) => {
-        if (event.repeat && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault();
-        }
-      }}
+      onKeyDown={once}
     >
       <Icon name="list" />
     </button>

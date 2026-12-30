@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getLineage, type Fetch } from "./api";
-import type { LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
+import type { Elsewhere, LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
 import { raiserSource, stopRead, waitNames, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
 import type { Waiting } from "./waitingCount";
 
@@ -135,36 +135,6 @@ export function workspaceName(names: WorkspaceNames | undefined, root: string): 
   }
   const last = root.split("/").filter((part) => part !== "").pop();
   return last ?? root;
-}
-
-// age says how long ago created was, as the rail shows it: now under a
-// minute, then whole minutes, hours and days. It's empty for a session with
-// no creation time or one the page can't read, and a time ahead of now reads
-// now.
-export function age(created: string | null, now: number): string {
-  const at = created === null ? NaN : Date.parse(created);
-  if (Number.isNaN(at)) {
-    return "";
-  }
-  return ageSeconds((now - at) / 1000);
-}
-
-// ageSeconds is age's form for a span already counted in seconds, such as a
-// need's age_seconds: now under a minute (a negative span included), then
-// whole minutes, hours and days. It's empty for a span that isn't a number.
-export function ageSeconds(seconds: number): string {
-  if (!Number.isFinite(seconds)) {
-    return "";
-  }
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 1) {
-    return "now";
-  }
-  if (minutes < 60) {
-    return `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
 // isHarnessWait says a session is a harness wait, an item of the band: it
@@ -436,9 +406,10 @@ export function arrange(
 // with held set is the last good answer, kept because the latest read
 // failed (or said update koto): the tree keeps the place that answer gave
 // it, and the failure is only a note. One held slow is old, and the read
-// after it isn't done. reading is a first read that isn't done.
+// after it isn't done. reading is a first read that isn't done. elsewhere and
+// settled are the document's, only for the words of a wait: nothing counts them.
 export type TreeRead =
-  | { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" | "slow" }
+  | { state: "ok"; needs: Need[]; elsewhere?: Elsewhere[]; settled?: string[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" | "slow" }
   | { state: "reading" }
   | { state: "update_koto" }
   | { state: "failed" };

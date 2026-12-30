@@ -23,6 +23,7 @@ import { NEW_SESSION } from "../src/Overview";
 import { afterStart, NewTask, SETUP_INCOMPLETE, type Form } from "../src/NewTask";
 import type { Bridge } from "../src/notify";
 import { CHECK_AGAIN, CHECK_UNFINISHED, checkedSentence, SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
+import { clock } from "../src/times";
 import type { SetupItem, TaskEntry } from "../src/types";
 import { columnOf, HEIGHTS, layOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -252,12 +253,12 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
     return found;
   };
   assert.equal(value(".setup-fix", "user-select"), "text");
-  // Selection is turned off only on the top bar and on the list's edge, which
-  // holds no text. The band is in neither.
+  // Selection is turned off only on the top bar and on the edges of the list and
+  // the pane, which hold no text. The band is in none of them.
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "user-select" && d.value !== "text") {
-        assert.ok([".topbar", ".list-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
+        assert.ok([".topbar", ".list-edge, .pane-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
       }
     }
   }
@@ -672,10 +673,10 @@ test("Check again that finds the same answer says so with the time, and a second
     };
     assert.equal(said(), undefined, "nothing is said before a press");
     const first = await press();
-    assert.equal(first, checkedSentence(new Date().toLocaleTimeString(), true));
-    t.mock.timers.setTime(new Date(2026, 10, 30, 10, 0, 7).getTime());
+    assert.equal(first, checkedSentence(clock(Date.now()), true));
+    t.mock.timers.setTime(new Date(2026, 10, 30, 10, 1, 7).getTime());
     const second = await press();
-    assert.equal(second, checkedSentence(new Date().toLocaleTimeString(), true));
+    assert.equal(second, checkedSentence(clock(Date.now()), true));
     assert.notEqual(second, first);
   });
 });
@@ -687,7 +688,7 @@ test("what Check again found stays as said when a later read changes the band", 
   const root = createRoot(container as unknown as Element);
   await act(async () => root.render(<SetupBand items={[SIGNED_OUT]} onCheckAgain={check} />));
   await dispatch(checkButton(container), "click");
-  const same = checkedSentence(new Date().toLocaleTimeString(), true);
+  const same = checkedSentence(clock(Date.now()), true);
   assert.equal(byClass(container, "setup-checked")[0]?.textContent, same);
   await act(async () => root.render(<SetupBand items={[NO_NIWA]} onCheckAgain={check} />));
   assert.equal(byClass(container, "setup-sentence")[0]?.textContent, SENTENCE);

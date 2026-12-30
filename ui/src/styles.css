@@ -38,6 +38,11 @@
   --press: var(--rail-selected-press);
 }
 
+/* It keeps its fill under the pointer: its edge answers there. */
+.rail-new {
+  --hover: var(--accent-tint);
+}
+
 /* Tree and Flat lie on the fill other buttons turn to. Under the pointer the
  * one that isn't chosen keeps it, and its word gets the full ink. */
 .rail-view-part {
@@ -62,6 +67,30 @@
   --sunken: var(--sheet-sunken);
   --hover: var(--sheet-hover);
   --press: var(--sheet-press);
+}
+
+/* The pane beside a conversation is panel, with the panel's grounds and inks.
+ * The words that float over it have the ground of a picked row. */
+.pane.beside {
+  --surface: var(--rail-selected);
+  --line: var(--rail-line);
+  --ink: var(--rail-ink);
+  --ink-2: var(--rail-ink-2);
+  --accent: var(--rail-working);
+  --working: var(--rail-working);
+  --off: var(--rail-off);
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
+  --picked: var(--rail-selected);
+}
+
+.pane.over {
+  --picked: var(--accent-tint);
+}
+
+.pane.beside .current {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
 }
 
 /* A held message's button keeps the main surfaces' white fill on the rail. */
@@ -128,10 +157,8 @@ textarea {
   padding: var(--s-1) var(--s-2);
 }
 
-/* Machine values: times, folders, repositories and tool lines. */
+/* Machine values: folders and repositories. */
 code,
-time,
-.burst,
 .make-folder,
 .make-repo-name {
   font-family: var(--f-mono);
@@ -194,9 +221,11 @@ time,
 /* With no room beside the main area the list lies over it, from the bar's
  * own place, so the button that folds it hasn't moved. Its ground goes 2 pixels
  * up, over the edge the sheet draws outside itself and the top of its own edge,
- * so the title bar and the list stay one surface. It ends where the sheet ends. */
+ * so the title bar and the list stay one surface. It ends where the sheet ends.
+ * It and the veil lie over the question and the cover (.remove-over,
+ * .press-cover), since the list stays usable while the question is open. */
 .tasks.over {
-  z-index: 4;
+  z-index: 9;
   margin-bottom: var(--s-2);
   border-radius: 0 var(--r-3) var(--r-3) 0;
   background: var(--rail);
@@ -218,10 +247,10 @@ time,
 }
 
 /*
- * The sheet: what the window shows lies on the one element that has this class,
- * and nothing else has its colours and its shadow. Its edge is drawn as a
- * shadow, since a border would take room from what lies on it. The top line and the far shadow show in dark alone, where a
- * shadow says little.
+ * The sheet: what the window shows lies on the element that has this class, one
+ * at a time, and nothing else has its colours and its shadow. Its edge is drawn as a
+ * shadow, since a border would take room from what lies on it. The top line and the
+ * far shadow show in dark alone, where a shadow says little.
  */
 .sheet {
   border-radius: var(--r-3);
@@ -235,7 +264,8 @@ time,
  * its column: placed by itself it would go beside the layer below, in a third
  * column, and leave the second one no width.
  */
-.main {
+.main,
+.pane.over {
   grid-column: 2;
   margin: 0 var(--s-2) var(--s-2) 0;
 }
@@ -243,6 +273,7 @@ time,
 /* A window at most 420 pixels high gives its height to the text. */
 @media (max-height: 420px) {
   .main,
+  .pane.over,
   .tasks.over {
     margin-bottom: 0;
     border-bottom-right-radius: 0;
@@ -250,12 +281,71 @@ time,
   }
 }
 
-/* What the list covered takes no press while the list is there and for a
- * moment after it has gone: this lies over it, with nothing to see. */
+/* What the list covered takes no press while the list is there: this lies over
+ * it, with nothing to see. For a moment after the list has gone, all of it stays
+ * when the list went by itself, and only the spot the person pressed otherwise. */
 .veil {
-  z-index: 3;
+  z-index: 8;
   grid-row: 2 / -1;
-  grid-column: 2;
+  grid-column: 2 / -1;
+}
+
+.veil.spot {
+  position: fixed;
+}
+
+/*
+ * The card beside a session's row (RowCard.tsx) lies over everything, the list
+ * laid over the main area included. It's drawn outside the list, on a sheet of
+ * its own. Its place is set as it's drawn.
+ */
+.row-card {
+  position: fixed;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 260px;
+  padding: 10px var(--s-3);
+  border: 1px solid var(--sheet-line);
+  border-radius: var(--r-3);
+  background: var(--sheet);
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  overflow-wrap: anywhere;
+}
+
+.row-card::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 2px 5px var(--card-shade), 0 12px 32px var(--card-shade);
+  content: "";
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.row-card p {
+  margin: 0;
+}
+
+.row-card .row-card-name {
+  color: var(--ink);
+  font-size: var(--t-row);
+  font-weight: 600;
+  line-height: var(--lh-row);
+}
+
+.row-card .row-card-state {
+  display: flex;
+  column-gap: var(--s-1);
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.row-card .mark-knock {
+  fill: var(--sheet);
 }
 
 /* The row with the fold button is at the same place over the list and over
@@ -276,6 +366,7 @@ time,
   height: 34px;
   padding: 0;
   border: 0;
+  border-radius: var(--r-6);
   background: none;
   color: var(--rail-ink-2);
 }
@@ -335,29 +426,61 @@ time,
   background: var(--rail-line);
 }
 
+/* The scroll box under the fold button has room of its own over the first item,
+ * for the line round it. */
+.tasks.bar .fold-row {
+  padding-bottom: var(--s-1);
+}
+
 /* The bar is narrow, and its words need the width. */
 .tasks.bar .rail-scroll {
   padding-inline: var(--s-1);
 }
 
-/* The menu stays where it is while the sessions under it scroll. */
+/* The menu stays where it is while the sessions under it scroll. It's a grid so
+ * that an item can lie over its neighbours by its z-index alone. */
 .menu {
+  display: grid;
   flex: none;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0 var(--s-2) var(--s-1);
 }
 
-/* The list's edge, for a drag or the arrow keys. It lies clear of the rows and
- * of all but a pixel of the scrollbar. */
-.list-edge {
+/* The list's edge and the pane's, for a drag or the arrow keys. A line in the
+ * middle shows under the pointer and through a drag. */
+.list-edge,
+.pane-edge {
   position: absolute;
   z-index: 1;
   top: 0;
-  right: -8px;
   bottom: 0;
   width: 9px;
   cursor: col-resize;
   user-select: none;
   touch-action: none;
+}
+
+.list-edge::after,
+.pane-edge::after {
+  content: "";
+  position: absolute;
+  top: var(--s-3);
+  bottom: var(--s-3);
+  left: 4px;
+  width: 2px;
+  border-radius: var(--r-1);
+}
+
+.list-edge:hover::after,
+.list-edge:active::after,
+.pane-edge:hover::after,
+.pane-edge:active::after {
+  background: var(--accent);
+}
+
+/* Clear of the rows and of all but a pixel of the scrollbar. */
+.list-edge {
+  right: -8px;
 }
 
 .menu-item {
@@ -366,8 +489,8 @@ time,
   gap: 10px;
   width: 100%;
   height: 32px;
-  padding: 0 7px;
-  border: 1px solid transparent;
+  padding: 0 var(--s-2);
+  border: 0;
   border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink);
@@ -429,21 +552,25 @@ time,
   outline-offset: -1px;
 }
 
+/* The column keeps the bar's width: "Workspaces" in bold is as wide as its
+ * item, and would widen the whole bar's items otherwise. */
 .icon-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-1);
 }
 
 .icon-item {
   position: relative;
   display: grid;
-  align-content: center;
+  place-content: center;
   justify-items: center;
+  gap: 2px;
   width: 100%;
   height: 52px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--r-2);
+  border: 0;
+  border-radius: 10px;
   background: var(--rail);
   color: var(--rail-ink-2);
 }
@@ -453,9 +580,20 @@ time,
   line-height: var(--lh-bar);
 }
 
+/* The line lies round the item, outside its fill, and over the item below, whose
+ * fill would cover its lowest pixel under the pointer. */
+.menu-item.current {
+  position: relative;
+}
+
+/* The focus ring reaches over the items beside it, the current one too. */
+.menu :focus-visible {
+  z-index: 1;
+}
+
 .menu-item.current,
 .icon-item.current {
-  border-color: var(--rail-selected-line);
+  box-shadow: 0 0 0 1px var(--rail-selected-line);
   background: var(--rail-selected);
   color: var(--rail-ink);
   font-weight: 600;
@@ -485,7 +623,7 @@ time,
 .icon-item .menu-badge {
   position: absolute;
   top: 2px;
-  left: 36px;
+  left: 38px;
 }
 
 /* A number with no fill of its own covers the icon's lines behind it. */
@@ -493,22 +631,29 @@ time,
   background: inherit;
 }
 
-/* The third column holds nothing yet and takes no space. */
-.context {
-  display: none;
-}
-
+/* An icon in the middle of a square. The button's word comes after it, past the
+ * square's edge, where only a screen reader finds it. */
 .refresh,
 .new-window {
-  padding: var(--s-1) var(--s-3);
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-1);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0 0 0 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-2);
   background: none;
-  color: inherit;
-  font: inherit;
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  cursor: pointer;
+  color: var(--rail-ink-2);
+  white-space: nowrap;
+}
+
+.topbar .icon,
+.chooser .icon {
+  flex: none;
 }
 
 /* The list's own sentences start where its rows' marks do. */
@@ -521,6 +666,12 @@ time,
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+/* Copy's z-index (.message-tools) counts only among the messages, so the button
+ * to the newest end stays over it. */
+.items {
+  isolation: isolate;
 }
 
 /*
@@ -559,8 +710,7 @@ time,
   outline-offset: -2px;
 }
 
-.task > .mark,
-.task > .task-folded {
+.task > .mark {
   flex: none;
 }
 
@@ -585,12 +735,15 @@ time,
 /*
  * From the third level down a name has little room beside the longest word,
  * Waiting on you, so its last two words are hidden from sight there, and in a
- * narrow list on a collapsed row that counts Stuck sessions. The gold
- * sign says the same, assistive technology still hears the whole of it, and
- * the row's title says it in full.
+ * narrow list on every collapsed row. A collapsed row there that is a child or
+ * counts Stuck sessions hides its whole word. The state's sign says the same,
+ * assistive technology still hears all of it, and the row's card says it in
+ * full.
  */
 .task-children .task-children .word-rest,
-.narrow .tree-stuck ~ .state-word .word-rest {
+.narrow .task-folded ~ .state-word .word-rest,
+.narrow .tree-stuck ~ .state-word,
+.narrow .task-children .task-folded ~ .state-word {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -603,6 +756,50 @@ time,
  * 8px more. */
 .task-children .task-children .task {
   column-gap: var(--s-1);
+}
+
+/*
+ * A collapsed row has the most to say, and its name keeps room for six
+ * letters. In a narrow list the state's word gives way first, as above, then
+ * the count of hidden sessions. The state's shape and the count of Stuck
+ * sessions stay.
+ *
+ * The count of hidden sessions goes whole, never cut: with too little room
+ * beside the empty part before it, it wraps to a second line, which is cut off.
+ */
+.task > .task-folded {
+  display: flex;
+  flex: 0 1000000 auto;
+  flex-wrap: wrap;
+  overflow: hidden;
+  height: 20px;
+  min-width: 0;
+}
+
+.task > .task-folded::before {
+  width: 0;
+  height: 20px;
+  content: "";
+}
+
+.task.closed > .task-name {
+  min-width: 60px;
+}
+
+.narrow .task.closed > .task-name {
+  min-width: 68px;
+}
+
+/* 4 pixels of air before the small arrow at the row's end. */
+.task.closed {
+  padding-right: 11px;
+}
+
+/* With its word hidden the row ends in a count, which stays in sight under the
+ * pointer, so the large arrow has room of its own after it. */
+.narrow .task.closed:has(.tree-stuck),
+.narrow .task-children .task.closed {
+  padding-right: var(--s-5);
 }
 
 /* The two states that need someone stand out by their words too. */
@@ -675,29 +872,51 @@ time,
 }
 
 /*
- * The toggle is the row's last 8 pixels, after its words: any wider, it would
- * hide the end of the state's word and take its presses. An open node's shows
- * under the pointer and with the focus alone; the keyboard and a screen reader
- * reach it all the same. A collapsed node's always shows, since it hides
- * something, and so does every one where nothing can hover, or a tap meant for
- * the row would land on an arrow nobody sees.
+ * The toggle is the row's last 24 pixels, as tall as the row. With the pointer
+ * or the keyboard's focus on the row or the toggle, its arrow stands in their
+ * middle and the state's word gives way to it, from sight alone. At rest the
+ * word is whole, and a collapsed node, which hides something, has a small arrow
+ * in the 8 pixels after it. An open node has none then; the keyboard and a
+ * screen reader reach it all the same.
  */
 .tree-toggle {
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
+  --arrow: 8px;
+
   position: absolute;
-  top: 1px;
+  top: 0;
   right: 0;
   display: grid;
-  justify-items: center;
+  justify-items: end;
   align-items: center;
-  width: 8px;
-  height: 28px;
+  width: 24px;
+  height: 30px;
   opacity: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--r-1);
+  border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink-2);
   cursor: pointer;
+}
+
+/* It draws the selected row's line again where its fill lies over it. The row
+ * goes on to its left, where a round corner would bend that line into it. */
+.task.selected ~ .tree-toggle {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
+
+  border: 1px solid var(--rail-selected-line);
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+
+/* And the ring of a row that has the focus, over any fill. */
+.task:focus-visible ~ .tree-toggle {
+  border: 2px solid var(--rail-ink);
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
 }
 
 .tree-node:hover > .tree-toggle,
@@ -707,10 +926,18 @@ time,
   opacity: 1;
 }
 
-@media (hover: none) {
-  .tree-toggle {
-    opacity: 1;
-  }
+.tree-node:hover > .tree-toggle,
+.task:focus-visible ~ .tree-toggle,
+.tree-toggle:focus-visible {
+  --arrow: 14px;
+
+  justify-items: center;
+  color: var(--rail-ink);
+}
+
+.branch:hover .state-word,
+.branch:has(:focus-visible) .state-word {
+  opacity: 0;
 }
 
 /* The ring lies inside the button: outside it the part that scrolls would cut
@@ -719,14 +946,54 @@ time,
   outline-offset: -2px;
 }
 
+/* It's round on the selected row too, and covers the line drawn there. */
+.task.selected ~ .tree-toggle:focus-visible {
+  border-radius: var(--r-2);
+}
+
 .tree-toggle svg {
+  width: var(--arrow);
+  height: var(--arrow);
   transition: transform 120ms;
 }
 
-/* Turned, the arrow is wider, so it's drawn smaller and a little to the right:
- * as far from the row's word as when it's closed. */
 .tree-toggle[aria-expanded="true"] svg {
-  transform: translateX(0.6px) rotate(90deg) scale(0.8);
+  transform: rotate(90deg);
+}
+
+/* A finger can't rest on a row, so there the arrow always shows, and has room of
+ * its own after the word. */
+@media (hover: none), (any-pointer: coarse) {
+  .tree-toggle {
+    --arrow: 14px;
+
+    justify-items: center;
+    opacity: 1;
+  }
+
+  .branch > .task,
+  .branch > .task.closed {
+    padding-right: var(--s-5);
+  }
+
+  /* That leaves a row 13 pixels less, so what a narrow list hides goes from
+   * just under the usual width, and Waiting on you beside a child's count of
+   * Stuck sessions is short in any list. */
+  .task-children .tree-stuck ~ .state-word .word-rest,
+  .snug .task-folded ~ .state-word .word-rest,
+  .snug .tree-stuck ~ .state-word,
+  .snug .task-children .task-folded ~ .state-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .branch:hover .state-word,
+  .branch:has(:focus-visible) .state-word {
+    opacity: 1;
+  }
 }
 
 .task.selected {
@@ -748,17 +1015,34 @@ time,
   color: var(--rail-ink);
 }
 
+/* Dashes drawn twice wouldn't meet, so here the arrow's fill stays inside the
+ * row's line. A mask, unlike a clip, leaves the whole button to press. */
+.task.holds-selected:not(:focus-visible) ~ .tree-toggle:not(:focus-visible) {
+  border: 1px solid transparent;
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  mask: linear-gradient(var(--rail-ink) 0 0) padding-box;
+}
+
 /*
- * A conversation fills the main area: its top, the column that scrolls, and
- * the message box under it. The column takes the height the other two leave.
- * They scroll in themselves when they'd take too much of it. On a low window,
+ * A conversation fills the main area under its header, which never scrolls: the
+ * lines under the header, the column that scrolls, and the message box under it.
+ * The column takes the height the other two leave. The lines never scroll by
+ * themselves, so whatever can get long belongs in the column. What stands over the
+ * message box scrolls when it'd take too much. On a low window,
  * at the end of this part, all three scroll as one instead. The main area never
  * scrolls while a conversation shows: what stands over that, a notice about a
  * start, scrolls in itself when it's long.
+ *
+ * The main area's padding is on its parts instead, so the header's line and what
+ * scrolls run to the sheet's edge: .head-lines, .conversation-column and
+ * .conversation-foot have it, and the notices have a margin. A new part needs its
+ * own.
  */
 .main:has(.conversation) {
   display: flex;
   flex-direction: column;
+  padding: 0;
   overflow-y: hidden;
 }
 
@@ -769,6 +1053,7 @@ time,
 .main:has(.conversation) > .notice,
 .main:has(.conversation) > .remove-notice {
   max-height: 40%;
+  margin: var(--s-4) var(--s-4) 0;
   overflow-y: auto;
 }
 
@@ -783,11 +1068,7 @@ time,
 }
 
 .conversation-top {
-  position: relative;
-  flex: 0 1 auto;
-  max-height: 30%;
-  box-sizing: border-box;
-  overflow-y: auto;
+  flex: none;
 }
 
 .conversation-view {
@@ -813,36 +1094,50 @@ time,
   overflow-anchor: none;
 }
 
-/* A conversation shorter than the column stands over the message box. */
+/* A conversation shorter than the column stands over the message box. The
+ * padding that roomOver (conversationOrder.ts) sets counts into its height, so
+ * it doesn't grow past the column. */
 .conversation-flow {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 700px;
   min-height: 100%;
+  margin: 0 auto;
 }
 
 /* What stands over the field scrolls when it has too little room, so the
- * field and Send stay in reach. */
+ * field and Send stay in reach. The part gives way as well: in a window too low
+ * for the longest lines over the messages it gets lower and scrolls by itself, or
+ * Send would be under the window's edge with nothing to scroll. On a low window it
+ * scrolls with the rest and keeps its height. */
 .conversation-foot {
   position: relative;
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-direction: column;
   max-height: 50%;
   box-sizing: border-box;
   overflow-y: auto;
 }
 
-/* The scrolling parts leave room for the focus ring of what stands at their
- * edge, which they'd cut off. */
-.conversation-top,
-.conversation-column,
-.conversation-foot {
-  padding: 0 var(--s-1) var(--s-1);
+/* The room at the sides also keeps the focus ring of what stands at a part's
+ * edge, which the part would cut off. The room at the lower end is what the row
+ * with the time and Copy reaches below the last message (.message-tools), so a
+ * conversation that fits doesn't scroll. */
+.conversation-column {
+  padding: var(--s-3) 20px 6px;
 }
 
-.conversation-top {
-  padding-bottom: var(--s-2);
+.conversation-foot {
+  padding: 0 var(--s-4) var(--s-4);
+}
+
+/* It takes the focus itself and reaches the sheet's edge. */
+.conversation-column:focus-visible {
+  outline-offset: -2px;
 }
 
 /* The button to the newest end lies over the column's lower edge, at the
@@ -868,9 +1163,10 @@ time,
 }
 
 /*
- * On a low window the header, the column and the message box scroll as one, or
- * too few lines of the conversation would show. A narrow window is low sooner,
- * since its header and box break into more lines. This is the one place that says
+ * On a low window the lines under the header, the column and the message box
+ * scroll as one, or too few lines of the conversation would show. The header
+ * itself stays. A narrow window is low sooner, since those lines and the box
+ * break into more lines. This is the one place that says
  * which windows are low: conversationOrder.ts reads it from here, by the column's
  * overflow. It reads the height of the strip with the button from the conversation's
  * scroll padding, which also keeps what has the focus clear of the strip. The room
@@ -882,7 +1178,6 @@ time,
     scroll-padding-bottom: 2.5rem;
   }
 
-  .conversation-top,
   .conversation-column,
   .conversation-foot {
     max-height: none;
@@ -932,23 +1227,18 @@ time,
 }
 
 .conversation > .to-newest button {
+  right: var(--s-4);
   bottom: var(--s-1);
 }
 
-.conversation h2 {
-  margin-top: 0;
-  margin-bottom: var(--s-1);
-}
-
-/* What the session waits for, under the title, then every item of its
- * wait and when it was recorded. */
+/* What the session waits for, under the header, and after the last message every
+ * item of its wait and when it was recorded. */
 .conversation-wait {
-  margin: var(--s-1) 0 0;
   color: var(--ink-2);
 }
 
 .conversation-wait-items {
-  margin: var(--s-1) 0 0;
+  margin: var(--s-3) 0 0;
   padding-left: var(--s-5);
   color: var(--ink-2);
   font-size: var(--t-word);
@@ -960,23 +1250,109 @@ time,
   color: var(--ink-3);
 }
 
-.prompt {
-  margin-bottom: var(--s-4);
-  padding: var(--s-2) var(--s-3);
-  border-left: 3px solid var(--line-strong);
-  background: var(--surface);
-}
-
-.prompt.request {
-  border-left-color: var(--accent);
-}
-
+/*
+ * What was sent to the session stands at the right on a shade of its own, as it
+ * was typed; what the session wrote stands at the left on the sheet.
+ */
+.prompt,
 .message,
 .closing {
-  margin-bottom: var(--s-4);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-2);
-  background: var(--surface);
+  position: relative;
+}
+
+.prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: var(--s-1);
+}
+
+.prompt > .text {
+  max-width: 80%;
+  padding: 9px 14px;
+  border-radius: 14px 14px 5px 14px;
+  background: var(--sheet-bubble);
+  box-sizing: border-box;
+}
+
+/* Words that only a screen reader needs. Who wrote a message: its side and shape
+ * show it. On a Waiting card, Waiting on you: the card and its shape say so; and
+ * how long the session has waited, in full words. */
+.message-by,
+.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The day and time over the first message of a day. */
+.day-line {
+  margin-bottom: var(--s-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  color: var(--ink-3);
+  text-align: center;
+}
+
+/* The row under a message always takes its room and only shows on the message
+ * under the pointer or with the focus in it. */
+.message-tools {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 24px;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+/* The row's own height sets most of the gap to what follows, which its lower
+ * edge reaches into: z-index keeps Copy over that, and .items keeps it under
+ * the button to the newest end. */
+.message > .message-tools,
+.closing > .message-tools {
+  margin-bottom: -6px;
+}
+
+.prompt:hover > .message-tools,
+.prompt:focus-within > .message-tools,
+.message:hover > .message-tools,
+.message:focus-within > .message-tools,
+.closing:hover > .message-tools,
+.closing:focus-within > .message-tools {
+  opacity: 1;
+}
+
+.message-tools .message-copy {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--ink-2);
+}
+
+.message-tools .message-copied {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The word that it was copied comes at the row's free end, so nothing moves. */
+.prompt > .message-tools {
+  max-width: 100%;
+}
+
+.prompt .message-copied {
+  order: -1;
 }
 
 .label {
@@ -985,20 +1361,6 @@ time,
 
 .tasks .label {
   color: var(--rail-ink-2);
-}
-
-.prompt .label,
-.message .label,
-.closing .label {
-  margin: 0 0 var(--s-1);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  text-transform: uppercase;
-}
-
-.label time {
-  margin-left: var(--s-2);
-  text-transform: none;
 }
 
 .prompt .text,
@@ -1042,7 +1404,17 @@ time,
 }
 
 .markdown .md-list {
-  padding-left: var(--s-5);
+  padding-left: 22px;
+}
+
+.markdown .md-item {
+  margin: 2px 0;
+}
+
+/* Filled at every depth: the conversation is a list itself, so the browser
+ * would draw the first level's as circles. */
+.markdown ul.md-list {
+  list-style-type: disc;
 }
 
 .markdown h3,
@@ -1061,8 +1433,8 @@ time,
 }
 
 .markdown code {
-  padding: 0 var(--s-1);
-  border-radius: var(--r-1);
+  padding: 1px 5px;
+  border-radius: 5px;
   background: var(--sunken);
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -1114,6 +1486,9 @@ time,
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+  /* A word stays whole and the table scrolls, where "anywhere" would break
+   * every cell into single letters first. */
+  overflow-wrap: break-word;
 }
 
 .markdown th {
@@ -1128,25 +1503,41 @@ time,
   text-align: right;
 }
 
-/* How a request or a question ended comes first and what was asked after it.
- * That can be some 2,000 characters, so the line stops after three rows. */
 .permission-line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  margin-bottom: var(--s-4);
-  padding: 0 var(--s-3);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
   font-size: var(--t-word);
   line-height: var(--lh-word);
   color: var(--ink-2);
+}
+
+/* How a request or a question ended comes first and what was asked after it.
+ * That can be some 2,000 characters, so the line stops after three rows. */
+.permission-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.burst,
+/* The time always has its place after the words, so nothing moves when it shows. */
+.permission-line > time {
+  flex: none;
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+.permission-line:hover > time,
+.permission-line:focus > time {
+  opacity: 1;
+}
+
 .no-closing {
-  margin-bottom: var(--s-4);
-  padding: 0 var(--s-3);
+  margin-bottom: var(--s-3);
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
@@ -1163,8 +1554,9 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors, refusals, the Stuck fault and the button that
- * removes a session (.remove-danger), never another mark. */
+/* Danger is for errors, refusals, the Stuck fault, the button that removes a
+ * session (.remove-danger) and the menu item that asks first (.more-remove),
+ * never another mark. */
 .problem,
 .refused,
 .unreadable,
@@ -1304,138 +1696,77 @@ time,
   padding: var(--s-6);
 }
 
-.new-task {
-  margin-bottom: var(--s-5);
-}
-
-.new-task h2 {
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  margin: 0 0 var(--s-2);
-}
-
-.new-task-form {
-  display: grid;
-  gap: var(--s-1);
-}
-
-.new-task-form select,
-.new-task-form input,
-.new-task-form textarea {
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.new-task-form button {
-  justify-self: start;
-  margin-top: var(--s-1);
-}
-
-.new-task .detail {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.github-notice {
-  display: grid;
-  gap: var(--s-1);
-  justify-items: start;
-}
-
-.github-notice p {
-  margin: 0;
-}
-
-.new-task .make-open {
-  margin-top: var(--s-2);
-}
-
-.make-form .field-error {
-  margin: 0;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.make-buttons {
-  display: flex;
-  gap: var(--s-2);
-}
-
-/* The trust box, its label beside it, and what trusting means under it. */
-.make-trust {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
-.make-trust input {
-  margin: 0;
-  padding: 0;
-}
-
-.make-trust-help {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.make-trust-help,
-.make-trust-notice {
-  overflow-wrap: anywhere;
-}
-
-.make-view .make-title {
-  font-weight: 500;
-  margin: 0;
-}
-
-.make-view .make-folder {
-  margin: 0 0 var(--s-2);
-  overflow-wrap: anywhere;
-}
-
-.make-steps,
-.make-repos {
-  list-style: none;
-  margin: 0 0 var(--s-2);
-  padding: 0;
-}
-
-.make-state {
-  color: var(--ink-2);
-}
-
 /*
  * The permission card, as the design draws it: the surface with a gold top
- * edge, the band's gold, which is the only gold on the card. The text sits
- * in a sunken block in the machine face, and Allow once is the filled
- * button beside a plain Deny.
+ * edge, which is the only gold on the card. It's as wide as the column of
+ * messages. The text sits in a sunken block in the machine face, and Allow once
+ * is the filled button beside a plain Deny.
  */
 .permission-card {
-  max-width: 600px;
-  margin-bottom: var(--s-4);
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  box-sizing: border-box;
+  max-width: 700px;
+  margin-bottom: 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--waiting-fill);
-  border-radius: var(--r-2);
+  border-top: 3px solid var(--waiting-fill);
+  border-radius: var(--r-3);
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--line);
+  box-shadow: 0 1px 2px var(--sheet-card-shade);
   color: var(--ink);
 }
 
 .permission-card .label {
-  margin: 0 0 var(--s-1);
-  color: var(--ink-2);
+  position: relative;
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+/* The tool's own name lies under the sentence, over what follows, so nothing
+ * moves when it shows. It's never wider than the sentence's own room: it takes
+ * its place while it's hidden too, and would make the conversation scroll
+ * sideways. */
+.tool-name {
+  border-bottom: 1px dotted var(--line-strong);
+}
+
+.tool-raw {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-top: var(--s-1);
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  color: var(--ink);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-  font-weight: 700;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tool-name:hover > .tool-raw,
+.tool-name:focus > .tool-raw {
+  opacity: 1;
+}
+
+/* Heard between the two names, and not drawn. */
+.tool-gap {
+  position: absolute;
+  clip-path: inset(50%);
 }
 
 .permission-card .text {
-  margin: 0 0 var(--s-2);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-1);
+  margin: 0 0 var(--s-3);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--sunken);
   color: var(--ink);
   font-family: var(--f-mono);
@@ -1472,7 +1803,7 @@ time,
    it share its place. */
 .permission-card .shortened {
   display: grid;
-  margin: 0 0 var(--s-2);
+  margin: 0 0 var(--s-3);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -1490,18 +1821,17 @@ time,
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  margin-top: var(--s-3);
 }
 
 .permission-card .actions button {
-  padding: var(--s-2) var(--s-3);
+  padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .permission-card .actions .permission-allow {
@@ -1519,19 +1849,24 @@ time,
 
 /*
  * A session's question (QuestionCard.tsx). Every word of the session's sits
- * in its question's one shaded .question-words block, in the machine face,
- * and bunki's own words never do. Gold is kept for the permission card and
- * the marks.
+ * in its question's one shaded .question-words block, and bunki's own words
+ * never do: the shade and its line keep the two apart, whatever the session
+ * says. The words are text, like the messages; only a choice's preview, which
+ * can be code, is in the machine face. The card has the permission card's edges, the
+ * gold top one with them, since it waits on the person too. Nothing in it is
+ * gold.
  */
 .question-card {
-  max-width: 600px;
-  margin: var(--s-4) 0;
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  box-sizing: border-box;
+  max-width: 700px;
+  margin: 0 0 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--accent);
-  border-radius: var(--r-2);
+  border-top: 3px solid var(--waiting-fill);
+  border-radius: var(--r-3);
   background: var(--surface);
   color: var(--ink);
+  box-shadow: 0 1px 2px var(--sheet-card-shade);
 }
 
 .question-card p {
@@ -1539,6 +1874,7 @@ time,
 }
 
 .question-lead,
+.question-held,
 .question-count,
 .question-long {
   color: var(--ink-2);
@@ -1566,18 +1902,20 @@ time,
 .question-words {
   display: grid;
   gap: var(--s-3);
-  padding: var(--s-3);
-  border-radius: var(--r-1);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--sunken);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .question-header {
   color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .question-option {
@@ -1593,6 +1931,8 @@ time,
 
 .question-option input {
   flex: none;
+  /* So that a choice's name starts where the line under it does. */
+  margin: 0 3px 0 0;
 }
 
 .question-label {
@@ -1624,6 +1964,14 @@ time,
 .question-card .question-about {
   margin-left: var(--s-5);
   color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.question-card .question-preview {
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
 }
 
 .question-long,
@@ -1633,6 +1981,7 @@ time,
 }
 
 .question-card .question-elsewhere,
+.question-card .question-held,
 .question-card .question-count,
 .question-card .question-status {
   margin-top: var(--s-3);
@@ -1643,6 +1992,7 @@ time,
   padding: 0;
   border: 0;
   background: none;
+  box-shadow: none;
 }
 
 .question-done .question-status {
@@ -1675,12 +2025,16 @@ time,
   margin-top: var(--s-3);
 }
 
-.question-actions button {
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-2);
+/* The design's plain button, on a question's card, under a text that's cut and over
+ * the column's lower edge. */
+.question-actions button,
+.cut-more button,
+.to-newest button {
+  padding: 5px 14px;
+  border-radius: 9px;
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .question-actions .question-send {
@@ -1952,6 +2306,12 @@ time,
   letter-spacing: 0.06em;
 }
 
+.need-stop-unknown {
+  margin-left: var(--s-1);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
 .need-text {
   margin: 0 0 var(--s-1);
   white-space: pre-wrap;
@@ -1963,34 +2323,23 @@ time,
 }
 
 /*
- * The ask in a need (OpenAsk.tsx). Closed, its first line is one line cut
- * with an ellipsis whatever it says, so the entry is as tall before its
- * content arrives as after. Everything else wraps, so it fits any width.
+ * The ask in a need (OpenAsk.tsx). Closed, it's the question alone, the button
+ * that opens it, which is a little wider than its text on both sides for the
+ * sake of its fill. Everything wraps, so it fits any width.
  */
 .ask-toggle {
   display: block;
-  width: 100%;
-  padding: 0;
+  width: calc(100% + 2 * var(--s-1));
+  margin-right: calc(-1 * var(--s-1));
+  margin-left: calc(-1 * var(--s-1));
+  padding: 0 var(--s-1);
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
-  font-weight: 700;
   text-align: left;
-  cursor: pointer;
-}
-
-.ask-needed {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ask-open .ask-needed {
-  overflow: visible;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  cursor: pointer;
 }
 
 .ask-part h4 {
@@ -2000,6 +2349,7 @@ time,
   line-height: var(--lh-word);
 }
 
+.ask-missing,
 .ask-unchecked,
 .ask-where {
   margin: var(--s-2) 0 var(--s-1);
@@ -2188,9 +2538,9 @@ time,
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: var(--s-4);
+  gap: 6px;
   padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4));
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
   color: var(--rail-ink);
   -webkit-app-region: drag;
   user-select: none;
@@ -2273,14 +2623,32 @@ time,
   color: var(--ink-2);
 }
 
+/* The workspace's name, which leads to the workspaces. A long one is cut, never
+ * the arrow after it. */
 .topbar-workspace {
-  margin: 0;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
   color: var(--rail-ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.topbar-name {
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.topbar-workspace .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
 }
 
 .topbar-fill {
@@ -2291,7 +2659,9 @@ time,
   outline-color: var(--rail-ink);
 }
 
+/* Beside a long workspace name the wordmark keeps its width and its one line. */
 .wordmark-heading {
+  flex: none;
   margin: 0;
   font-size: inherit;
   line-height: inherit;
@@ -2310,6 +2680,7 @@ time,
   font-size: var(--t-wordmark);
   line-height: var(--lh-wordmark);
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -2406,11 +2777,6 @@ time,
   font-weight: 700;
 }
 
-.conversation h2 {
-  font-size: var(--t-name);
-  line-height: var(--lh-name);
-}
-
 /* The Waiting screen's column, and what its cards share (WaitingCards.tsx). */
 /*
  * The browser's own scroll anchoring would move a permission card here by
@@ -2438,10 +2804,10 @@ time,
 }
 
 .home-age {
-  color: var(--ink-2);
-  font-family: var(--f-mono);
-  font-size: var(--t-mono);
-  line-height: var(--lh-mono);
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2470,6 +2836,7 @@ time,
 }
 
 .home-need .ask-part h4,
+.home-need .ask-missing,
 .home-need .ask-unchecked,
 .home-need .ask-where,
 .home-need .ask-copied,
@@ -2481,26 +2848,70 @@ time,
 }
 
 /*
- * Overview (Overview.tsx): one column in the middle of the main area, and in it
- * an entry of two lines for each session, under a heading for its state.
+ * Overview (Overview.tsx) and the workspaces (Chooser.tsx): one column in the
+ * middle of the main area, and in it an entry of two lines for each session,
+ * under a heading for its state, or for each workspace.
  */
-.overview {
+.overview,
+.chooser {
   max-width: 44rem;
   margin: 0 auto;
 }
 
-.overview h2 {
+.overview h2,
+.chooser h2 {
   margin: 0 0 2px;
   font-size: var(--t-title);
   line-height: var(--lh-title);
   font-weight: 600;
 }
 
-.overview-lead {
+.overview-lead,
+.chooser-lead {
   margin: 0 0 18px;
   color: var(--ink-2);
   font-size: var(--t-row);
   line-height: var(--lh-row);
+}
+
+/* Overview's own search field, while the list is folded: the list's, higher and
+ * in the sheet's colours. With the focus its edge and a ring round it stand for
+ * the outline. Where the system forces its own colours the ring is gone and the
+ * edge hardly changes, so the outline is there, unseen until the system gives
+ * it a colour. */
+.overview-find {
+  margin: 0 0 14px;
+}
+
+.overview-find .find {
+  color: var(--ink-3);
+}
+
+.overview-find .find .icon {
+  top: 10px;
+  left: 11px;
+}
+
+.overview-find .find input {
+  height: 36px;
+  padding: 0 10px 0 34px;
+  border-color: var(--line-strong);
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.overview-find .find input::placeholder {
+  color: var(--ink-3);
+}
+
+.overview-find .find input:hover {
+  border-color: var(--ink-3);
+}
+
+.overview-find .find input:focus {
+  outline: 2px solid transparent;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
 }
 
 .overview h3 {
@@ -2510,7 +2921,8 @@ time,
   font-weight: 600;
 }
 
-.overview-entry {
+.overview-entry,
+.chooser-choice {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2555,6 +2967,7 @@ time,
  * area, with a card for each session that waits, its gold edge at the top.
  */
 .waiting-screen {
+  max-width: 700px;
   margin: 0 auto;
 }
 
@@ -2573,13 +2986,13 @@ time,
 
 /* One card for each session that waits. */
 .waiting-card {
-  margin-bottom: var(--s-3);
-  padding: var(--s-3) var(--s-4);
+  margin-bottom: 10px;
+  padding: var(--s-3) 14px;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--waiting-fill);
+  border-top: 3px solid var(--waiting-fill);
   border-radius: var(--r-3);
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--line);
+  box-shadow: 0 1px 2px var(--sheet-card-shade);
 }
 
 .waiting-card-heading {
@@ -2591,26 +3004,19 @@ time,
   border: 0;
   background: none;
   color: var(--ink);
-  font-size: var(--t-talk);
-  line-height: var(--lh-talk);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   text-align: left;
+}
+
+.waiting-card-heading .home-name {
+  font-weight: 600;
 }
 
 .waiting-word {
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
-}
-
-/* The shape and the card already say Waiting on you, so only a screen reader
-   needs the word. */
-.waiting-word.only-heard {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .waiting-under,
@@ -2623,7 +3029,7 @@ time,
 }
 
 .waiting-item {
-  margin-top: var(--s-2);
+  margin-top: 6px;
 }
 
 .waiting-item.after {
@@ -2669,13 +3075,14 @@ time,
 
 .waiting-open {
   margin-top: var(--s-3);
-  padding: var(--s-1) var(--s-3);
+  padding: 5px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--t-row);
   line-height: var(--lh-row);
+  font-weight: 600;
 }
 
 @media (max-width: 600px) {
@@ -2686,28 +3093,205 @@ time,
 }
 
 /*
- * The new-session form in the main area (NewTask.tsx). While another view
- * shows it stays mounted and hidden.
+ * The new-session form (NewTask.tsx) and what it shows in its place: making a
+ * workspace (MakeForm.tsx), a make as it runs and a workspace that isn't
+ * finished (MakeView.tsx). All its rules are here. It lies in Overview's column.
+ * While another view shows it stays mounted and hidden.
  */
 .main .new-task {
-  max-width: 36rem;
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.new-task h2 {
+  margin: 0 0 2px;
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+}
+
+/* The line that says where the session starts, and how when that's unusual. */
+.new-task-lead {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.new-task-form,
+.new-task-more-body {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.make-form {
+  margin-top: var(--s-4);
+}
+
+/* A label, its box under it, and what's wrong with it under that. */
+.new-task-field {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.new-task .label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.new-task-field select,
+.new-task-field input,
+.new-task-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: var(--r-6);
+}
+
+.new-task button {
+  justify-self: start;
+  border-radius: var(--r-6);
+  font-weight: 600;
+}
+
+/* Each button by its name, so a new one doesn't take this padding unasked. */
+.new-task-acts .primary,
+.make-open,
+.make-retry,
+.make-record-open,
+.make-start,
+.make-back,
+.make-go-on,
+.make-dismiss-open,
+.make-forget,
+.make-keep {
+  padding: 5px 14px;
+}
+
+/* Start, and beside it what a press over an empty box says, so neither Start nor
+   a field moves as that comes and goes. Where the two don't fit side by side, zoomed
+   in, it goes under Start. */
+.new-task-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.new-task-acts .primary {
+  flex: none;
+}
+
+.new-task .unwritten {
   margin: 0;
 }
 
-.main .new-task h2 {
-  margin: 0 0 var(--s-3);
-  font-size: var(--t-title);
-  line-height: var(--lh-title);
+/* Start or Make held off drops its fill, so its word keeps its contrast. */
+.new-task .primary:disabled {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-3);
 }
 
-/* The control that shows and hides a conversation's tool calls. */
-.tools-control {
-  margin: 0 0 var(--s-3);
+/* More options: the workspace, how the session runs, and making a workspace. */
+.new-task-more summary {
+  width: fit-content;
+  /* Its arrow stands under Start's edge, its fill past it. */
+  margin-left: calc(-1 * var(--s-2));
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-2);
+  color: var(--ink-2);
+  cursor: pointer;
 }
 
-.tools-control button {
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
+.new-task-more-body {
+  margin-top: var(--s-2);
+}
+
+/* In the form the gaps between its parts are the grid's. */
+.new-task-form .notice,
+.new-task-form .notice p {
+  margin: 0;
+}
+
+.new-task-form .not-finished,
+.github-notice {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: start;
+}
+
+.new-task .detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.unreadable-records {
+  list-style: none;
+  margin: var(--s-4) 0;
+  padding: 0;
+}
+
+.make-form .field-error {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.make-buttons {
+  display: flex;
+  gap: var(--s-2);
+}
+
+/* The trust box, its label beside it, and what trusting means under it. */
+.make-trust {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.make-trust input {
+  margin: 0;
+  padding: 0;
+}
+
+.make-trust-help {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.make-trust-help,
+.make-trust-notice {
+  overflow-wrap: anywhere;
+}
+
+.make-view {
+  margin-top: var(--s-4);
+}
+
+.make-view .make-title {
+  font-weight: 600;
+  margin: 0;
+}
+
+.make-view .make-folder {
+  margin: 0 0 var(--s-2);
+  overflow-wrap: anywhere;
+}
+
+.make-view button {
+  margin: var(--s-1) var(--s-2) 0 0;
+}
+
+.make-steps,
+.make-repos {
+  list-style: none;
+  margin: 0 0 var(--s-2);
+  padding: 0;
+}
+
+.make-state {
   color: var(--ink-2);
 }
 
@@ -2725,18 +3309,9 @@ time,
   color: var(--ink-2);
 }
 
-/*
- * The conversation header's Remove session button, its confirmation and the
- * notice an answer leaves (Conversation.tsx). A refusal takes its danger
- * colour from .refused and .unreadable. The confirmation is drawn over what
- * follows the header, from a place with no height, so opening it moves
- * nothing, but for a scroll to its buttons when they're out of view.
- */
-.remove-session {
-  margin: var(--s-2) 0 var(--s-3) var(--s-2);
-}
-
-.remove-confirm,
+/* The notice a removal's answer leaves under the header (RemoveQuestion.tsx), and
+ * the one of a start's warnings. A refusal takes its danger colour from .refused
+ * and .unreadable. */
 .remove-notice {
   margin: 0 0 var(--s-3);
   padding: var(--s-2) var(--s-3);
@@ -2744,57 +3319,8 @@ time,
   border-radius: var(--r-2);
 }
 
-.remove-place {
-  position: relative;
-}
-
-.remove-confirm {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  right: 0;
-  left: 0;
-  border-color: var(--line-strong);
-  background: var(--surface);
-}
-
-/* Where the prompt stood, for a moment after a press on one of its buttons:
- * nothing to see, and it takes a double click's second click. */
-.remove-cover {
-  position: fixed;
-  z-index: 2;
-}
-
-.remove-confirm p,
 .remove-notice p {
   margin: 0 0 var(--s-2);
-}
-
-/* The sentence names the session, which may be one long word. */
-.remove-confirm p {
-  overflow-wrap: anywhere;
-}
-
-.remove-confirm button {
-  scroll-margin: var(--s-3);
-  margin: 0 var(--s-2) var(--s-1) 0;
-}
-
-/* The ring shows on any focus here, not only :focus-visible's: the page moves
- * the focus to Cancel, and Enter presses it, after a click as after a key. */
-.remove-confirm button:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* The button that removes is filled and Cancel is an outline, so the two
- * differ at a glance and without the colour: the fill holds 3:1 against the
- * surface in both appearances (contrast.json). */
-.remove-danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--surface);
-  font-weight: 700;
 }
 
 .remove-notice .detail {
@@ -2805,95 +3331,722 @@ time,
   overflow-wrap: anywhere;
 }
 
-/* The selected task's workflow step, under the conversation header. */
-.step-line {
-  list-style: none;
-  margin: 0 0 var(--s-3);
+/* A text of any length stands over the conversation in three lines (CutText.tsx),
+ * and whole in the conversation's column. */
+.cut-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+/* As far under the text as a card's buttons are. */
+.cut-more {
+  margin-top: var(--s-3);
+}
+
+.whole-text {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The workspaces. Their column and lines are Overview's, further up. */
+.chooser-list {
+  margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.chooser-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chooser-name,
+.chooser-root,
+.chooser-state {
+  display: block;
   font-size: var(--t-row);
   line-height: var(--lh-row);
-  color: var(--ink-2);
 }
 
-/*
- * A run's step history, open under its line. The list keeps a capped height
- * and scrolls; it takes focus so a keyboard can scroll it, with the main
- * area's outline. It's positioned so anything drawn out of the flow in it
- * stays inside it, as in the regions.
- */
-.step-history {
-  margin: var(--s-1) 0 var(--s-2);
-}
-
-.step-history summary {
-  cursor: pointer;
-}
-
-.step-history-list {
-  position: relative;
-  max-height: 12rem;
-  overflow-y: auto;
-  margin: var(--s-1) 0 0;
-  padding: 0 0 0 var(--s-5);
-}
-
-.step-history-unreadable {
-  margin: var(--s-1) 0 0;
-}
-
-/* The chooser: a window with no workspace, or one niwa no longer lists. */
-.chooser h2 {
-  font-size: var(--t-title);
-  line-height: var(--lh-title);
-}
-
-.chooser-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-  margin: var(--s-4) 0;
-  padding: 0;
-  list-style: none;
-}
-
-.chooser-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-1);
-  width: 100%;
-  padding: var(--s-3) var(--s-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-1);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.chooser-name {
-  font-weight: 600;
-}
-
-.chooser-root {
+.chooser-root,
+.chooser-state {
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
 }
 
+.chooser-root.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .chooser-make {
-  padding: var(--s-1) var(--s-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-1);
+  margin-top: var(--s-3);
+  padding: 5px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
   background: none;
   color: var(--ink);
-  font: inherit;
-  cursor: pointer;
+  font-weight: 600;
+}
+
+/*
+ * The rows for what a session ran (Rows.tsx) and the line that says what it's
+ * doing now (WorkingLine.tsx). A row's fill reaches past the text's column on
+ * both sides, so its icon stands at the column's edge. Its state stays whole and
+ * its words are cut.
+ */
+.call-rows {
+  margin: 0 0 var(--s-3);
+}
+
+.call-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.call-row,
+.call-left-out,
+.working-line {
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.call-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: var(--s-1) var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  text-align: left;
+}
+
+.call-row .icon,
+.call-check {
+  flex: none;
+}
+
+/* An agent's check keeps its grey under the pointer, as a mark keeps its colour. */
+.call-check {
+  color: var(--ink-2);
+}
+
+/* The row whose call is open keeps its tint and its edge under the pointer. */
+.call-open {
+  --hover: var(--open-hover);
+  --press: var(--open-press);
+  background: var(--accent-tint);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--ink);
+}
+
+.call-left-out {
+  margin: 0;
+  padding: var(--s-1) 0;
+}
+
+.call-what {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.call-text,
+.call-file,
+.call-what > code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside a file's name the word before it stays whole. */
+.call-named .call-text {
+  flex: none;
+}
+
+/*
+ * Words with more after them keep their comma when they're cut: it's part of
+ * the dots. A browser that takes no text here shows the dots alone.
+ */
+.call-goes-on .call-text,
+.call-goes-on .call-file {
+  text-overflow: "\2026,";
+}
+
+/* A shared row can count many endings: they wrap before they push the words out. */
+.call-state {
+  display: flex;
+  flex: none;
+  max-width: 60%;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  text-align: right;
+}
+
+.working-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+}
+
+.working-says {
+  display: flex;
+  min-width: 0;
+}
+
+.working-time {
+  flex: none;
+  white-space: pre;
+}
+
+/*
+ * A conversation's header (ConversationHeader.tsx): the session's name, its
+ * state and its workflow's step, and the menu's button, closed off by a line.
+ * What else there is to say stands under the line (.head-lines).
+ */
+.conversation-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.conversation-head .head-name {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--r-1);
+  font-size: var(--t-name);
+  line-height: var(--lh-name);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name's own box cuts what's drawn outside it, its outline too, and the
+ * step's would touch the dot before it. */
+.conversation-head .head-name:focus-visible,
+.head-step-words:focus-visible {
+  outline-offset: 0;
+}
+
+.head-state {
+  display: flex;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* The shape's 14px stand in the middle of the word's 18px line. */
+.head-state .mark-shape {
+  margin: 2px 6px 0 0;
+  vertical-align: top;
+}
+
+.head-state .mark-word {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The state's word shows whole, with its dot. A step too long for the rest of the
+ * line is cut off, and its tip has all of it: nothing over the messages scrolls,
+ * so a second line would take its height from them. */
+.head-mark {
+  flex: none;
+  white-space: nowrap;
+}
+
+.head-dot {
+  margin-left: 6px;
+  white-space: pre;
+}
+
+.head-step {
+  min-width: 0;
+}
+
+.head-step-words {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--r-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink-2);
+}
+
+.head-lines {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-2) 20px;
+  overflow-wrap: anywhere;
+}
+
+.head-lines p,
+.head-lines .remove-notice {
+  margin: 0;
+}
+
+/*
+ * What floats over the conversation: the menu, the words in full beside the
+ * name or the step, and the card of the removal's question. Each has two
+ * shadows with an opacity, which a colour of tokens.css has none of, so they're
+ * boxes of their own that draw nothing else.
+ */
+.more-menu,
+.head-tip,
+.remove-card {
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.more-menu::before,
+.head-tip::before,
+.remove-card::before,
+.more-menu::after,
+.head-tip::after,
+.remove-card::after {
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+}
+
+.more-menu::before,
+.head-tip::before,
+.remove-card::before {
+  box-shadow: 0 1px 3px var(--shadow);
+  opacity: 0.14;
+}
+
+.more-menu::after,
+.head-tip::after,
+.remove-card::after {
+  box-shadow: 0 10px 26px var(--shadow);
+  opacity: 0.16;
+}
+
+@media (prefers-color-scheme: dark) {
+  .more-menu::before,
+  .head-tip::before,
+  .remove-card::before {
+    box-shadow: 0 2px 6px var(--shadow);
+    opacity: 0.45;
+  }
+
+  .more-menu::after,
+  .head-tip::after,
+  .remove-card::after {
+    box-shadow: 0 14px 36px var(--shadow);
+    opacity: 0.55;
+  }
+}
+
+/* It opens 3 pixels under the dots, whose button is 32 pixels high and stands
+ * in the middle of the header, with or without its second line. */
+.more-menu {
+  position: absolute;
+  z-index: 4;
+  top: calc(50% + 19px);
+  right: 10px;
+  min-width: 200px;
+  padding: var(--s-1);
+  border-radius: 10px;
+}
+
+/* Opened with the mouse the menu itself has the focus, for the arrows, and is no
+ * control. Its items keep their ring. */
+.more-menu:focus {
+  outline: none;
+}
+
+.more-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.more-item.more-remove {
+  color: var(--danger);
+}
+
+.head-tip {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 20px;
+  width: max-content;
+  max-width: min(420px, calc(100% - 40px));
+  padding: 10px var(--s-3);
+  border-radius: 10px;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/*
+ * The pane of a conversation (SidePane.tsx): its tabs over what the picked one
+ * shows, which scrolls. Beside the conversation it's part of the panel. In the
+ * conversation's place it's the sheet, placed as .main is, with the text at a
+ * conversation's size.
+ */
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-row: 3;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink);
+}
+
+/* The setup band is over the conversation alone, so the pane starts beside it. */
+.pane.beside {
+  grid-row: 2 / -1;
+  grid-column: 3;
+  padding-left: 2px;
+}
+
+/* The panel shows between the sheet and the pane by the sheet's edge alone. */
+.main.paned {
+  margin-right: 0;
+}
+
+/* Hidden this way the conversation under the pane is still laid out, so it keeps
+ * where it's scrolled to. Without the pane beside it it's wider, and holds the
+ * place being read as at any change of its width. */
+.main.covered {
+  visibility: hidden;
+}
+
+/* Clear of what the pane shows and of all but a pixel of the conversation's
+ * scrollbar. The list's edge has the rest. */
+.pane-edge {
+  left: -1px;
+}
+
+/* The title bar's button for the pane, blue while the pane is there. */
+.pane-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.pane-button[aria-pressed="true"] {
+  color: var(--rail-working);
+}
+
+.pane.over {
+  overflow: hidden;
+}
+
+.pane-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 6px var(--s-2);
+}
+
+.pane-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pane-tab {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink-2);
+}
+
+.pane-tab.current {
+  background: var(--picked);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pane.beside .pane-tab.current {
+  box-shadow: 0 0 0 1px var(--rail-selected-line);
+}
+
+.pane-back {
+  flex: none;
+  padding: 5px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 14px 14px;
+}
+
+.pane-text {
+  max-width: 700px;
+  margin: 0 auto;
+}
+
+.pane-note {
+  margin: var(--s-2);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.step-run-list {
+  margin-bottom: var(--s-4);
+}
+
+.step-run-name {
+  margin: var(--s-1) var(--s-2);
+  font-size: var(--t-row);
+  font-weight: 600;
+  line-height: var(--lh-row);
+  overflow-wrap: anywhere;
+}
+
+.step-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row is no button. Its ground shows which one the words in full are for. */
+.step-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: 7px var(--s-2);
+  border-radius: var(--r-2);
+}
+
+.step-row.told {
+  background: var(--hover);
+}
+
+.step-row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* As tall as a line of the words, so the compact mark in it is centred on the
+ * first. */
+.step-mark {
+  display: flex;
+  align-items: center;
+  height: var(--lh-row);
+}
+
+.step-done {
+  color: var(--off);
+}
+
+.step-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.step-time {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.step-tip {
+  left: 30px;
+}
+
+.step-full {
+  display: block;
+}
+
+.pane.over .pane-note,
+.pane.over .step-words,
+.pane.over .step-run-name {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.pane.over .step-mark {
+  height: var(--lh-talk);
+}
+
+.pane.over .step-time {
+  line-height: var(--lh-talk);
+}
+
+/*
+ * The question before a session is removed (RemoveQuestion.tsx). It covers the
+ * main area, whose edge cuts the dimming at its corners. A card taller than that
+ * area scrolls in .remove-room, so the dimming stays put.
+ */
+.remove-over,
+.remove-dim,
+.remove-room {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.remove-over {
+  z-index: 6;
+}
+
+.remove-dim {
+  background: var(--dim);
+  opacity: 0.45;
+}
+
+.remove-room {
+  display: grid;
+  overflow-y: auto;
+  padding: var(--s-4);
+}
+
+.remove-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: var(--s-3) 14px;
+  border-radius: var(--r-3);
+}
+
+.remove-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.remove-name {
+  margin: var(--s-1) 0 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.remove-text {
+  margin: 6px 0 10px;
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
+.remove-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.remove-acts button {
+  padding: 5px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+  scroll-margin: var(--s-3);
+}
+
+/* The button that removes is filled and Keep it is an outline, so the two
+ * differ at a glance and without the colour: the fill holds 3:1 against the
+ * surface in both appearances (contrast.json). It lies under the clear border
+ * too, so the edge turns with it under the pointer and while pressed. */
+.remove-acts .remove-danger {
+  border-color: transparent;
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+/* The ring shows on any focus here, not only :focus-visible's: the page moves
+ * the focus to Keep it, and Enter presses it, after a click as after a key. */
+.remove-acts button:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The box around the cover is out of the flow, so the page stays as it is for as
+ * long as the cover stands. */
+.press-place {
+  position: absolute;
+}
+
+/* Where a menu or the card stood, for a moment after a press on it: nothing to
+ * see, and it takes a double click's second click. */
+.press-cover {
+  position: fixed;
+  z-index: 7;
 }
 
 /*
  * Every button and row answers the pointer and a press, and this is the one
- * place that says how: the fill alone changes, so nothing moves or resizes.
+ * place that says how: the fill changes, so nothing moves or resizes. The ink
+ * of the header's grey dots and of a row for what a session ran goes with it,
+ * and three looks further down. Other controls with a rule of their own, such as
+ * Tree and Flat in the list, have it beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
@@ -2903,10 +4056,42 @@ time,
   background: var(--hover);
 }
 
+:root .head-button:enabled:hover {
+  color: var(--ink);
+}
+
+/*
+ * A row for what a session ran is grey at rest, so that it stands back from the
+ * messages around it. Under the pointer it's what's being read, and takes their ink.
+ */
+:root .call-row:enabled:hover {
+  color: var(--ink);
+}
+
 :root button:enabled:active,
 :root summary:active,
 :root a:active {
   background: var(--press);
+}
+
+/* Around the sheet, a grey icon turns to ink, and New session's edge to
+ * the accent. The workspace's name stays grey. */
+:root .rail-fold:enabled:hover,
+:root .icon-item:enabled:hover,
+:root .refresh:enabled:hover,
+:root .new-window:enabled:hover,
+:root .pane-button[aria-pressed="false"]:enabled:hover {
+  color: var(--rail-ink);
+}
+
+:root .rail-new:enabled:hover {
+  border-color: var(--accent);
+}
+
+/* The words of the button that removes a session darken with its fill while
+ * it's held down. */
+:root .remove-danger:enabled:active {
+  color: var(--on-danger-press);
 }
 
 /*

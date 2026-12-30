@@ -21,10 +21,13 @@ import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { ran } from "./calls";
 import { withNeeds } from "./needsfake";
 import type { RailView, RailViewStore } from "../src/railView";
 import type { Item, TaskEntry } from "../src/types";
+import { HIDE_TOOLS } from "../src/MoreMenu";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -228,15 +231,15 @@ function items(): Item[] {
   const out: Item[] = [];
   for (let i = 1; i <= 40; i++) {
     out.push({ id: `p${i}`, kind: "prompt", text: `Prompt ${i}.`, request: true });
-    out.push({ id: `b${i}`, kind: "burst", calls: 2, tools: ["Read", "Edit"] });
+    out.push(ran(`b${i}`, "Read", "Edit"));
     out.push({ id: `r${i}`, kind: "permission", tool: "Bash", text: "go test ./...", outcome: "allowed", time: "2026-12-01T10:00:00Z" });
     out.push({ id: `c${i}`, kind: "closing", text: `Done with ${i}.` });
   }
   return out;
 }
 
-// HISTORY_SESSION's running workflow has a step history longer than its list
-// shows, so the list scrolls inside the conversation.
+// HISTORY_SESSION's running workflow has a step history longer than the pane
+// shows, so the pane's content scrolls beside the conversation.
 const HISTORY_SESSION = "s5";
 const HISTORY_LENGTH = 300;
 
@@ -370,9 +373,8 @@ for (const tools of ["hidden", "shown"] as const) {
       await click(rowFor, "session 3's row");
       const m = main(root);
       one(m, (e) => e.hasClass("conversation"), "conversation");
-      if (tools === "shown") {
-        const control = elements(m).find((e) => e.localName === "button" && e.getAttribute("aria-pressed") === "false" && e.textContent.includes("Ctrl+O"));
-        await click(control, "the tool-call control");
+      if (tools === "hidden") {
+        await chooseIn(m, HIDE_TOOLS, (el) => click(el, "the menu's tool calls"));
       }
       const bursts = elements(m).filter((e) => e.hasClass("burst"));
       assert.equal(bursts.length > 0, tools === "shown", `the tool calls are ${tools}`);
@@ -382,19 +384,19 @@ for (const tools of ["hidden", "shown"] as const) {
   });
 }
 
-test("a conversation with a long step history stops at its last item, and so does the history", async (t) => {
+test("a pane with a long step history stops at its last step, and the conversation beside it at its last item", async (t) => {
   await withPage(t, "tree", async (root) => {
     const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
     await click(rowFor, "session 5's row");
     const m = main(root);
-    const list = one(m, (e) => e.localName === "ol" && e.hasClass("step-history-list"), "step history list");
+    const list = one(root, (e) => e.hasClass("pane-body"), "pane's content");
     assert.equal(
-      elements(list).filter((e) => e.localName === "li").length,
+      elements(list).filter((e) => e.hasClass("step-row")).length,
       HISTORY_LENGTH,
       "every entry is drawn",
     );
     checkEnd(list, "the step history");
-    checkEnd(m, "the conversation with a long step history");
+    checkEnd(m, "the conversation beside a long step history");
     checkEnd(rail(root), "the rail beside the conversation");
   });
 });

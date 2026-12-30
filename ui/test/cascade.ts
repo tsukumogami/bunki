@@ -80,7 +80,7 @@ interface Selector {
   weight: number;
 }
 
-const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child", ":empty"]);
+const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":focus-within", ":first-child", ":last-child", ":empty"]);
 
 function readCompound(text: string): { compound: Compound; weight: number } {
   const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [], has: [] };
@@ -263,7 +263,7 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
     ".main:has(.conversation) > .conversation": "overflow-y: auto; scroll-padding-bottom: 2.5rem",
     // So its parts stand at their full height, with nothing cut off.
-    ".conversation-top, .conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
+    ".conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
     // The messages take up the empty room, and never less than they need.
     ".conversation-view": "flex: 1 0 auto; min-height: 0",
     ".conversation-column": "display: flex; flex-direction: column",
@@ -286,15 +286,26 @@ export function readSheet(css: string, file: string): Sheet {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion, what LOW_RULES lists, or the room and the
-    // sheet's corners in a narrow or a low window. Any other condition, and any
-    // other property in such a window, could change what an element looks like,
-    // so it's added here before the page uses it. The tests ask with a pointer
-    // that hovers, so the rules for none are left out.
+    // Nothing here asks about these, so readSheet leaves them out:
+    // - what LOW_RULES lists;
+    // - the room and the sheet's corners in a narrow or a low window;
+    // - the shadows of what floats (the menu, the words over the header, the
+    //   removal question), in the dark setting, which are boxes before and after
+    //   it, and no element's;
+    // - motion, and a pointer that doesn't hover, since the tests ask with one
+    //   that does. The rules under "(hover: none), (any-pointer: coarse)" are
+    //   left out only because rail.test.tsx reads them, so neither goes without
+    //   the other.
+    // Any other condition, and any other property under these, could change what
+    // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {
       const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
-      if (!low && !room && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)") {
+      const shadows =
+        node.media === "(prefers-color-scheme: dark)" &&
+        node.selectors.every((text) => /^\.(more-menu|head-tip|remove-card)::(before|after)$/.test(text)) &&
+        node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
+      if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)" && node.media !== "(hover: none), (any-pointer: coarse)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
       }
       return [];

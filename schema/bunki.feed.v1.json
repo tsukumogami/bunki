@@ -314,6 +314,46 @@
             "^needs/.+$": {
               "additionalProperties": false,
               "properties": {
+                "elsewhere": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "identity": {
+                        "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$",
+                        "type": "string"
+                      },
+                      "waiting_on": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "session",
+                              "person",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "identity",
+                      "waiting_on"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "family_unread": {
                   "type": "boolean"
                 },
@@ -325,6 +365,9 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "key": {
+                              "type": "string"
+                            },
                             "label": {
                               "type": "string"
                             },
@@ -341,6 +384,9 @@
                               "type": "string"
                             },
                             "meaning_shortened": {
+                              "type": "boolean"
+                            },
+                            "own_words": {
                               "type": "boolean"
                             }
                           },
@@ -462,6 +508,9 @@
                                   ],
                                   "type": "object"
                                 },
+                                "key": {
+                                  "type": "string"
+                                },
                                 "label": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -480,6 +529,9 @@
                                     "text"
                                   ],
                                   "type": "object"
+                                },
+                                "own_words": {
+                                  "type": "boolean"
                                 },
                                 "reason": {
                                   "additionalProperties": false,
@@ -652,6 +704,13 @@
                 },
                 "read_failed": {
                   "type": "boolean"
+                },
+                "settled": {
+                  "items": {
+                    "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$",
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "slow": {
                   "type": "boolean"

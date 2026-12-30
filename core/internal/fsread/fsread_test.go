@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -155,6 +156,46 @@ func TestReadSmall(t *testing.T) {
 	}
 }
 
+// A file that opens and then can't be read gives an error and no content. Linux has
+// one: a process's own memory, which nothing is mapped at the start of.
+func TestReadPrivateOfAFileThatFailsToRead(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("no such file here")
+	}
+	if got, err := ReadPrivate("/proc/self/mem", 64); err == nil || got != nil {
+		t.Errorf("ReadPrivate = %d bytes, %v; want an error and none", len(got), err)
+	}
+}
+
+func TestReadPrivateReadsOnlyAFileOfItsOwnersAlone(t *testing.T) {
+	path := writeFile(t, "{}")
+	for mode, private := range map[os.FileMode]bool{0o600: true, 0o400: true, 0o640: false, 0o604: false, 0o620: false, 0o601: false} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ReadPrivate(path, 64)
+		if private && (err != nil || string(got) != "{}") {
+			t.Errorf("mode %o: %q, %v", mode, got, err)
+		}
+		if !private && (!errors.Is(err, ErrNotPrivate) || got != nil) {
+			t.Errorf("mode %o: %q, %v; want ErrNotPrivate", mode, got, err)
+		}
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPrivate(path, 1); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over the limit: %v", err)
+	}
+	link := filepath.Join(t.TempDir(), "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPrivate(link, 64); err == nil {
+		t.Error("ReadPrivate followed a final symlink")
+	}
+}
+
 func TestListKeepsRegularFilesWithTheSuffix(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"b.json", "a.json", "notes.txt"} {
@@ -275,5 +316,47 @@ func TestDirsKeepsOnlyDirectories(t *testing.T) {
 	}
 	if _, err := Dirs(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("got %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestEnds(t *testing.T) {
+	path := writeFile(t, "abcdefgh")
+	for _, c := range []struct {
+		each       int
+		head, tail string
+	}{
+		{3, "abc", "fgh"},
+		{4, "abcdefgh", ""},
+		{5, "abcdefgh", ""},
+	} {
+		head, tail, err := Ends(path, 8, c.each)
+		if err != nil || string(head) != c.head || string(tail) != c.tail {
+			t.Errorf("the ends of %d bytes are %q and %q (%v), want %q and %q", c.each, head, tail, err, c.head, c.tail)
+		}
+	}
+}
+
+func TestEndsRefuses(t *testing.T) {
+	path := writeFile(t, "abcdefgh")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		path string
+		size int64
+	}{
+		"a file with more":  {path, 7},
+		"a file with less":  {path, 9},
+		"a link":            {link, 8},
+		"a folder":          {filepath.Dir(path), 8},
+		"a file that isn't": {path + "x", 8},
+	} {
+		if head, tail, err := Ends(c.path, c.size, 2); err == nil || head != nil || tail != nil {
+			t.Errorf("%s gives %q and %q (%v), want an error alone", name, head, tail, err)
+		}
+	}
+	if _, _, err := Ends(path, 7, 2); !errors.Is(err, ErrSize) {
+		t.Errorf("another size gives %v, want ErrSize", err)
 	}
 }

@@ -105,33 +105,36 @@ function text(html: string | undefined): string | undefined {
   return html?.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
-// line is what a row's title says its session waits for: the one line of it
-// that isn't the name, the workspace, who started it or when, nor the state's
-// word, which a waiting row's title says whole on a line of its own.
+// line is what a row's description says its session waits for: all that stands
+// before when it was started.
 function line(rowHtml: string): string | undefined {
-  const said = (text(/ title="([^"]*)"/.exec(rowHtml)?.[1]) ?? "").split("\n");
-  const rest = said.slice(1).filter((l) => l !== "ws" && l !== "Waiting on you" && !l.startsWith("Started "));
-  assert.ok(rest.length <= 1, `more than one line about the wait: ${rest.join(" | ")}`);
+  const said = text(/ aria-description="([^"]*)"/.exec(rowHtml)?.[1]) ?? "";
+  const start = said.indexOf("Started ");
+  assert.ok(start >= 0, `no word of when it started: ${said}`);
+  const about = said.slice(0, start).trim();
+  if (about === "") {
+    return undefined;
+  }
   // The row itself has no room for it, so it doesn't draw it.
-  assert.ok(rest[0] === undefined || !(text(rowHtml.replace(/ title="[^"]*"/g, "")) ?? "").includes(rest[0]), `the row draws ${rest[0]}`);
-  return rest[0];
+  assert.ok(!(text(rowHtml.replace(/ aria-description="[^"]*"/g, "")) ?? "").includes(about), `the row draws ${about}`);
+  return about;
 }
 
 function markClass(html: string): string | undefined {
   return /<span class="mark (?:compact )?(mark-[a-z-]+)"/.exec(html)?.[1];
 }
 
-test("a rail row says its wait line in its title, not on the row, with the wait's mark", () => {
+test("a rail row says its wait in its description, not on the row, with the wait's mark", () => {
   const html = rail(shown());
-  assert.equal(line(row(html, "checker")), "Waiting on checks: build");
+  assert.equal(line(row(html, "checker")), "Goes on by itself when the checks finish.");
   assert.equal(markClass(row(html, "checker")), "mark-wait");
-  assert.equal(line(row(html, "asker")), "Waiting on you: Ask Pick a port +1 more");
+  assert.equal(line(row(html, "asker")), "Asks you a question.");
   assert.equal(markClass(row(html, "asker")), "mark-asks");
 });
 
 test("a harness hold keeps Waiting on you and says what it holds on, whatever its wait answer", () => {
   const html = rail(shown());
-  assert.equal(line(row(html, "holder")), "Permission prompt");
+  assert.equal(line(row(html, "holder")), "Asks for permission.");
   assert.equal(markClass(row(html, "holder")), "mark-asks");
 });
 
@@ -148,21 +151,25 @@ test("a read that can't tell says so under the harness mark; an unarmed wait sho
   assert.equal(line(row(html, "plain")), undefined);
   assert.equal(markClass(row(html, "plain")), "mark-replied");
   const failed = rail(shown(new Map([...reads, ["stale", { state: "failed" }]])));
-  assert.equal(line(row(failed, "stale")), CANT_TELL);
+  assert.equal(line(row(failed, "stale")), `${CANT_TELL}.`);
 });
 
-test("the header is named by the session's name, its mark word and its line, and lists the whole wait", () => {
+test("the header is named by the session's name, its mark word and its line, and the whole wait is listed after the messages, right before the cards", () => {
   const wait = shown().get("checker");
-  const html = renderToStaticMarkup(<Conversation name="checker" mark="your_turn" wait={wait} conversation={null} state="loading" />);
+  const html = renderToStaticMarkup(<Conversation name="checker" mark="your_turn" wait={wait} conversation={null} state="loading" card={<section>A card</section>} />);
   const header = /<header[^>]*>.*<\/header>/.exec(html)?.[0] ?? "";
   const ids = (/aria-labelledby="([^"]*)"/.exec(header)?.[1] ?? "").split(" ");
   assert.equal(ids.length, 3);
-  const byId = (id: string) => new RegExp(`id="${id.replace(/[:]/g, "\\$&")}"[^>]*>([^<]*)<`).exec(header)?.[1];
+  // The line stands under the header, and names the list of the items.
+  const lines = /<div class="conversation-top".*/.exec(html)?.[0] ?? "";
+  const byId = (id: string) => new RegExp(`id="${id.replace(/[:]/g, "\\$&")}"[^>]*>([^<]*)<`).exec(header + lines)?.[1];
   assert.deepEqual(ids.map(byId), ["checker", "Will resume", "Waiting on checks: build"]);
   assert.match(header, /role="group"/);
-  const items = [...header.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
-  assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5m"]);
-  assert.match(header, /<li class="conversation-wait-recorded">Recorded 5m<\/li>/);
+  assert.match(lines, new RegExp(`<div class="conversation-own"></div><ul class="conversation-wait-items" aria-labelledby="${ids[2]}">.*?</ul><div class="conversation-cards"><section>A card</section>`));
+  assert.ok(lines.indexOf("conversation-column") < lines.indexOf("conversation-wait-items"), "it scrolls with the messages");
+  const items = [...lines.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
+  assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5 min"]);
+  assert.match(lines, /<li class="conversation-wait-recorded">Recorded 5 min<\/li>/);
 });
 
 test("a header with no wait line is named by its name and mark word alone", () => {
@@ -192,5 +199,5 @@ test("wait answers never move a row or change the count over the list", () => {
     assert.equal(count(html), count(first));
   }
   const unreadable = rail(shown(new Map([...reads, ["asker", { state: "read", doc: { status: "unreadable" } } as WaitRead]])));
-  assert.equal(line(row(unreadable, "asker")), CANT_TELL);
+  assert.equal(line(row(unreadable, "asker")), `${CANT_TELL}.`);
 });

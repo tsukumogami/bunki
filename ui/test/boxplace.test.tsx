@@ -12,8 +12,11 @@ import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
 import { ANSWER_ABOVE } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
-import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
-import { NEWEST_MESSAGES, WAITING_ON_YOU } from "../src/Conversation";
+import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList, WaitDoc } from "../src/types";
+import { WAIT_CYCLE_MS } from "../src/waits";
+import { NEWEST_MESSAGES, RECORD_GONE, WAITING_ON_YOU } from "../src/Conversation";
+import { SHOW_LESS } from "../src/CutText";
+import { SHOW_ALL } from "../src/OpenAsk";
 import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut } from "./column";
 import { elements, FakeElement, FakeEvent, type FakeNode, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -26,9 +29,13 @@ const { createRoot } = await import("react-dom/client");
 Reflect.set(globalThis, "requestAnimationFrame", () => 1);
 Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
+// HEADER is the header's height. It stands over what scrolls, on a low window too.
+const HEADER = 63;
+
 // HEIGHTS is each part's height, by class.
 const HEIGHTS: [string, number][] = [
-  ["conversation-head", 100],
+  ["conversation-head", HEADER],
+  ["conversation-top", 40],
   ["held", 40],
   ["question-done", 50],
   ["question-card", 500],
@@ -45,9 +52,6 @@ const HEIGHTS: [string, number][] = [
 ];
 
 function kindOf(el: FakeElement): string {
-  if (el.hasClass("conversation-top")) {
-    return "conversation-head";
-  }
   if (el.getAttribute("data-item") !== null) {
     return "item";
   }
@@ -125,6 +129,8 @@ class Page {
   // answer is what a send gets, and posted what the page sent, to any path.
   answer: unknown = { result: "delivered" };
   posted: string[] = [];
+  // wait is what koto says the session waits for, when it says anything.
+  wait: WaitDoc | undefined;
 
   constructor(
     public doc: Partial<ConversationDoc>,
@@ -153,6 +159,9 @@ class Page {
       }
       const list: TaskList = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.listed ? [entry] : [] };
       return json(list);
+    }
+    if (input === "/api/tasks/t-a/wait" && this.wait !== undefined) {
+      return json(this.wait);
     }
     if (this.listed && input.startsWith("/api/tasks/t-a/conversation")) {
       return json({ schema: "bunki.conversation/v1", task: { id: "t-a", name: "alpha" }, status: "ok", items: [], start: "0", end: "1", ...this.doc });
@@ -615,6 +624,22 @@ test("the button over the column's end shows once the end is out of view, names 
   });
 });
 
+for (const [name, shown] of [["last message", {}], ...CARDS] as const) {
+  test(`at the end no button to the newest end lies over the ${name}, and scrolled up from there one shows`, async (t) => {
+    await withPage(t, { items: items(20), ...shown }, async (page) => {
+      const last = "question" in shown ? page.shown("question-card") : "card" in shown ? page.shown("permission-card") : page.item("m19");
+      assert.equal(page.fromEnd(), 0);
+      assert.ok(page.within(last), "all of it is in view");
+      assert.ok(page.newest() === undefined, `at the end: ${page.newest()?.textContent}`);
+      const end = page.column().scrollTop;
+      await page.scrollTo(300);
+      assert.equal(page.newest()?.textContent, name === "last message" ? NEWEST_MESSAGES : WAITING_ON_YOU);
+      await page.scrollTo(end);
+      assert.ok(page.newest() === undefined, `at the end again: ${page.newest()?.textContent}`);
+    });
+  });
+}
+
 // long is a question with enough options to keep its buttons well under its start.
 const long: Question = {
   ...question,
@@ -1035,23 +1060,36 @@ test("scrolled up, something opened in a message cut by the upper edge opens dow
 });
 
 for (const [what, lost, says] of [
-  ["deleted", { status: "nothing_recorded" }, "Nothing recorded yet."],
+  ["deleted", { status: "nothing_recorded" }, RECORD_GONE],
   ["unreadable", { status: "unreadable", error: "it isn't JSON" }, "Couldn't read this session's record: it isn't JSON"],
 ] as const) {
   test(`a record that's ${what} while its conversation is open: the sentence shows over the box, what was typed stays, and the end shows once it's back`, async (t) => {
     await withPage(t, { items: items(30) }, async (page) => {
       await page.type("half a thought");
-      await page.scrollTo(100);
       const field = page.field();
       const box = page.top(field);
       await page.poll(lost);
       const notice = elements(page.column()).find((e) => e.localName === "p" && e.textContent === says);
       assert.ok(notice !== undefined && page.within(notice), page.text());
       assert.ok(page.field() === field && page.typed() === "half a thought" && page.top(field) === box, "the box, its place and its text stay");
+      assert.ok(page.within(page.item("m29")), "the newest message stays over the sentence");
       assert.ok(page.newest() === undefined, "nothing is further down");
       await page.poll({ items: items(30) });
       assert.equal(page.fromEnd(), 0);
       assert.ok(page.within(page.item("m29")), "the newest message shows");
+    });
+  });
+
+  test(`a record that's ${what} while someone reads further up moves nothing, and the button leads to the sentence`, async (t) => {
+    await withPage(t, { items: items(30) }, async (page) => {
+      await page.scrollTo(100);
+      const read = page.top(page.item("m2"));
+      await page.poll(lost);
+      assert.equal(page.top(page.item("m2")), read, "the line being read stays");
+      assert.equal(page.newest()?.textContent, NEWEST_MESSAGES);
+      await page.fire(page.newest()!, "click");
+      const notice = elements(page.column()).find((e) => e.localName === "p" && e.textContent === says);
+      assert.ok(notice !== undefined && page.within(notice), page.text());
     });
   });
 }
@@ -1061,8 +1099,8 @@ for (const [what, lost, says] of [
 const LOW_VIEW = 320;
 const SEEN = LOW_VIEW - STRIP;
 
-// withLow opens a conversation in a low window, where the header, the column and
-// the box scroll as one.
+// withLow opens a conversation in a low window, where the lines, the column and
+// the box scroll as one under the header.
 async function withLow(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>): Promise<void> {
   await withPage(t, start, async (page) => {
     await page.sized(true, LOW_VIEW);
@@ -1092,20 +1130,20 @@ test("on a low window a conversation shows its end over the strip, follows it, a
   });
 });
 
-// The header is as tall as what's in it here, and a removal's notice as tall as
-// the test says.
+// The lines under the header are as tall as what's in them here, and a removal's
+// notice as tall as the test says.
 const withNotice = (tall: number): Heights => (el) => {
   if (el.hasClass("remove-notice")) {
     return tall;
   }
-  return el.hasClass("conversation-top") ? undefined : el.localName === "header" ? 100 : heightOf(el);
+  return el.hasClass("conversation-top") ? undefined : heightOf(el);
 };
 
 for (const [what, answer] of [
-  ["a refusal", { result: "refused", reason: "unpushed-work", sentence: "niwa didn't remove it.", detail: "", declined: [] }],
+  ["a refusal", { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "", declined: [] }],
   ["bunki can't tell", { result: "unreadable", sentence: "x", declined: [] }],
 ] as const) {
-  for (const [where, from] of [["at the header", 0], ["in the middle", 900], ["at the end", undefined]] as const) {
+  for (const [where, from] of [["at the start", 0], ["in the middle", 900], ["at the end", undefined]] as const) {
     for (const tall of [60, 400]) {
       test(`on a low window a removal's notice shows and stays as more arrives: ${what}, ${tall} high, the person ${where}`, async (t) => {
         await withPage(t, { items: items(20) }, async (page) => {
@@ -1114,11 +1152,12 @@ for (const [what, answer] of [
           if (from !== undefined) {
             await page.wholeTo(from);
           }
-          await page.fire(page.shown("remove-session"), "click");
+          await page.fire(page.shown("head-button"), "click");
+          await page.fire(page.shown("more-remove"), "click");
           await page.fire(page.shown("remove-danger"), "click");
           await settle();
           const at = () => page.layout.rect(page.shown("remove-notice"));
-          const shows = (when: string) => assert.ok(tall > SEEN ? at().top === 0 : at().top >= 0 && at().bottom <= SEEN, `${when}: ${JSON.stringify(at())}`);
+          const shows = (when: string) => assert.ok(tall > SEEN - HEADER ? at().top === HEADER : at().top >= HEADER && at().bottom <= SEEN, `${when}: ${JSON.stringify(at())}`);
           shows("as it comes");
           const first = at();
           await page.poll({ items: items(23) });
@@ -1135,12 +1174,13 @@ test("on a low window a removal's notice stays when all of a short conversation 
   await withPage(t, { items: items(1) }, async (page) => {
     await page.sized(true, 600);
     page.answer = { result: "unreadable", sentence: "x", declined: [] };
-    await page.fire(page.shown("remove-session"), "click");
+    await page.fire(page.shown("head-button"), "click");
+    await page.fire(page.shown("more-remove"), "click");
     await page.fire(page.shown("remove-danger"), "click");
     await settle();
     const at = () => page.layout.rect(page.shown("remove-notice"));
     const first = at();
-    assert.ok(first.top >= 0 && page.whole().scrollTop === 0, "all of it shows");
+    assert.ok(first.top >= HEADER && page.whole().scrollTop === 0, "all of it shows");
     await page.poll({ items: items(1) });
     await page.poll({ items: items(8) });
     assert.deepEqual(at(), first, "new messages");
@@ -1156,7 +1196,7 @@ test("on a low window a waiting card taller than what can be seen shows from its
   await withLow(t, { items: items(20) }, async (page) => {
     await page.poll({ items: items(20), card });
     const at = () => page.layout.rect(page.shown("permission-card"));
-    assert.equal(at().top, 0, "it shows from its start");
+    assert.equal(at().top, HEADER, "it shows from its start");
     await page.wholeTo(page.whole().scrollTop + at().bottom - SEEN);
     assert.equal(at().bottom, SEEN);
     await page.poll({ items: items(23), card });
@@ -1171,7 +1211,7 @@ test("on a low window a card that arrives while the person types moves neither t
     dom.document.activeElement = field;
     await page.type("half a");
     const at = page.top(field);
-    assert.ok(at >= 0 && page.layout.rect(field).bottom <= SEEN, "the field is in view");
+    assert.ok(at >= HEADER && page.layout.rect(field).bottom <= SEEN, "the field is in view");
     await page.poll({ items: items(22) });
     assert.equal(page.top(field), at, "messages go up from the box");
     const lines = page.line();
@@ -1194,7 +1234,7 @@ test("on a low window a card that arrives while the person types moves neither t
     assert.deepEqual(page.posted, [], "nothing was answered or sent");
     await page.fire(page.newest()!, "click");
     await settle();
-    assert.equal(page.top(page.shown("permission-card")), 0, "the button leads to the card's start");
+    assert.equal(page.top(page.shown("permission-card")), HEADER, "the button leads to the card's start");
     dom.document.activeElement = dom.document.body;
   });
 });
@@ -1210,7 +1250,7 @@ test("a window dragged lower and higher again while the person types keeps the f
     for (const tall of heights) {
       await page.sized(true, tall);
       const { top, bottom } = page.layout.rect(field);
-      assert.ok(top >= 0 && bottom <= tall - STRIP, `${tall} high: the field is at ${top} to ${bottom}`);
+      assert.ok(top >= HEADER && bottom <= tall - STRIP, `${tall} high: the field is at ${top} to ${bottom}`);
       tops.push(top);
     }
     assert.deepEqual(tops, [...tops].reverse(), "it comes back the way it went");
@@ -1253,7 +1293,7 @@ test("on a low window a person who types after a card over the box went keeps th
     dom.document.activeElement = field;
     await page.type("half a");
     const at = page.top(field);
-    assert.ok(at >= 0 && page.layout.rect(field).bottom <= 580 - STRIP, "the field is in view");
+    assert.ok(at >= HEADER && page.layout.rect(field).bottom <= 580 - STRIP, "the field is in view");
     await page.poll({ items: items(4) });
     assert.equal(page.top(field), at);
     dom.document.activeElement = dom.document.body;
@@ -1282,7 +1322,7 @@ for (const [by, wide] of [
         await page.sized(low, low && by === "height" ? LOW_VIEW : VIEW);
       };
       const seen = (low: boolean) => (low ? page.layout.view - STRIP : page.layout.rect(page.column()).bottom);
-      const edge = (low: boolean) => (low ? 0 : page.layout.rect(page.column()).top);
+      const edge = (low: boolean) => (low ? HEADER : page.layout.rect(page.column()).top);
       const bottom = (el: FakeElement) => page.layout.rect(el).bottom;
       for (const low of [true, false]) {
         await cross(low);
@@ -1322,7 +1362,7 @@ test("a window that gets low while the person types keeps the field in view", as
     await page.type("half a");
     await page.sized(true, LOW_VIEW);
     const { top, bottom } = page.layout.rect(page.field());
-    assert.ok(top >= 0 && bottom <= SEEN, `the field is at ${top} to ${bottom}`);
+    assert.ok(top >= HEADER && bottom <= SEEN, `the field is at ${top} to ${bottom}`);
     dom.document.activeElement = dom.document.body;
   });
 });
@@ -1338,6 +1378,163 @@ function valueOf(selector: string, property: string, media: string | null): stri
 }
 const LOW_WINDOW = "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)";
 
+// waitOn is koto's answer for a stop that waits for n things.
+const waitOn = (n: number): WaitDoc => ({
+  status: "ok",
+  armed: true,
+  reason: "koto",
+  session: "a",
+  wait: { recorded_at: "2026-12-01T09:55:00Z", activity_hook: "seen", items: Array.from({ length: n }, (_, i) => ({ kind: "event", event: `event-${i}`, met: false })), ended_at: null },
+  needs: [],
+});
+
+// SIZES are the two windows, with the heights Chrome gives these parts there: the
+// line under the header, a line of the list and a question's card, at their
+// longest.
+const SIZES = [
+  { size: "1280x800", line: 36, each: 32, asks: 440 },
+  { size: "480x800", line: 76, each: 47, asks: 482 },
+] as const;
+
+// withWait opens a conversation of twenty items in a window 800 high, for a session
+// that has stopped with a wait for n things, or none.
+async function withWait(t: TestContext, { line, each, asks }: (typeof SIZES)[number], n: number | undefined, start: Partial<ConversationDoc>, body: (page: Page, waitFor: (n: number | undefined) => Promise<void>) => Promise<void>): Promise<void> {
+  const heights: Heights = (el) => {
+    if (el.hasClass("conversation-wait-items")) {
+      return each * el.childNodes.length;
+    }
+    if (el.hasClass("whole-text")) {
+      return 1038;
+    }
+    return el.hasClass("conversation-top") ? line : el.hasClass("question-card") ? asks : heightOf(el);
+  };
+  // The wait is read on a timer of its own.
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const page = new Page({ items: items(20), ...start }, t, 800, heights);
+  page.mark = "your_turn";
+  const say = (count: number | undefined) => (page.wait = count === undefined ? { status: "ok", armed: false, reason: "none", session: "a", wait: null, needs: [] } : waitOn(count));
+  say(n);
+  try {
+    await page.open();
+    await settle();
+    await body(page, async (count) => {
+      say(count);
+      await act(async () => t.mock.timers.tick(WAIT_CYCLE_MS));
+      await settle();
+    });
+  } finally {
+    await page.close();
+    t.mock.timers.reset();
+  }
+}
+
+const listOf = (page: Page) => page.all().find((e) => e.hasClass("conversation-wait-items"));
+const TEN = [...Array.from({ length: 8 }, (_, i) => `Waiting on: event-${i}`), "+2 more"];
+
+for (const at of SIZES) {
+  for (const [name, shown, part] of [
+    ["a question", { question }, "question-card"],
+    ["a permission request", { card }, "permission-card"],
+  ] as const) {
+    const stands = async (t: TestContext, n: number | undefined, comes: boolean): Promise<[number, number]> => {
+      let top: [number, number] = [0, 0];
+      await withWait(t, at, n, comes ? {} : shown, async (page) => {
+        if (comes) {
+          await page.poll({ items: items(20), ...shown });
+        }
+        const box = page.layout.rect(page.shown(part));
+        top = [box.top, box.bottom];
+        const list = listOf(page);
+        assert.equal(list !== undefined, n !== undefined);
+        if (list !== undefined) {
+          const said = list.childNodes.map((c) => (c as FakeElement).textContent);
+          assert.deepEqual(said.slice(0, 9), TEN);
+          assert.match(said[9] ?? "", /^Recorded /);
+          assert.equal(page.layout.rect(list).top, page.layout.rect(page.item("m19")).bottom, "right after the last message");
+          assert.equal(page.layout.rect(list).bottom, box.top, "right over the card");
+        }
+        assert.ok(page.layout.rect(page.column()).bottom <= page.top(page.field()), "the message box comes next");
+      });
+      return top;
+    };
+
+    for (const comes of [false, true]) {
+      test(`${at.size}: ${name} ${comes ? "that arrives" : "there as the session opens"} stands where it would without a list of ten things over it`, async (t) => {
+        const without = await stands(t, undefined, comes);
+        assert.deepEqual(await stands(t, 10, comes), without);
+      });
+    }
+
+    for (const up of [0, 120]) {
+      test(`${at.size}: ${name} stays where it is as the list over it comes, grows and goes${up > 0 ? ", also for a person who scrolled up" : ""}`, async (t) => {
+        await withWait(t, at, undefined, shown, async (page, waitFor) => {
+          if (up > 0) {
+            await page.scrollTo(page.column().scrollTop - up);
+          }
+          const el = page.shown(part);
+          const before = page.layout.rect(el);
+          assert.ok(before.top < page.layout.rect(page.column()).bottom, "it's in view");
+          for (const n of [2, 10, 3, undefined]) {
+            await waitFor(n);
+            assert.equal(listOf(page) !== undefined, n !== undefined);
+            assert.ok(page.shown(part) === el);
+            assert.deepEqual(page.layout.rect(el), before, `${n} things`);
+          }
+        });
+      });
+    }
+  }
+
+  test(`${at.size}: the message being read stays where it is as the list comes, grows and goes, and at the end the end stays`, async (t) => {
+    await withWait(t, at, undefined, {}, async (page, waitFor) => {
+      for (const n of [2, 10, undefined]) {
+        await waitFor(n);
+        assert.equal(page.fromEnd(), 0, `${n} things: the list shows`);
+      }
+      await page.scrollTo(500);
+      const read = page.top(page.item("m6"));
+      for (const n of [2, 10, undefined]) {
+        await waitFor(n);
+        assert.equal(page.top(page.item("m6")), read, `${n} things`);
+      }
+    });
+  });
+
+  test(`${at.size}: all of a refusal's reason shows from its start over the list, stays there as the page reads the list and messages arrive, and going gives the end back`, async (t) => {
+    await withWait(t, at, 10, {}, async (page, waitFor) => {
+      const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+      Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+        configurable: true,
+        get(this: FakeElement) {
+          return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+        },
+      });
+      const button = (label: string) => page.all().find((e) => e.localName === "button" && e.textContent === label) as FakeElement;
+      page.answer = { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "a long reason", declined: [] };
+      for (const name of ["head-button", "more-remove", "remove-danger"]) {
+        await page.fire(page.shown(name), "click");
+      }
+      await settle();
+      assert.equal(page.fromEnd(), 0);
+      await page.fire(button(SHOW_ALL), "click");
+      const whole = page.shown("whole-text");
+      const from = () => page.top(whole) - page.layout.rect(page.column()).top;
+      assert.equal(from(), 0, "its start is at the upper edge");
+      assert.equal(page.layout.rect(whole).bottom, page.top(listOf(page)!), "the list comes after it");
+      await page.poll({ items: items(20) });
+      await page.poll({ items: items(23) });
+      await waitFor(3);
+      assert.ok(page.shown("whole-text") === whole);
+      assert.equal(from(), 0, "it stays");
+      await page.fire(button(SHOW_LESS), "click");
+      assert.ok(page.shown("whole-text") === undefined);
+      assert.equal(page.fromEnd(), 0, "the end shows, not what stood far above");
+      await page.poll({ items: items(25) });
+      assert.equal(page.fromEnd(), 0, "and is followed again");
+    });
+  });
+}
+
 test("the strip on a low window is as high as what the browser keeps clear of it, and as the room after Send", () => {
   const strip = valueOf(".conversation > .to-newest::before", "height", null);
   assert.equal(strip, `${STRIP / 16}rem`);
@@ -1345,9 +1542,8 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
 });
 
-test("the header takes at most 30 percent of a conversation, the box 50 and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
+test("the message box takes at most 50 percent of a conversation and a notice over it 40, each scrolling to its end, the box gives way when the rest needs the room, and on a low window only the conversation scrolls", () => {
   for (const [part, most] of [
-    [".conversation-top", "30%"],
     [".conversation-foot", "50%"],
     [".main:has(.conversation) > .notice", "40%"],
     [".main:has(.conversation) > .remove-notice", "40%"],
@@ -1355,7 +1551,13 @@ test("the header takes at most 30 percent of a conversation, the box 50 and a no
     assert.equal(valueOf(part, "max-height", null), most, part);
     assert.equal(valueOf(part, "overflow-y", null), "auto", part);
   }
-  for (const part of [".conversation-top", ".conversation-column", ".conversation-foot"]) {
+  // The lines over the messages don't give way, so the box's part does, down to
+  // nothing if it must: it scrolls. With "none" Send would stand under the window's
+  // edge. This reads the styles; that Send can be reached was measured in Chrome.
+  assert.equal(valueOf(".conversation-top", "flex", null), "none");
+  assert.equal(valueOf(".conversation-foot", "flex", null), "0 1 auto");
+  assert.equal(valueOf(".conversation-foot", "min-height", null), undefined);
+  for (const part of [".conversation-column", ".conversation-foot"]) {
     assert.equal(valueOf(part, "max-height", LOW_WINDOW), "none", part);
     assert.equal(valueOf(part, "overflow-y", LOW_WINDOW), "visible", part);
   }

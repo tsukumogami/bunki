@@ -498,7 +498,8 @@ func TestFeedSchema(t *testing.T) {
 					State: pagedata.CallDone, At: at, EndedAt: at, Size: 1}}}}}},
 		store.NeedsKey("x"): store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, ReadFailed: true, Slow: true, Needs: []store.Need{
 			{Identity: need, NeedKind: "ask", Text: text, Shortened: true, FullText: "xx", NotifyText: text, RaisedAt: at, RaisedBy: store.NeedRaiser{Name: "x", ID: "x"}, Content: content,
-				Choices: []pagedata.Choice{{Label: "l", LabelShortened: true, LabelFullText: "ll", Meaning: "m", MeaningShortened: true, MeaningFullText: "mm"}}}}},
+				Choices: []pagedata.Choice{{Label: "l", LabelShortened: true, LabelFullText: "ll", Meaning: "m", MeaningShortened: true, MeaningFullText: "mm"}}}},
+			Elsewhere: []store.Elsewhere{{Identity: need, WaitingOn: store.Addressee{Kind: pagedata.AddresseeSession, Name: "x", ID: "x"}}}, Settled: []string{need}},
 		store.RaiserKey("x", "some/raiser"): store.Raiser{Wait: wait},
 		store.StepsKey("x"): store.Steps{Status: pagedata.StepsRunning, Runs: []pagedata.StepRun{
 			{ID: "w", State: "s", LastActivity: at, History: []pagedata.StepEntry{{State: "s", EnteredAt: at}}}}},

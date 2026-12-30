@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -507,29 +509,67 @@ func ReleaseArgs(root string) []string {
 // fixture session's anchor.
 const ScriptNeedsReads = 5
 
+// ScriptAnswer is the option the script answers the open need with.
+const ScriptAnswer = "Ship"
+
+// answerNeed answers the open need as the page does: a look, which reads
+// what stands on the need, open, and a press of ScriptAnswer, which reads it again
+// and has koto record the answer.
+func (c Client) answerNeed(l Layout, id string, logf func(format string, args ...any)) error {
+	path := "api/tasks/" + id + "/needs/" + NeedIdentity + "/answer"
+	var look pagedata.NeedAnswer
+	if err := c.Do("GET", path, "", &look); err != nil {
+		return err
+	}
+	if !look.Buttons {
+		return fmt.Errorf("the look at %s found no settings to answer with", NeedIdentity)
+	}
+	var got pagedata.NeedAnswered
+	if err := c.Do("POST", path, `{"choice":"`+OptionKey(ScriptAnswer)+`"}`, &got); err != nil {
+		return err
+	}
+	if want := (pagedata.NeedAnswered{Schema: pagedata.NeedAnsweredSchema, Result: pagedata.AnswerRecorded}); !reflect.DeepEqual(got, want) {
+		return fmt.Errorf("the answer to %s came to %+v, want %+v", NeedIdentity, got, want)
+	}
+	logf("answered %s with %q: recorded", NeedIdentity, ScriptAnswer)
+	return nil
+}
+
+// OptionKey is the key a need's option with this label is answered by.
+func OptionKey(label string) string {
+	sum := sha256.Sum256([]byte(label))
+	return hex.EncodeToString(sum[:])
+}
+
 // readNeedsAnswers reads task id's needs five times, the fake koto giving a
 // different answer each time, and checks each document: the one open need
-// (ok with it), the same tree once the need is answered (ok with none),
-// the first answer with no covered, as a koto released before it read an
-// anchor's whole family gives it (ok with the need and family_unread),
-// koto's store_unreadable refusal with exit 3 (unreadable) and a usage
-// refusal with exit 2 (update_koto). Then it puts the first answer back.
+// (ok with it), the same tree once the need is answered (ok with no need,
+// and the questions that aren't the person's still listed), the first answer
+// with no covered, as a koto released before it read an anchor's whole family
+// gives it (ok with the need and family_unread), koto's store_unreadable
+// refusal with exit 3 (unreadable) and a usage refusal with exit 2
+// (update_koto). Then it puts the first answer back. It answers the need after
+// the first read (answerNeed).
 func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, args ...any)) error {
 	if err := c.readNeeds(id); err != nil {
 		return err
 	}
 	logf("read the task's needs: ok, %s", NeedIdentity)
+	if err := c.answerNeed(l, id, logf); err != nil {
+		return err
+	}
 	doc := func(status string) pagedata.Needs {
 		return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: status, Needs: []pagedata.Need{}}
 	}
-	ownTree := WantNeeds(id)
+	cleared, ownTree := WantNeeds(id), WantNeeds(id)
+	cleared.Needs = []pagedata.Need{}
 	ownTree.FamilyUnread = true
 	for _, r := range []struct {
 		what  string
 		reply NeedsReply
 		want  pagedata.Needs
 	}{
-		{"the need answered", NeedsReply{Stdout: NeedsCleared}, doc(pagedata.NeedsOK)},
+		{"the need answered", NeedsReply{Stdout: NeedsCleared}, cleared},
 		{"no covered in koto's answer", NeedsReply{Stdout: NeedsOwnTree}, ownTree},
 		{"koto's store unreadable, exit 3", NeedsReply{Stdout: NeedsStoreUnreadable, Exit: 3}, doc(pagedata.NeedsUnreadable)},
 		{"koto refusing the read's form, exit 2", NeedsReply{Exit: 2}, doc(pagedata.NeedsUpdateKoto)},
@@ -907,14 +947,22 @@ func WantNeeds(id string) pagedata.Needs {
 		Choices:    []pagedata.Choice{{Label: "Ship", Meaning: "confirmed"}, {Label: "Hold", Meaning: "declined"}},
 		RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + SessionID, TaskID: id},
 		AgeSeconds: NeedAge,
-	}}}
+	}}, Elsewhere: []pagedata.Elsewhere{{
+		Identity:  "anchor-" + SessionID + "/202612130002",
+		WaitingOn: pagedata.Addressee{Kind: pagedata.AddresseeSession, Name: "anchor-" + SessionID + ".child"},
+	}}, Settled: []string{"anchor-" + SessionID + "/202612120001"}}
 }
 
-// WithoutContents is doc with each need's content left out.
+// WithoutContents is doc with each need's content left out, and with it the keys
+// of the need's options, which it has once the content is read.
 func WithoutContents(doc pagedata.Needs) pagedata.Needs {
 	doc.Needs = slices.Clone(doc.Needs)
 	for i := range doc.Needs {
 		doc.Needs[i].Content = pagedata.NeedContent{}
+		doc.Needs[i].Choices = slices.Clone(doc.Needs[i].Choices)
+		for j := range doc.Needs[i].Choices {
+			doc.Needs[i].Choices[j].Key = ""
+		}
 	}
 	return doc
 }
@@ -928,8 +976,8 @@ func WantContent() pagedata.NeedContent {
 		Ask: text(NeedQuestion), Context: text("The report is ready."), Problem: text("Nobody has read the last page."),
 		Command: "open report.pdf",
 		Options: []pagedata.ContentOption{
-			{Label: *text("Ship"), Reason: text("It's due today.")},
-			{Label: *text("Hold"), Description: text("Send it tomorrow.")},
+			{Label: *text("Ship"), Reason: text("It's due today."), Key: OptionKey("Ship")},
+			{Label: *text("Hold"), Description: text("Send it tomorrow."), Key: OptionKey("Hold")},
 		},
 		Waiting: []pagedata.ShownText{*text("The release")},
 	}
@@ -948,8 +996,9 @@ func checkKotoCalls(l Layout) error {
 
 // kotoCallsProblem fails unless calls hold at least the script's reads: a
 // steps listing and the plain one after it, ScriptNeedsReads needs reads,
-// ScriptWaits' wait, raiser and mode reads, and a content read of the open
-// need. Every call is a content read of that need or ScriptWaits' own, run
+// ScriptWaits' wait, raiser and mode reads, a content read of the open
+// need, and its one answer, run from the instance right after the read of what
+// stands on the need, run from /. Every call is a content read of that need or ScriptWaits' own, run
 // from /, wherever it lands among the others; or it
 // is `session list --steps --execution-dir <instance>` or `session list
 // --execution-dir <instance>`, run from the instance, each plain one coming
@@ -967,6 +1016,8 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 	wait, raiser, mode := WaitArgs(SessionID), RaiserWaitArgs("anchor-"+SessionID), ModeArgs(SessionID)
 	plains, reads, leases, releases := 0, 0, 0, 0
 	waitReads := map[string]int{}
+	history, answer := HistoryArgs(NeedIdentity), AnswerArgs(NeedIdentity, ScriptAnswer)
+	answers := 0
 	contents := 0
 	for _, c := range calls {
 		if !isContentRead(c) {
@@ -989,6 +1040,16 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 	calls = WithoutContentReads(calls)
 	for i, c := range calls {
 		switch {
+		case slices.Equal(c.Args, history):
+			if c.Dir != "/" {
+				return fmt.Errorf("koto ran %q from %s, want it run from /", c.Args, c.Dir)
+			}
+			continue
+		case slices.Equal(c.Args, answer):
+			if i == 0 || !slices.Equal(calls[i-1].Args, history) {
+				return fmt.Errorf("koto ran %q without %q right before it", c.Args, history)
+			}
+			answers++
 		case slices.Equal(c.Args, needs), slices.Equal(c.Args, lease), slices.Equal(c.Args, release):
 			if c.Dir != "/" {
 				return fmt.Errorf("koto ran %q from %s, want it run from /", c.Args, c.Dir)
@@ -1037,6 +1098,9 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 		if got := waitReads[strings.Join(w.args, " ")]; got < w.want {
 			return fmt.Errorf("koto ran %q %d times, want at least the script's %d, from /", w.args, got, w.want)
 		}
+	}
+	if answers != 1 {
+		return fmt.Errorf("koto ran %q %d times, want the script's one", answer, answers)
 	}
 	if leases != 1 || releases != 1 {
 		return fmt.Errorf("koto took the lease %d times and released it %d times, want the script's one %q and one %q from /", leases, releases, lease, release)

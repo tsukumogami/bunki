@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { withdrawHeld, type Fetch } from "./api";
-import { nameHolds, seeks } from "./find";
+import { foundIn, seeks } from "./find";
 import { FOUND_NONE, type Find } from "./FindField";
-import { age, type Placed, type Rail } from "./lineage";
-import { Mark, StateWord, markWord } from "./Mark";
+import type { Rail } from "./lineage";
+import { Mark, StateWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import { NOTIFICATIONS_OFF } from "./notify";
 import type { RailView, RailViewStore } from "./railView";
+import { RowCard, RowCardText, useRowCards } from "./RowCard";
+import { rowSentences } from "./rowSentences";
 import { FlatList, SessionTree, StuckCount } from "./SessionTree";
 import { settles } from "./settle";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
-import { STALE_TITLE, WAITING_ON_YOU, type SessionWait, type SessionWaits } from "./waits";
+import type { SessionWaits } from "./waits";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -37,49 +39,6 @@ export { goneReason } from "./Mark";
 
 // SESSIONS heads the list of every session.
 export const SESSIONS = "Sessions";
-
-// foldedTitle says what a collapsed node's "+n" counts, and, when holds is
-// set, that the selected session is among them.
-export function foldedTitle(n: number, holds = false): string {
-  if (holds) {
-    return n === 1 ? "1 session hidden below, the selected session" : `${n} sessions hidden below, the selected session among them`;
-  }
-  return n === 1 ? "1 session hidden below" : `${n} sessions hidden below`;
-}
-
-// rowTitle is what a row says when the pointer rests on it, and what assistive
-// technology reads after its name: everything its one line has no room for,
-// a line each. The name comes first, whole, since the row may cut it short.
-// Then the workspace, what the session waits for, why it can't take messages,
-// who started it and when. It leaves the state's word to the row, but for
-// Waiting on you, which a deep row cuts short: onYou says the session is in
-// that state, and the title then says so once, in the wait's own line when
-// that begins with it.
-export function rowTitle({ task, workspace, starter }: Placed, wait: SessionWait | undefined, ago: string, onYou: boolean): string {
-  const parts = [task.name];
-  if (workspace !== "") {
-    parts.push(workspace);
-  }
-  if (onYou && wait?.line?.startsWith(WAITING_ON_YOU) !== true) {
-    parts.push(WAITING_ON_YOU);
-  }
-  if (wait?.line !== undefined) {
-    parts.push(wait.line);
-    if (wait.stale === true) {
-      parts.push(STALE_TITLE);
-    }
-  }
-  if (task.can_message === false && task.message_sentence !== undefined && task.message_sentence !== "") {
-    parts.push(task.message_sentence);
-  }
-  if (starter !== undefined) {
-    parts.push(starter.kind === "person" ? "Started by you" : `Started by ${starter.name}`);
-  }
-  if (ago !== "") {
-    parts.push(ago === "now" ? "Started just now" : `Started ${ago} ago`);
-  }
-  return parts.join("\n");
-}
 
 // TaskListHeader is the line over the rows, which stays while they scroll: the
 // list's heading and the control that chooses between the tree and the flat
@@ -134,7 +93,7 @@ interface Props {
   // Overview alike.
   rail: Rail;
   // waits holds what each stopped session's wait says, by session id: the
-  // mark it draws in place of the harness mark and the line in its title.
+  // mark it draws in place of the harness mark and what its card says of it.
   // A session it doesn't hold, or one with no line, has none.
   waits?: SessionWaits | undefined;
   // untold are the sessions whose state isn't known yet after a lost
@@ -210,31 +169,37 @@ export function TaskList({
   const at = now ?? Date.now();
   const { arranged, band } = rail;
   const seeking = find !== undefined && seeks(find.text);
-  const found = seeking ? arranged.flat.filter(({ task }) => nameHolds(task.name, find.text)) : arranged.flat;
+  const found = seeking ? foundIn(arranged.flat, find.text) : arranged.flat;
 
   // row is one session's button, the same wherever it's drawn: the mark's
   // shape, the name and the state's word, on one line of one height, whatever
   // the session waits for. The name gives way when there's no room; the word
-  // doesn't. The rest is in its title. The flat run gives the workspace's
+  // doesn't. The rest is in its card and its description. The flat run gives the workspace's
   // name when it holds several, since its rows sit under no group, and a
   // collapsed tree node says how many sessions it hides, and how many of them
   // are Stuck. One that hides the selected session is marked, so the selection
   // doesn't vanish without a trace when its row is folded away.
-  const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false, stuck = 0) => {
+  const cards = useRowCards();
+  const several = arranged.groups.length > 1;
+  const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false, stuck = 0, under?: number) => {
     const wait = waits?.get(t.id);
     const cantTell = lost || untold?.has(t.id) === true;
     const placed = arranged.placed.get(t.id) ?? { task: t, workspace: workspace ?? "" };
-    return (
+    const facts = { placed, wait, cantTell, several, under, hidden: folded !== undefined, holds, stuck, now: at };
+    const open = cards.open === t.id;
+    const button = (
       <button
         type="button"
-        className={t.id === selected ? "task selected" : holds ? "task holds-selected" : "task"}
+        className={`task${folded === undefined ? "" : " closed"}${t.id === selected ? " selected" : holds ? " holds-selected" : ""}`}
         aria-current={t.id === selected ? "true" : undefined}
-        title={rowTitle(placed, wait, age(t.created, at), markWord(t, cantTell, wait?.mark) === WAITING_ON_YOU)}
+        aria-description={rowSentences(facts, "full") || undefined}
+        ref={open ? cards.row : undefined}
         onClick={() => onSelect(t.id)}
+        {...cards.on(t.id)}
         {...settles(`row:${t.id}`)}
       >
         <Mark task={t} lost={cantTell} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
-        {workspace !== undefined && arranged.groups.length > 1 && (
+        {workspace !== undefined && several && (
           <>
             {" "}
             <span className="task-workspace">{workspace}</span>
@@ -243,9 +208,7 @@ export function TaskList({
         {folded !== undefined && (
           <>
             {" "}
-            <span className="task-folded" title={foldedTitle(folded, holds)}>
-              +{folded}
-            </span>
+            <span className="task-folded">+{folded}</span>
           </>
         )}
         {stuck > 0 && (
@@ -256,6 +219,16 @@ export function TaskList({
         )}{" "}
         <StateWord task={t} lost={cantTell} wait={wait?.mark} />
       </button>
+    );
+    return (
+      <>
+        {button}
+        {open && (
+          <RowCard id={t.id} cards={cards}>
+            <RowCardText task={t} lost={cantTell} wait={wait?.mark} sentences={rowSentences(facts, "short")} />
+          </RowCard>
+        )}
+      </>
     );
   };
   return (

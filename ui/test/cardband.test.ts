@@ -1,4 +1,4 @@
-// The permission card, the count and the Waiting screen's cards against the
+// The permission card, the question card, the count and the Waiting screen's cards against the
 // visual design's own rules (docs/wireframes/visual-design/index.html): the
 // card's gold top edge, surface fill and buttons, and the count's gold pill. Both sides are read as declarations, so a rule passes on its values,
 // not on how it's written.
@@ -48,27 +48,50 @@ test("the count is the design's gold pill while a session waits", () => {
 });
 
 test("a session's card on the Waiting screen takes the permission card's edges and fill", () => {
-  same(".waiting-card", designRule(".card"), ["border", "border-top", "background"]);
+  same(".waiting-card", designRule(".card"), ["border", "border-top", "border-radius", "background", "padding", "box-shadow"]);
 });
 
-test("the permission card takes the design's gold top edge, surface fill, border, corners and buttons", () => {
+test("the permission card and the question card take the design's gold top edge, surface fill, border, corners and buttons", () => {
   const card = designRule(".card");
-  assert.equal(card.get("border-top"), "4px solid var(--waiting-fill)");
-  same(".permission-card", card, ["border", "border-top", "border-radius", "background", "padding", "max-width", "box-shadow"]);
+  assert.equal(card.get("border-top"), "3px solid var(--waiting-fill)");
+  for (const asks of [".permission-card", ".question-card"]) {
+    same(asks, card, ["border", "border-top", "border-radius", "background", "padding", "max-width", "box-shadow"]);
+    assert.equal(ours(asks).get("box-sizing"), "border-box", `${asks}'s width holds its edges, as the design's does`);
+  }
 
   const cmd = designRule(".card .cmd");
-  same(".permission-card .text", cmd, ["background", "border-radius", "font-family", "color"]);
+  same(".permission-card .text", cmd, ["background", "border", "border-radius", "padding", "font-family", "color"]);
+  same(".question-words", cmd, ["background", "border", "border-radius", "padding"]);
 
   const button = designRule(".b");
-  same(".permission-card .actions button", button, ["border", "border-radius", "background", "color", "font-weight"]);
+  same(".permission-card .actions button", button, ["border", "border-radius", "padding", "background", "color", "font-weight"]);
+  for (const other of [".question-actions button", ".cut-more button", ".to-newest button", ".waiting-open"]) {
+    same(other, button, ["border-radius", "padding", "font-weight"]);
+  }
   const allow = designRule(".b.allow");
   same(".permission-card .actions .permission-allow", allow, ["background", "color", "border-color"]);
 });
 
-test("on the card only its top edge is gold", () => {
+test("a question's words are text like the messages, in their shaded block, and only a choice's preview is in the code font", () => {
+  const face = (selector: string) => ["font-family", "font-size", "line-height"].map((p) => ours(selector).get(p));
+  const small = [undefined, "var(--t-word)", "var(--lh-word)"];
+  assert.deepEqual(face(".question-words"), [undefined, "var(--t-talk)", "var(--lh-talk)"]);
+  assert.deepEqual(face(".question-header"), small);
+  assert.deepEqual(face(".question-card .question-about"), small);
+  assert.deepEqual(face(".question-card .question-preview"), ["var(--f-mono)", "var(--t-mono)", "var(--lh-mono)"]);
+  assert.equal(ours(".question-label").get("font-weight"), "700");
+  assert.equal(ours(".question-words").get("white-space"), "pre-wrap", "spaces and line breaks show as the session wrote them");
+});
+
+// The lint lets a selector take gold for the card's class in it, so this holds
+// that no rule for a part of a card does.
+test("on a card only its top edge is gold", () => {
   const gold = /var\(--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-[a-z0-9-]+)?)\)/;
-  const golden = rules
-    .filter((r) => r.selectors.some((s) => s.includes(".permission-card")))
-    .flatMap((r) => r.declarations.filter((d) => gold.test(d.value)).map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value} }`));
-  assert.deepEqual(golden, [".permission-card { border-top: 4px solid var(--waiting-fill) }"]);
+  const golden = (card: string) =>
+    rules
+      .filter((r) => r.selectors.some((s) => s.includes(card)))
+      .flatMap((r) => r.declarations.filter((d) => gold.test(d.value)).map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value} }`));
+  for (const card of [".permission-card", ".question-card"]) {
+    assert.deepEqual(golden(card), [`${card} { border-top: 3px solid var(--waiting-fill) }`]);
+  }
 });

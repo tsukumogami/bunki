@@ -3,8 +3,10 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
+import { clock } from "../src/times";
 import { REQUESTS_IN_TERMINAL, TaskList } from "../src/TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "../src/types";
+import { ran } from "./calls";
 import { railFor } from "./railfor";
 
 const list: TaskListDoc = {
@@ -122,21 +124,22 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
     items: [
       { id: "p1", kind: "prompt", time: "2026-11-30T10:00:05.12Z", text: "Fix the export.", request: true },
       { id: "m1", kind: "message", time: "2026-11-30T10:00:20Z", text: "Reading the export code first." },
-      { id: "b1", kind: "burst", calls: 1, tools: ["Read"] },
+      ran("b1", "Read"),
       { id: "c1", kind: "closing", time: "2026-11-30T10:01:00Z", text: "The export is fixed." },
       { id: "p2", kind: "prompt", time: "2026-11-30T10:03:00Z", text: "Note it in the changelog.", request: false },
-      { id: "b2", kind: "burst", calls: 3, tools: ["Grep", "Edit"] },
+      ran("b2", "Grep", "Grep", "Edit"),
       { id: "p2:no-closing", kind: "no_closing" },
     ],
   };
-  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
+  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />);
   const order = [
     "Fix the export.",
     "Reading the export code first.",
-    "1 tool call: Read",
+    "Used Read",
     "The export is fixed.",
     "Note it in the changelog.",
-    "3 tool calls: Grep, Edit",
+    "Used Grep",
+    "Used Edit",
     "No closing message yet.",
   ];
   let at = -1;
@@ -145,11 +148,22 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
     assert.ok(next > at, `${text} should follow the item before it: ${html}`);
     at = next;
   }
-  assert.match(html, /<li data-item="b1" class="burst">1 tool call: Read<\/li>/);
-  assert.match(html, /<time datetime="2026-11-30T10:01:00Z">2026-11-30T10:01:00Z<\/time>/i);
+  assert.match(html, /<li data-item="b1" class="burst"><div class="call-rows"><ul class="call-list"><li>/);
+  assert.ok(html.toLowerCase().includes(`<time datetime="2026-11-30t10:01:00z">${clock(Date.parse("2026-11-30T10:01:00Z"))}</time>`), html);
   assert.match(html, /<time datetime="2026-11-30T10:00:05\.12Z">/i);
-  assert.ok(html.includes("Closing message"), html);
-  assert.match(html, /<li data-item="m1" class="message"><p class="label">Message <time datetime="2026-11-30T10:00:20Z">/i);
+  assert.match(html, /<li data-item="m1" class="message"><p class="message-by">The session<\/p>/);
+  assert.match(html, /<li data-item="c1" class="closing"><p class="message-by">The session<\/p>/);
+  assert.match(html, /<li data-item="p2" class="prompt"><p class="message-by">Sent to the session<\/p>/);
+});
+
+test("a run without its calls says how many there were", () => {
+  const doc: ConversationDoc = {
+    schema: "bunki.conversation/v1",
+    task: { id: "t", name: "t" },
+    status: "ok",
+    items: [{ id: "b", kind: "burst", calls: 3, tools: ["Bash"] }],
+  };
+  assert.match(renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />), /3 earlier calls aren&#x27;t shown/);
 });
 
 test("closings and tool names from the record are rendered as text", () => {
@@ -157,14 +171,14 @@ test("closings and tool names from the record are rendered as text", () => {
     ...conversation,
     items: [
       { id: "p1", kind: "prompt", text: "go", request: true },
-      { id: "b1", kind: "burst", calls: 1, tools: ["<img src=x>"] },
+      ran("b1", "<img src=x>"),
       { id: "m1", kind: "message", text: "Said <b>mid-turn</b>" },
       { id: "c1", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
     ],
   };
-  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
+  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />);
   assert.ok(html.includes("Said &lt;b&gt;mid-turn&lt;/b&gt;"), html);
-  assert.ok(html.includes("1 tool call: &lt;img src=x&gt;"), html);
+  assert.ok(html.includes("Used &lt;img src=x&gt;"), html);
   assert.ok(html.includes("Done &lt;script&gt;alert(1)&lt;/script&gt;"), html);
   assert.ok(html.includes("&lt;i&gt;t&lt;/i&gt;"), html);
   assert.ok(!html.includes("<img") && !html.includes("<script") && !html.includes("<i>"), html);
@@ -190,7 +204,7 @@ test("the page has the top bar, the rail and the main area, which opens on Overv
   assert.match(html, /class="topbar"/);
   assert.match(html, /class="column tasks"/);
   assert.match(html, /class="column main sheet"/);
-  assert.match(html, /class="column context"/);
+  assert.ok(!html.includes("pane"), "Overview has no pane beside it, and no button for one");
   assert.match(html, /<section class="overview"/);
   assert.ok(!html.includes("Select a session"), html);
 });

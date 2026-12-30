@@ -515,9 +515,9 @@ var CallKinds = []string{CallCommand, CallRead, CallChange, CallAgent, CallOther
 
 // The states of a call. Background means it was sent there and no notice of its
 // end was read; none is looked for past the end of an earlier part. Denied means
-// a person or a rule refused it, and stopped that it was interrupted, or that the
-// harness marked it cancelled, which is taken to mean called off. Unknown means
-// the record doesn't say how it ended.
+// a person or a rule refused it, and stopped that it was interrupted, or that
+// Claude Code called it off itself. Unknown means the record doesn't say how it
+// ended.
 const (
 	CallRunning    = "running"
 	CallBackground = "background"
@@ -554,6 +554,76 @@ type CallFact struct {
 	At        string   `json:"at,omitempty"`
 	EndedAt   string   `json:"ended_at,omitempty"`
 	Size      int64    `json:"size,omitempty"`
+}
+
+// CallTextSchema names the document that says what one call was given and what it
+// answered. It's read from the record each time it's asked for and never kept.
+const CallTextSchema = "bunki.call/v1"
+
+// Statuses of a call's text. CallTextNoResult is a call the record has no result
+// of, CallTextRecordGone a record that's no longer there, CallTextNotInRecord a
+// call that isn't in the record, or isn't known of in the open conversation, and
+// CallTextUnreadable a read that failed, took too long or couldn't reach far enough
+// to tell.
+const (
+	CallTextOK          = "ok"
+	CallTextNoResult    = "no_result"
+	CallTextRecordGone  = "record_gone"
+	CallTextNotInRecord = "not_in_record"
+	CallTextUnreadable  = "unreadable"
+)
+
+// CallTextStatuses are the statuses a call's text may have.
+var CallTextStatuses = []string{CallTextOK, CallTextNoResult, CallTextRecordGone, CallTextNotInRecord, CallTextUnreadable}
+
+// CallText is the bunki.call/v1 document. Session and Call are bunki's own ids, as
+// the conversation has them, and Agent is the agent of the session's whose call it is,
+// absent for one of the session's own. Result is there with CallTextOK alone, and
+// Input with that and CallTextNoResult. With CallTextUnreadable it may be there, when
+// the call was read and a line that could hold its result couldn't be.
+type CallText struct {
+	Schema  string      `json:"schema"`
+	Session string      `json:"session"`
+	Agent   string      `json:"agent,omitempty"`
+	Call    string      `json:"call"`
+	Status  string      `json:"status"`
+	Input   *CallInput  `json:"input,omitempty"`
+	Result  *CallResult `json:"result,omitempty"`
+}
+
+// CallInput is what a call was given, a part for each of its fields, in the order
+// they were given. An input of more than 256 KiB holds the first and the last 128
+// KiB of all its text.
+type CallInput struct {
+	Parts []CallPart `json:"parts"`
+}
+
+// CallPart is one field of a call's input. Label is the field's name, but "file" for
+// the file a call names, and "removed" and "added" for the two texts of each edit;
+// "input" labels an input that isn't an object, or has more than 2000 parts and is
+// given as its JSON. A name of more than 100 characters is shortened. Tail is the end
+// of a text that isn't all there, and LeftOut how many bytes are missing between Text
+// and Tail, those of whole parts left out after this one included.
+type CallPart struct {
+	Label   string `json:"label"`
+	Text    string `json:"text"`
+	Tail    string `json:"tail,omitempty"`
+	LeftOut int64  `json:"left_out"`
+}
+
+// CallResult is what a call answered. Head is all of its text, or the first 128 KiB
+// of more than 256 KiB, with the last 128 KiB in Tail and the bytes between counted
+// in LeftOut. Images counts the images it held, and Others what was neither an image
+// nor text; neither is given. RestGone is set when the harness kept the text in a
+// file of its own and that can't be read, so that Head is only what the record has of
+// it. A command that prints the harness's own words for that sets it too.
+type CallResult struct {
+	Head     string `json:"head"`
+	Tail     string `json:"tail"`
+	LeftOut  int64  `json:"left_out"`
+	Images   int    `json:"images"`
+	Others   int    `json:"others"`
+	RestGone bool   `json:"rest_gone"`
 }
 
 // Steps statuses. None means there's nothing to show: no running workflow,
@@ -633,14 +703,47 @@ var NeedKinds = []string{NeedAsk, NeedAction, NeedCheck, NeedReview}
 // out when false, is set when koto's answer named no anchors it covered:
 // a koto released before it read an anchor's whole family, which answers
 // for the anchor's own tree but leaves out the needs raised under the
-// family's later anchors, after the session was continued.
+// family's later anchors, after the session was continued. Elsewhere, only
+// with NeedsOK and left out when empty, names the tree's open questions that
+// koto says wait on somebody else, and Settled, likewise, the identities of the
+// questions it lists as settled, settled-on-intent among them, which wait on
+// nobody. Neither are needs: nothing counts them.
 type Needs struct {
-	Schema       string `json:"schema"`
-	TaskID       string `json:"task_id"`
-	Status       string `json:"status"`
-	Unread       bool   `json:"unread"`
-	FamilyUnread bool   `json:"family_unread,omitempty"`
-	Needs        []Need `json:"needs"`
+	Schema       string      `json:"schema"`
+	TaskID       string      `json:"task_id"`
+	Status       string      `json:"status"`
+	Unread       bool        `json:"unread"`
+	FamilyUnread bool        `json:"family_unread,omitempty"`
+	Needs        []Need      `json:"needs"`
+	Elsewhere    []Elsewhere `json:"elsewhere,omitempty"`
+	Settled      []string    `json:"settled,omitempty"`
+}
+
+// Elsewhere is one open question that waits on somebody other than the
+// person: koto's identity for it and whom it waits on.
+type Elsewhere struct {
+	Identity  string    `json:"identity"`
+	WaitingOn Addressee `json:"waiting_on"`
+}
+
+// The kinds of addressee: a session, by its own name or its anchor's, a
+// person who isn't the owner, or one this version of bunki can't tell.
+const (
+	AddresseeSession = "session"
+	AddresseePerson  = "person"
+	AddresseeUnknown = "unknown"
+)
+
+// AddresseeKinds are the kinds an addressee may have.
+var AddresseeKinds = []string{AddresseeSession, AddresseePerson, AddresseeUnknown}
+
+// Addressee is whom a question waits on. Name is koto's name for it, left out
+// when it can't be shown as it is, and TaskID the listed session's id when the
+// name is that session's anchor.
+type Addressee struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name,omitempty"`
+	TaskID string `json:"task_id,omitempty"`
 }
 
 // NeedIdentityPattern is koto's grammar for a need's identity, the one
@@ -724,6 +827,10 @@ type ContentOption struct {
 	Description *ShownText `json:"description,omitempty"`
 	Rule        *ShownText `json:"rule,omitempty"`
 	Standing    bool       `json:"standing,omitempty"`
+	// Key, OwnWords and Stored are as in Choice.
+	Key      string `json:"key,omitempty"`
+	OwnWords bool   `json:"own_words,omitempty"`
+	Stored   string `json:"-"`
 }
 
 // ShownText is a text from koto as the page shows it, escaped and cut as a
@@ -736,8 +843,11 @@ type ShownText struct {
 }
 
 // Choice is one of a need's options: its label and the meaning koto gives
-// it, each escaped and cut as a need's text is. Choices are shown, never
-// offered as controls.
+// it, each escaped and cut as a need's text is. Key names the option in a
+// person's answer from the page; an option without one is shown and can't be
+// given there. OwnWords says an option has none because it needs what the person
+// would write. Stored is the label as koto keeps it, which an answer gives back;
+// the page never gets it.
 type Choice struct {
 	Label            string `json:"label"`
 	LabelShortened   bool   `json:"label_shortened"`
@@ -745,6 +855,9 @@ type Choice struct {
 	Meaning          string `json:"meaning"`
 	MeaningShortened bool   `json:"meaning_shortened"`
 	MeaningFullText  string `json:"meaning_full_text,omitempty"`
+	Key              string `json:"key,omitempty"`
+	OwnWords         bool   `json:"own_words,omitempty"`
+	Stored           string `json:"-"`
 }
 
 // NeedRaiser names the session that raised a need: koto's name for it and,
@@ -908,4 +1021,111 @@ type WaitNeed struct {
 	Identity string `json:"identity"`
 	NeedKind string `json:"need_kind"`
 	Blocking bool   `json:"blocking"`
+}
+
+// NeedAnswerSchema is the "schema" value of whether a need can be answered from
+// the page, and NeedAnsweredSchema that of what came of an answer.
+const (
+	NeedAnswerSchema   = "bunki.need-answer/v1"
+	NeedAnsweredSchema = "bunki.need-answered/v1"
+)
+
+// NeedAnswer says whether bunki can hand koto a person's answer to one need.
+// Buttons is all it says: why not isn't told, since the reason would be about
+// the asking session's settings.
+type NeedAnswer struct {
+	Schema  string `json:"schema"`
+	Buttons bool   `json:"buttons"`
+}
+
+// What came of an answer. Only recorded says that this press's answer stands.
+const (
+	// AnswerRecorded: koto recorded this press's answer.
+	AnswerRecorded = "recorded"
+	// AnswerNotRecorded: this press recorded nothing. Reason says why.
+	AnswerNotRecorded = "not_recorded"
+	// AnswerAnswered: the need was no longer open before anything was sent, so
+	// nothing was.
+	AnswerAnswered = "answered"
+	// AnswerNotKnown: koto was given the answer and nothing says whether it
+	// recorded it, or koto says it applied the answer and the need doesn't show it.
+	AnswerNotKnown = "not_known"
+)
+
+// AnswerResults lists every result a press may have.
+var AnswerResults = []string{AnswerRecorded, AnswerNotRecorded, AnswerAnswered, AnswerNotKnown}
+
+// Why an answer wasn't recorded.
+const (
+	// AnswerNotChecked: bunki couldn't read whether the need is still open, so
+	// it sent nothing.
+	AnswerNotChecked = "not_checked"
+	// AnswerUpdateKoto: this koto would take the answer without checking that
+	// the asking session runs here, so nothing was sent.
+	AnswerUpdateKoto = "update_koto"
+	// AnswerPassedOn: the need waits on somebody other than the owner now, so
+	// nothing was sent.
+	AnswerPassedOn = "passed_on"
+	// AnswerSettings: the asking session's settings can't be used any more, so
+	// nothing was sent.
+	AnswerSettings = "settings"
+	// AnswerElsewhere: the asking session lives on another machine (Machine).
+	AnswerElsewhere = "elsewhere"
+	// AnswerStoreMismatch: the asking session belongs to another store than the
+	// one its instance's settings name, and koto refused the answer for it. koto
+	// doesn't refuse every such session: one opened on the local store is answered.
+	AnswerStoreMismatch = "store_mismatch"
+	// AnswerUploadOwed: something koto recorded earlier has to be uploaded
+	// first. Command is what koto says to run.
+	AnswerUploadOwed = "upload_owed"
+	// AnswerUnreachable, AnswerTimeout and AnswerThrottled: koto couldn't read
+	// where the session is kept, for now.
+	AnswerUnreachable = "unreachable"
+	AnswerTimeout     = "timeout"
+	AnswerThrottled   = "throttled"
+	// AnswerDenied: the store refused this machine.
+	AnswerDenied = "denied"
+	// AnswerUnreadable: koto couldn't make out where the session is kept, for a
+	// reason that trying again doesn't change or bunki doesn't know.
+	AnswerUnreadable = "unreadable"
+	// AnswerCopiedHome: this machine's koto folder is a copy of another's.
+	// Command is what koto says to run.
+	AnswerCopiedHome = "copied_home"
+	// AnswerOther: another answer stands, and AnswerClosed: the need was closed
+	// without one.
+	AnswerOther  = "other_answer"
+	AnswerClosed = "closed"
+	// AnswerNotTaken: koto takes no answer to the need any more, and the need
+	// read again doesn't show why.
+	AnswerNotTaken = "not_taken"
+	// AnswerRefused: koto refused the answer for any other reason, a conflict
+	// between two copies of the session among them, or couldn't be started.
+	AnswerRefused = "refused"
+)
+
+// AnswerReasons lists every reason a press may carry.
+var AnswerReasons = []string{
+	AnswerNotChecked, AnswerUpdateKoto, AnswerPassedOn, AnswerSettings, AnswerElsewhere, AnswerStoreMismatch,
+	AnswerUploadOwed, AnswerUnreachable, AnswerTimeout, AnswerThrottled, AnswerDenied, AnswerUnreadable,
+	AnswerCopiedHome, AnswerOther, AnswerClosed, AnswerNotTaken, AnswerRefused,
+}
+
+// NeedAnswered is what came of one press. TryAgain says the same press may be
+// made again. Answer is what stands on the need, when koto said. Machine is the
+// name koto gave of the machine to answer on, and Command a command of koto's
+// for the person to run; bunki never runs it. NotUploaded says the recorded
+// answer is on this machine alone until it's pushed, by Command when there is
+// one. UploadUnknown says that bunki knows of the recorded answer only from the
+// need read again, so nothing says whether it was uploaded.
+type NeedAnswered struct {
+	Schema      string     `json:"schema"`
+	Result      string     `json:"result"`
+	Reason      string     `json:"reason,omitempty"`
+	TryAgain    bool       `json:"try_again,omitempty"`
+	Answer      *ShownText `json:"answer,omitempty"`
+	Machine     string     `json:"machine,omitempty"`
+	Command     string     `json:"command,omitempty"`
+	NotUploaded bool       `json:"not_uploaded,omitempty"`
+
+	UploadUnknown bool `json:"upload_unknown,omitempty"`
 }

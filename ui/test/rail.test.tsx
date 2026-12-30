@@ -13,7 +13,6 @@ import { App } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import {
-  age,
   arrange,
   goneLast,
   needsBand,
@@ -29,7 +28,7 @@ import {
 } from "../src/lineage";
 import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
 import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
-import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
+import { HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { DispatchRole, LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { QUESTIONS_READING } from "../src/waitingCount";
 import { WaitingCount } from "../src/WaitingScreen";
@@ -119,9 +118,11 @@ function rowNames(root: FakeElement): string[] {
   return rows(root).map((r) => part(r, "task-name") ?? "");
 }
 
-// title is what a row says when the pointer rests on it, line by line.
-function title(r: FakeElement): string[] {
-  return (r.getAttribute("title") ?? "").split("\n");
+// said is what a screen reader hears of a row after its name and state, which is
+// what its card says too (rowcard.test.tsx).
+function said(r: FakeElement): string {
+  assert.equal(r.getAttribute("title"), null, "a row has no title beside its card");
+  return r.getAttribute("aria-description") ?? "";
 }
 
 function row(root: FakeElement, name: string): FakeElement {
@@ -765,21 +766,6 @@ test("a chain 50 deep draws 50 levels", async () => {
 });
 
 test("ages read now, minutes, hours and days, in entries and rows alike", async () => {
-  assert.equal(age(ago(30 * SECOND), NOW), "now");
-  assert.equal(age(ago(59 * SECOND), NOW), "now");
-  assert.equal(age(ago(MINUTE), NOW), "1m");
-  assert.equal(age(ago(9 * MINUTE), NOW), "9m");
-  assert.equal(age(ago(59 * MINUTE + 59 * SECOND), NOW), "59m");
-  assert.equal(age(ago(HOUR), NOW), "1h");
-  assert.equal(age(ago(3 * HOUR), NOW), "3h");
-  assert.equal(age(ago(23 * HOUR + 59 * MINUTE), NOW), "23h");
-  assert.equal(age(ago(DAY), NOW), "1d");
-  assert.equal(age(ago(2 * DAY), NOW), "2d");
-  assert.equal(age(ago(400 * DAY), NOW), "400d");
-  assert.equal(age(null, NOW), "", "no creation time");
-  assert.equal(age("not a time", NOW), "", "a time the page can't read");
-  assert.equal(age(ago(-HOUR), NOW), "now", "a time ahead of now");
-
   const tasks = [
     task("s30", { mark: "your_turn", created: ago(30 * SECOND) }),
     task("m9", { mark: "your_turn", created: ago(9 * MINUTE) }),
@@ -791,15 +777,14 @@ test("ages read now, minutes, hours and days, in entries and rows alike", async 
     assert.deepEqual(entryNames(root), ["s30", "m9", "h3", "d2", "none"]);
     assert.deepEqual(
       entries(root).map((e) => one(byClass(e, "overview-name"), "name").getAttribute("title")),
-      ["s30, started just now", "m9, started 9m ago", "h3, started 3h ago", "d2, started 2d ago", "none"],
+      ["s30, started just now", "m9, started 9 min ago", "h3, started 3 h ago", "d2, started 2 d ago", "none"],
       "the titles of Overview's names",
     );
     assert.deepEqual(rowNames(root), ["s30", "m9", "h3", "d2", "none"]);
-    const started = ["Started just now", "Started 9m ago", "Started 3h ago", "Started 2d ago", undefined];
-    const said = () => rows(root).map((r) => title(r).find((l) => /^Started .*(now|ago)$/.test(l)));
-    assert.deepEqual(said(), started, "the titles of the rows in the tree");
+    const started = ["Started by you, just now.", "Started by you, 9 minutes ago.", "Started by you, 3 hours ago.", "Started by you, 2 days ago.", "Started by you."];
+    assert.deepEqual(rows(root).map(said), started, "what the rows say in the tree");
     await click(control(root, "flat"));
-    assert.deepEqual(said(), started, "the titles of the rows in the flat run");
+    assert.deepEqual(rows(root).map(said), started, "what the rows say in the flat run");
     assert.ok(rows(root).every((r) => part(r, "age") === null), "a row itself says no age");
   });
 });
@@ -957,10 +942,10 @@ test("the page names workspaces from the document the new-session form reads, wi
   });
 });
 
-// The page: the title of a stopped session's row says what it waits for, from
+// The page: a stopped session's row says what it waits for, from
 // the wait read the page makes for it; a Working session's says nothing of the
 // kind and isn't read.
-test("a stopped session waiting on checks says so in its row's title and reads Will resume; a Working row's title doesn't and it isn't read", async () => {
+test("a stopped session waiting on checks says so in its row's description and reads Will resume; a Working row's doesn't and it isn't read", async () => {
   const calls: string[] = [];
   const tasks = [task("turn", { mark: "your_turn" }), task("busy", { mark: "working" })];
   const checks = {
@@ -991,9 +976,10 @@ test("a stopped session waiting on checks says so in its row's title and reads W
     });
     assert.ok(Date.now() - started < 5 * SECOND, "within one 5-second cycle");
     const turn = row(root, "turn");
-    assert.ok(title(turn).includes("Waiting on checks: build, lint"), `the row's title: ${title(turn).join(" | ")}`);
+    const goesOn = "Goes on by itself when the checks finish.";
+    assert.ok(said(turn).startsWith(goesOn), `the row says: ${said(turn)}`);
     assert.equal(turn.textContent.trim(), "turn Will resume", "the row itself is the name and the word");
-    assert.ok(!title(row(root, "busy")).some((l) => l.startsWith("Waiting")), "a Working row's title has no such line");
+    assert.ok(!/Goes on|Waiting/.test(said(row(root, "busy"))), "a Working row says nothing of the kind");
     assert.deepEqual(
       calls.filter((c) => c.endsWith("/wait")),
       ["/api/tasks/turn/wait"],
@@ -1037,7 +1023,7 @@ test("a generation of the tree steps in by the design's two lengths and nothing 
   // A selector that reaches a list or an item of the rail's tree.
   const reaches = (selector: string) => /\.task-children(?![-\w])|\.tree(?![-\w])|\.flat(?![-\w])|(?:^|[\s>+~])(?:ul|li)(?![-\w])/.test(selector);
   const sideways = rules
-    .filter((r) => r.selectors.some((s) => reaches(s) && !s.endsWith(" .task")))
+    .filter((r) => r.selectors.some((s) => reaches(s) && !/ \.task(\.closed)?$/.test(s)))
     .flatMap((r) =>
       r.declarations
         .filter((d) => /^(padding|margin)(-|$)/.test(d.property))
@@ -1162,7 +1148,11 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   // No other rule gives a row a height or lets it wrap, one for a session that
   // asks something or one for a selected row included.
   for (const r of RAIL_RULES.filter((r) => r.selectors.some((s) => /\.task(\.[a-z-]+|:[a-z-]+)*$/.test(s) && s !== ".task"))) {
-    for (const d of r.declarations.filter((d) => d.property !== "padding-left")) {
+    // A collapsed row ends 4 pixels sooner, before its small arrow, and one
+    // whose word is hidden before the large one.
+    const ends = [".task.closed", ".narrow .task.closed:has(.tree-stuck),.narrow .task-children .task.closed"];
+    const sides = (property: string) => property === "padding-left" || (property === "padding-right" && ends.includes(r.selectors.join()));
+    for (const d of r.declarations.filter((d) => !sides(d.property))) {
       assert.ok(!/^(height|min-height|max-height|padding|white-space|display|flex-wrap|line-height|border-width)/.test(d.property), `${r.selectors.join(", ")} sets ${d.property}`);
     }
   }
@@ -1178,7 +1168,7 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   assert.ok(to > from && to <= from + 1.5, `the line down ends at ${to}, its branch runs from ${from}`);
 });
 
-test("a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning", async () => {
+test("a Waiting on you row has the whole word in its text once, and a deep one shows its beginning", async () => {
   const asks = { mark: "waiting" as const, created: null, wait: { kind: "question" as const, card: false } };
   const tasks = [task("lead", { created: null }), task("middle", { created: null }), task("deep", asks), task("told", asks)];
   const tree = lineage([WS, links(link("middle", "lead"), link("deep", "middle"), link("told", "middle"))]);
@@ -1190,31 +1180,68 @@ test("a Waiting on you row says the whole word in its text and its title, and a 
       assert.equal(word.textContent, WAITING_ON_YOU, `${name}: the row's text`);
       assert.equal(one(byClass(word, "word-rest"), `${name}'s hidden part`).textContent, " on you", name);
     }
-    // Once: in a line of its own, or in the wait's line when that says it.
-    assert.deepEqual(title(row(root, "deep")).slice(0, 3), ["deep", "tsuku", WAITING_ON_YOU]);
-    assert.deepEqual(title(row(root, "told")).filter((l) => l.startsWith(WAITING_ON_YOU)), [line]);
+    // What the row says after its text doesn't say the word again, but where the
+    // wait's own line has it.
+    assert.equal(said(row(root, "deep")), "Started by middle.");
+    assert.equal(said(row(root, "told")), `${line}. Started by middle.`);
     assert.equal(byClass(row(root, "lead"), "word-rest").length, 0, "another state's word has no part to hide");
     // Only a row with children has a toggle, which takes no room from it.
     for (const r of rows(root)) {
       const beside = (r.parentNode?.childNodes ?? []).filter((c): c is FakeElement => c instanceof FakeElement && c !== r);
-      assert.equal(beside.length, ["lead", "middle"].some((n) => title(r)[0] === n) ? 1 : 0, `${title(r)[0]}: what stands beside the row`);
+      const name = part(r, "task-name") ?? "";
+      assert.equal(beside.length, ["lead", "middle"].includes(name) ? 1 : 0, `${name}: what stands beside the row`);
     }
   });
-  // It's hidden from the third level on, and in a narrow list on a collapsed
-  // row that counts Stuck sessions, from sight alone.
-  const hiding = RAIL_RULES.filter((r) => r.selectors.some((s) => s.includes(".word-rest")));
-  assert.deepEqual(hiding.map((r) => r.selectors), [[".task-children .task-children .word-rest", ".narrow .tree-stuck ~ .state-word .word-rest"]]);
-  assert.ok(!hiding.some((r) => r.declarations.some((d) => d.property === "display" || d.property === "visibility")), "assistive technology hears it");
+  // It's hidden from the third level on, from sight alone. What a narrow list
+  // hides has a test of its own.
+  assert.equal(declared(".task-children .task-children .word-rest", "clip-path"), "inset(50%)");
 });
 
-test("in a narrow list a collapsed row that counts Stuck sessions reads Waiting beside its gold sign, and Waiting on you to a screen reader", () => {
-  const selector = ".narrow .tree-stuck ~ .state-word .word-rest";
-  assert.equal(declared(selector, "position"), "absolute");
-  assert.equal(declared(selector, "clip-path"), "inset(50%)");
-  assert.equal(declared(selector, "display"), undefined, "assistive technology hears it");
-  assert.equal(declared(selector, "visibility"), undefined, "assistive technology hears it");
-  const whole = RAIL_RULES.filter((r) => r.selectors.some((s) => s.startsWith(".narrow") && !s.includes(".word-rest")));
-  assert.deepEqual(whole.map((r) => r.selectors), [], "nothing hides the rest of the word, or the sign");
+// TOUCH is the condition the rules for a finger stand under.
+const TOUCH = "(hover: none), (any-pointer: coarse)";
+const TOUCH_RULES = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is StyleRule => n.type === "rule" && n.media === TOUCH);
+
+// How the widths come out only a browser tells. What may shrink, and what's
+// hidden where, is in the styles.
+test("a collapsed row's name keeps room for six letters: the state's word goes first, then the count of hidden sessions, and the shape and the Stuck count stay", () => {
+  const FROM_SIGHT = ["position: absolute", "width: 1px", "height: 1px", "overflow: hidden", "clip-path: inset(50%)"];
+  const written = (r: StyleRule) => r.declarations.map((d) => `${d.property}: ${d.value}`);
+  // The word, for the eye alone: a screen reader hears all of it.
+  const narrow = RAIL_RULES.filter((r) => r.selectors.some((s) => s.startsWith(".narrow") && s.includes(".state-word")));
+  assert.deepEqual(
+    narrow.map((r) => r.selectors),
+    [[".task-children .task-children .word-rest", ".narrow .task-folded ~ .state-word .word-rest", ".narrow .tree-stuck ~ .state-word", ".narrow .task-children .task-folded ~ .state-word"]],
+  );
+  assert.deepEqual(written(narrow[0] as StyleRule), [...FROM_SIGHT, "white-space: nowrap"]);
+  // For a finger the same goes from just under the usual width.
+  const snug = TOUCH_RULES.filter((r) => r.selectors.some((s) => s.includes(".state-word") && !s.startsWith(".branch")));
+  assert.deepEqual(
+    snug.map((r) => r.selectors),
+    [[".task-children .tree-stuck ~ .state-word .word-rest", ".snug .task-folded ~ .state-word .word-rest", ".snug .tree-stuck ~ .state-word", ".snug .task-children .task-folded ~ .state-word"]],
+  );
+  assert.deepEqual(written(snug[0] as StyleRule), FROM_SIGHT);
+  // A row whose whole word is hidden ends in a count, and the large arrow has
+  // its 24 pixels after that, by the same two cases.
+  const room = RAIL_RULES.filter((r) => r.selectors.some((s) => s.startsWith(".narrow")) && r.declarations.some((d) => d.property === "padding-right"));
+  assert.deepEqual(
+    room.map((r) => [r.selectors, written(r)]),
+    [[[".narrow .task.closed:has(.tree-stuck)", ".narrow .task-children .task.closed"], ["padding-right: var(--s-5)"]]],
+  );
+  // The name has its least width, and the count then gives all it has: it
+  // shrinks long before the rest and goes whole, onto a line that's cut off.
+  assert.equal(declared(".task.closed > .task-name", "min-width"), "60px");
+  assert.equal(declared(".narrow .task.closed > .task-name", "min-width"), "68px");
+  assert.deepEqual(
+    ["flex", "flex-wrap", "overflow", "height", "min-width"].map((p) => declared(".task > .task-folded", p)),
+    ["0 1000000 auto", "wrap", "hidden", "20px", "0"],
+  );
+  assert.equal(declared(".task > .task-folded::before", "height"), "20px");
+  // These two never shrink, and no rule hides them.
+  assert.equal(declared(".task > .mark", "flex"), "none");
+  assert.equal(declared(".tree-stuck", "flex"), "none");
+  for (const r of [...RAIL_RULES, ...TOUCH_RULES].filter((r) => r.selectors.some((s) => /(\.tree-stuck|\.mark(-shape)?)$/.test(s)))) {
+    assert.ok(!r.declarations.some((d) => d.property === "clip-path" || d.value === "none" && d.property === "display"), r.selectors.join(", "));
+  }
 });
 
 test("an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row", () => {
@@ -1229,19 +1256,108 @@ test("an open node's toggle shows only under the pointer and with the focus, a c
   assert.deepEqual(shown.map((r) => r.selectors), [
     [".tree-node:hover > .tree-toggle", ".task:focus-visible ~ .tree-toggle", ".tree-toggle:focus-visible", '.tree-toggle[aria-expanded="false"]'],
   ]);
+  // Then the arrow is large and the state's word under it can't be seen. A
+  // screen reader hears it all the same.
+  for (const where of [".tree-node:hover > .tree-toggle", ".task:focus-visible ~ .tree-toggle", ".tree-toggle:focus-visible"]) {
+    assert.equal(declared(where, "--arrow"), "14px", where);
+  }
+  for (const where of [".branch:hover .state-word", ".branch:has(:focus-visible) .state-word"]) {
+    const rules = RAIL_RULES.filter((r) => r.selectors.includes(where)).map((r) => r.declarations.map((d) => `${d.property}: ${d.value}`));
+    assert.deepEqual(rules, [["opacity: 0"]], where);
+  }
 });
 
-test("a toggle shows at all times where nothing can hover, and its ring lies inside it", () => {
-  const touch = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is StyleRule => n.type === "rule" && n.media === "(hover: none)");
-  assert.deepEqual(touch.map((r) => [r.selectors, r.declarations.map((d) => `${d.property}: ${d.value}`)]), [[[".tree-toggle"], ["opacity: 1"]]]);
+test("a toggle and its large arrow show at all times where a finger can press, after the state's word", () => {
+  // These are all the rules there are for a finger: cascade.ts reads none of
+  // them, so one more has to be named here.
+  assert.deepEqual(
+    TOUCH_RULES.map((r) => r.selectors),
+    [
+      [".tree-toggle"],
+      [".branch > .task", ".branch > .task.closed"],
+      [".task-children .tree-stuck ~ .state-word .word-rest", ".snug .task-folded ~ .state-word .word-rest", ".snug .tree-stuck ~ .state-word", ".snug .task-children .task-folded ~ .state-word"],
+      [".branch:hover .state-word", ".branch:has(:focus-visible) .state-word"],
+    ],
+  );
+  const alone = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n) => n.type === "rule" && n.media === "(hover: none)");
+  assert.equal(alone.length, 0, "and none under the shorter condition, which cascade.ts skips too");
+  const said = (selector: string) => TOUCH_RULES.filter((r) => r.selectors.includes(selector)).flatMap((r) => r.declarations.map((d) => `${d.property}: ${d.value}`));
+  assert.deepEqual(said(".tree-toggle"), ["--arrow: 14px", "justify-items: center", "opacity: 1"]);
+  // The row's words end where the toggle begins, so the word stays.
+  assert.deepEqual(said(".branch > .task"), ["padding-right: var(--s-5)"]);
+  assert.deepEqual(said(".branch > .task.closed"), ["padding-right: var(--s-5)"]);
+  assert.deepEqual(said(".branch:hover .state-word"), ["opacity: 1"]);
+  assert.deepEqual(said(".branch:has(:focus-visible) .state-word"), ["opacity: 1"]);
+  assert.equal(declared(".tree-toggle", "width"), "24px", "as wide as that room");
+});
+
+test("a toggle is its row's last 24 pixels, as tall as the row, with its ring inside, and at rest a collapsed row's word keeps 4 pixels off the small arrow", () => {
+  assert.deepEqual(
+    ["top", "right", "width", "height", "--arrow", "justify-items"].map((p) => declared(".tree-toggle", p)),
+    ["0", "0", "24px", declared(".task", "height"), "8px", "end"],
+  );
+  assert.deepEqual(
+    ["border", "border-left", "border-radius"].map((p) => declared(".task.selected ~ .tree-toggle", p)),
+    ["1px solid var(--rail-selected-line)", "0", "0 var(--r-2) var(--r-2) 0"],
+    "on the selected row it goes on with the row's line, straight where the row goes on",
+  );
+  assert.deepEqual(
+    ["border", "border-left", "border-radius"].map((p) => declared(".task:focus-visible ~ .tree-toggle", p)),
+    ["2px solid var(--rail-ink)", "0", "0 var(--r-2) var(--r-2) 0"],
+    "and on a row with the focus with its ring",
+  );
+  assert.deepEqual(
+    ["border", "border-left", "border-radius", "mask"].map((p) => declared(".task.holds-selected:not(:focus-visible) ~ .tree-toggle:not(:focus-visible)", p)),
+    ["1px solid transparent", "0", "0 var(--r-2) var(--r-2) 0", "linear-gradient(var(--rail-ink) 0 0) padding-box"],
+    "a dashed line is the row's own, with the fill inside it, and a ring is whole",
+  );
+  assert.equal(declared(".task.selected ~ .tree-toggle:focus-visible", "border-radius"), "var(--r-2)", "the toggle's own ring is round there too");
+  // No rule, for a finger or not, takes a part of the toggle from a press, on a
+  // dashed row or any other. A mask doesn't.
+  const lessened = ["pointer-events", "clip-path", "clip", "visibility", "transform", "scale"];
+  const cut = (readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n) => n.type === "rule") as StyleRule[]).filter(
+    (r) => r.selectors.some((s) => /\.tree-(toggle|node|children)[^ >~+]*$/.test(s)) && r.declarations.some((d) => lessened.includes(d.property) || (d.property === "display" && d.value === "none")),
+  );
+  assert.deepEqual(cut.map((r) => r.selectors), [], "the whole toggle takes presses");
+  const at = (selector: string) => RAIL_RULES.findIndex((r) => r.selectors.length === 1 && r.selectors[0] === selector);
+  assert.ok(at(".task:focus-visible ~ .tree-toggle") > at(".task.selected ~ .tree-toggle"), "on a selected row the ring wins, being the later rule");
   assert.equal(declared(".tree-toggle:focus-visible", "outline-offset"), "-2px", "the part that scrolls would cut a ring outside it");
+  const side = Number.parseFloat((declared(".task", "padding") ?? "").split(" ")[1] ?? "");
+  const edge = Number.parseFloat((declared(".task", "border") ?? "").split(" ")[0] ?? "");
+  const end = Number.parseFloat(declared(".task.closed", "padding-right") ?? "");
+  assert.equal(edge + end - 8, 4, "after the arrow's 8 pixels");
+  assert.equal(end - side, 4, "the name gives up no more than the air");
 });
 
-test("a toggle is no wider than the free end of its row, so it neither hides the state's word nor takes its presses", () => {
-  const side = (declared(".task", "padding") ?? "").split(" ")[1];
-  const edge = (declared(".task", "border") ?? "").split(" ")[0];
-  assert.equal(declared(".tree-toggle", "right"), "0");
-  assert.equal(declared(".tree-toggle", "width"), `${Number.parseFloat(side ?? "") + Number.parseFloat(edge ?? "")}px`);
+test("a press on a toggle folds and opens no session, and one anywhere else on the row opens it and folds nothing", async () => {
+  const tasks = [task("A", { created: ago(HOUR) }), task("B", { created: ago(MINUTE) })];
+  const chosen: string[] = [];
+  await mounted(listOf(doc(tasks), { lineage: lineage([WS, links(link("B", "A"))]), onSelect: (id) => chosen.push(id) }), async (root) => {
+    const toggle = () => one(byClass(root, "tree-toggle"), "toggle");
+    const arrow = () => one(kids(toggle(), "svg"), "arrow");
+    // The toggle stands beside the row's button, not in it, so a press goes to
+    // one of the two.
+    assert.ok(!elements(row(root, "A")).includes(toggle()));
+    // It's a button Tab stops at, and the styles know a row that has one.
+    assert.equal(toggle().localName, "button");
+    assert.deepEqual([toggle().hasAttribute("tabindex"), toggle().hasAttribute("disabled")], [false, false]);
+    assert.ok((toggle().parentNode as FakeElement).hasClass("branch"));
+    assert.equal(byClass(root, "branch").length, 1, "the session with none under it isn't one");
+    for (const target of [toggle, arrow, () => one(elements(arrow()).filter((e) => e.localName === "path"), "drawn arrow")]) {
+      const before = rows(root).length;
+      await click(target());
+      assert.notEqual(rows(root).length, before, "it folds");
+      assert.deepEqual(chosen, [], "and opens nothing");
+    }
+    assert.equal(rows(root).length, 1, "folded");
+    assert.ok(row(root, "A").hasClass("closed"), "the styles know a collapsed row by this");
+    for (const part of ["task-name", "state-word", "task-folded", "mark"]) {
+      chosen.length = 0;
+      await click(one(byClass(row(root, "A"), part), part));
+      assert.deepEqual(chosen, ["A"], part);
+      assert.equal(rows(root).length, 1, `${part}: still folded`);
+    }
+  });
 });
 
 // Where the arrow can be pressed only a browser tells: installed.test.mjs does.
@@ -1288,7 +1404,7 @@ test("nothing draws a line between the title bar and the list", () => {
   }
 });
 
-test("a row's title says in full what its line has no room for", async () => {
+test("a row's description says in full what its line has no room for", async () => {
   const sentence = "This session's niwa instance is gone, so it can't take messages.";
   const tasks = [
     task("manager", { created: ago(3 * HOUR) }),
@@ -1300,19 +1416,19 @@ test("a row's title says in full what its line has no room for", async () => {
   const line = "Waiting on checks: build, lint and a third whose name is far too long for the row";
   const fresh: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line }]]);
   await mounted(listOf(doc(tasks), { lineage: tree, waits: fresh }), async (root, redraw) => {
-    assert.deepEqual(title(row(root, "manager")), ["manager", "tsuku", "Started by you", "Started 3h ago"]);
-    assert.deepEqual(title(row(root, "checks")), ["checks", "tsuku", line, "Started by manager", "Started 9m ago"]);
-    assert.deepEqual(title(row(root, "refused")), ["refused", "tsuku", sentence, "Started by you", "Started 1m ago"]);
-    // With its workspace's lineage unreadable the title doesn't say who
+    assert.equal(said(row(root, "manager")), "Started by you, 3 hours ago. In tsuku. One session under it.");
+    assert.equal(said(row(root, "checks")), `${line}. Started by manager, 9 minutes ago. In tsuku.`);
+    assert.equal(said(row(root, "refused")), `${sentence} Started by you, 1 minute ago. In tsuku.`);
+    // With its workspace's lineage unreadable the row doesn't say who
     // started it; with no creation time, it doesn't say when.
-    assert.deepEqual(title(row(root, "elsewhere")), ["elsewhere", "koto"]);
+    assert.equal(said(row(root, "elsewhere")), "In koto.");
     for (const r of rows(root)) {
       assert.ok(!r.textContent.includes("Waiting on checks"), `the row draws the wait: ${r.textContent}`);
     }
     // A wait line kept from before a read that failed says so.
     const stale: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line, stale: true }]]);
     await redraw(listOf(doc(tasks), { lineage: tree, waits: stale }));
-    assert.deepEqual(title(row(root, "checks")), ["checks", "tsuku", line, STALE_TITLE, "Started by manager", "Started 9m ago"]);
+    assert.equal(said(row(root, "checks")), `${line}. ${STALE_TITLE}. Started by manager, 9 minutes ago. In tsuku.`);
   });
 });
 
@@ -1358,7 +1474,7 @@ test("every tree node with children collapses and expands, and its whole subtree
     assert.deepEqual(rowNames(root), ["lone", "A"]);
     const folded = one(byClass(row(root, "A"), "task-folded"), "count of hidden sessions");
     assert.equal(folded.textContent, "+3");
-    assert.equal(folded.getAttribute("title"), foldedTitle(3));
+    assert.match(said(row(root, "A")), / Three sessions hidden under it\.$/);
     assert.equal(selected.length, 0, "a toggle selects no session");
 
     // A refresh keeps what's collapsed.
@@ -1379,7 +1495,6 @@ test("every tree node with children collapses and expands, and its whole subtree
     assert.equal(toggles(root).length, 0);
     assert.equal(rows(root).length, tasks.length);
   });
-  assert.equal(foldedTitle(1), "1 session hidden below");
 });
 
 test("a collapsed node that holds the selected session says so, and one that doesn't says nothing", async () => {
@@ -1398,25 +1513,24 @@ test("a collapsed node that holds the selected session says so, and one that doe
       `toggle for ${name}`,
     );
   const holds = (r: FakeElement) => r.hasClass("holds-selected");
-  const countOf = (r: FakeElement) => one(byClass(r, "task-folded"), "count of hidden sessions");
   await mounted(listOf(doc(tasks), { lineage: tree, selected: "C" }), async (root, redraw) => {
     assert.ok(!holds(row(root, "A")) && !holds(row(root, "B")), "an expanded node marks nothing");
 
     // Collapsing the node right above the selected session.
     await click(toggleOf(root, "B"));
     assert.ok(holds(row(root, "B")), "a collapsed node that holds the selected session is marked");
-    assert.equal(countOf(row(root, "B")).getAttribute("title"), foldedTitle(1, true), "its count says it holds the selected session");
+    assert.match(said(row(root, "B")), / One session hidden under it, the selected one\.$/);
     assert.ok(!holds(row(root, "A")), "an expanded ancestor marks nothing");
 
     // Collapsing further up moves the mark to the node that now hides it.
     await click(toggleOf(root, "A"));
     assert.ok(holds(row(root, "A")), "the outermost collapsed node holds the selected session and is marked");
-    assert.equal(countOf(row(root, "A")).getAttribute("title"), foldedTitle(3, true));
+    assert.match(said(row(root, "A")), / Three sessions hidden under it, the selected one among them\.$/);
 
     // A collapsed node that doesn't hold the selection says only its count.
     await click(toggleOf(root, "E"));
     assert.ok(!holds(row(root, "E")), "a collapsed node that doesn't hold the selected session is not marked");
-    assert.equal(countOf(row(root, "E")).getAttribute("title"), foldedTitle(1));
+    assert.match(said(row(root, "E")), / One session hidden under it\.$/);
 
     // Selecting from elsewhere (Overview or the Waiting screen) marks the node that
     // hides the new selection, and the selected row itself is never marked.
@@ -1435,8 +1549,6 @@ test("a collapsed node that holds the selected session says so, and one that doe
     assert.ok(!holds(row(root, "B")), "an expanded node marks nothing");
     assert.ok(row(root, "C").hasClass("selected"));
   });
-  assert.equal(foldedTitle(2, true), "2 sessions hidden below, the selected session among them");
-  assert.equal(foldedTitle(1, true), "1 session hidden below, the selected session");
 });
 
 test("past the hundredth level a collapsed node hides the rows that follow it in the deepest list", async () => {

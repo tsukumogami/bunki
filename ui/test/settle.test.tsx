@@ -8,9 +8,11 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { COPY_FAILED } from "../src/HandOffNotice";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import type { Need, TaskEntry } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn, dots, menuItem } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -69,6 +71,8 @@ const NEED: Need = {
 
 class Page {
   now = 10_000;
+  // tick is how far the clock goes on each time it's read.
+  tick = 0;
   tasks: TaskEntry[] = [task("one", 3), task("two", 2), task("three", 1)];
   links: { id: string; parent: string }[] = [];
   failing = false;
@@ -77,12 +81,29 @@ class Page {
   // asks says that session one asks a question of its own and one for another
   // session, and has a command to copy.
   asks = false;
+  // said is what session one's conversation holds.
+  said: { id: string; kind: string; text: string }[] = [];
+  // refusal is what a removal is answered.
+  refusal: unknown;
   // listed is when bunki-core has the list.
   listed: Promise<void> = Promise.resolve();
   // rest is how long the first list has stood there when a test begins.
   rest = 5000;
   // under lays Overview's entries under the rows, each a row lower.
   under = false;
+  // roots are the workspaces niwa lists.
+  roots = [WS];
+  // makes says that Make a workspace has a place too.
+  makes = false;
+  // beside gives a branch's toggle a place of its own after the row.
+  beside = false;
+  // width is a row's.
+  width = 304;
+  // head lays the three dots of a conversation's header over the first entry's
+  // place.
+  head = false;
+  // main is where Overview's entries begin, right of the list.
+  main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
   checked: Promise<void> = Promise.resolve();
 
@@ -99,17 +120,20 @@ class Page {
       const problems = this.unread ? [{ subject: "niwa", error: "the list can't be read" }] : [];
       return reply({ schema: "bunki.task-list/v1", mode: "listing", problems, tasks: this.unread ? [] : this.tasks });
     }
+    if (input.endsWith("/remove") && this.refusal !== undefined) {
+      return reply(this.refusal);
+    }
     if (input === "/api/workspaces") {
       await this.checked;
       const setup = this.failing ? [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] : [];
-      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup });
+      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: this.roots.map((root) => ({ name: "ws", root, skills: true })), setup });
     }
     if (input.startsWith("/api/lineage?root=")) {
       return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: this.links });
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -138,13 +162,21 @@ class Page {
   // Overview's, or what lies where an entry comes: a workspace to choose, or a
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
+    if (this.makes && el.hasClass("chooser-make")) {
+      // Below the workspaces, so where the first one comes while there are none.
+      const top = TOP + this.find((e) => e.hasClass("chooser-choice")).length * ROW;
+      return { top, bottom: top + ROW, left: 400, right: 800 };
+    }
     // Each kind on the card has a place of its own, so none moves as others come.
     const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
     const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
       const top = TOP + (entry + (this.under ? 1 : 0)) * ROW;
-      return { top, bottom: top + ROW, left: this.under ? 0 : 400, right: 800 };
+      return { top, bottom: top + ROW, left: this.under ? 0 : this.main, right: 800 };
+    }
+    if (this.head && (dots(this.root) as unknown) === el) {
+      return { top: TOP, bottom: TOP + ROW, left: 700, right: 736 };
     }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
@@ -154,8 +186,10 @@ class Page {
     }
     const band = this.find((e) => e.hasClass("setup-band")).length > 0 ? BAND : 0;
     const top = TOP + band + at * ROW - this.list().scrollTop;
-    // A toggle lies over its row's last 8 pixels, and the row keeps its width.
-    return { top, bottom: top + ROW, left: toggle ? 296 : 0, right: 304 };
+    // A toggle lies over its row's last 24 pixels, and the row keeps its width,
+    // but while beside is set the row ends where its toggle begins.
+    const branch = (rows[at]?.parentNode as FakeElement).childNodes.length > 1;
+    return { top, bottom: top + ROW, left: toggle ? 280 : 0, right: toggle ? 304 : this.beside && branch ? 280 : this.width };
   }
 
   // at is the row at a height.
@@ -245,7 +279,7 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
     return page.rect(this);
   };
   t.mock.timers.enable({ apis: ["setInterval"] });
-  t.mock.method(performance, "now", () => page.now);
+  t.mock.method(performance, "now", () => (page.now += page.tick));
   const root = createRoot(container as unknown as Element);
   try {
     await act(async () => {
@@ -556,6 +590,39 @@ for (const [when, late] of [
   });
 }
 
+for (const held of [true, false]) {
+  for (const how of STRIKES) {
+    test(`a workspace's line takes ${how} as soon as ${held ? "the first list of workspaces is read" : "the window opens with its list"}`, async (t) => {
+      for (const line of [0, 1]) {
+        let chosen = "";
+        await withPage(
+          t,
+          async (page) => {
+            const choices = () => page.find((e) => e.hasClass("chooser-choice"));
+            if (held) {
+              assert.equal(choices().length, 0, "the workspaces are still being read");
+              answer();
+              await settle();
+            }
+            assert.equal(choices().length, 2, "the list shows");
+            await page.press(choices()[line] as FakeElement, how);
+            assert.equal(chosen, page.roots[line], `the press on line ${line + 1} was dropped`);
+          },
+          (page) => {
+            page.roots = [WS, "/work/other"];
+            page.makes = true;
+            page.rest = 0;
+            if (held) {
+              page.checked = new Promise((resolve) => (answer = resolve));
+            }
+          },
+          { root: null, choose: (root) => void (chosen = root), open: () => {} },
+        );
+      }
+    });
+  }
+}
+
 test("a branch's toggle that comes where its row reached folds nothing until it has settled", async (t) => {
   await withPage(t, async (page) => {
     page.links = [{ id: "two", parent: "one" }];
@@ -570,6 +637,360 @@ test("a branch's toggle that comes where its row reached folds nothing until it 
     assert.equal(await press(), 2, "later");
   });
 });
+
+for (const beside of [false, true]) {
+  const pressRow = (page: Page, x: number) => page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: x, clientY: TOP + 5 });
+  // went runs body just after session one's toggle went with the last session
+  // under it.
+  const went = (t: TestContext, body: (page: Page) => Promise<void>) =>
+    withPage(
+      t,
+      async (page) => {
+        assert.equal(page.find((e) => e.hasClass("tree-toggle")).length, 1);
+        page.tasks = page.tasks.filter((one) => one.id !== "two");
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("tree-toggle")).length, 0, "the toggle went");
+        assert.equal(page.rect(page.row("one")).top, TOP, "its row stays where it was");
+        await body(page);
+      },
+      (page) => {
+        page.links = [{ id: "two", parent: "one" }];
+        page.beside = beside;
+      },
+    );
+
+  test(`where a toggle ${beside ? "beside" : "over"} its row went with the last session under it, the row takes no press for ${SETTLED} ms`, async (t) => {
+    await went(t, async (page) => {
+      const at = page.now;
+      for (const [later, opened] of [
+        [0, undefined],
+        [SETTLED - 1, undefined],
+        [SETTLED, "one"],
+      ] as const) {
+        page.now = at + later;
+        await pressRow(page, 281);
+        assert.equal(page.opened(), opened, `${later} ms after`);
+      }
+    });
+  });
+
+  test(`a row whose toggle ${beside ? "beside" : "over"} it went takes a press at once anywhere else, and by a key or a screen reader`, async (t) => {
+    const ways: Record<string, (page: Page) => Promise<void>> = {
+      "a click on its name": (page) => pressRow(page, 50),
+      "a click just before where the toggle was": (page) => pressRow(page, 279),
+      Enter: (page) => page.press(page.row("one"), "Enter"),
+      Space: (page) => page.press(page.row("one"), "Space"),
+      "a screen reader's click": (page) => page.send(page.row("one"), ["click"], { clientX: 290, clientY: TOP + 5, detail: 0 }),
+    };
+    for (const [way, press] of Object.entries(ways)) {
+      await went(t, async (page) => {
+        await press(page);
+        assert.equal(page.opened(), "one", way);
+      });
+    }
+  });
+}
+
+// WIDER is how far the rows reach once the list is wider, over a part of where
+// Overview's entries began.
+const WIDER = 420;
+
+// widen lays the page out with the wider list, which the next look sees.
+function widen(page: Page): void {
+  page.width = WIDER;
+  page.main = WIDER + 20;
+}
+
+const listEdge = (page: Page) => page.find((e) => e.getAttribute("role") === "separator")[0] as FakeElement;
+
+test("a list that gets wider by itself over the entries' place waits there alone", async (t) => {
+  for (const [x, opened] of [
+    [410, undefined],
+    [390, "one"],
+  ] as const) {
+    await withPage(t, async (page) => {
+      widen(page);
+      await act(async () => void resizes.dispatchEvent(new Event("resize")));
+      await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: x, clientY: TOP + 5 });
+      assert.equal(page.opened(), opened, `at ${x}`);
+    });
+  }
+});
+
+const WIDENS: Record<string, (page: Page) => Promise<void>> = {
+  "a drag of the list's edge, seen as it goes": async (page) => {
+    const edge = listEdge(page);
+    Reflect.set(edge, "setPointerCapture", () => {});
+    await page.send(edge, ["pointerdown"], { clientX: 304, buttons: 1 });
+    widen(page);
+    await page.send(edge, ["pointermove"], { clientX: 390, buttons: 1 });
+    await page.send(edge, ["pointerup"], { clientX: 390 });
+  },
+  "a drag of the list's edge, seen as it ends": async (page) => {
+    const edge = listEdge(page);
+    Reflect.set(edge, "setPointerCapture", () => {});
+    await page.send(edge, ["pointerdown"], { clientX: 304, buttons: 1 });
+    await page.send(edge, ["pointermove"], { clientX: 380, buttons: 1 });
+    widen(page);
+    await page.send(edge, ["pointerup"], { clientX: 390 });
+  },
+  "an arrow key on the list's edge": async (page) => {
+    widen(page);
+    await page.send(listEdge(page), ["keydown", "keyup"], { key: "ArrowRight" });
+  },
+};
+for (const [what, wider] of Object.entries(WIDENS)) {
+  test(`${what}, holds up neither a row nor an entry`, async (t) => {
+    await withPage(t, async (page) => {
+      await wider(page);
+      assert.equal(page.rect(page.row("one")).right, WIDER);
+      await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: 410, clientY: TOP + 5 });
+      assert.equal(page.opened(), "one", "a row, where an entry was");
+    });
+    await withPage(t, async (page) => {
+      await wider(page);
+      await page.press(page.entry("two"), "a click");
+      assert.equal(page.opened(), "two", "an entry");
+    });
+  });
+}
+
+test("a row that a new session pushes down while the list's edge is dragged waits", async (t) => {
+  await withPage(t, async (page) => {
+    const edge = listEdge(page);
+    Reflect.set(edge, "setPointerCapture", () => {});
+    await page.send(edge, ["pointerdown"], { clientX: 304, buttons: 1 });
+    page.tasks = [task("new", 9), ...page.tasks];
+    await page.refresh();
+    assert.equal(page.rect(page.row("one")).top, TOP + ROW, "it moved down");
+    await page.send(edge, ["pointerup"], { clientX: 304 });
+    await page.press(page.row("one"), "a click");
+    assert.equal(page.opened(), undefined);
+    page.now += SETTLED;
+    await page.press(page.row("one"), "a click");
+    assert.equal(page.opened(), "one");
+  });
+});
+
+test("the second click of a double-click on an entry opens no row that lay under it", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 50, clientY: MIDDLE };
+      page.tick = 0.01; // Only the look that finds the entry gone may count.
+      assert.equal(page.rect(page.entry("one")).top, page.rect(page.row("two")).top, "the entry lies over the row");
+      await page.send(page.entry("one"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one");
+      page.now += 200;
+      await page.send(page.row("two"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one", "the second click");
+      page.now += SETTLED;
+      await page.send(page.row("two"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "two");
+    },
+    (page) => {
+      page.under = true;
+    },
+  );
+});
+
+// asked is what of the header's removal shows.
+function asked(page: Page): string {
+  return page.find((e) => ["menu", "alertdialog"].includes(e.getAttribute("role") ?? "")).map((e) => e.getAttribute("role")).join();
+}
+
+function overTheDots(page: Page): void {
+  page.head = true;
+}
+
+test("the second click of a double-click on an entry opens neither the header's menu nor its question, and a click of its own does", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 718, clientY: TOP + ROW / 2 };
+      const click = ["pointerdown", "pointerup", "click"];
+      const button = (): FakeElement => {
+        const found = dots(page.root);
+        assert.ok(found, "the header has its three dots");
+        return found;
+      };
+      await page.send(page.entry("one"), click, at);
+      assert.equal(page.opened(), "one");
+      page.now += 180;
+      await page.send(button(), click, at);
+      assert.equal(asked(page), "", "the second click");
+      page.now += SETTLED;
+      await page.send(button(), click, at);
+      assert.equal(asked(page), "menu", "a click of its own");
+      const item = menuItem(page.root, ASK_REMOVE);
+      assert.ok(item);
+      await page.send(item, click, { clientX: 650, clientY: TOP + 3 * ROW });
+      assert.equal(asked(page), "alertdialog", "and the item's question");
+    },
+    overTheDots,
+  );
+});
+
+test(`the button for all of a long reason takes no press for ${SETTLED} ms after it comes, nor after it moves`, async (t) => {
+  let top = 0;
+  const all = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+  Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+    configurable: true,
+    get(this: FakeElement) {
+      return this.hasClass("cut-text") ? 1020 : 0;
+    },
+  });
+  try {
+    await withPage(
+      t,
+      async (page) => {
+        const button = () => page.find((e) => e.localName === "button" && (e.parentNode as FakeElement).hasClass("cut-more"))[0] as FakeElement;
+        const click = (el: FakeElement) => page.send(el, ["pointerdown", "pointerup", "click"], { clientX: 710, clientY: 400 });
+        const whole = () => page.find((e) => e.hasClass("whole-text")).length;
+        await page.send(page.entry("one"), ["click"]);
+        page.now += SETTLED;
+        await chooseIn(page.root, ASK_REMOVE, click);
+        page.now += SETTLED;
+        await click(page.find((e) => e.hasClass("remove-danger"))[0] as FakeElement);
+        assert.ok(button() !== undefined, "the reason is cut");
+        page.now += SETTLED - 1;
+        await click(button());
+        assert.equal(whole(), 0, "just after it came");
+        page.now += SETTLED;
+        top = 40;
+        await page.refresh();
+        await click(button());
+        assert.equal(whole(), 0, "just after it moved");
+        page.now += SETTLED;
+        await click(button());
+        assert.equal(whole(), 1);
+        page.now += SETTLED - 1;
+        await click(button());
+        assert.equal(whole(), 1, "just after it moved up to where the lines were");
+        page.now += SETTLED;
+        await click(button());
+        assert.equal(whole(), 0, "and it's back under the lines");
+      },
+      (page) => {
+        page.refusal = { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "a long reason", declined: [] };
+        const places = page.rect.bind(page);
+        page.rect = (el) => {
+          if (el.localName !== "button" || !(el.parentNode instanceof FakeElement) || !el.parentNode.hasClass("cut-more")) {
+            return places(el);
+          }
+          const at = 400 + top - (page.find((e) => e.hasClass("cut-text")).length === 0 ? 60 : 0);
+          return { top: at, bottom: at + 30, left: 700, right: 760 };
+        };
+      },
+    );
+  } finally {
+    Object.defineProperty(FakeElement.prototype, "scrollHeight", all);
+  }
+});
+
+for (const key of ["Enter", " "] as const) {
+  test(`${key === " " ? "Space" : key} opens a session and then the header's menu with no wait`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await page.strike(page.entry("one"), key);
+        assert.equal(page.opened(), "one");
+        const button = dots(page.root);
+        assert.ok(button);
+        await page.strike(button, key);
+        assert.equal(asked(page), "menu");
+      },
+      overTheDots,
+    );
+  });
+}
+
+test("the keys that open and fold the list hold up no entry they move, and the same move by itself does", async (t) => {
+  for (const key of ["b", "k", undefined]) {
+    await withPage(t, async (page) => {
+      const field = page.find((e) => e.localName === "input" && e.getAttribute("type") === "search")[0] ?? page.find((e) => e.localName === "input")[0];
+      Reflect.set(field as FakeElement, "select", () => {});
+      await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+      assert.ok(page.find((e) => e.hasClass("icon-bar")).length === 1, "the list is folded");
+      page.now += 5000;
+      page.main = 500;
+      if (key === undefined) {
+        await act(async () => void resizes.dispatchEvent(new Event("resize")));
+      } else {
+        await page.send(page.root, ["keydown", "keyup"], { key, ctrlKey: true });
+        assert.equal(page.find((e) => e.hasClass("icon-bar")).length, 0, "and open again");
+      }
+      await page.press(page.entry("one"), "a click");
+      assert.equal(page.opened(), key === undefined ? undefined : "one", key ?? "by itself");
+    });
+  }
+});
+
+for (const opened of [false, true]) {
+  test(`rows that late links between sessions move wait ${SETTLED} ms${opened ? ", also when the person has just opened the list" : ""}`, async (t) => {
+    await withPage(t, async (page) => {
+      if (opened) {
+        await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+        await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+      }
+      // Session three goes under session one, and two moves down a row.
+      page.links = [{ id: "three", parent: "one" }];
+      await page.refresh();
+      const moved = page.now;
+      assert.equal(page.at(MIDDLE).getAttribute("data-settles"), "row:three");
+      for (const later of [0, SETTLED - 1]) {
+        page.now = moved + later;
+        await page.clickAt(MIDDLE);
+        await page.clickAt(MIDDLE + ROW);
+        assert.equal(page.opened(), undefined, `${later} ms after`);
+      }
+      page.now = moved + SETTLED;
+      await page.clickAt(MIDDLE);
+      assert.equal(page.opened(), "three");
+    });
+  });
+}
+
+test(`a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went`, async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      page.width = 280;
+      page.tasks = page.tasks.filter((one) => one.id !== "two");
+      await page.refresh();
+      assert.equal(page.rect(page.row("one")).right, 280, "the row ends where its toggle began");
+      const went = page.now;
+      page.now = went + 400;
+      page.width = 304;
+      await act(async () => void resizes.dispatchEvent(new Event("resize")));
+      for (const [later, opened] of [
+        [SETTLED - 1, undefined],
+        [SETTLED, "one"],
+      ] as const) {
+        page.now = went + later;
+        await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+        assert.equal(page.opened(), opened, `${later} ms after`);
+      }
+    },
+    (page) => {
+      page.links = [{ id: "two", parent: "one" }];
+      page.beside = true;
+    },
+  );
+});
+
+for (const how of STRIKES) {
+  test(`a row that only gets wider or narrower, where no other button stood, takes ${how} at once`, async (t) => {
+    for (const width of [340, 280]) {
+      await withPage(t, async (page) => {
+        page.width = width;
+        await act(async () => void resizes.dispatchEvent(new Event("resize")));
+        await page.press(page.row("one"), how);
+        assert.equal(page.opened(), "one", `${width} wide`);
+      });
+    }
+  });
+}
 
 for (const covered of [true, false]) {
   test(`a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}`, async (t) => {
@@ -703,6 +1124,48 @@ test("Overview that Esc brings takes a press at once, and an entry that moved by
   });
 });
 
+test("a row that moved by itself goes on waiting through a key that changes the page but doesn't move it", async (t) => {
+  await withPage(t, async (page) => {
+    await page.clickAt(TOP + 5);
+    assert.equal(page.opened(), "one");
+    page.now += 5000;
+    page.tasks = [task("new", 9), ...page.tasks];
+    await page.refresh();
+    page.now += 100;
+    await page.send(page.root, ["keydown", "keyup"], { key: "Escape" });
+    assert.equal(page.opened(), undefined, "Esc went to Overview");
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), undefined, "the row is where it moved to by itself");
+    page.now += SETTLED;
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), "one");
+  });
+});
+
+test("a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      page.tasks = [...page.tasks, task("new", 2)];
+      await page.refresh();
+      assert.equal(page.at(TOP + 3 * ROW + 5).getAttribute("data-settles"), "row:three", "a new session pushed it down");
+      page.now += 100;
+      const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      const y = TOP + 2 * ROW + 5;
+      assert.equal(page.at(y).getAttribute("data-settles"), "row:three", "folding the branch moved it up");
+      await page.clickAt(y);
+      assert.equal(page.opened(), undefined);
+      page.now += SETTLED;
+      await page.clickAt(y);
+      assert.equal(page.opened(), "three");
+    },
+    (page) => {
+      page.links = [{ id: "two", parent: "one" }];
+    },
+  );
+});
+
 test("a key typed in a text field is no scroll of the person's: what the page then scrolls under the pointer takes no press", async (t) => {
   for (const field of ["input", "textarea"]) {
     for (const key of [" ", "Home", "End", "ArrowUp", "ArrowDown"]) {
@@ -759,5 +1222,288 @@ test("a window resized moves its rows too", async (t) => {
     });
     await page.clickAt(MIDDLE);
     assert.equal(page.opened(), undefined);
+  });
+});
+
+test("a message's Copy isn't measured, however many messages there are", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      await page.clickAt(TOP + ROW / 2);
+      assert.equal(page.opened(), "one");
+      const copies = page.find((e) => e.localName === "button" && e.textContent === "Copy");
+      assert.equal(copies.length, 3, "every message has its Copy");
+      const measured = new Set<unknown>();
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        measured.add(el);
+        return rect(el);
+      };
+      await page.send(page.list(), ["scroll"]);
+      assert.ok(measured.has(page.row("one")), "the guard looked");
+      assert.equal(copies.filter((copy) => measured.has(copy)).length, 0);
+    },
+    (page) => {
+      page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
+    },
+  );
+});
+
+// Views stands in for the browser's IntersectionObserver over a window HEIGHT
+// high. tell() is a frame drawn: it reports what came into view or left it since,
+// and each button at first.
+const HEIGHT = 400;
+class Views {
+  static all = new Set<Views>();
+  // clipped are the buttons scrolled out of a column of their own.
+  static clipped = new Set<FakeElement>();
+  static watch(el: FakeElement): boolean {
+    return [...Views.all].some((views) => views.seen.has(el));
+  }
+  private readonly seen = new Map<FakeElement, boolean | undefined>();
+  constructor(private readonly report: (entries: unknown[]) => void) {
+    Views.all.add(this);
+  }
+  observe(el: FakeElement): void {
+    this.seen.set(el, undefined);
+  }
+  unobserve(el: FakeElement): void {
+    this.seen.delete(el);
+  }
+  disconnect(): void {
+    Views.all.delete(this);
+  }
+  static tell(page: Page): void {
+    for (const views of Views.all) {
+      const entries = [];
+      for (const [target, was] of views.seen) {
+        const boundingClientRect = page.rect(target);
+        const isIntersecting = !Views.clipped.has(target) && boundingClientRect.bottom > Math.max(boundingClientRect.top, 0) && boundingClientRect.top < HEIGHT;
+        if (isIntersecting !== was) {
+          views.seen.set(target, isIntersecting);
+          entries.push({ target, isIntersecting, boundingClientRect });
+        }
+      }
+      views.report(entries);
+    }
+  }
+}
+
+// withPlain is withPage in a browser that reports what's in view, with a button
+// without the guard on the page, such as a conversation's row is. It lies at() in
+// the list's column, or nowhere.
+async function withPlain(t: TestContext, body: (page: Page, plain: FakeElement, lay: (at: (() => number) | null) => void) => Promise<void>): Promise<void> {
+  Reflect.set(globalThis, "IntersectionObserver", Views);
+  try {
+    await withPage(t, async (page) => {
+      const plain = dom.document.createElement("button");
+      let at: (() => number) | null = null;
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        if (el !== plain) {
+          return rect(el);
+        }
+        const top = at?.() ?? 0;
+        return { top, bottom: at === null ? top : top + ROW, left: 0, right: page.width };
+      };
+      await body(page, plain, (to) => (at = to));
+    });
+    assert.equal(Views.all.size, 0, "the page stops watching as it goes");
+  } finally {
+    Reflect.deleteProperty(globalThis, "IntersectionObserver");
+    Views.clipped.clear();
+  }
+}
+
+// scrollTo scrolls the list, by the person's wheel or by itself.
+async function scrollTo(page: Page, top: number, wheel: boolean): Promise<void> {
+  if (wheel) {
+    await page.send(page.list(), ["wheel"]);
+  }
+  page.list().scrollTop = top;
+  await page.send(page.list(), ["scroll"]);
+}
+
+for (const [where, away] of [
+  ["above", 300],
+  ["below", -400],
+] as const) {
+  test(`a guarded row ${where} the window that something moves in under the pointer takes no press for ${SETTLED} ms, and then does`, async (t) => {
+    await withPlain(t, async (page) => {
+      await scrollTo(page, away, true);
+      Views.tell(page);
+      const { top, bottom } = page.rect(page.row("two"));
+      assert.ok(bottom <= 0 || top >= HEIGHT, "it's out of the window");
+      page.now += 5000;
+      await scrollTo(page, 0, false);
+      const moved = page.now;
+      for (const later of [0, SETTLED - 1]) {
+        page.now = moved + later;
+        for (const how of STRIKES) {
+          await page.press(page.row("two"), how);
+          assert.equal(page.opened(), undefined, `${how}, ${later} ms after`);
+        }
+      }
+      page.now = moved + SETTLED;
+      await page.press(page.row("two"), "a click");
+      assert.equal(page.opened(), "two");
+    });
+  });
+}
+
+test(`a guarded row that comes where a button without the guard stood a moment ago takes no press for ${SETTLED} ms`, async (t) => {
+  for (const [came, first] of [
+    ["in view from the start", 0],
+    ["that was scrolled into view", 600],
+  ] as const) {
+    await t.test(came, async (t) => {
+      await withPlain(t, async (page, plain, lay) => {
+        page.tasks = page.tasks.slice(0, 2);
+        await page.refresh();
+        // The row that comes takes the third place in the list.
+        let scrolled = first;
+        lay(() => (page.rows().length === 3 ? 5000 : TOP + 2 * ROW + scrolled));
+        await act(async () => {
+          dom.document.body.appendChild(plain);
+        });
+        Views.tell(page);
+        // The row's answer is under way as the button comes into view, so nothing
+        // looks at the page between the frame that shows it and the row.
+        let answered = () => {};
+        page.listed = new Promise((resolve) => (answered = resolve));
+        page.tasks = [...page.tasks, task("older", 0)];
+        await page.refresh();
+        assert.equal(page.rows().length, 2, "no answer yet");
+        page.now += 1000;
+        scrolled = 0;
+        Views.tell(page);
+        const looks: number[] = [];
+        const rect = page.rect;
+        page.rect = (el) => {
+          if (el === page.row("one") && page.rows().length === 2) {
+            looks.push(page.now);
+          }
+          return rect(el);
+        };
+        answered();
+        await settle();
+        const arrived = page.now;
+        for (const later of [0, SETTLED - 1]) {
+          page.now = arrived + later;
+          for (const how of STRIKES) {
+            await page.press(page.row("older"), how);
+            assert.equal(page.opened(), undefined, `${how}, ${later} ms after`);
+          }
+        }
+        page.now = arrived + SETTLED;
+        await page.press(page.row("older"), "a click");
+        assert.equal(page.opened(), "older");
+        assert.deepEqual(looks, [], "no look came between");
+        plain.remove();
+      });
+    });
+  }
+});
+
+test("where the browser says what's in view, the person's own scrolling still holds nothing up", async (t) => {
+  await withPlain(t, async (page) => {
+    await scrollTo(page, 300, true);
+    Views.tell(page);
+    await scrollTo(page, ROW, true);
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), "three");
+  });
+});
+
+test("a button without the guard is measured only while it's in view, and a guarded one always", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    let top = HEIGHT;
+    lay(() => top);
+    dom.document.body.appendChild(plain);
+    let measured = new Set<unknown>();
+    const look = async () => {
+      const rect = page.rect;
+      measured = new Set();
+      page.rect = (el) => {
+        measured.add(el);
+        return rect(el);
+      };
+      await page.send(page.list(), ["scroll"]);
+      page.rect = rect;
+    };
+    await look();
+    assert.ok(measured.has(plain), "until the browser has said where it is");
+    await scrollTo(page, 300, true);
+    Views.tell(page);
+    await look();
+    assert.ok(measured.has(page.row("one")), "the row above the window");
+    assert.ok(!measured.has(plain), "the button below it");
+    top = HEIGHT - 1;
+    Views.tell(page);
+    await look();
+    assert.ok(measured.has(plain), "the button in view again");
+    plain.remove();
+  });
+});
+
+test("a button without the guard that's scrolled out of its column to behind a guarded one doesn't count as gone from there", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    let top = TOP + 3 * ROW;
+    lay(() => top);
+    dom.document.body.appendChild(plain);
+    await page.send(page.list(), ["scroll"]);
+    Views.tell(page);
+    page.now += 5000;
+    top = TOP + 2 * ROW;
+    Views.clipped.add(plain);
+    await page.send(page.list(), ["wheel", "scroll"]);
+    Views.tell(page);
+    await page.send(page.list(), ["scroll"]);
+    await page.press(page.row("three"), "a click");
+    assert.equal(page.opened(), "three", "at once");
+    plain.remove();
+  });
+});
+
+test("a button that gets the guard while it's out of view is measured at every look from then on", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    lay(() => HEIGHT);
+    dom.document.body.appendChild(plain);
+    await page.send(page.list(), ["scroll"]);
+    Views.tell(page);
+    let measured = 0;
+    const rect = page.rect;
+    page.rect = (el) => {
+      measured += el === plain ? 1 : 0;
+      return rect(el);
+    };
+    await page.send(page.list(), ["scroll"]);
+    assert.equal(measured, 0, "not while it has none");
+    plain.setAttribute("data-settles", "entry:plain");
+    // The change itself has the guard look once.
+    await settle();
+    for (const _ of [1, 2, 3]) {
+      measured = 0;
+      await page.send(page.list(), ["scroll"]);
+      assert.equal(measured, 1);
+    }
+    plain.remove();
+  });
+});
+
+test("a button that leaves the page is no longer watched", async (t) => {
+  await withPlain(t, async (page, plain, lay) => {
+    for (const at of [TOP + 3 * ROW, HEIGHT]) {
+      lay(() => at);
+      dom.document.body.appendChild(plain);
+      await page.send(page.list(), ["scroll"]);
+      assert.ok(Views.watch(plain));
+      Views.tell(page);
+      await act(async () => {
+        plain.remove();
+      });
+      await settle();
+      assert.ok(!Views.watch(plain), at === HEIGHT ? "out of view" : "in view");
+    }
   });
 });

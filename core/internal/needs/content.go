@@ -151,6 +151,7 @@ func contentOption(o map[string]any) (pagedata.ContentOption, bool) {
 		return shownText(&s), ok
 	}
 	label, ok1 := text("label")
+	stored, _ := o["label"].(string)
 	reason, ok2 := text("reason")
 	description, ok3 := text("description")
 	rule, ok4 := text("rule")
@@ -161,7 +162,7 @@ func contentOption(o map[string]any) (pagedata.ContentOption, bool) {
 	if !ok1 || !ok2 || !ok3 || !ok4 || label == nil {
 		return pagedata.ContentOption{}, false
 	}
-	return pagedata.ContentOption{Label: *label, Reason: reason, Description: description, Rule: rule, Standing: standing}, true
+	return pagedata.ContentOption{Label: *label, Reason: reason, Description: description, Rule: rule, Standing: standing, Stored: stored}, true
 }
 
 // hasMust reports whether o holds a key its writer says can't be passed over.

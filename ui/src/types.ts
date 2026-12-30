@@ -153,8 +153,10 @@ export interface Item {
   more?: number;
 }
 
-// CallFact is what a burst's list tells of one tool call. The page doesn't use
-// it yet.
+// CallFact is what a burst's list tells of one tool call, for Rows.tsx and
+// WorkingLine.tsx to draw. All the call was given and answered is at
+// /api/tasks/<id>/calls/<call's id>, with ?agent=<agent's id> for an agent's
+// (schema/bunki.call.v1.json), while a window has the conversation open.
 export interface CallFact {
   // id is a hash of the harness's id for the call.
   id: string;
@@ -171,8 +173,7 @@ export interface CallFact {
   // state is whether the call is at work or how it ended. A background call may
   // have ended when it's in an earlier part: its end isn't looked for there.
   // Unknown means that bunki-core can't tell from what it read of the record.
-  // docs/notes/core-sessions.md says how sure denied, failed and stopped are, and
-  // what to settle before a page shows them.
+  // docs/notes/core-sessions.md says how sure denied, failed and stopped are.
   state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
   // at is when the call started.
   at?: string;
@@ -313,6 +314,10 @@ export interface NeedChoice {
   meaning: string;
   meaning_shortened: boolean;
   meaning_full_text?: string;
+  // key is what bunki-core knows the option by, when a person's answer can name
+  // it. own_words says it needs what the person would write, so it has none.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedRaiser is the session that raised a need: koto's name for it and,
@@ -346,6 +351,9 @@ export interface ContentOption {
   description?: ShownText;
   rule?: ShownText;
   standing?: boolean;
+  // key and own_words are as in NeedChoice.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedContent is what the session that raised a need wrote beside its
@@ -396,7 +404,10 @@ export type NeedsStatus = "ok" | "update_koto" | "unreadable";
 // Needs is the open needs of one top session's tree. unread is true when
 // koto couldn't read some of them; family_unread, left out when false, when
 // koto read only the session's own tree and not the needs raised after the
-// session was continued.
+// session was continued. elsewhere names the tree's open questions that wait on
+// somebody other than the person, and settled those koto lists as settled, which
+// wait on nobody. Neither are needs. Both are left out when empty, and by a
+// bunki-core that doesn't read them.
 export interface Needs {
   schema: "bunki.needs/v1";
   task_id: string;
@@ -404,6 +415,16 @@ export interface Needs {
   needs: Need[];
   unread: boolean;
   family_unread?: boolean;
+  elsewhere?: Elsewhere[];
+  settled?: string[];
+}
+
+// Elsewhere is one open question that waits on somebody other than the person.
+// name is koto's for the addressee, task_id the listed session's id when it's
+// one. A question for anyone bunki-core can't tell is unknown.
+export interface Elsewhere {
+  identity: string;
+  waiting_on: { kind: "session" | "person" | "unknown"; name?: string; task_id?: string };
 }
 
 // The wait document: what koto says a stopped session waits for. It has no

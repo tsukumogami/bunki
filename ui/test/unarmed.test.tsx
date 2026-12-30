@@ -2,7 +2,7 @@
 // a collapsed tree node counts the Stuck sessions it hides beside its
 // toggle, a mode answer never moves a row or changes the count over the list, and
 // the page works its wait lines out against a clock that moves on, so a
-// "today" time and "Recorded Nm" don't go stale.
+// "today" time and "Recorded N min" don't go stale.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
@@ -118,9 +118,9 @@ async function click(el: FakeElement): Promise<void> {
   });
 }
 
-// said is what a row's title says.
+// said is what a row's description says.
 function said(row: FakeElement): string {
-  return row.getAttribute("title") ?? "";
+  return row.getAttribute("aria-description") ?? "";
 }
 
 function toggle(root: FakeElement, name: string, open: boolean): FakeElement {
@@ -174,7 +174,7 @@ test("a Stuck or owner's-turn stop never moves a row or changes the count over t
   assert.ok(failed.includes("Can't tell what it waits for") || failed.includes("Can&#x27;t tell what it waits for"), "the failed read reads can't tell");
 });
 
-test("the wait lines are worked out against a clock that moves on: a today time and Recorded Nm change past midnight and past a minute", async (t) => {
+test("the wait lines are worked out against a clock that moves on: a today time and Recorded N min change past midnight and past a minute", async (t) => {
   assert.ok(WAIT_CLOCK_MS <= 30_000, "the clock ticks at least every 30 seconds");
   // 23:59:00 local, with the wait recorded 30 seconds before and waiting
   // until 23:59:50 the same day.
@@ -218,7 +218,7 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await click(rowOf());
     await settle();
     const today = timeWords(at, start);
-    assert.ok(said(rowOf()).includes(today), `before midnight the row's title reads ${today}: ${said(rowOf())}`);
+    assert.ok(said(rowOf()).includes(today), `before midnight the row says ${today}: ${said(rowOf())}`);
     assert.ok(root.textContent.includes(`${RECORDED} now`), `recorded now: ${root.textContent}`);
 
     await act(async () => {
@@ -231,7 +231,8 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await settle();
     const later = timeWords(at, start + 2 * WAIT_CLOCK_MS);
     assert.notEqual(later, today, "past midnight the time names its day");
-    assert.ok(said(rowOf()).includes(later), `past midnight the row's title reads ${later}: ${said(rowOf())}`);
-    assert.ok(root.textContent.includes(`${RECORDED} 1m`), `recorded a minute ago: ${root.textContent}`);
+    const [day, hour] = [later.slice(0, later.lastIndexOf(" ")), later.slice(later.lastIndexOf(" ") + 1)];
+    assert.ok(said(rowOf()).includes(`on ${day} at ${hour}`), `past midnight the row says ${later}: ${said(rowOf())}`);
+    assert.ok(root.textContent.includes(`${RECORDED} 1 min`), `recorded a minute ago: ${root.textContent}`);
   });
 });

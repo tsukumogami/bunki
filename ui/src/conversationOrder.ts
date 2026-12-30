@@ -186,7 +186,12 @@ interface Seen {
   scrollHeight: number;
   top: number;
   bottom: number;
+  // boxes are the items, then a notice's whole text and the list of what the
+  // session waits for, then the cards. under is how high those two are, 0
+  // without them, and text the whole text's element.
   boxes: Box[];
+  under: number;
+  text: Element | undefined;
   card: Box | undefined;
   reached: number;
   cards: Element[];
@@ -241,6 +246,10 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
   const shown = Array.from(cards?.querySelectorAll("section") ?? [])
     .map((el) => box(el, el))
     .filter((b) => b.bottom > b.top);
+  const beside = Array.from(cards?.parentNode?.childNodes ?? []) as Element[];
+  const text = beside.find((el) => el.className === "whole-text");
+  const list = beside.find((el) => el.className.includes("conversation-wait-items"));
+  const between = [text, list].flatMap((el) => (el === undefined ? [] : [box(el, el)]));
   const card = shown.find((b) => b.bottom > top && b.top < bottom && !leftOver(b.key as Element));
   return {
     low,
@@ -254,7 +263,9 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     scrollHeight: el.scrollHeight,
     top,
     bottom,
-    boxes: [...items, ...shown],
+    boxes: [...items, ...between, ...shown],
+    under: between.reduce((sum, b) => sum + b.bottom - b.top, 0),
+    text,
     card,
     reached: card === undefined ? 0 : reach(card.key as Element),
     cards: shown.map((b) => b.key as Element),
@@ -265,6 +276,32 @@ const endOf = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight
 
 // startOf is where to scroll so a card's start is at the column's upper edge.
 const startOf = (el: HTMLElement, card: Element) => el.scrollTop + card.getBoundingClientRect().top - el.getBoundingClientRect().top;
+
+// roomOver keeps the room over a conversation that's shorter than its column, or
+// gives it up, and says whether it did either. The room is what the first thing in
+// it stands under, and what's measured after counts the space that thing asks for
+// itself.
+function roomOver(column: HTMLElement | null, keep: boolean): boolean {
+  const flow = column?.firstElementChild as HTMLElement | null | undefined;
+  const first = flow?.firstElementChild;
+  if (!column || !flow || !first || typeof first.getBoundingClientRect !== "function" || (!keep && !flow.style.paddingTop)) {
+    return false;
+  }
+  const top = () => first.getBoundingClientRect().top;
+  const before = top();
+  if (keep) {
+    const room = before - (column.getBoundingClientRect().top - column.scrollTop);
+    if (room < 1) {
+      return false;
+    }
+    flow.style.paddingTop = `${room}px`;
+    flow.style.paddingTop = `${room - (top() - before)}px`;
+  } else {
+    flow.style.paddingTop = "";
+    scrollerOf(column).scrollTop += top() - before;
+  }
+  return true;
+}
 
 function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
   return a.length === b.length && a.every((el, i) => el === b[i]);
@@ -284,7 +321,10 @@ export interface ReadingPlace {
   toNewest: () => void;
   // left is what Left is told.
   left: () => void;
-  // show scrolls to something in the header that the person has to see.
+  // folding is told as something in the column is about to open or close at the
+  // person's press.
+  folding: () => void;
+  // show scrolls to something in the conversation that the person has to see.
   show: (el: HTMLElement) => void;
   // view is what a card in the column needs to know of it (cardPlace.tsx).
   view: CardView;
@@ -303,16 +343,27 @@ export interface ReadingPlace {
 // changes, though, the part of that item over the column's edge breaks its lines
 // anew too, and would move all the rest: then it's what Steady names that stays.
 //
+// A press that opens or closes something in the column, a long run's earlier
+// rows, leaves what was pressed where it is, at the end too: what opens goes on
+// below it, and the view no longer follows the end unless it's still there. In a
+// conversation shorter than the column the room over it stays as well, until the
+// view is at the end again: what opened would take that room and move up into it.
+//
 // A box that grows or shrinks changes the column's height. At the end the view
 // goes with its lower edge; scrolled up, the line being read stays.
 //
-// On a low window the header, the column and the box scroll as one (scrollerOf).
+// On a low window the lines under the header, the column and the box scroll as
+// one (scrollerOf), and the header stays.
 // The end is where the column's end meets the lower edge, and the box comes
 // after it. The field a person types in stays where it is as long as it's in view,
 // however it got there, and what arrives goes up from there. Without the focus in
 // one, the box stays once they've scrolled on to it. As a
 // window gets low or stops being low, a view at the end stays there, and else
 // what's being read keeps its distance from the upper edge.
+//
+// The list of what a session waits for stands between the last item and the
+// cards, and is what the person scrolls up to: a card in view stays where it is
+// as the list comes, changes or goes, though the view doesn't follow the end.
 //
 // It looks after every commit, and when the column or what's in it changes
 // size with no commit, both before they're drawn. The page does this itself
@@ -330,19 +381,24 @@ export function useReadingPlace(
   const following = useRef(true);
   const seen = useRef<Seen | null>(null);
   const told = useRef<HTMLElement | null>(null);
+  // folded says a press opened or closed something since the last look.
+  const folded = useRef(false);
 
-  // allShows says there's nothing to scroll, so the view is at the end. On a low
-  // window it isn't while something the person was shown (show) is still there:
-  // what arrives would take them away from it.
+  // allShows says there's nothing to scroll, so the view is at the end. It isn't
+  // while something the person was shown (show) is still there: what arrives would
+  // take them away from it.
   const allShows = useCallback(
-    (now: Seen) => now.end === 0 && !(now.low && told.current !== null && column.current?.closest(".conversation")?.contains(told.current) === true),
+    (now: Seen) => now.end === 0 && !(told.current !== null && column.current !== null && scrollerOf(column.current).contains(told.current)),
     [column],
   );
 
   // byItself is false when the person scrolled or pressed the button.
   const note = useCallback((byItself = true) => {
     const el = column.current;
-    const now = look(el, cards.current);
+    let now = look(el, cards.current);
+    if (now !== null && following.current && now.end - now.scrollTop <= AT_END && roomOver(el, false)) {
+      now = look(el, cards.current);
+    }
     const was = seen.current;
     seen.current = now;
     if (el === null || now === null) {
@@ -465,10 +521,25 @@ export function useReadingPlace(
       const scrolled = now.scrollTop - from;
       const kept = now.width === was.width ? undefined : was.kept;
       const at = kept === undefined ? undefined : placeOf(kept, now);
-      const shift = kept === undefined || at === undefined ? shiftOf(inView(was.boxes, was.top), now.boxes, scrolled) : at - kept.top + scrolled;
+      const seenFirst = inView(was.boxes, was.top);
+      // When the list of what the session waits for, or a notice's whole text,
+      // comes, changes or goes, a card in view under it stays, and what's read
+      // over it moves.
+      const read = was.card !== undefined && now.under !== was.under ? [was.card, ...seenFirst] : seenFirst;
+      // When the whole text goes from under the reader, what came after it moves up
+      // into its place rather than keeping its own, which would show what stood
+      // far above.
+      const [first, next] = read;
+      const away = first !== undefined && first.key === was.text && now.text === undefined;
+      if (away && next !== undefined) {
+        next.top = Math.max(first.top, was.top);
+      }
+      const shift = kept === undefined || at === undefined ? shiftOf(read, now.boxes, scrolled) : at - kept.top + scrolled;
       if (Math.abs(shift) >= 1) {
         el.scrollTop += shift;
       }
+      // At the end again, the view follows it again.
+      following.current = away && now.end - el.scrollTop <= AT_END;
     } else if (
       now.scrollHeight !== was.scrollHeight ||
       now.top !== was.top ||
@@ -493,6 +564,11 @@ export function useReadingPlace(
           el.scrollTop += by;
         }
       }
+    }
+    if (folded.current) {
+      folded.current = false;
+      const after = look(column.current, cards.current);
+      following.current = after !== null && after.end - after.scrollTop <= AT_END;
     }
     note(was === null || Math.abs(now.scrollTop - leftAt) < (sized ? 1 : 0.01));
   }, [column, cards, note, goToEnd, cross, allShows]);
@@ -536,6 +612,12 @@ export function useReadingPlace(
     checkCards();
   }, [column, cards, goToEnd, note]);
 
+  const folding = useCallback(() => {
+    following.current = false;
+    folded.current = true;
+    roomOver(column.current, true);
+  }, [column]);
+
   const toNewest = useCallback(() => {
     const now = look(column.current, cards.current);
     if (column.current === null || now === null) {
@@ -558,19 +640,23 @@ export function useReadingPlace(
   }, [column, cards, note]);
 
   // show scrolls to all of el, or to its start when it's taller than what can be
-  // seen. Only the header's part scrolls, or on a low window the conversation,
-  // which scrollIntoView wouldn't promise. In a commit that brings el it has to
-  // come after hold, which would take el for something new above what's being read
-  // and move the view on by its height. The view is then held where this leaves
-  // it, so what arrives next doesn't take the person away from el.
+  // seen. Only the column scrolls, or on a low window the conversation, which
+  // scrollIntoView wouldn't promise; what stands over the column is in view
+  // already. In a commit that brings el it has to come after hold, which would
+  // take el for something new above what's being read and move the view on by its
+  // height. The view is then held where this leaves it, so what arrives next
+  // doesn't take the person away from el.
   const show = useCallback((el: HTMLElement) => {
-    const part = el.closest<HTMLElement>(".conversation-top");
+    const part = column.current;
     // Most of the tests' pages lay nothing out.
     if (part === null || typeof el.getBoundingClientRect !== "function") {
       return;
     }
     const scroller = scrollerOf(part);
     const low = scroller !== part;
+    if (!scroller.contains(el)) {
+      return;
+    }
     const [its, { top, bottom: edge }] = [el.getBoundingClientRect(), scroller.getBoundingClientRect()];
     const bottom = low ? edge - stripOf(scroller) : edge;
     if (its.top < top) {
@@ -578,13 +664,11 @@ export function useReadingPlace(
     } else if (its.bottom > bottom) {
       scroller.scrollTop += Math.min(its.top - top, its.bottom - bottom);
     }
-    if (low) {
-      following.current = false;
-      told.current = el;
-      note();
-      checkCards();
-    }
-  }, [note]);
+    following.current = false;
+    told.current = el;
+    note();
+    checkCards();
+  }, [column, note]);
 
   const view = useMemo((): CardView => {
     const scroller = () => (column.current === null ? null : scrollerOf(column.current));
@@ -594,7 +678,7 @@ export function useReadingPlace(
     };
     return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, atBox: () => seen.current !== null && (seen.current.inBox || typing(seen.current)), hold, note };
   }, [column, hold, note]);
-  return { button: drawn.button, low: drawn.low, lid, toNewest, left, show, view };
+  return { button: drawn.button, low: drawn.low, lid, toNewest, left, folding, show, view };
 }
 
 // SCROLLING are the keys that scroll.

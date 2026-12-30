@@ -162,14 +162,59 @@ leads to, and a window saved under the link opens on it.
 - test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" bf5f2072d0da
 - test: `desktop/test/windows.test.mjs` "a pick in a chooser sets the default; a load doesn't" 58d1b9d4fa6c
 
+### open-the-workspaces
+
+Open the list of workspaces from any screen: by the workspace's name in the title bar, which says
+the whole name and its folder on resting the pointer on it, or by Workspaces in the list's menu and
+in the bar of icons. The list is read again each time. A window without a workspace shows it by
+itself. If the list couldn't be read, the screen says so, and Refresh reads it again.
+
+- test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Refresh reads them again" da7d7dbbe2ba
+- test: `ui/test/workspaces.test.tsx` "the title bar's workspace is a button with an arrow that leads to the workspaces, its name whole in its tooltip" 63eb4a9fb78e
+- test: `ui/test/workspaces.test.tsx` "the list's menu and the icon bar have Workspaces right after Overview, marked while the screen shows" 0d10e75812a1
+- test: `ui/test/workspaces.test.tsx` "the screen reads the workspaces again as it's opened, and says while it has read none yet" 0b8c88abc664
+
+### change-the-workspace
+
+Change the window to another workspace, and see which one it shows. Two workspaces with one name
+show their folders, and every one says its folder on resting the pointer on it. Choosing the one the
+window shows goes to the summary of its sessions. The window stays where it is on the screen. What
+was being written, to a session or for a new one, is still there on coming back to its workspace,
+and none of it is sent or moved; a message niwa refused meanwhile says so then. Nothing of one
+workspace shows under another's name, however late its answer comes. From the same list a new
+workspace can be made once the list has been read or the read has failed, unless something bunki
+needs is missing: the way there opens the new-session form, with its button for that in sight where
+the list has been read.
+
+- test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" ba1b0eb30842
+- test: `ui/test/workspaces.test.tsx` "a line's tooltip and its name for a screen reader hold the folder, which shows only where two workspaces have one name" 8e9ffcdafef7
+- test: `ui/test/workspaces.test.tsx` "a press on another workspace's line shows that workspace, and one on the window's own leads to Overview" f82c7a271265
+- test: `ui/test/workspaces.test.tsx` "Make a workspace leads from the screen to its form, and isn't there while a setup item is failing" 7c52839fae96
+- test: `ui/test/workspaces.test.tsx` "each visit by the screen's Make a workspace opens More options, also after the person closed it, and keeps what was written" 51842b3b3e80
+- test: `ui/test/workspaces.test.tsx` "the screen's Make a workspace brings the form's into view, and a second click right after it presses nothing there" 73ead7eed6cf
+- test: `ui/test/workspaces.test.tsx` "Make a workspace isn't on the screen while the first list is being read, and is once it's read or the read has failed" b2043d6f2286
+- test: `ui/test/workspaces.test.tsx` "Make a workspace comes once a core that never answers has had its time" d76310c79785
+- test: `ui/test/workspaces.test.tsx` "a message being written stays in its session through a change of workspace, and is neither sent nor moved" 34f66e3efa40
+- test: `ui/test/workspaces.test.tsx` "a send refused after the workspace changed keeps its text, and says why once its session is opened again" 05b5ad5b81c4
+- test: `ui/test/workspaces.test.tsx` "the new-session form keeps what's written in it for each workspace apart" 4739e305a395
+- test: `ui/test/workspaces.test.tsx` "a start answered after the workspace changed opens nothing in the next one, and clears the form it came from" 1c26577c9798
+- test: `ui/test/workspaces.test.tsx` "a start refused after the workspace changed says so in the form it came from, and in no other" f9bb24dac3dd
+- test: `ui/test/workspaces.test.tsx` "a removal that ends after the workspace changed leaves the session opened since where it is" e5ddc7a3972f
+- test: `ui/test/workspaces.test.tsx` "a conversation that answers after the change isn't shown" 0bed45adcaf9
+- test: `ui/test/workspaces.test.tsx` "neither a list asked for before the change nor a lost connection shows one workspace's sessions under another's name" 7b2b0c337f78
+- test: `ui/test/workspaces.test.tsx` "by keyboard the change leaves the focus in the main area, and a way that stays keeps it" f777534a7b8d
+- test: `desktop/test/windows.test.mjs` "a window that had a workspace, listed or not, stays where it is when another is picked in it, and that one's kept place stands until the window is moved" 035539dbf7c6
+
 ### several-windows
 
-Open more windows, each on a workspace of its own and naming it. After quitting with several
+Open more windows with New window, an icon in the title bar that says its words on resting the
+pointer on it, each on a workspace of its own and naming it. After quitting with several
 open, the ones showing a workspace come back at the next start, up to 20.
 
 - test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 14aeef04a16d
 - test: `desktop/test/windows.test.mjs` "a record keeps each open root once and at most 20" bdee60afdc3d
 - test: `ui/test/window.test.tsx` "New window asks for another window on the chooser" 99f892e7a774
+- test: `ui/test/workspaces.test.tsx` "Refresh and New window are icons in that order, each with its word as tooltip and name" 13d1561f9d10
 - test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
 
 ### move-and-size-window
@@ -184,8 +229,10 @@ at for the next time it opens.
 
 Close a workspace's window, or quit, and it comes back later at the size and place it had, and
 maximized if it was. That holds too when it's opened again with New window and picked there: it
-moves a moment after the pick, and a double click on the workspace opens nothing. With two windows
-on one workspace, the first one's place is the one that comes back. A place that's no longer on a
+moves a moment after the pick, and a double click on the workspace opens nothing. Only a window
+without a workspace moves: one that has had a workspace, also one niwa no longer lists, stays where
+it is when another is picked in it, and once it's moved or resized its place becomes that
+workspace's. With two windows on one workspace, the first one's place is the one that comes back. A place that's no longer on a
 display comes back on one that is. Where the system doesn't tell an app its window's place, as
 under Wayland, only the size comes back. A window saved under a symbolic link to its workspace
 opens at its place too, and comes back where it was left if it's open when bunki quits. If it was
@@ -198,7 +245,9 @@ has been picked once.
 - test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" ab2452fc5b06
 - test: `desktop/test/installed.test.mjs` "a window saved under a link opens at its size and place, and the record keeps them for the folder from then on" f2ce157bed4e
 - test: `desktop/test/windows.test.mjs` "a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile" 51c790927937
-- test: `desktop/test/windows.test.mjs` "a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked" f2e2e447e7e2
+- test: `desktop/test/windows.test.mjs` "a window that had a workspace, listed or not, stays where it is when another is picked in it, and that one's kept place stands until the window is moved" 035539dbf7c6
+- test: `desktop/test/windows.test.mjs` "a window that had a workspace gives its place to a picked one that has none" 2e8dbd873c8f
+- test: `desktop/test/windows.test.mjs` "a window that has gone to its workspace's place stays there at the next pick" 202a4547f42d
 - test: `desktop/test/windows.test.mjs` "a second window on a workspace stays put and never writes its place while the first is open" 3fc63d7ae121
 - test: `desktop/test/windows.test.mjs` "a double click's second click reaches nothing, and a click after the window moved does" 7f961dc81ecb
 - test: `desktop/test/windows.test.mjs` "a place on a display that's gone is centred on the first" 17f059bbf741
@@ -210,7 +259,7 @@ has been picked once.
 
 Switch the system between light and dark, and bunki follows, with nothing to set in bunki itself.
 
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 3d7d9124f651
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 38f8af3fef6c
 - test: `desktop/test/windows.test.mjs` "the window controls take the top bar's colours from the page's tokens" 7d7071216808
 
 ### see-what-a-click-lands-on
@@ -219,44 +268,77 @@ Point at a button, a row or a link and it changes, so it's clear what a click wo
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 
 - test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else" 887876f7aaa8
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 3d7d9124f651
+- test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" eaa35d7bfae3
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 38f8af3fef6c
 
 ### open-only-what-i-pressed
 
 Open the session that was pressed, never one that took its place just then. A line that just
 appeared takes a click or a key at once, in the first list after a window opens too, unless another
 button was in that place a moment before: then it takes one a moment later. So does a line that moved
-on the screen, but for one the person scrolled or moved with their own press. A button on a
+on the screen, but for one the person scrolled or moved with their own press, a key or the list's
+edge. Where a line got wider over a place where a button just was, only that place takes a press a
+moment later; the rest of the line, and the keyboard, press it at once. A button on a
 card of the Waiting screen takes one a moment after it arrives or moves.
 
 - test: `ui/test/settle.test.tsx` "a row brought under the pointer by ${what} takes no press for ${SETTLED} ms" 38ad0cba1caf
 - test: `ui/test/settle.test.tsx` "${what} takes ${how} as soon as the first list shows, and as soon as one that couldn't be read is back" 8aa9ef27391e
 - test: `ui/test/settle.test.tsx` "a branch's toggle that comes with its row takes ${how} at once" 7a95ec85cd41
 - test: `ui/test/settle.test.tsx` "a branch's toggle that comes where its row reached folds nothing until it has settled" 745caffc7e1b
+- test: `ui/test/settle.test.tsx` "where a toggle ${beside ? "beside" : "over"} its row went with the last session under it, the row takes no press for ${SETTLED} ms" 7e2007820c05
+- test: `ui/test/settle.test.tsx` "a row whose toggle ${beside ? "beside" : "over"} it went takes a press at once anywhere else, and by a key or a screen reader" f9fda1f6a9f6
+- test: `ui/test/settle.test.tsx` "a list that gets wider by itself over the entries' place waits there alone" 10e1d6f6fcba
+- test: `ui/test/settle.test.tsx` "${what}, holds up neither a row nor an entry" f241b42d9be5
+- test: `ui/test/settle.test.tsx` "a row that a new session pushes down while the list's edge is dragged waits" 72a252648d0d
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry opens no row that lay under it" 143da54de17f
+- test: `ui/test/settle.test.tsx` "the keys that open and fold the list hold up no entry they move, and the same move by itself does" 6596c0d70401
+- test: `ui/test/settle.test.tsx` "a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went" d3174ccd40ed
+- test: `ui/test/settle.test.tsx` "a row that only gets wider or narrower, where no other button stood, takes ${how} at once" 66121496fe65
 - test: `ui/test/settle.test.tsx` "a row that comes over an entry ${covered ? "nobody could press takes a press at once" : "that could be pressed waits"}" 3131c0de27d6
 - test: `ui/test/settle.test.tsx` "a new row waits ${SETTLED} ms where another row was, and takes a press at once where none was" fb3cfbc8f22c
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on a workspace opens no session of a list ${when}" d8c7f8f1cfea
+- test: `ui/test/settle.test.tsx` "a workspace's line takes ${how} as soon as ${held ? "the first list of workspaces is read" : "the window opens with its list"}" 9369307cd494
 - test: `ui/test/settle.test.tsx` "on a Waiting screen's card, ${what} waits ${SETTLED} ms though nothing stood there" 24d5384602df
 - test: `ui/test/settle.test.tsx` "a press that began before its row moved opens nothing, however long it's held" ffff71ad9052
 - test: `ui/test/settle.test.tsx` "the person's own scrolling holds nothing up" 84117fac18fd
 - test: `ui/test/settle.test.tsx` "a finger that scrolls longer than half a second holds nothing up" eb7015418928
 - test: `ui/test/settle.test.tsx` "a row the browser scrolls under the pointer as the list got shorter takes no press, though the wheel just turned" 461cb5c43dbb
+- test: `ui/test/settle.test.tsx` "a guarded row ${where} the window that something moves in under the pointer takes no press for ${SETTLED} ms, and then does" 5cb0e20c1fd7
+- test: `ui/test/settle.test.tsx` "a guarded row that comes where a button without the guard stood a moment ago takes no press for ${SETTLED} ms" 4bfb9cc922c1
 - test: `ui/test/settle.test.tsx` "Overview that Esc brings takes a press at once, and an entry that moved by itself doesn't" e37734c3a1ed
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again" 4af96fa1a465
+- test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting through a key that changes the page but doesn't move it" c187b8fa68a5
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
+- test: `ui/test/workspaces.test.tsx` "a line that has just moved takes no press for a moment, by click, Enter or Space, and one a list first shows does" 21d8f1b5ae29
 - test: `ui/test/waitingcount.test.tsx` "every button that opens a session, on the Waiting screen and Overview, is under the guard for what moves, by a name of its own" 3fd41663c090
 
 ### get-around-by-keyboard
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
-Space. Outside a field, Escape goes back to the summary of every session; a list laid over the page
-is put away first, and while bunki asks whether to remove a session, Escape cancels that and Tab
-keeps to its two answers.
+Space. Control with K, or Command with K on a Mac, goes to the search over the list from anywhere,
+and brings the list back first if it's folded. The same with B folds the list and brings it back.
+Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
+card beside a session, or a list laid over the page, is put away first, then the menu in a
+conversation's header is closed, then a search is emptied, or a pane in the conversation's place
+gives it back. While bunki asks whether to remove a session, Escape keeps the session, Tab keeps to
+the two answers and the two keys do nothing. While the session is being removed, Escape still puts
+away a card beside a session or a list or a pane laid over the page, but it doesn't close the
+question, empty a search or go back to the summary.
 
-- test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" da208f3b091c
+- test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" e32a076853b0
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
+- test: `ui/test/moremenu.test.tsx` "the arrows, Home and End move in the menu and round its ends" bae54e44159c
+- test: `ui/test/moremenu.test.tsx` "Escape closes only the menu, and it and Tab give the focus back to the dots" eab69ba1fc8d
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" c95155686ff3
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
-- test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
+- test: `ui/test/remove.test.tsx` "Esc closes the question, sends nothing and stays on the session" 7f133ad22fe3
+- test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
+- test: `ui/test/keys.test.tsx` "K opens a folded list first, and one laid over the main area too" 9e27e4d5255e
+- test: `ui/test/keys.test.tsx` "with the header's menu open, K closes it on the way to the search, and Escape closes it before it empties the search" f6c10e11ac44
+- test: `ui/test/keys.test.tsx` "Escape empties the search from anywhere on the page, then goes home; held down it does one of them" d053350c7777
+- test: `ui/test/keys.test.tsx` "Escape does one thing at a time too in a window that began with no workspace" de606a753b88
+- test: `ui/test/keys.test.tsx` "in a prompt that has to be answered first, neither key does anything" 1f024d4a3285
+- test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" 7f747bc44c50
 
 ### use-the-macos-menu
 
@@ -312,28 +394,32 @@ back. The choice is kept the next time the window opens.
 
 ### fold-a-branch
 
-Hide everything under a session and bring it back, with an arrow that shows on its line under the
-pointer or with the focus, and at all times while it's hidden or where nothing can hover. Hidden, the session says how many
-are below it, how many of those are stuck, and whether the one being read is among them.
+Hide everything under a session and bring it back, with an arrow at the end of its line, as tall as
+the line. It takes the place of the state's word under the pointer or with the focus, and shows at
+all times, after the word, where a finger can press. While the branch is hidden a small arrow stays.
+A press on it opens no session, and one anywhere else on the line does. Hidden, the session says how
+many are below it, how many of those are stuck, and whether the one being read is among them.
 
-- test: `ui/test/rail.test.tsx` "every tree node with children collapses and expands, and its whole subtree hides and comes back" 6e8e2b97046f
-- test: `ui/test/rail.test.tsx` "a collapsed node that holds the selected session says so, and one that doesn't says nothing" fb9f93382eff
+- test: `ui/test/rail.test.tsx` "every tree node with children collapses and expands, and its whole subtree hides and comes back" 18589156b085
+- test: `ui/test/rail.test.tsx` "a collapsed node that holds the selected session says so, and one that doesn't says nothing" e2891a03e027
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Stuck mark and the number of Stuck sessions it hides; one hiding none shows nothing" eab1bbd54001
-- test: `desktop/test/installed.test.mjs` "a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll" 8bf68f978d6a
-- test: `ui/test/rail.test.tsx` "a toggle shows at all times where nothing can hover, and its ring lies inside it" ebdc462f1bab
-- test: `ui/test/rail.test.tsx` "a toggle is no wider than the free end of its row, so it neither hides the state's word nor takes its presses" c5a4a7393bfc
-- test: `ui/test/rail.test.tsx` "an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row" 7f01b6a8afbb
+- test: `desktop/test/installed.test.mjs` "a press on either edge of a branch's arrow folds it and brings it back, also just after a scroll, and one beside it opens the session" efc653785cb7
+- test: `ui/test/rail.test.tsx` "a toggle and its large arrow show at all times where a finger can press, after the state's word" ea80fbf754cf
+- test: `ui/test/rail.test.tsx` "a toggle is its row's last 24 pixels, as tall as the row, with its ring inside, and at rest a collapsed row's word keeps 4 pixels off the small arrow" 9821252e58ee
+- test: `ui/test/rail.test.tsx` "a press on a toggle folds and opens no session, and one anywhere else on the row opens it and folds nothing" f813a95c6143
+- test: `ui/test/rail.test.tsx` "an open node's toggle shows only under the pointer and with the focus, a collapsed one's always, and neither takes room from the row" cd59b0654325
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" e67f0f05fc09
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" d2e8132ba218
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
 
 ### find-a-session-by-name
 
 Type part of a name above the list and see only the sessions that have it, in any letter case, as
 one list in the usual order, those under another session or in a hidden branch too. When none has
-it, the list says so. Emptying the field, or pressing Escape in it, brings the list back as it was,
+it, the list says so. Emptying the field, or pressing Escape anywhere but in another field, brings the list back as it was,
 with the same branches hidden and at the same place. What's typed stays when a session is picked.
-A result that just moved, or came where another button was, opens nothing for 700 ms.
+A result that just moved, or came where another button was, opens nothing for 700 ms. Once the
+field is empty, the sessions that come back can be opened at once.
 
 - test: `ui/test/findfield.test.tsx` "a layout turned to during a search stands at its top once the field is empty, and turned back at its old place" d7244030fd60
 - test: `ui/test/findfield.test.tsx` "typing a name draws one flat run of the sessions that have it, those under others too, in the list's order" 72affb9ce3b8
@@ -343,23 +429,55 @@ A result that just moved, or came where another button was, opens nothing for 70
 - test: `ui/test/findfield.test.tsx` "a name no session has is answered in words" e69b601d434d
 - test: `ui/test/findfield.test.tsx` "the list goes back to its place once the field is empty, and what's found is read from its top" a8876f586b11
 - test: `ui/test/findfield.test.tsx` "Escape empties the field and does nothing else, and in an empty field it does what it did" 7fe4ec97be3f
+- test: `ui/test/keys.test.tsx` "Escape empties the search from anywhere on the page, then goes home; held down it does one of them" d053350c7777
+- test: `ui/test/keys.test.tsx` "Escape held down doesn't go home, and in another field it leaves the search alone" 9a4c91aa9a8b
 - test: `ui/test/findfield.test.tsx` "with the list laid over the page, Escape puts the list away and leaves what's typed" 891b9cb57522
 - test: `ui/test/findfield.test.tsx` "what's typed stays after a session is picked and through a fold, in one field" 800a5375c49c
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that came where another was as the name was typed opens nothing for ${SETTLE_MS} ms, and then it does" 099df9a02d1e
 - test: `ui/test/findfield.test.tsx` "${strike} on a result that words typed with a space moved under the pointer opens nothing" 607e687b1966
 - test: `ui/test/findfield.test.tsx` "the count of waiting sessions is the same while something is sought" e0d261a3b1f3
 - test: `ui/test/findfield.test.tsx` "a result that stays where it was can be opened at once" 53b36a86195b
+- test: `ui/test/findfield.test.tsx` "once the field is emptied by typing${blank === "" ? "" : ", but for a blank"}, the rows that come back take a press at once, and a double click reaches no other" 2eafa125978c
+
+### find-while-the-list-is-folded
+
+With the list folded into the bar of icons, press Find in the bar, or go to the summary of every
+session, and type part of a name in the field there. The sessions that have it take the place of
+the headings, the same ones in the same order as the field above the list finds, each with its
+state. Pressing one opens it. When none has the name, the page says so. Escape empties the field
+first, and only the next press does anything else. The text goes when a session is opened, on
+going to another screen, with another workspace, and on pressing Find, the summary's own icon or
+bunki's name, and it's never the list's own. A result that
+moved as the name was typed opens nothing for 700 ms. Once the name is deleted, or Escape pressed,
+everything can be opened at once. While the list is open or lies over the page, its own field is there instead.
+
+- test: `ui/test/overviewfind.test.tsx` "Find is the bar's last icon and isn't in the open list's menu, beside the page or over it" 8b8cd59b3b46
+- test: `ui/test/overviewfind.test.tsx` "Find opens Overview with the focus in its empty field, from another screen, from a session and from Overview itself" 99b10e3df284
+- test: `ui/test/overviewfind.test.tsx` "the field is on Overview only while the list is folded, and the list's own is the one to use otherwise" 795d4879da0b
+- test: `ui/test/overviewfind.test.tsx` "Overview finds the sessions the list finds for the same text, in the same order, with no heading" bcb2170292cc
+- test: `ui/test/overviewfind.test.tsx` "a session that's found says its state's word alone, and pressing it opens it" c34db940e8de
+- test: `ui/test/overviewfind.test.tsx` "a name no session has is answered in words on Overview, but not in a workspace with no sessions" b58c2ec99e94
+- test: `ui/test/overviewfind.test.tsx` "the two searches are apart: the list's text stays, and Overview's goes with a session, another screen, Overview's own icon and another workspace" 9ae9a175d5b2
+- test: `ui/test/overviewfind.test.tsx` "Escape empties Overview's field first, and only the next press does what it did before" cb39a1bf94c6
+- test: `ui/test/overviewfind.test.tsx` "with the list laid over Overview, Escape puts it away and leaves both texts, and the next one empties Overview's" eda2949b32e1
+- test: `ui/test/overviewfind.test.tsx` "Control or Command with K goes to the list's field from Overview's, and brings the list back first" ba6818c7cbdd
+- test: `ui/test/overviewfind.test.tsx` "${how} on an entry that typing a name moved opens nothing for ${SETTLE_MS} ms, and then it does" 8edd57a3006f
+- test: `ui/test/overviewfind.test.tsx` "once ${emptied} emptied Overview's field, ${how} on an entry that came back opens it at once" b915b92edd48
 
 ### fold-the-list
 
 Fold the session list into a narrow bar of icons and bring it back with the same button. The bar
 starts a session, says how many sessions wait on the person and shows them, goes back to the
-conversation last open, with the number of replies it has given since, and shows the summary of
-every session. In a window too narrow for both, the list folds by itself, and the button lays it
+conversation last open, with the number of replies it has given since, shows the summary of
+every session, shows the workspaces, and finds a session by its name. In a window too narrow for both, the list folds by itself, and the button lays it
 over the page until a session is picked, Escape is pressed, or the page beside it or the title bar
-is pressed. In a conversation scrolled up, the first item whose top is in view stays where it was,
-or the line at the upper edge when one item fills the view. One at its end stays there. A message
-half written stays as it is.
+is pressed. After each of these the next press works at once. Only the spot where the person picked
+something in the laid-over list, or pressed beside it, takes no second press within 700 ms, nor does
+that of a press on the button when folding moved it, as zoomed in on a low window. When the list
+folds or comes back by itself, everything it changed waits that long. In a conversation scrolled up,
+the first item whose top is in view stays where it was, or the line at the upper edge when one item
+fills the view. One at its end stays there. A message half written stays as it is. When the list
+hides or covers what had the focus, the button gets it.
 
 - test: `ui/test/boxplace.test.tsx` "scrolled up, folding the list, bringing it back and moving its edge leave what's being read where it is" 4069772d10fa
 - test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 90f7832f5fdb
@@ -371,16 +489,26 @@ half written stays as it is.
 - test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" 1f705fe637b4
 - test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
 - test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
-- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 301476e7f3c4
-- test: `ui/test/overlist.test.tsx` "a press outside puts the list away, and the layer takes the presses after it for 700 ms" 0a3c1423e51b
+- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 220c44deb375
+- test: `ui/test/overlist.test.tsx` "${what} puts the list away, and only the spot that was pressed takes no press for 700 ms" ccd1de65d375
+- test: `ui/test/overlist.test.tsx` "a list put away by a key, or by what stays where it was, leaves nothing over the main area" 7f2e4654caa8
+- test: `ui/test/overlist.test.tsx` "a list that goes by itself leaves the layer over the whole main area for 700 ms" cb951b847e0f
+- test: `ui/test/fold.test.tsx` "the first press counts at once after ${what} opened the list, beside the main area or over it, or folded it" a3f3abe227d9
+- test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
+- test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
+- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" ec9d6d67eda9
+- test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
 
-Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
-whether it's folded, are the same at the next start, for each workspace.
+Make the session list wider or narrower by dragging its edge or with the arrow keys. A pane beside
+the conversation keeps its width meanwhile. The list's width, and whether it's folded, are the same
+at the next start, for each workspace.
 
 - test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow" e959f49b5a5d
+- test: `ui/test/pane.test.tsx` "the list dragged wider stops where the conversation has 400, and the pane keeps its width" 632b8026257d
+- test: `ui/test/pane.test.tsx` "the keys on the list's edge leave the pane its width too, so each way can be gone back" 16d49ab40a07
 - test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" d5f89cab95e9
 - test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 088b2621f170
 
@@ -389,16 +517,39 @@ whether it's folded, are the same at the next start, for each workspace.
 Tell, for each session, which of eight states it's in, by a shape and a word on its line of the
 list: Working, Waiting on you, Replied, Will resume, Stuck, Not running, Session gone or Can't
 tell. However long the session's name is, the word shows whole, but for Waiting on you, which reads
-Waiting deep in the tree, and in a narrow list on a session that counts stuck ones it hides. The line keeps its height when what the session waits for changes.
+Waiting deep in the tree. In a narrow list a session whose branch is hidden gives up its word, then
+the count of hidden ones, before its name gets shorter than six letters; the shape stays, and the
+number of stuck ones. Resting the pointer on a line, or reaching it with the keyboard, opens a card
+beside it with the whole name, the state in full, what the session waits for or how long ago it
+replied, what to do about a stuck one, and who started it and when. The card goes with the pointer
+or the focus, on any press and on Escape. When it goes, moves or gets smaller under the pointer, or
+is pressed, the place it covered takes a press a moment later; when it goes because the pointer left
+the line, at once. The line keeps its height when what the session waits for changes.
 
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows the same shape and word in the rail's rows and in the conversation's header" 6a30321536d8
-- test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 2ca85eaa01c9
-- test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" fe7df1afc395
-- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 0cb103f87d59
-- test: `ui/test/rail.test.tsx` "in a narrow list a collapsed row that counts Stuck sessions reads Waiting beside its gold sign, and Waiting on you to a screen reader" e5d1cbab98b1
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
+- test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and the card beside it all of it" 062f85467da5
+- test: `ui/test/rowcard.test.tsx` "a card opens after the pointer rested on a row for 500 ms, and goes with it" bf6ebccb59fa
+- test: `ui/test/rowcard.test.tsx` "a card opens at once when a row gets the keyboard's focus, and goes when the focus leaves" 7157324ab895
+- test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 32335b6848ab
+- test: `ui/test/rowcard.test.tsx` "the card stands beside its row, and inside the window at every width from 480 up" 544b6d589373
+- test: `ui/test/rowcard.test.tsx` "the card stays inside the window it's in: with the list laid over at 480, and when the window gets lower" 57c848c8a4dd
+- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 8bd603427a95
+- test: `ui/test/rowcard.test.tsx` "Escape closes a card the pointer opened too, and only that" 1d4184f3a638
+- test: `ui/test/rowcard.test.tsx` "any press closes the card, and one elsewhere does what it's for" e36a75f0acf4
+- test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went from under the pointer, its place takes no press, and other places do" 8f3c37dfe607
+- test: `ui/test/rowcard.test.tsx` "a second press where a card was pressed does nothing, by mouse or finger" c82b783262d2
+- test: `ui/test/rowcard.test.tsx` "a card that moves or gets smaller under the pointer leaves a place that takes no press" c8c5ffa155aa
+- test: `ui/test/rowcard.test.tsx` "a card that goes, moves or gets smaller away from the pointer leaves no wait" 7e8c9606f42e
+- test: `ui/test/rowcard.test.tsx` "a pointer that leaves the row straight into the card's place can press there at once" 3f58d7ca8e56
+- test: `ui/test/rowcard.test.tsx` "a card's place still waits after the pointer left another row, or the row of a card the keyboard opened" 38e1b6376889
+- test: `ui/test/rowcard.test.tsx` "a finger that was lifted is no longer in a card's place" ae1481ce1d73
+- test: `ui/test/rowcard.test.tsx` "the message box gets the focus with the first press after a row whose card lay over it was pressed" 602bd4826c07
+- test: `ui/test/rail.test.tsx` "a Waiting on you row has the whole word in its text once, and a deep one shows its beginning" b8fb1aca6cf9
+- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 091df618f2d1
+- test: `ui/test/rail.test.tsx` "a collapsed row's name keeps room for six letters: the state's word goes first, then the count of hidden sessions, and the shape and the Stuck count stay" a37b9547cbb2
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8c803368b6bb
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 26285eeb4760
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -409,16 +560,27 @@ Waiting deep in the tree, and in a narrow list on a session that counts stuck on
 ### see-what-it-waits-for
 
 When a stopped session waits for something, such as checks, another session or a time, read what
-that is, in short on resting the pointer on its line in the list and in full on opening it.
+that is, in short in the card beside its line in the list and under its conversation's header, and in
+full at the end of the conversation. That list scrolls with the messages and stands over a question or
+a permission request, which it never moves. A question it asked another session shows that session's
+name, or "another session" when that one isn't in the list, and never reads Waiting on you; when
+nothing says whom a question is for, it says so.
 
+- test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
+- test: `ui/test/elsewhere.test.tsx` "the conversation's list names the session a question waits on" f869f9441ffc
+- test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6
+- test: `ui/test/elsewhere.test.tsx` "a question to another session never reads Waiting on you, in any state, and is never counted" 289e5e63e53c
+- test: `ui/test/elsewhere.test.tsx` "a question no answer says the addressee of can't be told, and never reads Waiting on you" 819b656d136f
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1
-- test: `ui/test/waitlines.test.tsx` "a rail row says its wait line in its title, not on the row, with the wait's mark" 91a9980b7c0e
-- test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" 6cbad4b731d4
-- test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
-- test: `ui/test/sessionwait.test.ts` "a time reads HH:MM today and D Mon HH:MM on another day, in the viewer's zone" fbaf7591333b
+- test: `ui/test/waitlines.test.tsx` "a rail row says its wait in its description, not on the row, with the wait's mark" db76a50f4308
+- test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and the whole wait is listed after the messages, right before the cards" 125a3fc6e3a9
+- test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} ${comes ? "that arrives" : "there as the session opens"} stands where it would without a list of ten things over it" 25a990fef2aa
+- test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} stays where it is as the list over it comes, grows and goes${up > 0 ? ", also for a person who scrolled up" : ""}" b21b1844e27a
+- test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 1d0cdc05e848
+- test: `ui/test/sessionwait.test.ts` "a time reads H:MM today and D Mon H:MM on another day, in the viewer's zone" 9855ec1441ac
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
-- test: `ui/test/rail.test.tsx` "a stopped session waiting on checks says so in its row's title and reads Will resume; a Working row's title doesn't and it isn't read" 54074380105f
-- test: `ui/test/unarmed.test.tsx` "the wait lines are worked out against a clock that moves on: a today time and Recorded Nm change past midnight and past a minute" b16e7138fea9
+- test: `ui/test/rail.test.tsx` "a stopped session waiting on checks says so in its row's description and reads Will resume; a Working row's doesn't and it isn't read" a025d5bfa7df
+- test: `ui/test/unarmed.test.tsx` "the wait lines are worked out against a clock that moves on: a today time and Recorded N min change past midnight and past a minute" b6b26c7e9289
 
 ### spot-a-stuck-session
 
@@ -430,18 +592,18 @@ why it's stuck.
 - test: `ui/test/overview.test.tsx` "the second line is a reply's closing line, the wait's sentence, or the state's word with the wait's line, then the children" 8acb8ce91556
 - test: `ui/test/groups.test.ts` "a session in each of the eight states is in its group, in the design's order" 135b91d98de9
 - test: `core/cmd/bunki-core/script_test.go` "TestScriptWaits" c3a6b109c9ea
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" e67f0f05fc09
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" d2e8132ba218
 
 ### recognise-by-name-and-age
 
 Know a session by its name, the new one if it was renamed, and by how long ago it was started,
-which its line in the list says on resting the pointer on it. A name too long for the line shows
-in full there too.
+which the card beside its line in the list says. A name too long for the line shows in full there
+too.
 
 - test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
 - test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, Overview entry and conversation header" 869732e9f320
-- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" faadefbb7771
-- test: `ui/test/rail.test.tsx` "a row's title says in full what its line has no room for" 7120a7482bd4
+- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in entries and rows alike" 2f1292ee4a31
+- test: `ui/test/rail.test.tsx` "a row's description says in full what its line has no room for" 09469dbfba63
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
 ### see-home-summary
@@ -456,9 +618,9 @@ nothing when a later part of its record is too long to read. Pressing one opens 
 shown or answered there. In a workspace with no session it offers to start one.
 
 - test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and Overview that it may be short, until the problem goes" 8079787d6ab7
-- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" e8380b4b1dd0
+- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" d6ae6d7ae0e6
 - test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 904a988cec2a
-- test: `ui/test/home.test.tsx` "Overview shows each session at its turn with its closing message's last line, read again every few refreshes" 4593e6f7b822
+- test: `ui/test/home.test.tsx` "Overview shows each session at its turn with its closing message's last line, read again every few refreshes" 44e8e9111da8
 - test: `ui/test/groups.test.ts` "a session in each of the eight states is in its group, in the design's order" 135b91d98de9
 - test: `ui/test/groups.test.ts` "every session is in one group, a child too, newest first, and an empty group is left out" e41f171dd85f
 - test: `ui/test/overview.test.tsx` "the second line is a reply's closing line, the wait's sentence, or the state's word with the wait's line, then the children" 8acb8ce91556
@@ -467,13 +629,13 @@ shown or answered there. In a workspace with no session it offers to start one.
 - test: `ui/test/overview.test.tsx` "what's wrong with the list stands above the groups, with the line that notifications are off" 707b762efea6
 - test: `ui/test/overview.test.tsx` "a workspace with no sessions says so and offers a new one, and a short list never says it" db1f2f4be82a
 - test: `ui/test/overviewpage.test.tsx` "after a change of workspace while the connection is lost, nothing of the one before is on Overview" a2da82e15a91
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" e67f0f05fc09
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" d2e8132ba218
 
 ### told-what-cannot-be-read
 
@@ -533,7 +695,7 @@ counted and has no card.
 - test: `ui/test/waitingcount.test.tsx` "a session with two questions counts once, beside another with one: 2, and those two rows read Waiting on you" 678b7d45808b
 - test: `ui/test/waitingcount.test.tsx` "whatever can't be read puts a plus beside the number and a sentence with the session's name beside its words" f25854106747
 - test: `ui/test/waitingcount.test.tsx` "a session whose row can't read Waiting on you isn't counted: the screens still show what it asked, and a sentence says so" b4ac59c8e564
-- test: `ui/test/waitingcount.test.tsx` "one session's questions share a card, and it says how long it has waited and how old each is" 87872d3840f7
+- test: `ui/test/waitingcount.test.tsx` "one session's questions share a card, and it says how long it has waited and how old each is" 3fe4564a0b07
 - test: `ui/test/waitingcount.test.tsx` "on the open Waiting screen entries keep their order, one that's settled goes, and a new one comes last" c28614e10e2b
 - test: `ui/test/cardorder.test.tsx` "the cards that can be answered on the screen come first, then the rest, in both the longest wait first across every top session" 1221517e4200
 - test: `ui/test/cardorder.test.tsx` "a new card goes to the end of the open screen, whatever it is, and opening the screen again sorts anew" ff9b2b23c719
@@ -541,50 +703,51 @@ counted and has no card.
 - test: `ui/test/cardorder.test.tsx` "once the person has ${what}, nothing moves until the screen is opened again" fea7db56a729
 - test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" 8b72b84a7eea
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
-- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named; needs show kind, text, choices and raiser; the card answers" 8018abcb9e72
-- test: `ui/test/waitingscreen.test.tsx` "a card opens its session, by its name and by its button, and a question no listed session raised is the top's; what only replied has no card" 13947c9302fe
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named; needs show their question, and opened the rest; the card answers" b73b4c9f842a
+- test: `ui/test/waitingscreen.test.tsx` "a card opens its session, by its name and by its button, and a question no listed session raised is the top's; what only replied has no card" fa8c5d1d7b5b
 - test: `ui/test/waitingscreen.test.tsx` "a tree whose needs can't be read keeps every card, and the count takes a plus and says whose" f7efefcf1878
 - test: `ui/test/waitingscreen.test.tsx` "what the count can't tell changes its number, its name and the sentences alone: every row and entry is the same, in the same order" e736961ed951
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" 3742712ede8e
-- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" e8380b4b1dd0
+- test: `ui/test/home.test.tsx` "on opening, the main area shows Overview: the counts and every session, and no question" d6ae6d7ae0e6
 - test: `ui/test/home.test.tsx` "a second click on the selected session's row goes home; another row still selects" d8ccc0724f7c
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" e67f0f05fc09
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" d2e8132ba218
 
 ### read-a-need-in-full
 
-Read what a session asks of a person: what it needs and its question at a glance. Open it for the
-background, the whole question, however long, the answers it offers and what each one means, a
+Read what a session asks of a person: its question at a glance, and what it needs on resting the
+pointer on it. Press it for what it needs, the background, the whole question, however long, the answers it offers and what each one means, a
 command to copy, what waits on the answer, and where to answer, since the window can't yet. When the
 details can't be read or shown, an open one couldn't be checked again, or copying fails, the window
 says so. A press meant for something else, landing just as the question appears or moves, neither
 opens nor closes it and copies nothing.
 
-- test: `ui/test/openask.test.tsx` "a closed ask is two lines, what's needed and the closing question, and nothing else until it's pressed" c6505ff9fb7f
-- test: `ui/test/openask.test.tsx` "the first line is there whatever the read of the details came to, and only its words differ" fddeb71d7b7e
-- test: `ui/test/openask.test.tsx` "an open ask shows the whole of it, and where to answer, with no control that answers" 679f0fb237a4
-- test: `ui/test/openask.test.tsx` "text shows as its characters, and a shortened one shows whole after Show all" cfca9a6e859b
+- test: `ui/test/openask.test.tsx` "a closed ask is its question alone, on the button that opens it" 1f625cff0890
+- test: `ui/test/openask.test.tsx` "a closed ask is the same whatever the read of the details came to, and the open one says why it has none" 0050888e4142
+- test: `ui/test/openask.test.tsx` "an open ask shows the whole of it, and where to answer, with no control that answers" efd6c0e9afaa
+- test: `ui/test/openask.test.tsx` "text shows as its characters, and a shortened one shows whole after Show all" 5c41bdfb1918
 - test: `ui/test/openask.test.tsx` "a double-click on Copy copies the command as it's shown, and does nothing else" b3a26387658f
 - test: `ui/test/openask.test.tsx` "an open ask a read couldn't check stays with its text and says so, until a read has it again" cd77de13df14
 - test: `core/cmd/bunki-core/needs_test.go` "TestContentRoute" d249823e9964
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
-- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named; needs show kind, text, choices and raiser; the card answers" 8018abcb9e72
+- test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named; needs show their question, and opened the rest; the card answers" b73b4c9f842a
 - test: `ui/test/waitingscreen.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" ad6879084870
-- test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
+- test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" fbbe15874245
 - test: `ui/test/openask.test.tsx` "a press within 700 ms of an ask's buttons moving does nothing, and one after that works" adcfeafeef5b
 
 ### see-which-need-blocks
 
 Tell the questions a session is stopped on from the ones it isn't stopped on, and read the ones
-it's stopped on first. When bunki can't tell which it is, it says so.
+it's stopped on first. The question says which it is on resting the pointer on it, and in sight once
+it's open. When bunki can't tell which it is, it says so there.
 
 - test: `core/cmd/bunki-core/raisers_test.go` "TestRaiserRoute" 783a90c29d8d
 - test: `ui/test/needstop.test.ts` "needStop: holding, not holding, or none, as the raiser's answer and mark say" aa282003734e
-- test: `ui/test/waitingscreen.test.tsx` "each need says whether its session is stopped on it, on the card of who raised it" c5baec5f9ded
-- test: `ui/test/waitingscreen.test.tsx` "a need item is a labelled group Tab reaches, named by its kind word, its stop word and its text" 8e87ade52e59
-- test: `ui/test/raisers.test.tsx` "the page reads each need's raiser by name under its tree, skipping a Not running one and one its harness read covers, 4 wait reads in flight at most" 6b553ca24018
+- test: `ui/test/waitingscreen.test.tsx` "each need says whether its session is stopped on it, on the card of who raised it" a562b4cb297c
+- test: `ui/test/waitingscreen.test.tsx` "a need item is a labelled group Tab reaches, named by its kind word, its stop word and its text" 5a0d94445a34
+- test: `ui/test/raisers.test.tsx` "the page reads each need's raiser by name under its tree, skipping a Not running one and one its harness read covers, 4 wait reads in flight at most" a2db5ecfbed7
 
 ### get-notified
 
@@ -617,8 +780,11 @@ When the system refuses notifications, the window says they're off.
 
 ### open-from-notification
 
-Click a notification, and the window it came from comes forward with the session it's about open.
+Click a notification, and the window it came from comes forward with the session it's about open. If
+that window changes its workspace just then, the session's own workspace opens in a window, without
+the session.
 
+- test: `ui/test/workspaces.test.tsx` "a notification of the workspace the window left opens that workspace's window, and shows its session under no other name" 2b7294f30ad2
 - test: `desktop/test/notify.test.mjs` "a click goes to the window that sent it while it still shows that workspace, else the one on it, else a new one" eac0bae7eb50
 - test: `ui/test/bridge.test.tsx` "a click on a notification selects the session it names" a936fddb484e
 - test: `desktop/test/bridge.test.mjs` "a listener hears only what it expects, never the IPC event, and unsubscribes" a17fc88ef8bd
@@ -645,22 +811,40 @@ couldn't tell the workflow.
 
 ### read-a-conversation
 
-Open a session and read what it was asked and what it wrote back, with the time of each, latest
-last. It opens at the latest. When a permission request the window shows is allowed, denied,
+Open a session and read what it was asked and what it wrote back, latest last: what was sent to it
+at the right, what it wrote at the left, and a screen reader hears who wrote each. It opens at the
+latest. When a permission request the window shows is allowed, denied,
 declined, or ended in the session, a line there says which (none for one that goes back to the
 terminal after 45 minutes), for the newest 200 of that session, until bunki is quit or 256 other
 sessions have had such lines since.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 60693e5df0ef
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
-- test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" 8215d26bb724
+- test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" d069310acbdf
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 15b78cd3b689
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 399b6de6c0d5
 - test: `core/internal/permreq/permreq_test.go` "TestLinesKeepTheNewest200" 8b7499c1ef9c
 - hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
   prompt and the reply are both there, in order. Hosted tests can't show it: they write the
   record a conversation is read from, and Claude Code may change it.
+- test: `ui/test/messagelook.test.tsx` "each message names who wrote it for a screen reader, and shows no name of its kind" 4cab72f2e10b
+
+### see-when-each-message-came
+
+Read over the first message of each day which day it was and when it came: today, yesterday, or
+the date. The time of any other message shows with the pointer on it or the keyboard in it.
+
+- test: `ui/test/messagelook.test.tsx` "the day stands over the first message of each day, and only a message begins one" 1d6554910c59
+- test: `ui/test/messagelook.test.tsx` "past midnight Today becomes Yesterday, with no new read of the conversation" a06b8f9320d5
+- test: `ui/test/times.test.ts` "a day reads Today, Yesterday, then its date, with the year when it isn't this one's" 6d459c458910
+- test: `ui/test/messagelook.test.tsx` "the row with the time and Copy takes its room always, and shows on the message under the pointer or with the focus" 48ce9a953e72
+
+### copy-a-message
+
+Copy one message, as it was written, and be told that it was copied or that it couldn't be.
+
+- test: `ui/test/messagelook.test.tsx` "Copy gives the message as it was written, says so for a while, and says when it couldn't" 03eac9c61a09
 
 ### read-back-to-the-start
 
@@ -670,7 +854,7 @@ in those before it. When earlier messages can't be read, the window says so and 
 for again.
 
 - test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" 8c0cc9facced
-- test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" 82ed4f6b9e35
+- test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" 8d3c496e7904
 - test: `ui/test/earlier.test.tsx` "Earlier messages says it's loading while the read runs, and says so when the read fails" 9f2a384cb08f
 
 ### go-to-the-newest-messages
@@ -679,19 +863,19 @@ Read further up in a conversation without being moved as new messages arrive. Wh
 wider or narrower, what's being read stays in view as well as the new width allows. Go back to the newest with one button. It says so when something there
 waits for an answer, and goes to that. At the end the conversation goes on with what arrives,
 and sending a message goes there too, except in a low window for someone who scrolled on to the
-message box. In a low window the header, the messages and the message
-box scroll as one, and what arrives while someone types there leaves the field where it is.
+message box. In a low window the lines under the header, the messages and the message
+box scroll as one, the header stays, and what arrives while someone types there leaves the field where it is.
 
 - test: `ui/test/boxplace.test.tsx` "on a low window a conversation shows its end over the strip, follows it, and stays with the line being read" a0713013e46f
-- test: `ui/test/boxplace.test.tsx` "on a low window a card that arrives while the person types moves neither the field nor the view to itself, and no key in the field answers it" fbd1854ec62b
+- test: `ui/test/boxplace.test.tsx` "on a low window a card that arrives while the person types moves neither the field nor the view to itself, and no key in the field answers it" 70b55c891201
 - test: `ui/test/boxplace.test.tsx` "on a low window ${tall} high with ${count} on it, ${name} coming while the person types leaves the field where it is" e79a3b192de9
 - test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" d5a18f38746c
 - test: `ui/test/misclick.test.tsx` "the button to the newest end takes no press for 700 ms after it comes" 811dd45b9736
 - test: `ui/test/boxplace.test.tsx` "scrolled up with a long message cut by the upper edge, another width leaves the first item whose start shows where it is" 67e453d66d76
 - test: `ui/test/boxplace.test.tsx` "scrolled up in a message that fills the view, another width leaves the line at the upper edge there" 3fb091687de2
 - test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end, where it shows; a refused one leaves the view" 4f1e633a65f9
-- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
-- test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" be7cfa81c12f
+- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8740db132cd9
+- test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" aee57deeaee5
 
 ### read-formatted-messages
 
@@ -699,38 +883,120 @@ Read what the agent wrote with its headings, lists, tables, code and emphasis dr
 a person wrote stays as they typed it.
 
 - test: `ui/test/markdown.test.tsx` "the closing message renders as Markdown and a person's prompt stays plain" 76f36eab73be
-- test: `ui/test/markdown.test.tsx` "a message the agent writes mid-turn renders as Markdown, as the closing message does" d215033f5deb
+- test: `ui/test/markdown.test.tsx` "a message the agent writes mid-turn renders as Markdown, as the closing message does" e2e2e83c23ac
 - test: `ui/test/markdown.test.tsx` "strong, emphasis and strikethrough render as those elements" 19eff3de6e97
 - test: `ui/test/markdown.test.tsx` "a fenced code block keeps its lines as written" d086f54452f0
 - test: `ui/test/markdown.test.tsx` "lists render as lists, nested and ordered" 0b60730b6d3a
 - test: `ui/test/markdown.test.tsx` "headings, quotes and rules render as those elements" 1e367ad47bc9
 - test: `ui/test/markdown.test.tsx` "a table renders as a table, with its alignment as a class (bunki#67)" e48104469506
 
+### read-the-header
+
+Over a conversation, read the session's name, its state and the workflow step it's at, however far
+the conversation is scrolled and however low the window. A name that's cut off, and the step's own
+name, show whole with the pointer on them or on reaching them with Tab. What else there is to say,
+such as the wait or a removal that was refused, stands in lines under it, which never scroll by
+themselves.
+
+- test: `ui/test/conversationheader.test.tsx` "the header has the name, then the state's word, a dot and the last active workflow's step in words" 7d95c51f9bb9
+- test: `ui/test/conversationheader.test.tsx` "the raw name of the step shows while the pointer is on it and while it has the focus" ba0eff56147e
+- test: `ui/test/conversationheader.test.tsx` "a name cut off can be read in full by pointer and key, and one that fits takes no Tab" a51bbeab9f39
+- test: `ui/test/conversationheader.test.tsx` "the lines under the header are no stop for Tab: their box never scrolls" 6a1892da0ce0
+- test: `ui/test/messagelook.test.tsx` "adding up the styles, nothing over the messages scrolls by itself or is cut off, with every line there at its longest: ${width}x${height}" f322a5e59492
+- test: `ui/test/remove.test.tsx` "the notice of a removal stands among the lines under the header, and the header and the question outside every box that scrolls" c5802be78dbe
+
 ### show-tool-calls
 
-See which tools a session used and where in the conversation, or hide them again, from the window
-or with Ctrl+O. A conversation opens with them hidden.
+See what a session ran, where in the conversation and how each call stands, or hide those rows
+again, from the menu in the conversation's header or with Ctrl+O. A conversation opens with them in
+view.
 
-- test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" db671af1918c
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 60693e5df0ef
+- test: `ui/test/moremenu.test.tsx` "the dots open the menu, which offers what there is and nothing else" cfc4fabc9777
+- test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 18bdb53c61d7
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/handedon.test.tsx` "tool calls shown in one session's conversation are hidden in the next one opened" 7ecec1506709
+- test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
+- test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 19de02e4e34c
+
+### see-what-it-does-now
+
+While a session is working, read under its messages what it's doing and for how long, and how many
+other calls run beside that.
+
+- test: `ui/test/runs.test.tsx` "the line of what a session does now follows the state in the header, and hides with nothing" 234be89488be
+- test: `ui/test/workingline.test.tsx` "one call at work for 40 seconds, counting on with nothing else drawn again" 76a258286977
+
+### show-earlier-rows
+
+In a long run of calls, which shows its last five rows, open the earlier ones in place and hide
+them again.
+
+- test: `ui/test/runs.test.tsx` "opening a long run's earlier rows leaves the button where it is, ${where}" 8e488bf54491
+- test: `ui/test/runs.test.tsx` "in a conversation shorter than its column, opening a run's earlier rows leaves the button where it is, ${fits}" 445cbb80c9fa
+
+### keep-conversation-without-record
+
+Go on reading an open conversation, what the session ran included, when its record goes.
+
+- test: `ui/test/runs.test.tsx` "an open conversation whose record goes keeps its messages and rows, with the sentence for that under them" 8dc64ca2f1a8
 
 ### follow-workflow-steps
 
-For a session running a workflow, read which step it's at and every step it went through, with
-the time it entered each, or fold those steps away. When the step can't be read, the window says so.
+For a session running a workflow, read which step it's at beside its state in the header, and in the
+pane's Steps tab every step it went through, with the time it entered each. When the step can't be
+read, the tab says so.
 
-- test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" e27c80697b08
 - test: `core/cmd/bunki-core/steps_test.go` "TestStepsRoute" 3bf82bd2d8d7
 - test: `core/cmd/bunki-core/stepsfixtures_test.go` "TestStepsFixtures" 5b05159ac563
-- test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" cf566b026cee
-- test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with koto's time, oldest first, repeats kept" 810267ac985e
-- test: `ui/test/steps.test.tsx` "an unreadable answer says the step can't be read" 088361d6a974
+- test: `ui/test/steps.test.tsx` "a running workflow and its history show in the Steps tab, and neither in the conversation" d10acb43aeb5
+- test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with its time, oldest first, repeats kept" 17bf8490d4e6
+- test: `ui/test/steps.test.tsx` "an unreadable answer says the step can't be read" efd26484d12f
 - hand: Read the steps, the needs, the wait and the mode of a session that runs no workflow.
   Passes when koto answers each in the shape bunki reads. It doesn't show a running workflow's
   steps, since this session has none. Hosted tests can't show it: their koto is a stand-in, so
   they can't notice a real one changing its answers.
+
+### show-the-pane
+
+Have a pane at the right of a conversation, open at first, with the steps of the workflows running
+in that session: which are done, which one it's at, and when each began. Under the pointer, or on
+reaching it by key, a step shows the workflow's own name for it and the day and time in full. The
+button at the right end of the title bar folds the pane away and opens it again. Another session
+keeps the pane as it is, with that session's steps. In a narrower window the pane gets narrower,
+then folds, before the list does, and comes back with the room.
+
+- test: `ui/test/pane.test.tsx` "the pane is open beside a conversation from the start, 352 wide, with its session's steps, and no other view has it or its button" 5ac969af2c2e
+- test: `ui/test/pane.test.tsx` "the button stands last in the title bar, folds the pane away and opens it again, and keeps the focus" 4d297fad254a
+- test: `ui/test/pane.test.tsx` "a narrower window narrows the pane to 320, folds it, and folds the list last, and room brings all of it back" 735a3dc8e7f1
+- test: `ui/test/pane.test.tsx` "a session picked brings the conversation back from under the pane, and a pane beside it stays with that session's steps alone" 1c2e52cccfb2
+- test: `ui/test/sidepane.test.tsx` "the steps stand oldest first, ticked but for the current one, with the day of a time that isn't today's" d65aaac7fca7
+- test: `ui/test/sidepane.test.tsx` "a step's name as koto has it and its full time show by pointer and by key" 1148c4a4565c
+- test: `ui/test/sidepane.test.tsx` "none, unreadable and a lost connection are each said in a sentence, and nothing is said before the first read" 8379e9b33105
+
+### read-the-pane-large
+
+Give the pane the conversation's place, to read it large, and go back. A pane opened in a window
+with no room for it beside the conversation takes that place too, until there's room. The way back
+is its button, Escape, the title bar's button, or picking a session. What was typed in the
+conversation is still there, and the session goes on counting the person as there.
+
+- test: `ui/test/pane.test.tsx` "opened without room the pane covers the conversation until it's left, and is beside it once there's room" 7bd7c2c3843d
+- test: `ui/test/pane.test.tsx` "the pane enlarged stays so at every width, and its button leads back beside the conversation" e592e847838b
+- test: `ui/test/pane.test.tsx` "the conversation under the pane can't be reached, keeps what's typed in it, and is the same one afterwards" 3ffc1024ae54
+- test: `ui/test/pane.test.tsx` "the person counts as present while the pane covers the conversation" 1c81671dbb21
+- test: `ui/test/pane.test.tsx` "Escape puts away a list, then goes back from the pane, then leaves the conversation" 4c62fe652772
+- test: `ui/test/pane.test.tsx` "where the pane was, the conversation takes no press for 700 ms, and all of it none when the pane went by itself" 4352683af275
+
+### set-the-pane-width
+
+Make the pane wider or narrower by dragging its edge or with the arrow keys, from 320 pixels to
+where the conversation has 400. Its width, and whether it's open, are the same at the next start,
+for each workspace.
+
+- test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
+- test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
+- test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" e4aaee96c4cc
 
 ### told-why-nothing-shows
 
@@ -745,17 +1011,17 @@ at that place that something is left out.
 - test: `ui/test/runas.test.tsx` "a session that stopped on an unknown command says so instead of showing nothing" 9ece452012af
 - test: `core/internal/transcript/unknowncommand_test.go` "TestConversationShowsAnUnknownCommand" a55800304766
 - test: `ui/test/refresh.test.tsx` "a selected task that drops out of the list keeps its conversation until another is selected" df7e930cb834
-- test: `core/internal/api/api_test.go` "TestGuard" 56c3987bc074
+- test: `core/internal/api/api_test.go` "TestGuard" 222a3e60a814
 
 ### stay-up-to-date
 
 Leave the window open and new sessions, messages and states show by themselves within seconds,
-without moving what's being read. Refresh reads them at once. After the window has taken a new
+without moving what's being read. Refresh, an icon in the title bar, reads them at once. After the window has taken a new
 sign-in, a late refusal of the old one closes no session and loses no half-written request.
 
-- test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" c4283edc9c4b
+- test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" 3e7c12d0bd97
 - test: `ui/test/refresh.test.tsx` "the Refresh control fetches the list and the selected conversation at once" 7388036e2ada
-- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
+- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8740db132cd9
 - test: `ui/test/changes.test.tsx` "a session that isn't open reads Waiting on you in its row and the count soon after it asks" e10b2acb6e0f
 - test: `core/cmd/bunki-core/promptness_test.go` "TestPromptness" 2d277dcb0d9b
 - test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 4b86ea351991
@@ -770,8 +1036,9 @@ and it sends no message and starts no session until the list is back.
 
 - test: `ui/test/home.test.tsx` "with the connection lost and ${what}, the list and Overview give no number and say so, until it's back" 5845a2a7de95
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 26285eeb4760
-- test: `ui/test/lost.test.tsx` "while the connection is lost Start is disabled and a start is refused before it's asked for" 745b05ef68e1
+- test: `ui/test/lost.test.tsx` "while the connection is lost Start is disabled and a start is refused before it's asked for" 6ea829f945c7
 - test: `ui/test/overviewpage.test.tsx` "an Overview opened after the connection was lost has the groups from before it" a091fceef63a
+- test: `ui/test/overviewpage.test.tsx` "an open conversation's header reads Can't tell while the connection is lost, and after it until the session's wait is read again" cd540ee73900
 - test: `ui/test/overviewpage.test.tsx` "once the connection is back, a session reads Can't tell on Overview and in the list until its wait is read again" c01a2789b7d9
 - test: `ui/test/refresh.test.tsx` "a failed refresh keeps what the page shows and says bunki isn't responding once, until both answer" 5aed9dd9cfea
 - test: `ui/test/handedon.test.tsx` "Start goes off in an open form once the list is lost, and comes back with it" e83fbe23caec
@@ -800,9 +1067,11 @@ send it. The session gets exactly that text, and the window says it was sent.
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then; when bunki fails to take back a message it still holds, the window says
 so. A second message left while the first still waits is added to it, and one sent at once to a
-session that turns out to be busy is held too. An earlier message bunki handed back is kept as well,
-also across a restart, and shows first. A message held for a session no longer listed shows under
-the session list, where it can be cleared once it was sent.
+session that turns out to be busy is held too. So is one sent, as an interrupt or not, to a session
+that has meanwhile stopped on a person: it declines nothing, and the window says why it waits. An
+earlier message bunki handed back is kept as well, also across a restart, and shows first. A message
+held for a session no longer listed shows under the session list, where it can be cleared once it
+was sent.
 
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
 - test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" 20a9c2771b99
@@ -815,11 +1084,18 @@ the session list, where it can be cleared once it was sent.
 - test: `ui/test/held.test.tsx` "the held strip shows a waiting message with a withdraw control, and a sending one without" 9d42ccfec04b
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" a8a09e7ee57c
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
-- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request" c2ba43fab060
+- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request" 60f33c1abd6d
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 - test: `ui/test/held.test.tsx` "a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held" 8954acac0ce6
+- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclines" ac930aab1f31
+- test: `core/internal/api/interruptwaits_test.go` "TestAnInterruptHeldForAWaitGoesAtTheTurnsEnd" aaedd4358aec
+- test: `core/internal/api/interruptwaits_test.go` "TestInterruptNeverDeclinesInAnOwnSession" d03a7327562c
+- test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclines" 795133311d3f
+- test: `core/internal/api/interruptwaits_test.go` "TestPlainSendNeverDeclinesInAnOwnSession" c6d3a75ac76b
+- test: `ui/test/held.test.tsx` "a plain send that finds the session waiting on the person is held, and the window says that's why" da5d66ebe148
+- test: `ui/test/held.test.tsx` "an interrupt that finds the session waiting on the person is held, and the window says that's why" b42fa723838c
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
@@ -830,7 +1106,7 @@ the session list, where it can be cleared once it was sent.
 Stop what a working session is doing and give it a message to act on instead.
 
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
-- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
+- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
 - test: `ui/test/held.test.tsx` "while the task works the box offers holding, the default, and interrupting" 05a532ad9269
 - test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" 379ba086e055
 - hand: Interrupt the session with a message while a command it runs hasn't finished. Passes
@@ -864,7 +1140,7 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8c803368b6bb
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text
@@ -877,7 +1153,7 @@ then, and while a message is on its way its text can't be sent a second time.
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
 - test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 28b43068be82
-- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
+- test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
 - test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 58de0c15f3bc
 - test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" f13da9419813
 - test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" e1b7e3b37c7e
@@ -887,47 +1163,65 @@ then, and while a message is on its way its text can't be sent a second time.
 
 ### remove-a-session
 
-Remove a session from the window after confirming it, or change your mind and keep it; a double
-click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays. When only a program that still uses its folder, a check that ran out of time,
-or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
+Remove a session from the menu in its conversation's header after confirming it, or change your
+mind and keep it; a double click on either choice does no more than one click. The second click of
+a double click that opened the session from Overview opens neither the menu nor the question. While
+the session is being removed another one still opens from the list. When the removal is refused, the
+window says why and the session stays. Three lines of a long reason show, and Show all moves it
+into the conversation, whole, until Show less or until the notice goes. When only a program that
+still uses its folder, a check that ran out of time, or both are in the way, it says to try again
+in a few minutes. When bunki can't tell whether it
 went, the session's view, if still open, says so. Removing a session from the opened app needs niwa
-0.74.0 or later. With 0.59.1 up to that version the window says "niwa refused to remove the
-session.", and nothing is deleted (tsukumogami/niwa#1947). No test here runs the real niwa. bunki
+0.74.0 or later. With 0.71.0 up to that version the window says "The session wasn't
+removed.", and with an older one that bunki needs niwa v0.71.0 or later. Nothing is deleted either
+way (tsukumogami/niwa#1947). No test here runs the real niwa. bunki
 0.15.0 with niwa 0.74.0 was tried once on macOS with a stand-in for Claude Code: a session with no
 repository and one with everything on the remote's main branch went, and one with an unpushed commit
 was refused and kept its work. A branch that's pushed but not merged wasn't tried. The `removal` line
 of `docs/window-hand-run.md` says how that went at the last hand run.
 
-- test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
-- test: `core/internal/api/removeagain_test.go` "TestARefusedRemovalSaysWhenToTryAgain" 0e88eea15598
-- test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
-- test: `ui/test/remove.test.tsx` "Cancel closes the confirmation and sends nothing" 3936fbbb3d6b
-- test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Cancel reaches nothing" 97b28b74c423
+- test: `core/internal/api/remove_test.go` "TestRemoveAnswers" fa9b054196b7
+- test: `core/internal/api/removeagain_test.go` "TestARefusedRemovalSaysWhenToTryAgain" 096f559e751b
+- test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers its removal, and the question names it" fe604ddcb4f7
+- test: `ui/test/remove.test.tsx` "Keep it closes the question and sends nothing" 897d12c2b333
+- test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Keep it reaches nothing" 1864c5f486ae
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Remove session reaches nothing, answer: ${answer}" cfb9cbf74482
-- test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
+- test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the question" 46e865075678
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry opens neither the header's menu nor its question, and a click of its own does" 1a7a0fba2407
+- test: `ui/test/settle.test.tsx` "${key === " " ? "Space" : key} opens a session and then the header's menu with no wait" 9826f9e9cea6
+- test: `ui/test/remove.test.tsx` "Esc while the session is being removed neither closes the card nor goes home, and another session still opens from the list" f41286728ef8
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
-- test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" eec6143db82c
+- test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" 293b2693923e
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" 42d18d044a7e
-- test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the button again" 7af5df7960cd
-- test: `ui/test/remove.test.tsx` "the notice of a removal scrolls the conversation's top part until it shows, and nothing else: ${name}" eddb0dbae6ca
+- test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the removal again" e250c06213bf
+- test: `ui/test/remove.test.tsx` "the notice of a removal scrolls nothing: ${answer}" 5df001d7b32d
+- test: `ui/test/removequestion.test.tsx` "a reason of three lines or less has no button, and a longer one has all of it a press away, word for word and never as markup" 2d2a5f6e4c13
+- test: `ui/test/removequestion.test.tsx` "all of a reason goes with its notice, and the same reason given again is cut again" 92885cb81261
+- test: `ui/test/settle.test.tsx` "the button for all of a long reason takes no press for ${SETTLED} ms after it comes, nor after it moves" b78eef8755fa
 - test: `core/internal/api/oldniwa_test.go` "TestTheRemoveRouteNeverRunsAnOldNiwa" 420ec5b78b16
 
 ### answer-a-permission-request
 
-When a session bunki started asks to use a tool, allow it once or deny it, beside everything else
+When a session bunki started asks permission for something, read in words what it wants to do, with
+the tool's own name at hand, and allow it once or deny it, beside everything else
 that waits, on the screen the count opens or in its conversation, and the session goes on accordingly. When
 the request couldn't be answered just then, the window says that the press sent no answer, and the
 person can try again while the request still shows. When an answer didn't reach the session, it says that for as long as the session still
-waits, and that a terminal attached to the session shows whether the request is still open.
+waits, and that a terminal attached to the session shows whether the request is still open. The
+line a request leaves in the conversation names it in the same words, and shows when it ended on
+hover and with the focus on it.
 
+- test: `ui/test/endedlines.test.tsx` "a tool is named in the words of its card" 337385c9e4b9
+- test: `ui/test/messagelook.test.tsx` "an outcome's time keeps its place after the words, however long they are, and shows on the line under the pointer or with the focus" 9f3d44142d90
+- test: `ui/test/messagelook.test.tsx` "a permission request says in words what the session wants to do" 91c5cac22b17
+- test: `ui/test/messagelook.test.tsx` "the tool's own name is at hand: on hover for every tool, and for one bunki names itself with the keyboard and in what's heard" f3bb148a7815
 - test: `ui/test/permission.test.tsx` "a request refused as ended and then answerable again never reads as ended, and the next press answers it" 250a6f402bc6
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session doesn't say the request is still open" b78ed58b1cb8
 - test: `ui/test/waitingcount.test.tsx` "the count, the rows, the Waiting screen and Overview say the same, before an answer and after it" 251cedf6057f
 - test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 087caf149694
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session says so and reads the conversation again" f9224b721be8
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 15b78cd3b689
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 399b6de6c0d5
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 22066cbae6aa
 - test: `ui/test/permission.test.tsx` "Allow once posts allow and reads the conversation again" 08631bc05c8e
 - test: `ui/test/permission.test.tsx` "Deny on a shortened card posts deny without Show all" 8cdf8121f221
@@ -952,7 +1246,7 @@ it's for; for a command, a new file or an edit, it includes any part bunki doesn
 - test: `core/internal/permreq/edittext_test.go` "TestEditCardShowsUnknownFields" c43c546e4f41
 - test: `ui/test/permission.test.tsx` "a shortened card says how much of its text isn't shown yet" 935c15d13715
 - test: `core/internal/api/answer_shown_test.go` "TestAnswerShortenedNeedsWholeText" 76448ed6c6af
-- test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 2a5fe4b740aa
+- test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 727ba5df5b8d
 - test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" c5a92bd595d6
 - test: `ui/test/permission.test.tsx` "Allow once on a shortened card sends the digest of the whole text it showed" d4a883076e15
 - test: `ui/test/permission.test.tsx` "the data-directory warning shows only when the text touches bunki's files" 058f16f7a412
@@ -974,7 +1268,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card whose buttons would come under the pointer on ${place.name}: ${name} ${MEANT}" 0931675acf91
 - test: `ui/test/misclick.test.tsx` "${says} going away by itself from over ${name}: a press meant for it answers nothing" 09cf74653d7f
 - test: `ui/test/misclick.test.tsx` "Newest messages turning into the narrower Waiting on you uncovers a part of ${name}: a press there answers nothing" f58742370039
-- test: `ui/test/misclick.test.tsx` "Waiting on you going away from close ${where} ${name}: a tap meant for it answers nothing" 2c8bad692cd1
+- test: `ui/test/misclick.test.tsx` "Waiting on you going away from close ${where} ${name}: a tap meant for it answers nothing" 7a2e0b40e830
 - test: `ui/test/misclick.test.tsx` "Waiting on you ${how} from over ${name}: the card takes no press for 700 ms and stays where that put it" fe75c316ec9e
 - test: `ui/test/misclick.test.tsx` "on a low window ${where}, ${what} with the pointer anywhere: a press without moving it answers only a button it was on already" bf353e154034
 - test: `ui/test/misclick.test.tsx` "on a window ${getting}, ${typing ? "typing, " : ""}the pointer where ${name} comes: a press there answers nothing, and one on the button does" c25e346367bf
@@ -984,7 +1278,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 2f63ce2f7ae4
 - test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `ui/test/misclick.test.tsx` "the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does" 40d1eae68e3e
-- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request" c2ba43fab060
+- test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request" 60f33c1abd6d
 - test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 5a6726e24b01
 
 ### answer-a-question
@@ -1008,7 +1302,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/question.test.tsx` "page: an answer posts once with the question's id, then the conversation is read again and the line takes the card's place" 4824e352bf4d
 - test: `ui/test/question.test.tsx` "page: a session with no record yet says from its first read that the page draws questions, and one asked after that read shows its card" 274219c53611
 - test: `ui/test/question.test.tsx` "page: every poll of the open conversation says the page draws questions, once per refresh" ff5ac7890afe
-- test: `ui/test/question.test.tsx` "a question shows its header, text and every option with its description and preview" a548f3b6f6d1
+- test: `ui/test/question.test.tsx` "a question shows its header, text and every option with its description and preview" 7dce635253f6
 - test: `ui/test/question.test.tsx` "one choice replaces the last, and several add up in the order offered" 9578cfd6f4c5
 - test: `ui/test/question.test.tsx` "a typed text is an answer of its own, beside the options only where several are allowed" 7dd5baee1d04
 - test: `ui/test/question.test.tsx` "a skipped question has no pick, and the card says how many are answered" eda4fd1a1c0d
@@ -1016,7 +1310,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/question.test.tsx` "page: an answer refused as ended reads the conversation again, and the question still shown takes a second one" 220048e5d2e0
 - test: `ui/test/question.test.tsx` "page: an answer that didn't reach the session says so after the conversation is read again" dd2874114f54
 - test: `ui/test/question.test.tsx` "no answer from bunki-core says the page can't tell, and the person may try again" faab2a2c399c
-- test: `ui/test/question.test.tsx` "an open question says it's held only briefly, and one the page can't answer doesn't" 59a3c12f6cb8
+- test: `ui/test/question.test.tsx` "an open question says it's held only briefly, and one the page can't answer doesn't" 803e4b7eef48
 - test: `ui/test/question.test.tsx` "page: a question answered in the terminal keeps the hand-off notice and its command" fff2c7d61fe0
 - test: `ui/test/question.test.tsx` "a question answered in the session's terminal shows in full with nothing to click and says why" 3f65a47ce9a8
 - test: `ui/test/question.test.tsx` "page: words typed for a question that ended elsewhere stay until the person leaves the conversation" 93a7b7911295
@@ -1035,8 +1329,8 @@ for something else, landing just as the question appears or moves, answers nothi
 When a session waits on a permission request or a question, turn it down by sending a message that
 says what to do instead.
 
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 15b78cd3b689
-- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" 399b6de6c0d5
+- test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 31e08859e9e7
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 349ea3f1b62f
 - hand: Ask the session for a command that needs permission, then decline it with a message.
@@ -1080,7 +1374,9 @@ what it did meanwhile shows when bunki is opened again.
 
 ### start-a-session
 
-Choose a workspace, say what is wanted, optionally give a name, and start a session. It opens once
+Say what is wanted, optionally give a name, and start a session, in the window's workspace or in
+another one chosen under More options. Start pressed with nothing written, or with spaces alone,
+sends nothing and says what to write. The session opens once
 niwa has started it, unless the person has moved to another view by then, and shows in the list.
 While the chosen workspace isn't in niwa's list, also because niwa can't read it, it stays chosen,
 no session can be started there, and the form says why.
@@ -1090,6 +1386,10 @@ no session can be started there, and the form says why.
 - test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" fe0a6fca1a62
 - test: `ui/test/home.test.tsx` "a session picked while a start waits for its answer stays open, and the start's warnings show once the new session is opened" c8197c77facc
 - test: `ui/test/home.test.tsx` "Overview, gone to while a start waits for its answer, stays" 0fcc559ed093
+- test: `ui/test/newtask.test.tsx` "page: Start over an empty box sends nothing, leads to the box, and says so beside Start until something is written" d03d6038c6f0
+- test: `ui/test/workspaces.test.tsx` "every New session leaves More options closed where a workspace is chosen, also after a visit that made none, and keeps what was written" 9d6943cfff4f
+- test: `ui/test/workspaces.test.tsx` "while a choice in More options is needed New session opens it again, though the person left the form" e95557615fae
+- test: `ui/test/newtask.test.tsx` "page: More options opens by itself when a choice in it is needed, stays as the person leaves it, and never closes on a read" bce9c7c88f50
 - test: `ui/test/unread.test.tsx` "with the picked workspace in ${state}, Start waits and says why, and the skill is there again with it" a12f3a9241f8
 - hand: Start a session with niwa, passing what bunki passes and a model as well. Passes when niwa
   answers with the session's id and bunki lists that session. niwa is called directly here, as
@@ -1105,7 +1405,7 @@ what finds this, press it again to start.
 
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
-- test: `desktop/test/installed.test.mjs` "picking a kind that opens a pull request shows the GitHub notice while gh is signed out, and holds back no start" 407b3be04157
+- test: `desktop/test/installed.test.mjs` "picking a kind that opens a pull request shows the GitHub notice while gh is signed out, and holds back no start" b41f3baff3ef
 - test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" fe0a6fca1a62
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
 - test: `core/internal/api/runas_test.go` "TestWorkspacesSayWhichRunSkills" c995c7a02cb8

@@ -12,6 +12,7 @@ import { App, POLL_MS } from "../src/App";
 import type { Bridge } from "../src/notify";
 import { Start } from "../src/Start";
 import type { Held, HeldTask, TaskEntry } from "../src/types";
+import { ran } from "./calls";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -85,7 +86,7 @@ class FakeCore {
         status: "ok",
         items: [
           { id: `${m[1]}-p`, kind: "prompt", text: `Look at ${m[1]}.`, request: true },
-          { id: `${m[1]}-b`, kind: "burst", calls: 1, tools: ["Read"] },
+          ran(`${m[1]}-b`, "Read"),
         ],
       });
     }
@@ -193,19 +194,19 @@ test("Start goes off in an open form once the list is lost, and comes back with 
   });
 });
 
-test("tool calls shown in one session's conversation are hidden in the next one opened", async (t) => {
+test("what's hidden in one session's conversation shows in the next one opened", async (t) => {
   const core = new FakeCore();
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
     const open = (id: string) => click(elements(root).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes(id)));
     const bursts = () => byClass(root, "burst").length;
     await open("t-a");
     assert.ok(root.textContent.includes("Look at t-a."), root.textContent);
-    assert.equal(bursts(), 0, "hidden at open");
+    assert.equal(bursts(), 1, "in view at open");
     await send(dom.document.body, new FakeEvent("keydown", { key: "o", ctrlKey: true }));
-    assert.equal(bursts(), 1, "Ctrl+O shows them");
+    assert.equal(bursts(), 0, "Ctrl+O hides it");
     await open("t-b");
     assert.ok(root.textContent.includes("Look at t-b."), root.textContent);
-    assert.equal(bursts(), 0, "the next conversation opens with them hidden");
+    assert.equal(bursts(), 1, "the next conversation opens with it in view");
   });
 });
 
