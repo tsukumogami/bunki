@@ -1180,10 +1180,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const shownWarnings = warned.find((w) => w.id === (selected ?? nameless(root)));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
+  // unheard says that no call of the conversation reads as running.
+  const unheard = conversationFailed === "failed";
   // The open row of the conversation, for the pane's Output tab. Its calls can be
   // told to run as the conversation tells it (Conversation.tsx), once
   // that has been read.
-  const atWork = selectedGone === undefined && conversationState !== "gone" && (conversation === null || conversation.status === "ok") && (selectedMark === "working" || selectedMark === "waiting");
+  const atWork = selectedGone === undefined && conversationState !== "gone" && !unheard && (conversation === null || conversation.status === "ok") && (selectedMark === "working" || selectedMark === "waiting");
   const output = useOutput(fetchFn, selected, shownConversation, atWork, held);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
   // The person can be present only in a conversation the window shows, and
@@ -1317,7 +1319,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
-          unheard={conversationFailed === "failed"}
+          unheard={unheard}
           card={
             carded ? (
               <>

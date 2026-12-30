@@ -1411,6 +1411,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   that had no end may have ended or still run, so with no result the tab says what it says
   while reading, and the list says nothing of the call. The same goes for an agent's call until
   the list of agents and the agent's conversation have come. `unsure` says which of the two it is.
+  Once a read of the conversation has failed, no call is said to run or to be read, as in its
+  rows (`conversationFailed`).
 - The page holds at most the latest 200 calls of a burst, so an open row can lose its first
   ones, and a line that comes between two of its calls parts it. With a call's text shown,
   the open row is the one that holds that call, and without one it's found by any call it

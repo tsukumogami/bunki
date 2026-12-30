@@ -1104,3 +1104,178 @@ test("a call of an agent left while the window is hidden is waited for no more",
     }
   });
 });
+
+const three = [...files, fact("f2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 })];
+const inMain = (page: Page) => one(page.root, "main");
+const pass = async (t: TestContext, page: Page, n = 6) => {
+  for (let i = 0; i < n; i++) {
+    await act(async () => t.mock.timers.tick(1000));
+    await page.poll();
+  }
+};
+const names = (page: Page) => byClass(page.root, "output-call").map((e) => e.textContent);
+const tells = (page: Page, words: string) => assert.ok(inside(page).textContent.includes(words), inside(page).textContent);
+const tellsNot = (page: Page, words: string) => assert.ok(!inside(page).textContent.includes(words), inside(page).textContent);
+// over answers some reads otherwise, as long as how gives something.
+const over = (core: AgentCalls, how: (input: string) => Response | Promise<Response> | undefined) => {
+  const plain = core.fetch;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => how(input) ?? plain(input, init));
+};
+const bad = () => new Response("{}", { status: 500 });
+const SLOW_RUN = burst("x2", fact("slow", "command", "Ran the slow tests", { state: "running" }));
+
+const twoRun = burst("x3", ...files.map((f) => ({ ...f, state: "running" as const })));
+const CANT = "Can't tell how it ended";
+
+test("with its conversation's reading failed, a session's row and the tab's list say the same of a call", async () => {
+  const core = new AgentCalls();
+  core.own = [burst("b", ...files.map((f) => ({ ...f, state: "running" as const })))];
+  let fails = false;
+  over(core, (input) => (fails && input.includes("/two/conversation") ? bad() : undefined));
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("two"));
+    await press(page, rowIn(inMain(page), "2 files"));
+    fails = true;
+    await page.poll();
+    await page.poll();
+    const row = rowIn(inMain(page), "2 files").textContent;
+    assert.ok(!/running/i.test(row), row);
+    assert.ok(!names(page).join().includes("Running"), `row says ${row}; the tab ${names(page).join()}`);
+  });
+});
+
+test("reading isn't said for good of a running call whose conversation can't be read", async () => {
+  const core = new AgentCalls();
+  core.own = [SLOW_RUN];
+  core.running.add("slow");
+  let fails = false;
+  over(core, (input) => (fails && input.includes("/two/conversation") ? bad() : undefined));
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("two"));
+    await press(page, rowIn(inMain(page), "Ran the slow tests"));
+    await page.click(page.row("one"));
+    fails = true;
+    await page.click(page.row("two"));
+    for (let i = 0; i < 5; i++) await page.poll();
+    tellsNot(page, SENTENCES.reading);
+  });
+});
+
+test("a call that alone left its row keeps its text, and no row is marked", async () => {
+  const core = new AgentCalls();
+  core.own = [burst("b", ...three)];
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("two"));
+    await press(page, rowIn(inMain(page), "Read 3 files"));
+    await press(page, byClass(page.root, "output-call")[1] as FakeElement);
+    core.own = [burst("b", three[0] as CallFact, three[2] as CallFact)];
+    await page.poll();
+    tells(page, "f1 gave xylophone");
+    assert.deepEqual(marked(inMain(page)), []);
+  });
+});
+
+test("the way back to a row that isn't folded leaves its run folded", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const steps = Array.from({ length: 8 }, (_, i) => fact(`s${i}`, "command", `Ran step ${i}.`));
+  const core = new AgentCalls();
+  core.talks["a1"] = [burst("x2", ...steps)];
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran step 3."));
+    await press(page, back(page));
+    assert.deepEqual(marked(inside(page)), ["Ran step 3."]);
+    tells(page, "Show 3 earlier");
+  });
+});
+
+test("with the list of agents unreadable or empty an agent's call isn't said to run", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const how of ["unreadable", "empty"]) {
+    const core = new AgentCalls();
+    core.talks["a1"] = [twoRun];
+    let fails = false;
+    over(core, (input) => (fails && input.endsWith("/agents") ? bad() : undefined));
+    await opened(core, async (page) => {
+      await press(page, rowIn(inside(page), "2 files"));
+      assert.deepEqual(names(page), ["src/a.tsRunning", "src/b.tsRunning"]);
+      if (how === "empty") {
+        core.agents = [];
+      } else {
+        fails = true;
+      }
+      await pass(t, page, 12);
+      assert.deepEqual(names(page), [`src/a.ts${CANT}`, `src/b.ts${CANT}`], how);
+    });
+  }
+});
+
+test("a session whose record is gone, or that can't take messages, has no call said to run in the tab", async () => {
+  for (const how of ["nothing", "gone"]) {
+    const core = new AgentCalls();
+    core.own = [burst("b", ...files.map((f) => ({ ...f, state: "running" as const })))];
+    let off = false;
+    over(core, (input) =>
+      off && how === "nothing" && input.includes("/two/conversation") ? new Response(JSON.stringify({ schema: "bunki.conversation/v1", task: { id: "two", name: "two" }, status: "nothing_recorded", items: [] })) : undefined,
+    );
+    await withPage({ width: 1600, core }, async (page) => {
+      await page.click(page.row("two"));
+      await press(page, rowIn(inMain(page), "2 files"));
+      assert.deepEqual(names(page), ["src/a.tsRunning", "src/b.tsRunning"]);
+      off = true;
+      if (how === "gone") {
+        core.tasks = core.tasks.map((x) => (x.id === "two" ? { ...x, can_message: false, message_reason: "transcript-gone" } : x));
+      }
+      await page.poll();
+      assert.ok(!/running/i.test(rowIn(inMain(page), "2 files").textContent), how);
+      assert.deepEqual(names(page), [`src/a.ts${CANT}`, `src/b.ts${CANT}`], how);
+    });
+  }
+});
+
+test("an agent that left the list while another works has no call said to run", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new AgentCalls();
+  core.talks["a1"] = [SLOW_RUN];
+  core.running.add("slow");
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the slow tests"));
+    core.agents = [{ id: "a2", name: "look for tests", call: "elsewhere", state: "working" }];
+    await pass(t, page, 12);
+    tells(page, SENTENCES.noResult);
+    tellsNot(page, SENTENCES.running);
+  });
+});
+
+test("an agent's call goes by its own agent while another is the opened one", async () => {
+  for (const [mine, other] of [["working", "finished"], ["finished", "working"]] as const) {
+    const core = new AgentCalls();
+    core.agents = [{ id: "a1", name: "check the readers", call: "c1", state: mine }, { id: "a2", name: "look for tests", call: "elsewhere", state: other }];
+    core.talks["a1"] = [SLOW_RUN];
+    core.running.add("slow");
+    await opened(core, async (page) => {
+      await press(page, rowIn(inside(page), "Ran the slow tests"));
+      await page.click(tab(page, "Agents"));
+      await press(page, one(inside(page), "head-button"));
+      await press(page, rowIn(page.root, "check the readers"));
+      await press(page, one(inside(page), "head-button"));
+      await press(page, byClass(page.root, "agent-row").find((e) => e.textContent.includes("look for tests")) as FakeElement);
+      await page.click(tab(page, "Output"));
+      tells(page, "Ran the slow tests");
+      tells(page, mine === "working" ? SENTENCES.running : SENTENCES.noResult);
+    });
+  }
+});
+
+test("another session's output begins at its top", async () => {
+  const core = new AgentCalls();
+  await withPage({ width: 1600, core }, async (page) => {
+    for (const id of ["one", "two"]) {
+      await page.click(page.row(id));
+      await press(page, rowIn(inMain(page), "Ran the session's tests"));
+    }
+    one(page.root, "pane-body").scrollTop = 40;
+    await page.click(page.row("one"));
+    tells(page, "mine gave xylophone");
+    assert.equal(one(page.root, "pane-body").scrollTop || 0, 0);
+  });
+});
