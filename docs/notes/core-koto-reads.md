@@ -219,10 +219,17 @@ It finds the instance the asking session runs in and reads that instance's setti
 niwa lists is known by the session id in its anchor's name. Any other asker is a
 workflow: koto's plain listing of the tree's own instance has to name it exactly
 once, in a folder that lies in one listed instance only, which a worktree below the
-instance's folder does. If the listing fails, or two instances could be meant, the
+instance's folder does. If no instance or two could be meant, the
 look says no. It then reads the question (`koto decisions history`, on the local
 store), and says yes only if a press could send its answer now. Two looks run at
 once at most (`AnswerLookSlots`).
+
+A look that couldn't find out says neither. When the listing or the read of the
+question failed or was stopped at its limit, or the question's history isn't in
+shape, it answers 503 with `busy, try again` and no word of why. The page keeps a no
+until the person leaves the workspace or loads the page again, so one slow moment of
+koto's mustn't become one. An instance that can't be told for sure from a listing
+that koto did give stays a no, and so do settings that can't be used.
 
 Three things have to hold in that read, for the look and again right before a press
 (`Standing.Answerable`): the question is open, it waits on the owner (`addressee`),
