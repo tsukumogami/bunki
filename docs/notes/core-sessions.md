@@ -604,7 +604,8 @@ two in every case the tests of the route's items and permission lines read.
 
 - An open conversation whose record goes or can't be read keeps the items it had,
   with what went wrong in `status` and `error` beside them, until there's a record to
-  read again. A session with another harness session's id starts anew: those items
+  read again. They go when the conversation is let go: 30 seconds after its last window
+  closed, or at once when one opens it again in those 30 seconds. A session with another harness session's id starts anew: those items
   were never its own.
 
 ## What one call was given and answered
@@ -616,14 +617,29 @@ agent's. `{call}` is the id the conversation has for it.
 
 - No request can say what to read. The open conversation has a table of where the
   record has each call (`watch.talk.calls`, one for the session and one for each of
-  its agents a page read), and an id that isn't in it reads no record. The loop fills
+  its agents a page read), and an id that isn't in it, or in the next one, reads no record. The loop fills
   it for what it reads, and the two conversation routes for the parts and agents they
   answered with. It goes when no window has the conversation open any more, 30 seconds
   after the last, or at once when a window opens the conversation again in those 30
-  seconds. The loop then fills it only for the window it reads itself. So a call asked
-  for later, or one of an earlier part or of an agent, can be `not_in_record`, or for
-  an agent that's gone a 404. Read that part or that agent's conversation again first.
-- The table has the harness's id for the call and two places, never any text.
+  seconds. The loop reads at most 32 open conversations and has no table for the others.
+- A page that reads without the feed has a second table (`watch.placed`), of what the
+  two conversation routes found. A conversation is in it for 30 seconds after a route's
+  last read of it or of one of its agents, open on the feed or not, and for no longer
+  than niwa lists it. It has the loop read nothing. It holds at most 32 conversations
+  and 50,000 calls in all, and the conversation read longest ago goes first. One with
+  more calls than that alone keeps the newest of its last read. A read that found no
+  call takes no place, and neither does a late answer of a session niwa doesn't list, or
+  of another harness session than the one it lists. With ids as long as the harness's a
+  call takes about 190 bytes, so the table at most about 9 MiB (`TestWhatPlacesCost`).
+  The bounds count calls and not bytes: longer ids, or many agents with a call or two
+  each, take more.
+- The page reads the conversation it shows every 5 seconds, in a window behind another
+  too, but it waits for the session list's read to end first, and a computer sleeps. So
+  30 seconds can pass between two reads, and an earlier part or an agent is read once. A
+  call asked for later than that is `not_in_record`, or for an agent that's gone a 404.
+  The page then reads the part the call is in again and asks once more
+  (`OutputTab`'s `refresh`).
+- Both tables have the harness's id for the call and two places, never any text.
 - A place can hold something else by the time it's read. The line there has to have
   the harness's id, and a result has to name it. If it doesn't, the record is searched
   once from its start, or for a result from its call's line on. So a call is never
@@ -635,15 +651,18 @@ agent's. `{call}` is the id the conversation has for it.
   answer is `unreadable`, though the conversation route reads a record when a project
   folder is a link to another folder under it. A link at `tool-results/` in the
   session's own folder or at a kept file leaves the result with `rest_gone`. So does one
-  at the session's own folder for a call of the session's own. With that folder or the
-  agents' folder a link, an agent's call is `record_gone`, or a 404, as if the agent
+  at the session's own folder for a call of the session's own. With that folder, the
+  agents' folder or the agent's record a link, an agent's call is `record_gone`, or a 404, as if the agent
   weren't there.
 - `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
   `not_in_record`, or `unreadable`. The last is also a search that stopped at the
   limit of one read (256 MiB), a result that could be in a line too long to read, and
   a read that took 10 seconds. A line before the call that couldn't be read isn't
-  counted: when the call isn't found either, it's `not_in_record`. An unlisted agent is a 404 that doesn't repeat its id,
-  but `record_gone` when a page had read the call: its record was there.
+  counted: when the call isn't found either, it's `not_in_record`. Such a line can't be
+  the call's own, since a conversation's read has the same limit for a line and gives
+  no call from one it couldn't read.
+- An agent the session hasn't got is a 404, and the answer doesn't repeat its id. When a
+  page had read the call its record was there, so then it's `record_gone`.
 - A result longer than the record takes is in `<session>/tool-results/`, named by
   `persistedOutputPath` in the line's `toolUseResult`, with its size. Agents' are in
   the same folder, the session's. Only the last part of that path is used, in the
@@ -659,13 +678,17 @@ agent's. `{call}` is the id the conversation has for it.
   aren't used.
 - The harness's records have `api-request-blob` lines too, which repeat results without
   the fields. They aren't lines of the conversation, so don't count them.
-- An input is given in parts, `removed` and `added` for each edit in turn. In one over
+- An input is given in parts, `removed` and `added` for each edit in turn, in this order
+  also when the call has them the other way round. In one over
   256 KiB a part in the middle can be missing, counted in `left_out` of the part
-  before, so a page pairs two neighbours only when that's 0. An input of over 2000
-  parts is given as its JSON, in one.
+  before, so a page pairs two neighbours only when that's 0. Two neighbours can also be
+  of two edits, when a call gives one text for each, which the harness's own don't. An
+  input of over 2000 parts is given as its JSON, in one.
 - One such read runs at once, in a place of its own (`callSlot`), so none takes a place
   from a conversation. It ends at the next line when the page has gone. One that hangs
-  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds.
+  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds. The
+  wait counts in those 10 seconds, so of several long searches asked for at once, as
+  after a large record was replaced, the last can be `unreadable` with nothing wrong.
 - An error's words never leave the read, since a decoder's can quote the record, and
   neither do a panic's.
 

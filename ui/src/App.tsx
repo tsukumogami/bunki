@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AGENTS_TAB, AgentsHere, useAgentsHere } from "./agentsHere";
-import { AgentsTab } from "./AgentsTab";
 import {
   answerQuestion,
   getChanges,
@@ -21,7 +20,7 @@ import { Chooser, listedState, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { awaitedIn, goesOn, isLost, joined, keepItems, nextConversation, samePart, type Part } from "./conversationParts";
-import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
+import type { ConversationState, EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
 import { FIND, FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
@@ -37,6 +36,7 @@ import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { useGroups } from "./groups";
+import { AgentsPane, OpensRows, OUTPUT_TAB, OutputPane, useOutput } from "./openOutput";
 import { NEW_SESSION, Overview } from "./Overview";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
@@ -1179,6 +1179,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const shownWarnings = warned.find((w) => w.id === (selected ?? nameless(root)));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
+  // The open row of the conversation, for the pane's Output tab. Its calls can be
+  // told to run as the conversation tells it (Conversation.tsx).
+  const atWork = selectedGone === undefined && conversationState !== "gone" && conversation?.status === "ok" && (selectedMark === "working" || selectedMark === "waiting");
+  const output = useOutput(fetchFn, selected, shownConversation, atWork, held);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
   // The person can be present only in a conversation the window shows, and
   // only once the list names its workspace: Overview, the form and the
@@ -1218,7 +1222,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       pane={
         choosing || selected === null
           ? undefined
-          : { session: selected, tabs: [{ name: AGENTS_TAB, label: "Agents", draw: () => <AgentsTab /> }, { name: STEPS_TAB, label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+          : { session: selected, tabs: [
+                { name: AGENTS_TAB, label: "Agents", draw: (onGone) => <AgentsPane output={output} onGone={onGone} /> },
+                { name: OUTPUT_TAB, label: "Output", draw: (onGone) => <OutputPane output={output} lost={lost} onGone={onGone} /> },
+                { name: STEPS_TAB, label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> },
+              ],
+            }
       }
       items={items}
       top={
@@ -1289,8 +1298,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <Overview list={list} rail={rail} groups={groups} untold={untold} onSelect={show} onNew={offerForm} notificationsOff={notifyOff} fetchFn={fetchFn} tick={tick} onRefused={onRefused} find={{ text: sought, onText: setSought, input: overviewField }} />
       )}
       {!choosing && selected !== null && (
-        <Conversation
+        <OpensRows
           key={selected}
+          output={output}
+          open={output.call}
           name={selectedName}
           mark={selectedMark}
           cantTell={lost || untold.has(selected)}

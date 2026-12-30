@@ -1059,6 +1059,29 @@ view.
 - test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
 - test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 19de02e4e34c
 
+### read-what-a-call-gave
+
+Press a row of what a session ran and read in the pane what that call was given and what came
+back, also a long one's beginning and end, or why there's nothing to read. A row of several calls
+lists them first. The row stays marked, and a session shows its open row again when you come back
+to it. Where the pane has no room it covers the conversation, and going back leads to the row.
+In an opened agent the rows open the same way, with a way back to that agent.
+
+- test: `ui/test/openoutput.test.tsx` "a press on a row opens its text in the pane and marks the row, and a second press leaves it open" 4b120cb6b030
+- test: `ui/test/openoutput.test.tsx` "a row of several files lists them, and one of them opens" b05138a540fd
+- test: `ui/test/openoutput.test.tsx` "a call of an earlier part has that part read again, not the newest" d718630f70f4
+- test: `ui/test/openoutput.test.tsx` "a running call shows its result once it has ended, without a press" 1ef6d2fbd6bb
+- test: `ui/test/openoutput.test.tsx` "a running call's result shows without a new read of the conversation" 380b0c638138
+- test: `ui/test/openoutput.test.tsx` "a call that the record lost says so, and one whose part couldn't be read can be tried again" c31ab5903de8
+- test: `ui/test/openoutput.test.tsx` "another session shows none of it, and the first one's row is open again on the way back" caefd661153b
+- test: `ui/test/openoutput.test.tsx` "a lost connection keeps the row open and says that it may have changed" 181a47d95a15
+- test: `ui/test/openoutput.test.tsx` "where the pane has no room it covers the conversation, and the way back leads to the row" e88256f17c32
+- test: `ui/test/outputtab.test.tsx` "a read that failed can be tried again, and other reasons can't" 401eac668d14
+- test: `ui/test/agentoutput.test.tsx` "a row of an opened agent opens the agent's call, and the way back leads to that row" abf418b58cf2
+- test: `ui/test/agentoutput.test.tsx` "an agent's row of several files leads to one, to the list and to the agent" 512b8dd3c007
+- test: `ui/test/agentoutput.test.tsx` "a call that bunki-core no longer knows shows once the agent's conversation is read again" e978b16c1696
+- test: `ui/test/agentoutput.test.tsx` "a call that started an agent the page can't match opens the list of agents" 3e3ecdbc046c
+
 ### see-what-it-does-now
 
 While a session is working, read under its messages what it's doing and for how long, and how many
@@ -1104,7 +1127,7 @@ its state and who started it, those at work first. A new agent, or an agent's en
 seconds. When the agents can't be read, or the connection is lost, the window says so and no agent
 is left as working.
 
-- test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 531279d33d4d
+- test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 53d4730587fa
 - test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" 01305894054b
 - test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 319732f1a670
 - test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 963beb3f56e2
@@ -1128,10 +1151,10 @@ In the conversation, see an agent's name and state on the row of the call that s
 the row to open the agent beside the conversation. In a window with no room for that, the agent
 covers the conversation, and going back leads to the same row.
 
-- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" e8ed8a33216e
+- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 0f78421392d0
 - test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
 - test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" c631a0808f0e
-- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens nothing and claims no more than its call" 27a09c95416c
+- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens none and claims no more than its call" 2e72f41045a3
 
 ### show-the-pane
 

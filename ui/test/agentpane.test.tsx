@@ -85,7 +85,7 @@ const clock = (t: TestContext, ...more: "setInterval"[]) => {
 
 test("the pane has Agents left of Steps, and shows the session's agents", async () => {
   await withAgents(1600, core(), async (page) => {
-    assert.deepEqual(byClass(page.root, "pane-tab").map((e) => e.textContent), ["Agents", "Steps"]);
+    assert.deepEqual(byClass(page.root, "pane-tab").map((e) => e.textContent), ["Agents", "Output", "Steps"]);
     assert.deepEqual(byClass(page.root, "agent-row").map((e) => one(e, "agent-name").textContent), ["check the readers", "look for tests"]);
   });
 });
@@ -95,7 +95,7 @@ test("the row of a call that started an agent has the agent's name and state, an
     const row = agentRow(page);
     assert.equal(row.localName, "button");
     assert.equal(row.textContent, "check the readers Working");
-    assert.equal(rows(page)[1]?.localName, "div", "the other calls open nothing");
+    assert.equal(rows(page)[1]?.localName, "button", "the other calls open what they gave");
     assert.equal(row.getAttribute("aria-current"), null);
     await page.click(tab(page, "Steps"));
     await page.click(row);
@@ -210,7 +210,7 @@ test("nothing is asked about agents while nothing of one is on the screen", asyn
   });
 });
 
-test("a row that can't be matched to an agent opens nothing and claims no more than its call", async () => {
+test("a row that can't be matched to an agent opens none and claims no more than its call", async () => {
   const made = core();
   made.agents.set("one", [
     { id: "a1", name: "first", call: "c1", state: "finished" },
@@ -219,7 +219,8 @@ test("a row that can't be matched to an agent opens nothing and claims no more t
   for (const agents of [made.agents.get("one") as AgentFact[], []]) {
     made.agents.set("one", agents);
     await withAgents(1600, made, async (page) => {
-      assert.equal(agentRow(page).localName, "div");
+      await page.click(agentRow(page));
+      assert.equal(byClass(page.root, "agent-view").length, 0);
       assert.ok(agentRow(page).textContent.startsWith("call c1"));
       assert.ok(!agentRow(page).textContent.includes("Finished"));
     });

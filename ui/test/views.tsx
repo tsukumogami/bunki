@@ -58,6 +58,8 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { SENTENCES, type CallText } from "../src/output";
+import { CallBody, OutputTab, type OpenOutput } from "../src/OutputTab";
 import { call, change, ran as tools, read } from "./calls";
 import { WholeHeader } from "./wholeheader";
 import { Overview, WaitingScreen } from "./homeview";
@@ -534,6 +536,30 @@ export function stepsTab(steps: StepLineState | undefined, lost = false): [PaneT
   return [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} now={Date.parse("2026-12-16T22:05:00Z")} timeZone="UTC" /> }];
 }
 
+const noCall = () => new Promise<never>(noop);
+const readTwo: OpenOutput = {
+  session: "dispatch-0",
+  words: { text: "Read 2 files" },
+  calls: [
+    { id: "k1", kind: "read", words: { text: "Read", file: "reader/rows" }, note: "", state: "done" },
+    { id: "k2", kind: "read", words: { text: "Read", file: "reader/header" }, note: "Failed", state: "failed" },
+  ],
+};
+const callText: CallText = {
+  schema: "bunki.call/v1",
+  session: "dispatch-0",
+  call: "k3",
+  status: "ok",
+  input: {
+    parts: [
+      { label: "command", text: "make test", left_out: 0 },
+      { label: "removed", text: "stop", left_out: 0 },
+      { label: "added", text: "go on", left_out: 0 },
+    ],
+  },
+  result: { head: "3 passed", tail: "1 failed", left_out: 4096, images: 1, others: 2, rest_gone: true },
+};
+
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
 export const views: [string, ReactElement, Place?][] = [
@@ -760,6 +786,11 @@ export const views: [string, ReactElement, Place?][] = [
     <PermissionCard taskId="dispatch-0" card={{ ...card, shortened: true, full_text: "make test && make lint" }} fetchFn={noFetch} onAnswered={noop} />,
   ],
   ["a hand-off notice", <HandOffNotice notice={{ kind: "dialog", attach: "claude attach 1" }} />],
+  ["the Output tab with nothing open", <OutputTab open={undefined} live connected read={noCall} onPick={noop} />, "panel"],
+  ["the Output tab, a row of several calls", <OutputTab open={readTwo} live connected read={noCall} onPick={noop} />, "panel"],
+  ["the Output tab, one call of several", <OutputTab open={{ ...readTwo, picked: "k2" }} live connected read={noCall} onPick={noop} />, "panel"],
+  ["a call's text in the Output tab", <CallBody said={undefined} doc={callText} call={{ kind: "command", state: "done", words: { text: "Ran the import tests" } }} />, "panel"],
+  ["a call's text that couldn't be read", <CallBody said={SENTENCES.unreadable} doc={undefined} call={{ kind: "command", state: "done", words: { text: "Ran the import tests" } }} onAgain={noop} />, "panel"],
   ["the agents of a session, one in each state", agentsView(agents)],
   ...["a1", "a2", "a3", "a4", "a5"].map((id): [string, ReactElement] => [`agent ${id} opened`, agentView(id, talkOf())]),
   ["an agent opened, what it ran hidden", agentView("a2", talkOf(), { callsShown: false })],
