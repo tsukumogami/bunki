@@ -11,12 +11,14 @@ import { SETTLE_MS } from "../src/cardPlace";
 import { FIND } from "../src/FindField";
 import { EDGE, PANE_EDGE } from "../src/Frame";
 import { FRAME_KEY, readFrame, USUAL, writeFrame } from "../src/frameShape";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import { readPane, USUAL_PANE, writePane } from "../src/paneShape";
 import type { Bridge } from "../src/notify";
 import type { PresenceHost } from "../src/presence";
 import { BACK, ENLARGE, FOLD_PANE, OPEN_PANE } from "../src/SidePane";
 import { timeWords } from "../src/times";
 import { elements, type FakeElement, FakeEvent } from "./dom";
+import { chooseIn, dots, menuItem } from "./menu";
 import { byClass, Core, memory, one, type Page, same, shown, task, withPage, WS } from "./framepage";
 
 const OTHER = "/work/other";
@@ -37,7 +39,7 @@ const button = (page: Page) => one(page.root, "pane-button");
 const size = (page: Page) => elements(one(page.root, "pane-head")).find((e) => e.localName === "button" && !e.hasClass("pane-tab")) as FakeElement;
 // wide is the button in the conversation's header that expands it, none in a
 // window without room for the list.
-const wide = (page: Page) => elements(one(page.root, "conversation")).find((e) => /^(Expand the conversation|Bring back .*)$/.test(e.getAttribute("aria-label") ?? "")) as FakeElement;
+const wide = (page: Page) => elements(one(page.root, "conversation-head")).find((e) => /^(Expand the conversation|Bring back .*)$/.test(e.getAttribute("aria-label") ?? "")) as FakeElement;
 const says = (page: Page) => wide(page)?.getAttribute("aria-label");
 const main = (page: Page) => one(page.root, "main");
 const columns = (page: Page) => one(page.root, "layout").style["gridTemplateColumns"];
@@ -291,6 +293,49 @@ test("Escape gives the focus back to what opened the covering pane, wherever it 
     await key(page.fold, page, "Escape");
     assert.equal(look(page), "beside");
     same(page.focused, page.fold, "the way back from the enlarged pane took the focus");
+  });
+});
+
+test("a pane in the conversation's place closes the header's menu, and Escape goes back from it before it answers the question whether to remove the session", async () => {
+  await withSession(1600, async (page) => {
+    const opener = dots(main(page));
+    assert.ok(opener);
+    await page.click(opener);
+    assert.ok(menuItem(main(page), ASK_REMOVE) !== undefined);
+    // A click alone, as a screen reader's, which doesn't close a menu itself.
+    await page.click(size(page));
+    assert.equal(look(page), "over");
+    assert.ok(menuItem(main(page), ASK_REMOVE) === undefined, "the menu stayed open under the pane");
+    await key(size(page), page, "Escape");
+    assert.deepEqual([look(page), page.view], ["beside", "conversation"]);
+
+    await chooseIn(main(page), ASK_REMOVE, (el) => page.click(el));
+    const asks = () => byClass(main(page), "remove-danger").length;
+    assert.equal(asks(), 1);
+    await page.click(size(page));
+    await key(size(page), page, "Escape");
+    assert.deepEqual([look(page), asks()], ["beside", 1], "one press gave the place back and called the removal off");
+    await key(button(page), page, "Escape");
+    assert.deepEqual([asks(), page.view], [0, "conversation"]);
+  });
+});
+
+test("with the question under a pane Escape in the search empties that, and the question takes the Escape after the pane's", async () => {
+  await withSession(1600, async (page) => {
+    await chooseIn(main(page), ASK_REMOVE, (el) => page.click(el));
+    const asks = () => byClass(main(page), "remove-danger").length;
+    await page.click(size(page));
+    assert.deepEqual([look(page), asks()], ["over", 1]);
+    const field = elements(page.side).find((e) => e.localName === "input" && (e.getAttribute("aria-label") === FIND || e.getAttribute("placeholder") === FIND)) as FakeElement;
+    Reflect.set(field, "value", "on");
+    await page.send(field, new FakeEvent("input"));
+    await key(field, page, "Escape");
+    assert.equal(Reflect.get(field, "value"), "", "the search kept its word");
+    assert.deepEqual([look(page), asks()], ["over", 1], "a question nobody sees was called off");
+    await key(field, page, "Escape");
+    assert.deepEqual([look(page), asks()], ["beside", 1]);
+    await key(field, page, "Escape");
+    assert.deepEqual([asks(), page.view], [0, "conversation"]);
   });
 });
 
