@@ -2190,8 +2190,8 @@ code,
 .hand-off {
   margin-bottom: var(--s-4);
   padding: var(--s-2) var(--s-3);
-  border: 1px dashed currentColor;
-  border-radius: var(--r-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
 }
 
 .hand-off p {
