@@ -167,6 +167,16 @@ test("the wait's line, a removal's notice and what else goes wrong stand under t
   );
 });
 
+test("where the wait's line says all of it, the time it was recorded follows in a second paragraph, and without a known time there's no second paragraph", async () => {
+  const wait = { mark: "waiting", line: "It waits for you.", items: ["It waits for you."] } as unknown as SessionWait;
+  for (const recorded of ["Recorded 5 min", undefined]) {
+    await withView(<WholeHeader name="x" mark="your_turn" wait={recorded === undefined ? wait : { ...wait, recorded }} />, async (view) => {
+      const said = (view.all("conversation-wait-line")[0] as FakeElement).childNodes.map((e) => e.textContent);
+      assert.deepEqual(said, recorded === undefined ? ["It waits for you."] : ["It waits for you.", recorded]);
+    });
+  }
+});
+
 test("once a question is answered neither its line nor when it was recorded is left under the header", async () => {
   const id = "a1b2c3d4-0000-4000-8000-000000000001";
   const now = Date.parse("2026-12-17T10:00:00Z");
