@@ -18,9 +18,15 @@ export interface CallsAgent {
   // row is the ref of the row's element.
   row: (el: HTMLElement | null) => void;
   // agent is undefined until one was matched. It stays when the list can't be
-  // read, so the row still opens it, but its state doesn't.
+  // read, so the row still opens it.
   agent: AgentFact | undefined;
+  // state is the agent's own. Where it can't be read now, an end that was read
+  // stays, and anything else is unknown. It's undefined without an agent, and while
+  // the list is read again and no end is known.
   state: AgentState | undefined;
+  // list says how the read of the session's agents stands. It's unreadable too
+  // when the connection is lost.
+  list: "reading" | "read" | "unreadable";
   // lost says the page doesn't hear from bunki-core, so nothing is known to be
   // at work, by the agent or by its call.
   lost: boolean;
@@ -30,6 +36,16 @@ export interface CallsAgent {
 }
 
 const nothing = () => {};
+
+// ENDS are the states of an agent that isn't at work any more. One that was given
+// more is at work again, though the call that started it has ended.
+const ENDS: ReadonlySet<AgentState> = new Set(["finished", "failed", "stopped"]);
+
+// lastState is what can still be said of an agent whose state isn't there now.
+function lastState(agent: AgentFact, reading: boolean): AgentState | undefined {
+  const state = agentState(agent);
+  return ENDS.has(state) ? state : reading ? undefined : "unknown";
+}
 
 // useAgentOfCall has the session's agents read while the row can be seen, and
 // for no longer. It draws the row anew only when something of its own agent
@@ -64,13 +80,27 @@ export function useAgentOfCall(call: string): CallsAgent {
   }
   const agent = matched.current;
 
+  const getReading = () => reads?.get(session).kind === "reading";
+  const reading = useSyncExternalStore(subscribe, getReading, getReading);
+  // A list that's read again counts as it did before, for a row with no agent.
+  const stands = useRef<CallsAgent["list"]>("reading");
+  const getStand = () => {
+    const kind = reads?.get(session).kind;
+    if (kind !== undefined && kind !== "reading") {
+      stands.current = kind === "unreadable" ? kind : "read";
+    }
+    return stands.current;
+  };
+  const stand = useSyncExternalStore(subscribe, getStand, getStand);
+
   const shows = () => agent !== undefined && here?.shown.shows(session, agent.id) === true;
   const shown = useSyncExternalStore(here?.shown.watch ?? (() => nothing), shows, shows);
   const lost = here?.lost === true;
   return {
     row: setEl,
     agent,
-    state: lost || now === undefined ? undefined : agentState(now),
+    state: agent && (lost || now === undefined ? lastState(agent, reading && !lost) : agentState(now)),
+    list: here === null ? "read" : lost ? "unreadable" : reading && agent ? "reading" : stand,
     lost,
     shown,
     open: () => {

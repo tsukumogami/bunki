@@ -1049,9 +1049,9 @@ themselves.
 
 ### show-tool-calls
 
-See what a session ran, where in the conversation and how each call stands, or hide those rows
-again, from the menu in the conversation's header or with Ctrl+O. A conversation opens with them in
-view.
+See what a session ran, and what an opened agent ran, where in the conversation and how each call
+stands, or hide those rows again, from the menu in the conversation's header or with Ctrl+O. A
+conversation opens with them in view.
 
 - test: `ui/test/moremenu.test.tsx` "the dots open the menu, which offers what there is and nothing else" cfc4fabc9777
 - test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 18bdb53c61d7
@@ -1059,6 +1059,7 @@ view.
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250
 - test: `ui/test/runs.test.tsx` "a call's end in an earlier part shows with no press, and moves nothing" 19de02e4e34c
+- test: `ui/test/agentpane.test.tsx` "hiding what the session ran hides what the opened agent ran too, and its last line stays" 92d0839d1e2f
 
 ### read-what-a-call-gave
 
@@ -1130,7 +1131,7 @@ is left as working.
 
 - test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 53d4730587fa
 - test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" d2294d1c7493
-- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 2f4419604f1e
+- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" eb9e206f863d
 - test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 7a16dafe7d83
 
 ### read-an-agent
@@ -1152,7 +1153,7 @@ In the conversation, see an agent's name and state on the row of the call that s
 the row to open the agent beside the conversation. In a window with no room for that, the agent
 covers the conversation, and going back leads to the same row.
 
-- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" ec41237e6593
+- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 80f24853e10e
 - test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
 - test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" fb2135d88da1
 - test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens none and claims no more than its call" bf9e9226c36f

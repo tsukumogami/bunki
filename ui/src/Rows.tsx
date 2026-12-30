@@ -85,17 +85,24 @@ function RowView(props: RowProps) {
 }
 
 // AgentRowView is the row of a call that started an agent. It has the agent's
-// name and state once the agent is known, and opens it. Until then, and while
-// the agents can't be read, the state is what the call alone tells.
+// name and state once the agent is known, and opens it. Until then the state is
+// what the call alone tells. An end of the call's isn't always the agent's, which
+// can have been given more. So a call that's done says nothing while the list is
+// on its way, and "Can't tell" when it can't be read. Once a list was read and has
+// no single agent for the call, its own word stands.
 function AgentRowView(props: RowProps) {
   const { row, open } = props;
-  const { agent, state, lost, shown, open: openAgent, row: element } = useAgentOfCall(row.id);
+  const { agent, state: own, list, lost, shown, open: openAgent, row: element } = useAgentOfCall(row.id);
   const live = props.live && !lost;
+  const call = row.calls[0]?.state;
+  const doubted = own === undefined && list !== "read" && (call === "done" || (call === "running" && lost));
+  const silent = doubted && list === "reading";
+  const state = doubted && !silent ? "unknown" : own;
   return (
     <Line
-      shape={<AgentMark state={state ?? agentMark(row, live)} />}
+      shape={<AgentMark state={silent ? undefined : (state ?? agentMark(row, live))} />}
       words={agent === undefined ? rowWords(row) : { text: agent.name }}
-      state={state === undefined ? rowState(row, live) : agentWord(state)}
+      state={silent ? "" : state === undefined ? rowState(row, live) : agentWord(state)}
       open={open || shown}
       onPress={agent === undefined ? pressOf(props) : openAgent}
       row={element}
