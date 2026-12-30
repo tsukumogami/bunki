@@ -2786,6 +2786,8 @@ code,
 
 .layout:has(> .setup-band):has(.conversation) > .setup-band {
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rail-line) transparent;
 }
 
 .layout:has(> .setup-band):has(.conversation) > .tasks,
