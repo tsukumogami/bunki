@@ -1847,7 +1847,8 @@ for (const goes of ["the refused removal's", "the message box's"] as const) {
       };
       const wholes = () => page.all().filter((e) => e.hasClass("whole-text"));
       page.answer = { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "why it stays", declined: [] };
-      for (const name of ["head-button", "more-remove", "remove-danger"]) {
+      await page.fire(page.dots(), "click");
+      for (const name of ["more-remove", "remove-danger"]) {
         await page.fire(page.shown(name), "click");
       }
       await settle();
@@ -2033,7 +2034,8 @@ for (const [what, part] of [["the message box's notice", "message-notes"], ["the
           }
           await page.submit();
         } else {
-          for (const name of ["head-button", "more-remove", "remove-danger"]) {
+          await page.fire(page.dots(), "click");
+          for (const name of ["more-remove", "remove-danger"]) {
             await page.fire(page.shown(name), "click");
           }
           await settle();

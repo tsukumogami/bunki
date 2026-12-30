@@ -1229,8 +1229,8 @@ can be sent, then in a short line that the message may have arrived, then the ot
 and last the whole warning that it may have arrived.
 
 - test: `ui/test/boxplace.test.tsx` "all of a notice's text shows in the conversation, with the view and the focus, and goes again${low ? ", also on a low window" : ""}" 8279ffef9d64
-- test: `ui/test/boxplace.test.tsx` "the view stays at the end as another text takes the place of ${what}, with Show all under both" 911dc42d16aa
-- test: `ui/test/boxplace.test.tsx` "with two whole texts open in the conversation, ${goes} goes and the other stays where it's read" 7392a70c81fe
+- test: `ui/test/boxplace.test.tsx` "the view stays at the end as another text takes the place of ${what}, with Show all under both" 213d9c9c2152
+- test: `ui/test/boxplace.test.tsx` "with two whole texts open in the conversation, ${goes} goes and the other stays where it's read" fd42f4dbb7da
 - test: `ui/test/drafts.test.tsx` "a short line that a text may have arrived stands first, over a long newer refusal and the whole warning" 8d13ae02db8b
 - test: `ui/test/held.test.tsx` "a warning that a message may have arrived is said in one short line where other notices stand with it, and in full where it's alone" d2e654b40d02
 - test: `ui/test/boxplace.test.tsx` "several notices share one text of three lines, the warning that a message may have arrived first" 1385469affa6
