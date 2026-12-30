@@ -1069,3 +1069,38 @@ test("reading isn't said for good of a running call whose agent can't be read an
     assert.ok(!inside(page).textContent.includes(SENTENCES.running), inside(page).textContent);
   });
 });
+
+test("a call of an agent opens beside the session's call of the same id", async () => {
+  // An agent that starts with the session's conversation has its calls too.
+  const core = new AgentCalls();
+  core.own = [...core.own, burst("b2", fact("k1", "command", "Ran it for the session"))];
+  await opened(core, async (page) => {
+    const main = one(page.root, "main");
+    await press(page, rowIn(main, "Ran it for the session"));
+    assert.deepEqual(marked(main), ["Ran it for the session"]);
+    await page.click(tab(page, "Agents"));
+    core.asked = [];
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    assert.ok(core.asked.includes("call k1 of a1"), core.asked.join());
+    assert.ok(one(page.root, "output-title").textContent.includes("Ran the reader's tests"), inside(page).textContent);
+    assert.equal(back(page).getAttribute("aria-label"), TO_AGENT);
+    assert.deepEqual(marked(main), [], "the session's row isn't the open one");
+  });
+});
+
+test("a call of an agent left while the window is hidden is waited for no more", async () => {
+  const core = new AgentCalls();
+  await opened(core, async (page) => {
+    core.known.clear();
+    // A wait that went on would never end: the window shows after so many looks.
+    let looks = 0;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => ++looks < 2000 });
+    try {
+      await press(page, rowIn(inside(page), "Ran the reader's tests"));
+      await page.click(tab(page, "Steps"));
+      assert.ok(looks > 0 && looks < 1000, `${looks} looks at the window`);
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+  });
+});
