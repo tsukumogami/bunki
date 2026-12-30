@@ -1,5 +1,5 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in ten shapes only: `koto session list --steps --execution-dir
+// starts it in twelve shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
 // <folder> as its working folder, and `koto decisions open --person owner
 // --at <anchor> --format v1`, `koto decisions content read -- <identity>`,
@@ -9,14 +9,19 @@
 // <session id> --holder <holder> --for 120` and `koto session mode lease
 // <session id> --holder <holder> --release`, and the auto launch, `koto
 // session mode launch <session id> --mode auto --by person --at <time>
-// --label dispatch`, each run from RootDir. koto is looked up only on the
+// --label dispatch`, and `koto decisions history -- <identity>`, each run from
+// RootDir, and a person's answer to a question, `koto decisions answer
+// --program bunki --by person:owner --option=<label> -- <session> <decision
+// id>`, run from the asking session's instance folder (answer.go). koto is looked up only on the
 // absolute directories of the search path the appenv seam resolved, never in
 // the working folder, which the task's agent can write to. Each argument
 // list is built from constants and validated values: a Dir, whose same Arg()
 // is the working folder, or an Anchor, a NeedID, a HarnessID, a SessionName, or a
-// niwarun.SessionID and a Holder or a LaunchTime, whose run folder is RootDir
+// niwarun.SessionID and a Holder or a LaunchTime, whose run folder is RootDir,
+// or an Option, a SessionName and a Decision with a Dir as run folder
 // (core/tools/readonlycheck holds this package to that). Each run gets
-// niwa's environment plus KOTO_SESSION_BACKEND=local, a time limit, a cap on
+// niwa's environment plus KOTO_SESSION_BACKEND=local, but for the answer, which
+// gets the asking session's own store settings instead, a time limit, a cap on
 // what it may print and its own process group.
 package kotorun
 
@@ -43,7 +48,8 @@ import (
 )
 
 // Timeout is the longest a koto run may take, but for a needs or content
-// read, which NeedsTimeout holds. A run
+// read, which NeedsTimeout holds, a read of a need's history, which
+// HistoryTimeout holds, and an answer, which AnswerTimeout holds. A run
 // still going then is killed with its whole process group.
 const Timeout = 3 * time.Second
 
@@ -114,6 +120,11 @@ const (
 	byPerson         = "person"
 	flagLabel        = "--label"
 	labelDispatch    = "dispatch"
+	subHistory       = "history"
+	subAnswer        = "answer"
+	flagProgram      = "--program"
+	programBunki     = "bunki"
+	personHandle     = "person:owner"
 )
 
 // localBackend has koto read its session store on this host and nothing
@@ -306,7 +317,18 @@ var ErrNoSessionName = errors.New("no session name to read")
 type Result struct {
 	Stdout   []byte
 	ExitCode int
+	// Unwritten is set, for an answer alone, when koto said on either output
+	// that it wrote nothing.
+	Unwritten bool
+	// holds is set for an answer alone: whether a text holds one of the store
+	// settings koto was given.
+	holds func(string) bool
 }
+
+// HoldsSetting reports whether text holds one of the store settings the run was
+// given, which an answer's alone is. koto's output can repeat what it was given,
+// so a caller asks before it passes any of that on.
+func (r Result) HoldsSetting(text string) bool { return r.holds != nil && r.holds(text) }
 
 // Runner runs koto from its search path.
 type Runner struct {
@@ -322,14 +344,20 @@ type Runner struct {
 // mode read a HarnessID's, and for a by-name wait read a SessionName's,
 // each with dir RootDir; for a lease take or release, a niwarun.SessionID's
 // and a Holder's, and for the auto launch a niwarun.SessionID's and a
-// LaunchTime's, each with dir RootDir.
+// LaunchTime's, each with dir RootDir; and for an answer an Option's, a
+// SessionName's and a Decision's, with a Dir's as dir.
 // readonlycheck holds this package to that. max is the most standard output
 // the run may print, and cut the longest it may take, Timeout when it's 0.
+// store, which only an answer has, is the asking session's store settings: koto
+// gets them in place of KOTO_SESSION_BACKEND=local. They sit behind a function, so
+// no print of an invocation shows one. Only run calls it.
 type invocation struct {
 	args []string
 	dir  string
 	max  int
 	cut  time.Duration
+
+	store func() []string
 }
 
 // List runs `koto session list --execution-dir <dir>` from dir. A run that
@@ -568,6 +596,11 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	cmd.Err = nil
 	cmd.Dir = inv.dir
 	cmd.Env = Env(syscall.Environ(), r.SearchPath)
+	var store []string
+	if inv.store != nil {
+		store = inv.store()
+		cmd.Env = append(niwarun.Env(syscall.Environ(), r.SearchPath), store...)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		// Kill the whole group, so a child koto started can't outlive it.
@@ -581,22 +614,40 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	// too, would have exec wait for the end of a pipe that something koto
 	// left running can hold open.
 	cmd.Stdout = out
+	// An answer's is read for one thing, whether koto says that it wrote
+	// nothing. Held open, it makes the run an error, whose caller looks at what
+	// stands.
+	said := &cappedBuffer{max: answerErrors}
+	if inv.store != nil {
+		cmd.Stderr = said
+	}
 
 	err = cmd.Run()
+	if err != nil && cmd.Process == nil && ctx.Err() == nil {
+		return Result{}, fmt.Errorf("%w: %w", ErrNotStarted, err)
+	}
 	if ctx.Err() != nil {
 		return Result{}, fmt.Errorf("koto didn't finish within %s", limit)
 	}
 	if out.over {
 		return Result{}, ErrAnswerTooLarge
 	}
+	// Either phrase counts on either output: koto writes "nothing was recorded"
+	// in a refusal, on standard output, and "nothing was written" in a refusal or
+	// a plain error, which goes to standard error.
+	unwritten := inv.store != nil && (saysUnwritten(out.buf) || saysUnwritten(said.buf))
+	var holds func(string) bool
+	if inv.store != nil {
+		holds = holdsAny(store)
+	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return Result{Stdout: out.buf, ExitCode: exitErr.ExitCode()}, nil
+		return Result{Stdout: out.buf, ExitCode: exitErr.ExitCode(), Unwritten: unwritten, holds: holds}, nil
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Stdout: out.buf}, nil
+	return Result{Stdout: out.buf, holds: holds}, nil
 }
 
 // find returns the first executable regular file named koto in an absolute
@@ -617,8 +668,9 @@ func (r Runner) find() (string, error) {
 }
 
 // Env is niwa's environment (niwarun.Env) plus KOTO_SESSION_BACKEND=local.
-// No other KOTO_SESSION_ variable reaches koto: the cloud backend's
-// settings, its credentials among them, are for a read koto doesn't make.
+// No other KOTO_SESSION_ variable reaches koto, whatever bunki-core's own
+// environment holds. An answer runs with niwa's environment plus the asking
+// session's store settings instead.
 func Env(environ []string, searchPath []string) []string {
 	return append(niwarun.Env(environ, searchPath), localBackend)
 }
