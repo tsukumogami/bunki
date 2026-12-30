@@ -1180,8 +1180,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   // The open row of the conversation, for the pane's Output tab. Its calls can be
-  // told to run as the conversation tells it (Conversation.tsx).
-  const atWork = selectedGone === undefined && conversationState !== "gone" && conversation?.status === "ok" && (selectedMark === "working" || selectedMark === "waiting");
+  // told to run as the conversation tells it (Conversation.tsx), once
+  // that has been read.
+  const atWork = selectedGone === undefined && conversationState !== "gone" && (conversation === null || conversation.status === "ok") && (selectedMark === "working" || selectedMark === "waiting");
   const output = useOutput(fetchFn, selected, shownConversation, atWork, held);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
   // The person can be present only in a conversation the window shows, and

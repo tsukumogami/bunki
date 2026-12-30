@@ -40,7 +40,12 @@ export type ReadCall = (session: string, call: string, agent: string | undefined
 // Refresh reads again the part of the conversation, or of the agent's, that holds
 // the call, and ends when signal does. It says whether that part was read, so that
 // bunki-core knows its calls.
-export type Refresh = (call: string, signal: AbortSignal) => Promise<boolean>;
+// search allows it to look through the record for that part when it isn't at hand.
+export type Refresh = (call: string, signal: AbortSignal, search: boolean) => Promise<boolean>;
+
+// Unsure is why a call without an end can't be said to run although its session or its
+// agent is at work: what tells how the call went on is unread, or the call has left it.
+export type Unsure = "unread" | "left";
 
 // RUNNING_MS is how long after an answer a running call is asked for again. The
 // issue gives its result 2 seconds to show, and the conversation, which tells that
@@ -129,12 +134,13 @@ function Answer({ result, label }: { result: CallResult; label?: string }) {
 
 // Texts are a call's texts, what it gave before what it was given. The lines of a
 // change come first of all, and what a change that went well answered says nothing
-// they don't, so it's left out, also while the conversation doesn't tell yet how the
-// change went. One that was refused, didn't finish or can't be told of has its answer.
-function Texts({ doc, call }: { doc: CallText; call: ShownCall }) {
+// they don't, so it's left out, also while awaited says that the conversation will still
+// tell how the change went. One that was refused, didn't finish or can't be told of has
+// its answer.
+function Texts({ doc, call, awaited }: { doc: CallText; call: ShownCall; awaited: boolean }) {
   const blocks = inputBlocks(doc.input?.parts ?? [], call.words);
   const lines = blocks.filter((b) => b.label === undefined);
-  const result = call.kind === "change" && (call.state === "done" || call.state === "running") ? undefined : doc.result;
+  const result = call.kind === "change" && (call.state === "done" || (call.state === "running" && awaited)) ? undefined : doc.result;
   return (
     <>
       {lines.map((b, i) => (
@@ -151,6 +157,7 @@ interface CallViewProps {
   agent: string | undefined;
   call: OutputCall;
   live: boolean;
+  unsure: Unsure | undefined;
   connected: boolean;
   read: ReadCall;
   refresh: Refresh | undefined;
@@ -159,7 +166,7 @@ interface CallViewProps {
 // CallView reads one call's text and shows it. Each call has a view of its own
 // (its key), so no answer can show under another call and the text goes with the
 // view.
-function CallView({ session, agent, call, live, connected, read, refresh }: CallViewProps) {
+function CallView({ session, agent, call, live, unsure, connected, read, refresh }: CallViewProps) {
   const [doc, setDoc] = useState<CallText | undefined>();
   const [reading, setReading] = useState(true);
   const [asked, setAsked] = useState(0);
@@ -170,10 +177,16 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
     latest.current = { read, refresh };
   });
 
+  // search allows the next read to look through the record for the call: when it's opened
+  // or come back to, after Try again and once the connection is back, but never because a
+  // running call is asked for again. One that was cut off by another read goes on in that.
+  const search = useRef(true);
+
   // A call that ends is read again, and so is every call once the connection is
   // back.
   useEffect(() => {
     if (!connected) {
+      search.current = true;
       setBehind(true);
       return;
     }
@@ -187,18 +200,20 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
         // conversation, so that part is read again and the call asked for once
         // more. Only then does the same answer say that the record lost the call.
         // Without that read it may only mean that bunki-core doesn't know it.
-        const known = (await latest.current.refresh?.(call.id, ending.signal)) === true;
+        const known = (await latest.current.refresh?.(call.id, ending.signal, search.current)) === true;
         if (!ending.signal.aborted) {
           answer = known ? await ask() : { ok: false, reason: "lost" };
         }
       }
       if (!ending.signal.aborted) {
+        search.current = false;
         setDoc(answer.ok ? answer.doc : answer.reason === "gone" ? { schema: "bunki.call/v1", session, call: call.id, status: "record_gone" } : undefined);
         setReading(false);
         setBehind(false);
       }
     })().catch(() => {
       if (!ending.signal.aborted) {
+        search.current = false;
         setDoc(undefined);
         setReading(false);
         setBehind(false);
@@ -211,8 +226,10 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
   // seen. That its record is gone is an answer too. A call that bunki-core doesn't
   // know any more is read from the start again, its part of the conversation too, and
   // nothing is asked beside that. It's one call, once in RUNNING_MS, and only while the
-  // tab shows it: no change that the page is told of names a call.
-  const waits = connected && !reading && live && call.state === "running" && doc?.status === "no_result";
+  // tab shows it: no change that the page is told of names a call. One that left what the
+  // page holds is asked for too, since nothing else would tell that it ended.
+  const left = unsure === "left";
+  const waits = connected && !reading && (live || unsure !== undefined) && call.state === "running" && doc?.status === "no_result";
   useEffect(() => {
     if (!waits) {
       return;
@@ -236,7 +253,9 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
         }
       } else if (answer.doc.status === "ok" || answer.doc.status === "record_gone") {
         setDoc(answer.doc);
-      } else if (answer.doc.status === "not_in_record") {
+      } else if (answer.doc.status === "not_in_record" && (!left || agent !== undefined)) {
+        // The part of the session's conversation that's read again wouldn't have a call
+        // that left it. An agent's can be searched for, once the person asks for that.
         setAsked((n) => n + 1);
       }
     };
@@ -245,7 +264,7 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
       ending.abort();
       clearTimeout(timer);
     };
-  }, [waits, session, agent, call.id]);
+  }, [waits, left, session, agent, call.id]);
 
   let said: string | undefined;
   if (!connected) {
@@ -254,11 +273,18 @@ function CallView({ session, agent, call, live, connected, read, refresh }: Call
     said = SENTENCES.reading;
   } else if (doc === undefined) {
     said = SENTENCES.unreadable;
+  } else if (unsure === "unread" && call.state === "running" && doc.status === "no_result") {
+    // It may have ended since, or still run.
+    said = SENTENCES.reading;
   } else {
     said = statusSentence(doc.status, call.state, live);
   }
+  const onAgain = () => {
+    search.current = true;
+    setAsked((n) => n + 1);
+  };
   const again = connected && !reading && !behind && (doc === undefined || doc.status === "unreadable");
-  return <CallBody said={said} doc={doc} call={call} onAgain={again ? () => setAsked((n) => n + 1) : undefined} />;
+  return <CallBody said={said} doc={doc} call={call} awaited={live || unsure === "unread"} onAgain={again ? onAgain : undefined} />;
 }
 
 // Again is the button that reads a call again. A press takes it away, and so does
@@ -279,11 +305,13 @@ export function CallBody({
   said,
   doc,
   call,
+  awaited = false,
   onAgain,
 }: {
   said: string | undefined;
   doc: CallText | undefined;
   call: ShownCall;
+  awaited?: boolean;
   onAgain?: (() => void) | undefined;
 }) {
   return (
@@ -292,7 +320,7 @@ export function CallBody({
         {said ?? SENTENCES.arrived}
       </p>
       {onAgain !== undefined && <Again onAgain={onAgain} />}
-      {doc !== undefined && <Texts doc={doc} call={call} />}
+      {doc !== undefined && <Texts doc={doc} call={call} awaited={awaited} />}
     </>
   );
 }
@@ -343,6 +371,7 @@ function CallName({ call, names, onClick }: { call: OutputCall; names: RefObject
 export function OutputTab({
   open,
   live,
+  unsure,
   connected,
   read,
   refresh,
@@ -353,6 +382,7 @@ export function OutputTab({
 }: {
   open: OpenOutput | undefined;
   live: boolean;
+  unsure?: Unsure | undefined;
   connected: boolean;
   read: ReadCall;
   refresh?: Refresh | undefined;
@@ -417,6 +447,7 @@ export function OutputTab({
         agent={open.agent}
         call={picked}
         live={live}
+        unsure={unsure}
         connected={connected}
         read={read}
         refresh={refresh}

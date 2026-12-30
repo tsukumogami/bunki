@@ -2,10 +2,10 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
-import { SENTENCES, type CallAnswer, type CallText } from "../src/output";
-import { BACK, NOTHING_OPEN, OutputTab, RUNNING_MS, TRY_AGAIN, type OpenOutput, type OutputCall } from "../src/OutputTab";
+import { heldWords, SENTENCES, type CallAnswer, type CallText } from "../src/output";
+import { BACK, NOTHING_OPEN, OutputTab, RUNNING_MS, TRY_AGAIN, type OpenOutput, type OutputCall, type Unsure } from "../src/OutputTab";
 import type { FakeElement } from "./dom";
-import { focused, settle, withView, type View } from "./headerpage";
+import { focusCalls, focused, settle, withView, type View } from "./headerpage";
 
 const noop = () => {};
 const call = (id: string, over: Partial<OutputCall> = {}): OutputCall => ({ id, kind: "command", words: { text: `Ran ${id}` }, note: "", state: "done", ...over });
@@ -34,15 +34,19 @@ const without = (id: string, status: string, over: Partial<CallText> = {}): Call
 
 // Core is a stand-in for bunki-core whose answers come when the test says.
 class Core {
-  asked: { call: string; agent: string | undefined; signal: AbortSignal; answer: (a: CallAnswer) => Promise<void> }[] = [];
+  asked: { call: string; agent: string | undefined; signal: AbortSignal; answer: (a: CallAnswer) => Promise<void>; fail: () => Promise<void> }[] = [];
   read = (_: string, id: string, agent: string | undefined, signal: AbortSignal): Promise<CallAnswer> =>
-    new Promise((resolve) => {
+    new Promise((resolve, reject) => {
       this.asked.push({
         call: id,
         agent,
         signal,
         answer: async (a) => {
           resolve(a);
+          await settle();
+        },
+        fail: async () => {
+          reject(new Error("no answer"));
           await settle();
         },
       });
@@ -58,13 +62,14 @@ class Core {
 interface Shown {
   open?: OpenOutput | undefined;
   live?: boolean;
+  unsure?: Unsure | undefined;
   connected?: boolean;
-  refresh?: (call: string, signal: AbortSignal) => Promise<boolean>;
+  refresh?: (call: string, signal: AbortSignal, search: boolean) => Promise<boolean>;
   onPick?: (id: string | undefined) => void;
   onGone?: () => void;
 }
-const tab = (core: Core, { open = row(), live = true, connected = true, refresh, onPick = noop, onGone }: Shown = {}) => (
-  <OutputTab open={open} live={live} connected={connected} read={core.read} refresh={refresh} onPick={onPick} onGone={onGone} />
+const tab = (core: Core, { open = row(), live = true, unsure, connected = true, refresh, onPick = noop, onGone }: Shown = {}) => (
+  <OutputTab open={open} live={live} unsure={unsure} connected={connected} read={core.read} refresh={refresh} onPick={onPick} onGone={onGone} />
 );
 const status = (view: View) => view.role("status")?.textContent;
 const boxes = (view: View) => view.all("output-text").map((e) => e.textContent);
@@ -221,6 +226,43 @@ test("a running call that bunki-core no longer knows has its conversation read a
     assert.deepEqual(read, ["c1"]);
     await core.answer(3, without("c1", "not_in_record"));
     assert.equal(status(view), SENTENCES.notInRecord);
+  });
+});
+
+test("a call is searched for once it's opened, tried again or cut off, and never as a running one is asked for again", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const search: boolean[] = [];
+  let known = true;
+  const refresh = async (_: string, __: AbortSignal, may: boolean) => search.push(may) > 0 && known;
+  const open = (over: Partial<OutputCall> = {}, connected = true) => tab(core, { open: row({ calls: [call("c1", { state: "running", ...over })] }), connected, refresh });
+  const last = (a: CallAnswer) => core.answer(core.asked.length - 1, a);
+  const lost = without("c1", "not_in_record");
+  await withView(open(), async (view) => {
+    await last(lost);
+    assert.deepEqual(search, [true], "opened");
+    // The call grows while it's read again, which cuts that read off.
+    await view.draw(open({ size: 5 }));
+    await last(lost);
+    assert.deepEqual(search, [true, true], "cut off");
+    await last(without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    await last(lost);
+    await last(lost);
+    assert.deepEqual(search, [true, true, false], "asked for again");
+    await last(without("c1", "no_result"));
+    known = false;
+    await view.draw(open({ size: 6 }));
+    await last(lost);
+    assert.deepEqual(search, [true, true, false, false], "changed");
+    assert.equal(status(view), SENTENCES.unreadable);
+    await view.press(TRY_AGAIN);
+    await last(lost);
+    assert.deepEqual(search.slice(4), [true], "tried again");
+    await view.draw(open({ size: 6 }, false));
+    await view.draw(open({ size: 6 }));
+    await last(lost);
+    assert.deepEqual(search.slice(5), [true], "connected again");
   });
 });
 
@@ -522,4 +564,288 @@ test("images, a missing rest and an empty output each have their words", async (
   assert.equal(await said({}), SENTENCES.empty);
   assert.equal(await said({ rest_gone: true }), SENTENCES.restGone);
   assert.match(await said({ images: 1 }), /^It gave an image/);
+});
+
+const RUN = row({ calls: [call("c1", { state: "running" })] });
+const result = (over: Partial<NonNullable<CallText["result"]>>) => ({ result: { head: "", tail: "", left_out: 0, images: 0, others: 0, rest_gone: false, ...over } });
+const tick = async (t: TestContext) => {
+  await act(async () => t.mock.timers.tick(RUNNING_MS));
+  await settle();
+};
+
+test("a call with no end says only that it's being read while its conversation is unread, and is asked for", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new Core();
+  const shown = { open: RUN, live: false, unsure: "unread" as const };
+  await withView(tab(core, shown), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    assert.equal(status(view), SENTENCES.reading);
+    assert.deepEqual(boxes(view), ["run c1"]);
+    await view.draw(tab(core, { ...shown, unsure: undefined, connected: false }));
+    assert.equal(status(view), SENTENCES.lost);
+    await view.draw(tab(core, shown));
+    await core.answer(1, without("c1", "no_result"));
+    await tick(t);
+    await core.answer(2, gave("c1", "all"));
+    assert.equal(status(view), SENTENCES.arrived);
+    assert.deepEqual(boxes(view), ["all", "run c1"]);
+  });
+});
+
+test("a connection lost while a call's conversation is unread is said, whatever is known of the call", async () => {
+  const core = new Core();
+  const shown = { open: RUN, live: false, unsure: "unread" as const };
+  await withView(tab(core, shown), async (view) => {
+    await view.draw(tab(core, { ...shown, connected: false }));
+    assert.equal(status(view), SENTENCES.lostEmpty);
+    await view.draw(tab(core, shown));
+    await core.answer(1, without("c1", "no_result"));
+    await view.draw(tab(core, { ...shown, connected: false }));
+    assert.equal(status(view), SENTENCES.lost);
+  });
+});
+
+test("a session's running call that left the page and isn't known for a while is still asked for", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  let refreshed = 0;
+  const refresh = async () => ++refreshed < 0;
+  await withView(tab(core, { open: RUN, live: false, unsure: "left", refresh }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    await core.answer(1, without("c1", "not_in_record"));
+    assert.equal(refreshed, 0, "its part of the conversation wouldn't have it");
+    assert.equal(status(view), SENTENCES.noResult);
+    await pass(RUNNING_MS);
+    await core.answer(2, gave("c1", "all of it"));
+    assert.deepEqual(boxes(view), ["all of it", "run c1"]);
+  });
+});
+
+test("an answer or a failure that comes after a newer read changes nothing", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const open = (over: Partial<OutputCall>) => tab(core, { open: row({ calls: [call("c1", over)] }) });
+  await withView(open({ state: "running" }), async (view) => {
+    await view.draw(open({ state: "running", size: 5 }));
+    await core.answer(1, without("c1", "no_result"));
+    await core.asked[0]?.fail();
+    assert.equal(status(view), SENTENCES.running, "a first read that failed late");
+    await pass(RUNNING_MS);
+    assert.equal(core.asked.length, 3, "asked for again");
+    await view.draw(open({ state: "done", size: 9 }));
+    await core.answer(3, gave("c1", "all of it"));
+    await core.answer(2, gave("c1", "a part"));
+    assert.deepEqual(boxes(view), ["all of it", "run c1"], "an ask for the running call that was answered late");
+  });
+});
+
+test("a running call that left the page isn't said to run, and its result shows once it's there", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new Core();
+  await withView(tab(core, { open: RUN, live: false, unsure: "left" }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    assert.equal(status(view), SENTENCES.noResult);
+    await tick(t);
+    // bunki-core's own look at the conversation no longer finds it either.
+    await core.answer(1, without("c1", "not_in_record"));
+    assert.equal(status(view), SENTENCES.noResult);
+    await tick(t);
+    await core.answer(2, gave("c1", "all"));
+    assert.deepEqual(boxes(view), ["all", "run c1"]);
+  });
+});
+
+test("what a change answered shows once nothing more will tell how it went", async () => {
+  const parts = [{ label: "removed", text: "stop", left_out: 0 }, { label: "added", text: "go on", left_out: 0 }];
+  const change = row({ calls: [call("c1", { kind: "change", state: "running" })] });
+  for (const [live, unsure, shows] of [[true, undefined, false], [false, "unread", false], [false, "left", true], [false, undefined, true]] as const) {
+    const core = new Core();
+    await withView(tab(core, { open: change, live, unsure }), async (view) => {
+      await core.answer(0, gave("c1", "It was refused by a hook.", { input: { parts } }));
+      assert.deepEqual(boxes(view), ["- stop+ go on", ...(shows ? ["It was refused by a hook."] : [])], `${live}, ${unsure}`);
+    });
+  }
+});
+
+test("a first read's late answer doesn't take the place of a later one", async () => {
+  const core = new Core();
+  await withView(tab(core, { open: RUN }), async (view) => {
+    await view.draw(tab(core));
+    await core.answer(1, gave("c1", "all"));
+    await core.answer(0, without("c1", "no_result"));
+    assert.deepEqual(boxes(view), ["all", "run c1"]);
+  });
+});
+
+test("a running call is asked for on after a hidden window, a failed ask or one that can't tell, as the agent's", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new Core();
+  const without1 = (s: string) => without("c1", s, { agent: "a1" });
+  await withView(tab(core, { open: { ...RUN, agent: "a1" } }), async (view) => {
+    await core.answer(0, without1("no_result"));
+    Reflect.set(document, "hidden", true);
+    try {
+      await tick(t);
+      await tick(t);
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+    assert.equal(core.asked.length, 1);
+    await tick(t);
+    await core.asked[1]?.fail();
+    await tick(t);
+    await core.answer(2, without1("unreadable"));
+    assert.equal(status(view), SENTENCES.running);
+    for (let i = 3; i < 15; i++) {
+      await tick(t);
+      await core.answer(i, without1("no_result"));
+    }
+    assert.ok(core.asked.every((a) => a.agent === "a1"));
+    // An ask that's under way as the view goes is the last.
+    await tick(t);
+    await view.draw(<></>);
+    await core.answer(15, without1("no_result"));
+    await tick(t);
+    await tick(t);
+    assert.equal(core.asked.length, 16);
+  });
+});
+
+test("a call is read again when its size alone changes, and when its end alone does", async () => {
+  const core = new Core();
+  await withView(tab(core), async (view) => {
+    await view.draw(tab(core, { open: row({ calls: [call("c1", { size: 9 })] }) }));
+    assert.equal(core.asked.length, 2);
+    await view.draw(tab(core, { open: row({ calls: [call("c1", { size: 9, endedAt: "2026-12-01T10:00:09Z" })] }) }));
+    assert.equal(core.asked.length, 3);
+  });
+});
+
+test("the same call id in another session or agent shows nothing of the first", async () => {
+  for (const to of [{ session: "s2" }, { agent: "a2" }]) {
+    const core = new Core();
+    await withView(tab(core), async (view) => {
+      await core.answer(0, gave("c1", "first"));
+      await view.draw(tab(core, { open: row(to) }));
+      assert.deepEqual(boxes(view), []);
+    });
+  }
+});
+
+test("a second read that brings no answer leaves no old text", async () => {
+  const core = new Core();
+  await withView(tab(core), async (view) => {
+    await core.answer(0, gave("c1", "old"));
+    await view.draw(tab(core, { connected: false }));
+    await view.draw(tab(core));
+    await core.asked[1]?.fail();
+    assert.deepEqual(boxes(view), []);
+    assert.equal(status(view), SENTENCES.unreadable);
+    assert.ok(view.has(TRY_AGAIN));
+  });
+});
+
+test("a reason is there to be seen", async () => {
+  const core = new Core();
+  await withView(tab(core), async (view) => {
+    await core.answer(0, without("c1", "record_gone"));
+    assert.equal(view.role("status")?.hasClass("output-note"), true);
+  });
+});
+
+test("a long text is drawn to its end, with how much is missing between", async () => {
+  const core = new Core();
+  const head = "  a\n" + "x".repeat(70_000);
+  await withView(tab(core), async (view) => {
+    await core.answer(0, gave("c1", "", result({ head, tail: "end\n ", left_out: 4096 })));
+    assert.equal(boxes(view)[0], `${head}4 KB left out hereend\n `);
+  });
+});
+
+test("every edit and every field has its box and its name", async () => {
+  const core = new Core();
+  const part = (label: string, text: string) => ({ label, text, left_out: 0 });
+  const parts = [part("removed", "a"), part("added", "b"), part("removed", "c"), part("added", "d"), part("command", "e"), part("description", "f")];
+  await withView(tab(core, { open: row({ calls: [call("c1", { kind: "change" })] }) }), async (view) => {
+    await core.answer(0, gave("c1", "", { input: { parts } }));
+    assert.deepEqual(boxes(view), ["- a+ b", "- c+ d", "e", "f"]);
+    assert.deepEqual(view.all("output-text").map((e) => `${e.getAttribute("role")} ${e.getAttribute("aria-label")}`), ["group The change", "group The change", "group Command", "group Description"]);
+    assert.ok(view.all("output-label").every((e) => e.getAttribute("aria-hidden") === "true"));
+  });
+});
+
+test("all else that a call gave is said beside its output, and never that it gave none", async () => {
+  const notes = async (over: Parameters<typeof result>[0]) => {
+    const core = new Core();
+    let said: string[] = [];
+    await withView(tab(core), async (view) => {
+      await core.answer(0, gave("c1", "", result(over)));
+      said = view.all("output-note").map((e) => e.textContent);
+    });
+    return said;
+  };
+  assert.deepEqual(await notes({ others: 1 }), heldWords({ images: 0, others: 1 }));
+  assert.deepEqual(await notes({ images: 1 }), heldWords({ images: 1, others: 0 }));
+  assert.deepEqual(await notes({ head: "x", images: 1, others: 2, rest_gone: true }), [...heldWords({ images: 1, others: 2 }), SENTENCES.restGone]);
+});
+
+test("one call of several has its own words for a title, and a file's name keeps its signs to itself", async () => {
+  const file = "a\u202eb.ts";
+  const calls = [call("c1"), call("c2", { words: { text: "Read", file } })];
+  await withView(tab(new Core(), { open: row({ calls, picked: "c2" }) }), async (view) => {
+    assert.equal(view.all("output-title-words")[0]?.textContent, `Read ${file}`);
+    const isolated = () => view.find((e) => e.localName === "bdi" && e.textContent === file);
+    assert.ok(isolated() !== undefined, "in the title");
+    await view.draw(tab(new Core(), { open: row({ calls }) }));
+    assert.ok(isolated() !== undefined, "in the list");
+  });
+});
+
+test("a press in the tab hands no focus on, and what goes later still does", async () => {
+  const core = new Core();
+  const two = [call("c1"), call("c2")];
+  let picked: string | undefined;
+  let gone = 0;
+  const draw = (calls = two) => tab(core, { open: row({ calls, picked }), onPick: (id) => (picked = id), onGone: () => void gone++ });
+  await withView(draw(), async (view) => {
+    const second = view.all("output-call")[1] as FakeElement;
+    second.focus();
+    await view.send(second, "click", { detail: 0 });
+    await view.draw(draw());
+    assert.equal(gone, 0, "after a press");
+    assert.equal(focused()?.getAttribute("aria-label"), BACK);
+    await view.draw(draw([call("c2")]));
+    assert.equal(gone, 1, "the way back went by itself");
+  });
+});
+
+test("the focus is handed to the newest place, while its element is still on the page", async () => {
+  const core = new Core();
+  const told: string[] = [];
+  const to = (name: string) => () => void told.push(`${name} ${focused() !== undefined}`);
+  await withView(tab(core, { onGone: to("old") }), async (view) => {
+    await core.answer(0, gave("c1", "x"));
+    view.all("output-text")[0]?.focus();
+    await view.draw(tab(core, { onGone: to("new") }));
+    await view.draw(<></>);
+    assert.deepEqual(told, ["new true"]);
+  });
+});
+
+test("the names and the way back drop a stray click, and the way back has a tooltip", async () => {
+  const calls = [call("c1"), call("c2")];
+  await withView(tab(new Core(), { open: row({ calls }) }), async (view) => {
+    assert.deepEqual(view.all("output-call").map((e) => e.getAttribute("data-settles")), ["output:c1", "output:c2"]);
+    await view.draw(tab(new Core(), { open: row({ calls, picked: "c1" }) }));
+    assert.equal(view.button(BACK).getAttribute("data-settles"), `output:${BACK}`);
+    assert.equal(view.button(BACK).getAttribute("title"), BACK);
+  });
+});
+
+test("coming from the agent moves the focus without a scroll", async () => {
+  focusCalls.length = 0;
+  await withView(<OutputTab open={row()} live connected read={new Core().read} onPick={noop} onBack={noop} takesFocus={() => true} />, async () => {
+    assert.deepEqual(focusCalls.at(-1)?.[1], { preventScroll: true });
+  });
 });

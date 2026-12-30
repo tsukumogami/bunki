@@ -2,13 +2,13 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, us
 import { agentState, browserView, useAgents } from "./agents";
 import { AGENTS_TAB, AgentsHere, type Here } from "./agentsHere";
 import { AgentsTab } from "./AgentsTab";
-import { AgentTalk, type TalkReads } from "./agentTalk";
+import { AgentTalk, TALK_RETRY_MS, type TalkReads } from "./agentTalk";
 import type { OpenCall } from "./AgentView";
-import { getConversation, type ConversationWindow, type Fetch } from "./api";
+import { getAgentConversation, getConversation, type AgentWindow, type ConversationWindow, type Fetch } from "./api";
 import { earlierCount, joinCalls, rowState, rowWords, type CallRow } from "./callRows";
 import { Conversation } from "./Conversation";
 import { getCall } from "./output";
-import { OutputTab, type OpenOutput, type ReadCall, type Refresh } from "./OutputTab";
+import { OutputTab, type OpenOutput, type ReadCall, type Refresh, type Unsure } from "./OutputTab";
 import { OpenPane } from "./paneContext";
 import type { Pressed } from "./Rows";
 import type { CallFact, Conversation as ConversationDoc, Item } from "./types";
@@ -53,6 +53,51 @@ function wasRead(asked: ConversationWindow, call: string, { status, items, start
   return status === "ok" && (same || earlier !== true || holds(items, call));
 }
 
+// SEEK_ITEMS is how much of an agent's conversation is read at once on the way back to a
+// call: the largest window the core gives (MaxWindow). SEEK_BUSY is how often one read is
+// asked again after a busy answer: the core reads two of these at once, and the agent's own
+// reader can have both.
+const SEEK_ITEMS = 500;
+const SEEK_BUSY = 5;
+
+// seekCall reads an agent's conversation from its end back to the part that holds a call,
+// so that the core knows the call again. It says whether it got to that part, or to the
+// record's start without finding it. It stops as signal ends or a read fails, and waits
+// while the window is hidden. What it reads goes nowhere else: the agent's rows and their
+// place are its reader's.
+async function seekCall(fetchFn: Fetch, session: string, agent: string, call: string, signal: AbortSignal): Promise<boolean> {
+  let window: AgentWindow = { limit: SEEK_ITEMS };
+  let busy = 0;
+  for (;;) {
+    await windowShown(signal);
+    if (signal.aborted) {
+      return false;
+    }
+    const r = await getAgentConversation(fetchFn, session, agent, window, signal);
+    if (!r.ok && r.reason === "busy" && busy < SEEK_BUSY) {
+      busy++;
+      await new Promise((resolve) => setTimeout(resolve, TALK_RETRY_MS));
+      continue;
+    }
+    if (!r.ok || r.value.status !== "ok") {
+      return false;
+    }
+    busy = 0;
+    const { items, start, end, earlier } = r.value;
+    if (holds(items, call)) {
+      return true;
+    }
+    // Another part than the one asked for: the record was replaced on the way.
+    if (window.before !== undefined && end !== window.before) {
+      return false;
+    }
+    if (earlier !== true || start === undefined) {
+      return true;
+    }
+    window = { before: start, limit: SEEK_ITEMS };
+  }
+}
+
 // rowOf finds the row that holds a call, as the conversation draws it.
 function rowOf(items: readonly Item[], call: string): CallRow | undefined {
   const list = items.find((item) => item.list?.some((c) => c.id === call) === true)?.list;
@@ -81,33 +126,44 @@ function isFolded(items: readonly Item[], call: string): boolean {
 }
 
 // outputOf is what the tab is told of a row. A call that isn't in what the page
-// holds any more keeps its last words, but it can't be said to run.
-function outputOf(session: string, { picked, agent }: Opened, row: CallRow, live: boolean): OpenOutput {
+// holds any more keeps its last words, but it can't be said to run. Nothing is said of
+// a call without an end while that's unread.
+function outputOf(session: string, { picked, agent }: Opened, row: CallRow, live: boolean, unread: boolean): OpenOutput {
   const alone = (c: CallFact): CallRow => ({ id: c.id, kind: c.kind, calls: [c] });
+  const noteOf = (c: CallFact) => (unread && c.state === "running" ? "" : rowState(alone(c), live));
   return {
     session,
     agent,
     words: rowWords(row),
-    calls: row.calls.map((c) => ({ id: c.id, kind: c.kind, words: rowWords(alone(c)), note: rowState(alone(c), live), state: c.state, endedAt: c.ended_at, size: c.size })),
+    calls: row.calls.map((c) => ({ id: c.id, kind: c.kind, words: rowWords(alone(c)), note: noteOf(c), state: c.state, endedAt: c.ended_at, size: c.size })),
     picked,
   };
 }
 
+interface OpenRow {
+  open: OpenOutput | undefined;
+  live: boolean;
+  unsure: Unsure | undefined;
+  at: string | undefined;
+}
+
 // useOpenRow is what the tab is told of the open row, as it stands in items: what's
-// held of the conversation it's in. live says that a call there can be told to run.
-// at is the call to mark it by, none when no row there is the open one.
-function useOpenRow(session: string | null, opened: Opened | undefined, items: readonly Item[] | undefined, live: boolean): { open: OpenOutput | undefined; live: boolean; at: string | undefined } {
+// held of the conversation it's in. working says that its session or agent is at work, so
+// that a call there can be told to run, and unread that it isn't known yet how its calls
+// stand. at is the call to mark it by, none when no row there is the open one.
+function useOpenRow(session: string | null, opened: Opened | undefined, items: readonly Item[] | undefined, working: boolean, unread: boolean): OpenRow {
   const found = useMemo(() => (opened === undefined || items === undefined ? undefined : rowNow(items, opened)), [items, opened]);
   const row = found?.row ?? opened?.row;
-  const running = live && found !== undefined;
-  const open = useMemo(() => (session === null || opened === undefined || row === undefined ? undefined : outputOf(session, opened, row, running)), [session, opened, row, running]);
+  const unsure = !working ? undefined : unread ? "unread" : found === undefined ? "left" : undefined;
+  const live = working && unsure === undefined;
+  const open = useMemo(() => (session === null || opened === undefined || row === undefined ? undefined : outputOf(session, opened, row, live, unsure === "unread")), [session, opened, row, live, unsure]);
   useLayoutEffect(() => {
     // The row as last seen is for when the conversation no longer holds it.
     if (opened !== undefined && found !== undefined) {
       opened.row = found.row;
     }
   });
-  return { open, live: running, at: found?.at };
+  return { open, live, unsure, at: found?.at };
 }
 
 // OutputHere is the open row of the session shown, for the parts of the page that
@@ -116,14 +172,17 @@ function useOpenRow(session: string | null, opened: Opened | undefined, items: r
 export interface OutputHere {
   opened: Opened | undefined;
   open: OpenOutput | undefined;
-  // live says that the open row's calls can be told to run.
+  // live says that the open row's calls can be told to run, and unsure why not.
   live: boolean;
+  unsure: Unsure | undefined;
   // call is the open row's, for the conversation to mark.
   call: string | undefined;
   read: ReadCall;
   refresh: Refresh;
   // talkWith is a reader of an agent's conversation that nothing else has.
   talkWith: (session: string, agent: string) => TalkReads;
+  // seek reads back to the part of an agent's conversation that holds a call.
+  seek: (session: string, agent: string, call: string, signal: AbortSignal) => Promise<boolean>;
   onPick: (call: string | undefined) => void;
   // onPress opens a row of the conversation, and onAgentPress one of an agent's.
   onPress: (row: Pressed) => void;
@@ -138,14 +197,15 @@ export interface OutputHere {
 
 // useOutput keeps which row of each session is open for as long as the page is,
 // and none of what its calls gave. held is what the page holds of the session's
-// conversation, and conversation the one it shows.
-export function useOutput(fetchFn: Fetch, session: string | null, conversation: ConversationDoc | null, live: boolean, held: RefObject<Parts>): OutputHere {
+// conversation, conversation the one it shows, null until it's read, and working says that
+// the session is at work.
+export function useOutput(fetchFn: Fetch, session: string | null, conversation: ConversationDoc | null, working: boolean, held: RefObject<Parts>): OutputHere {
   const [all, setAll] = useState<ReadonlyMap<string, Opened>>(new Map());
   const way = useRef<"call" | "agent" | null>(null);
   const opens = useRef<ContextType<typeof OpenPane>>(() => {});
   const opened = session === null ? undefined : all.get(session);
   const items = conversation?.items;
-  const own = useOpenRow(session, opened?.agent === undefined ? opened : undefined, items, live);
+  const own = useOpenRow(session, opened?.agent === undefined ? opened : undefined, items, working, conversation === null);
 
   const latest = useRef({ session, items, opened });
   useLayoutEffect(() => {
@@ -189,7 +249,8 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
     [fetchFn],
   );
   const talkWith = useCallback((id: string, agent: string) => new AgentTalk(fetchFn, id, agent), [fetchFn]);
-  return { opened, open: own.open, live: own.live, call: own.at, read, refresh, talkWith, onPick, onPress, onAgentPress, way, opens };
+  const seek = useCallback<OutputHere["seek"]>((id, agent, call, signal) => seekCall(fetchFn, id, agent, call, signal), [fetchFn]);
+  return { opened, open: own.open, live: own.live, unsure: own.unsure, call: own.at, read, refresh, talkWith, seek, onPick, onPress, onAgentPress, way, opens };
 }
 
 interface PaneProps {
@@ -201,41 +262,54 @@ interface PaneProps {
 // OutputPane is what the pane draws for the Output tab.
 export function OutputPane({ output, lost, onGone }: PaneProps & { lost: boolean }) {
   const here = useContext(AgentsHere);
-  const { opened, open, live, read, refresh, onPick } = output;
+  const { opened, open, live, unsure, read, refresh, onPick } = output;
   if (here !== null && opened?.agent !== undefined) {
     return <AgentsOutput key={JSON.stringify([here.session.id, opened.agent])} here={here} opened={opened} agent={opened.agent} output={output} onGone={onGone} />;
   }
-  return <OutputTab open={open} live={live} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} />;
+  return <OutputTab open={open} live={live} unsure={unsure} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} />;
 }
 
 // AgentsOutput is the open row of an agent's conversation, which it has read for as
 // long as it shows.
 function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { here: Here; opened: Opened; agent: string }) {
   const { session, reads, talkOf, lost } = here;
-  const { read, talkWith, onPick, way, opens } = output;
+  const { read, talkWith, seek, onPick, way, opens } = output;
   // The reader that the Agents tab uses ends unless its agent is the opened one
   // (OneTalk). A row stays open here when the person goes on to another agent or to
   // the list, so then it's read by one of this tab's own.
   const shared = here.shown.get(session.id)?.id === agent;
   const talk = useMemo<TalkReads>(() => (shared ? talkOf : talkWith)(session.id, agent), [shared, talkOf, talkWith, session.id, agent]);
-  const { items } = useSyncExternalStore(talk.watch, talk.get, talk.get);
+  const { items, trouble } = useSyncExternalStore(talk.watch, talk.get, talk.get);
   const list = useAgents(reads, session.id);
   const fact = list.kind === "list" ? list.agents.find((a) => a.id === agent) : undefined;
-  // While the list is read, a call with no end is still at work as far as is known.
+  // Until both have been read, nothing tells how a call with no end stands.
+  const unread = list.kind === "reading" || (items === null && trouble === null);
   const working = !lost && (list.kind === "reading" || (fact !== undefined && agentState(fact) === "working"));
-  const { open, live, at } = useOpenRow(session.id, opened, items ?? undefined, working);
+  const { open, live, unsure, at } = useOpenRow(session.id, opened, items ?? undefined, working, unread);
   const refresh = useCallback<Refresh>(
-    async (call, signal) => {
+    async (call, signal, search) => {
       let r = await talk.again();
       // Nothing is read while the window is hidden, so it's asked for again once it shows.
       while (!r.ok && browserView.hidden() && !signal.aborted) {
         await windowShown(signal);
         r = await talk.again();
       }
-      // The window that's held may begin after the call.
-      return r.ok && (holds(r.items, call) || !talk.get().earlier);
+      if (!r.ok || holds(r.items, call) || !talk.get().earlier) {
+        return r.ok;
+      }
+      if (signal.aborted) {
+        return false;
+      }
+      // A long burst doesn't list its first calls, but the core knows them once it's read.
+      const now = await read(session.id, call, agent, signal);
+      if (!now.ok || now.doc.status !== "not_in_record") {
+        return true;
+      }
+      // The window that's held begins after the call: the person had opened it from an
+      // earlier part, which this reader hasn't read.
+      return search && seek(session.id, agent, call, signal);
     },
-    [talk],
+    [talk, read, seek, session.id, agent],
   );
   const takesFocus = useCallback(() => {
     const now = way.current === "call";
@@ -254,7 +328,7 @@ function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { her
     }
     opens.current(AGENTS_TAB, null);
   };
-  return <OutputTab open={open} live={live} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} onBack={onBack} takesFocus={takesFocus} />;
+  return <OutputTab open={open} live={live} unsure={unsure} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} onBack={onBack} takesFocus={takesFocus} />;
 }
 
 // windowShown resolves once the window can be seen, or as signal ends.

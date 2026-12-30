@@ -45,6 +45,8 @@ class Records extends Core {
     Reflect.set(this, "fetch", own);
   }
 
+  // silent are the calls that ended without output.
+  silent = new Set<string>();
   // cut says that the record no longer starts where the page's window does.
   cut = false;
 
@@ -64,7 +66,7 @@ class Records extends Core {
     }
     const input = { parts: [{ label: "command", text: `run ${call}`, left_out: 0 }] };
     const state = this.record.flatMap((item) => item.list ?? []).find((c) => c.id === call)?.state;
-    return state === "running" ? { ...doc, status: "no_result", input } : { ...doc, status: "ok", input, result: { head: `${call} gave xylophone`, tail: "", left_out: 0, images: 0, others: 0, rest_gone: false } };
+    return state === "running" || this.silent.has(call) ? { ...doc, status: "no_result", input } : { ...doc, status: "ok", input, result: { head: `${call} gave xylophone`, tail: "", left_out: 0, images: 0, others: 0, rest_gone: false } };
   }
 }
 
@@ -468,5 +470,248 @@ test("a call that started an agent isn't opened as an output", async () => {
     assert.deepEqual(core.asked, []);
     assert.deepEqual(marked(page), []);
     assert.ok(tab(page) !== "Output");
+  });
+});
+
+// marks gives the session the mark that the list of sessions says of it.
+const marks = (core: Records, mark: "working" | "waiting" | "your_turn" | "gone") => (core.tasks = core.tasks.map((t) => (t.id === "two" ? { ...t, mark } : t)));
+const loadEarlier = (page: Page) => page.click(elements(one(page.root, "earlier-control")).find((e) => e.localName === "button") as FakeElement);
+
+test("back on a session, nothing untrue is said of a call before the conversation has come", async () => {
+  const ended = { ...RUNNING, state: "done" as const, ended_at: "2026-12-01T10:00:09Z" };
+  const gave = "run gave xylophone";
+  // What the call is as the row is opened and once the person is back, and what
+  // the tab says before the conversation has come and after.
+  const ways = [
+    { name: "still running", mark: "working", then: RUNNING, now: RUNNING, silent: false, before: SENTENCES.reading, after: SENTENCES.running },
+    { name: "ended since", mark: "working", then: RUNNING, now: ended, silent: false, before: gave, after: gave },
+    { name: "without output", mark: "working", then: ended, now: ended, silent: true, before: SENTENCES.noResult, after: SENTENCES.noResult },
+    { name: "the person's turn", mark: "your_turn", then: RUNNING, now: RUNNING, silent: false, before: SENTENCES.noResult, after: SENTENCES.noResult },
+  ] as const;
+  for (const { name, mark, then, now, silent, before, after } of ways) {
+    const core = new Records();
+    core.record = [says("m0", "One."), burst("b1", then)];
+    if (silent) {
+      core.silent.add("run");
+    }
+    marks(core, mark);
+    const plain = core.fetch;
+    let hold = false;
+    const held: (() => void)[] = [];
+    Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => {
+      if (hold && input.includes("/two/conversation")) {
+        await new Promise<void>((go) => held.push(go));
+      }
+      return plain(input, init);
+    });
+    await opened(core, async (page) => {
+      const says = (words: string, when: string) => {
+        assert.ok(text(page).includes(words), `${name}, ${when}: ${text(page)}`);
+        for (const other of [SENTENCES.running, SENTENCES.noResult, SENTENCES.reading]) {
+          assert.equal(text(page).includes(other), words === other, `${name}, ${when}: ${text(page)}`);
+        }
+      };
+      await press(page, row(page, "Ran the slow tests"));
+      await page.click(page.row("one"));
+      core.record = [core.record[0] as Item, burst("b1", now)];
+      hold = true;
+      await page.click(page.row("two"));
+      assert.equal(byClass(page.root, "call-row").length, 0, "the conversation hasn't come");
+      says(before, "not read");
+      hold = false;
+      held.forEach((go) => go());
+      await page.poll();
+      says(after, "read");
+    });
+  }
+});
+
+test("a connection lost before the conversation has come is said, and no call is said to run", async () => {
+  const core = new Records();
+  core.record = [says("m0", "One."), burst("b1", RUNNING)];
+  marks(core, "working");
+  const plain = core.fetch;
+  let hold = false;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => (hold && input.includes("/two/conversation") ? new Promise<Response>(() => {}) : plain(input, init)));
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the slow tests"));
+    await page.click(page.row("one"));
+    hold = true;
+    await page.click(page.row("two"));
+    assert.ok(text(page).includes(SENTENCES.reading), text(page));
+    core.gone = true;
+    await page.poll();
+    assert.ok(text(page).includes(SENTENCES.lost), text(page));
+    assert.ok(!text(page).includes(SENTENCES.running), text(page));
+  });
+});
+
+test("the list says nothing of a call with no end before the conversation has come", async () => {
+  const core = new Records();
+  marks(core, "working");
+  core.record = [burst("b1", ...FILES.map((f) => ({ ...f, state: "running" as const })))];
+  const plain = core.fetch;
+  let hold = false;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => (hold && input.includes("/two/conversation") ? new Promise<Response>(() => {}) : plain(input, init)));
+  await opened(core, async (page) => {
+    await press(page, row(page, "2 files"));
+    const names = () => byClass(page.root, "output-call").map((e) => e.textContent);
+    assert.deepEqual(names(), ["src/a.tsRunning", "src/b.tsRunning"]);
+    await page.click(page.row("one"));
+    hold = true;
+    await page.click(page.row("two"));
+    assert.deepEqual(names(), ["src/a.ts", "src/b.ts"]);
+  });
+});
+
+test("a call is said to run only while its session is at work", async () => {
+  for (const [mark, runs] of [["working", true], ["waiting", true], ["your_turn", false], ["gone", false]] as const) {
+    const core = new Records();
+    core.record = [says("m0", "One."), burst("b1", RUNNING)];
+    marks(core, mark);
+    await opened(core, async (page) => {
+      await press(page, row(page, "Ran the slow tests"));
+      assert.equal(text(page).includes(SENTENCES.running), runs, `${mark}: ${text(page)}`);
+    });
+  }
+});
+
+test("the list says how each call stands", async () => {
+  const [a, b] = FILES as [CallFact, CallFact];
+  for (const [mark, note] of [["working", "Running"], ["your_turn", "Can't tell how it ended"]] as const) {
+    const core = new Records();
+    marks(core, mark);
+    core.record = [burst("b1", { ...a, state: "failed" }, { ...b, state: "running" })];
+    await opened(core, async (page) => {
+      await press(page, row(page, "2 files"));
+      assert.deepEqual(byClass(page.root, "output-call").map((e) => e.textContent), ["src/a.tsFailed", `src/b.ts${note}`]);
+    });
+  }
+});
+
+test("a call whose size or end changed is asked for again", async () => {
+  for (const [was, now] of [[{ size: 1 }, { size: 2 }], [{}, { ended_at: "2026-12-01T10:00:09Z" }]]) {
+    const core = new Records();
+    core.record = [burst("b1", { ...NEW, ...was })];
+    await opened(core, async (page) => {
+      await press(page, row(page, "Ran the import tests"));
+      core.asked = [];
+      await page.poll();
+      assert.ok(!core.asked.includes("calls/new"), "nothing changed yet");
+      core.record = [burst("b1", { ...NEW, ...now })];
+      await page.poll();
+      assert.ok(core.asked.includes("calls/new"), `${JSON.stringify(now)}: ${core.asked.join()}`);
+    });
+  }
+});
+
+test("a change that failed shows what came back", async () => {
+  const core = new Records();
+  core.record = [burst("b1", fact("ch", "change", "Changed src/a.ts", { files: ["src/a.ts"], file_count: 1, state: "failed" }))];
+  await opened(core, async (page) => {
+    await press(page, row(page, "src/a.ts"));
+    assert.ok(text(page).includes("ch gave xylophone"), text(page));
+  });
+});
+
+test("with earlier messages on the page a call of the newest part still has its own part read again", async () => {
+  const core = new Records();
+  await opened(core, async (page) => {
+    await loadEarlier(page);
+    core.known.clear();
+    await press(page, row(page, "Ran the import tests"));
+    assert.ok(text(page).includes("new gave xylophone"), text(page));
+  });
+});
+
+test("a call that left an earlier part is no longer in the record", async () => {
+  const core = new Records();
+  // Two more before it, so that the part isn't the record's first.
+  core.record = [says("a0", "Zero."), says("a1", "Half."), ...core.record];
+  await opened(core, async (page) => {
+    await loadEarlier(page);
+    core.known.clear();
+    core.record = core.record.map((item) => (item.id === "b0" ? says("s0", "Something else.") : item));
+    await press(page, row(page, "Ran the first tests"));
+    assert.ok(text(page).includes(SENTENCES.notInRecord), text(page));
+  });
+});
+
+test("another part than the one asked for will do when it lists the call", async () => {
+  const core = new Records();
+  await opened(core, async (page) => {
+    core.known.clear();
+    core.cut = true;
+    core.record = [says("q0", "One."), says("q1", "Two."), says("q2", "Three."), burst("b1", NEW), says("q3", "Four.")];
+    await press(page, row(page, "Ran the import tests"));
+    assert.ok(text(page).includes("new gave xylophone"), text(page));
+  });
+});
+
+test("a conversation that couldn't be read says nothing of the call", async () => {
+  const core = new Records();
+  const plain = core.fetch;
+  let bad = false;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) =>
+    bad && input.includes("/two/conversation")
+      ? new Response(JSON.stringify({ schema: "bunki.conversation/v1", task: { id: "two", name: "two" }, status: "unreadable", items: [] }))
+      : plain(input, init),
+  );
+  await opened(core, async (page) => {
+    core.known.clear();
+    bad = true;
+    await press(page, row(page, "Ran the import tests"));
+    assert.ok(text(page).includes(SENTENCES.unreadable), text(page));
+    assert.ok(text(page).includes(TRY_AGAIN));
+  });
+});
+
+test("each session keeps its own open row, and the call picked in it", async () => {
+  const core = new Records();
+  await opened(core, async (page) => {
+    // By a press alone in both, and then with a file picked in both.
+    await press(page, row(page, "Ran the import tests"));
+    await page.click(page.row("one"));
+    await press(page, row(page, "Ran the import tests"));
+    await page.click(page.row("two"));
+    assert.ok(text(page).includes("new gave xylophone"), text(page));
+    await press(page, row(page, "Read 2 files"));
+    await page.click(byClass(page.root, "output-call")[1] as FakeElement);
+    await page.click(page.row("one"));
+    assert.ok(text(page).includes("new gave xylophone"), text(page));
+    await press(page, row(page, "Read 2 files"));
+    await page.click(byClass(page.root, "output-call")[0] as FakeElement);
+    await page.click(page.row("two"));
+    assert.ok(text(page).includes("r1 gave xylophone"), text(page));
+  });
+});
+
+test("a press on the open row shows the tab again", async () => {
+  await opened(new Records(), async (page) => {
+    await press(page, row(page, "Ran the import tests"));
+    await page.click(byClass(page.root, "pane-tab").find((e) => e.textContent === "Steps") as FakeElement);
+    assert.equal(tab(page), "Steps");
+    await press(page, row(page, "Ran the import tests"));
+    assert.equal(tab(page), "Output");
+    assert.ok(text(page).includes("new gave xylophone"), text(page));
+  });
+});
+
+test("a running call whose row left the page shows its result once it's there", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new Records();
+  core.record = [says("m0", "One."), burst("b1", RUNNING)];
+  marks(core, "working");
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the slow tests"));
+    // The page holds only the latest calls of a long run, and this one was its first.
+    core.record = [says("m0", "One."), burst("b1", NEW)];
+    core.silent.add("run");
+    await page.poll();
+    assert.ok(text(page).includes(SENTENCES.noResult), text(page));
+    core.silent.clear();
+    t.mock.timers.tick(RUNNING_MS);
+    await page.poll();
+    assert.ok(text(page).includes("run gave xylophone"), text(page));
   });
 });

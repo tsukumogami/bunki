@@ -3,11 +3,12 @@
 // conversation is read again when bunki-core no longer knows the call.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
+import { act } from "react";
 import type { Fetch } from "../src/api";
 import { SENTENCES } from "../src/output";
 import { BACK, TO_AGENT, TRY_AGAIN } from "../src/OutputTab";
 import type { AgentFact, CallFact, Item } from "../src/types";
-import { FakeEvent, type FakeElement } from "./dom";
+import { elements, FakeEvent, type FakeElement } from "./dom";
 import { byClass, Core, one, same, withPage, type Page } from "./framepage";
 
 const fact = (id: string, kind: CallFact["kind"], about: string, over: Partial<CallFact> = {}): CallFact => ({ id, kind, about, state: "done", ...over });
@@ -236,15 +237,15 @@ test("the way back leads to the row also when the agent has gone on and newer ca
     // The tests' page scrolls nothing, so what is brought into view is noted here.
     const all = Object.getPrototypeOf(inside(page)) as object;
     const seen: string[] = [];
-    Reflect.set(all, "scrollIntoView", function (this: FakeElement) {
-      seen.push(this.textContent.trim());
+    Reflect.set(all, "scrollIntoView", function (this: FakeElement, how: ScrollIntoViewOptions) {
+      seen.push(`${this.textContent.trim()} ${how.block}`);
     });
     try {
       await press(page, back(page));
     } finally {
       Reflect.deleteProperty(all, "scrollIntoView");
     }
-    assert.deepEqual(seen, ["Ran step 1."], "the row is brought into view");
+    assert.deepEqual(seen, ["Ran step 1. nearest"], "the row is brought into view, no further than it needs");
     assert.deepEqual(marked(inside(page)), ["Ran step 1."]);
     same(page.focused, rowIn(inside(page), "Ran step 1."), "the focus is on the row");
   });
@@ -415,5 +416,589 @@ test("an agent's conversation is read while a call of it shows, and not with the
     assert.equal(await wait(page), true);
     await page.click(one(page.root, "pane-button"));
     assert.equal(await wait(page), false);
+  });
+});
+
+const SLOW = burst("x2", fact("slow", "command", "Ran the slow tests", { state: "running" }));
+const toList = (page: Page) => press(page, one(inside(page), "head-button"));
+
+test("back on a session, nothing untrue is said of an agent's running call before the agent has been read", async () => {
+  for (const held of ["/agents/a1/conversation", "/agents"]) {
+    const core = new AgentCalls();
+    core.talks["a1"] = [SLOW];
+    core.running.add("slow");
+    const plain = core.fetch;
+    let hold = false;
+    let kept = 0;
+    Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => {
+      if (hold && (input.split("?")[0] ?? "").endsWith(held)) {
+        kept++;
+        return new Promise<Response>(() => {});
+      }
+      return plain(input, init);
+    });
+    await opened(core, async (page) => {
+      await press(page, rowIn(inside(page), "Ran the slow tests"));
+      await page.click(page.row("one"));
+      hold = true;
+      await page.click(page.row("two"));
+      assert.ok(kept > 0, `${held} was asked for`);
+      for (const words of [SENTENCES.running, SENTENCES.noResult, SENTENCES.reading]) {
+        assert.equal(inside(page).textContent.includes(words), words === SENTENCES.reading, `${held}: ${inside(page).textContent}`);
+      }
+      // One that ended since shows its result, whatever hasn't come.
+      core.running.clear();
+      await page.click(page.row("one"));
+      await page.click(page.row("two"));
+      assert.ok(inside(page).textContent.includes("slow gave xylophone"), `${held}: ${inside(page).textContent}`);
+    });
+  }
+});
+
+test("an agent's call isn't said to run once the agent ended or left the list, whatever the others do", async () => {
+  for (const state of ["failed", "stopped", "unknown", undefined] as const) {
+    const core = new AgentCalls();
+    core.talks["a1"] = [SLOW];
+    core.running.add("slow");
+    await opened(core, async (page) => {
+      await press(page, rowIn(inside(page), "Ran the slow tests"));
+      core.agents = state === undefined ? core.agents.slice(1) : [{ ...(core.agents[0] as AgentFact), state }];
+      await page.click(page.row("one"));
+      await page.click(page.row("two"));
+      assert.ok(inside(page).textContent.includes(SENTENCES.noResult), `${state}: ${inside(page).textContent}`);
+    });
+  }
+  // The first agent of the list is at work, and the call is the second one's.
+  const core = new AgentCalls();
+  core.talks["a2"] = [SLOW];
+  core.running.add("slow");
+  await opened(core, async (page) => {
+    await toList(page);
+    await press(page, byClass(page.root, "agent-row")[1] as FakeElement);
+    await press(page, rowIn(inside(page), "Ran the slow tests"));
+    assert.ok(inside(page).textContent.includes(SENTENCES.noResult), inside(page).textContent);
+  });
+});
+
+test("a lost connection says that an agent's text may have changed, and that nothing of it runs", async () => {
+  const core = new AgentCalls();
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    core.gone = true;
+    await page.poll();
+    assert.ok(inside(page).textContent.includes(SENTENCES.lost), inside(page).textContent);
+  });
+  const list = new AgentCalls();
+  list.talks["a1"] = [burst("x3", ...files.map((f) => ({ ...f, state: "running" as const })))];
+  await opened(list, async (page) => {
+    await press(page, rowIn(inside(page), "2 files"));
+    const notes = () => byClass(page.root, "output-call-note").map((e) => e.textContent);
+    assert.deepEqual(notes(), ["Running", "Running"]);
+    list.gone = true;
+    await page.poll();
+    assert.ok(!notes().includes("Running"), notes().join());
+  });
+});
+
+test("a call that an agent's latest part lists shows, however much is before that part", async () => {
+  const core = new AgentCalls();
+  core.earlier = true;
+  await opened(core, async (page) => {
+    core.known.clear();
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+  });
+});
+
+test("an agent's conversation that couldn't be read is asked for once, and Try again keeps the focus in the pane", async () => {
+  const core = new AgentCalls();
+  const plain = core.fetch;
+  let bad = false;
+  let reads = 0;
+  // After forty the answers are good again, so that a loop here ends.
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) =>
+    bad && input.includes("/agents/a1/conversation") && ++reads <= 40 ? new Response("{}", { status: 500 }) : plain(input, init),
+  );
+  await opened(core, async (page) => {
+    core.known.clear();
+    bad = true;
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    assert.ok(inside(page).textContent.includes(SENTENCES.unreadable), inside(page).textContent);
+    assert.ok(reads < 5, `${reads} reads`);
+    await press(page, one(page.root, "output-again"));
+    same(page.focused, tab(page, "Output"), "the focus is on the tab");
+    bad = false;
+    await press(page, one(page.root, "output-again"));
+    assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+  });
+});
+
+test("an agent's call shows also when the window was hidden again before its reading came", async () => {
+  const core = new AgentCalls();
+  const plain = core.fetch;
+  let hold = false;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => (hold && input.includes("/agents/a1/conversation") ? new Promise<Response>(() => {}) : plain(input, init)));
+  await opened(core, async (page) => {
+    const turn = async (hidden: boolean) => {
+      if (hidden) {
+        Reflect.set(document, "hidden", true);
+      } else {
+        Reflect.deleteProperty(document, "hidden");
+      }
+      await page.send(document as unknown as FakeElement, new FakeEvent("visibilitychange"));
+    };
+    core.known.clear();
+    try {
+      await turn(true);
+      await press(page, rowIn(inside(page), "Ran the reader's tests"));
+      hold = true;
+      await turn(false);
+      await turn(true);
+      hold = false;
+    } finally {
+      await turn(false);
+    }
+    assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+  });
+});
+
+test("calls of two agents are each read with their own agent, with neither open", async () => {
+  const core = new AgentCalls();
+  core.talks["a2"] = [burst("y2", fact("k2", "command", "Ran the finder's tests"))];
+  await opened(core, async (page) => {
+    // reads opens the row that says words, and reads its call again with the list of agents open.
+    const reads = async (words: string, gave: string) => {
+      await press(page, rowIn(inside(page), words));
+      await page.click(tab(page, "Agents"));
+      await toList(page);
+      await page.click(tab(page, "Output"));
+      core.known.clear();
+      await page.click(tab(page, "Steps"));
+      await page.click(tab(page, "Output"));
+      assert.ok(inside(page).textContent.includes(gave), inside(page).textContent);
+      await page.click(tab(page, "Agents"));
+    };
+    await reads("Ran the reader's tests", "k1 gave xylophone");
+    await press(page, byClass(page.root, "agent-row")[1] as FakeElement);
+    await reads("Ran the finder's tests", "k2 gave xylophone");
+  });
+});
+
+test("the way back unfolds the last folded row, a row without its first call, and one of an agent opened anew", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const edge = new AgentCalls();
+  edge.talks["a1"] = [burst("x2", ...steps(3))];
+  await opened(edge, async (page) => {
+    await press(page, rowIn(inside(page), "Ran step 2."));
+    await goesOn(t, page, edge, burst("x2", ...steps(8)));
+    await press(page, back(page));
+    assert.deepEqual(marked(inside(page)), ["Ran step 2."]);
+    same(page.focused, rowIn(inside(page), "Ran step 2."), "the focus is on the row");
+  });
+  const three = [...files, fact("f2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 })];
+  const cut = new AgentCalls();
+  cut.talks["a1"] = [burst("x2", ...three)];
+  await opened(cut, async (page) => {
+    await press(page, rowIn(inside(page), "Read 3 files"));
+    await goesOn(t, page, cut, burst("x2", ...three.slice(1), ...steps(12)));
+    await press(page, back(page));
+    assert.deepEqual(marked(inside(page)), ["Read 2 files"]);
+  });
+  const anew = new AgentCalls();
+  anew.talks["a1"] = [burst("x2", ...steps(3))];
+  await opened(anew, async (page) => {
+    await press(page, rowIn(inside(page), "Ran step 1."));
+    await page.click(tab(page, "Agents"));
+    await toList(page);
+    await page.click(tab(page, "Output"));
+    await goesOn(t, page, anew, burst("x2", ...steps(12)));
+    await press(page, back(page));
+    assert.deepEqual(marked(inside(page)), ["Ran step 1."]);
+  });
+});
+
+test("a press on an agent's open row shows the tab again", async () => {
+  await opened(new AgentCalls(), async (page) => {
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    await page.click(tab(page, "Agents"));
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    assert.equal(current(page), "Output");
+    assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+  });
+});
+
+const says = (page: Page, words: string) => assert.ok(inside(page).textContent.includes(words), inside(page).textContent);
+
+const SEARCH = "limit=500";
+
+// LongAgent has an agent whose conversation is read in parts of two items, with one call in
+// the first of three. A search begins with a read that names a limit alone, which no other
+// read does, and hold makes that one wait until let() is called. status is what the reads of
+// the parts before the latest one answer instead, busy how often each of them is said to be
+// busy first, and unreadable has them say that the record couldn't be read.
+class LongAgent extends AgentCalls {
+  record: Item[];
+  reads: string[] = [];
+  status: number | undefined;
+  hold = false;
+  busy = 0;
+  unreadable = false;
+  // most is how many items an answer has at most, the newest ones.
+  most = Infinity;
+  // unlisted are calls that a read of the latest part tells of without listing them.
+  unlisted: string[] = [];
+  waiting: { let: () => void; signal: AbortSignal | null | undefined }[] = [];
+
+  constructor() {
+    super();
+    const line = (id: string): Item => ({ id, kind: "message", text: `Line ${id}.` });
+    this.record = [line("n0"), burst("n1", fact("older", "command", "Ran the older tests")), line("n2"), line("n3"), line("n4"), burst("n5", fact("later", "command", "Ran the later tests"))];
+    const plain = this.fetch;
+    const own: Fetch = async (input, init) => {
+      const [path = "", query = ""] = input.split("?");
+      if (!path.endsWith("/agents/a1/conversation") || this.gone) {
+        return plain(input, init);
+      }
+      this.reads.push(query);
+      const q = new URLSearchParams(query);
+      if (query === SEARCH && this.hold) {
+        await new Promise<void>((resolve) => this.waiting.push({ let: resolve, signal: init?.signal }));
+      }
+      if (q.has("before") && this.status !== undefined) {
+        return new Response("{}", { status: this.status });
+      }
+      if (q.has("before") && this.reads.filter((r) => r === query).length <= this.busy) {
+        return new Response("{}", { status: 503 });
+      }
+      if (q.has("before") && this.unreadable) {
+        return new Response(JSON.stringify({ schema: "bunki.agent/v1", agent: "a1", task: { id: "two", name: "two" }, status: "unreadable", items: [] }));
+      }
+      if (!q.has("before")) {
+        this.unlisted.forEach((id) => this.known.add(id));
+      }
+      const end = Number(q.get("before") ?? this.record.length);
+      const start = Math.max(end - this.most, Number(q.get("from") ?? Math.max(0, end - 2)));
+      const items = this.record.slice(start, end);
+      items.forEach((item) => item.list?.forEach((c) => this.known.add(c.id)));
+      return new Response(JSON.stringify({ schema: "bunki.agent/v1", agent: "a1", task: { id: "two", name: "two" }, status: "ok", items, start: String(start), end: String(end), earlier: start > 0 }));
+    };
+    Reflect.set(this, "fetch", own);
+  }
+
+  get searches(): number {
+    return this.reads.filter((q) => q === SEARCH).length;
+  }
+}
+
+// openOlder opens the call of the oldest part, and away goes to another session and comes
+// back after bunki-core forgot the call.
+async function openOlder(page: Page): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    await page.click(elements(one(inside(page), "earlier-control")).find((e) => e.localName === "button") as FakeElement);
+  }
+  await press(page, rowIn(inside(page), "Ran the older tests"));
+  says(page, "older gave xylophone");
+}
+async function away(page: Page, core: LongAgent): Promise<void> {
+  await page.click(page.row("one"));
+  core.known.clear();
+  core.reads = [];
+  await page.click(page.row("two"));
+}
+
+test("an agent's older call shows again once bunki-core forgot it, however far back it is", async () => {
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await openOlder(page);
+    await away(page, core);
+    says(page, "older gave xylophone");
+    // Read back to the start without it, the call has left the record.
+    core.record = core.record.map((item) => (item.id === "n1" ? { id: "n1", kind: "message", text: "Line n1." } : item));
+    await away(page, core);
+    says(page, SENTENCES.notInRecord);
+  });
+});
+
+test("a search for an agent's older call ends at the part that has it, and reads the most at once", async () => {
+  const core = new LongAgent();
+  core.record[3] = burst("n3", fact("middle", "command", "Ran the middle tests"));
+  core.record.push({ id: "n6", kind: "message", text: "Line n6." }, { id: "n7", kind: "message", text: "Line n7." });
+  await opened(core, async (page) => {
+    for (let i = 0; i < 2; i++) {
+      await page.click(elements(one(inside(page), "earlier-control")).find((e) => e.localName === "button") as FakeElement);
+    }
+    await press(page, rowIn(inside(page), "Ran the middle tests"));
+    await away(page, core);
+    says(page, "middle gave xylophone");
+    assert.equal(core.searches, 1);
+    assert.deepEqual(core.reads.slice(core.reads.indexOf(SEARCH) + 1), ["before=6&limit=500", "before=4&limit=500"]);
+  });
+});
+
+test("a search for an agent's older call that meets a part it can't read doesn't say the call is gone", async () => {
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await openOlder(page);
+    core.unreadable = true;
+    await away(page, core);
+    says(page, SENTENCES.unreadable);
+  });
+});
+
+test("a search for an agent's older call that fails on the way says so, and only Try again starts it anew", async () => {
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await openOlder(page);
+    core.status = 500;
+    await away(page, core);
+    says(page, SENTENCES.unreadable);
+    await page.poll();
+    assert.equal(core.searches, 1, "nothing is searched by itself");
+    // Two presses at once are one search, and it says that it's reading.
+    core.status = undefined;
+    core.hold = true;
+    const button = one(page.root, "output-again");
+    await act(async () => {
+      button.dispatchEvent(new FakeEvent("click"));
+      button.dispatchEvent(new FakeEvent("click"));
+    });
+    await page.poll();
+    assert.equal(core.searches, 2);
+    says(page, SENTENCES.reading);
+    assert.equal(byClass(page.root, "output-again").length, 0);
+    core.waiting[0]?.let();
+    await page.poll();
+    says(page, "older gave xylophone");
+  });
+});
+
+test("a search for an agent's older call ends with the call shown, the pane, the session and the connection", async () => {
+  const leave: Record<string, (page: Page, core: LongAgent) => Promise<void>> = {
+    "another call": async (page) => {
+      await page.click(tab(page, "Agents"));
+      await press(page, rowIn(inside(page), "Ran the later tests"));
+    },
+    "another tab": async (page) => {
+      await page.click(tab(page, "Steps"));
+    },
+    "another session": async (page) => {
+      await page.click(page.row("one"));
+    },
+    "a lost connection": async (page, core) => {
+      core.gone = true;
+      await page.poll();
+    },
+  };
+  for (const [how, go] of Object.entries(leave)) {
+    const core = new LongAgent();
+    await opened(core, async (page) => {
+      await openOlder(page);
+      core.hold = true;
+      await away(page, core);
+      says(page, SENTENCES.reading);
+      assert.deepEqual(core.waiting.map((w) => w.signal?.aborted), [false], how);
+      await go(page, core);
+      assert.deepEqual(core.waiting.map((w) => w.signal?.aborted), [true], `${how}: the read has ended`);
+      const words = page.root.textContent;
+      core.waiting[0]?.let();
+      await page.poll();
+      assert.equal(core.searches, 1, how);
+      assert.equal(page.root.textContent, words, how);
+      assert.ok(!words.includes("older gave xylophone"), how);
+      if (how === "another call") {
+        says(page, "later gave xylophone");
+      }
+    });
+  }
+});
+
+test("a search for an agent's older call that the lost connection ended goes on once it's back", async () => {
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await openOlder(page);
+    core.hold = true;
+    await away(page, core);
+    core.gone = true;
+    await page.poll();
+    says(page, SENTENCES.lostEmpty);
+    core.gone = false;
+    core.hold = false;
+    await page.poll();
+    says(page, "older gave xylophone");
+  });
+});
+
+test("a search for an agent's older call asks again after a busy answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await openOlder(page);
+    core.status = 503;
+    await away(page, core);
+    says(page, SENTENCES.reading);
+    core.status = undefined;
+    t.mock.timers.tick(400);
+    await page.poll();
+    says(page, "older gave xylophone");
+    // Each part can be busy for a while, however many there are.
+    core.busy = 3;
+    await away(page, core);
+    for (let i = 0; i < 10; i++) {
+      t.mock.timers.tick(400);
+      await page.poll();
+    }
+    says(page, "older gave xylophone");
+    core.busy = 0;
+    // Busy for good isn't asked for without end.
+    core.status = 503;
+    await away(page, core);
+    for (let i = 0; i < 20; i++) {
+      t.mock.timers.tick(400);
+      await page.poll();
+    }
+    says(page, SENTENCES.unreadable);
+    // Left while it waits to ask again, it asks no more.
+    await away(page, core);
+    const reads = core.reads.filter((q) => q.includes("before=")).length;
+    await page.click(tab(page, "Steps"));
+    core.reads = [];
+    t.mock.timers.tick(400);
+    await page.poll();
+    assert.ok(reads > 0);
+    assert.deepEqual(core.reads, []);
+  });
+});
+
+test("a search for an agent's older call waits while the window is hidden", async () => {
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await openOlder(page);
+    core.hold = true;
+    await away(page, core);
+    const turn = () => page.send(document as unknown as FakeElement, new FakeEvent("visibilitychange"));
+    try {
+      Reflect.set(document, "hidden", true);
+      await turn();
+      core.waiting[0]?.let();
+      await page.poll();
+      core.reads = [];
+      await page.poll();
+      assert.deepEqual(core.reads, [], "nothing is read");
+      says(page, SENTENCES.reading);
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+    await turn();
+    says(page, "older gave xylophone");
+  });
+});
+
+test("a search for an agent's older call leaves the agent's rows and their place as they were", async () => {
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await openOlder(page);
+    await away(page, core);
+    says(page, "older gave xylophone");
+    await page.click(tab(page, "Agents"));
+    const text = inside(page).textContent;
+    assert.ok(!text.includes("Ran the older tests"), "the latest part alone");
+    assert.ok(text.includes("Ran the later tests"), text);
+    const pane = one(page.root, "pane-body");
+    pane.scrollTop = 40;
+    await page.send(pane, new FakeEvent("scroll"));
+    core.known.clear();
+    core.reads = [];
+    await page.click(tab(page, "Output"));
+    says(page, "older gave xylophone");
+    assert.equal(core.searches, 1, "it was searched for");
+    await page.click(tab(page, "Agents"));
+    assert.equal(inside(page).textContent, text);
+    assert.equal(byClass(inside(page), "earlier-control").length, 1, "the earlier part is still to be loaded");
+    assert.equal(pane.scrollTop, 40);
+  });
+});
+
+test("a call that a long burst doesn't list is found without a search", async () => {
+  const core = new LongAgent();
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the later tests"));
+    says(page, "later gave xylophone");
+    // The burst goes on past what it lists, and bunki-core knows its first call all the same.
+    core.record = [...core.record.slice(0, 5), { ...burst("n5", fact("next", "command", "Ran the next tests")), calls: 2 }];
+    core.unlisted = ["later"];
+    core.asked = [];
+    await away(page, core);
+    says(page, "later gave xylophone");
+    const calls = core.asked.filter((a) => a.startsWith("call later"));
+    assert.ok(calls.length > 1 && calls.every((a) => a === "call later of a1"), core.asked.join());
+    assert.equal(core.searches, 0);
+  });
+});
+
+test("an agent's running call that newer items pushed off the page shows its result, or can be searched for", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const forgotten of [false, true]) {
+    const core = new LongAgent();
+    core.record = [...core.record.slice(0, 5), SLOW];
+    core.running.add("slow");
+    await opened(core, async (page) => {
+      const pass = async () => {
+        for (let i = 0; i < 8; i++) {
+          t.mock.timers.tick(1000);
+          await page.click(tab(page, "Output"));
+        }
+      };
+      await press(page, rowIn(inside(page), "Ran the slow tests"));
+      core.most = 2;
+      core.record = [...core.record, ...["m1", "m2", "m3"].map((id): Item => ({ id, kind: "message", text: `Line ${id}.` }))];
+      await pass();
+      says(page, SENTENCES.noResult);
+      core.running.delete("slow");
+      if (forgotten) {
+        core.known.clear();
+        await pass();
+        assert.equal(core.searches, 0, "nothing is searched by itself");
+        says(page, SENTENCES.unreadable);
+        await press(page, one(page.root, "output-again"));
+        assert.equal(core.searches, 1);
+      } else {
+        await pass();
+      }
+      says(page, "slow gave xylophone");
+    });
+  }
+});
+
+test("a session's open row is let go once an agent's is opened", async () => {
+  await opened(new AgentCalls(), async (page) => {
+    await press(page, rowIn(one(page.root, "main"), "Ran the session's tests"));
+    assert.deepEqual(marked(one(page.root, "main")), ["Ran the session's tests"]);
+    await page.click(tab(page, "Agents"));
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    assert.deepEqual(marked(one(page.root, "main")), []);
+  });
+});
+
+test("an agent's running call is asked for as the agent's", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new AgentCalls();
+  core.talks["a1"] = [SLOW];
+  core.running.add("slow");
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the slow tests"));
+    core.asked = [];
+    t.mock.timers.tick(1000);
+    await page.click(tab(page, "Output"));
+    const calls = core.asked.filter((a) => a.startsWith("call "));
+    assert.ok(calls.length > 0 && calls.every((a) => a === "call slow of a1"), core.asked.join());
+  });
+});
+
+test("where the pane has no room the way back from the agents leads to the call that opened them", async () => {
+  await withPage({ width: 900, core: new AgentCalls() }, async (page) => {
+    await page.click(page.row("two"));
+    await press(page, rowIn(one(page.root, "main"), "Look around"));
+    await press(page, one(page.root, "pane-back"));
+    same(page.focused, rowIn(one(page.root, "main"), "Look around"), "the focus is on the row");
   });
 });

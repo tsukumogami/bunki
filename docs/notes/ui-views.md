@@ -1174,8 +1174,8 @@ comes as its bare name, so two such files of one name count as one.
 
 Without `onOpen` the rows are plain text: no button, no focus and no chevron. Only the
 row of an agent the page knows can be pressed then too (An agent's row in the
-conversation). `App` passes no `onOpen` yet: it's for the Output tab (#599). A row that
-can be opened is a button, and gives its kind and all its calls' ids.
+conversation). `OpensRows` (`ui/src/openOutput.tsx`) passes it, for the Output tab. A row
+that can be opened is a button, and gives its kind and all its calls' ids.
 
 `Conversation` hands `open`, the id of the open call, and `onOpen` down to `Rows`. Only
 the item that lists that call gets `open`, so a press draws the item it opens and the
@@ -1383,7 +1383,12 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
 - `useOutput` remembers each session's open row until the page is closed: the call that was
   pressed, the row as last seen and the window of the conversation it's in, never a text. The
   row's words and states come from the conversation shown. A call the page no longer holds
-  keeps its last words, but isn't said to run.
+  keeps its last words, but isn't said to run. It's asked for all the same while the session
+  is at work, since nothing else would tell that it ended.
+- Back on a session, the open row is there before its conversation has come. Until then a call
+  that had no end may have ended or still run, so with no result the tab says what it says
+  while reading, and the list says nothing of the call. The same goes for an agent's call until
+  the list of agents and the agent's conversation have come. `unsure` says which of the two it is.
 - The page holds at most the latest 200 calls of a burst, so an open row can lose its first
   ones, and a line that comes between two of its calls parts it. With a call's text shown,
   the open row is the one that holds that call, and without one it's found by any call it
@@ -1397,7 +1402,15 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   time, the session's or an agent's, and only where it belongs is it marked. `AgentsOutput`
   has the agent's conversation read (`AgentTalk`) for as long as the call shows, takes the
   row's words and states from it, and reads it again with `again`. A call that isn't in it
-  is gone from the record only when nothing earlier is left out before it.
+  is gone from the record only when nothing earlier is left out before it. A reader made
+  anew holds the latest part alone, so for a call before that `seekCall` reads back from
+  the end, 500 items at a time, until it has the part with the call or the record's start.
+  That can be many reads, so it runs only when a call is opened or come back to, after Try
+  again and once the connection is back, one at a time, and ends with the call's view. Each
+  time a running call is asked for again it's not allowed (`search`), so one that bunki-core
+  forgot meanwhile, as after 30 seconds in a hidden window, gets Try again. It asks again after
+  a busy answer, and waits while the window is hidden. On a made-up record of 20,000 calls the
+  way to the oldest took 81 reads and 3.7 seconds.
 - A hidden window reads nothing of an agent's, so what was asked for in one is asked for
   again once it shows.
 - The reader comes from `OneTalk`, which ends it once its agent isn't the opened one. The
@@ -1448,7 +1461,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   part alone.
 - What a change that went well answered is left out, since it says nothing the lines don't.
   One that failed, was refused or didn't finish shows it: the lines alone would read as made.
-  The answer can come before the conversation tells how the change went, and waits for that.
+  The answer can come before the conversation tells how the change went, and waits for that,
+  but not once the change has left what the page holds.
 - A row of several calls has their files' names in one box, each name a button on a line of
   the drawing's height.
 - The texts are plain: `<pre dir="ltr">`, one `<code>` for each piece, which keeps signs that
@@ -1541,9 +1555,9 @@ reads only while something watches it.
 
 `AgentsTab` takes `onOpen`, which opens a call of the opened agent's, and `open`, the
 id of the call that's open. `onOpen` gets the pressed row, the agent's id and its
-`AgentTalk`, and has to stay the same function, or every item is drawn again. Nothing
-passes the two yet, nor calls `AgentTalk.again`: they're for the Output tab (#599). The row of a call that started an agent the page
-can't match goes to the list of agents instead. `AgentTalk.again` reads the held
+`AgentTalk`, and has to stay the same function, or every item is drawn again.
+`AgentsPane` (`ui/src/openOutput.tsx`) passes the two, for the Output tab. The row of a call
+that started an agent the page can't match goes to the list of agents instead. `AgentTalk.again` reads the held
 window at once, for a call the core no longer knows, and says whether that worked and
 which items came. It joins a read under way, and nothing repeats it. Whoever asks has
 to watch the talk first: while nothing does, the answer is at once that it didn't work.

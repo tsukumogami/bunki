@@ -164,3 +164,18 @@ test("what lies on the sheet takes its grounds from it, and each pair of a main 
     .filter((want) => !config.pairs.some((p) => p.fg === want.fg && p.bg === want.bg && p.kind === want.kind));
   assert.deepEqual(lacking, []);
 });
+
+test("the Output tab's texts wrap in their box, and what is left out of one is seen", () => {
+  const text = of(".output-text");
+  assert.equal(text["white-space"], "pre-wrap");
+  assert.equal(text["overflow-wrap"], "anywhere");
+  assert.equal(text["unicode-bidi"], "isolate");
+  assert.equal(of(".output-text code")["display"], "block");
+  const { display, color, visibility, opacity } = of(".output-gap");
+  assert.deepEqual({ display, color, visibility, opacity }, { display: "block", color: "var(--ink-2)", visibility: undefined, opacity: undefined });
+  // A screen reader says nothing of what isn't displayed.
+  assert.equal(of(".output-arrived")["display"], undefined);
+  for (const words of [".output-title-words", ".output-call-name"]) {
+    assert.equal(of(words)["overflow-wrap"], "anywhere", words);
+  }
+});

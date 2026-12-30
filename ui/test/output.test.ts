@@ -106,3 +106,58 @@ test("an image is named, and so is what bunki can't show", () => {
   assert.equal(heldWords({ images: 1, others: 1 }).length, 2);
   assert.match(heldWords({ images: 3, others: 0 })[0] ?? "", /3 images/);
 });
+
+test("the sentences say what they should", () => {
+  assert.deepEqual(SENTENCES, {
+    reading: "Reading the output.",
+    arrived: "The output is shown.",
+    running: "Still running. The output shows here when it ends.",
+    background: "It went on in the background, and its output isn't in the session's record.",
+    noResult: "No output is in the session's record.",
+    empty: "It gave no output.",
+    recordGone: "This session's record is no longer on this computer, so the output can't be shown.",
+    notInRecord: "This output is no longer in the session's record.",
+    restGone: "The rest of this output is no longer on this computer.",
+    unreadable: "bunki couldn't read this output.",
+    unknown: "bunki can't show this output.",
+    lost: "The connection to bunki is lost, so this may have changed.",
+    lostEmpty: "The connection to bunki is lost, so the output can't be read now.",
+  });
+  assert.equal(heldWords({ images: 0, others: 1 })[0], "It gave something else that bunki can't show.");
+  assert.equal(heldWords({ images: 1, others: 2 })[1], "It gave 2 other things that bunki can't show.");
+  assert.equal(sizeWords(1024 * 1024), "1 MB");
+  assert.equal(leftOutWords(1), "1 byte left out here");
+});
+
+test("a given text that's cut has its gap and its end, and only two neighbours share a box", () => {
+  const words = { text: "" };
+  const part = (label: string, text: string) => ({ label, text, left_out: 0 });
+  assert.deepEqual(inputBlocks([{ label: "content", text: "a", tail: "z", left_out: 1 }], words), [{ label: "Content", pieces: [{ text: "a" }, { leftOut: 1 }, { text: "z" }] }]);
+  assert.deepEqual(inputBlocks([part("removed", "a"), { label: "added", text: "b", tail: "c", left_out: 7 }], words), [{ pieces: [{ text: "- a" }, { text: "+ b" }, { leftOut: 7 }, { text: "+ c" }] }]);
+  const count = (...labels: string[]) => inputBlocks(labels.map((l, i) => part(l, `${i}`)), words).length;
+  assert.equal(count("removed", "other", "added"), 3);
+  assert.equal(count("removed", "added", "added"), 2);
+  assert.deepEqual(inputBlocks([part("added", "\n")], words), [{ pieces: [{ text: "+ " }] }]);
+  assert.deepEqual(inputBlocks([part("pattern", "a"), part("description", "b")], words).map((b) => b.label), ["Pattern", "Description"]);
+});
+
+test("a read ends with its signal, and waits for as long as bunki-core may take", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let inner: AbortSignal | undefined;
+  const fetchFn = (_: string, init?: RequestInit) => {
+    inner = init?.signal ?? undefined;
+    return new Promise<Response>(() => {});
+  };
+  const end = new AbortController();
+  void getCall(fetchFn, "s1", "c1", undefined, end.signal);
+  t.mock.timers.tick(10_500);
+  assert.equal(inner?.aborted, false, "past bunki-core's own 10 seconds");
+  end.abort();
+  assert.equal(inner?.aborted, true);
+});
+
+test("a refused read doesn't say that the record is gone", async () => {
+  const refused = { error: "credential-refused", reason: "credential-refused", code: "credential-refused" };
+  const r = await getCall(answering(refused, 403).fetchFn, "s1", "c1");
+  assert.ok(!r.ok && r.reason !== "gone");
+});
