@@ -4,6 +4,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
 import { OwnPlace } from "../src/conversationOrder";
@@ -1016,6 +1017,24 @@ for (const [label, mark, waitsId] of [
     await act(() => root.unmount());
   });
 }
+
+// The other request is drawn right after the press, before anything the send could wait for.
+test(`${DECLINE_AND_SEND} names the request it was pressed for, though another takes its place before the message goes out`, async () => {
+  const core = new NowCore(200, { result: "delivered", declined: [] });
+  const { container, root } = await render(core.box(waiting, "waiting", undefined, undefined, "r7"));
+  const button = elements(container).find((e) => e.textContent === DECLINE_AND_SEND && e.localName === "button")!;
+  await act(async () => {
+    button.dispatchEvent(new FakeEvent("click"));
+    flushSync(() => root.render(core.box(waiting, "waiting", undefined, undefined, "r8")));
+    for (let look = 0; look < 100 && core.asked.length === 0; look++) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+  });
+  core.go();
+  await settle();
+  assert.deepEqual(core.asked, ['POST /api/tasks/d1/held/m1/send {"mode":"decline","request":"r7"}'], "r8 came after the press");
+  await act(() => root.unmount());
+});
 
 // The answer to the press alone has the page read again, so a declined request's
 // card goes without waiting for the timer.
