@@ -1529,7 +1529,7 @@ test("the strip on a low window is as high as what the browser keeps clear of it
   assert.equal(valueOf(".conversation-foot::after", "height", LOW_WINDOW), strip);
 });
 
-test("the message box takes at most 50 percent of a conversation and a notice over it 40, each scrolling to its end, and on a low window only the conversation scrolls", () => {
+test("the message box takes at most 50 percent of a conversation and a notice over it 40, each scrolling to its end, the box gives way when the rest needs the room, and on a low window only the conversation scrolls", () => {
   for (const [part, most] of [
     [".conversation-foot", "50%"],
     [".main:has(.conversation) > .notice", "40%"],
@@ -1538,6 +1538,12 @@ test("the message box takes at most 50 percent of a conversation and a notice ov
     assert.equal(valueOf(part, "max-height", null), most, part);
     assert.equal(valueOf(part, "overflow-y", null), "auto", part);
   }
+  // The lines over the messages don't give way, so the box's part does, down to
+  // nothing if it must: it scrolls. With "none" Send would stand under the window's
+  // edge. This reads the styles; that Send can be reached was measured in Chrome.
+  assert.equal(valueOf(".conversation-top", "flex", null), "none");
+  assert.equal(valueOf(".conversation-foot", "flex", null), "0 1 auto");
+  assert.equal(valueOf(".conversation-foot", "min-height", null), undefined);
   for (const part of [".conversation-column", ".conversation-foot"]) {
     assert.equal(valueOf(part, "max-height", LOW_WINDOW), "none", part);
     assert.equal(valueOf(part, "overflow-y", LOW_WINDOW), "visible", part);

@@ -594,7 +594,7 @@ the name with a listed task, else koto's name, and "Waiting on N sessions"
 for more than one. `cutLine(s, 120)` counts code points, treats each `\u`
 escape as one unit and ends a cut line in "..." at exactly 120. `items` (R4)
 lists the items in R2's words, unmet first, then met with " (done)", each
-group in lead order, the first eight (`HEADER_ITEMS`) and then one "+N
+group in lead order, the first eight (`WAIT_ITEMS`) and then one "+N
 more" line counting the rest, and `recorded` is "Recorded " and the band's age form of
 `recorded_at`.
 

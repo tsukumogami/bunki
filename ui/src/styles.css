@@ -1107,11 +1107,14 @@ code,
 }
 
 /* What stands over the field scrolls when it has too little room, so the
- * field and Send stay in reach. */
+ * field and Send stay in reach. The part gives way as well: in a window too low
+ * for the longest lines over the messages it gets lower and scrolls by itself, or
+ * Send would be under the window's edge with nothing to scroll. On a low window it
+ * scrolls with the rest and keeps its height. */
 .conversation-foot {
   position: relative;
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-direction: column;
   max-height: 50%;
   box-sizing: border-box;
@@ -3578,7 +3581,8 @@ code,
 }
 
 /* The state's word shows whole, with its dot. A step too long for the rest of the
- * line is cut off, and its tip has all of it. */
+ * line is cut off, and its tip has all of it: nothing over the messages scrolls,
+ * so a second line would take its height from them. */
 .head-mark {
   flex: none;
   white-space: nowrap;

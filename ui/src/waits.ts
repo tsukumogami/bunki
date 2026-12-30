@@ -706,24 +706,24 @@ function leadLine(open: readonly WaitItem[], ctx: WaitContext, max: number = LIN
   return cutLine(more > 0 ? `${itemWords(lead, ctx)} +${more} ${MORE}` : itemWords(lead, ctx), max);
 }
 
-// HEADER_ITEMS is how many of a wait's items the conversation lists; the rest
+// WAIT_ITEMS is how many of a wait's items the conversation lists; the rest
 // are counted on one "+N more" line, so a wait koto records with many items
 // can't push the messages far up the window.
-export const HEADER_ITEMS = 8;
+export const WAIT_ITEMS = 8;
 
 // whole is the conversation's list of a wait's items, those that still hold it
 // first, in the line's order, then the met and the settled ones with " (done)", at most
-// HEADER_ITEMS of them and a "+N more" line for the rest, and when it was
+// WAIT_ITEMS of them and a "+N more" line for the rest, and when it was
 // recorded.
 function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
   const open = openItems(ordered, ctx);
   const all = [...open, ...ordered.filter((i) => !open.includes(i))];
-  const items = all.slice(0, HEADER_ITEMS).map((i) => {
+  const items = all.slice(0, WAIT_ITEMS).map((i) => {
     const words = itemWords(i, ctx);
     return cutLine(unmet(i) || words === QUESTION_DONE ? words : `${words} ${DONE}`);
   });
-  if (all.length > HEADER_ITEMS) {
-    items.push(`+${all.length - HEADER_ITEMS} ${MORE}`);
+  if (all.length > WAIT_ITEMS) {
+    items.push(`+${all.length - WAIT_ITEMS} ${MORE}`);
   }
   const ago = waitedWords((ctx.now - Date.parse(recordedAt)) / 1000);
   return ago === undefined ? { items } : { items, recorded: `${RECORDED} ${ago.short}` };

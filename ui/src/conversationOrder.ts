@@ -347,9 +347,9 @@ export function useReadingPlace(
   const seen = useRef<Seen | null>(null);
   const told = useRef<HTMLElement | null>(null);
 
-  // allShows says there's nothing to scroll, so the view is at the end. On a low
-  // window it isn't while something the person was shown (show) is still there:
-  // what arrives would take them away from it.
+  // allShows says there's nothing to scroll, so the view is at the end. It isn't
+  // while something the person was shown (show) is still there: what arrives would
+  // take them away from it.
   const allShows = useCallback(
     (now: Seen) => now.end === 0 && !(told.current !== null && column.current !== null && scrollerOf(column.current).contains(told.current)),
     [column],

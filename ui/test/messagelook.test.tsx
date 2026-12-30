@@ -314,6 +314,15 @@ for (const [width, height] of [[1280, 800], [480, 800]] as const) {
       assert.ok(scrollers(`${rules}\n${part} { overflow-y: auto; }`, root).length > 0, `a planted scroll on ${part} is found`);
     }
     assert.equal(scrollers(`${rules}\n.conversation-top { max-height: 30%; }`, root).length, 1, "and a planted height");
+    // The reason stops after three lines, or a long one would stand over the messages whole.
+    const reason = all(root).find((e) => e.classes.has("cut-text"));
+    assert.ok(reason !== undefined, "the reason is drawn");
+    const style = readSheet(rules, STYLES).style(reason);
+    assert.deepEqual(
+      ["display", "-webkit-box-orient", "-webkit-line-clamp", "overflow"].map((p) => style.get(p)),
+      ["-webkit-box", "vertical", "3", "hidden"],
+      "the reason isn't cut after three lines",
+    );
   });
 }
 

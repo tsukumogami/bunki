@@ -900,7 +900,7 @@ themselves.
 - test: `ui/test/conversationheader.test.tsx` "the raw name of the step shows while the pointer is on it and while it has the focus" ba0eff56147e
 - test: `ui/test/conversationheader.test.tsx` "a name cut off can be read in full by pointer and key, and one that fits takes no Tab" a51bbeab9f39
 - test: `ui/test/conversationheader.test.tsx` "the lines under the header are no stop for Tab: their box never scrolls" 6a1892da0ce0
-- test: `ui/test/messagelook.test.tsx` "adding up the styles, nothing over the messages scrolls by itself or is cut off, with every line there at its longest: ${width}x${height}" 8f3eaf98f5cd
+- test: `ui/test/messagelook.test.tsx` "adding up the styles, nothing over the messages scrolls by itself or is cut off, with every line there at its longest: ${width}x${height}" f322a5e59492
 - test: `ui/test/remove.test.tsx` "the notice of a removal stands among the lines under the header, and the header and the question outside every box that scrolls" c5802be78dbe
 
 ### show-tool-calls

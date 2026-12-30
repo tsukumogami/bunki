@@ -156,8 +156,9 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 ### A press after something moved
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
-carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines and
-the three dots of a conversation's header, which can come where an entry of Overview was pressed. Give a new
+carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines,
+the three dots of a conversation's header, which can come where an entry of Overview was pressed, and
+Show all and Show less of a text that's cut (`CutText.tsx`). Give a new
 list's buttons that attribute and they're covered. A button that moved on the
 screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), judged by
 when the press began. It covers any such button, not just the one under the
@@ -749,7 +750,9 @@ or the hand-off notice. A card is always last, and stays where it is on the scre
 what stands between the messages and it comes, changes or goes. The main region never scrolls while a conversation
 shows: the box takes at most 50 percent of the conversation's height,
 and a notice of a start over it 40 percent of the main area, and each scrolls when it
-needs more. The lines take the height they need. A conversation shorter than the column stands at its lower end, over the
+needs more. The lines take the height they need. In a window too low for the longest of
+them the column keeps 4rem, and the box's part gives way and scrolls by itself, so Send
+can be reached (`.conversation-foot`). A conversation shorter than the column stands at its lower end, over the
 box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
@@ -1018,8 +1021,9 @@ scrolls, and the lines (`HeaderLines`) inside it. `ui/test/headerpage.tsx` draws
 the rest for the tests that need no more; `remove.test.tsx` and `removeclicks.test.tsx`
 go through the whole conversation.
 
-The state's word and the dot after it are one box that doesn't wrap, so a line never
-begins with the dot. While the connection is lost the state is Can't tell, and after it
+The state's line is one line. The state's word and the dot after it always show whole,
+and a step too long for the rest is cut off, with all of it in a tip. Nothing over the
+messages scrolls, so a second line would take its height from them. While the connection is lost the state is Can't tell, and after it
 until the session's wait is read again, as in the list.
 
 The step is the last active workflow's state with its separators read as spaces
