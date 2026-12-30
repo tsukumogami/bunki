@@ -1,0 +1,82 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.need-answered.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "answer": {
+      "additionalProperties": false,
+      "properties": {
+        "full_text": {
+          "type": "string"
+        },
+        "shortened": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "shortened",
+        "text"
+      ],
+      "type": "object"
+    },
+    "command": {
+      "type": "string"
+    },
+    "machine": {
+      "type": "string"
+    },
+    "not_uploaded": {
+      "type": "boolean"
+    },
+    "reason": {
+      "enum": [
+        "not_checked",
+        "update_koto",
+        "passed_on",
+        "settings",
+        "elsewhere",
+        "store_mismatch",
+        "upload_owed",
+        "unreachable",
+        "timeout",
+        "throttled",
+        "denied",
+        "unreadable",
+        "copied_home",
+        "other_answer",
+        "closed",
+        "not_taken",
+        "refused"
+      ],
+      "type": "string"
+    },
+    "result": {
+      "enum": [
+        "recorded",
+        "not_recorded",
+        "answered",
+        "not_known"
+      ],
+      "type": "string"
+    },
+    "schema": {
+      "const": "bunki.need-answered/v1",
+      "type": "string"
+    },
+    "try_again": {
+      "type": "boolean"
+    },
+    "upload_unknown": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "result",
+    "schema"
+  ],
+  "title": "bunki.need-answered/v1",
+  "type": "object"
+}

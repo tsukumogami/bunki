@@ -26,6 +26,29 @@ var pinned = map[string]string{
 	sysctlFile:  "163f5066d86157436efceb26cfd7e98865e68df70246cf001b352572ba0d7826",
 }
 
+// storeDigest is the SHA-256 of kotostore's settings.go, the one file of that
+// package. Its Read and pick hold a session's settings before they are in their
+// type, where no rule on syntax can follow them, and what another function, file
+// or exported name there could hand on is as hard to see. So the file is pinned
+// like child's, and a second one refused. Change the digest only after reading
+// where every value goes.
+var storeDigest = "64d5f15a43110ce448af8d7a3dadaaa0792559b5ff54c3f746f0096c71fb622a"
+
+// pinStore holds the store settings' package to its one reviewed file.
+func (c *fileChecker) pinStore(name string, src []byte, file *ast.File) {
+	if c.pkg != storePkg {
+		return
+	}
+	if name != storeFile {
+		c.add(RulePinned, file.Pos(), storePkg+" may hold "+storeFile+" and no other file, since only that one is reviewed byte for byte")
+		return
+	}
+	sum := sha256.Sum256(src)
+	if got := hex.EncodeToString(sum[:]); got != storeDigest {
+		c.add(RulePinned, file.Pos(), name+" changed since it was reviewed. Read with care where the change lets a session's store settings go, then set storeDigest in core/tools/readonlycheck/pinned.go to "+got)
+	}
+}
+
 const (
 	commandFile    = "command.go"
 	uncheckedStart = "runCommand"
