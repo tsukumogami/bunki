@@ -36,6 +36,10 @@ const paneOf = (page: Page) => byClass(page.root, "pane")[0] as FakeElement;
 const button = (page: Page) => one(page.root, "pane-button");
 // size is the button that gives the pane the conversation's place, or gives it back.
 const size = (page: Page) => elements(one(page.root, "pane-head")).find((e) => e.localName === "button" && !e.hasClass("pane-tab")) as FakeElement;
+// wide is the button in the conversation's header that expands it, none in a
+// window without room for the list.
+const wide = (page: Page) => elements(one(page.root, "conversation-head")).find((e) => /^(Expand the conversation|Bring back .*)$/.test(e.getAttribute("aria-label") ?? "")) as FakeElement;
+const says = (page: Page) => wide(page)?.getAttribute("aria-label");
 const main = (page: Page) => one(page.root, "main");
 const columns = (page: Page) => one(page.root, "layout").style["gridTemplateColumns"];
 const key = (el: FakeElement, page: Page, name: string) => page.send(el, new FakeEvent("keydown", { key: name }));
@@ -281,6 +285,29 @@ test("Escape puts away a list, then goes back from the pane, then leaves the con
   });
 });
 
+test("Escape gives the focus back to what opened the covering pane, wherever it went since", async () => {
+  await withSession(480, async (page) => {
+    await page.click(button(page));
+    assert.equal(look(page), "over");
+    page.fold.focus();
+    await key(page.fold, page, "Escape");
+    assert.equal(look(page), "folded");
+    same(page.focused, button(page), "the focus isn't where the pane was opened from");
+    // It's the way back of one Escape: a pane that goes by itself leaves the
+    // focus where it is, and so does Escape from one that nothing opened.
+    await page.click(button(page));
+    page.fold.focus();
+    await page.resize(1600);
+    assert.equal(look(page), "beside");
+    same(page.focused, page.fold, "a pane that got its room took the focus");
+    await page.click(size(page));
+    page.fold.focus();
+    await key(page.fold, page, "Escape");
+    assert.equal(look(page), "beside");
+    same(page.focused, page.fold, "the way back from the enlarged pane took the focus");
+  });
+});
+
 test("Escape closes the title bar's menu before it goes back from the enlarged pane", async () => {
   await withSession(1600, async (page) => {
     await page.click(size(page));
@@ -293,6 +320,33 @@ test("Escape closes the title bar's menu before it goes back from the enlarged p
     assert.deepEqual([menus(), look(page)], [0, "over"]);
     await key(name, page, "Escape");
     assert.deepEqual([look(page), page.view], ["beside", "conversation"]);
+  });
+});
+
+test("Escape closes the title bar's menu alone, with the conversation expanded and under a list laid over it", async () => {
+  const menus = (page: Page) => byClass(page.root, "workspace-menu").length;
+  await withSession(1280, async (page) => {
+    await page.click(wide(page));
+    const name = one(page.root, "topbar-workspace");
+    await page.click(name);
+    assert.equal(menus(page), 1);
+    await key(name, page, "Escape");
+    assert.deepEqual([menus(page), page.left, look(page), says(page), page.view], [0, "bar", "folded", "Bring back the list and the pane", "conversation"]);
+    same(page.focused, name, "the focus isn't back on the name");
+    await key(name, page, "Escape");
+    assert.equal(page.view, "overview");
+  });
+  await withSession(480, async (page) => {
+    const name = one(page.root, "topbar-workspace");
+    await page.click(name);
+    // A press on the title bar puts the list away, so only the key lays it over
+    // the page while the menu is open.
+    await page.send(name, new FakeEvent("keydown", { key: "b", ctrlKey: true }));
+    assert.deepEqual([menus(page), page.left], [1, "over"]);
+    await key(name, page, "Escape");
+    assert.deepEqual([menus(page), page.left, page.view], [0, "over", "conversation"]);
+    await key(name, page, "Escape");
+    assert.deepEqual([page.left, page.view], ["bar", "conversation"], "the next one is the list's");
   });
 });
 
@@ -641,6 +695,137 @@ test("one drag of the list's edge that brings the pane back can go to where it b
   );
 });
 
+test("on the page a step has its time in the computer's zone, with the day when that isn't today", async (t) => {
+  const iso = (month: number, day: number, hour: number, minute: number) => new Date(2026, month, day, hour, minute).toISOString();
+  t.mock.timers.enable({ apis: ["Date"] });
+  for (const [hour, said] of [[9, "9:05"], [21, "21:05"]] as const) {
+    t.mock.timers.setTime(new Date(2026, 11, 30, hour, 6).getTime());
+    const made = core();
+    const history = [
+      { state: "entry", entered_at: iso(0, 5, 9, 12) },
+      { state: "scrutiny", entered_at: iso(11, 29, 23, 59) },
+      { state: "review", entered_at: iso(11, 30, hour, 5) },
+    ];
+    made.steps.set("one", [{ ...run("first-run", "review"), history }]);
+    await withSession(
+      1280,
+      async (page) => {
+        const times = byClass(paneOf(page), "step-time").map((e) => e.textContent);
+        assert.deepEqual(times, ["5 Jan 9:12", "29 Dec 23:59", said]);
+      },
+      { core: made },
+    );
+  }
+});
+
+test("the button in the conversation's header expands it: the pane and the list fold, and a second press brings both back", async () => {
+  const storage = memory();
+  await withSession(
+    1280,
+    async (page) => {
+      const press = wide(page);
+      assert.deepEqual([page.left, look(page), says(page)], ["list", "beside", "Expand the conversation"]);
+      press.focus();
+      await page.click(press);
+      assert.deepEqual([page.left, look(page), says(page)], ["bar", "folded", "Bring back the list and the pane"]);
+      assert.equal(columns(page), "80px minmax(0, 1fr)");
+      same(wide(page), press, "another button took its place");
+      same(page.focused, press, "the button lost the focus");
+      assert.equal(press.getAttribute("title"), says(page), "the tip says something else");
+      assert.deepEqual([readFrame(storage, WS).folded, readPane(storage, WS).paneOpen], [true, false], "the next start has another arrangement");
+      await page.click(press);
+      assert.deepEqual([page.left, look(page), says(page)], ["list", "beside", "Expand the conversation"]);
+      assert.equal(columns(page), "304px minmax(0, 1fr) 352px");
+      const held = new FakeEvent("keydown", { key: "Enter", repeat: true });
+      await page.send(press, held);
+      assert.ok(held.defaultPrevented, "a key held down presses the button again and again");
+    },
+    { storage },
+  );
+});
+
+test("a pane opened while the conversation is expanded ends that, and the way back from the next press is the pane alone", async () => {
+  await withSession(1280, async (page) => {
+    await page.click(wide(page));
+    await page.click(button(page));
+    assert.deepEqual([page.left, look(page), says(page)], ["bar", "beside", "Expand the conversation"]);
+    await page.click(wide(page));
+    assert.deepEqual([page.left, look(page), says(page)], ["bar", "folded", "Bring back the pane"]);
+    await page.click(wide(page));
+    assert.deepEqual([page.left, look(page)], ["bar", "beside"]);
+  });
+});
+
+test("a list the person folded before expanding stays folded: only the pane comes back, and the tip says so", async () => {
+  await withSession(1280, async (page) => {
+    await page.click(page.fold);
+    assert.deepEqual([page.left, look(page), says(page)], ["bar", "beside", "Expand the conversation"]);
+    await page.click(wide(page));
+    assert.deepEqual([page.left, look(page)], ["bar", "folded"]);
+    assert.equal(wide(page).getAttribute("title"), "Bring back the pane");
+    await page.click(wide(page));
+    assert.deepEqual([page.left, look(page)], ["bar", "beside"]);
+    assert.equal(wide(page).getAttribute("title"), "Expand the conversation");
+  });
+});
+
+test("with the list and the pane folded by hand the header's button leads back, and after a new start to the list", async () => {
+  const storage = memory();
+  await withSession(
+    1280,
+    async (page) => {
+      await page.click(button(page));
+      assert.equal(says(page), "Expand the conversation");
+      await page.click(page.fold);
+      assert.equal(says(page), "Bring back the list");
+    },
+    { storage },
+  );
+  await withPage({ width: 1280, core: core(), storage }, async (page) => {
+    await page.send(page.root, new FakeEvent("keydown", { key: "b", ctrlKey: true }));
+    await page.click(page.row("one"));
+    await page.click(page.fold);
+    assert.equal(says(page), "Bring back the list");
+  });
+});
+
+test("where the list has no room the header has no such button, and its focus goes to the conversation", async () => {
+  await withSession(712, async (page) => {
+    await page.click(wide(page));
+    assert.equal(says(page), "Bring back the list");
+    wide(page).focus();
+    await page.resize(711);
+    assert.ok(wide(page) === undefined, "the button is there");
+    same(page.focused, main(page), "the focus of the button that's gone went elsewhere");
+    await page.resize(1280);
+    assert.deepEqual([page.left, look(page), says(page)], ["bar", "folded", "Bring back the list and the pane"], "it's no longer expanded");
+  });
+  for (const width of [712, 1280]) {
+    await withSession(width, async (page) => {
+      assert.equal(page.left, "list");
+      wide(page).focus();
+      await page.resize(711);
+      assert.ok(wide(page) === undefined, "the button is there");
+      same(page.focused, main(page), `from ${width} with the list showing, the focus went elsewhere`);
+    });
+  }
+});
+
+test("a control in the conversation that has the focus keeps it as the expand button goes", async () => {
+  for (const expanded of [false, true]) {
+    await withSession(1280, async (page) => {
+      if (expanded) {
+        await page.click(wide(page));
+      }
+      const menu = dots(page.root) as FakeElement;
+      menu.focus();
+      await page.resize(711);
+      assert.ok(wide(page) === undefined, "the button is there");
+      same(page.focused, menu, "the focus left the three dots");
+    });
+  }
+});
+
 test("the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other", async () => {
   const storage = memory();
   await withSession(
@@ -745,10 +930,15 @@ test("a window that changes its workspace takes that one's pane, and leaves noth
       assert.equal(current(page), "Steps");
       assert.ok(!paneOf(page).textContent.includes("Scrutiny"), "steps of the workspace before");
       await page.click(button(page));
+      await page.click(page.fold);
+      assert.equal(says(page), "Bring back the list");
       await change(WS);
       await page.click(page.row("one"));
       assert.equal(look(page), "beside", "folded in the other workspace");
       assert.equal(columns(page), "304px minmax(0, 1fr) 352px");
+      await change(OTHER);
+      await page.click(page.row("three"));
+      assert.equal(says(page), "Bring back the list", "the way back is the other workspace's");
     },
     { storage, core: both },
   );
