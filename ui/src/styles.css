@@ -2974,7 +2974,6 @@ code,
   line-height: var(--lh-bar);
   font-weight: 700;
   text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 .rail-count.someone {
