@@ -741,6 +741,8 @@ func fakes(l Layout) map[string]struct {
 			{RunSteps, []string{"session", "list", "--execution-dir", l.Instance}},
 			{RunNeeds, NeedsArgs()},
 			{RunContent, ContentArgs(NeedIdentity)},
+			{RunHistory, HistoryArgs(NeedIdentity)},
+			{RunAnswer, AnswerArgs(NeedIdentity, "Ship")},
 			{RunWait, WaitArgs(SessionID)},
 			{RunMode, ModeArgs(SessionID)},
 			{RunLease, LeaseArgs(l.Workspace)},

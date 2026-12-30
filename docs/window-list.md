@@ -547,7 +547,7 @@ the line, at once. The line keeps its height when what the session waits for cha
 - test: `ui/test/rail.test.tsx` "a Waiting on you row has the whole word in its text once, and a deep one shows its beginning" b8fb1aca6cf9
 - test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 091df618f2d1
 - test: `ui/test/rail.test.tsx` "a collapsed row's name keeps room for six letters: the state's word goes first, then the count of hidden sessions, and the shape and the Stuck count stay" a37b9547cbb2
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 3d1045b1ca09
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8c803368b6bb
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 26285eeb4760
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -732,7 +732,7 @@ opens nor closes it and copies nothing.
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `ui/test/waitingscreen.test.tsx` "three sessions that wait show three cards and the count 3, each named; needs show their question, and opened the rest; the card answers" b73b4c9f842a
 - test: `ui/test/waitingscreen.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" ad6879084870
-- test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
+- test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" fbbe15874245
 - test: `ui/test/openask.test.tsx` "a press within 700 ms of an ask's buttons moving does nothing, and one after that works" adcfeafeef5b
 
 ### see-which-need-blocks
@@ -1130,7 +1130,7 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 3d1045b1ca09
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8c803368b6bb
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text
