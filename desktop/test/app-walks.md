@@ -290,7 +290,7 @@ then this one again, so it starts on the latest window.
 ### J5a: Newest last, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, Show tool calls, then Earlier
+- **Expect:** from the top under the header, Earlier
   messages, then the items with the newest at the bottom, then any
   permission card or hand-off notice, and the Message box and Send under them
   all. Earlier messages is out of view until the items are scrolled up.
@@ -761,10 +761,11 @@ niwa and links a niwa issue instead of a bunki one.
 ### J7j: The tool calls' shortcut
 
 - **Do:** Open the conversation of a session that ran tools and has a
-  permission request waiting; press Ctrl+O, then again. Do the same on a
-  session with a question waiting.
-- **Readings:** whether a tool call showed on opening; the control's label
-  and the tool-call lines after each press; the card or the hand-off notice
+  permission request waiting; press Ctrl+O, then again. After each press open
+  the menu behind the header's three dots, read its first item and close it with
+  Escape. Do the same on a session with a question waiting.
+- **Readings:** whether a tool call showed on opening; the words of the menu's
+  item and the tool-call lines after each press; the card or the hand-off notice
   each time.
 - **Expect:** no tool call on opening, Ctrl+O showing them and hiding them
   again, and the card or notice shown both ways.
