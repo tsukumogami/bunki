@@ -138,6 +138,7 @@ test("without room the agent covers the conversation, and going back gives the f
       assert.ok(inPane(page)?.hasClass("over"));
       assert.ok(one(page.root, "main").hasClass("covered"));
       same(page.focused, back(page), "the focus goes to the agent");
+      assert.deepEqual(rows(page).map((e) => e.getAttribute("aria-current")), ["true", null], "marked under the pane that covers it");
       if (leave === "button") {
         const leaves = elements(page.root).find((e) => e.localName === "button" && e.textContent === BACK) as FakeElement;
         leaves.focus();
@@ -147,6 +148,7 @@ test("without room the agent covers the conversation, and going back gives the f
       }
       assert.ok(inPane(page) === undefined);
       same(page.focused, agentRow(page), `back by ${leave}`);
+      assert.deepEqual(rows(page).map((e) => e.getAttribute("aria-current")), [null, null], "no row is marked once the pane has gone");
     });
   }
 });

@@ -1118,8 +1118,8 @@ conversation opens with them in view.
 Press a row of what a session ran and read in the pane what that call was given and what came
 back, also a long one's beginning and end, or why there's nothing to read. A row of several calls
 lists them first. The row is marked until another row or an agent is opened, though not while the
-pane is folded, and a session shows its open row again when you come back to it. Where the pane has no room it covers the conversation, and going back leads to the row.
-In an opened agent the rows open the same way, with a way back to that agent.
+pane is folded, and a session shows its open row again when you come back to it. Where the pane
+has no room it covers the conversation, and going back leads to the row. In an opened agent the rows open the same way, with a way back to that agent.
 
 - test: `ui/test/openoutput.test.tsx` "a press on a row opens its text in the pane and marks the row, and a second press leaves it open" 4b120cb6b030
 - test: `ui/test/openoutput.test.tsx` "a row of several files lists them, and one of them opens" b05138a540fd
@@ -1137,6 +1137,8 @@ In an opened agent the rows open the same way, with a way back to that agent.
 - test: `ui/test/agentoutput.test.tsx` "a call that started an agent the page can't match opens the list of agents" 3e3ecdbc046c
 - test: `ui/test/agentoutput.test.tsx` "one row at most is marked, the one opened last, on every tab" 4bc296f472ed
 - test: `ui/test/agentoutput.test.tsx` "no row is marked while the pane is folded, by hand or for want of room, and the mark is back with the pane" 64a62a78a1f9
+- test: `ui/test/agentoutput.test.tsx` "folding the pane and opening it draws no item of the conversation again" 35eaf2e0652c
+- test: `ui/test/agentoutput.test.tsx` "each session has its own row opened last, marked on the way back to it" 4af138b95104
 
 ### see-what-it-does-now
 
@@ -1209,7 +1211,7 @@ opened last there, though not while the pane is folded. In a window with no room
 covers the conversation, and going back leads to the same row.
 
 - test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 41f324b24563
-- test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
+- test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 55e2c7eee987
 - test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" fb2135d88da1
 - test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens none and claims no more than its call" bf9e9226c36f
 
