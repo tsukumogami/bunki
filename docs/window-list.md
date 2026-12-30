@@ -860,8 +860,8 @@ come without leaving the screen.
 - test: `ui/test/answerscroll.test.tsx` "a confirmation that's in view when it opens scrolls nothing" 6d509611957b
 - test: `ui/test/answerscroll.test.tsx` "a confirmation taller than the screen shows its start, from below the edge and from above it" 07e5085a5252
 - test: `ui/test/answerscroll.test.tsx` "the second click of a double click on an option near the screen's edge sends nothing, though the scroll brings Send the answer under the pointer" 01a27d952b97
-- test: `ui/test/answerscroll.test.tsx` "after that scroll another question's button takes no press either until it's at rest" cb92ea86a957
-- test: `ui/test/answerscroll.test.tsx` "Send the answer takes no press just after the page scrolled by itself or by a key, though the focus is elsewhere" 0011ad710deb
+- test: `ui/test/answerscroll.test.tsx` "after that scroll another question's button takes no press either until it's at rest" ac4bebeed5e7
+- test: `ui/test/answerscroll.test.tsx` "Send the answer takes no press just after the page scrolled with no wheel turned, though the focus is elsewhere" ef54c331ff4d
 - test: `ui/test/answerscroll.test.tsx` "only the opening scrolls: not a later read, nor Cancel" 9f1f18072d84
 - test: `ui/test/answerscroll.test.tsx` "the screen jumps and doesn't glide, whatever the person set about motion" 6ba20b303ca7
 - test: `ui/test/answerask.test.tsx` "while bunki-core can't be reached nothing can be sent, and what came of an answer can still be put away" a2d9cc122fbc

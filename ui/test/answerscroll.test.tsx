@@ -24,6 +24,13 @@ Object.defineProperty(FakeElement.prototype, "parentElement", {
   },
 });
 
+// The fake DOM ignores focus(); the guard asks where it is, so these tests follow it.
+let focusAt: FakeElement = dom.document.body;
+Object.defineProperty(dom.document, "activeElement", { get: () => (dom.document.contains(focusAt) ? focusAt : dom.document.body), set: (el: FakeElement) => (focusAt = el) });
+FakeElement.prototype.focus = function (this: FakeElement) {
+  focusAt = this;
+};
+
 const WS = "/work/ws";
 // The screen shows what's between these two lines of the window.
 const TOP = 100;
@@ -252,8 +259,10 @@ test("after that scroll another question's button takes no press either until it
       const at = performance.now();
       await tap(button(root, "Approve q1"), at);
       assert.ok(screen.scrollTop > 0);
-      await tap(button(root, "Approve q2"), at + 150);
-      assert.ok(button(root, "Approve q2") !== undefined, "just moved");
+      for (const after of [150, SETTLE_MS - 1]) {
+        await tap(button(root, "Approve q2"), at + after);
+        assert.ok(button(root, "Approve q2") !== undefined, `just moved, ${after} ms after the click`);
+      }
       await tap(button(root, "Approve q2"), performance.now() + SETTLE_MS);
       assert.equal(button(root, "Approve q2"), undefined, "at rest");
       assert.equal(sent.length, 0);
@@ -261,13 +270,14 @@ test("after that scroll another question's button takes no press either until it
   });
 });
 
-test("Send the answer takes no press just after the page scrolled by itself or by a key, though the focus is elsewhere", async () => {
+test("Send the answer takes no press just after the page scrolled with no wheel turned, though the focus is elsewhere", async () => {
   await onScreen(100, 120, async ({ root, screen, sent }) => {
     await click(button(root, "Approve q1"));
     await later(LONG, async () => {
       // The person moved the focus out of the question, as with Tab.
       await act(async () => (byClass(root, "rail-waiting")[0] as FakeElement).focus());
       const card = byClass(root, "ask")[0] as FakeElement;
+      assert.ok(dom.document.activeElement === byClass(root, "rail-waiting")[0]);
       assert.ok(card.contains(button(root, "Send the answer") as FakeElement));
       assert.ok(!card.contains(dom.document.activeElement));
       // No wheel turned, so nothing says that the person saw it move.

@@ -1021,39 +1021,54 @@ test("a look to come is called off with the workspace, and the pauses start over
   await holdingTimers((held) =>
     drawn(ui, async () => {
       await round(held);
-      assert.deepEqual([looks, held.map((run) => pauses.get(run))], [2, [2 * LOOK_AGAIN_MS]]);
+      const pause = () => pauses.get(held.at(-1) as () => void);
+      assert.deepEqual([looks, pause()], [2, 2 * LOOK_AGAIN_MS]);
       await act(async () => at.move(OTHER_WS));
       await settle();
-      assert.deepEqual([looks, held.map((run) => pauses.get(run))], [3, [LOOK_AGAIN_MS]]);
+      assert.deepEqual([looks, pause()], [3, LOOK_AGAIN_MS]);
+      await round(held);
+      assert.equal(looks, 4, "one look, and none from the workspace before");
     }),
   );
 });
+
+// holdingPolls runs body with the regular read of the list held back: next lets it come once,
+// as an interval does, and moves the page's clock on by its pause.
+async function holdingPolls(body: (next: () => Promise<void>) => Promise<void>): Promise<void> {
+  let on = 0;
+  const { now } = performance;
+  const { setInterval: every } = globalThis;
+  const polls: (() => void)[] = [];
+  performance.now = () => now.call(performance) + on;
+  globalThis.setInterval = ((run: () => void, ms?: number) => {
+    if (ms === POLL_MS) {
+      polls.push(run);
+    }
+    return every(ms === POLL_MS ? () => {} : run, ms);
+  }) as typeof setInterval;
+  try {
+    await body(async () => {
+      on += POLL_MS;
+      await act(async () => polls.forEach((run) => run()));
+      await settle();
+    });
+  } finally {
+    performance.now = now;
+    globalThis.setInterval = every;
+  }
+}
 
 for (const over of [false, true]) {
   test(`once a lost connection is back, a question whose look got no word is looked at at once, ${over ? "and not while it was lost, though its pause ran out" : "before its pause is over"}`, async () => {
     const core = new FakeCore();
     core.look = () => reply(500, {});
-    // The list is read by an interval, once its pause is over by the page's clock too.
-    let on = 0;
-    const { now } = performance;
-    const { setInterval: every } = globalThis;
-    const polls: (() => void)[] = [];
-    performance.now = () => now.call(performance) + on;
-    globalThis.setInterval = ((run: () => void, ms?: number) => {
-      if (ms === POLL_MS) {
-        polls.push(run);
-      }
-      return every(ms === POLL_MS ? () => {} : run, ms);
-    }) as typeof setInterval;
-    const poll = async () => {
-      const before = core.lists;
-      on += POLL_MS;
-      await act(async () => polls.forEach((run) => run()));
-      await settle();
-      assert.equal(core.lists, before + 1);
-    };
-    await holdingTimers((held) =>
+    await holdingPolls((next) => holdingTimers((held) =>
       onWaiting(core, async (root) => {
+        const poll = async () => {
+          const before = core.lists;
+          await next();
+          assert.equal(core.lists, before + 1);
+        };
         assert.equal(core.calls.length, 1);
         core.lost = true;
         await poll();
@@ -1068,22 +1083,21 @@ for (const over of [false, true]) {
         assert.equal(core.calls.length, 2);
         assert.equal(place(root), "ApproveSend back");
       }),
-    ).finally(() => {
-      performance.now = now;
-      globalThis.setInterval = every;
-    });
+    ));
   });
 }
 
 test("the session list is read at once after an answer", async () => {
   const core = new FakeCore();
-  await holdingTimers(() =>
-    onWaiting(core, async (root) => {
-      await press(root, "Approve");
-      const { lists } = core;
-      await press(root, "Send the answer");
-      assert.equal(core.lists, lists + 1);
-    }),
+  await holdingPolls(() =>
+    holdingTimers(() =>
+      onWaiting(core, async (root) => {
+        await press(root, "Approve");
+        const { lists } = core;
+        await press(root, "Send the answer");
+        assert.equal(core.lists, lists + 1);
+      }),
+    ),
   );
 });
 
