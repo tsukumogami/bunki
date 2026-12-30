@@ -11,7 +11,7 @@ app must bundle the fonts rather than fetch them, since bunki-core's page
 makes no outside requests.
 
 The screens are drawn from bunki-core running on a working machine on
-2026-12-13: 41 sessions in four workspaces, with their real marks, dispatch
+2026-12-13: many sessions, with their real marks, dispatch
 lineage, workflow steps and the shape of their conversations. Session names
 and message text are stand-ins for the real ones.
 
