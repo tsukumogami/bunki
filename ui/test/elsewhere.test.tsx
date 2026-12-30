@@ -275,6 +275,18 @@ test("once the person's question in an item is settled, the other session it nam
   }
 });
 
+test("a person's question koto's wait doesn't list is still counted at the session that raised it", () => {
+  // koto lists only questions raised with a kind, so this one can still be open.
+  for (const state of ["armed", "no signal"] as const) {
+    const page = drawn([asks(COLOUR, PORT)], { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour")] }, state, false, "port-keeper", false, [PORT]);
+    assert.deepEqual(page.rail.waiting.ids, ["asker"], state);
+    assert.equal(page.wait.mark, "waiting", state);
+    assert.equal(page.wait.line, "Waiting on you: Ask Pick a colour", state);
+    assert.match(page.row, /^Asks you a question\./, state);
+    assert.deepEqual(page.header, ["Waiting on port-keeper"], state);
+  }
+});
+
 test("a question to another session leads one nobody can say the addressee of", () => {
   for (const items of [[asks(PORT), asks(COLOUR)], [asks(COLOUR), asks(PORT)]]) {
     const page = drawn(items, elsewhere(toKeeper));

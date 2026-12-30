@@ -100,8 +100,11 @@ waits on nobody, so it leads no line, and the conversation's list has it as "Que
 A partial answer that names a kept question in either takes it out of the
 person's (`merged` in `ui/src/needsPoll.ts`); one it merely leaves out stays.
 An item can name several questions. While koto's wait lists any of them as open, the
-words come from those alone (`stillOn` in `ui/src/waits.ts`): koto lists every open
-question a wait can name, so another is closed even if an older needs answer still has it.
+words come from those alone (`stillOn` in `ui/src/waits.ts`). koto lists the open
+questions of the session's run that were raised with a `need_kind`, so another is
+closed, even if an older needs answer still has it, or was raised without one and may be
+open. A question the needs answer has as the person's is counted either way, at the
+session that raised it, and that session's line reads Waiting on you.
 
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,

@@ -603,9 +603,11 @@ export function goesOnSentence(open: readonly WaitItem[], ctx: WaitContext): str
 
 // stillOn is an unmet need item with only the questions it's still on. It may
 // name several, some of them answered: when the wait read lists any of them as
-// open, those are the ones it's on, and else all it names. koto lists every open
-// question a wait can name, so one it leaves out beside another is closed,
-// whatever an older needs answer says of it.
+// open, those are the ones it's on, and else all it names. koto lists the open
+// questions of the session's run that were raised with a kind, so one it leaves
+// out is closed, whatever an older needs answer says of it, or was raised without
+// a kind and may be open. The count doesn't depend on this: a question the needs
+// answer has as the person's stays counted at the session that raised it.
 function stillOn(item: WaitItem, doc: WaitDoc): WaitItem {
   if (item.kind !== "need" || !unmet(item)) {
     return item;
