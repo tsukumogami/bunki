@@ -4153,6 +4153,7 @@ code,
 .step-row {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--s-2);
   padding: 7px var(--s-2);
@@ -4192,6 +4193,15 @@ code,
 
 .step-tip {
   left: 30px;
+}
+
+/* Words higher than all the pane shows (put in StepsTab.tsx). */
+.step-tip.in-row {
+  position: relative;
+  top: auto;
+  left: 0;
+  flex: 0 0 100%;
+  max-width: 100%;
 }
 
 .step-full {
