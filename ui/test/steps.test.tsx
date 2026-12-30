@@ -126,7 +126,8 @@ async function settle(): Promise<void> {
 }
 
 // selected renders the page against fake, selects the fixture's task and
-// hands over the conversation and the whole page.
+// hands over the main area, which has the conversation and its header, and the
+// whole page.
 async function selected(fake: { fetch: Fetch }, body: (conversation: FakeElement, page: FakeElement) => void): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
@@ -142,9 +143,9 @@ async function selected(fake: { fetch: Fetch }, body: (conversation: FakeElement
       button.dispatchEvent(new FakeEvent("click"));
     });
     await settle();
-    const section = elements(container).find((e) => e.hasClass("conversation"));
-    assert.ok(section !== undefined, container.textContent);
-    body(section, container);
+    const main = elements(container).find((e) => e.localName === "main");
+    assert.ok(main !== undefined, container.textContent);
+    body(main, container);
   } finally {
     await act(async () => {
       root.unmount();
@@ -161,6 +162,8 @@ test("a running workflow and its history show in the Steps tab, and neither in t
     const kids = (el: FakeElement) => el.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
     assert.deepEqual(
       kids(conversation)
+        .filter((el) => !el.hasAttribute("hidden"))
+        .flatMap((el) => (el.hasClass("conversation") ? kids(el) : [el]))
         .flatMap((el) => (el.hasClass("conversation-top") ? kids(el) : [el]))
         .map((el) => (el.localName === "div" ? el.className : el.localName)),
       ["header", "conversation-view", "conversation-foot"],
@@ -338,6 +341,7 @@ interface StepPage {
   // lists are the lists of steps on the page (stepLists).
   lists(): string[][];
   header(): string;
+  step(): string | undefined;
   tasksText(): string;
   itemsText(): string;
   select(name: string): Promise<void>;
@@ -367,10 +371,17 @@ async function withSteps(
     text: () => container.textContent,
     tab: () => tabWords(container),
     lists: () => stepLists(container),
+    // The header names the step too, which a step read changes: this is the rest.
     header() {
-      const h = elements(one("conversation")).find((e) => e.localName === "header");
-      assert.ok(h !== undefined, container.textContent);
-      return h.textContent;
+      const h = one("conversation-head");
+      assert.equal(h.localName, "header");
+      return elements(h)
+        .filter((e) => e.hasClass("head-name") || e.hasClass("mark"))
+        .map((e) => e.textContent)
+        .join(" ");
+    },
+    step() {
+      return byClass(container, "head-step")[0]?.textContent;
     },
     tasksText: () => one("tasks").textContent,
     itemsText: () => one("items").textContent,
@@ -667,13 +678,15 @@ test("a held step read doesn't delay or change the task list or the conversation
     const tasks = page.tasksText();
     const items = page.itemsText();
     const header = page.header();
-    for (const answer of [runsOf(ALPHA, ["other", "x"]), statusOf(ALPHA, "unreadable"), 500] as StepAnswer[]) {
+    const answers: StepAnswer[] = [runsOf(ALPHA, ["other", "x"]), statusOf(ALPHA, "unreadable"), 500];
+    for (const answer of answers) {
       fake.steps.set(ALPHA, answer);
       fake.release(stepsPath(ALPHA));
       await settle();
       assert.equal(page.tasksText(), tasks);
       assert.equal(page.itemsText(), items);
       assert.equal(page.header(), header);
+      assert.equal(page.step(), answer === answers[0] ? "Xx" : undefined);
       fake.hold(stepsPath(ALPHA));
       await page.tick(POLL_MS);
     }

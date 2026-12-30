@@ -4,13 +4,16 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { RECORD_GONE } from "../src/Conversation";
+import { Conversation, RECORD_GONE } from "../src/Conversation";
+import { HIDE_TOOLS, SHOW_TOOLS } from "../src/MoreMenu";
 import { countRedraws, REDRAWS_KEY, type Redraws } from "../src/redraws";
 import type { CallFact, Conversation as ConversationDoc, Item, Mark as MarkValue, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { columnOf, layOut, type LaidOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -131,6 +134,8 @@ interface Page {
   item(id: string): FakeElement;
   ids(): (string | null)[];
   press(words: string): Promise<void>;
+  // choose presses an item of the header's menu.
+  choose(words: string): Promise<void>;
   // read is one more read of the page's own, five seconds on.
   read(): Promise<void>;
 }
@@ -166,6 +171,10 @@ async function opened(t: TestContext, core: Core): Promise<Page> {
       await act(async () => {
         button.dispatchEvent(new FakeEvent("click"));
       });
+      await settle();
+    },
+    async choose(words) {
+      await chooseIn(container, words, (el) => act(async () => void el.dispatchEvent(new FakeEvent("click"))));
       await settle();
     },
     async read() {
@@ -411,11 +420,11 @@ test("the line of what a session does now follows the state in the header, and h
   const at = (name: string) => kids.findIndex((e) => e.hasClass(name));
   assert.ok(at("items") < at("working-line"), "the line stands under the last message");
 
-  await page.press("Hide what it ran");
+  await page.choose(HIDE_TOOLS);
   assert.equal(page.found("burst").length, 0);
   assert.deepEqual(line(), ["Running the import tests"], "the line stays");
   assert.ok(!page.text().includes(NO_CLOSING));
-  await page.press("Show what it ran");
+  await page.choose(SHOW_TOOLS);
 
   // The session waits on the person: its call may go on, the line doesn't.
   core.mark = "waiting";
@@ -462,6 +471,16 @@ test("with the connection lost nothing is said to run, until a read is answered"
       assert.match(page.item("b1").textContent, /Running/);
     });
   }
+});
+
+test("while the header can't tell what the session does, nothing under it says that something runs", () => {
+  const doc: ConversationDoc = { schema: "bunki.conversation/v1", task: { id: "t-a", name: "alpha" }, status: "ok", items: [prompt("p1", "Fix the import."), run("b1", command("c1", "Run the import tests", "running")), noClosing] };
+  const drawn = (cantTell: boolean) => renderToStaticMarkup(<Conversation name="alpha" mark="working" cantTell={cantTell} conversation={doc} state="shown" />);
+  assert.ok(drawn(false).includes("working-line"));
+  assert.ok(!drawn(false).includes(NO_CLOSING));
+  assert.ok(!drawn(true).includes("working-line"), "the line goes on under a header that can't tell");
+  assert.ok(drawn(true).includes("how it ended"), drawn(true));
+  assert.ok(drawn(true).includes(NO_CLOSING), drawn(true));
 });
 
 test("of two calls at work in two parts, the line names the one that started last", async (t) => {

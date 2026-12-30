@@ -1,17 +1,19 @@
 // What a session ran: in view when its conversation opens, hidden and shown
-// again by one control and by Ctrl+O, the same key on Linux and macOS. What waits
+// again by one item of the header's menu and by Ctrl+O, the same key on Linux and macOS. What waits
 // on the person, the permission card, the question or the hand-off notice, and the
 // lines a permission request leaves stay in view either way.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
-import { Conversation, isToolsShortcut, TOOLS_SHORTCUT } from "../src/Conversation";
+import { Conversation, isToolsShortcut } from "../src/Conversation";
 import { HandOffNotice } from "../src/HandOffNotice";
+import { HIDE_TOOLS, SHOW_TOOLS } from "../src/MoreMenu";
 import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import type { Card, Conversation as ConversationDoc, Question } from "../src/types";
 import { ran } from "./calls";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn, dots } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -60,10 +62,20 @@ function byClass(root: FakeElement, name: string): FakeElement[] {
   return elements(root).filter((e) => e.hasClass(name));
 }
 
-function control(root: FakeElement): FakeElement {
-  const found = byClass(root, "tools-control").flatMap((p) => elements(p).filter((e) => e.localName === "button"));
-  assert.equal(found.length, 1, "one tool-call control");
-  return found[0] as FakeElement;
+async function click(el: FakeElement): Promise<void> {
+  await act(async () => {
+    el.dispatchEvent(new FakeEvent("click"));
+  });
+}
+
+// offers opens the header's menu, checks that its one item says label, and closes it.
+async function offers(root: FakeElement, label: string): Promise<void> {
+  const opener = dots(root);
+  assert.ok(opener);
+  await click(opener);
+  const items = elements(root).filter((e) => e.getAttribute("role") === "menuitem");
+  assert.deepEqual(items.map((e) => [e.textContent, e.getAttribute("aria-keyshortcuts")]), [[label, "Control+O"]], "one tool-call control");
+  await click(opener);
 }
 
 // press sends a keydown to the document, as a key pressed anywhere in the
@@ -105,17 +117,14 @@ for (const [what, cls, waiting] of [
       const waitShown = () => byClass(root, cls).length === 1;
       assert.deepEqual(bursts(root), RAN, "in view at open");
       assert.ok(waitShown(), `${what} shows beside what the session ran`);
-      assert.equal(control(root).textContent, "Hide what it ran (Ctrl+O)");
-      assert.equal(control(root).getAttribute("aria-pressed"), "true");
-      assert.equal(control(root).getAttribute("aria-keyshortcuts"), "Control+O");
+      await offers(root, HIDE_TOOLS);
 
       assert.equal(await press(ctrlO), true, "the page takes Ctrl+O");
       assert.deepEqual(bursts(root), [], "hidden");
       assert.ok(root.textContent.includes("Fix the export.") && root.textContent.includes("The export is fixed."), "the rest of the conversation shows");
       assert.equal(byClass(root, "permission-line").length, 1, "a permission request's line isn't something it ran");
       assert.ok(waitShown(), `${what} shows with the rows hidden`);
-      assert.equal(control(root).textContent, "Show what it ran (Ctrl+O)");
-      assert.equal(control(root).getAttribute("aria-pressed"), "false");
+      await offers(root, SHOW_TOOLS);
 
       // A capital O, from Caps Lock, is the same key.
       await press({ key: "O", ctrlKey: true });
@@ -128,10 +137,11 @@ for (const [what, cls, waiting] of [
       assert.deepEqual(order, ["prompt request", "burst", "permission-line", "burst", "closing"]);
 
       // The control does the same.
-      await act(async () => {
-        control(root).dispatchEvent(new FakeEvent("click"));
-      });
+      await chooseIn(root, HIDE_TOOLS, click);
       assert.deepEqual(bursts(root), [], "the control hides them");
+      await chooseIn(root, SHOW_TOOLS, click);
+      assert.deepEqual(bursts(root), RAN, "and shows them");
+      await press(ctrlO);
 
       // Another session's conversation opens with its own in view.
       await redraw(view("b"));
@@ -161,14 +171,13 @@ test("only Ctrl+O with no other modifier toggles tool calls, and a key someone e
     });
     assert.deepEqual(bursts(root), RAN, "a Ctrl+O already handled is left alone");
   });
-  assert.equal(TOOLS_SHORTCUT, "Ctrl+O");
   assert.equal(isToolsShortcut({ key: "o", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }), true);
 });
 
 test("a conversation with no tool calls shows no control, and the key is still harmless", async () => {
   const quiet: ConversationDoc = { ...doc, items: doc.items.filter((i) => i.kind !== "burst") };
   await mounted(<Conversation name="s" conversation={quiet} state="shown" />, async (root) => {
-    assert.equal(byClass(root, "tools-control").length, 0);
+    assert.ok(dots(root) === undefined, "nor the dots, with nothing else to offer");
     await press(ctrlO);
     assert.equal(byClass(root, "items").length, 1);
     assert.equal(bursts(root).length, 0);

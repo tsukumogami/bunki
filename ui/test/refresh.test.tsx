@@ -7,11 +7,12 @@ import { act } from "react";
 import { CHANGES_PATH, FETCH_TIMEOUT_MS, TASKS_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, LOST_AFTER_TIMEOUTS, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
-import { toolsLabel } from "../src/Conversation";
+import { HIDE_TOOLS, SHOW_TOOLS } from "../src/MoreMenu";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { ran } from "./calls";
 import { columnOf, HEIGHTS, layOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn, dots, menuItem } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -285,14 +286,19 @@ test("every 5 seconds, with no action, new tasks and new conversation items appe
     core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), ran("a2", "Read", "Edit")]);
     await page.tick(POLL_MS - 1);
     assert.ok(!page.text().includes("beta"), "nothing new before the 5 seconds are up");
-    assert.ok(!page.text().includes(toolsLabel(true)), "nothing new before the 5 seconds are up");
+    const opener = dots(page.region());
+    assert.ok(opener);
+    await page.click(opener);
+    assert.ok(menuItem(page.region(), HIDE_TOOLS) === undefined, "nothing new before the 5 seconds are up");
+    await page.click(opener);
 
     await page.tick(1);
     assert.ok(page.text().includes("beta"), page.text());
-    assert.ok(page.text().includes(toolsLabel(true)), page.text());
     for (const row of ["Used Read", "Used Edit"]) {
       assert.ok(page.text().includes(row), `${row}: ${page.text()}`);
     }
+    await chooseIn(page.region(), HIDE_TOOLS, page.click);
+    assert.ok(!page.text().includes("Used Read"), page.text());
   });
 });
 
@@ -804,7 +810,7 @@ test("scrolled up into older items, the view stays put as new items arrive below
     const last = () => layout.rect(page.rows().at(-1) as FakeElement).bottom - layout.rect(region).bottom;
     assert.equal(region.scrollTop, 300, "it opens at the end");
     // Hiding what the session ran at the end stays at the end.
-    await page.click(page.button(toolsLabel(true)));
+    await chooseIn(page.region(), HIDE_TOOLS, page.click);
     assert.equal(region.scrollTop, 200, "still at the end");
     assert.equal(last(), 0);
     // The person scrolls up: the second row shown, "Alpha is done.", is the
@@ -827,7 +833,7 @@ test("scrolled up into older items, the view stays put as new items arrive below
 
     // Showing the tool calls adds a line above it, and the region scrolls by
     // that line, so "Alpha is done." stays where the person was reading it.
-    await page.click(page.button(toolsLabel(false)));
+    await chooseIn(page.region(), SHOW_TOOLS, page.click);
     assert.equal(region.scrollTop, 240);
 
     // A scroll whose event hasn't come yet, as a scrollIntoView's before the
@@ -836,7 +842,7 @@ test("scrolled up into older items, the view stays put as new items arrive below
     // hiding the tool calls takes their line away above: the view moves up by
     // that line and no more.
     region.scrollTop = 340;
-    await page.click(page.button(toolsLabel(true)));
+    await chooseIn(page.region(), HIDE_TOOLS, page.click);
     assert.equal(region.scrollTop, 240, "a commit between a scroll and its event keeps the reading position");
 
     // Back at the end, new items show there and the view goes with them.

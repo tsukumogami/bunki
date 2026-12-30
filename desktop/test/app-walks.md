@@ -290,7 +290,7 @@ then this one again, so it starts on the latest window.
 ### J5a: Newest last, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, Hide what it ran, then Earlier
+- **Expect:** from the top under the header, Earlier
   messages, then the items with the newest at the bottom, then any
   permission card or hand-off notice, and the Message box and Send under them
   all. Earlier messages is out of view until the items are scrolled up.
@@ -761,11 +761,12 @@ niwa and links a niwa issue instead of a bunki one.
 ### J7j: The shortcut for what a session ran
 
 - **Do:** Open the conversation of a session that ran tools and has a
-  permission request waiting; press Ctrl+O, then again. Do the same on a
-  session with a question waiting.
-- **Readings:** whether what the session ran showed on opening; the control's
-  label and the rows after each press; the card or the hand-off notice each
-  time.
+  permission request waiting; press Ctrl+O, then again. After each press open
+  the menu behind the header's three dots, read its first item and close it with
+  Escape. Do the same on a session with a question waiting.
+- **Readings:** whether what the session ran showed on opening; the words of the
+  menu's item and the rows after each press; the card or the hand-off notice
+  each time.
 - **Expect:** its rows on opening, Ctrl+O hiding them and showing them again,
   and the card or notice shown both ways.
 - **Result line:** `- J7j, Ubuntu: <value>. <the conversation>; <each press>; <the card or notice>.`

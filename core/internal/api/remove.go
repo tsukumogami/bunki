@@ -102,23 +102,33 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 // changed in between.
 func (s *Server) cannotRemove() (string, string) {
 	if s.starting.Version == nil {
-		return StateMissing, NiwaMissingSentence
+		return StateMissing, RemoveNiwaMissingSentence
 	}
 	switch s.starting.Version.ReadFresh() {
 	case niwarun.VersionReady:
 		return "", ""
 	case niwarun.VersionMissing:
-		return StateMissing, NiwaMissingSentence
+		return StateMissing, RemoveNiwaMissingSentence
 	case niwarun.VersionTooOld:
-		return StateTooOld, NiwaTooOldSentence
+		return StateTooOld, RemoveNiwaTooOldSentence
 	case niwarun.VersionUnread:
-		return StateUnreadable, NiwaNoAnswer
+		return StateUnreadable, RemoveNiwaNoAnswer
 	}
-	return reasonNiwaUnknown, NiwaUnknownSentence
+	return reasonNiwaUnknown, RemoveNiwaUnknownSentence
 }
 
-// Sentences for a removal niwa isn't asked for.
+// Sentences for a removal niwa isn't asked for. Three of them name niwa, which
+// no other refused removal does: the person has to install or update it.
 const (
+	// RemoveNiwaMissingSentence is shown when there's no niwa.
+	RemoveNiwaMissingSentence = "The session wasn't removed: bunki can't find niwa. " + niwaUpdate
+	// RemoveNiwaTooOldSentence is shown for a niwa older than bunki needs.
+	RemoveNiwaTooOldSentence = "The session wasn't removed: bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
+	// RemoveNiwaUnknownSentence is shown for a niwa whose version bunki can't
+	// read, which may be one that removes too much.
+	RemoveNiwaUnknownSentence = "The session wasn't removed: bunki can't read this niwa's version. bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
+	// RemoveNiwaNoAnswer is shown when niwa didn't give its version in time.
+	RemoveNiwaNoAnswer = "The session wasn't removed: a check before it took too long. Try again in a moment."
 	// OwnNotRemovedSentence is shown for a session bunki runs itself.
 	OwnNotRemovedSentence = "bunki runs this session itself and can't remove it yet. Nothing was removed."
 	// OwnUnplacedNotRemovedSentence is shown while bunki couldn't open its own.

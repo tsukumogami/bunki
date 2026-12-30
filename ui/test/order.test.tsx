@@ -66,7 +66,7 @@ const MARKERS = {
   header: "<header",
   box: "the message box",
   card: "the permission card",
-  tools: "tools-control",
+  tools: 'aria-label="More"',
   first: "First prompt.",
   closing: "First closing.",
   second: "Second prompt.",
@@ -85,7 +85,7 @@ function render(): string {
   );
 }
 
-test("a conversation puts the tool-call control at the top, then the oldest item to the latest, the card and the message box", () => {
+test("a conversation puts the header with its menu at the top, then the oldest item to the latest, the card and the message box", () => {
   const html = render();
   const m = MARKERS;
   assert.ok(ascending(at(html, [m.header, m.tools, m.first, m.closing, m.second, m.none, m.card, m.box])), html);
