@@ -4,21 +4,34 @@ import type { Notice } from "./MessageBox";
 // something else.
 export interface Draft {
   text: string;
-  // sending says a send of the box's text hasn't answered yet, so a box
-  // opened again meanwhile doesn't offer the text to be sent a second time.
+  // sending says a send hasn't answered yet, so nothing else is sent meanwhile.
   sending: boolean;
+  // onItsWay is what that send handed over, from the press until its answer. It
+  // isn't in text: the box is empty after the press, and what it holds from then
+  // on was typed since, or came back, whatever its words are.
+  onItsWay?: OnItsWay | undefined;
+  // ahead counts the characters the page has put in front of what was typed
+  // during a send, so the box can keep the caret with its words.
+  ahead?: number | undefined;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person
   // doesn't send again unawares something niwa may already have. Two messages
   // joined in one box each keep their own. Pressing Send drops them, but for
-  // those that say the message may have arrived, which stay until the text
-  // leaves the box or the box is emptied. A send that fails puts its own
-  // here, after those.
+  // those that say the message may have arrived, which go with the text
+  // (OnItsWay). A send that fails brings them back, and its own after them.
+  // Emptying the box drops them.
   warnings: readonly Notice[];
   // heldWarnings are the ones that say so of texts that left the box to be
   // held, each with its text. A held text can still come back, withdrawn or
   // refused, and brings its own with it (warningsWith).
   heldWarnings: readonly HeldWarning[];
+}
+
+// OnItsWay is a text being sent, as it was handed over, with the warnings that it
+// may have arrived already.
+export interface OnItsWay {
+  text: string;
+  warnings: readonly Notice[];
 }
 
 // HeldWarning is a warning and the held text it's about, as it was sent.
@@ -49,6 +62,10 @@ const EMPTY: Draft = { text: "", sending: false, warnings: [], heldWarnings: [] 
 export class Drafts {
   private readonly byId = new Map<string, Draft>();
   private readonly listeners = new Set<() => void>();
+  // composing are the sessions in whose box a letter is being composed, each with
+  // what waits until that's done: a failed send's text goes in last, so it stands
+  // in front of the others.
+  private readonly composing = new Map<string, { others: (() => void)[]; failed: (() => void)[] }>();
 
   get(id: string): Draft {
     return this.byId.get(id) ?? EMPTY;
@@ -59,6 +76,31 @@ export class Drafts {
     this.byId.set(id, { ...current, ...next(current) });
     for (const changed of this.listeners) {
       changed();
+    }
+  }
+
+  // compose says a letter is being composed in the session's box, by an input
+  // method or after a dead key, and composed that it's done or given up.
+  compose(id: string): void {
+    if (!this.composing.has(id)) {
+      this.composing.set(id, { others: [], failed: [] });
+    }
+  }
+
+  composed(id: string): void {
+    const waiting = this.composing.get(id);
+    this.composing.delete(id);
+    for (const go of [...(waiting?.others ?? []), ...(waiting?.failed ?? [])]) {
+      go();
+    }
+  }
+
+  // whenComposed is done once no letter is being composed in the session's box. A
+  // text put into the field before that would break the letter off.
+  async whenComposed(id: string, what: "others" | "failed" = "others"): Promise<void> {
+    for (let waiting = this.composing.get(id); waiting !== undefined; waiting = this.composing.get(id)) {
+      const queue = waiting[what];
+      await new Promise<void>((resolve) => queue.push(resolve));
     }
   }
 

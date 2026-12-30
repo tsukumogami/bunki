@@ -1,6 +1,6 @@
 import type { Anchor } from "./conversationOrder";
 import { warningsWith, type Draft } from "./drafts";
-import { besides, refused, withText } from "./MessageBox";
+import { besides, handedBack, refused } from "./MessageBox";
 import { share, type Sent, type Talk } from "./store";
 import type { Held } from "./types";
 
@@ -77,7 +77,7 @@ export class Kept {
     const why = refused(message.sentence ?? "", message.detail ?? "", message.may_have_arrived);
     this.changeDraft(id, (d) => {
       const { its, rest } = warningsWith(d.heldWarnings, message.text);
-      return { text: withText(d.text, message.text), warnings: [...d.warnings, ...besides(its, why), why], heldWarnings: rest };
+      return { ...handedBack(d, message.text), warnings: [...d.warnings, ...besides(its, why), why], heldWarnings: rest };
     });
     ask();
     return true;

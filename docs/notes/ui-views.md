@@ -1215,14 +1215,29 @@ pane close the menu as they come, since the menu would lie under them (`ui/src/c
 and not sent in its message box until the page is loaded again or its
 credential is refused, as after a bunki-core restart: `App.tsx` holds every
 session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
-its own. A draft is the text, whether its send is still unanswered, and the
-warnings that belong to the text, such as why bunki handed it back. So the text
-comes back with them, and a session opened again during its send doesn't offer
-the text a second time. Emptying the box drops its warnings, and so does
+its own. A draft is the text, the text of a send still unanswered (`onItsWay`),
+and the warnings that belong to the text, such as why bunki handed it back.
+
+The box is empty from the press on. "Sending: " and the text stand over the field, where
+"Sent: " and the text do afterwards, and whatever the box holds from then on is new, also
+the same words again. So no comparison of texts decides what's in the box: a message
+that was delivered or held changes nothing there (`answered` in `MessageBox.tsx`). Any
+other answer, a refused credential too, puts the sent text in front of what was typed
+since, a blank line between, or alone into an empty box or one that holds only white
+space. A held message handed back during the send goes in front of the typed text as
+well (`handedBack`), so the order is the failed text, the handed-back one, the typed one.
+When its text comes only after the send failed, it goes to the end, as at any other time.
+Nothing else is sent before the answer: Enter and the arrow do nothing and the words stay.
+The caret and a selection stay with their words, since the draft counts the characters
+put in front (`ahead`). While an input method or a dead key composes a letter, a text that
+comes back waits (`whenComposed` in `drafts.ts`), and the send counts as unanswered until
+it's in.
+
+Emptying the box drops its warnings, and so does
 pressing Send, which the person does having read them: a send that then fails
 puts its own there. A warning that the message may have arrived is the
 exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
-refusal or handed-back message with `may_have_arrived`. It stays through Send,
+refusal or handed-back message with `may_have_arrived`. It goes with the text through Send and comes back
 above the next refusal, because that refusal's "wasn't sent" is only about the
 last try. When both say the same sentence, only the last one shows. When the
 text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
