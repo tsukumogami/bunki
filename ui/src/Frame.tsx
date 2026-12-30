@@ -2,13 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { flushSync } from "react-dom";
 import { SETTLE_MS } from "./cardPlace";
 import { Covered, MenuOpen } from "./covered";
+import { ExpandContext } from "./ExpandButton";
 import { Folded } from "./folded";
 import { frameOf, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, USUAL, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
 import { pressed } from "./keys";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "./Menu";
-import { PANE, USUAL_PANE, paneOf, pressPane, readPane, writePane, type Covering, type PaneChoice } from "./paneShape";
+import { PANE, USUAL_PANE, arrangement, expandOf, paneOf, pressPane, readPane, writePane, type Arrangement, type Covering, type Expand, type PaneChoice } from "./paneShape";
 import { PaneButton, SidePane, type PaneTab } from "./SidePane";
 
 export type FrameStorage = Pick<Storage, "getItem" | "setItem">;
@@ -98,7 +99,7 @@ function windowWidth(): number {
 // The fold button is one element in every shape, which keeps its place on the
 // screen and the keyboard's focus. The main area stays mounted under a pane in its
 // place, so a conversation keeps where it was scrolled to and what's typed in it.
-export function Frame({ root, storage, top, menuOpen = false, band, place, items, find, list, main, pane: held, children }: Props) {
+export function Frame({ root, storage, top, menuOpen = false, band, place, items, find, list, main, pane: paneHolds, children }: Props) {
   const [width, setWidth] = useState(windowWidth);
   const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : read(storage, root) }));
   // A window that moves to another workspace takes that one's folds and widths.
@@ -126,9 +127,18 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
   if (covering === "opened" && pane.fits) {
     setCovering("none");
   }
-  const paneShown = held === undefined ? "none" : pane.shown;
+  const paneShown = paneHolds === undefined ? "none" : pane.shown;
   const covered = paneShown === "over";
   const beside = paneShown === "beside";
+
+  // before is what the button that expands the conversation comes back to: the
+  // last arrangement in this workspace that left the conversation less room.
+  const [before, setBefore] = useState<{ root: string | null; at: Arrangement } | null>(null);
+  const last = before !== null && before.root === root ? before.at : undefined;
+  const at = kept.root === root && paneHolds !== undefined ? arrangement(width, choice, covering) : undefined;
+  if (at !== undefined && (at.folded !== last?.folded || at.paneOpen !== last.paneOpen)) {
+    setBefore({ root, at });
+  }
 
   const change = useCallback(
     (next: Partial<Choice>) => {
@@ -314,6 +324,11 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
   // another view and sees to it.
   const drawnPane = useRef(paneShown);
   const paneFocused = useRef(false);
+  // opener is what the person pressed to open a pane that then covered the
+  // conversation. The focus goes back there from the pane, and after Escape from
+  // anywhere, if it's still there. escaped says that Escape was pressed.
+  const opener = useRef<HTMLElement | null>(null);
+  const escaped = useRef(false);
   useLayoutEffect(() => {
     if (drawnPane.current === paneShown) {
       return;
@@ -323,11 +338,29 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
       setRest(how ?? "all");
     }
     drawnPane.current = paneShown;
-    if (paneFocused.current || (paneShown === "over" && main.current?.contains(document.activeElement) === true)) {
+    const from = paneShown === "over" ? null : opener.current;
+    const lost = paneFocused.current || (paneShown === "over" && main.current?.contains(document.activeElement) === true);
+    if ((lost || escaped.current) && from !== null && document.contains(from) && !inHidden(from)) {
+      from.focus({ preventScroll: true });
+    } else if (lost) {
       paneButton.current?.focus();
     }
     paneFocused.current = false;
+    escaped.current = false;
+    if (paneShown !== "over") {
+      opener.current = null;
+    }
   }, [paneShown, main]);
+
+  // The button that expands the conversation goes when the window has no room for
+  // the list. The main area it stood in takes the focus then.
+  const expandFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (expandFocused.current) {
+      expandFocused.current = false;
+      main.current?.focus();
+    }
+  });
 
   // A press by key has a detail of 0 and lands on the control with the focus,
   // which hasn't moved.
@@ -352,7 +385,11 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
         return false;
       }
       const text = (event.target as { value?: unknown } | null)?.value;
-      return putAway("away") || ((typeof text !== "string" || text === "") && uncover());
+      if (putAway("away")) {
+        return true;
+      }
+      escaped.current = covered && (typeof text !== "string" || text === "");
+      return escaped.current && uncover();
     };
   });
   useEffect(() => {
@@ -437,12 +474,27 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
   }));
   const start = places.find((item) => item.name === "new");
 
-  const onPaneButton = () => {
+  // onPaneButton is a press on the title bar's button, which folds an open pane
+  // too. from is what the person pressed, for the focus to go back to. Anything
+  // else that opens the pane, as a row could, needs a way that only opens it and
+  // sets opener as here.
+  const onPaneButton = (from: HTMLElement | null) => {
     const next = pressPane(width, choice, covering);
+    opener.current = next.covering === "opened" ? from : null;
     setCovering(next.covering);
     if (next.paneOpen !== choice.paneOpen) {
       change({ paneOpen: next.paneOpen });
     }
+  };
+  const expanding = {
+    expand: expandOf(width, choice, covering, last),
+    onPress: (expand: Expand) => {
+      setCovering("none");
+      change(expand.to);
+    },
+    onFocusGone: () => {
+      expandFocused.current = true;
+    },
   };
   // The pane beside the conversation keeps the width it's shown at while the
   // person moves the list's edge, which stops where the conversation has its
@@ -461,7 +513,7 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
     <div className="layout" ref={layout} onClickCapture={notePress}>
       <header className={over ? "topbar over" : "topbar"} ref={topbar} onClickCapture={() => void putAway("away")}>
         {top}
-        {held !== undefined && <PaneButton open={paneShown !== "folded"} onPress={onPaneButton} button={paneButton} />}
+        {paneHolds !== undefined && <PaneButton open={paneShown !== "folded"} onPress={() => onPaneButton(paneButton.current)} button={paneButton} />}
       </header>
       <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < LIST.usual ? " snug" : ""}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
@@ -494,14 +546,16 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
       <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
         <Covered value={over || covered}>
           <MenuOpen value={menuOpen}>
-            <Folded value={!listShown}>{children}</Folded>
+            <Folded value={!listShown}>
+              <ExpandContext value={expanding}>{children}</ExpandContext>
+            </Folded>
           </MenuOpen>
         </Covered>
       </main>
-      {held !== undefined && paneShown !== "folded" && (
+      {paneHolds !== undefined && paneShown !== "folded" && (
         <SidePane
-          tabs={held.tabs}
-          session={held.session}
+          tabs={paneHolds.tabs}
+          session={paneHolds.session}
           over={covered}
           covered={over}
           onSize={() => setCovering(covered ? "none" : "enlarged")}
