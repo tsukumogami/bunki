@@ -666,13 +666,13 @@ test("in a low window only the page's own listed rules are let through: any othe
   }
   // A listed rule passes whole, under its own condition and selector, and no other way.
   const field = ".message-field textarea";
-  const fewer = "max-height: calc(45vh - 88px)";
+  const fewer = "max-height: calc(45vh - 112px)";
   assert.doesNotThrow(() => read(scrolls, field, fewer));
   refused(other, field, fewer);
   refused(scrolls, ".message-box textarea", fewer);
   refused(scrolls, `${field},\n  .permission-deny`, fewer);
   refused(scrolls, field, `${fewer};\n    color: transparent`);
-  refused(scrolls, field, "max-height: calc(5vh - 88px)");
+  refused(scrolls, field, "max-height: calc(5vh - 112px)");
   const room = "flex: none;\n    height: 2.5rem;\n    content: \"\"";
   assert.doesNotThrow(() => read(scrolls, ".conversation-foot::after", room));
   refused(other, ".conversation-foot::after", room);
