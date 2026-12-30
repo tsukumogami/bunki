@@ -578,12 +578,14 @@ func TestStraceAllowList(t *testing.T) {
 		`117   execve("/tmp/koto-bin/koto", ["koto", "wait", "show", "--harness-session", "s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
 		`118   execve("/tmp/koto-bin/koto", ["koto", "wait", "show", "anchor-s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
 		`119   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "get", "s1"], 0xc000 /* 5 vars */) = 0`,
+		`121   execve("/tmp/koto-bin/koto", ["koto", "decisions", "history", "--", "anchor-s1/000000000001"], ["HOME=/h", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		`122   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "bunki", "--by", "person:owner", "--option=Yes", "--", "anchor-s1", "000000000001"], ["HOME=/h", "KOTO_SESSION_BACKEND=cloud", "KOTO_SESSION_CLOUD_BUCKET=b"]) = 0`,
 		`111   execve("/tmp/bin/niwa", ["niwa", "lineage", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`112   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--", "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
 	problems, cleanShapes := traceProblems(clean, rule)
-	if len(problems) != 0 || len(cleanShapes) != 18 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the nine niwa shapes and koto's nine", problems, cleanShapes)
+	if len(problems) != 0 || len(cleanShapes) != 20 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the nine niwa shapes and koto's eleven", problems, cleanShapes)
 	}
 	// The every-shape-seen rule: the clean trace runs every shape but the
 	// two not yet called, which passes; a trace that also runs either of
@@ -607,7 +609,7 @@ func TestStraceAllowList(t *testing.T) {
 			t.Logf("ran %s: %s", name, p[0])
 		}
 	}
-	for _, drop := range []string{"cleanup --json -- <session-id>", leaseShape, needsShape, contentShape, waitShape, nameWaitShape, modeShape} {
+	for _, drop := range []string{"cleanup --json -- <session-id>", leaseShape, needsShape, contentShape, historyShape, answerShape, waitShape, nameWaitShape, modeShape} {
 		kept := slices.DeleteFunc(slices.Clone(cleanShapes), func(s string) bool { return s == drop })
 		if p := shapesSeenProblems(kept); len(p) != 1 {
 			t.Errorf("a run without %q gave %q from the every-shape-seen rule, want one problem", drop, p)
@@ -621,7 +623,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 18 {
+	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 20 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
 	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, rule); len(problems) == 0 {
@@ -659,6 +661,15 @@ func TestStraceAllowList(t *testing.T) {
 		"an auto dispatch in bypass mode":        `108   execve("/tmp/bin/niwa", ["niwa", "dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "bypassPermissions", "--environment", "-", "--", "x"], 0xc000 /* 5 vars */) = 0`,
 		"a release under an anchor":              `109   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--release"], ["HOME=/h", "KOTO_ANCHOR=anchor-x", "KOTO_SESSION_BACKEND=local"]) = 0`,
 		"a listing with a session id":            `109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], ["HOME=/h", "KOTO_SESSION_ID=s2", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		"a history read with store settings":     `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "history", "--", "anchor-s1/000000000001"], ["HOME=/h", "KOTO_SESSION_BACKEND=cloud"]) = 0`,
+		"a history read with a flag more":        `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "history", "--all", "--", "anchor-s1/000000000001"], 0xc000 /* 5 vars */) = 0`,
+		"an answer on the local backend":         `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "bunki", "--by", "person:owner", "--option=Yes", "--", "anchor-s1", "000000000001"], ["HOME=/h", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		"an answer with another session setting": `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "bunki", "--by", "person:owner", "--option=Yes", "--", "anchor-s1", "000000000001"], ["HOME=/h", "KOTO_SESSION_BACKEND=cloud", "KOTO_SESSION_CLOUD_BUCKET=b", "KOTO_SESSION_ID=s2"]) = 0`,
+		"an answer under an anchor":              `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "bunki", "--by", "person:owner", "--option=Yes", "--", "anchor-s1", "000000000001"], ["HOME=/h", "KOTO_SESSION_BACKEND=cloud", "KOTO_SESSION_CLOUD_BUCKET=b", "KOTO_ANCHOR=anchor-x"]) = 0`,
+		"an answer of the person's own words":    `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "bunki", "--by", "person:owner", "--text=Yes", "--", "anchor-s1", "000000000001"], 0xc000 /* 5 vars */) = 0`,
+		"an answer with its option apart":        `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "bunki", "--by", "person:owner", "--option", "Yes", "--", "anchor-s1", "000000000001"], 0xc000 /* 5 vars */) = 0`,
+		"an answer as another program":           `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "other", "--by", "person:owner", "--option=Yes", "--", "anchor-s1", "000000000001"], 0xc000 /* 5 vars */) = 0`,
+		"an answer by another":                   `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "answer", "--program", "bunki", "--by", "agent", "--option=Yes", "--", "anchor-s1", "000000000001"], 0xc000 /* 5 vars */) = 0`,
 		"koto on the cloud backend":              `109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], ["HOME=/h", "KOTO_SESSION_BACKEND=cloud"]) = 0`,
 	} {
 		problems, _ := traceProblems(clean+"\n"+planted, rule)
@@ -695,7 +706,7 @@ func TestStraceAllowList(t *testing.T) {
 		`120   bind(4, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0`,
 		`120   listen(4, 128)                  = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 18 {
+	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 20 {
 		t.Fatalf("a run's own binds and listens, and niwa's connects, gave %q, shapes %q, want no problems", problems, shapes)
 	}
 	for name, planted := range map[string]string{

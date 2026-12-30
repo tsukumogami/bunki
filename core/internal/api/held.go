@@ -312,8 +312,12 @@ func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
 		if h != nil {
 			f.Card, f.Question = h.Card(t.Entry.ID), h.Question(t.Entry.ID)
 		}
+		marked := read[i].Wait != nil && read[i].Wait.Card
+		if marked && f.Card != nil && read[i].Wait.Tool != f.Card.Tool {
+			// Another request took the place of the one the mark names.
+			out.Changed = true
+		}
 		if !owned {
-			marked := read[i].Wait != nil && read[i].Wait.Card
 			out.Changed = out.Changed || marked != (f.Card != nil)
 			if f.Card == nil {
 				f.Notice = marks.NoticeFor(t, read[i], s.handOff())

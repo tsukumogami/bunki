@@ -16,12 +16,12 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABLE, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
+import { ran } from "./calls";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { FIND } from "../src/FindField";
 import { PANE_EDGE } from "../src/Frame";
 import { closingLine, CLOSING_TICKS, NEW_SESSION, NO_SESSIONS } from "../src/Overview";
-import { age } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { UNREADABLE_END } from "../src/NewTask";
 import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
@@ -438,7 +438,6 @@ test("on opening, the main area shows Overview: the counts and every session, an
       ["Waiting on you", "In progress", "Replied"],
     );
     assert.deepEqual(names(root), ["asks (koto)", "busy (tsuku)", "turn (tsuku)"], "with two workspaces each name says its own");
-    assert.equal(age(ago(3), Date.now()), "3h", "the age is the rail's own");
     assert.equal(countText(root), "1", "the count over the list is the same");
     // The mark is the one the rail draws: a shape hidden from assistive
     // technology.
@@ -858,7 +857,7 @@ test("a start's Started notice shows in the session it opens until the session's
     // The session's first update is what replaces it.
     core.items.set("started-1", [
       { id: "p1", kind: "prompt", text: "Tidy the notes." },
-      { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+      ran("b1", "Read", "Read"),
     ]);
     await tick(t, POLL_MS);
     assert.ok(!shownStarted(root), main(root).textContent);
@@ -1695,9 +1694,9 @@ test("in an entry of Overview the name is one line, whole in its title where it'
 });
 
 // What the browser computes is checked in the installed-app test. Here the
-// stylesheet's own rules are read, so a rule that drops the outline, gives
-// the third column its width back or puts gold on Overview fails
-// without a window.
+// stylesheet's own rules are read, so a rule that drops the outline, declares
+// more than the layout's two columns or puts gold on Overview fails without a
+// window. The pane's column is Frame.tsx's to set.
 test("the stylesheet: outlines, the two columns, the title's size, and no gold on the wordmark or Overview", () => {
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
@@ -1736,8 +1735,10 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   for (const r of rules) {
     for (const d of r.declarations) {
       if (["outline", "outline-width", "outline-style", "outline-color"].includes(d.property)) {
-        // The main area takes focus only from the page, to hand it on.
-        const taken = /^(none|0)\b/.test(d.value) && !r.selectors.every((s) => s === ".main:focus");
+        // The main area takes focus only from the page, to hand it on. The
+        // header's menu itself is no control and only takes the focus for the
+        // arrows; Tab never reaches it (moremenu.test.tsx).
+        const taken = /^(none|0)\b/.test(d.value) && !r.selectors.every((s) => s === ".main:focus" || s === ".more-menu:focus");
         const clear = /\btransparent\b/.test(d.value) && !r.selectors.every((s) => CLEAR.has(s));
         assert.ok(!taken && !clear, `${r.selectors.join(", ")} takes the outline away`);
       }
@@ -1748,6 +1749,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
     }
   }
   assert.equal(value(".main:focus", "outline"), "none");
+  assert.equal(value(".more-menu:focus", "outline"), "none");
   assert.equal(value(".main:focus-visible", "outline"), undefined);
 
   // Two columns. Frame.tsx sets a third for the pane beside a conversation.
@@ -1762,8 +1764,8 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
 
   // The selected session's title.
-  assert.equal(value(".conversation h2", "font-size"), "var(--t-name)");
-  assert.equal(value(".conversation h2", "line-height"), "var(--lh-name)");
+  assert.equal(value(".conversation-head .head-name", "font-size"), "var(--t-name)");
+  assert.equal(value(".conversation-head .head-name", "line-height"), "var(--lh-name)");
   const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
   const token = (name: string) => tokens.light.get(name)?.value;
   assert.equal(token("--t-name"), "17px");
@@ -1808,7 +1810,7 @@ test("Overview shows each session at its turn with its closing message's last li
     { id: "p1", kind: "prompt", text: "Write the guide.", request: true },
     { id: "c1", kind: "closing", text: "An old answer." },
     { id: "p2", kind: "prompt", text: "Go on." },
-    { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    ran("b1", "Read", "Read"),
     { id: "c2", kind: "closing", text: "The first draft is pushed.\n\nTell me which of the three install paths to lead with.\n\n" },
   ]);
   await withPage(t, core, async (root) => {

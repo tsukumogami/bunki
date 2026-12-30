@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type WaitResult } from "./api";
 import { KeyedPoller, realClock, type Clock } from "./poller";
-import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
+import { ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
 import { clock, dateWords, sameDay, timeWords } from "./times";
-import type { Elsewhere, ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
+import { asksPermission } from "./toolWords";
+import type { Elsewhere, ModeDoc, Need, NeedKind, TaskEntry, Wait, WaitDoc, WaitItem } from "./types";
 
 // WAIT_CYCLE_MS is how often each stopped session's wait is read.
 export const WAIT_CYCLE_MS = 5000;
@@ -335,7 +336,7 @@ export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 //   - pending: no wait answer yet, or one with nothing armed (not armed, or
 //     a wait that is null or ended) and no mode answer yet. The harness
 //     mark and no line.
-// items and recorded are the whole wait, for the selected session's header.
+// items and recorded are the whole wait, for the selected session's conversation.
 // sentence is the state in one sentence, for a place with room for no more, as
 // Overview's entries: what the session asks (asksSentence), what it goes on
 // after (goesOnSentence), or that nothing will wake it (STUCK_SENTENCE). A wait
@@ -522,19 +523,29 @@ export function waitedWords(seconds: number): Waited | undefined {
 
 export const STUCK_SENTENCE = "Stopped, and nothing is set to wake it.";
 
-// needSentences say what a need asks, and holdSentences what a harness hold
-// does. The question itself is on the Waiting screen.
+// needSentences say what a need asks. The question itself is on the Waiting
+// screen.
 const needSentences: Record<NeedKind, string> = {
   ask: "Asks you a question.",
   action: "Asks you to do something.",
   check: "Asks you to check something.",
   review: "Asks you for a review.",
 };
-export const holdSentences: Record<string, string> = {
-  permission: "Asks for permission.",
-  question: "Asks you a question.",
-  dialog: "Shows a dialog that waits for your answer.",
-};
+
+// holdSentence says what a harness hold asks: a permission, with what it's for
+// when bunki holds the request, a question or a dialog. Undefined for a kind the
+// page doesn't know.
+export function holdSentence(wait: Wait | undefined): string | undefined {
+  switch (wait?.kind) {
+    case "permission":
+      return asksPermission(wait.tool);
+    case "question":
+      return needSentences.ask;
+    case "dialog":
+      return "Shows a dialog that waits for your answer.";
+  }
+  return undefined;
+}
 
 // asksSentence is what a session asks with the need of this identity, when an ok
 // needs answer says its kind; undefined when none does.
@@ -590,9 +601,35 @@ export function goesOnSentence(open: readonly WaitItem[], ctx: WaitContext): str
   return after === undefined ? undefined : cutLine(`Goes on by itself ${after}.`);
 }
 
-// neededBy is koto's identity for each question a wait is still on. An item may
-// name several, some of them answered: when the wait read lists any of them as
-// open, those are the ones it's on, and else all it names.
+// answered says that koto's wait has a question of the person's as closed while an
+// older needs answer still has it. Beside a wait koto lists every open question of
+// the session's run that was raised with a kind, and only those have choices. Of
+// a question without choices, or one put straight to another session, the list
+// says nothing.
+function answered(id: string, doc: WaitDoc, needs: NeedsByTop | undefined): boolean {
+  const asked = needText(id, needs);
+  return asked !== undefined && asked.choices.length > 0 && doc.needs !== undefined && !doc.needs.some((n) => n.identity === id);
+}
+
+// withoutAnswered is a wait answer whose unmet need items don't name the person's
+// answered questions beside others they're still on. An item that names nothing
+// else keeps them until the needs answer says they're settled. The count doesn't
+// go by this: a question stays counted as long as the needs answer has it.
+function withoutAnswered(doc: WaitDoc, needs: NeedsByTop | undefined): WaitDoc {
+  if (doc.wait === null || doc.wait === undefined) {
+    return doc;
+  }
+  const items = doc.wait.items.map((item) => {
+    const left = item.needs?.filter((id) => !answered(id, doc, needs)) ?? [];
+    return item.kind === "need" && unmet(item) && left.length > 0 ? { ...item, needs: left } : item;
+  });
+  return { ...doc, wait: { ...doc.wait, items } };
+}
+
+// neededBy is koto's identity for the questions that say whose answer a wait needs.
+// An item may name several, some of them answered: when the wait read lists any of
+// them as open, it's those, and else all it names. An open one raised without a
+// kind is never listed, so beside a listed one it's left out here.
 export function neededBy(given: WaitRead | undefined): string[] {
   const read = given?.state === "failed" ? given.last : given;
   if (read?.state !== "read") {
@@ -678,7 +715,7 @@ function harnessHold(t: TaskEntry, ctx: WaitContext): SessionWait {
   const tagged = (t.dialog_needs ?? []).find((id) => needText(id, ctx.needs) !== undefined);
   const kind = t.wait?.kind;
   const words = kind !== undefined && Object.hasOwn(holdWords, kind) ? (holdWords[kind] as string) : WAITING_ON_YOU;
-  const asks = tagged !== undefined ? asksSentence(tagged, ctx) : kind !== undefined && Object.hasOwn(holdSentences, kind) ? holdSentences[kind] : undefined;
+  const asks = tagged !== undefined ? asksSentence(tagged, ctx) : holdSentence(t.wait);
   return { kind: "hold", mark: "waiting", line: cutLine(tagged === undefined ? words : needLine(tagged, ctx)), sentence: asks };
 }
 
@@ -706,27 +743,27 @@ function leadLine(open: readonly WaitItem[], ctx: WaitContext, max: number = LIN
   return cutLine(more > 0 ? `${itemWords(lead, ctx)} +${more} ${MORE}` : itemWords(lead, ctx), max);
 }
 
-// HEADER_ITEMS is how many of a wait's items the header lists; the rest
+// WAIT_ITEMS is how many of a wait's items the conversation lists; the rest
 // are counted on one "+N more" line, so a wait koto records with many items
-// can't push the conversation down the window.
-export const HEADER_ITEMS = 8;
+// can't push the messages far up the window.
+export const WAIT_ITEMS = 8;
 
-// whole is the header's list of a wait's items, those that still hold it first,
-// in the line's order, then the met and the settled ones with " (done)", at most
-// HEADER_ITEMS of them and a "+N more" line for the rest, and when it was
+// whole is the conversation's list of a wait's items, those that still hold it
+// first, in the line's order, then the met and the settled ones with " (done)", at most
+// WAIT_ITEMS of them and a "+N more" line for the rest, and when it was
 // recorded.
 function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
   const open = openItems(ordered, ctx);
   const all = [...open, ...ordered.filter((i) => !open.includes(i))];
-  const items = all.slice(0, HEADER_ITEMS).map((i) => {
+  const items = all.slice(0, WAIT_ITEMS).map((i) => {
     const words = itemWords(i, ctx);
     return cutLine(unmet(i) || words === QUESTION_DONE ? words : `${words} ${DONE}`);
   });
-  if (all.length > HEADER_ITEMS) {
-    items.push(`+${all.length - HEADER_ITEMS} ${MORE}`);
+  if (all.length > WAIT_ITEMS) {
+    items.push(`+${all.length - WAIT_ITEMS} ${MORE}`);
   }
-  const ago = age(recordedAt, ctx.now);
-  return ago === "" ? { items } : { items, recorded: `${RECORDED} ${ago}` };
+  const ago = waitedWords((ctx.now - Date.parse(recordedAt)) / 1000);
+  return ago === undefined ? { items } : { items, recorded: `${RECORDED} ${ago.short}` };
 }
 
 // unarmedLine is the line of a session that isn't interactive and stopped
@@ -813,7 +850,7 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
   if (read.state !== "read") {
     return { kind: "cant_tell", line: CANT_TELL };
   }
-  const doc = read.doc;
+  const doc = withoutAnswered(read.doc, ctx.needs);
   switch (doc.status) {
     case "update_koto":
       return { kind: "cant_tell", line: CANT_TELL_UPDATE };

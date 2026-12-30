@@ -784,12 +784,11 @@ const SMALLEST = 12;
 const BAR_WORDS = [".icon-word", ".menu-badge", ".rail-count"];
 
 // The selectors that draw in a bundled typeface: machine values
-// (folders, repositories, counts, tool lines and a command's text) in the
+// (folders, repositories, counts and a command's text) in the
 // code face, and the wordmark in the display face. All other text is the
 // system's typeface.
 export const MACHINE = new Set([
   "code",
-  ".burst",
   ".make-folder",
   ".make-repo-name",
   ".task-folded",

@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Check } from "./Check";
 import { Mark } from "./Mark";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP, type StepLineState } from "./StepLine";
 import { stepWords } from "./stepWords";
@@ -35,7 +36,7 @@ export function StepsTab({ steps, lost, onGone, now = Date.now(), timeZone }: Pr
   if (steps.status !== "running") {
     return <p className="pane-note">{steps.status === "none" ? NO_STEPS : UNREADABLE_STEP}</p>;
   }
-  return steps.runs.map((run, i) => <Run key={run.id} run={run} first={i === 0} several={steps.runs.length > 1} rows={{ pointed, setPointed, onGone, now, timeZone }} />);
+  return steps.runs.map((run) => <Run key={run.id} run={run} several={steps.runs.length > 1} rows={{ pointed, setPointed, onGone, now, timeZone }} />);
 }
 
 // Rows is what every row of the tab is given.
@@ -49,7 +50,7 @@ interface Rows {
 
 // Run is one workflow's list. Its name stands over it when there are several,
 // and a screen reader hears it with the list either way.
-function Run({ run, first, several, rows }: { run: StepRun; first: boolean; several: boolean; rows: Rows }) {
+function Run({ run, several, rows }: { run: StepRun; several: boolean; rows: Rows }) {
   // The last step entered is the current one. Without a history the current one
   // is known all the same, but not when it was entered.
   const entered = run.history ?? [];
@@ -61,7 +62,7 @@ function Run({ run, first, several, rows }: { run: StepRun; first: boolean; seve
       <ol className="step-rows" aria-label={`Steps of ${run.id}`}>
         {steps.map((step, i) => (
           // Steps repeat names and times, so the position is the key.
-          <Row key={i} state={step.state} at={step.at} current={i === steps.length - 1} up={!first || i > 1} rows={rows} />
+          <Row key={i} state={step.state} at={step.at} current={i === steps.length - 1} rows={rows} />
         ))}
       </ol>
     </section>
@@ -70,9 +71,8 @@ function Run({ run, first, several, rows }: { run: StepRun; first: boolean; seve
 
 // Row is one step: a tick, or the working mark for the current one, the step in
 // words and when it was entered. Its name as koto has it and the time in full
-// show by pointer and by key, over the row but for the two at the top, so they
-// never make the pane scroll.
-function Row({ state, at, current, up, rows }: { state: string; at: string | undefined; current: boolean; up: boolean; rows: Rows }) {
+// show by pointer and by key, where put has them.
+function Row({ state, at, current, rows }: { state: string; at: string | undefined; current: boolean; rows: Rows }) {
   const { pointed, setPointed, onGone, now, timeZone } = rows;
   const id = useId();
   const [focused, setFocused] = useState(false);
@@ -92,6 +92,30 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
       setPointed((was) => (was === id ? null : was));
     };
   }, [id, setPointed]);
+  // Where the words stand is measured: as they come, whenever the row is drawn
+  // again, since the list may have changed over it, and as the pane scrolls or
+  // gets another size. By key a row has the focus before it's scrolled to.
+  const tip = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (told) {
+      put(row.current, tip.current);
+    }
+  });
+  useLayoutEffect(() => {
+    const pane = row.current?.closest(".pane-body");
+    if (!told || pane === null || pane === undefined) {
+      return;
+    }
+    const again = () => put(row.current, tip.current);
+    pane.addEventListener("scroll", again);
+    // The tests' DOM has no ResizeObserver of its own.
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
+    sizes?.observe(pane);
+    return () => {
+      pane.removeEventListener("scroll", again);
+      sizes?.disconnect();
+    };
+  }, [told]);
   const words = stepWords(state);
   return (
     <li
@@ -112,7 +136,7 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
           {timeWords(at, now, timeZone)}
         </time>
       )}
-      <span className={up ? "head-tip step-tip up" : "head-tip step-tip"} role="tooltip" id={`${id}raw`} hidden={!told}>
+      <span className="head-tip step-tip" ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
         {state}
         {at !== undefined && <span className="step-full">{fullWords(at, timeZone)}</span>}
       </span>
@@ -120,13 +144,31 @@ function Row({ state, at, current, up, rows }: { state: string; at: string | und
   );
 }
 
+// put places a row's words over it where the pane (SidePane's .pane-body, which
+// scrolls) has room there, else under it, and where neither side has room over the
+// row itself, inside what the pane shows, but for words higher than all of that,
+// which stand out below.
+// The pane would cut off what stands out of its top, and scroll for what stands
+// out below. The page's CSP takes no style attribute, so it's set here.
+function put(row: HTMLElement | null, tip: HTMLElement | null): void {
+  const pane = row?.closest(".pane-body");
+  if (row === null || tip === null || pane === null || pane === undefined || typeof row.getBoundingClientRect !== "function") {
+    return;
+  }
+  const [at, room, { height }] = [row.getBoundingClientRect(), pane.getBoundingClientRect(), tip.getBoundingClientRect()];
+  const [over, under] = [at.top - room.top, room.bottom - at.bottom];
+  const top = over >= height ? at.top - height : under >= height ? at.bottom : over > under ? room.top : Math.max(room.top, room.bottom - height);
+  const to = `${top - at.top}px`;
+  if (tip.style.top !== to) {
+    tip.style.top = to;
+  }
+}
+
 // Tick is drawn like a mark, for a step that's done.
 function Tick() {
   return (
     <span className="mark compact step-done">
-      <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <Check className="mark-shape" />
     </span>
   );
 }

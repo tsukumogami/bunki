@@ -11,11 +11,13 @@ import { SETTLE_MS } from "../src/cardPlace";
 import { FIND } from "../src/FindField";
 import { EDGE, PANE_EDGE } from "../src/Frame";
 import { FRAME_KEY, readFrame, USUAL, writeFrame } from "../src/frameShape";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import { readPane, USUAL_PANE, writePane } from "../src/paneShape";
 import type { Bridge } from "../src/notify";
 import type { PresenceHost } from "../src/presence";
 import { BACK, ENLARGE, FOLD_PANE, OPEN_PANE } from "../src/SidePane";
 import { elements, type FakeElement, FakeEvent } from "./dom";
+import { chooseIn, dots, menuItem } from "./menu";
 import { byClass, Core, memory, one, type Page, same, shown, task, withPage, WS } from "./framepage";
 
 const OTHER = "/work/other";
@@ -263,6 +265,104 @@ test("Escape puts away a list, then goes back from the pane, then leaves the con
     same(page.focused, button(page), "the focus went with the pane");
     await key(button(page), page, "Escape");
     assert.equal(page.view, "overview");
+  });
+});
+
+test("Escape closes the title bar's menu before it goes back from the enlarged pane", async () => {
+  await withSession(1600, async (page) => {
+    await page.click(size(page));
+    assert.equal(look(page), "over");
+    const name = one(page.root, "topbar-workspace");
+    await page.click(name);
+    const menus = () => byClass(page.root, "workspace-menu").length;
+    assert.equal(menus(), 1);
+    await key(name, page, "Escape");
+    assert.deepEqual([menus(), look(page)], [0, "over"]);
+    await key(name, page, "Escape");
+    assert.deepEqual([look(page), page.view], ["beside", "conversation"]);
+  });
+});
+
+test("Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed", async () => {
+  const made = new Core();
+  const usual = made.fetch;
+  const answers: ((response: Response) => void)[] = [];
+  Reflect.set(made, "fetch", (input: string, init?: RequestInit) => (input.endsWith("/remove") ? new Promise<Response>((done) => void answers.push(done)) : usual(input, init)));
+  await withSession(1600, async (page) => {
+    const name = one(page.root, "topbar-workspace");
+    // The menus open, the question's answers and its card.
+    const there = () => ["workspace-menu", "remove-danger", "remove-card"].map((c) => byClass(page.root, c).length);
+    const up = () => page.send(name, new FakeEvent("keyup", { key: "Escape" }));
+    const closes = async (asking: number) => {
+      await page.click(name);
+      assert.deepEqual(there(), [1, asking, 1]);
+      await key(name, page, "Escape");
+      assert.deepEqual(there(), [0, asking, 1]);
+      await page.send(name, new FakeEvent("keydown", { key: "Escape", repeat: true }));
+      assert.deepEqual(there(), [0, asking, 1], "held down it does nothing more");
+      await up();
+    };
+    try {
+      await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
+      await closes(1);
+      await key(name, page, "Escape");
+      await up();
+      assert.deepEqual(there(), [0, 0, 0], "the next one is the question's");
+      assert.equal(answers.length, 0, "no removal was sent");
+      await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
+      await page.click(one(page.root, "remove-danger"));
+      await closes(0);
+      await key(name, page, "Escape");
+      assert.deepEqual([...there(), page.view], [0, 0, 1, "conversation"], "the removal goes on");
+      assert.equal(answers.length, 1);
+    } finally {
+      // Unanswered, it would keep the test's process there until its time limit,
+      // also when the test fails.
+      await act(async () => answers.forEach((answer) => answer(new Response("{}", { status: 500 }))));
+    }
+  }, { core: made });
+});
+
+test("a pane in the conversation's place closes the header's menu, and Escape goes back from it before it answers the question whether to remove the session", async () => {
+  await withSession(1600, async (page) => {
+    const opener = dots(main(page));
+    assert.ok(opener);
+    await page.click(opener);
+    assert.ok(menuItem(main(page), ASK_REMOVE) !== undefined);
+    // A click alone, as a screen reader's, which doesn't close a menu itself.
+    await page.click(size(page));
+    assert.equal(look(page), "over");
+    assert.ok(menuItem(main(page), ASK_REMOVE) === undefined, "the menu stayed open under the pane");
+    await key(size(page), page, "Escape");
+    assert.deepEqual([look(page), page.view], ["beside", "conversation"]);
+
+    await chooseIn(main(page), ASK_REMOVE, (el) => page.click(el));
+    const asks = () => byClass(main(page), "remove-danger").length;
+    assert.equal(asks(), 1);
+    await page.click(size(page));
+    await key(size(page), page, "Escape");
+    assert.deepEqual([look(page), asks()], ["beside", 1], "one press gave the place back and called the removal off");
+    await key(button(page), page, "Escape");
+    assert.deepEqual([asks(), page.view], [0, "conversation"]);
+  });
+});
+
+test("with the question under a pane Escape in the search empties that, and the question takes the Escape after the pane's", async () => {
+  await withSession(1600, async (page) => {
+    await chooseIn(main(page), ASK_REMOVE, (el) => page.click(el));
+    const asks = () => byClass(main(page), "remove-danger").length;
+    await page.click(size(page));
+    assert.deepEqual([look(page), asks()], ["over", 1]);
+    const field = elements(page.side).find((e) => e.localName === "input" && (e.getAttribute("aria-label") === FIND || e.getAttribute("placeholder") === FIND)) as FakeElement;
+    Reflect.set(field, "value", "on");
+    await page.send(field, new FakeEvent("input"));
+    await key(field, page, "Escape");
+    assert.equal(Reflect.get(field, "value"), "", "the search kept its word");
+    assert.deepEqual([look(page), asks()], ["over", 1], "a question nobody sees was called off");
+    await key(field, page, "Escape");
+    assert.deepEqual([look(page), asks()], ["beside", 1]);
+    await key(field, page, "Escape");
+    assert.deepEqual([asks(), page.view], [0, "conversation"]);
   });
 });
 
@@ -580,8 +680,8 @@ test("a window that changes its workspace takes that one's pane, and leaves noth
       assert.equal(look(page), "over");
       const change = async (root: string) => {
         await page.click(one(page.root, "topbar-workspace"));
+        await page.click(byClass(one(page.root, "workspace-menu"), "more-item").find((e) => e.getAttribute("title") === root) as FakeElement);
         assert.equal(look(page), "none");
-        await page.click(byClass(page.root, "chooser-choice").find((e) => e.getAttribute("title") === root) as FakeElement);
       };
       await change(OTHER);
       await page.click(page.row("three"));

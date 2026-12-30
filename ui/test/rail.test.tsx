@@ -13,7 +13,6 @@ import { App } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import {
-  age,
   arrange,
   goneLast,
   needsBand,
@@ -767,21 +766,6 @@ test("a chain 50 deep draws 50 levels", async () => {
 });
 
 test("ages read now, minutes, hours and days, in entries and rows alike", async () => {
-  assert.equal(age(ago(30 * SECOND), NOW), "now");
-  assert.equal(age(ago(59 * SECOND), NOW), "now");
-  assert.equal(age(ago(MINUTE), NOW), "1m");
-  assert.equal(age(ago(9 * MINUTE), NOW), "9m");
-  assert.equal(age(ago(59 * MINUTE + 59 * SECOND), NOW), "59m");
-  assert.equal(age(ago(HOUR), NOW), "1h");
-  assert.equal(age(ago(3 * HOUR), NOW), "3h");
-  assert.equal(age(ago(23 * HOUR + 59 * MINUTE), NOW), "23h");
-  assert.equal(age(ago(DAY), NOW), "1d");
-  assert.equal(age(ago(2 * DAY), NOW), "2d");
-  assert.equal(age(ago(400 * DAY), NOW), "400d");
-  assert.equal(age(null, NOW), "", "no creation time");
-  assert.equal(age("not a time", NOW), "", "a time the page can't read");
-  assert.equal(age(ago(-HOUR), NOW), "now", "a time ahead of now");
-
   const tasks = [
     task("s30", { mark: "your_turn", created: ago(30 * SECOND) }),
     task("m9", { mark: "your_turn", created: ago(9 * MINUTE) }),

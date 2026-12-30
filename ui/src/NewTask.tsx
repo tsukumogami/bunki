@@ -350,16 +350,17 @@ interface Props {
   // problems are the last session list's. One naming the chosen workspace's
   // folder says niwa can't read it, or only its session records.
   problems?: Problem[] | undefined;
-  // turn is the turn of the page's timer that list was asked for in. One asked
-  // for over a workspaces document has the turn of the list before it.
-  turn?: number | undefined;
   // toMake goes up each time the person asks for the form to make a workspace
   // in: More options, which holds that, opens then.
   toMake?: number | undefined;
-  // setupReads goes up each time the desktop app has checked the setup
+  // setupReads goes up with each of the page's own reads of the workspaces
+  // (workspaceReads.ts), each time the desktop app has checked the setup
   // again, and when a workspace the document lacks can be read again: the
   // form then reads the workspaces document again, keeping what was typed.
   setupReads?: number | undefined;
+  // keepsForm says nobody asked for that read. One that finds niwa not ready
+  // then leaves an open form as it is.
+  keepsForm?: boolean | undefined;
   // onSetupRead is called when the read setupReads asked for is over, with
   // its document, or null when it got none.
   onSetupRead?: ((doc: Workspaces | null) => void) | undefined;
@@ -380,7 +381,7 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], turn = 0, toMake = 0, setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], toMake = 0, setupReads = 0, keepsForm = false, onSetupRead, bridge }: Props) {
   // readWorkspaces reads the workspaces document. An answer older than one
   // already taken gives that one instead, so it undoes nothing. out counts the
   // reads under way.
@@ -707,18 +708,26 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     };
   }, [fetchFn, readWorkspaces, showWorkspaces]);
 
-  // After a new setup check the workspaces are read again; a read that fails
-  // leaves the last document.
+  // After a new setup check, and each time the page reads them again by itself,
+  // the workspaces are read again; a read that fails leaves the last document.
+  // One the open form is kept from counts as failed, so it's made again.
+  const keeps = useRef(false);
+  keeps.current = keepsForm && !hidden && workspaces !== null && !niwaNotReady(workspaces);
   useEffect(() => {
     if (setupReads === 0) {
       return;
     }
     let current = true;
     void readWorkspaces().then((r) => {
-      if (current) {
-        showWorkspaces(r);
-        onSetupRead?.(r.ok ? r.value : null);
+      if (!current) {
+        return;
       }
+      if (r.ok && keeps.current && niwaNotReady(r.value)) {
+        onSetupRead?.(null);
+        return;
+      }
+      showWorkspaces(r);
+      onSetupRead?.(r.ok ? r.value : null);
     });
     return () => {
       current = false;
@@ -747,27 +756,22 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     });
   }, [hidden, checking, workspaces, readWorkspaces, showWorkspaces]);
 
-  // While the chosen workspace is missing or has a problem, opening the form,
-  // and the session list of each turn while it's open, reads the workspaces
-  // again unless a read is out. A turn's read that fails, or finds niwa not
-  // ready, changes nothing, and the next turn's list has another made. It goes
-  // by turns, not lists, because a document that lacks the window's workspace
-  // has App ask for a list at once: a read for that one would go round without
-  // a pause.
-  const seen = useRef<number | null>(null);
+  // While the chosen workspace is missing or has a problem, opening the form
+  // reads the workspaces again unless a read is out. The reads after that, while
+  // it's open, are the page's own (workspaceReads.ts).
+  const wasClosed = useRef(true);
   useEffect(() => {
-    const opened = seen.current === null;
-    const again = !hidden && seen.current !== turn;
-    seen.current = hidden ? null : turn;
-    if (!again || out.current > 0 || form.workspace === "" || niwaNotReady(workspaces) || (problem === undefined && !unlisted(workspaces, form.workspace))) {
+    const opened = wasClosed.current && !hidden;
+    wasClosed.current = hidden;
+    if (!opened || out.current > 0 || form.workspace === "" || niwaNotReady(workspaces) || (problem === undefined && !unlisted(workspaces, form.workspace))) {
       return;
     }
     void readWorkspaces().then((r) => {
-      if (live.current && (opened || !r.ok || !niwaNotReady(r.value))) {
+      if (live.current) {
         showWorkspaces(r);
       }
     });
-  }, [hidden, turn, problem, workspaces, form.workspace, readWorkspaces, showWorkspaces]);
+  }, [hidden, problem, workspaces, form.workspace, readWorkspaces, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {

@@ -55,6 +55,12 @@
 // a need it holds no content for: exit 2 and {"code":"decision_not_found"} on standard
 // output, after any sleep.txt wait.
 //
+// As koto, a `decisions history ...` run answers what stands on a question from
+// history.stdout.txt and the other history.-prefixed files, and a `decisions
+// answer ...` run answers from the answer.-prefixed ones, never from the plain
+// files meant for the session listing. With no answer.exit.txt an answer exits 0,
+// as koto does once it's recorded; the history read doesn't change with it.
+//
 // As koto, a `wait show ...` run answers the wait read the same way, from
 // wait.stdout.txt, wait.stderr.txt, wait.exit.txt, wait.sleep.txt and
 // wait.ignore-term.txt only, or, when a folder wait-at/<value> is beside it,
@@ -104,7 +110,7 @@
 //
 // Each logged run carries its kind: listing, probe, lineage, workspaces,
 // make, retry, dispatch, retask or cleanup for niwa; steps, needs, content, wait,
-// mode, lease, release or launch for koto; other for anything else. When
+// history, answer, mode, lease, release or launch for koto; other for anything else. When
 // trouble/<kind>.json is beside the executable, or trouble/all.json, the run
 // does what it says (see trouble) right after it's logged, before any file
 // above is looked at.
@@ -270,6 +276,10 @@ func main() {
 		}
 	}
 
+	if kind == "history" || kind == "answer" {
+		file = func(name string) string { return filepath.Join(dir, kind+"."+name) }
+	}
+
 	if logName == "koto-calls.log" && sub == "wait" && second == "show" {
 		file = func(name string) string { return filepath.Join(dir, "wait."+name) }
 		value := ""
@@ -385,6 +395,10 @@ func kotoKind(args []string) string {
 		return "needs"
 	case startsWith(args, "decisions", "content"):
 		return "content"
+	case startsWith(args, "decisions", "history"):
+		return "history"
+	case startsWith(args, "decisions", "answer"):
+		return "answer"
 	case startsWith(args, "wait", "show"):
 		return "wait"
 	case startsWith(args, "session", "mode", "get"):

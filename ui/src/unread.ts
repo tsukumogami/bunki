@@ -39,10 +39,22 @@ function given(list: TaskList): boolean {
   return !list.problems.some((p) => p.subject === "niwa" || p.subject === "bunki-core");
 }
 
+const lists = (doc: Workspaces | null): doc is Workspaces => doc !== null && (doc.state === "ready" || doc.state === "none");
+
 // hear is what's known once answer has come too. A list niwa didn't give
 // says nothing of any workspace, so it doesn't move askedAt.
+//
+// The workspaces are read every few seconds while the page shows them. A read
+// that misses no workspace the last one had asks nothing new of the session
+// list: what's known of the missing ones stands, or a window would take back
+// that its workspace is gone, and say it again, with each read. A workspace that
+// reads again is the exception, since the read made for it settles the matter.
 export function hear(heard: Heard, answer: Answer): Heard {
   if ("workspaces" in answer) {
+    const [was, is] = [heard.workspaces, answer.workspaces];
+    if (lists(was) && lists(is) && was.workspaces.every((w) => listedState(is, w.root) === "listed") && !standing(heard, null).askWorkspaces) {
+      return JSON.stringify(was) === JSON.stringify(is) ? heard : { ...heard, workspaces: is };
+    }
     return { ...heard, workspaces: answer.workspaces, readAt: answer.at, missed: new Set(unreadIn(heard.list)) };
   }
   const triedAt = Math.max(heard.triedAt, answer.at);

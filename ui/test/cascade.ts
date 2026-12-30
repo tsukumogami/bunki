@@ -14,6 +14,9 @@ export interface El {
   children: El[];
   // text says the element holds text of its own, not only its children's.
   text: boolean;
+  // checked is the live element's own property (readLive). A click changes it
+  // and leaves the attribute as it was. Markup has only the attribute.
+  checked?: boolean | undefined;
 }
 
 const VOID = new Set(["input", "br", "hr", "img", "wbr"]);
@@ -54,6 +57,45 @@ export function readMarkup(html: string): El {
   return root;
 }
 
+// Live is what readLive asks of an element of the page while it runs.
+export interface Live {
+  localName: string;
+  childNodes: readonly unknown[];
+  getAttributeNames(): string[];
+  getAttribute(name: string): string | null;
+}
+
+function isLive(node: unknown): node is Live {
+  return typeof node === "object" && node !== null && "getAttributeNames" in node;
+}
+
+// readLive reads a rendered element and what it holds, under an html element,
+// with each box's checked as the page has it now.
+export function readLive(live: Live): El {
+  const root = element("html", new Map(), null);
+  const read = (node: Live, parent: El) => {
+    const e = element(node.localName, new Map(node.getAttributeNames().map((n): [string, string] => [n, node.getAttribute(n) ?? ""])), parent);
+    // React sets a field's type as a property, which dom.ts doesn't write back.
+    const type: unknown = Reflect.get(node, "type");
+    if (typeof type === "string") {
+      e.attrs.set("type", type);
+    }
+    const checked: unknown = Reflect.get(node, "checked");
+    if (typeof checked === "boolean") {
+      e.checked = checked;
+    }
+    for (const child of node.childNodes) {
+      if (isLive(child)) {
+        read(child, e);
+      } else if (String(Reflect.get(child as object, "textContent") ?? "").trim() !== "") {
+        e.text = true;
+      }
+    }
+  };
+  read(live, root);
+  return root;
+}
+
 export function all(e: El): El[] {
   return e.children.flatMap((c) => [c, ...all(c)]);
 }
@@ -80,7 +122,7 @@ interface Selector {
   weight: number;
 }
 
-const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":focus-within", ":first-child", ":last-child", ":empty"]);
+const PSEUDO = new Set([":root", ":enabled", ":disabled", ":checked", ":hover", ":active", ":focus", ":focus-visible", ":focus-within", ":first-child", ":last-child", ":empty"]);
 
 function readCompound(text: string): { compound: Compound; weight: number } {
   const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [], has: [] };
@@ -182,6 +224,8 @@ function fits(e: El, c: Compound, state: State | null): boolean {
         return FIELD.has(e.tag) && !isOff(e);
       case ":disabled":
         return FIELD.has(e.tag) && isOff(e);
+      case ":checked":
+        return e.tag === "input" && (e.checked ?? e.attrs.has("checked"));
       case ":hover":
         return state !== null && holds(e, state.on);
       case ":active":
@@ -264,7 +308,7 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
     ".main:has(.conversation) > .conversation": "overflow-y: auto; scroll-padding-bottom: 2.5rem",
     // So its parts stand at their full height, with nothing cut off.
-    ".conversation-top, .conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
+    ".conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
     // The messages take up the empty room, and never less than they need.
     ".conversation-view": "flex: 1 0 auto; min-height: 0",
     ".conversation-column": "display: flex; flex-direction: column",
@@ -287,13 +331,22 @@ const LOW_RULES: Record<string, Record<string, string>> = {
   },
 };
 
+// FORCED_RULES are the page's rules under forced colours, whole: they give the
+// round choices and tick boxes back to the browser, and nothing here asks about
+// that setting. The selectors are the controls' own, one by one, so a rule there
+// for anything else fails. fieldlooks.test.tsx checks that the page has each one.
+export const FORCED_RULES: Record<string, string> = {
+  ".question-option input, .make-trust input": "appearance: auto",
+  ".question-option input:checked::before, .make-trust input:checked::before": "content: none",
+};
+
 export function readSheet(css: string, file: string): Sheet {
   const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {
     if (node.type !== "rule") {
       return [];
     }
     // Nothing here asks about these, so readSheet leaves them out:
-    // - what LOW_RULES lists;
+    // - what LOW_RULES and FORCED_RULES list;
     // - the room and the sheet's corners in a narrow or a low window;
     // - the shadows of what floats (the menu, the words over the header, the
     //   removal question, the card beside a row), in the dark setting, which are
@@ -306,7 +359,8 @@ export function readSheet(css: string, file: string): Sheet {
     // Any other condition, and any other property under these, could change what
     // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {
-      const low = LOW_RULES[node.media]?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
+      const listed = node.media === "(forced-colors: active)" ? FORCED_RULES : LOW_RULES[node.media];
+      const low = listed?.[node.selectors.join(", ")] === node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ");
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       const shadows =
         node.media === "(prefers-color-scheme: dark)" &&

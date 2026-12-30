@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
 // IconName is an icon of the session list's menu, the icon bar or the top bar,
-// the three dots of a conversation's header, or one of the pane's beside it.
-export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | "refresh" | "new-window" | "down" | "more" | "pane" | "enlarge";
+// the three dots of a conversation's header, one of the pane's beside it, the mark of
+// one line among others, or one of a row for what a session ran.
+export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | "down" | "more" | "pane" | "enlarge" | "check" | "file" | "run" | "on" | "up";
 
 // The icons' strokes, on a grid of 20 units. Each takes the colour of the
 // text beside it.
@@ -41,29 +42,28 @@ const shapes: Record<IconName, ReactNode> = {
     </>
   ),
   enlarge: <path d="M11.5 3.5h5v5M8.5 16.5h-5v-5M16.5 3.5l-5 5M3.5 16.5l5-5" />,
-  refresh: <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3v3.5h-3.5" />,
-  "new-window": (
-    <>
-      <rect x="2.5" y="6.5" width="11" height="10" rx="2" />
-      <path d="M6.5 6.5v-1a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2" />
-    </>
-  ),
+  check: <path d="m4 10.5 4 4 8-9" />,
   down: <path d="m5 8 5 5 5-5" />,
   more: <path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth="2.6" />,
+  file: <path d="M5 2.5h6.5L15.5 6.5v11H5ZM11.5 2.5v4h4" />,
+  run: <path d="m4 6 4 4-4 4M10 14.5h6" />,
+  on: <path d="m8 5 5 5-5 5" />,
+  up: <path d="m5 12 5-5 5 5" />,
 };
 
 // Icon draws one icon. It's hidden from assistive technology: the control it's
-// in has a name in words.
-export function Icon({ name }: { name: IconName }) {
+// in has a name in words. A small one stands in a row of text.
+export function Icon({ name, small = false }: { name: IconName; small?: boolean }) {
+  const size = small ? 16 : 20;
   return (
     <svg
       className="icon"
-      width="20"
-      height="20"
+      width={size}
+      height={size}
       viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth={small ? 1.8 : 1.6}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

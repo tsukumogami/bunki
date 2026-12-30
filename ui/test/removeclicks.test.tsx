@@ -1,24 +1,25 @@
-// A double click on Cancel or on Remove session in the Remove prompt acts on
-// the prompt alone: its second click, which comes once the prompt has gone or
-// shrunk, reaches nothing that lay under it or that took its place. The whole
-// page is rendered into the fake DOM (see dom.ts) against a fake core, and
-// Layout below places it for a window of a given width, so a click is made at
-// a point and lands on whatever the page has there by then.
+// A double click on Keep it or on Remove session in the question before a removal
+// acts on the question alone: its second click, which comes once the card has
+// gone or shrunk, reaches nothing that lay under it or that took its place. The
+// same holds for the menu's item that opens the question. The whole page is
+// rendered into the fake DOM (see dom.ts) against a fake core, and Layout below
+// places it for a window of a given width, so a click is made at a point and
+// lands on whatever the page has there by then.
 //
-// Layout's sizes are taken from the page in headless Chrome at 1280, 640 and
-// 480 pixels wide, where the prompt's sentence wraps to 2, 5 and 10 lines, and
-// Cancel goes under Remove session at 480. With a permission request waiting,
-// the send choices then lie under both buttons there.
+// Layout's sizes are taken from the page in headless Chrome; the header's, the
+// menu's and the card's at 1200 and 480 pixels wide. The list is 304 pixels wide.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
-import { REMOVE_CANCEL, REMOVE_SESSION, REMOVE_UNKNOWN } from "../src/Conversation";
+import { ASK_REMOVE } from "../src/MoreMenu";
+import { KEEP, REMOVE_SESSION, REMOVE_UNKNOWN } from "../src/RemoveQuestion";
 import type { TaskEntry } from "../src/types";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { elements, FakeElement, FakeEvent, FakeNode, installDom } from "./dom";
+import { dots, menuItem } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -29,7 +30,7 @@ const { createRoot } = await import("react-dom/client");
 
 const WS = "/work/ws";
 const WIDTHS = [1280, 640, 480];
-const PRESSED = [REMOVE_CANCEL, REMOVE_SESSION];
+const PRESSED = [KEEP, REMOVE_SESSION];
 // GAP is the time between a double click's two clicks, within the 500 ms a Mac
 // allows.
 const GAP = 120;
@@ -44,23 +45,29 @@ interface Rect {
 }
 
 const RAIL = 304;
-const TOP = 60;
+const TOP = 44;
 const LINE = 22;
+const HEAD = 63;
 const LETTER = 6.1;
 const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button"]);
 // How tall these are with the room round them, whatever their text.
 const TALL: Record<string, number> = { textarea: 76, button: 32, legend: 104, label: 36 };
 const LABEL_OVER_BOX = 54;
-// Remove session and Cancel, across.
-const BUTTON_WIDTH: Record<string, number> = { [REMOVE_SESSION]: 123, [REMOVE_CANCEL]: 67 };
+// The question's card: its width at most, the room between it and the main area's
+// edges, its own padding, its text's lines and letters, and its buttons across.
+const CARD = { width: 420, room: 16, top: 13, side: 15, line: 24, letter: 6.5, gap: 8, button: 32 };
+const BUTTON_WIDTH: Record<string, number> = { [REMOVE_SESSION]: 138, [KEEP]: 77 };
+const MENU = { width: 200, right: 10, padding: 5, item: 32 };
 
 function px(value: string | undefined): number {
   return Number.parseFloat(value ?? "") || 0;
 }
 
 // Layout stacks the main area's blocks one under the other, with text wrapped
-// to the area's width. The prompt lies over them from its place, and an element
-// with a place on the screen in its style lies over everything.
+// to the area's width. The question lies over all of it, its card in the middle,
+// and the menu over what's under the header. A cover, which has its place on the
+// screen in its style and stands at the end of the page's body, lies over
+// everything.
 class Layout {
   constructor(
     private readonly root: FakeElement,
@@ -84,11 +91,11 @@ class Layout {
   }
 
   private over(el: FakeElement): boolean {
-    return el.hasClass("remove-confirm") || this.fixed(el);
+    return el.hasClass("remove-over") || el.hasClass("more-menu") || el.hasClass("press-place");
   }
 
-  private fixed(el: FakeElement): boolean {
-    return el.style.top !== undefined && el.style.left !== undefined;
+  private covers(): FakeElement[] {
+    return elements(dom.document.body).filter((e) => e.hasClass("press-cover"));
   }
 
   private blocks(el: FakeElement): FakeElement[] {
@@ -103,14 +110,12 @@ class Layout {
     if (el.hasAttribute("hidden")) {
       return 0;
     }
+    if (el.hasClass("conversation-head")) {
+      return HEAD;
+    }
     const tall = el.localName === "label" && el.hasClass("label") ? LABEL_OVER_BOX : TALL[el.localName];
     if (tall !== undefined) {
       return tall;
-    }
-    if (el.hasClass("remove-confirm")) {
-      const sentence = el.childNodes[0]?.textContent ?? "";
-      const last = this.promptButtons(el, { top: 0, left: 0, width }).at(-1);
-      return last === undefined ? LINE * this.lines(sentence, width - 26) + 18 : last.rect.top + last.rect.height + 13;
     }
     const inside = this.blocks(el);
     if (inside.length > 0) {
@@ -122,47 +127,82 @@ class Layout {
     return el.childNodes.some((c) => c instanceof FakeElement && this.over(c)) ? 0 : LINE * this.lines(el.textContent, width);
   }
 
-  // promptButtons places the prompt's buttons in a row under its sentence, a
-  // button that doesn't fit starting the next row 36 px down. The prompt's
-  // edge and padding are 9 px over the sentence and 13 at its sides, and 8 lie
-  // between the sentence and the buttons and between two buttons.
-  private promptButtons(prompt: FakeElement, at: Omit<Rect, "height">): { el: FakeElement; rect: Rect }[] {
-    let top = at.top + 9 + LINE * this.lines(prompt.childNodes[0]?.textContent ?? "", at.width - 26) + 8;
-    let left = at.left + 13;
-    return this.blocks(prompt)
-      .filter((b) => b.localName === "button")
-      .map((el) => {
-        const width = BUTTON_WIDTH[el.textContent] ?? 100;
-        if (left > at.left + 13 && left + width > at.left + at.width - 13) {
-          left = at.left + 13;
-          top += 36;
+  // question places the card in the middle of the main area, or from its top when
+  // it's the taller, and its buttons in rows under its text.
+  private question(card: FakeElement): { card: Rect; buttons: { el: FakeElement; rect: Rect }[] } {
+    const area = this.area();
+    const width = Math.min(CARD.width, area.width - 2 * CARD.room);
+    const inside = width - 2 * CARD.side;
+    const of = (name: string) => elements(card).find((e) => e.hasClass(name))?.textContent;
+    const text = of("remove-text");
+    // The title and the name are lines of 20 pixels.
+    let height = CARD.top + 20 + 4 + 20;
+    const buttons: { el: FakeElement; rect: Rect }[] = [];
+    if (text !== undefined) {
+      height += 6 + CARD.line * Math.ceil(text.length / Math.floor(inside / CARD.letter)) + 10;
+      let left = 0;
+      for (const el of elements(card).filter((e) => e.localName === "button")) {
+        const across = BUTTON_WIDTH[el.textContent] ?? 100;
+        if (left > 0 && left + across > inside) {
+          left = 0;
+          height += CARD.button + CARD.gap;
         }
-        const rect = { top, left, width, height: 32 };
-        left += width + 8;
-        return { el, rect };
-      });
+        buttons.push({ el, rect: { top: height, left: CARD.side + left, width: across, height: CARD.button } });
+        left += across + CARD.gap;
+      }
+      height += CARD.button;
+    }
+    height += CARD.top;
+    const top = area.top + Math.max(CARD.room, (area.height - height) / 2);
+    const left = area.left + (area.width - width) / 2;
+    for (const b of buttons) {
+      b.rect.top += top;
+      b.rect.left += left;
+    }
+    return { card: { top, left, width, height }, buttons };
+  }
+
+  private menu(el: FakeElement): Rect {
+    const area = this.area();
+    const items = elements(el).filter((e) => e.getAttribute("role") === "menuitem");
+    const height = 2 * MENU.padding + MENU.item * items.length;
+    return { top: area.top + HEAD - 13, left: area.left + area.width - MENU.right - MENU.width, width: MENU.width, height };
+  }
+
+  private menuItems(el: FakeElement): { el: FakeElement; rect: Rect }[] {
+    const at = this.menu(el);
+    return elements(el)
+      .filter((e) => e.getAttribute("role") === "menuitem")
+      .map((item, i) => ({ el: item, rect: { top: at.top + MENU.padding + i * MENU.item, left: at.left + MENU.padding, width: at.width - 2 * MENU.padding, height: MENU.item } }));
+  }
+
+  // area is the main area, which the question covers whole.
+  private area(): Rect {
+    return { top: TOP, left: RAIL, width: this.width - RAIL - 8, height: 840 };
   }
 
   rect(el: FakeElement): Rect {
-    const inner = { top: TOP, left: RAIL + 16, width: this.width - RAIL - 32 };
-    if (el === this.main) {
-      return { ...inner, height: 840 };
+    const main = this.main;
+    if (el === main) {
+      return this.area();
     }
-    const parent = el.parentNode;
-    if (!(parent instanceof FakeElement) || !this.main.contains(el)) {
-      return { top: -9999, left: -9999, width: 0, height: 0 };
-    }
-    if (this.fixed(el)) {
+    if (el.hasClass("press-cover")) {
       return { top: px(el.style.top), left: px(el.style.left), width: px(el.style.width), height: px(el.style.height) };
     }
+    const parent = el.parentNode;
+    if (!(parent instanceof FakeElement) || !main.contains(el)) {
+      return { top: -9999, left: -9999, width: 0, height: 0 };
+    }
+    if (el.closest(".remove-over") !== null) {
+      const card = el.closest(".remove-card");
+      const at = card === null ? undefined : this.question(card);
+      return at === undefined ? this.area() : (at.buttons.find((b) => b.el === el)?.rect ?? at.card);
+    }
+    const menu = el.closest(".more-menu");
+    if (menu !== null) {
+      return this.menuItems(menu).find((i) => i.el === el)?.rect ?? this.menu(menu);
+    }
     const outer = this.rect(parent);
-    if (parent.hasClass("remove-confirm")) {
-      const button = this.promptButtons(parent, outer).find((b) => b.el === el);
-      return button?.rect ?? { ...outer, height: outer.height / 2 };
-    }
-    if (el.hasClass("remove-confirm")) {
-      return { ...outer, height: this.heightOf(el, outer.width) };
-    }
     if (!BLOCKS.has(el.localName)) {
       return outer;
     }
@@ -180,8 +220,21 @@ class Layout {
       const r = this.rect(e);
       return x >= r.left && x < r.left + r.width && y >= r.top && y < r.top + r.height;
     };
+    const cover = this.covers().find(holds);
+    if (cover !== undefined) {
+      return cover;
+    }
     const all = elements(this.main);
-    let found = all.find((e) => this.fixed(e) && holds(e)) ?? all.find((e) => e.hasClass("remove-confirm") && holds(e)) ?? this.main;
+    const dim = all.find((e) => e.hasClass("remove-room"));
+    if (dim !== undefined) {
+      const on = elements(dim).filter(holds);
+      return on.find((e) => e.localName === "button") ?? on.find((e) => e.hasClass("remove-card")) ?? dim;
+    }
+    const menu = all.find((e) => e.hasClass("more-menu"));
+    if (menu !== undefined && holds(menu)) {
+      return elements(menu).find((e) => e.localName === "button" && holds(e)) ?? menu;
+    }
+    let found = this.main;
     for (;;) {
       const next = this.blocks(found).find((e) => !e.hasAttribute("hidden") && holds(e));
       if (next === undefined) {
@@ -232,7 +285,7 @@ class Core {
           this.listed = false;
           return json({ result: "removed", declined: [] });
         case "refused":
-          return json({ result: "refused", reason: "unpushed-work", sentence: "niwa didn't remove the session.", detail: "2 commits not pushed", declined: [] });
+          return json({ result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "2 commits not pushed", declined: [] });
         case "unreadable":
           return json({ result: "unreadable", sentence: "x", declined: [] });
         case "credential refused":
@@ -290,7 +343,7 @@ class Page {
   // has says whether the page shows an element of this class. A test compares
   // its answer and not the element, which would print the whole page.
   has(className: string): boolean {
-    return this.find((e) => e.hasClass(className)) !== undefined;
+    return elements(dom.document.body).find((e) => e.hasClass(className)) !== undefined;
   }
 
   // heading is the main area's own: the session's name, or Overview's.
@@ -358,31 +411,39 @@ class Page {
     const on = dom.document.body.contains(dom.document.activeElement) ? dom.document.activeElement : dom.document.body;
     const down = await this.send(on, "keydown", { key });
     if (!down.defaultPrevented && on.localName === "button") {
-      await this.send(on, "click", {});
+      await this.send(on, "click", { detail: 0 });
     }
     await settle();
   }
 
-  // open selects the session and opens its Remove prompt.
-  async open(): Promise<void> {
+  // open selects the session and opens the question from its menu.
+  async open(opened: "menu" | "question"): Promise<void> {
     const row = this.find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("fix-report"));
     assert.ok(row);
     await this.send(row, "click", {});
     await settle();
     await this.later(LATER);
-    const opener = this.find((e) => e.hasClass("remove-session"));
+    const opener = dots(this.root);
     assert.ok(opener);
     await this.send(opener, "click", {});
+    if (opened === "menu") {
+      await settle();
+      await this.later(LATER);
+      this.reached = [];
+      return;
+    }
+    const item = menuItem(this.root, ASK_REMOVE);
+    assert.ok(item);
+    await this.send(item, "click", {});
     await settle();
     await this.later(LATER);
     this.reached = [];
   }
 
-  // spot is the middle of one of the prompt's buttons.
+  // spot is the middle of one of the question's buttons, or of the menu's item.
   spot(name: string): Point {
-    const prompt = this.find((e) => e.hasClass("remove-confirm"));
-    const button = prompt && elements(prompt).find((e) => e.localName === "button" && e.textContent === name);
-    assert.ok(button, `the prompt has ${name}`);
+    const button = name === ASK_REMOVE ? menuItem(this.root, name) : this.find((e) => e.localName === "button" && e.closest(".remove-card") !== null && e.textContent === name);
+    assert.ok(button, `the page has ${name}`);
     const r = this.layout.rect(button);
     const p = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     assert.ok(this.layout.hit(p.x, p.y) === button, `${name} is on top at its own place`);
@@ -397,7 +458,7 @@ function focusNow(): string {
 
 let current: Page | null = null;
 
-async function opened(t: TestContext, core: Core, width: number, run: (page: Page) => Promise<void>): Promise<void> {
+async function opened(t: TestContext, core: Core, width: number, run: (page: Page) => Promise<void>, at: "menu" | "question" = "question"): Promise<void> {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   t.mock.method(performance, "now", () => current?.now ?? 10_000);
   t.mock.method(FakeElement.prototype, "focus", function (this: FakeElement) {
@@ -414,7 +475,7 @@ async function opened(t: TestContext, core: Core, width: number, run: (page: Pag
   });
   await settle();
   try {
-    await page.open();
+    await page.open(at);
     await run(page);
   } finally {
     await act(async () => {
@@ -426,7 +487,7 @@ async function opened(t: TestContext, core: Core, width: number, run: (page: Pag
   }
 }
 
-// doubleClick double-clicks one of the prompt's buttons and holds that the
+// doubleClick double-clicks one of the question's buttons, or the menu's item, and holds that the
 // second click reached nothing and changed nothing.
 async function doubleClick(page: Page, core: Core, name: string): Promise<void> {
   const at = page.spot(name);
@@ -443,14 +504,29 @@ async function doubleClick(page: Page, core: Core, name: string): Promise<void> 
 }
 
 for (const width of WIDTHS) {
-  test(`${width} px: the second click of a double click on Cancel reaches nothing`, async (t) => {
+  test(`${width} px: the second click of a double click on Keep it reaches nothing`, async (t) => {
     const core = new Core("none yet");
     await opened(t, core, width, async (page) => {
-      await doubleClick(page, core, REMOVE_CANCEL);
-      assert.equal(page.has("remove-confirm"), false, "the prompt closed");
+      await doubleClick(page, core, KEEP);
+      assert.equal(page.has("remove-card"), false, "the question closed");
       assert.deepEqual(core.writes, [], "nothing was sent");
-      assert.equal(focusNow(), `button ${REMOVE_SESSION}`, "the focus stays on the header's button");
+      assert.ok(dom.document.activeElement === dots(page.root), "the focus stays on the header's dots");
     });
+  });
+
+  test(`${width} px: the second click of a double click on ${ASK_REMOVE} opens the question and reaches nothing in it`, async (t) => {
+    const core = new Core("none yet");
+    await opened(
+      t,
+      core,
+      width,
+      async (page) => {
+        await doubleClick(page, core, ASK_REMOVE);
+        assert.equal(page.has("remove-card"), true, "the question is open");
+        assert.deepEqual(core.writes, []);
+      },
+      "menu",
+    );
   });
 
   for (const answer of ANSWERS) {
@@ -479,29 +555,30 @@ for (const width of WIDTHS) {
         assert.ok(page.root.textContent.includes("Decline and send"), "the send choices are there");
         await doubleClick(page, core, name);
         await page.later(LATER);
-        assert.deepEqual(core.writes, name === REMOVE_CANCEL ? [] : ["/api/tasks/fix-report/remove"], "no message and no answer");
+        assert.deepEqual(core.writes, name === KEEP ? [] : ["/api/tasks/fix-report/remove"], "no message and no answer");
         assert.ok(page.find((e) => e.hasClass("permission-card")), "the request still waits");
       });
     });
 
-    test(`${width} px: a click where ${name} was is taken again once the person has seen the prompt go`, async (t) => {
+    test(`${width} px: a click where ${name} was is taken again once the person has seen the question go`, async (t) => {
       const core = new Core("refused");
       await opened(t, core, width, async (page) => {
         const at = page.spot(name);
         await page.clickAt(at);
         page.reached = [];
         await page.later(LATER);
-        assert.equal(page.has("remove-cover"), false, "the cover has gone");
+        assert.equal(page.has("press-cover"), false, "the cover has gone");
         await page.clickAt(at);
         assert.ok(page.reached.length > 0);
       });
     });
 
     test(`${width} px: a click elsewhere right after ${name} isn't held up`, async (t) => {
-      const core = new Core("none yet");
+      const core = new Core("refused");
       await opened(t, core, width, async (page) => {
         await page.clickAt(page.spot(name));
         await page.later(GAP);
+        assert.equal(page.has("press-cover"), true);
         page.reached = [];
         const last = elements(page.root).filter((e) => e.localName === "li" && e.hasClass("message")).at(-1);
         assert.ok(last);
@@ -513,19 +590,19 @@ for (const width of WIDTHS) {
   }
 
   for (const key of ["Enter", " "]) {
-    test(`${width} px: ${key === " " ? "Space" : key} pressed twice on Cancel or Remove session sends no second request and opens no session`, async (t) => {
+    test(`${width} px: ${key === " " ? "Space" : key} pressed twice on Keep it or Remove session sends no second request and opens no session`, async (t) => {
       for (const name of PRESSED) {
         await t.test(name, async (sub) => {
           const core = new Core("none yet");
           await opened(sub, core, width, async (page) => {
-            assert.equal(focusNow(), `button ${REMOVE_CANCEL}`);
+            assert.equal(focusNow(), `button ${KEEP}`);
             if (name === REMOVE_SESSION) {
               await page.key("Tab");
             }
             await page.key(key);
             await page.later(GAP);
             await page.key(key);
-            assert.deepEqual(core.writes, name === REMOVE_CANCEL ? [] : ["/api/tasks/fix-report/remove"]);
+            assert.deepEqual(core.writes, name === KEEP ? [] : ["/api/tasks/fix-report/remove"]);
             assert.equal(page.heading(), "fix-report");
           });
         });
@@ -534,29 +611,32 @@ for (const width of WIDTHS) {
   }
 }
 
-test("a prompt opened and closed again by key gets the whole of its own cover", async (t) => {
+test("a question opened and closed again by key gets the whole of its own cover", async (t) => {
   const core = new Core("none yet");
   await opened(t, core, 1280, async (page) => {
-    const at = page.spot(REMOVE_CANCEL);
+    const at = page.spot(KEEP);
     await page.key("Enter");
     await page.later(300);
+    // The dots have the focus: this opens the menu, and the next the question.
     await page.key("Enter");
+    await page.key("Enter");
+    assert.equal(page.has("remove-card"), true);
     await page.later(300);
     await page.key("Enter");
-    assert.equal(page.has("remove-confirm"), false, "closed for the second time");
+    assert.equal(page.has("remove-card"), false, "closed for the second time");
     // The first cover's time is up by now, and the second's is not.
     await page.later(300);
     page.reached = [];
     await page.clickAt(at);
     assert.deepEqual(page.reached, []);
     await page.later(LATER);
-    assert.equal(page.has("remove-cover"), false);
+    assert.equal(page.has("press-cover"), false);
   });
 });
 
 // Layout puts the cover on top without reading the stylesheet, so its rule is
 // held here.
-test("the stylesheet fixes the cover to the screen, over the prompt", () => {
+test("the stylesheet fixes the cover to the screen, over the question", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
   const declared = (selector: string, property: string) =>
     rules
@@ -564,6 +644,6 @@ test("the stylesheet fixes the cover to the screen, over the prompt", () => {
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  assert.equal(declared(".remove-cover", "position"), "fixed");
-  assert.ok(Number(declared(".remove-cover", "z-index")) > Number(declared(".remove-confirm", "z-index")));
+  assert.equal(declared(".press-cover", "position"), "fixed");
+  assert.ok(Number(declared(".press-cover", "z-index")) > Number(declared(".remove-over", "z-index")));
 });

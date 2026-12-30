@@ -34,7 +34,7 @@ function has(pair: ContrastPair): boolean {
 }
 
 test("the design's token blocks are read in full", () => {
-  assert.equal(design.dark.size, 61);
+  assert.equal(design.dark.size, 64);
   assert.equal(design.light.get("--canvas")?.value, "#F1F3F7");
   assert.equal(design.dark.get("--canvas")?.value, "#0C1222");
   assert.equal(design.light.get("--knock")?.value, "var(--surface)");

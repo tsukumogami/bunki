@@ -202,6 +202,13 @@ func TestKotoCallsProblem(t *testing.T) {
 	raiser := Call{Args: RaiserWaitArgs("anchor-" + SessionID), Dir: "/"}
 	mode := Call{Args: ModeArgs(SessionID), Dir: "/"}
 	content := Call{Args: ContentArgs(NeedIdentity), Dir: "/"}
+	history := Call{Args: HistoryArgs(NeedIdentity), Dir: "/"}
+	historyInInstance := history
+	historyInInstance.Dir = inst
+	answer := Call{Args: AnswerArgs(NeedIdentity, ScriptAnswer), Dir: inst}
+	answerFromRoot := answer
+	answerFromRoot.Dir = "/"
+	otherAnswer := Call{Args: AnswerArgs(NeedIdentity, "Hold"), Dir: inst}
 	contentInInstance := content
 	contentInInstance.Dir = inst
 	otherContent := Call{Args: ContentArgs("anchor-other/000000000001"), Dir: "/"}
@@ -231,7 +238,7 @@ func TestKotoCallsProblem(t *testing.T) {
 	// needsOnly are the given calls and the script's needs, content and wait
 	// reads, with no lease.
 	needsOnly := func(calls ...Call) []Call {
-		calls = append(calls, content)
+		calls = append(calls, content, history, answer)
 		for range ScriptNeedsReads {
 			calls = append(calls, needs)
 		}
@@ -248,6 +255,9 @@ func TestKotoCallsProblem(t *testing.T) {
 		calls := []Call{steps, plain}
 		if skip != "content" {
 			calls = append(calls, content)
+		}
+		if skip != "answer" {
+			calls = append(calls, history, answer)
 		}
 		n := ScriptNeedsReads
 		if skip == "needs" {
@@ -268,6 +278,7 @@ func TestKotoCallsProblem(t *testing.T) {
 		"a steps read kept":                   reads(steps, steps, plain),
 		"a needs read between":                append(reads(steps, plain), needs),
 		"a content read between the listings": reads(steps, content, plain),
+		"what stands read once more":          append(reads(steps, plain), history),
 	} {
 		if err := kotoCallsProblem(calls, inst, ws); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -279,6 +290,12 @@ func TestKotoCallsProblem(t *testing.T) {
 		"no needs read":                    noNeeds,
 		"one needs read too few":           short("needs"),
 		"no content read":                  short("content"),
+		"no answer":                        short("answer"),
+		"two answers":                      append(reads(steps, plain), history, answer),
+		"an answer with no read before it": append(short("answer"), answer),
+		"an answer from /":                 append(short("answer"), history, answerFromRoot),
+		"another answer":                   append(short("answer"), history, otherAnswer),
+		"a history read from the instance": append(reads(steps, plain), historyInInstance),
 		"a content read from the instance": append(reads(steps, plain), contentInInstance),
 		"a content read of another need":   append(reads(steps, plain), otherContent),
 		"a content read with a flag more":  append(reads(steps, plain), contentMore),

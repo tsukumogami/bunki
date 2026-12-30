@@ -10,7 +10,8 @@ import { SETTLE_MS } from "../src/cardPlace";
 import { SPOT } from "../src/Frame";
 import { elements, FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, memory, one, type Page, same, shown, withPage } from "./framepage";
-import { REMOVE_SESSION } from "../src/Conversation";
+import { ASK_REMOVE } from "../src/MoreMenu";
+import { chooseIn, dots, menuItem } from "./menu";
 import type { Bridge } from "../src/notify";
 
 const veiled = (page: Page) => byClass(page.root, "veil").length === 1;
@@ -236,7 +237,7 @@ test("Escape puts the list away before it answers the question whether to remove
     await open(page);
     await page.click(page.row("one"));
     const main = one(page.root, "main");
-    await page.click(elements(main).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION) ?? main);
+    await chooseIn(main, ASK_REMOVE, (el) => page.click(el));
     const asks = () => byClass(main, "remove-danger").length;
     assert.equal(asks(), 1);
     await open(page);
@@ -246,6 +247,31 @@ test("Escape puts the list away before it answers the question whether to remove
     await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
     assert.equal(asks(), 0);
     assert.equal(page.view, "conversation");
+  });
+});
+
+test("a list laid over the header's menu closes it, so one Escape puts the list away and the next goes home", async () => {
+  await withPage({ width: 600 }, async (page) => {
+    await open(page);
+    await page.click(page.row("one"));
+    const main = one(page.root, "main");
+    const opener = dots(main);
+    assert.ok(opener);
+    await page.click(opener);
+    assert.ok(menuItem(main, ASK_REMOVE) !== undefined);
+    // A screen reader's press is a click alone, without the pointer's press and
+    // the move of the focus that close a menu too.
+    await page.click(page.fold);
+    assert.equal(page.left, "over");
+    assert.ok(menuItem(main, ASK_REMOVE) === undefined, "the menu closed as the list came over it");
+    assert.equal(opener.getAttribute("aria-expanded"), "false");
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(page.left, "bar");
+    assert.equal(page.view, "conversation");
+    assert.ok(menuItem(main, ASK_REMOVE) === undefined, "and it doesn't come back");
+    await page.send(page.fold, new FakeEvent("keyup", { key: "Escape" }));
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(page.view, "overview");
   });
 });
 
@@ -311,8 +337,8 @@ test("the list goes when something else changes what it lies over, and with a pr
     assert.equal(page.view, "conversation");
     assert.equal(page.left, "bar", "a notification was pressed");
     await open(page);
-    await page.click(one(page.root, "refresh"));
-    assert.equal(page.left, "bar", "Refresh was pressed");
+    await page.click(one(page.root, "topbar-workspace"));
+    assert.equal(page.left, "bar", "the workspace's name was pressed");
     assert.equal(page.view, "conversation");
     await open(page);
     await page.click(one(page.root, "wordmark"));
@@ -413,8 +439,17 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   assert.ok(Number(of(".tasks.over")["z-index"]) > Number(of(".veil")["z-index"]));
   assert.deepEqual([of(".veil")["pointer-events"], of(".veil")["display"]], [undefined, undefined], "the layer takes no press");
   // A row's card lies over the list too, and it isn't in the main area.
-  const over = [".veil", ".tasks.over", ".row-card"];
+  // The title bar's menu, while it's open, lies over all of them.
+  const over = [".veil", ".tasks.over", ".row-card", ".topbar:has(.workspace-menu)"];
   assert.ok(Number(of(".row-card")["z-index"]) > Number(of(".tasks.over")["z-index"]));
+  const bar = Number(of(".topbar:has(.workspace-menu)")["z-index"]);
+  assert.ok(bar > Number(of(".row-card")["z-index"]));
+  // The pane, its fold button and the sheet are there too: whatever has a level
+  // of its own, the bar's open menu has a higher one.
+  const levels = rules.flatMap((r) => (r.type === "rule" ? r.declarations.filter((d) => d.property === "z-index").map((d) => [r.selectors.join(", "), Number(d.value)] as const) : []));
+  assert.deepEqual(levels.filter(([selector, level]) => level >= bar && selector !== ".topbar:has(.workspace-menu)"), []);
+  assert.equal(of(".topbar")["position"], "relative", "without it the bar's level counts for nothing");
+  assert.equal(of(".topbar")["overflow"], undefined, "the bar cuts its menu off");
   // Nothing in the main area is drawn over the layer.
   const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => over.includes(s)) ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
   assert.ok(Math.max(...others) < Number(of(".veil")["z-index"]));

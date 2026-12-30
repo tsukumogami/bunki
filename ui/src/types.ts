@@ -15,10 +15,13 @@ export type Mark = "working" | "waiting" | "your_turn" | "not_running" | "unknow
 export type WaitKind = "permission" | "question" | "dialog";
 
 // Wait is what a Waiting task waits on; card is true while bunki holds the
-// session's permission request, so the conversation shows its card.
+// session's permission request, so the conversation shows its card. tool is the
+// name of the tool that request is for, absent when bunki holds none and when what
+// it holds is a question of a session it runs itself.
 export interface Wait {
   kind: WaitKind;
   card: boolean;
+  tool?: string;
 }
 
 // HandOff is the notice of a Waiting task with no card: the kind of wait,
@@ -153,10 +156,10 @@ export interface Item {
   more?: number;
 }
 
-// CallFact is what a burst's list tells of one tool call. The page doesn't use
-// it yet. All the call was given and answered is at /api/tasks/<id>/calls/<call's
-// id>, with ?agent=<agent's id> for an agent's (schema/bunki.call.v1.json), while a
-// window has the conversation open.
+// CallFact is what a burst's list tells of one tool call, for Rows.tsx and
+// WorkingLine.tsx to draw. All the call was given and answered is at
+// /api/tasks/<id>/calls/<call's id>, with ?agent=<agent's id> for an agent's
+// (schema/bunki.call.v1.json), while a window has the conversation open.
 export interface CallFact {
   // id is a hash of the harness's id for the call.
   id: string;
@@ -173,8 +176,7 @@ export interface CallFact {
   // state is whether the call is at work or how it ended. A background call may
   // have ended when it's in an earlier part: its end isn't looked for there.
   // Unknown means that bunki-core can't tell from what it read of the record.
-  // docs/notes/core-sessions.md says how sure denied, failed and stopped are, and
-  // what to settle before a page shows them.
+  // docs/notes/core-sessions.md says how sure denied, failed and stopped are.
   state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
   // at is when the call started.
   at?: string;
@@ -315,6 +317,10 @@ export interface NeedChoice {
   meaning: string;
   meaning_shortened: boolean;
   meaning_full_text?: string;
+  // key is what bunki-core knows the option by, when a person's answer can name
+  // it. own_words says it needs what the person would write, so it has none.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedRaiser is the session that raised a need: koto's name for it and,
@@ -348,6 +354,9 @@ export interface ContentOption {
   description?: ShownText;
   rule?: ShownText;
   standing?: boolean;
+  // key and own_words are as in NeedChoice.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedContent is what the session that raised a need wrote beside its

@@ -5,12 +5,13 @@
 import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
 import { App } from "../src/App";
-import { Chooser } from "../src/Chooser";
-import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
-import { ConversationHeader } from "../src/ConversationHeader";
+import { Chooser, READING_WORKSPACES, WORKSPACES_HEADING } from "../src/Chooser";
+import { Conversation } from "../src/Conversation";
+import { WaitItems } from "../src/ConversationHeader";
 import { FIND } from "../src/FindField";
 import { Folded } from "../src/folded";
 import { HandOffNotice } from "../src/HandOffNotice";
+import { Icon } from "../src/Icon";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
@@ -19,9 +20,11 @@ import { FoldButton, IconBar, ListMenu, type MenuItem } from "../src/Menu";
 import { ASK_REMOVE, HIDE_TOOLS, MORE, MoreMenu } from "../src/MoreMenu";
 import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
+import { SHOW_ALL } from "../src/OpenAsk";
 import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
+import { Rows } from "../src/Rows";
 import { SetupBand } from "../src/SetupBand";
 import { PaneButton, SidePane, type PaneTab } from "../src/SidePane";
 import type { StepLineState } from "../src/StepLine";
@@ -29,8 +32,11 @@ import { StepsTab } from "../src/StepsTab";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
+import { WorkingLine } from "../src/WorkingLine";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
+import { ALL_WORKSPACES, NEW_WINDOW } from "../src/WorkspaceMenu";
 import type {
+  CallFact,
   Card,
   Conversation as ConversationDoc,
   ConversationStatus,
@@ -47,6 +53,8 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { call, change, ran as tools, read } from "./calls";
+import { WholeHeader } from "./wholeheader";
 import { Overview, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
 
@@ -113,8 +121,8 @@ export function conversation(status: ConversationStatus): ConversationDoc {
     items: [
       { id: "u1", kind: "prompt", time: "2026-11-30T10:00:05Z", text: "Fix the report export.", request: true },
       { id: "u2", kind: "prompt", text: "And the changelog.", request: false },
-      { id: "b1", kind: "burst", calls: 1, tools: ["Read"] },
-      { id: "b2", kind: "burst", calls: 3, tools: ["Read", "Edit"] },
+      tools("b1", "Read"),
+      tools("b2", "Read", "Read", "Edit"),
       { id: "c1", kind: "closing", time: "2026-11-30T10:01:00Z", text: "Done." },
       { id: "n1", kind: "no_closing" },
       { id: "line@9", kind: "omitted" },
@@ -227,7 +235,7 @@ export function recordView(r: MakeRecord, confirming: boolean): ReactElement {
 }
 
 // waiting is a stopped session's wait with an item of every kind, the
-// background task's included, so the line and the header's list say each.
+// background task's included, so the line and the list say each.
 export const waiting: SessionWait = sessionWait(
   { id: "w", name: "w", created: null, agent: "claude", workspace_root: "/ws", mark: "your_turn" },
   {
@@ -359,9 +367,23 @@ const menuItems: MenuItem[] = [
   { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: noop, barOnly: true },
 ];
 
-// headers has the conversation's new header, its menu and the question before a
+// ran is what a session ran: every kind of call, in every state one can have.
+// ranIn is the part of it in one state, the agent first.
+const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
+const ranIn = (state: CallFact["state"]): CallFact[] => [
+  call("agent", "check the other readers", state),
+  call("command", "Run the import tests", state),
+  call("other", "Used Grep", state),
+  read("reader/rows/read.go", state),
+  read("reader/cells/read.go"),
+  change("reader/rows/rows.go", state),
+  change("reader/rows/blank.go"),
+];
+const ran = callStates.flatMap(ranIn);
+
+// headers has the conversation's header, its menu and the question before a
 // removal, in each state.
-const refused = { sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" };
+const refused = { sentence: "The session wasn't removed: it has work that isn't pushed.", detail: "branch main is ahead" };
 const ranSteps: StepLineState = {
   status: "running",
   runs: [
@@ -370,16 +392,40 @@ const ranSteps: StepLineState = {
   ],
 };
 const headers: [string, ReactElement][] = [
-  ["a header with a step and its menu closed", <ConversationHeader name="fix-report-0" mark="working" steps={ranSteps} menu={<MoreMenu button={{ current: null }} hasTools toolsShown={false} onTools={noop} onRemove={noop} />} />],
-  ...marks.map((mark): [string, ReactElement] => [`a header, ${mark}`, <ConversationHeader name="fix-report-0" mark={mark} />]),
-  ...refusals.map((reason): [string, ReactElement] => [`a header of a session that's gone, ${reason}`, <ConversationHeader name="fix-report-0" mark="your_turn" gone={reason} />]),
-  ["a header with a whole wait", <ConversationHeader name="x" mark="your_turn" wait={waiting} />],
+  ["a header with a step and its menu closed", <WholeHeader name="fix-report-0" mark="working" steps={ranSteps} menu={<MoreMenu button={{ current: null }} hasTools toolsShown={false} onTools={noop} onRemove={noop} />} />],
+  ...marks.map((mark): [string, ReactElement] => [`a header, ${mark}`, <WholeHeader name="fix-report-0" mark={mark} />]),
+  ...refusals.map((reason): [string, ReactElement] => [`a header of a session that's gone, ${reason}`, <WholeHeader name="fix-report-0" mark="your_turn" gone={reason} />]),
+  [
+    "a header with a whole wait",
+    <>
+      <WholeHeader name="x" mark="your_turn" wait={waiting} />
+      <WaitItems lineId="line-id" wait={waiting} />
+    </>,
+  ],
   [
     "a header with everything that can fail under it",
-    <ConversationHeader name="x" mark="unknown" steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
+    <WholeHeader name="x" mark="unknown" steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" />} />,
   ],
-  ...(["refused", "unknown"] as const).map((state): [string, ReactElement] => [`a removal's notice, ${state}`, <RemoveNotice state={state} refusal={refused} />]),
+  ...(["refused", "unknown"] as const).map((state): [string, ReactElement] => [`a removal's notice, ${state}`, <RemoveNotice state={state} sentence={refused.sentence} reason={<p className="detail cut-text">{refused.detail}</p>} />]),
   ...(["confirming", "removing"] as const).map((state): [string, ReactElement] => [`the removal's question, ${state}`, <RemoveCard state={state} railName="fix-report-0" onKeep={noop} onConfirm={noop} />]),
+  // Only a laid out page can tell that a text is cut.
+  [
+    "a removal's notice with its reason cut, written out",
+    <RemoveNotice
+      state="refused"
+      sentence={refused.sentence}
+      reason={
+        <>
+          <p className="detail cut-text">{refused.detail}</p>
+          <div className="cut-more">
+            <button type="button" aria-expanded={false}>
+              {SHOW_ALL}
+            </button>
+          </div>
+        </>
+      }
+    />,
+  ],
   // The menu opens on a press, which static markup can't make.
   [
     "the open menu, written out",
@@ -446,6 +492,46 @@ export const views: [string, ReactElement, Place?][] = [
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],
+  // Written out like the header's menu above.
+  [
+    "the workspace's name and its open menu, written out",
+    <header className="topbar">
+      <div className="topbar-place">
+        <button type="button" className="topbar-workspace">
+          <span className="topbar-name">heron</span>
+        </button>
+        <div className="more-menu workspace-menu" role="menu" aria-label={WORKSPACES_HEADING}>
+          <p className="menu-sentence" role="status">
+            {READING_WORKSPACES}
+          </p>
+          <div className="menu-workspaces" role="group" aria-label={WORKSPACES_HEADING}>
+            <button type="button" role="menuitemradio" aria-checked className="more-item">
+              <span className="menu-check">
+                <Icon name="check" />
+              </span>
+              <span className="menu-text">
+                heron <span className="menu-root">/work/heron</span>
+              </span>
+            </button>
+            <button type="button" role="menuitemradio" aria-checked={false} className="more-item">
+              <span className="menu-check" />
+              <span className="menu-text">wren</span>
+            </button>
+          </div>
+          <div className="menu-line" role="separator" />
+          <button type="button" role="menuitem" className="more-item">
+            <span className="menu-check" />
+            <span className="menu-text">{NEW_WINDOW}</span>
+          </button>
+          <button type="button" role="menuitem" className="more-item">
+            <span className="menu-check" />
+            <span className="menu-text">{ALL_WORKSPACES}</span>
+          </button>
+        </div>
+      </div>
+    </header>,
+    "rail",
+  ],
   ["the Waiting screen, sessions waiting", <WaitingScreen rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} />],
   ["the Waiting screen, nothing waiting", <WaitingScreen rail={railFor(working)} onSelect={noop} />],
   ["the Waiting screen, connection lost", <WaitingScreen rail={railFor(list, { lost: true })} onSelect={noop} />],
@@ -501,32 +587,7 @@ export const views: [string, ReactElement, Place?][] = [
     />,
   ],
   [
-    "a conversation with its step line, a step history and one that can't be read",
-    <Conversation
-      name="fix-report-0"
-      mark="working"
-      conversation={conversation("ok")}
-      state="shown"
-      steps={{
-        status: "running",
-        runs: [
-          {
-            id: "work-on-125",
-            state: "analysis",
-            last_activity: "2026-12-16T22:52:03.101Z",
-            history: [
-              { state: "entry", entered_at: "2026-12-16T22:46:48.956Z" },
-              { state: "analysis", entered_at: "2026-12-16T22:51:18.253Z" },
-            ],
-          },
-          { id: "release-0", state: "draft", last_activity: "2026-12-16T22:00:00Z" },
-        ],
-      }}
-    />,
-  ],
-  ["a conversation whose step can't be read", <Conversation name="fix-report-0" mark="working" conversation={conversation("ok")} state="shown" steps={{ status: "unreadable" }} />],
-  [
-    "a conversation with its Remove session button",
+    "a conversation whose session can be removed",
     <Conversation
       name="fix-report-0"
       mark="your_turn"
@@ -535,16 +596,6 @@ export const views: [string, ReactElement, Place?][] = [
       removal={{ taskId: "fix-report-0", railName: "fix-report-0", fetchFn: noFetch, onRemoved: noop, onReadList: noop }}
     />,
   ],
-  ...(["idle", "confirming", "removing", "refused", "unknown"] as RemoveState[]).map((state): [string, ReactElement] => [
-    `a removal, ${state}`,
-    <RemoveView
-      state={state}
-      railName="fix-report-0"
-      refusal={{ sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" }}
-      onConfirm={noop}
-      onCancel={noop}
-    />,
-  ]),
   ...headers,
   ...refusals.map((reason): [string, ReactElement] => [
     `a conversation whose session is gone, ${reason}`,
@@ -588,6 +639,7 @@ export const views: [string, ReactElement, Place?][] = [
   ...startNotices.map((notice): [string, ReactElement] => [`a start notice, ${notice.kind}`, <StartNoticeView notice={notice} />]),
   ["a start's warnings", <StartWarningsView warnings={{ lines: ["niwa: a repository was skipped"], leftOut: 1, cutShort: true }} onDismiss={noop} />],
   ["the make form", <MakeFormView fields={fields} making={false} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],
+  ["the make form, empty, with shirabe installed", <MakeFormView fields={{ name: "", repos: "", folder: "" }} making={false} notice={null} onChange={noop} onBack={noop} onSubmit={noop} skillsInstalled={true} />],
   ["the make form, refused fields", <MakeFormView fields={fields} errors={errors} making={true} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],
   ...makeNotices.map((notice): [string, ReactElement] => [`a make notice, ${notice.kind}`, <MakeNoticeView notice={notice} />]),
   ["a make, starting", <MakeView run={run("make", false)} />],
@@ -637,4 +689,12 @@ export const views: [string, ReactElement, Place?][] = [
     <SetupBand items={[{ id: "niwa", state: "failing", sentence: "niwa isn't installed.", fix: ["brew install niwa"] }]} onCheckAgain={() => Promise.resolve(null)} />,
     "panel",
   ],
+  ["what a session ran, as plain text", <Rows list={ran} more={12} live />],
+  ...callStates.map((state): [string, ReactElement] => {
+    const list = ranIn(state);
+    return [`what a session ran, its rows to open, ${state}`, <Rows list={list} live open={list[0]?.id} onOpen={noop} />];
+  }),
+  ["what a session ran, connection lost", <Rows list={ranIn("running")} live={false} onOpen={noop} />],
+  ["what a session is doing now", <WorkingLine calls={ran} working />],
+  ["a session with no call at work", <WorkingLine calls={[]} working />],
 ];

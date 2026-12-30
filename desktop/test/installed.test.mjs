@@ -2482,10 +2482,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       [
         ["body", "body"],
         ["row", ".task-list button.task .task-name"],
-        ["word", ".conversation header .mark:not(.compact) .mark-word"],
+        ["word", ".conversation-head .mark:not(.compact) .mark-word"],
         ["waiting", ".rail-waiting .rail-waiting-label"],
         ["talk", ".conversation ol.items .text"],
-        ["name", ".conversation h2"],
+        ["name", ".conversation-head .head-name"],
       ].map(([name, selector]) => {
         const el = document.querySelector(selector);
         const style = el === null ? null : getComputedStyle(el);
@@ -2612,7 +2612,7 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
   writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), status: "busy" }));
   await pressWhenStill(task);
   const rail = ".tasks button.task .mark.mark-working";
-  const header = ".conversation header .mark-working";
+  const header = ".conversation-head .mark-working";
   await win.locator(`${rail} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
   await win.locator(`${header} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
 
@@ -3028,7 +3028,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
 
   // Its conversation: the header's mark isn't gold either.
   await row.click();
-  await win.locator(".conversation header .mark-replied").waitFor({ state: "attached", timeout: 15_000 });
+  await win.locator(".conversation-head .mark-replied").waitFor({ state: "attached", timeout: 15_000 });
   await onlyAllowed("the conversation at a session's turn", "", []);
 
   // A permission request: the session is Waiting on you, with its card in
@@ -3041,7 +3041,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   const card = win.locator(".permission-card");
   await card.waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".rail-waiting .rail-count").waitFor({ state: "visible", timeout: 10_000 });
-  await win.locator(".conversation header .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
+  await win.locator(".conversation-head .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
   await onlyAllowed("the conversation with a permission request", "1", ["count", "mark", "card"]);
 
   // Overview with that session waiting: its entry's mark is the gold, and it
@@ -3386,6 +3386,12 @@ function railNames(page) {
   return page.evaluate(() => [...document.querySelectorAll(".task-list li button.task .task-name")].map((e) => e.textContent.trim()));
 }
 
+/** Presses New window in the menu under the workspace's name. */
+async function openNewWindow(page) {
+  await page.locator(".topbar .topbar-workspace").click();
+  await page.locator(".workspace-menu").getByText("New window", { exact: true }).click();
+}
+
 /** Waits until the app has a window on bunki-core's page whose workspace is root. */
 async function pageOn(app, root, ms = 10_000) {
   let found;
@@ -3492,7 +3498,7 @@ test("two windows on two workspaces each list their own sessions, a quit reopens
 
   // New window opens a window of the app's own on the chooser; picking the
   // other workspace there leaves each window listing only its own sessions.
-  await win.locator(".topbar button.new-window").click();
+  await openNewWindow(win);
   assert.ok(await waitFor(() => corePages(first.app).length === 2, 10_000), "New window opened no window");
   assert.equal(await first.app.windowCount(), 2);
   const added = corePages(first.app).find((p) => p !== win);
@@ -3845,7 +3851,7 @@ test("a closed window opened again with New window goes back to its place when i
   assert.ok(await waitFor(() => !readWindowRecord(home).open.includes(other), 5_000), "the closed window stayed in the record");
   assert.ok(isKept(), `the closed window's place is ${JSON.stringify(keptPlace())}`);
 
-  await win.locator(".topbar button.new-window").click();
+  await openNewWindow(win);
   const added = await pageOn(first.app, null);
   const choice = added.locator("button.chooser-choice", { hasText: other });
   await choice.waitFor({ state: "visible", timeout: 10_000 });

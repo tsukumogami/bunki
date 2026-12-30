@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAKE_POLL_MS, type Fetch } from "../src/api";
+import { MakeNoticeView } from "../src/MakeForm";
 import {
   CANCEL,
   DISMISS,
@@ -147,6 +148,18 @@ test("Retry is offered for failed, not-tried and unknown repositories, never for
     }),
   );
   assert.equal(count(html, retryButton), 3, html);
+});
+
+test("a repository niwa didn't try reads \"not tried\", in the record, in a running make and under the make form", () => {
+  const repos: MakeRepo[] = [{ name: "docs", state: "not-tried", reason: "", detail: "" }];
+  for (const html of [
+    view(record({ repos })),
+    renderToStaticMarkup(<MakeView run={run({ steps: [{ name: "clone", state: "done" }], repos })} />),
+    renderToStaticMarkup(<MakeNoticeView notice={{ kind: "not-finished", sentence: "S", repos }} />),
+  ]) {
+    assert.ok(html.includes('docs</span> <span class="make-state">not tried</span>'), html);
+    assert.ok(!html.includes("not-tried"), html);
+  }
 });
 
 test("a retry niwa refused with repo-path-occupied shows that sentence under web and keeps Retry", () => {

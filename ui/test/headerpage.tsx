@@ -5,12 +5,12 @@
 import { strict as assert } from "node:assert";
 import { act, useRef, useState, type ReactElement } from "react";
 import type { Fetch } from "../src/api";
-import type { Removal } from "../src/Conversation";
-import { ConversationHeader } from "../src/ConversationHeader";
+import type { Removal } from "../src/RemoveQuestion";
 import { MoreMenu } from "../src/MoreMenu";
 import { useRemoveQuestion } from "../src/RemoveQuestion";
 import type { SessionWait } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { WholeHeader } from "./wholeheader";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -132,22 +132,25 @@ export async function withView(view: ReactElement, body: (view: View) => Promise
 }
 
 // Whole is the header as a conversation has it: the menu opens the question,
-// the question's notice stands under the header, and what's under the question
-// is inert while it's open.
+// the question's notice stands under the header, all of a long reason in the
+// column that scrolls, and what's under the question is inert while it's open.
 export function Whole({ removal, wait, hasTools = true }: { removal?: Removal | undefined; wait?: SessionWait | undefined; hasTools?: boolean }) {
   const dots = useRef<HTMLButtonElement | null>(null);
   const [toolsShown, setToolsShown] = useState(true);
-  const { ask, removing, open, question, notice } = useRemoveQuestion(removal, dots);
+  const { ask, removing, open, question, notice, reason } = useRemoveQuestion(removal, dots);
   return (
     <div className="column main sheet">
       <div className="under" inert={open}>
-        <ConversationHeader
+        <WholeHeader
           name="fix-report"
           mark="your_turn"
           wait={wait}
           notice={notice}
           menu={<MoreMenu button={dots} hasTools={hasTools} toolsShown={toolsShown} onTools={() => setToolsShown(!toolsShown)} onRemove={ask} removing={removing} />}
         />
+        <div className="conversation-column" tabIndex={0}>
+          {reason.whole}
+        </div>
         <textarea />
       </div>
       {question}

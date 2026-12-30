@@ -1,8 +1,8 @@
 // A made-up layout of a conversation, for tests under the DOM in dom.ts,
-// which lays nothing out: the conversation's top, the column that scrolls and
-// the message box under it. The box takes the height of what's in it, and the
-// column what's left, as the page's styles have it. On a low window the three
-// scroll as one, each as tall as what's in it, but for a short conversation,
+// which lays nothing out: the header, the lines under it (.conversation-top), the
+// column that scrolls and the message box under it. The box takes the height of what's in it, and the
+// column what's left, as the page's styles have it. On a low window all but
+// the header scroll as one, each as tall as what's in it, but for a short conversation,
 // whose column takes up the room that's left.
 import { elements, FakeElement } from "./dom";
 
@@ -54,10 +54,11 @@ export interface Window {
 export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0, low = false }: Window = {}): LaidOut {
   const at = { low, view: tall };
   const kids = (el: FakeElement) => el.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
+  const padding = (el: FakeElement) => Number.parseFloat(el.style.paddingTop ?? "") || 0;
   const height = (el: FakeElement): number =>
     el.hasAttribute("hidden") || el.hasClass("to-newest")
       ? 0
-      : (heights(el) ?? (Number.parseFloat(el.style.height ?? "") || kids(el).reduce((sum, c) => sum + height(c), 0)));
+      : (heights(el) ?? (Number.parseFloat(el.style.height ?? "") || padding(el) + kids(el).reduce((sum, c) => sum + height(c), 0)));
   const part = (section: FakeElement, name: string) => elements(section).find((e) => e.hasClass(name));
   const sectionOf = (el: FakeElement): FakeElement | null => {
     for (let n: unknown = el; n instanceof FakeElement; n = n.parentNode) {
@@ -69,7 +70,8 @@ export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0
   };
   const topOf = (section: FakeElement) => {
     const beside = section.parentNode instanceof FakeElement ? kids(section.parentNode) : [];
-    return over * beside.filter((el) => el.hasClass("notice")).length;
+    const header = beside.find((el) => el.hasClass("conversation-head"));
+    return over * beside.filter((el) => el.hasClass("notice")).length + (header === undefined ? 0 : height(header));
   };
   const offsets = new Map<FakeElement, number>();
   const shown = (section: FakeElement): Rect => {
@@ -105,6 +107,11 @@ export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0
   };
   const rect = (el: FakeElement): Rect => {
     const section = sectionOf(el);
+    if (el.hasClass("conversation-head")) {
+      const under = kids(el.parentNode as FakeElement).find((e) => e.hasClass("conversation"));
+      const bottom = under === undefined ? height(el) : topOf(under);
+      return { top: bottom - height(el), bottom };
+    }
     if (section === null) {
       return { top: 0, bottom: 0 };
     }
@@ -128,6 +135,7 @@ export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0
         elements(part).forEach((inner, i) => inner !== part && found.set(inner, { top: y + Math.min(10 * i, h - 20), bottom: y + Math.min(10 * i, h - 20) + 20 }));
         return;
       }
+      y += padding(part);
       for (const c of kids(part)) {
         place(c, y);
         y += height(c);

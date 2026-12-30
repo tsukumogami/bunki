@@ -267,6 +267,33 @@ test("once the connection is back, a session reads Can't tell on Overview and in
   });
 });
 
+test("an open conversation's header reads Can't tell while the connection is lost, and after it until the session's wait is read again", async (t) => {
+  await withPage(t, [task("later", 1, { mark: "your_turn" }), task("works", 2)], async (page) => {
+    page.armed.add("later");
+    const row = () => page.find("task").find((e) => e.getAttribute("data-settles") === "row:later");
+    page.now += 1000;
+    await page.press(row() as FakeElement, "a click");
+    // The list is read anew, and the wait with it.
+    page.down = true;
+    await page.refresh();
+    page.down = false;
+    await page.refresh();
+    const state = () => page.find("conversation-head").flatMap((head) => elements(head)).filter((e) => e.hasClass("mark-word")).map((e) => e.textContent);
+    assert.deepEqual(state(), ["Will resume"]);
+    page.down = true;
+    await page.refresh();
+    assert.deepEqual(state(), ["Can't tell"], "while it's lost");
+    let answer = () => {};
+    page.waits = new Promise<void>((resolve) => (answer = resolve));
+    page.down = false;
+    await page.refresh();
+    assert.deepEqual(state(), ["Can't tell"], "the wait isn't read yet");
+    answer();
+    await page.settle();
+    assert.deepEqual(state(), ["Will resume"]);
+  });
+});
+
 test("after a change of workspace while the connection is lost, nothing of the one before is on Overview", async (t) => {
   const workspace: WindowWorkspace = { root: WS, choose: () => {}, open: () => {} };
   const tasks = [task("before", 1, { mark: "your_turn" }), task("after", 2, { workspace_root: OTHER, mark: "your_turn" })];
