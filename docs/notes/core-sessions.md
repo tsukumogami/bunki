@@ -220,6 +220,29 @@ an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
 one, and any other query is 400 rather than a guess.
 
+`POST /api/tasks/{id}/held/{message}/send` sends the waiting message with that id
+before its turn's end (`sendheld.go`). Its `mode` is `interrupt` or `decline`, and
+`request` names the request or question a decline was offered for. A decline that
+names none is held while the session waits, as one that names another is. `Store.BeginMessage` marks the message `sending` in its
+file before niwa has it, so of any number of presses one sends:
+
+| The message | The answer |
+|-------------|------------|
+| isn't this session's, or was delivered, handed back or taken back | 404 |
+| is being sent | 409, `sending` |
+| meets a request, a question or a wait in the terminal that its press wasn't for; an interrupt is for none | `held`, with the reason `waiting`: it waits on, and nothing is declined |
+| meets a `busy` or a `concurrency`, or a bunki-core that's stopping | `held`: it waits on, under the loop's rules |
+| gets any other refusal, or an answer that can't be read | as for a message sent at once, and the message is handed back with the reason |
+
+What's open is read once, after the session's mark, which takes longer to read, and
+only that request is ended as declined. A request that opens after it, while niwa
+starts, can't be told from here.
+
+Text held during that send is kept as during one of the loop's. `Store.end` closes
+only the attempt it's given the id of: an own session's process that ends can have
+the message handed back meanwhile (`HandBackNotGot`), with another one on its way by
+then. No answer and no log line has the text.
+
 The loop first sorts out a message for a session bunki runs itself
 (`Deliverer.RunsItself`): niwa must never get one. It goes by rules of its own, in
 [core-own-sessions.md](core-own-sessions.md#messages-from-the-window).
@@ -444,7 +467,7 @@ marks no refusal, has the same `failed`.
 That has to be settled with a record of such a session before bunki offers sessions it
 runs itself. The sessions niwa runs aren't affected.
 
-`toolCallEnded: "stopped_before_run"` was seen on one line, beside `cancelled`. It
+`toolCallEnded: "stopped_before_run"` is rare, and was seen beside `cancelled`. It
 isn't read: with no `cancelled` beside it, the call reads by its other marks.
 
 ## One spelling for a workspace's folder
@@ -891,8 +914,8 @@ lists them, from `transcript.Agents` in `core/internal/transcript/agents.go`. Th
 sessions niwa's lineage lists as started by a session are no agents and never
 in it. The harness doesn't document the files, so what's below was looked up by
 field name in records of harness versions 2.1.266 to 2.1.358 before the code was
-written: the names and the small files over 3,781 sessions, what the records hold
-in samples of up to 5 sessions a version.
+written: the names and the small files across sessions, what the records hold in
+samples of each version.
 
 What the files hold:
 
@@ -900,13 +923,13 @@ What the files hold:
   own, and its small file `agent-<id>.meta.json`. Ids are letters, digits and
   dashes. An agent of an agent is in the same folder. A few records have no small
   file.
-- The small file (521 bytes at most) has `description`, `agentType`, `toolUseId`
+- The small file, always short, has `description`, `agentType`, `toolUseId`
   (the call that started it) and, for an agent an agent started, `parentAgentId`.
   It has no time.
 - `finished` in it is there from 2.1.301 on, only ever as `true`. Agents whose
   notice says `failed` have it too, so with no notice it can hide a failure: the
   agent is listed as finished. Agents that were killed don't have it.
-  `stoppedByUser` was seen in 6 files, never beside it.
+  `stoppedByUser` is rare, and was never seen beside it.
 - The notice of an end starts with `<task-notification>` and has `task-id`, the
   agent's id, and `status`: `completed`, `failed`, `killed` or `stopped`. Its
   `tool-use-id` can be missing or another call's, so nothing goes by that. It's in
@@ -917,16 +940,15 @@ What the files hold:
   `commandMode` is. In 2.1.266 to 2.1.281 the attachment has no `origin`. In an
   agent's record the `user` line is marked `isMeta` and words of the harness stand
   ahead of the tag. The first copy's time is taken for the end's. The second mostly
-  comes within 5 seconds, but can come more than a minute later.
-- An agent can end twice in the same words. In 3,782 sessions one text was queued
-  twice 18 times: 14 within a second and with no work between, which is one end, and
-  4 at least 10 seconds apart with work between. So a text queued again more than 5
-  seconds after it first was is another end, at that time.
+  comes soon after, but can come much later.
+- An agent can end twice in the same words. One text is rarely queued twice: mostly
+  almost at once and with no work between, which is one end, and sometimes well
+  apart with work between. So a text queued again more than 5 seconds after it first
+  was is another end, at that time.
 - The result of the call that started an agent has `toolUseResult.agentId`. With
   `status` `async_launched` it says nothing of the end. With `completed` the call
   waited for the agent and its end is there.
-- Of about 4,200 agents, 7 records were written to more than 5 seconds after the
-  newest end.
+- An agent's record is rarely written to more than 5 seconds after its newest end.
 
 How an agent stands: its newest end decides. A line in its record more than 5
 seconds after that, by the times on the lines, means it's at work again. With no
@@ -939,7 +961,7 @@ What isn't known, and what follows:
 
 - How a call that waited marks an agent that failed or was stopped. Its result is
   taken to be an error then, and the agent reads unknown.
-- What a notice with no `status` means (one was seen, in 2.1.347). It's passed over.
+- What a notice with no `status` means (rarely seen, in 2.1.347). It's passed over.
 - An agent with no small file, or one that's torn or too big, isn't known to be
   another agent's. When it is, and its notice is only in that agent's record, that
   record isn't read for it, and the agent can read working.
@@ -1006,7 +1028,7 @@ the records hold, and what the rule makes of it:
 - The first prompt is a plain `user` line. A later one is a `user` line marked
   `isMeta` whose `origin.kind` is `coordinator` (whoever started the agent) or
   `peer` (another agent), or an `attachment` line of type `queued_command` with the
-  same `origin` inside the attachment (every one of 1,817 seen has it). Each is an item of kind `asked`, and no item
+  same `origin` inside the attachment (every one seen has it). Each is an item of kind `asked`, and no item
   is a `prompt`: nobody typed any of them.
 - For a `peer` the text is `origin.body`, without the harness's words around it.
   For a `coordinator` the harness's first and last line are taken off when both are

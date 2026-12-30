@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { MAY_HAVE_ARRIVED } from "../src/MessageBox";
 import type { Held, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -201,6 +202,11 @@ function sendButton(root: FakeElement): FakeElement {
   return el;
 }
 
+// heard is what a screen reader hears of a send on its way.
+function heard(root: FakeElement): string | undefined {
+  return elements(form(root)).find((e) => e.hasClass("only-heard"))?.textContent;
+}
+
 test("a session's unsent text is still in its box after the person opens another session and comes back", async (t) => {
   await withPage(t, new Core(), async (root) => {
     await open(root, "a");
@@ -355,7 +361,7 @@ test("sending clears only its own session's text, whenever its answer comes", as
     assert.equal(boxText(root), "heron", "a's answer cleared b's text");
     await open(root, "a");
     assert.equal(boxText(root), "");
-    assert.equal(sendButton(root).textContent, "Send");
+    assert.equal(heard(root), "", "nothing is on its way");
   });
 });
 
@@ -403,7 +409,7 @@ test("a session opened again while its send is on its way doesn't offer the text
     assert.equal(sendButton(root).hasAttribute("disabled"), false, "b's text can be sent meanwhile");
     await open(root, "a");
     assert.equal(sendButton(root).hasAttribute("disabled"), true);
-    assert.equal(sendButton(root).textContent, "Sending...");
+    assert.equal(heard(root), "Sending");
     await send(root);
     assert.deepEqual(core.sent, ["a: heron"], "the same text was sent twice");
 
@@ -506,7 +512,7 @@ test("a text sent again and refused for another reason keeps the warning that it
     core.sendAnswer = LATER;
     await send(root);
     const text = form(root).textContent;
-    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+    assert.ok(text.includes(`${MAY_HAVE_ARRIVED}\n${LATER.sentence}\n\n${MAYBE.sentence}`), text);
 
     // A refusal that says the message wasn't sent goes with the next try.
     await send(root);
@@ -569,6 +575,23 @@ async function holdAfterMaybe(t: TestContext, core: Core, root: FakeElement): Pr
   assert.equal(shows(root, MAYBE.sentence), 0, "the warning left the box with the text");
 }
 
+test("a short line that a text may have arrived stands first, over a long newer refusal and the whole warning", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    core.sendAnswer = MAYBE;
+    await send(root);
+    core.sendAnswer = { ...LATER, detail: "exit status 1: ".repeat(100) };
+    await send(root);
+    const cut = elements(form(root)).find((e) => e.hasClass("cut-text"));
+    assert.ok(cut !== undefined, "the notices share one text");
+    const said = cut.textContent;
+    assert.ok(said.startsWith(`${MAY_HAVE_ARRIVED}\n${LATER.sentence}\nexit status 1: `), said.slice(0, 200));
+    assert.ok(said.endsWith(`\n\n${MAYBE.sentence}`), said.slice(-200));
+  });
+});
+
 test("a text that may have arrived, held and then refused, comes back with both warnings", async (t) => {
   const core = new Core();
   await withPage(t, core, async (root) => {
@@ -580,7 +603,7 @@ test("a text that may have arrived, held and then refused, comes back with both 
     await open(root, "a");
     assert.equal(boxText(root), "heron");
     const text = form(root).textContent;
-    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+    assert.ok(text.includes(`${MAY_HAVE_ARRIVED}\n${LATER.sentence}\n\n${MAYBE.sentence}`), text);
   });
 });
 

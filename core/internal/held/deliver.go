@@ -214,10 +214,11 @@ func task(id string, m Message, listed []tasks.Task) tasks.Task {
 // message. read is the message as this pass read it: one held since then isn't
 // handed back on what the pass knew before.
 func (d *Deliverer) giveBack(id string, read Message, reason string) {
-	if _, ok, err := d.Store.beginAsRead(id, read); err != nil || !ok {
+	m, ok, err := d.Store.beginAsRead(id, read)
+	if err != nil || !ok {
 		return
 	}
-	_ = d.Store.finish(id, niwarun.Answer{Outcome: niwarun.Refused, Reason: reason})
+	_, _ = d.Store.end(id, m.ID, niwarun.Answer{Outcome: niwarun.Refused, Reason: reason}, false)
 }
 
 // due reports whether a waiting message should be tried now: when its
@@ -287,7 +288,7 @@ func (d *Deliverer) attempt(ctx context.Context, id string, read Message, turnEn
 	d.fly(id, func() {
 		defer done()
 		answer := d.send(ctx, m)
-		_ = d.Store.finishAt(id, answer, turnEnded)
+		_, _ = d.Store.end(id, m.ID, answer, turnEnded)
 		if answer.Outcome == niwarun.Refused && d.Refused != nil {
 			d.Refused(id, answer.Reason)
 		}
@@ -346,7 +347,7 @@ func (d *Deliverer) attemptOwn(ctx context.Context, id string, read Message) {
 			ctx = runCtx
 		}
 		if m, ok, err := d.Store.beginAsRead(id, read); err == nil && ok {
-			_ = d.Store.finish(id, d.Own.SendOwn(ctx, id, m.Text))
+			_, _ = d.Store.end(id, m.ID, d.Own.SendOwn(ctx, id, m.Text), false)
 		}
 	})
 }

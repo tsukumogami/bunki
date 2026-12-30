@@ -174,9 +174,12 @@ func TestRun(t *testing.T) {
 			t.Errorf("the session was interrupted with %q, want PING3 alone", over)
 		}
 		// The question of the first turn is asked for in no message, and the
-		// first message is the one that declines it.
+		// first message is the one that ends it, sent by the run itself.
 		if sent := messages(b); sent[0] != "NEXT" || slices.Contains(sent[1:], "NEXT") || slices.Contains(sent, "QUESTION") {
 			t.Errorf("the messages were %q, want NEXT first and only once, and never QUESTION", sent)
+		}
+		if !strings.Contains(b.record(), "\n"+nextNote+"\n") {
+			t.Errorf("the record doesn't say who ended the question:\n%s", b.record())
 		}
 	})
 

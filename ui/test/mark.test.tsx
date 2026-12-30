@@ -381,6 +381,18 @@ test("contrast.json holds every mark colour as a mark pair on each surface it is
   assert.ok(failures.some((f) => f.startsWith("dark: --rail-off on --rail is ") && f.endsWith("too low")), failures.join("\n"));
 });
 
+test("the edge of a message that waits comes and goes slowly, only while it waits, and stands still under reduced motion", () => {
+  const edge = ".held.waiting > .text::after";
+  const [name, time] = (value(edge, "animation") ?? "").split(" ");
+  assert.ok(sheet.some((n) => n.type === "keyframes" && n.name === name), `${name} names no @keyframes of the sheet`);
+  assert.ok(Number.parseFloat(time ?? "") >= 2, `${time} is slow`);
+  assert.equal(value(edge, "opacity"), "0", "still, the edge is the one without it");
+  assert.equal(value(edge, "pointer-events"), "none");
+  assert.equal(value(edge, "animation", "(prefers-reduced-motion: reduce)"), "none");
+  const moving = rules.filter((r) => r.selectors.some((one) => one.includes("held")) && r.declarations.some((d) => /^(animation|transition)/.test(d.property)));
+  assert.deepEqual(moving.flatMap((r) => r.selectors), [edge, edge], "nothing else of it moves");
+});
+
 test("the Working arc turns, the ring doesn't, and under reduced motion the arc stops and stays drawn", () => {
   const animation = value(".mark-arc", "animation") ?? "";
   const name = animation.split(" ")[0] ?? "";

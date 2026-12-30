@@ -773,31 +773,83 @@ func (s *Store) beginAsRead(id string, read Message) (Message, bool, error) {
 	if bad || k.Held.State != pagedata.HeldWaiting || k.Held.ID != read.ID || k.Held.LastAttempt != read.LastAttempt {
 		return Message{}, false, nil
 	}
+	m, err := s.markSending(id, k)
+	return m, err == nil, err
+}
+
+// BeginMessage marks task id's waiting message sending, in its file first, and
+// returns it for a send the person asked for, whatever was tried before. It takes
+// only the message with the id message, so of two calls for one message the second
+// finds it sending, with ErrSending. ErrNoSuch says that none with that id waits:
+// it was delivered, handed back or taken back, or was never this task's.
+func (s *Store) BeginMessage(id, message string) (Message, error) {
+	if !isToken(id) {
+		return Message{}, ErrNoSuch
+	}
+	unlock := s.lock(id)
+	defer unlock()
+	k, err := s.waiting(id, message)
+	if err != nil {
+		return Message{}, err
+	}
+	return s.markSending(id, k)
+}
+
+// Waiting is task id's waiting message with the id message, or the error BeginMessage
+// would give for it now. It changes nothing.
+func (s *Store) Waiting(id, message string) (Message, error) {
+	k, err := s.waiting(id, message)
+	return k.Held, err
+}
+
+func (s *Store) waiting(id, message string) (Kept, error) {
+	k, bad := s.get(id)
+	switch {
+	case bad:
+		return Kept{}, ErrUnreadable
+	case !k.Held.There() || k.Held.ID != message:
+		return Kept{}, ErrNoSuch
+	case k.Held.State == pagedata.HeldSending:
+		return Kept{}, ErrSending
+	case k.Held.State != pagedata.HeldWaiting:
+		return Kept{}, ErrNoSuch
+	}
+	return k, nil
+}
+
+// markSending writes k's held message as sending from now on and returns it. The
+// caller holds the task's mutex.
+func (s *Store) markSending(id string, k Kept) (Message, error) {
 	k.Held.State = pagedata.HeldSending
 	k.Held.LastAttempt = s.now().UTC().Format(time.RFC3339Nano)
 	if err := s.put(id, k); err != nil {
-		return Message{}, false, err
+		return Message{}, err
 	}
-	return k.Held, true, nil
+	return k.Held, nil
 }
 
-// finish records what came of an attempt on task id. A delivery sets
+// EndMessage records what came of a send that BeginMessage began, by the rules of
+// end, and reports whether the message waits on.
+func (s *Store) EndMessage(id, message string, a niwarun.Answer) (waits bool, err error) {
+	return s.end(id, message, a, false)
+}
+
+// end records what came of an attempt on task id's message with the id message,
+// and reports whether that message waits on. A message that's no longer the one
+// being sent is left alone: its text was handed back meanwhile (HandBackNotGot),
+// and another one may be on its way by now. A delivery sets
 // delivered with niwa's declined calls or, with pending text, leaves that text
 // waiting under a new id. A busy refusal sets waiting again, and so does a
-// concurrency one until LockedLimit is up (see finishAt). Any other refusal
-// returns the message with its reason, and anything else returns it as
-// unreadable; either way it joins one returned before, and joinReturned says
-// whose reason is kept. Pending text is appended after any answer but a
-// delivery.
-func (s *Store) finish(id string, a niwarun.Answer) error {
-	return s.finishAt(id, a, false)
-}
-
-// finishAt is finish for an attempt made while bunki read the session's
-// turn as ended, when turnEnded is set. A busy refusal then contradicts
+// concurrency one until LockedLimit is up. Any other refusal returns the message
+// with its reason, and anything else returns it as unreadable; either way it joins
+// one returned before, and joinReturned says whose reason is kept. Pending text is
+// appended after any answer but a delivery.
+//
+// turnEnded is set for an attempt made while bunki read the session's
+// turn as ended. A busy refusal then contradicts
 // bunki's reading: the first one starts BusySince, and one BusyTurnEnded or
 // more after it returns the message with reason refusal.BusyAtTurnEnd and
-// niwa's detail, or joins one returned before as finish says, so the message
+// niwa's detail, or joins one returned before as said above, so the message
 // isn't held without end. A busy refusal while the turn reads as running, and
 // any other answer, clear BusySince.
 //
@@ -813,12 +865,12 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 // A busy and a concurrency refusal each clear the other's time on purpose, so
 // answers that take turns between the two have no limit together: the message
 // waits, shown as held, and can be taken back.
-func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
+func (s *Store) end(id, message string, a niwarun.Answer, turnEnded bool) (waits bool, err error) {
 	unlock := s.lock(id)
 	defer unlock()
 	k, _ := s.get(id)
-	if k.Held.State != pagedata.HeldSending {
-		return nil
+	if k.Held.State != pagedata.HeldSending || k.Held.ID != message {
+		return false, nil
 	}
 	m := k.Held
 	m.Reason, m.Detail = "", ""
@@ -871,7 +923,8 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	if m.State == pagedata.HeldReturned {
 		k.Held, k.Returned = Message{}, joinReturned(k.Returned, m)
 	}
-	err := s.put(id, k)
+	waits = k.Held.State == pagedata.HeldWaiting && k.Held.ID == message
+	err = s.put(id, k)
 	if err != nil {
 		// The file still says it's being sent, so a next start can't tell whether
 		// it arrived. Until then the answer counts: nothing would end the sending,
@@ -879,7 +932,7 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		k.Returned.Unsaved = unsaved && k.Returned.There()
 		s.remember(id, k)
 	}
-	return err
+	return waits, err
 }
 
 // refusedSince is when niwa began to refuse a message as it refuses it now:

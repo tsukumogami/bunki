@@ -3,8 +3,12 @@
 
 const onMac = () => typeof navigator !== "undefined" && /^Mac/.test(navigator.platform ?? "");
 
-// keyName is a key as a hover text says it, which a screen reader reads too.
-export const keyName = (letter: string) => `${onMac() ? "Command" : "Control"}+${letter}`;
+// modifier is the key held down with another one, as a hover text says it, which
+// a screen reader reads too.
+export const modifier = () => (onMac() ? "Command" : "Control");
+
+// keyName is a letter's key, said the same way.
+export const keyName = (letter: string) => `${modifier()}+${letter}`;
 
 const TEXT_FIELDS = new Set(["input", "textarea"]);
 

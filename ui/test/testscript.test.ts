@@ -32,16 +32,17 @@ childProcess.spawn = (command, args, options) => {
 };
 syncBuiltinESMExports();`;
 
-function recorded(copy: Copy, args: string[]) {
-  writeFileSync(join(copy.root, "recorder.mjs"), RECORDER);
+function recorded(copy: Copy, args: string[], first = "") {
+  writeFileSync(join(copy.root, "recorder.mjs"), `${RECORDER}\n${first}`);
   return copy.run(args, ["--import", pathToFileURL(join(copy.root, "recorder.mjs")).href]);
 }
 const calls = (copy: Copy) => copy.file("calls.txt").split("\n").filter(Boolean).map((line) => JSON.parse(line) as unknown);
 
 // The one start of node there should be, with these arguments and bundles.
-function startsNode(copy: Copy, args: string[], names: string[]): void {
+// Nothing here is a terminal, so the report is named too.
+function startsNode(copy: Copy, args: string[], names: string[], report = ["--test-reporter=tap"]): void {
   const bundles = names.map((f) => join(copy.root, ".test-build", f));
-  assert.deepEqual(calls(copy), [[process.execPath, ["--test", ...args, ...bundles], { stdio: "inherit", cwd: copy.root }]]);
+  assert.deepEqual(calls(copy), [[process.execPath, ["--test", ...args, ...report, ...bundles], { stdio: "inherit", cwd: copy.root }]]);
 }
 
 test("npm test with nothing set starts node with --test, the time limit and every bundle", (t) => {
@@ -49,6 +50,17 @@ test("npm test with nothing set starts node with --test, the time limit and ever
   const run = recorded(copy, []);
   assert.equal(run.status, 0, run.stderr);
   startsNode(copy, ["--test-timeout=1800000"], ["a.test.mjs", "b.test.mjs"]);
+});
+
+test("npm test names the tap report, but not in a terminal or when NODE_OPTIONS names one", (t) => {
+  const piped = copyWith(t, { "a.test.ts": PASSES });
+  assert.match(piped.run([]).stdout, /^ok 1 - passes$/m);
+  for (const first of ["process.stdout.isTTY = true;", 'process.env.NODE_OPTIONS = "--test-reporter=dot";']) {
+    const copy = copyWith(t, { "a.test.ts": PASSES });
+    const run = recorded(copy, [], first);
+    assert.equal(run.status, 0, run.stderr);
+    startsNode(copy, ["--test-timeout=1800000"], ["a.test.mjs"], []);
+  }
 });
 
 test("npm test hands the number of files to run at once to node, before the bundles", (t) => {

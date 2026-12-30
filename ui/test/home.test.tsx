@@ -1732,7 +1732,10 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   // These fields' outline is clear, since the box around each shows the focus
   // with its edge and its ring. It isn't none: where the system forces its
   // colours the ring isn't drawn, and the outline is.
-  const CLEAR = new Map([[".overview-find .find input:focus", ".overview-find .find input:focus"]]);
+  const CLEAR = new Map([
+    [".overview-find .find input:focus", ".overview-find .find input:focus"],
+    [".message-field textarea:focus-visible", ".message-box > .message-field:focus-within"],
+  ]);
   for (const [field, box] of CLEAR) {
     assert.equal(value(field, "outline"), "2px solid transparent", field);
     assert.equal(value(box, "border-color"), "var(--accent)", box);
