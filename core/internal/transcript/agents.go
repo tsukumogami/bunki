@@ -62,8 +62,7 @@ func NewAgents(src Source) *Agents {
 }
 
 // agentMarks is what's kept of one session: when its agents started and ended,
-// the ids of their calls, the names the harness gave with an end, and what their
-// small files say. No other text of a record's is kept.
+// the ids of their calls and what their small files say, never a text of a record's.
 type agentMarks struct {
 	used uint64 // guarded by Agents.mu
 
@@ -88,9 +87,6 @@ type agentEnds struct {
 	refused map[string]bool
 	// calls are the calls whose result names an agent, by the agent's id.
 	calls map[string]agentCall
-	// rests are when the harness last said that a member of a team rests, by the
-	// name it was started under.
-	rests map[string]time.Time
 	// launched is set when the session's record names an agent it started.
 	launched bool
 }
@@ -151,7 +147,7 @@ type fields struct {
 
 // times are when an agent's record starts, as the page is told it, and when its
 // last line is from. turned is how that line ended the agent's turn: finished,
-// failed, stopped, or "" when it didn't.
+// failed, stopped, or "" when it didn't (turnEnd).
 type times struct {
 	info   fs.FileInfo
 	began  string
@@ -165,7 +161,6 @@ func newAgentEnds() *agentEnds {
 		ends:    map[string]map[[sha256.Size]byte]notices{},
 		refused: map[string]bool{},
 		calls:   map[string]agentCall{},
-		rests:   map[string]time.Time{},
 	}
 }
 
@@ -405,12 +400,10 @@ func lastLine(path string) (at time.Time, turned string) {
 	return at, turned
 }
 
-// interrupted starts the harness's line for a turn that was broken off.
-const interrupted = "[Request interrupted by user"
-
-// turnEnd is how line raw ended its agent's turn: an answer that stopped for
-// another reason than to use a tool, or the harness's word that it was broken off.
-// An answer that says the model couldn't be asked is a failure.
+// turnEnd is how line raw, the last of its record, ended the agent's turn. An agent
+// at work must not be told as done, so only the ends that are known count, and any
+// other line gives "". An answer can be written as several lines, each with its
+// stop_reason, and the text is in the last of them.
 func turnEnd(raw []byte) string {
 	var l struct {
 		Type    string `json:"type"`
@@ -420,26 +413,23 @@ func turnEnd(raw []byte) string {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
-	if json.Unmarshal(raw, &l) != nil {
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &l) != nil || json.Unmarshal(l.Message.Content, &blocks) != nil || len(blocks) == 0 {
 		return ""
 	}
-	if l.Type == "user" {
-		var blocks []struct {
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(l.Message.Content, &blocks) == nil && len(blocks) > 0 && strings.HasPrefix(blocks[0].Text, interrupted) {
-			return pagedata.AgentStopped
-		}
-		return ""
-	}
-	switch l.Message.Stop {
-	case "", "tool_use", "pause_turn":
-		return ""
-	}
-	if l.Error {
+	last := blocks[len(blocks)-1]
+	switch {
+	case l.Type == "user" && len(blocks) == 1 && (last.Text == "[Request interrupted by user]" || last.Text == "[Request interrupted by user for tool use]"):
+		return pagedata.AgentStopped
+	case l.Type == "assistant" && l.Error && l.Message.Stop == "stop_sequence":
 		return pagedata.AgentFailed
+	case l.Type == "assistant" && !l.Error && l.Message.Stop == "end_turn" && last.Type == "text":
+		return pagedata.AgentFinished
 	}
-	return pagedata.AgentFinished
+	return ""
 }
 
 func firstLineTime(path string) string {
@@ -577,9 +567,6 @@ type endLine struct {
 	AgentID     string          `json:"agentId"`
 	Timestamp   string          `json:"timestamp"`
 	IsSidechain bool            `json:"isSidechain"`
-	IsMeta      bool            `json:"isMeta"`
-	IsSummary   bool            `json:"isCompactSummary"`
-	Prompt      json.RawMessage `json:"promptSource"`
 	Origin      json.RawMessage `json:"origin"`
 	Content     json.RawMessage `json:"content"`
 	Attachment  json.RawMessage `json:"attachment"`
@@ -595,8 +582,7 @@ type endLine struct {
 func (e *agentEnds) take(raw []byte, starter, session string) {
 	notice := bytes.Contains(raw, []byte("task-notification"))
 	result := bytes.Contains(raw, []byte(`"toolUseResult"`))
-	rest := bytes.Contains(raw, []byte("idle_notification"))
-	if !notice && !result && !rest {
+	if !notice && !result {
 		return
 	}
 	var l endLine
@@ -615,47 +601,6 @@ func (e *agentEnds) take(raw []byte, starter, session string) {
 	}
 	if result && l.Type == "user" {
 		e.takeResult(l, at, starter)
-	}
-	if rest && l.Type == "user" {
-		e.takeRests(l, at)
-	}
-}
-
-// takeRests keeps when members of a team came to rest. The harness tells the session
-// so in a message of its own, among those the members wrote, on a line that says
-// nothing of who it's from. A person's line does, and neither a call's result nor a
-// summary has the first tag where this one does. But a member's text can hold
-// anything, so a rest counts only where the member's own record bears it out
-// (resting).
-func (e *agentEnds) takeRests(l endLine, at time.Time) {
-	if l.Origin != nil || l.Prompt != nil || l.Result != nil || l.IsMeta || l.IsSummary {
-		return
-	}
-	_, text, _ := strings.Cut(stringOf(l.Message.Content), "\n")
-	if !strings.HasPrefix(text, "<teammate-message ") {
-		return
-	}
-	for {
-		_, rest, ok := strings.Cut(text, "<teammate-message ")
-		if !ok {
-			return
-		}
-		tag, body, _ := strings.Cut(rest, ">")
-		var m struct {
-			Type string    `json:"type"`
-			From string    `json:"from"`
-			At   time.Time `json:"timestamp"`
-		}
-		// The result in it can hold any tag, so it ends where the JSON does.
-		doc := json.NewDecoder(strings.NewReader(body))
-		if strings.Contains(tag, " summary=") || doc.Decode(&m) != nil {
-			_, text, _ = strings.Cut(body, "</teammate-message>")
-			continue
-		}
-		text = body[doc.InputOffset():]
-		if m.Type == "idle_notification" && m.From != "" && !m.At.After(at) && m.At.After(e.rests[m.From]) {
-			e.rests[m.From] = m.At
-		}
 	}
 }
 
@@ -735,7 +680,7 @@ func (e *agentEnds) takeResult(l endLine, at time.Time, starter string) {
 		if r.Status == "completed" && !r.Async && plainID(r.Agent) {
 			e.add(r.Agent, sha256.Sum256([]byte(l.Timestamp)), agentEnd{at, pagedata.AgentFinished}, false)
 		}
-		// With the results of two calls on the line, it doesn't say whose agent it is.
+		// With more than one result on the line, it doesn't say whose agent it is.
 		if len(blocks) == 1 && blocks[0].Type == "tool_result" && blocks[0].Use != "" {
 			e.addCall(r.Agent, agentCall{at, blocks[0].Use})
 		}
@@ -797,7 +742,8 @@ func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.Agent
 	for _, id := range ids {
 		f := m.small[id].fields
 		use, call := f.Call, ""
-		if use == "" && !m.reading {
+		// The record of its starter may hold an earlier call.
+		if use == "" && !m.reading && !m.ends.read[f.Parent].bad {
 			use = m.ends.calls[id].use
 		}
 		if use != "" {
@@ -818,38 +764,27 @@ func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.Agent
 	return out
 }
 
-// resting is how the last turn of agent id ended, and when, if the harness said
-// after it that the agent rests. Any later line of the agent's record means it was
-// given more, however soon that came. A name two agents have says nothing of either.
-func (m *agentMarks) resting(id, name string) (at time.Time, state string) {
-	at, last := m.ends.rests[name], m.times[id]
-	if last.last.After(at) {
-		return time.Time{}, ""
-	}
-	for other, f := range m.small {
-		if other != id && f.Name == name {
-			return time.Time{}, ""
-		}
-	}
-	return at, last.turned
-}
-
-// state is how agent id stands, and when it ended. Its newest end decides, and for
-// a member of a team its rest is one. The small file's mark says only that it
-// finished, also of one that failed, so it counts when no end was read. When its
-// starter's record can't be read, that may hold its end, so it isn't said to be
-// working.
+// state is how agent id stands, and when it ended. Its newest end decides. One that
+// was started under a name gets no notice, so for it a last line that ended its turn
+// is an end too, and any later line puts it back to work, however soon it comes. The
+// small file's mark says only that it finished, also of one that failed, so it
+// counts when no end was read. When its starter's record can't be read, that may hold
+// its end, so it isn't said to be working.
 func (m *agentMarks) state(id string, f fields, live bool) (state, ended string) {
 	atWork := pagedata.AgentUnknown
 	if live && !m.ends.read[f.Parent].bad {
 		atWork = pagedata.AgentWorking
 	}
 	end, ok := m.ends.newest(id)
-	if at, rest := m.resting(id, f.Name); rest != "" && at.After(end.at) {
-		return rest, stamp(at)
+	if own := m.times[id]; f.Name != "" && own.turned != "" && own.last.After(end.at) {
+		return own.turned, stamp(own.last)
 	}
 	if ok {
-		if m.times[id].last.Sub(end.at) > worksOn {
+		grace := worksOn
+		if f.Name != "" {
+			grace = 0
+		}
+		if m.times[id].last.Sub(end.at) > grace {
 			return atWork, ""
 		}
 		return end.state, stamp(end.at)

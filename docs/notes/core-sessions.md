@@ -924,52 +924,52 @@ What the files hold:
   apart with work between. So a text queued again more than 5 seconds after it first
   was is another end, at that time.
 - The result of the call that started an agent has `toolUseResult.agentId`. With
-  `status` `async_launched`, or `teammate_spawned` for a member of a team, it says
+  `status` `async_launched`, or `teammate_spawned` for one started under a name, it says
   nothing of the end. With `completed` the call waited for the agent and its end is
   there.
-- A member of a team has no notice and no `finished`. Each time its turn ends, the
-  harness tells the session so on a `user` line, also when another agent started the
-  member. The line has no mark that says whose it is: no `origin` and no
-  `promptSource`, of which a person's line has at least the first, no `isMeta` and no
-  `isCompactSummary`. Its first line is a sentence and the first tag opens the
-  second. It stands in a `<teammate-message>` tag with the member's name as
-  `teammate_id`, as JSON of `type` `idle_notification` with `from`, the name again,
-  and the `timestamp`. That time is just after the last line of the turn. The line
-  itself can come much later, when the session next takes messages, and can bring
-  several at once. `idleReason` can be missing, and isn't read.
-- What the members write themselves comes in the same tag with a `summary` in it.
-  Nothing in it is escaped, so a member's text can close its tag and copy the
-  harness's words.
+- An agent started under a name has no notice and no `finished`. Each time its turn
+  ends the harness tells the session so, on a `user` line with `idle_notification` in
+  it. That isn't read. The line can come much later, when the session next takes
+  messages, or never, it has no mark that says whose it is, and another agent's text
+  can copy it.
+- An answer that ended its agent's turn has the `stop_reason` `end_turn`. Written as
+  several lines it has that on each, and the text is in the last. One that failed is
+  marked `isApiErrorMessage`, with `stop_sequence`. A turn that was broken off ends
+  with the harness's line `[Request interrupted by user]`, or `[Request interrupted
+  by user for tool use]`, alone in its `user` line. Behind an end the harness can
+  still write lines with a time, but of other types than `user` and `assistant`.
 - An agent's record is rarely written to more than 5 seconds after its newest end.
 
 Which call started an agent: the one its small file names. When it names none, the
 first call by time whose result names the agent. That's nothing to go by while the
-records are still being read, so the call is absent then.
+records are still being read, or when that of its starter can't be, so the call is
+absent then.
 
-How a member of a team stands: once the harness said it rests, the last line of its
-own record decides. When that's from before the rest and is an answer that ended the
-turn (a `stop_reason` other than `tool_use` and `pause_turn`), the member is
-finished, or failed when the line has `isApiErrorMessage`. When it's the harness's
-`[Request interrupted by user`, the member is stopped. Any later line means it's at
-work again, with no 5 seconds' grace, since new work can come within a moment. So a
-text that copies the harness's words changes nothing: the member's own record has to
-bear it out. A name that two agents of a session have is passed over.
+How an agent started under a name stands: the last `user` or `assistant` line of its
+own record decides. An answer with text that ended its turn makes it finished, a
+failed one failed, and the harness's word that it was broken off stopped. No other
+line does, also not one with a `stop_reason` that isn't known: an agent that works
+must not be told as done. The next line puts it back to work, with no 5 seconds'
+grace, since new work can come within a moment. It's finished too while it waits for
+a task it left running.
 
-How an agent stands: its newest end decides, and a member's rest is one. For any
-other end, a line in its record more than 5 seconds after that, by the times on the
-lines, means it's at work again. With no end read, `stoppedByUser` gives stopped,
-`finished` finished, and an error as the result of the call that started it unknown.
-Any other is working while its session is working or waiting on the person, and
-unknown otherwise. It's unknown too when the record of the agent that started it
-can't be read, since that may hold its end.
+How an agent stands: its newest end decides, and for one started under a name that
+last line is an end too. For the others, a line in their own record more than 5
+seconds after the end, by the times on the lines, means they're at work again. With no
+end read, `stoppedByUser` gives stopped, `finished` finished, and an error as the
+result of the call that started it unknown. Any other is working while its session is
+working or waiting on the person, and unknown otherwise. It's unknown too when the
+record of the agent that started it can't be read, since that may hold its end.
 
 What isn't known, and what follows:
 
 - How a call that waited marks an agent that failed or was stopped. Its result is
   taken to be an error then, and the agent reads unknown.
-- A member of a team that was stopped, or whose rest never reached the session, has
-  nothing that says so. It reads working while its session does. So does one that has
-  come to rest, until the session takes the message.
+- An agent started under a name that was stopped in the middle of its work, with no
+  word of that in its record, has nothing that says so. It reads working while its
+  session does.
+- Other agents were seen to go on by themselves after they were broken off. One
+  started under a name would read stopped until then.
 - What a notice with no `status` means (rarely seen, in 2.1.347). It's passed over.
 - An agent with no small file, or one that's torn or too big, isn't known to be
   another agent's. When it is, and its notice is only in that agent's record, that
@@ -978,7 +978,8 @@ What isn't known, and what follows:
   have ended twice in the same words: a delivered copy can come late, so only a text
   queued twice counts. Whether that happens isn't known.
 - An agent whose own record can't be read can't be told to have gone back to work
-  after its end: it keeps the end that was read.
+  after its end: it keeps the end that was read. One started under a name has no end
+  then, and reads working while its session does.
 - With no notice, `finished` or `stoppedByUser` also hides that an agent was given
   more and works again.
 - With no agents' folder at all, a session whose only launch still waits for its
@@ -1003,11 +1004,10 @@ What isn't known, and what follows:
 How it reads:
 
 - Only the route reads any of this, the loop doesn't. What's kept, for the 32
-  sessions asked for last, is how far each starter's record was read, when each
-  agent started and ended, the ids of the calls that started them, the names of the
-  members that came to rest, and what the small files say, an agent's description
-  included. No other text of a record or a notice is kept. So an answer has what was
-  recorded before it was asked for.
+  sessions asked for last, is how far each starter's record was read, when each agent
+  started and ended, the ids of the calls that started them, and what the small files
+  say, an agent's description included. No text of a record or a notice is kept. So
+  an answer has what was recorded before it was asked for.
 - A request reads what the records grew by itself, up to 4 MiB (`atOnce`). More is
   read in the background, one session at a time, in a place of its own: a
   conversation never waits for it. The list says `reading` and gives no state
@@ -1025,7 +1025,8 @@ How it reads:
 - Four lists are read at once, in places of their own. With all taken the answer is
   the 503 a conversation gives then.
 - The first and the last line with a time are looked for in 16 MiB of a record. With
-  none there an agent has no start, or counts as not at work again.
+  none there an agent has no start, or counts as not at work again. One started under
+  a name has no end then.
 
 `GET /api/tasks/{id}/agents/{agent}/conversation` (`bunki.agent/v1`) gives one
 agent's conversation, with `limit`, `from` and `before` as a session's takes them.
