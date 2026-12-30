@@ -85,8 +85,17 @@ type agentEnds struct {
 	ends map[string]map[[sha256.Size]byte]notices
 	// refused has the ids of the calls whose result came as an error.
 	refused map[string]bool
+	// calls are the calls whose result names an agent, by the agent's id.
+	calls map[string]agentCall
 	// launched is set when the session's record names an agent it started.
 	launched bool
+}
+
+// agentCall is the first call whose result named an agent. use is the harness's id
+// of it.
+type agentCall struct {
+	at  time.Time
+	use string
 }
 
 type agentEnd struct {
@@ -148,6 +157,7 @@ func newAgentEnds() *agentEnds {
 		read:    map[string]readTo{},
 		ends:    map[string]map[[sha256.Size]byte]notices{},
 		refused: map[string]bool{},
+		calls:   map[string]agentCall{},
 	}
 }
 
@@ -608,14 +618,22 @@ func (e *agentEnds) takeNotice(l endLine, at time.Time) {
 	}
 }
 
-// takeResult keeps what the result of a call says of the agent it started: the
-// end of one the call waited for. One that says only that the agent was started
-// says nothing of its end.
+// takeResult keeps what the result of a call says of the agent it started: which
+// call that was, and the end of one the call waited for. One that says only that
+// the agent was started says nothing of its end.
 func (e *agentEnds) takeResult(l endLine, at time.Time, starter string) {
 	var r struct {
 		Agent  string `json:"agentId"`
 		Status string `json:"status"`
 		Async  bool   `json:"isAsync"`
+	}
+	var blocks []struct {
+		Type  string `json:"type"`
+		Use   string `json:"tool_use_id"`
+		Error bool   `json:"is_error"`
+	}
+	if firstByte(l.Message.Content) != '[' || json.Unmarshal(l.Message.Content, &blocks) != nil {
+		blocks = nil
 	}
 	if json.Unmarshal(l.Result, &r) == nil && r.Agent != "" {
 		if starter == "" {
@@ -624,20 +642,24 @@ func (e *agentEnds) takeResult(l endLine, at time.Time, starter string) {
 		if r.Status == "completed" && !r.Async && plainID(r.Agent) {
 			e.add(r.Agent, sha256.Sum256([]byte(l.Timestamp)), agentEnd{at, pagedata.AgentFinished}, false)
 		}
-		return
-	}
-	var blocks []struct {
-		Type  string `json:"type"`
-		Use   string `json:"tool_use_id"`
-		Error bool   `json:"is_error"`
-	}
-	if firstByte(l.Message.Content) != '[' || json.Unmarshal(l.Message.Content, &blocks) != nil {
+		// With the results of two calls on the line, it doesn't say whose agent it is.
+		if len(blocks) == 1 && blocks[0].Type == "tool_result" && blocks[0].Use != "" {
+			e.addCall(r.Agent, agentCall{at, blocks[0].Use})
+		}
 		return
 	}
 	for _, b := range blocks {
 		if b.Type == "tool_result" && b.Error && b.Use != "" {
 			e.refused[b.Use] = true
 		}
+	}
+}
+
+// addCall keeps the call that named agent id first: that one started it, and a
+// later one gave it more to do. The records can be read in any order.
+func (e *agentEnds) addCall(id string, call agentCall) {
+	if had, ok := e.calls[id]; !ok || call.at.Before(had.at) {
+		e.calls[id] = call
 	}
 }
 
@@ -674,14 +696,19 @@ func (e *agentEnds) newest(id string) (agentEnd, bool) {
 	return last, last.state != ""
 }
 
-// facts are what the page is told of each agent, in no order yet.
+// facts are what the page is told of each agent, in no order yet. The small file
+// says which call started an agent. That of one started under a name doesn't, and
+// then the call's result does.
 func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.AgentFact {
 	out := make([]pagedata.AgentFact, 0, len(ids))
 	for _, id := range ids {
 		f := m.small[id].fields
-		call := ""
-		if f.Call != "" {
-			call = callID(f.Call, "")
+		use, call := f.Call, ""
+		if use == "" && !m.reading {
+			use = m.ends.calls[id].use
+		}
+		if use != "" {
+			call = callID(use, "")
 		}
 		fact := pagedata.AgentFact{
 			ID: id, Name: shorten(strings.TrimSpace(f.Description), agentNameLength), Kind: shorten(strings.TrimSpace(f.AgentType), agentNameLength),

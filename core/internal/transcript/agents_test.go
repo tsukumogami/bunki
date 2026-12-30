@@ -253,6 +253,125 @@ func TestAgentsStates(t *testing.T) {
 	}
 }
 
+// named is the small file of an agent started under a name, as a member of a team.
+// It has the name and no call.
+func named(id string) map[string]any {
+	return map[string]any{"agentType": id, "description": "job of " + id, "name": id, "teamName": "a team"}
+}
+
+// spawn is the result of call use, which started agent id under a name.
+func spawn(n float64, id, use string) map[string]any {
+	l := launch(n, id, false)
+	l["toolUseResult"] = map[string]any{"agentId": id, "name": id, "status": "teammate_spawned"}
+	l["message"] = map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": use, "content": "ok"}}}
+	return l
+}
+
+func (h *agentsHome) wantCall(id, use string) {
+	h.t.Helper()
+	want := ""
+	if use != "" {
+		want = callID(use, "")
+	}
+	doc := h.settled()
+	for _, a := range doc.Agents {
+		if a.ID == id {
+			if a.Call != want {
+				h.t.Errorf("agent %s is listed with the call %q, want %q (%s)", id, a.Call, want, use)
+			}
+			return
+		}
+	}
+	h.t.Errorf("agent %s isn't in %+v", id, doc)
+}
+
+// An agent started under a name has a small file that names no call. The result of
+// the call names the agent.
+func TestAgentsNamedAreListedWithTheirCall(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.agent("two", 1, 9, named("two"))
+	h.agent("bare", 1, 9, nil)
+	h.agent("quiet", 1, 9, named("quiet"))
+	h.add(h.record, spawn(1, "one", "toolu_1"), spawn(1.1, "two", "toolu_2"), spawn(1.2, "bare", "toolu_3"))
+	h.wantCall("one", "toolu_1")
+	h.wantCall("two", "toolu_2")
+	h.wantCall("bare", "toolu_3")
+	h.wantCall("quiet", "")
+	h.want(true, map[string]string{"one": "working", "two": "working", "bare": "working", "quiet": "working"})
+	h.want(false, map[string]string{"one": "unknown", "two": "unknown", "bare": "unknown", "quiet": "unknown"})
+}
+
+func TestAgentsSmallFileDecidesTheCall(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, with(named("one"), "toolUseId", "toolu_own"))
+	h.add(h.record, spawn(1, "one", "toolu_other"))
+	h.wantCall("one", "toolu_own")
+	h.small("one", named("one"))
+	h.wantCall("one", "toolu_other")
+}
+
+// The first call that named an agent started it, in whichever order they're read.
+func TestAgentsFirstCallStartedIt(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("top", 1, 9, aboutAgent("top"))
+	h.agent("inner", 2, 9, with(named("inner"), "parentAgentId", "top"))
+	h.agent("one", 1, 9, named("one"))
+	fromTop := spawn(2, "inner", "toolu_first")
+	fromTop["agentId"], fromTop["isSidechain"] = "top", true
+	h.add(h.record, spawn(1, "one", "toolu_1"), spawn(5, "one", "toolu_2"), spawn(6, "inner", "toolu_later"))
+	h.add(filepath.Join(h.dir, "agent-top.jsonl"), fromTop)
+	h.wantCall("one", "toolu_1")
+	h.wantCall("inner", "toolu_first")
+	h.add(h.record, spawn(7, "one", "toolu_3"))
+	h.wantCall("one", "toolu_1")
+}
+
+// A result can come before the agent's record, and be read again when another
+// file takes the place of the session's.
+func TestAgentsCallReadBeforeTheAgent(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("other", 1, 9, aboutAgent("other"))
+	h.add(h.record, spawn(1, "one", "toolu_1"))
+	before := h.list(true)
+	if got := listedIDs(before); !slices.Equal(got, []string{"other"}) {
+		t.Fatalf("listed %v, want only the agent with a record", got)
+	}
+	if a := before.Agents[0]; a.Call != callID("toolu_other", "") || a.State != "working" {
+		t.Errorf("a result naming an agent with no record made the other one %+v", a)
+	}
+	h.agent("one", 1, 9, named("one"))
+	h.wantCall("one", "toolu_1")
+
+	raw, err := os.ReadFile(h.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.record+".new", raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(h.record+".new", h.record); err != nil {
+		t.Fatal(err)
+	}
+	h.wantCall("one", "toolu_1")
+	h.want(true, map[string]string{"one": "working", "other": "working"})
+}
+
+// A line that isn't the session's own, or has the results of two calls, names no
+// agent's call.
+func TestAgentsCallOnlyFromItsOwnResult(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	foreign, inside, both, typed := spawn(1, "one", "toolu_1"), spawn(1, "one", "toolu_2"), spawn(1, "one", "toolu_3"), spawn(1, "one", "toolu_4")
+	foreign["sessionId"] = "another"
+	inside["isSidechain"] = true
+	content := both["message"].(map[string]any)["content"].([]any)
+	both["message"] = map[string]any{"content": append(content, map[string]any{"type": "tool_result", "tool_use_id": "toolu_5", "content": "ok"})}
+	typed["message"] = map[string]any{"content": []any{map[string]any{"type": "text", "tool_use_id": "toolu_4"}}}
+	h.add(h.record, foreign, inside, both, typed)
+	h.wantCall("one", "")
+}
+
 func TestAgentsOddSmallFile(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("one", 1, 9, map[string]any{"description": strings.Repeat("\u00e9", 201), "parentAgentId": "../one"})
