@@ -552,8 +552,9 @@ for how in fails nothing fewer; do
 done
 
 # A form without its image, or with more than that, is refused before hdiutil
-# runs.
-for arguments in detach-image "detach-image -force" "detach-image a.dmg b.dmg" "list-images a.dmg"; do
+# runs. So is a path that isn't absolute: hdiutil info never lists one like
+# that, and the image would count as gone.
+for arguments in detach-image "detach-image -force" "detach-image /a.dmg /b.dmg" "detach-image a.dmg" "detach-image -force -force" "list-images /a.dmg"; do
   reset "refused-$arguments"
   code=0
   # shellcheck disable=SC2086 # each word is an argument
@@ -565,10 +566,11 @@ done
 
 # check-dmg.sh when every try of the first detach is busy after the image was
 # unmounted: the forced one finds nothing at the mount point, and the last one
-# reaches the image's disk by its path, given here relative to the folder. When
+# reaches the image's disk by its path, given here as a relative link to it. When
 # another image has that disk by then, it's left alone, and when hdiutil info
 # can't be read, the image counts as still attached.
 listed="$(cd "$work" && pwd -P)/fake.dmg"
+ln -s fake.dmg "$work/link.dmg"
 for then in ours taken unreadable; do
   reset "unmounted-$then"
   queue detach 16 16 1 0
@@ -580,7 +582,7 @@ for then in ours taken unreadable; do
     taken) says 7 "${other[0]}" disk4 /other/mount ;;
     unreadable) : > "$FAKE_HDIUTIL_STATE/info.7" ;;
   esac
-  (cd "$work" && HDIUTIL_RETRY_ATTEMPTS=2 "$scripts/check-dmg.sh" fake.dmg arm64 0000000) > /dev/null 2> "$work/err" || true
+  (cd "$work" && HDIUTIL_RETRY_ATTEMPTS=2 "$scripts/check-dmg.sh" link.dmg arm64 0000000) > /dev/null 2> "$work/err" || true
   mount=$(cat "$FAKE_HDIUTIL_STATE/mount")
   want=("detach $mount" "detach /dev/disk4" "detach -force $mount")
   if [ "$then" = ours ]; then want+=("detach -force /dev/disk4"); fi
