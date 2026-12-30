@@ -127,6 +127,7 @@ test("only the core's word or a list with nothing in it says there are no agents
   assert.deepEqual(said({ agents: [], more: 2 }), { kind: "list", agents: [], more: 2 });
   // While the core reads, the agents it names have no state yet.
   assert.deepEqual(said({ status: "reading", agents: [{ id: "a", name: "a" }] }), { kind: "reading" });
+  assert.deepEqual(said({ status: "reading" }), { kind: "reading" });
   assert.deepEqual(said({ status: "unreadable" }), { kind: "unreadable" });
   assert.deepEqual(said({ status: "later" as Agents["status"] }), { kind: "unreadable" });
   assert.deepEqual(readOf({ ok: false, reason: "failed" }), { kind: "unreadable" });
@@ -229,6 +230,9 @@ test("a new agent and an agent's end show within 10 seconds", async () => {
   await page.clock.advance(AGENTS_POLL_MS);
   await page.answer("one", doc({ agents: [agent("a", { state: "working" })] }));
   assert.equal(told, 2, "the same answer tells nobody");
+  await page.clock.advance(AGENTS_POLL_MS);
+  await page.answer("one", doc({ agents: [agent("a")] }));
+  assert.equal(told, 3, "its end does");
 });
 
 test("an answer for a session left meanwhile is dropped, also when it's chosen again", async () => {
@@ -253,6 +257,7 @@ test("two that watch one session share its reads, and one going doesn't stop the
   const page = new Page();
   const stop = page.reads.watch("one", () => {});
   page.reads.watch("one", () => {});
+  assert.equal(page.asked.length, 1);
   stop();
   stop();
   await page.answer("one", doc({ agents: [agent("a")] }));
@@ -304,8 +309,10 @@ test("a part that takes over from the last one that watched starts from its list
   const next = page.reads.watch("one", () => {});
   assert.deepEqual(page.names("one"), ["a"], "while the new read is on its way");
   next();
+  assert.equal(page.names("two"), "reading", "another session has none of it");
   await page.clock.advance(AGENTS_KEPT_MS - 1);
   assert.deepEqual(page.names("one"), ["a"]);
+  watchOnce();
   await page.clock.advance(1);
   assert.equal(page.names("one"), "reading", "too old");
   watchOnce();

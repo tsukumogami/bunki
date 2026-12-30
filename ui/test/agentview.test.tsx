@@ -50,7 +50,11 @@ test("a long name can be read whole: as its row's name in the list, and as the t
 
 test("each state has its word in the head and its line at the end", () => {
   const said = (["working", "finished", "failed", "stopped", "unknown"] as const).map((state: AgentState) => {
-    const drawn = view(list(agent("a", { state })));
+    const read = list(agent("a", { state }));
+    const drawn = view(read);
+    const shape = (m: string) => /<svg class="mark-shape".*?<\/svg>/.exec(m)?.[0] ?? "";
+    assert.notEqual(shape(drawn), "");
+    assert.equal(shape(drawn), shape(renderToStaticMarkup(<AgentsList read={read} session="fix-report" onOpen={() => {}} />)), "the list's shape");
     return [/<span class="agent-state">(.*?)<\/span>/.exec(drawn)?.[1]?.replace("&#x27;", "'"), last(drawn)];
   });
   assert.deepEqual(said, [
@@ -141,7 +145,7 @@ test("an agent that left the list says so, also while its conversation can still
 
 test("a lost connection shows no state, and says so", () => {
   const drawn = view(list(agent("a", { state: "working" })), talk(), { lost: true });
-  assert.doesNotMatch(drawn, /agent-state/);
+  assert.doesNotMatch(drawn, /agent-state|mark-shape/);
   assert.equal(last(drawn), "The connection is lost, so this agent can't be read.");
 });
 
@@ -256,7 +260,7 @@ test("an agent that shows again takes no focus, and one pressed for elsewhere do
 });
 
 test("going back brings the agent's row into view", async (t) => {
-  const { show, shown, button, press } = await onThePage(t, [agent("a"), agent("b")]);
+  const { reread, show, shown, button, press } = await onThePage(t, [agent("a"), agent("b")]);
   const brought: string[] = [];
   Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement, how: { block: string }) {
     brought.push(`${this.textContent.split(" ")[0]} ${how.block}`);
@@ -266,6 +270,10 @@ test("going back brings the agent's row into view", async (t) => {
   await show();
   assert.deepEqual(brought, []);
   press(button("All agents"));
+  assert.deepEqual(brought, ["b nearest"]);
+  // The row goes and is back later: that's not the person going back.
+  await reread([agent("a")]);
+  await reread([agent("a"), agent("b")]);
   assert.deepEqual(brought, ["b nearest"]);
 });
 
@@ -285,17 +293,30 @@ test("a row that wasn't there on going back isn't scrolled to later, once the pe
   dom.document.activeElement = dom.document.body;
   act(() => void box.dispatchEvent(new FakeEvent("focusout")));
   act(() => button("a").focus());
+  await reread([agent("a"), agent("b")]);
+  assert.ok(focus() === button("a"), "the row that's back doesn't take it");
   await reread([]);
   await reread([agent("a"), agent("b")]);
   assert.ok(focus() === button("a"));
   assert.deepEqual(brought, []);
+  // They leave the list, and then the row they were on goes and comes back.
+  const other = dom.document.createElement("button");
+  dom.document.body.appendChild(other);
+  t.after(() => other.remove());
+  dom.document.activeElement = dom.document.body;
+  act(() => void button("a").dispatchEvent(new FakeEvent("focusout")));
+  act(() => other.focus());
+  await reread([agent("b")]);
+  assert.ok(focus() === other);
+  await reread([agent("a"), agent("b")]);
+  assert.ok(focus() === other);
 });
 
 test("a second press on the opened agent keeps who asked it, also while the list can't be read", () => {
   const shown = new AgentsShown();
   shown.open("one", "a", "read the notes");
   shown.get("one")!.starter = { kind: "session" };
-  shown.open("one", "a", "read the notes");
+  shown.open("one", "a");
   assert.deepEqual(shown.get("one"), { id: "a", name: "read the notes", starter: { kind: "session" }, unfolded: new Set() });
   shown.open("one", "b");
   assert.deepEqual(shown.get("one"), { id: "b", unfolded: new Set() });

@@ -18,7 +18,7 @@ import { byClass, memory, one, Page, same, settle, WS } from "./framepage";
 const { createRoot } = await import("react-dom/client");
 
 const burst = (id: string, ...calls: string[]): Item => ({ id, kind: "burst", calls: calls.length, tools: ["Bash"], list: calls.map((c) => ({ id: c, kind: "other", about: `Step ${c}`, state: "done" })) });
-const ITEMS: Item[] = [{ id: "p", kind: "prompt", text: "Look into it." }, burst("b1", "c1", "c2"), { id: "m", kind: "message", text: "And then." }, burst("b2", "c3"), burst("b3", "c4")];
+const ITEMS: Item[] = [{ id: "p", kind: "prompt", text: "Look into it." }, burst("b1", "c1", "c2"), { id: "m", kind: "message", text: "And then." }, burst("b2", "c3"), { id: "b3", kind: "burst", calls: 2, tools: ["Read"], list: ["c4", "c5"].map((id) => ({ id, kind: "read", about: "Used Read", state: "done", files: [`${id}.go`] })) }];
 const DOC = { schema: "bunki.conversation/v1", task: { id: "one", name: "one" }, status: "ok", items: ITEMS } as unknown as ConversationDoc;
 
 async function draw(t: TestContext, view: ReactElement): Promise<Page> {
@@ -72,12 +72,12 @@ test("a press on a row says which calls it holds, and draws again only the item 
   await page.click(row(page, "Step c3"));
   assert.deepEqual(drawn(), ["b2"]);
   assert.deepEqual(marked(page), ["Step c3"]);
-  await page.click(row(page, "Step c4"));
+  await page.click(row(page, "Read 2 files"));
   assert.deepEqual(drawn(), ["b2", "b3"]);
-  assert.deepEqual(marked(page), ["Step c4"]);
-  await page.click(row(page, "Step c4"));
+  assert.deepEqual(marked(page), ["Read 2 files"]);
+  await page.click(row(page, "Read 2 files"));
   assert.deepEqual(drawn(), [], "a second press on the open row changes nothing");
-  assert.deepEqual(pressed, [{ kind: "other", ids: ["c3"] }, { kind: "other", ids: ["c4"] }, { kind: "other", ids: ["c4"] }]);
+  assert.deepEqual(pressed, [{ kind: "other", ids: ["c3"] }, { kind: "read", ids: ["c4", "c5"] }, { kind: "read", ids: ["c4", "c5"] }]);
 });
 
 test("without onOpen no row of the conversation can be pressed", async (t) => {
@@ -137,6 +137,8 @@ test("the conversation opens the pane on the tab it names, also when the pane wa
   const first = byClass(page.root, "pane-tab").find((e) => e.textContent === "First") as FakeElement;
   await page.click(first);
   assert.ok(pane(page)?.textContent.includes("The first."), "the person's own pick counts after it");
+  await page.click(one(page.root, "opens"));
+  assert.ok(pane(page)?.textContent.includes("The second."), "the next press counts after the person's pick");
 });
 
 test("one press opens the folded pane and picks its tab, and both are remembered", async (t) => {

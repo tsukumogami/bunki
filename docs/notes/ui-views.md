@@ -1435,7 +1435,8 @@ with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
 ### An agent opened
 
 Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with the
-way back, the whole name and the state, stays at the top of whatever scrolls it.
+way back, the name and the state, stays at the top of whatever scrolls it. A name too
+long for the pane is cut with dots, and its tooltip has it whole.
 Under it stands what the agent was asked at its start and by whom, then its
 conversation, drawn by the main conversation's own `Items`, and a last line, which says
 where to write while the agent is in the list, since an agent takes no messages. There's no `WorkingLine`, as in the

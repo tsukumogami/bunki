@@ -52,6 +52,7 @@ test("neighbours that read share a row, neighbours that change share one, and no
   assert.deepEqual(says([call("command", "Ran npm"), call("command", "Ran npm")]), ["Ran npm", "Ran npm"]);
   assert.deepEqual(says([call("agent", "one"), call("agent", "two")]), ["one | Finished", "two | Finished"]);
   assert.deepEqual(says([call("other", "Used Edit"), call("other", "Used Edit")]), ["Used Edit", "Used Edit"]);
+  assert.deepEqual(says([call("other", "Used Grep"), call("other", "Used Grep", "failed")]), ["Searched in files", "Searched in files | Failed"]);
 });
 
 test("a read with no file known joins nothing, before it or after it", () => {
@@ -135,7 +136,9 @@ test("four tools without a description say what they do, and every other tool ke
   ] as const;
   for (const [about, row, running] of words) {
     assert.deepEqual(says([call("other", about)]), [row]);
-    assert.deepEqual(says([call("other", about, "failed")]), [`${row} | Failed`]);
+    for (const [state, how] of [["failed", "Failed"], ["denied", "Refused"], ["stopped", "Didn't finish"], ["background", "Sent to the background"], ["unknown", "Can't tell how it ended"]] as const) {
+      assert.deepEqual(says([call("other", about, state)]), [`${row} | ${how}`]);
+    }
     assert.equal(now(call("other", about, "running")), running);
   }
   // A command's own description, and an agent's, may read the same.

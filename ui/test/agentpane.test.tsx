@@ -12,12 +12,14 @@ import { countRedraws, type Redraws } from "../src/redraws";
 import { BACK } from "../src/SidePane";
 import type { AgentFact, AgentState, CallFact } from "../src/types";
 import { elements, FakeElement, FakeEvent } from "./dom";
-import { byClass, Core, one, type Page, same, withPage } from "./framepage";
+import { byClass, Core, one, type Page, same, task, withPage } from "./framepage";
 
 const call = (id: string, state: CallFact["state"] = "running", kind: CallFact["kind"] = "agent"): CallFact => ({ id, kind, about: `call ${id}`, state });
 
 // AgentCore answers for the agents too. asked counts what it was asked for them.
 class AgentCore extends Core {
+  // ran is what an agent's conversation holds besides its message.
+  ran: object[] = [];
   agents = new Map<string, AgentFact[]>();
   asked: string[] = [];
   // slow holds back the answers about a session's agents until it's called.
@@ -27,7 +29,9 @@ class AgentCore extends Core {
   readonly all: Fetch = async (input, init) => {
     const list = /^\/api\/tasks\/([^/]+)\/agents$/.exec(input)?.[1];
     const talk = /^\/api\/tasks\/([^/]+)\/agents\/([^/?]+)\/conversation/.exec(input);
-    if (this.gone || (list === undefined && talk === null)) {
+    // An answer held back stays so, also when the connection goes meanwhile.
+    const held = list !== undefined && this.slow !== undefined;
+    if ((this.gone && !held) || (list === undefined && talk === null)) {
       return this.fetch(input, init);
     }
     this.asked.push(input.replace(/\?.*/, ""));
@@ -44,12 +48,14 @@ class AgentCore extends Core {
       return new Promise<Response>(() => {});
     }
     const [, id, agent] = talk as RegExpExecArray;
-    return reply({ schema: "bunki.agent/v1", task: { id, name: id }, agent, status: "ok", start: "0", end: "1", earlier: false, items: [{ id: "x1", kind: "message", text: `Said by ${agent}.` }] });
+    return reply({ schema: "bunki.agent/v1", task: { id, name: id }, agent, status: "ok", start: "0", end: "1", earlier: false, items: [{ id: "x1", kind: "message", text: `Said by ${agent}.` }, ...this.ran] });
   };
 }
 
 function core(state: AgentState = "working"): AgentCore {
   const made = new AgentCore();
+  // The name isn't the id, so neither can stand in for the other unnoticed.
+  made.tasks = [task("one", "working", { name: "session one" }), task("two", "working")];
   Reflect.set(made, "items", [
     { id: "p", kind: "prompt", text: "Look into it." },
     { id: "b", kind: "burst", calls: 2, tools: ["Agent", "Bash"], list: [call("c1"), call("c2", "done", "command")] },
@@ -75,6 +81,8 @@ async function withAgents(width: number, made: AgentCore, body: (page: Page) => 
 
 const rows = (page: Page) => byClass(one(page.root, "main"), "call-row");
 const agentRow = (page: Page) => rows(page)[0] as FakeElement;
+// shape is what the row's state is drawn as, beside its word.
+const shape = (row: FakeElement) => elements(row).find((e) => e.hasClass("mark"))?.className;
 const inPane = (page: Page) => byClass(page.root, "pane")[0];
 const tab = (page: Page, name: string) => byClass(page.root, "pane-tab").find((e) => e.textContent === name) as FakeElement;
 const back = (page: Page) => elements(page.root).find((e) => e.getAttribute("aria-label") === "All agents") as FakeElement;
@@ -91,10 +99,14 @@ test("the pane has Agents left of Steps, and shows the session's agents", async 
 });
 
 test("the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation", async () => {
-  await withAgents(1600, core(), async (page) => {
+  const made = core();
+  // The call of an agent in the background is done at once, so its own end isn't the agent's.
+  Reflect.set(made, "items", [{ id: "b", kind: "burst", calls: 2, tools: ["Agent", "Bash"], list: [call("c1", "done"), call("c2", "done", "command")] }]);
+  await withAgents(1600, made, async (page) => {
     const row = agentRow(page);
     assert.equal(row.localName, "button");
     assert.equal(row.textContent, "check the readers Working");
+    assert.equal(shape(row), "mark compact mark-working");
     assert.equal(rows(page)[1]?.localName, "div", "the other calls open nothing");
     assert.equal(row.getAttribute("aria-current"), null);
     await page.click(tab(page, "Steps"));
@@ -201,12 +213,16 @@ test("another session shows nothing of the former's agents, also when an answer 
     await page.click(page.row("two"));
     assert.ok(!page.root.textContent.includes("check the readers"));
     assert.equal(byClass(page.root, "agent-view").length, 0);
-    const slow = made.slow;
+    const { slow } = made;
+    assert.ok(slow.has("two"), "no read of the other session is held back");
     made.slow = undefined;
     await page.click(page.row("one"));
     assert.equal(one(one(page.root, "agent-view"), "agent-name").textContent, "check the readers");
     await act(async () => slow.get("two")?.());
+    await page.send(page.root, new FakeEvent("noop"));
     assert.ok(!page.root.textContent.includes("of the other"));
+    await page.click(back(page));
+    assert.deepEqual(byClass(page.root, "agent-row").map((e) => one(e, "agent-name").textContent), ["check the readers", "look for tests"]);
   });
 });
 
@@ -218,6 +234,7 @@ test("an end shows on the row at the next read, and after the connection is lost
     await tick(AGENTS_POLL_MS);
     await page.send(page.root, new FakeEvent("noop"));
     assert.equal(agentRow(page).textContent, "check the readers Failed");
+    assert.equal(shape(agentRow(page)), "mark compact agent-failed", "the call still runs, and the shape is the agent's");
     made.agents.set("one", [{ id: "a1", name: "check the readers", call: "c1", state: "working" }]);
     await tick(AGENTS_POLL_MS);
     await page.send(page.root, new FakeEvent("noop"));
@@ -225,8 +242,48 @@ test("an end shows on the row at the next read, and after the connection is lost
     made.gone = true;
     await tick(POLL_MS);
     await page.send(page.root, new FakeEvent("noop"));
-    assert.ok(!agentRow(page).textContent.includes("Working"), agentRow(page).textContent);
+    assert.equal(agentRow(page).textContent, "check the readers Can't tell how it ended");
+    assert.equal(shape(agentRow(page)), "mark compact mark-unknown");
     assert.equal(byClass(page.root, "agents-note")[0]?.textContent, "The connection is lost, so the agents can't be read.");
+  });
+});
+
+test("once the connection is lost no agent is left Working while its list is still being read", async (t) => {
+  const tick = clock(t, "setInterval");
+  const made = core();
+  await withAgents(1600, made, async (page) => {
+    await page.click(agentRow(page));
+    const view = () => one(page.root, "agent-view");
+    made.slow = new Map();
+    await tick(AGENTS_POLL_MS - 1000);
+    assert.equal(agentRow(page).textContent, "check the readers Working");
+    assert.equal(one(view(), "agent-state").textContent, "Working");
+    made.gone = true;
+    await tick(1000);
+    await page.send(page.root, new FakeEvent("noop"));
+    assert.ok(made.slow.size > 0, "a read is on its way");
+    assert.equal(agentRow(page).textContent, "check the readers Can't tell how it ended");
+    assert.equal(shape(agentRow(page)), "mark compact mark-unknown");
+    assert.equal(byClass(view(), "agent-state").length, 0);
+    assert.equal(one(view(), "agent-last").textContent, "The connection is lost, so this agent can't be read.");
+    await page.click(back(page));
+    assert.equal(one(page.root, "agents-note").textContent, "The connection is lost, so the agents can't be read.");
+  });
+});
+
+test("hiding what the session ran hides what the opened agent ran too, and its last line stays", async () => {
+  const made = core();
+  made.ran = [{ id: "b1", kind: "burst", calls: 1, tools: ["Bash"], list: [call("c9", "done", "command")] }];
+  await withAgents(1600, made, async (page) => {
+    await page.click(agentRow(page));
+    const view = () => one(page.root, "agent-view");
+    assert.equal(byClass(view(), "call-rows").length, 1);
+    const key = () => page.send(page.root, Object.assign(new FakeEvent("keydown"), { key: "o", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }));
+    await key();
+    assert.equal(byClass(view(), "call-rows").length, 0);
+    assert.equal(one(view(), "agent-last").textContent, "Still working.");
+    await key();
+    assert.equal(byClass(view(), "call-rows").length, 1);
   });
 });
 
@@ -256,8 +313,8 @@ test("a row that can't be matched to an agent opens nothing and claims no more t
     made.agents.set("one", agents);
     await withAgents(1600, made, async (page) => {
       assert.equal(agentRow(page).localName, "div");
-      assert.ok(agentRow(page).textContent.startsWith("call c1"));
-      assert.ok(!agentRow(page).textContent.includes("Finished"));
+      assert.equal(agentRow(page).textContent, "call c1 Working");
+      assert.equal(shape(agentRow(page)), "mark compact mark-working");
     });
   }
 });
@@ -276,7 +333,7 @@ test("an agent opened over the conversation keeps its name, state and starter wh
   await withAgents(900, made, async (page) => {
     const text = await opensHeld(page, made);
     assert.ok(one(page.root, "main").hasClass("covered"));
-    for (const says of ["check the readers", "Working", "Asked by one", "Still working."]) {
+    for (const says of ["check the readers", "Working", "Asked by session one", "Still working."]) {
       assert.ok(text.includes(says), `${says}: ${text}`);
     }
     assert.ok(!text.includes("tell"), text);
@@ -296,7 +353,7 @@ test("an agent that shows again after its list grew too old has its name and sta
     await page.click(tab(page, "Agents"));
     const view = () => one(page.root, "agent-view");
     assert.equal(one(view(), "agent-name").textContent, "check the readers");
-    assert.ok(view().textContent.includes("Asked by one"));
+    assert.ok(view().textContent.includes("Asked by session one"));
     assert.equal(byClass(view(), "agent-state").length, 0);
     assert.ok(!view().textContent.includes("tell"), view().textContent);
     const { slow } = made;
@@ -461,12 +518,16 @@ test("what reads an agent's conversation ends as another agent, the list or anot
   }
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.createElement("div"));
-  t.after(() => act(() => root.unmount()));
+  const ends: (() => void)[] = [];
+  t.after(() => {
+    act(() => root.unmount());
+    ends.forEach((end) => end());
+  });
   const draw = (id: string) => act(() => root.render(<Holds id={id} />));
   // opened opens an agent and watches it for good, as a call of it would.
   const opened = (id: string) => {
     here!.shown.open("one", id);
-    here!.talkOf("one", id).watch(() => {});
+    ends.push(here!.talkOf("one", id).watch(() => {}));
   };
   draw("one");
   opened("a");
@@ -552,7 +613,9 @@ test("the row has the same word for each state as the list, also for a state the
   for (const [state, word] of [["finished", "Finished"], ["stopped", "Stopped"], ["unknown", "Can't tell"], ["resting", "Can't tell"]] as const) {
     await withAgents(1600, core(state as AgentState), async (page) => {
       assert.equal(agentRow(page).textContent, `check the readers ${word}`);
-      assert.equal(one(byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("check")) as FakeElement, "agent-state").textContent, word);
+      const listed = byClass(page.root, "agent-row").find((r) => r.textContent.startsWith("check")) as FakeElement;
+      assert.equal(one(listed, "agent-state").textContent, word);
+      assert.equal(shape(agentRow(page)), shape(listed), `the shape of ${word}`);
     });
   }
 });
