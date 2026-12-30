@@ -201,6 +201,23 @@ test("a list that may be short, or that hasn't been read, puts a plus there too,
   assert.equal(countName(lost.waiting, true), `${WAITING_ON_YOU}. ${COUNT_LOST}`);
 });
 
+// The words are written out here: compared with the constants alone, a sentence could
+// come to say the opposite and nobody would notice.
+test("while the list or some sessions' questions are still being read, the Waiting screen and the count say so in these words", async () => {
+  const listReading = railFor(null);
+  const questionsReading = railFor(doc(task("a")), { lineage: new Map() });
+  for (const [rail, sentence] of [
+    [listReading, "The session list is still being read."],
+    [questionsReading, "Some sessions' questions are still being read."],
+  ] as const) {
+    assert.deepEqual(rail.waiting.why, [sentence]);
+    assert.ok(countName(rail.waiting, false).endsWith(sentence), countName(rail.waiting, false));
+    await mounted(<WaitingScreen rail={rail} onSelect={noop} now={NOW} />, async (root) => {
+      assert.ok(text(root, "home-empty").join(" ").includes(sentence), root.textContent);
+    });
+  }
+});
+
 test("a sentence names three sessions and counts the rest", () => {
   const names = ["a", "b", "c", "d", "e"];
   const why = (n: number) => railOf(doc(...names.slice(0, n).map((id) => task(id))), names.slice(0, n).map((id): [string, TreeRead] => [id, { state: "failed" }])).waiting.why;
@@ -570,6 +587,7 @@ test("what a harness wait asks stands on its card only while nothing else there 
   assert.deepEqual(await cardOf(wait("question"), [need("q1", "a")]), ["Question q1?", `after ${STOPPED_ON_QUESTION}`], "it may be stopped on another question than its own: said under it, with no line over it and one age");
   assert.equal(STOPPED_ON_QUESTION, "The session is stopped on a question in its conversation. It may be another one.");
   assert.deepEqual(await cardOf({ mark: "waiting" }, [need("q1", "a")]), ["Question q1?", `after ${STOPPED_ON_SOMETHING}`], "the same when its kind isn't known, without calling it a question");
+  assert.equal(STOPPED_ON_SOMETHING, "The session is stopped on something in its conversation.");
   assert.deepEqual(await cardOf(wait("question"), [need("q1", "elsewhere")]), ["Asks you a question.", "after Question q1?anchor-elsewhere · 1 min1 minute"], "somebody else's question doesn't");
   assert.deepEqual(await cardOf(wait("permission"), [need("q1", "a")]), ["Asks for permission.", "after Question q1?1 min1 minute"], "a permission prompt is another thing than the question");
 
