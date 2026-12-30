@@ -1958,10 +1958,9 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   });
   t.diagnostic(`the card went ${Date.now() - sentAt} ms after Decline and send`);
   assert.ok(Date.now() - sentAt <= 5_000, "the card stayed more than 5 seconds after Decline and send");
-  await box.locator(".request-declined", { hasText: "The permission request was declined by this message." }).waitFor({
-    state: "visible",
-    timeout: 5_000,
-  });
+  const declined = box.locator(".sent .cut-text", { hasText: "The permission request was declined by this message." });
+  await declined.waitFor({ state: "visible", timeout: 5_000 });
+  assert.ok(await declined.evaluate((el) => el.scrollHeight <= el.clientHeight), "the notice is cut, so the sentence may not show");
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
   await lines.filter({ hasText: "Request to run a command declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });

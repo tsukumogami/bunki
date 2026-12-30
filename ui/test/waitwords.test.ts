@@ -16,7 +16,7 @@ test("the permission, message box and hand-off sentences are the agreed ones", (
       "This session is waiting on a dialog.",
       "Answer it in the session's own terminal.",
     ],
-    "MessageBox.tsx": ["It's waiting on you. Your message goes when this turn ends.", "Sending declines what it's waiting on."],
+    "MessageBox.tsx": ["Send when this turn ends. It's waiting on you.", "Sending declines the request.", "Sending turns the question down."],
     "PermissionCard.tsx": ["This session is no longer listed."],
     "TaskList.tsx": ["bunki can't receive permission requests right now, so each session's requests stay in its own terminal."],
   };

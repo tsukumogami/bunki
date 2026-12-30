@@ -249,10 +249,10 @@ export function Conversation({
           <div className="conversation-column" ref={column} role="group" aria-labelledby={nameId} tabIndex={0}>
             <div className="conversation-flow">
               {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} live={live} working={working} earlier={earlier} onFold={folding} />}
-              {/* The message box draws the message that waits here, after the
-                  last item. */}
-              <div className="conversation-own" ref={setOwn} />
               <WorkingLine calls={calls} working={working} />
+              {/* The message box draws the message that waits here. The line over
+                  it can come and go without moving its buttons at the end. */}
+              <div className="conversation-own" ref={setOwn} />
               <div className="conversation-texts" ref={setTexts} />
               {reason.whole}
               <WaitItems lineId={lineId} wait={wait} />
