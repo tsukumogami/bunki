@@ -1117,9 +1117,11 @@ conversation opens with them in view.
 
 Press a row of what a session ran and read in the pane what that call was given and what came
 back, also a long one's beginning and end, or why there's nothing to read. A row of several calls
-lists them first. The row is marked until another row or an agent is opened, though not while the
-pane is folded, and a session shows its open row again when you come back to it. Where the pane
-has no room it covers the conversation, and going back leads to the row. In an opened agent the rows open the same way, with a way back to that agent.
+lists them first, and one picked there counts as the row opened. The row is marked until another
+row or an agent is opened, though not while the pane is folded, and a session shows its open row
+again when you come back to it. Where the pane has no room it covers the conversation, and going
+back leads to the row. In an opened agent the rows open the same way, with a way back to that
+agent.
 
 - test: `ui/test/openoutput.test.tsx` "a press on a row opens its text in the pane and marks the row, and a second press leaves it open" 4b120cb6b030
 - test: `ui/test/openoutput.test.tsx` "a row of several files lists them, and one of them opens" b05138a540fd

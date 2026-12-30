@@ -1029,6 +1029,46 @@ test("one row at most is marked, the one opened last, on every tab", async () =>
   });
 });
 
+test("a file picked in the Output tab counts as opened last, the session's or an agent's, and the way back to the files doesn't", async () => {
+  const core = new AgentCalls();
+  const own = ["src/c.ts", "src/d.ts"].map((file, i) => fact(`g${i}`, "read", `Read ${file}`, { files: [file], file_count: 1 }));
+  core.own.push(burst("b2", ...own));
+  await opened(core, async (page) => {
+    const main = one(page.root, "main");
+    const pick = async () => press(page, byClass(page.root, "output-call")[1] as FakeElement);
+    const files = ["Read 2 files"];
+
+    await press(page, rowIn(main, "Read 2 files"));
+    await press(page, rowIn(main, "check the readers"));
+    await page.click(tab(page, "Output"));
+    assert.deepEqual(marked(main), READERS, "the tab alone opens nothing");
+    await pick();
+    assert.ok(inside(page).textContent.includes("g1 gave xylophone"), inside(page).textContent);
+    assert.deepEqual(marked(main), files, "the session's file");
+    await press(page, rowIn(main, "check the readers"));
+    await page.click(tab(page, "Output"));
+    await press(page, back(page));
+    assert.equal(byClass(page.root, "output-call").length, 2, "back at the files");
+    assert.deepEqual(marked(main), READERS, "the way back opens nothing");
+
+    // The files of an agent's row, once another agent was opened.
+    await page.click(tab(page, "Agents"));
+    await press(page, rowIn(inside(page), "Read 2 files"));
+    assert.deepEqual(marked(main), READERS);
+    await pick();
+    assert.ok(inside(page).textContent.includes("f1 gave xylophone"), inside(page).textContent);
+    assert.deepEqual(marked(main), READERS, "the row of the agent whose file it is");
+    await press(page, back(page));
+    await page.click(tab(page, "Agents"));
+    await press(page, elements(inside(page)).find((e) => e.getAttribute("aria-label") === "All agents") as FakeElement);
+    await press(page, fromList(page, "look for tests"));
+    await page.click(tab(page, "Output"));
+    assert.deepEqual(marked(main), [], "the other agent has no row here");
+    await pick();
+    assert.deepEqual(marked(main), READERS, "its agent was opened last again");
+  });
+});
+
 test("no row is marked while the pane is folded, by hand or for want of room, and the mark is back with the pane", async () => {
   await opened(new AgentCalls(), async (page) => {
     const main = one(page.root, "main");

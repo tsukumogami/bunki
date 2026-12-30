@@ -272,18 +272,32 @@ interface PaneProps {
 // OutputPane is what the pane draws for the Output tab.
 export function OutputPane({ output, lost, onGone }: PaneProps & { lost: boolean }) {
   const here = useContext(AgentsHere);
-  const { opened, open, live, unsure, read, refresh, onPick } = output;
+  const { opened, open, live, unsure, read, refresh, onPick: pick } = output;
+  const shown = here?.shown;
+  const session = here?.session.id;
+  const agent = opened?.agent;
+  // A file picked from a row's list is what was opened last, as a press on the row is.
+  // The way back to that list opens nothing.
+  const onPick = useCallback(
+    (call: string | undefined) => {
+      pick(call);
+      if (call !== undefined && session !== undefined) {
+        shown?.setLast(session, agent === undefined ? "row" : { agent });
+      }
+    },
+    [pick, shown, session, agent],
+  );
   if (here !== null && opened?.agent !== undefined) {
-    return <AgentsOutput key={JSON.stringify([here.session.id, opened.agent])} here={here} opened={opened} agent={opened.agent} output={output} onGone={onGone} />;
+    return <AgentsOutput key={JSON.stringify([here.session.id, opened.agent])} here={here} opened={opened} agent={opened.agent} output={output} onPick={onPick} onGone={onGone} />;
   }
   return <OutputTab open={open} live={live} unsure={unsure} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} />;
 }
 
 // AgentsOutput is the open row of an agent's conversation, which it has read for as
 // long as it shows.
-function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { here: Here; opened: Opened; agent: string }) {
+function AgentsOutput({ here, opened, agent, output, onPick, onGone }: PaneProps & { here: Here; opened: Opened; agent: string; onPick: OutputHere["onPick"] }) {
   const { session, reads, talkOf, lost } = here;
-  const { read, talkWith, seek, onPick, way, opens } = output;
+  const { read, talkWith, seek, way, opens } = output;
   // The reader that the Agents tab uses ends unless its agent is the opened one
   // (OneTalk). A row stays open here when the person goes on to another agent or to
   // the list, so then it's read by one of this tab's own.

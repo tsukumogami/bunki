@@ -1779,8 +1779,9 @@ again.
 
 In a session's conversation at most one row is marked: the one opened last, an agent's
 or an output's, whichever tab the pane shows. An agent opened from the tab's own list
-counts too, and an agent's row keeps the mark while the pane shows that list. While the
-pane is folded no row is marked, and the mark comes back with the pane. `AgentsShown`
+counts too, and an agent's row keeps the mark while the pane shows that list. A file
+picked from a row's list in the Output tab counts as that row, or as its agent when the
+row is an agent's; the way back to the list opens nothing. While the pane is folded no row is marked, and the mark comes back with the pane. `AgentsShown`
 holds that apart from what the pane shows, so neither the opened agent nor the opened
 output is let go for it. A row asks for its own mark (`ui/src/rowMark.ts`), so only the
 rows whose mark changes are drawn again, and folding the pane draws no item of the
