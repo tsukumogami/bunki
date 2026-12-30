@@ -554,9 +554,10 @@ const NEW: [string, TreeRead] = ["new", { state: "ok", needs: [], unread: false,
 const LINEAGE = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
 
 // RAISERS answers for the listed, working session that raised every ask here:
-// it isn't stopped on any of them.
+// it isn't stopped on any of them. It has no time on it, so it counts as fresh
+// (WaitRead) however long the tests before took.
 const RAISED_BY = { name: "anchor-top", task_id: "top" };
-const RAISERS: RaiserAnswers = new Map([[raiserKey("top", RAISED_BY.name), { state: "read", doc: { status: "ok", armed: true, wait: null, needs: [] }, at: Date.now() }]]);
+const RAISERS: RaiserAnswers = new Map([[raiserKey("top", RAISED_BY.name), { state: "read", doc: { status: "ok", armed: true, wait: null, needs: [] } }]]);
 
 function waitingScreen(needs: NeedsByTop, lost = false): ReactElement {
   return <WaitingScreen rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />;

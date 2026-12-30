@@ -17,7 +17,7 @@ import { TaskList } from "../src/TaskList";
 import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, WaitRecord, Workspaces } from "../src/types";
 import { LIST_MAY_LACK } from "../src/waitingCount";
 import { WaitingCount } from "../src/WaitingScreen";
-import { raiserKey, sessionWaits, type WaitRead } from "../src/waits";
+import { raiserKey, sessionWaits, WAITING_ON_YOU, type WaitRead } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 import { Overview, WaitingScreen } from "./homeview";
@@ -339,6 +339,37 @@ test("cards of one name say what each is under, unless it's a top session, and a
   assert.deepEqual(await under({ one: "fix", two: "check", three: "write" }), [["check", null], ["fix", null], ["write", null]]);
   assert.deepEqual(await under({ one: "fix", two: "fix", three: "write" }), [["fix", "under lead"], ["fix", "under lead"], ["write", null]]);
   assert.deepEqual(await under({ one: "fix", two: "check", three: "fix" }), [["check", null], ["fix", null], ["fix", "under lead"]], "the top session is under none");
+});
+
+test("two cards of one name in two workspaces each say their workspace and what they're under, with a dot between", async () => {
+  const FAR = "/work/far";
+  const waiting = { name: "fix", mark: "waiting" as const, wait: { kind: "permission" as const, card: true } };
+  const list = doc([task("north"), task("south", { workspace_root: FAR }), task("one", waiting), task("two", { ...waiting, workspace_root: FAR })]);
+  const lineage: LineageByRoot = new Map([
+    [WS, { state: "ok", links: [{ id: "one", parent: "north" }] }],
+    [FAR, { state: "ok", links: [{ id: "two", parent: "south" }] }],
+  ]);
+  await mounted(views(list, lineage, new Map()), async (root) => {
+    const read = byClass(screen(root), "waiting-card").map((c) => [part(c, "home-name"), part(c, "waiting-under")]);
+    assert.deepEqual(read.sort(), [["fix", "far · under south"], ["fix", "ws · under north"]]);
+  });
+});
+
+test("a long name on a card has the whole of it as its title, and the state's word shows only where it isn't Waiting on you", async () => {
+  const long = "a-long-name-".repeat(20);
+  // The second session has a question too, but niwa can't read it, so its card says Can't tell.
+  const list = doc([task("one", { name: long }), task("two", { can_message: false, message_reason: "unreadable" })]);
+  const needs = new Map(["one", "two"].map((id) => [id, okRead(need(`${id}/1`, { raised_by: raisedBy(id) }))]));
+  await mounted(views(list, answered([WS]), needs), async (root) => {
+    const cards = new Map(byClass(screen(root), "waiting-card").map((c) => [part(c, "home-name"), c]));
+    assert.deepEqual([...cards.keys()].sort(), [long, "two"].sort());
+    assert.equal(one(byClass(cards.get(long) as FakeElement, "home-name"), "name").getAttribute("title"), long);
+    const word = (name: string) => one(byClass(cards.get(name) as FakeElement, "waiting-word"), "word");
+    assert.equal(word(long).textContent, WAITING_ON_YOU);
+    assert.ok(word(long).hasClass("only-heard"), "the screen's own heading says it, so only a screen reader hears it on the card");
+    assert.equal(word("two").textContent, "Can't tell");
+    assert.ok(!word("two").hasClass("only-heard"), "any other state shows");
+  });
 });
 
 test("a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices", async () => {

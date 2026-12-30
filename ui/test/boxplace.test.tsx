@@ -17,7 +17,7 @@ import { WAIT_CYCLE_MS } from "../src/waits";
 import { NEWEST_MESSAGES, RECORD_GONE, WAITING_ON_YOU } from "../src/Conversation";
 import { SHOW_LESS } from "../src/CutText";
 import { SHOW_ALL } from "../src/OpenAsk";
-import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut } from "./column";
+import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut, type Rect } from "./column";
 import { elements, FakeElement, FakeEvent, type FakeNode, installDom } from "./dom";
 import { dots } from "./menu";
 import { withNeeds } from "./needsfake";
@@ -1330,6 +1330,27 @@ test("on a low window a removal's notice stays when all of a short conversation 
   }, VIEW, withNotice(60));
 });
 
+// Only a whole text goes on to the end of the conversation once it's shown.
+test("on a low window a removal's notice that's in view leaves the view where it is, however near the end of the conversation is", async (t) => {
+  await withPage(t, { items: items(5) }, async (page) => {
+    // The end is NEAR further down, and the notice at least that far under the header, so
+    // it would still show at the end.
+    const NEAR = 5;
+    await page.sized(true, 600);
+    await page.wholeTo(0);
+    await page.sized(true, page.layout.rect(page.column()).bottom + STRIP - NEAR);
+    page.answer = { result: "unreadable", sentence: "x", declined: [] };
+    await page.fire(page.dots(), "click");
+    await page.fire(page.shown("more-remove"), "click");
+    await page.fire(page.shown("remove-danger"), "click");
+    await settle();
+    const seen = page.layout.view - STRIP;
+    assert.ok(page.top(page.shown("remove-notice")) - NEAR >= HEADER, `the notice would still show at the end: it's at ${page.top(page.shown("remove-notice"))}`);
+    assert.equal(page.layout.rect(page.column()).bottom - seen, NEAR, "nothing moved");
+    assert.equal(page.whole().scrollTop, 0);
+  });
+});
+
 test("on a low window a waiting card taller than what can be seen shows from its start, and once scrolled to its end it stays there", async (t) => {
   await withLow(t, { items: items(20) }, async (page) => {
     await page.poll({ items: items(20), card });
@@ -2180,6 +2201,50 @@ for (const [what, size, low, asked, end] of [
     }, VIEW, heights);
   });
 }
+
+// showAll sends a message that's refused, presses Show all and hands body the whole text's
+// place. high gives that text's height, asked once the refusal is on the page.
+async function showAll(t: TestContext, high: (page: Page) => number, start: Partial<ConversationDoc>, low: boolean, body: (page: Page, whole: Rect) => Promise<void>): Promise<void> {
+  let size = 0;
+  const heights: Heights = (el) => (el.hasClass("whole-text") ? size : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el));
+  await withPage(t, { items: items(20), ...start }, async (page) => {
+    page.layout.low = low;
+    // The layout takes this away again with the rest.
+    const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+    Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+      },
+    });
+    page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "a long reason" };
+    await page.type("and the docs");
+    await page.submit();
+    size = high(page);
+    await page.fire(page.all().find((e) => e.localName === "button" && e.textContent === SHOW_ALL)!, "click");
+    await body(page, page.layout.rect(page.shown("whole-text")));
+  }, VIEW, heights);
+}
+
+test("a whole text exactly as high as the room there is shows from its start with the end of the conversation under it", async (t) => {
+  const room = (page: Page) => page.layout.rect(page.column());
+  await showAll(t, (page) => room(page).bottom - room(page).top - AFTER, {}, false, async (page, whole) => {
+    assert.equal(whole.top, room(page).top, "its start is at the upper edge");
+    assert.equal(whole.bottom, room(page).bottom - AFTER, "the conversation's end is at the lower edge");
+    assert.ok(page.newest() === undefined, "no button lies over it");
+  });
+});
+
+test("on a low window a whole text with a question under it ends above the strip that holds the button to the newest end", async (t) => {
+  await showAll(t, () => 700, { question }, true, async (page, whole) => {
+    const strip = page.layout.view - STRIP;
+    assert.equal(whole.bottom, strip, "its last line is right above the strip");
+    assert.ok(whole.top >= page.layout.rect(page.whole()).top, "its start is in view");
+    const rest = page.layout.rect(page.column()).bottom - strip;
+    assert.ok(whole.top - rest < page.layout.rect(page.whole()).top, "at the end of the conversation its start would be out of view");
+    assert.equal(page.newest()?.textContent, "Waiting on you");
+  });
+});
 
 // A browser keeps scrollTop inside what the column holds as soon as something is
 // measured, and tells of it with a scroll. So a text measured without the row for
