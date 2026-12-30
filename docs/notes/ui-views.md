@@ -1460,13 +1460,15 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   `RUNNING_MS` after each answer, as long as the session is at work and the window can be
   seen. bunki-core reads the record from the call's line on for it. This is a timer of the
   tab's own, for as long as nothing tells the page of a change as it happens. Once something
-  does, the tab can ask on that instead.
+  does, the tab can ask on that instead. When nothing is at work any longer the call is read
+  once more: with its row off the page, nothing else would show a result from just before.
 - bunki-core finds a call only in a conversation it has read since it started. On
   `not_in_record` the tab runs `refresh` once, which has to read the part of the
   conversation, or the agent's conversation, that holds the call, and then asks again.
   `refresh` says whether that part was read, whether or not the call was in it. Only then
   does a second `not_in_record` say that the record lost the call. Otherwise the tab says
-  that the output couldn't be read, and "Try again" reads the part again. bunki-core gives
+  that the output couldn't be read, and "Try again" reads the part again. A read of the call
+  that fails before a search is no such answer either. bunki-core gives
   its latest window where the record has none at the place asked for. That one isn't the
   part, so it counts only when it lists the call or is the whole record.
 - "Try again" is there only when another try can help: for `unreadable`, and when no answer

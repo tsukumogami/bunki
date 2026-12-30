@@ -332,20 +332,22 @@ test("a running call isn't asked for with no connection, in a window nobody sees
     }
     assert.equal(core.asked.length, 1, "hidden");
     await view.draw(tab(core, { open: running, live: false }));
+    await core.answer(1, without("c1", "no_result"));
     await pass(3 * RUNNING_MS);
-    assert.equal(core.asked.length, 1, "not at work");
-    await view.draw(tab(core, { open: running }));
-    await pass(RUNNING_MS);
-    assert.equal(core.asked.length, 2, "at work again");
-    await view.draw(tab(core, { open: running, connected: false }));
-    assert.ok(core.asked[1]?.signal.aborted);
-    await pass(3 * RUNNING_MS);
-    assert.equal(core.asked.length, 2, "no connection");
+    assert.equal(core.asked.length, 2, "not at work, but for the one read as it stopped");
     await view.draw(tab(core, { open: running }));
     await core.answer(2, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    assert.equal(core.asked.length, 4, "at work again");
+    await view.draw(tab(core, { open: running, connected: false }));
+    assert.ok(core.asked[3]?.signal.aborted);
+    await pass(3 * RUNNING_MS);
+    assert.equal(core.asked.length, 4, "no connection");
+    await view.draw(tab(core, { open: running }));
+    await core.answer(4, without("c1", "no_result"));
     await view.draw(<></>);
     await pass(3 * RUNNING_MS);
-    assert.equal(core.asked.length, 3, "closed");
+    assert.equal(core.asked.length, 5, "closed");
   });
 });
 
@@ -866,5 +868,66 @@ test("coming from the agent moves the focus without a scroll", async () => {
   focusCalls.length = 0;
   await withView(<OutputTab open={row()} live connected read={new Core().read} onPick={noop} onBack={noop} takesFocus={() => true} />, async () => {
     assert.deepEqual(focusCalls.at(-1)?.[1], { preventScroll: true });
+  });
+});
+
+test("a running call whose row leaves the page while it shows is still asked for when it isn't known", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const shown = { open: RUN, refresh: async () => false };
+  await withView(tab(core, shown), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await view.draw(tab(core, { ...shown, live: false, unsure: "left" }));
+    await pass(RUNNING_MS);
+    await core.answer(1, without("c1", "not_in_record"));
+    assert.equal(status(view), SENTENCES.noResult);
+    assert.equal(core.asked.length, 2, "its part isn't read again for that");
+    await pass(RUNNING_MS);
+    await core.answer(2, gave("c1", "3 passed"));
+    assert.deepEqual(boxes(view), ["3 passed", "run c1"]);
+  });
+});
+
+test("neither a call told gone while it's asked for nor a read that threw lets the next read search", async (t) => {
+  const pass = clock(t);
+  for (const how of ["gone", "threw"]) {
+    const core = new Core();
+    const searches: boolean[] = [];
+    const shown = {
+      refresh: async (_: string, __: AbortSignal, search: boolean) => {
+        searches.push(search);
+        return false;
+      },
+    };
+    await withView(tab(core, { ...shown, open: RUN }), async (view) => {
+      if (how === "gone") {
+        await core.answer(0, without("c1", "no_result"));
+        await pass(RUNNING_MS);
+        await core.answer(1, { ok: false, reason: "gone" });
+      } else {
+        await act(async () => core.asked[0]?.fail());
+        await view.draw(tab(core, { ...shown, open: row({ calls: [call("c1", { state: "running", size: 5 })] }) }));
+      }
+      await core.answer(how === "gone" ? 2 : 1, without("c1", "not_in_record"));
+      assert.deepEqual(searches, [false], how);
+    });
+  }
+});
+
+test("a running call is asked for once more when nothing is at work any longer", async () => {
+  const core = new Core();
+  await withView(tab(core, { open: RUN, live: false, unsure: "left" }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await view.draw(tab(core, { open: RUN, live: false }));
+    assert.equal(status(view), SENTENCES.reading);
+    await core.answer(1, without("c1", "no_result"));
+    assert.equal(status(view), SENTENCES.noResult);
+    assert.equal(core.asked.length, 2);
+  });
+  const over = new Core();
+  await withView(tab(over), async (view) => {
+    await over.answer(0, gave("c1", "3 passed"));
+    await view.draw(tab(over, { live: false }));
+    assert.equal(over.asked.length, 1, "a call that has ended isn't");
   });
 });

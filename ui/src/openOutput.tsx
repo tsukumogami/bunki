@@ -304,7 +304,11 @@ function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { her
       }
       // A long burst doesn't list its first calls, but the core knows them once it's read.
       const now = await read(session.id, call, agent, signal);
-      if (!now.ok || now.doc.status !== "not_in_record") {
+      if (!now.ok || now.doc.status === "unreadable") {
+        // That tells nothing of the call, unless its whole record has gone.
+        return !now.ok && now.reason === "gone";
+      }
+      if (now.doc.status !== "not_in_record") {
         return true;
       }
       // The window that's held begins after the call: the person had opened it from an

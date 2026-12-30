@@ -172,7 +172,10 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
   // answered is what the last answer was asked for. As soon as something else is to be
   // asked for, the call is being read, so nothing is said of it from the answer before.
   const [answered, setAnswered] = useState<string | undefined>();
-  const asking = JSON.stringify([call.state, call.endedAt, call.size, asked]);
+  // atWork says that a call with no end may still give its result. Once it may not, it's
+  // read a last time: it can have ended just before, with no row left to tell of that.
+  const atWork = live || unsure !== undefined;
+  const asking = JSON.stringify([call.state, call.endedAt, call.size, asked, call.state === "running" && !atWork]);
   const reading = answered !== asking;
   // behind says that the text is from before the connection was lost.
   const [behind, setBehind] = useState(false);
@@ -233,7 +236,7 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
   // tab shows it: no change that the page is told of names a call. One that left what the
   // page holds is asked for too, since nothing else would tell that it ended.
   const left = unsure === "left";
-  const waits = connected && !reading && (live || unsure !== undefined) && call.state === "running" && doc?.status === "no_result";
+  const waits = connected && !reading && atWork && call.state === "running" && doc?.status === "no_result";
   useEffect(() => {
     if (!waits) {
       return;
@@ -273,7 +276,7 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
   let said: string | undefined;
   if (!connected) {
     said = doc === undefined ? SENTENCES.lostEmpty : SENTENCES.lost;
-  } else if (behind || (reading && (doc?.result === undefined && !(doc !== undefined && call.state === "running")))) {
+  } else if (behind || (reading && doc?.result === undefined && !(atWork && call.state === "running" && doc?.status === "no_result"))) {
     said = SENTENCES.reading;
   } else if (doc === undefined) {
     said = SENTENCES.unreadable;
