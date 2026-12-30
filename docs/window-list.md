@@ -742,7 +742,7 @@ opens nor closes it and copies nothing.
 
 Answer what a session asks from the Waiting screen: press one of the options under the question,
 then send that answer or cancel, with Escape too. Before it's sent the window shows the option's own
-reason. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
+reason, and scrolls just far enough to show it. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
 another question closes the first, and a question that changed or went meanwhile takes no answer.
 The window then says what came of it: that it's answered, that it wasn't recorded and why, or that
 it can't tell. It gives the machine to answer on or the command to run when it knows them, or
@@ -786,6 +786,12 @@ come without leaving the screen.
 - test: `ui/test/answerask.test.tsx` "a look that got no word isn't a no: nothing says the question can't be answered here, and it's looked at again when the person comes back" ff2e01fa5ca4
 - test: `ui/test/answeragain.test.tsx` "with koto too slow at first, the buttons come by themselves: no reload, and the person stays on the screen" 40203b2a60cb
 - test: `ui/test/answeragain.test.tsx` "while a question's details are still read, nothing says that it can't be answered here" 8959d5451b5f
+- test: `ui/test/answerscroll.test.tsx` "a confirmation that would open below the screen's edge is scrolled into view, just far enough to show it whole" 97c71ed8a708
+- test: `ui/test/answerscroll.test.tsx` "a confirmation that's in view when it opens scrolls nothing" 6d509611957b
+- test: `ui/test/answerscroll.test.tsx` "a confirmation taller than the screen shows its start, from below the edge and from above it" 07e5085a5252
+- test: `ui/test/answerscroll.test.tsx` "after that scroll no button takes a press for 700 ms, not the confirmation's nor another question's" e7a998de46c2
+- test: `ui/test/answerscroll.test.tsx` "only the opening scrolls: not a later read, nor Cancel" 9f1f18072d84
+- test: `ui/test/answerscroll.test.tsx` "the screen jumps and doesn't glide, whatever the person set about motion" 6ba20b303ca7
 - test: `ui/test/answerask.test.tsx` "while bunki-core can't be reached nothing can be sent, and what came of an answer can still be put away" a2d9cc122fbc
 - test: `ui/test/answerask.test.tsx` "the confirmation has the option's own reason, whole, between the question and the buttons, and nothing for an option without one" 1900fda79b1e
 - test: `ui/test/answerask.test.tsx` "Escape takes the confirmation back and sends nothing, and the Waiting screen stays" 4e5beae4283d

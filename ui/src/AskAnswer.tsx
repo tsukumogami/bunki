@@ -59,6 +59,28 @@ export function resultRow({ answer }: AskState, gone: boolean): boolean {
   }
 }
 
+// RING is how far the outline of a button with the focus reaches past it, in pixels.
+const RING = 4;
+
+// bringIntoView scrolls the screen to all of el and the outline of the button at its
+// end, or to its start when it's taller than the screen. It moves at once, with no glide, and
+// not at all when el is in view. A second click may land on a button that this brought under
+// the pointer, but every card's guard sees the move and drops it (CardPlace).
+function bringIntoView(el: HTMLElement | null): void {
+  const screen = el?.closest<HTMLElement>(".main");
+  // Most of the tests' pages lay nothing out.
+  if (el === null || screen === null || screen === undefined || typeof el.getBoundingClientRect !== "function") {
+    return;
+  }
+  const [its, seen] = [el.getBoundingClientRect(), screen.getBoundingClientRect()];
+  const above = its.top - seen.top;
+  const below = its.bottom + RING - seen.bottom;
+  const by = above < 0 ? above : Math.min(above, Math.max(0, below));
+  if (by !== 0) {
+    screen.scrollTop += by;
+  }
+}
+
 interface Props {
   identity: string;
   options: readonly Option[];
@@ -93,11 +115,14 @@ interface Props {
 // A press takes its own button away. A choice puts the focus on Cancel, so an Enter
 // that's still down sends nothing, and Cancel or Escape puts it back on the choice.
 // Any other press puts it on the place itself, where another Enter presses nothing.
+// The choice also brings its confirmation into view, which near the screen's lower edge
+// would open below it. Nothing that comes later scrolls.
 // Every button here is behind the ask's guard (CardPlace), so the second click of a
 // double-click does nothing.
 export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine, beside }: Props) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
+  const confirmation = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   // Where the focus goes once a press is drawn: to Cancel, or back to an option.
   const focusNext = useRef<{ cancel: true } | { option: string } | undefined>(undefined);
@@ -144,6 +169,9 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
     }
     const at = "cancel" in next ? cancelButton.current : [...(box.current?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("data-key") === next.option);
     at?.focus({ preventScroll: true });
+    if ("cancel" in next) {
+      bringIntoView(confirmation.current);
+    }
   });
 
   const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes, earlier: answer.before?.label }) : undefined;
@@ -204,7 +232,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
         </div>
       )}
       {confirms && picked !== undefined && (
-        <div className="ask-confirm" role="group" aria-label={`Answer with ${quoted(picked.label)}?`} aria-describedby={[`${id}-undo`, picked.reason !== undefined && `${id}-reason`, picked.rule !== undefined && `${id}-rule`].filter(Boolean).join(" ")}>
+        <div className="ask-confirm" ref={confirmation} role="group" aria-label={`Answer with ${quoted(picked.label)}?`} aria-describedby={[`${id}-undo`, picked.reason !== undefined && `${id}-reason`, picked.rule !== undefined && `${id}-rule`].filter(Boolean).join(" ")}>
           <p>
             Answer with <strong>{quoted(picked.label)}</strong>? <span id={`${id}-undo`}>{NO_UNDO}</span>
           </p>

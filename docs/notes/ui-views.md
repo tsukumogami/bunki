@@ -435,7 +435,12 @@ still draws it, marked `gone`, until its result is put away (`withPressed` in
 its way. A card that holds nothing else has a plain top edge in place of the gold one.
 
 A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter
-that's still down sends nothing, and Cancel or Escape puts it back on that option. After any
+that's still down sends nothing, and Cancel or Escape puts it back on that option. It also
+scrolls the screen as far as it takes to show the whole confirmation with Cancel's outline, or its
+start when it's taller than the screen (`bringIntoView`), since one that opens below the
+edge looks as if the press did nothing. It jumps, with no glide, and nothing that comes later
+scrolls. The guard counts the scroll as a move, for the other cards' buttons too.
+`ui/test/answerscroll.test.tsx` covers that. After any
 other press the place takes the focus itself; when it goes too, the question does, or the main
 area once the card has gone. A confirmation that's withdrawn, because the question changed, left
 the list or lost its key, leaves the focus on the place too. All its buttons are behind the
