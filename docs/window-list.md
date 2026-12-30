@@ -827,7 +827,8 @@ words, and a question the window can't take an answer to, say to answer in the s
 When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
 come without leaving the screen. Once nothing on a card waits any more, only the session's name
 heads it, not its state. A card whose question is still open says that it waits on the person,
-beside what came of the answer.
+beside what came of the answer. While the connection is lost that can't be told, and such a card
+has the name alone too.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
@@ -888,6 +889,7 @@ beside what came of the answer.
 - test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card without an answer still says that the session's state can't be told" d0fc842fa918
 - test: `ui/test/answeredcard.test.tsx` "a card with two questions keeps its mark and word while one of them waits, and has the name alone once both are answered" cc188a74281a
 - test: `ui/test/answeredcard.test.tsx` "Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it" 0f6e0c5b6984
+- test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" a95a0cdff102
 - test: `core/internal/api/failedpress_test.go` "TestAPressWithNoListingSendsNothingAndTheNextSendsOnce" 4308958deac2
 
 ### see-which-need-blocks

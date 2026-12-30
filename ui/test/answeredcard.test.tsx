@@ -309,3 +309,36 @@ test("Try again after a press that bunki-core couldn't check sends the answer on
     });
   }
 });
+
+test("an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost", async () => {
+  // The question reads otherwise now, or bunki-core offers no key for its answers.
+  for (const now of [{ ...need("q1"), text: "Another question?" }, { ...need("q1"), choices: need("q1").choices.map(({ key: _, ...c }) => c) }]) {
+    await onWaiting({}, [need("q1")], async (page) => {
+      await page.click("Approve");
+      page.core.down = true;
+      await page.read();
+      assert.match(headed(page.root)[1], /Can't tell/, "nothing came of the answer yet");
+      page.core.down = false;
+      page.core.needs = [now];
+      await page.read();
+      assert.match(said(page.root), /^Your answer "Approve" wasn't sent\. /);
+      const [card, heading, marks] = headed(page.root);
+      assert.deepEqual([card, marks], ["waiting", 1]);
+      assert.match(heading, /^ Waiting on you lead/);
+      page.core.down = true;
+      await page.read();
+      assert.match(said(page.root), /^Your answer "Approve" wasn't sent\. /);
+      const [, lost, none] = headed(page.root);
+      assert.equal(none, 0);
+      assert.match(lost, /^lead/);
+      assert.doesNotMatch(lost, /Can't tell/);
+    });
+  }
+  await onWaiting({ mark: "unknown" }, [need("q1")], async (page) => {
+    await page.click("Approve");
+    page.core.needs = [];
+    await page.read();
+    assert.match(said(page.root), /^Your answer "Approve" wasn't sent\. /);
+    assert.deepEqual(headed(page.root), NAME_ALONE);
+  });
+});
