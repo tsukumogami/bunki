@@ -65,9 +65,9 @@ images; if it can't, there's no second run. It detaches an image by its path,
 with `hdiutil-retry.sh detach-image`, which looks the image's disk up right
 before each try: a disk number can go to another image between two tries. A
 second run is a warning on the job with dmgbuild's last lines: when it shows up
-often, look for the cause. `scripts/package-mac_test.sh` checks this in the Linux job
-against a stand-in npm and hdiutil, with the failure's line made by the
-installed electron-builder, so an upgrade that words it another way fails
+often, look for the cause. `scripts/package-mac_test.sh` checks this in the
+Linux job against a stand-in npm and hdiutil, with the failure's line made by
+the installed electron-builder, so an upgrade that words it another way fails
 there.
 
 `scripts/check-zip.sh` unpacks a zip with `ditto` and checks the signature,
@@ -86,9 +86,9 @@ after all counts as done. When both of `check-dmg.sh`'s detaches by mount point
 fail, it detaches the image by its path. An image counts as gone only when
 `hdiutil info` succeeds and lists every image it says there is; an empty or
 incomplete answer is a failure, and nothing more is detached by path. When an
-hdiutil command fails for good, `hdiutil-retry.sh` keeps hdiutil's exit code and prints to stderr, after hdiutil's own message, the
-command, the code and what `hdiutil info` and `df -h` say. It
-refuses `-quiet`, which hides that message: send stdout to `/dev/null`
+hdiutil command fails for good, `hdiutil-retry.sh` keeps hdiutil's exit code
+and prints to stderr, after hdiutil's own message, the command, the code and
+what `hdiutil info` and `df -h` say. It refuses `-quiet`, which hides that message: send stdout to `/dev/null`
 instead. `scripts/check-dmg_test.sh` checks all of it but the length of the
 wait against a stand-in hdiutil in the Linux job. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
 the Intel bunki-core, a bunki that can run as Node and a script setting

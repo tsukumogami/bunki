@@ -20,10 +20,12 @@
 # Two forms are this script's own, for a caller that knows an image by its path.
 # The path is absolute and resolved, as hdiutil info lists it:
 #
-#   detach-image [-force] <image path>
-#     detaches the disk hdiutil info lists for that image right before each try,
-#     so a disk number that went to another image in between is never detached.
-#     When hdiutil info doesn't list the image, there's nothing left to detach,
+#   detach-image <image path>
+#     detaches with -force the disk hdiutil info lists for that image right
+#     before each try, so a disk number that went to another image while this
+#     waited is left alone. Only the moment between that look and the detach is
+#     left, since hdiutil has no detach by path. When hdiutil info doesn't list
+#     the image, before a try or after one that failed, nothing's left to detach,
 #     and that's a success. When hdiutil info can't be read, nothing more is
 #     detached, and that's a failure.
 #   list-images
@@ -31,7 +33,8 @@
 #     hdiutil info can't be read.
 #
 # hdiutil info can be read when it succeeds and what it prints is complete: as
-# many images as it says there are, or the two lines it prints with none.
+# many images as it says there are, or the two lines it prints with none. An
+# image path with a tab in it can't be told apart here, so that isn't readable.
 #
 # hdiutil's output passes through unchanged, so `info=$(hdiutil-retry.sh info)`
 # reads what hdiutil printed. When the command fails for good, this adds to
@@ -47,7 +50,7 @@
 # other than those above.
 #
 # Usage: hdiutil-retry.sh <hdiutil arguments>
-#        hdiutil-retry.sh detach-image [-force] <image path>
+#        hdiutil-retry.sh detach-image <image path>
 #        hdiutil-retry.sh list-images
 set -euo pipefail
 
@@ -62,15 +65,11 @@ for arg in "$@"; do
   fi
 done
 image=""
-force=()
 case "$1" in
   detach-image)
-    if [ "${2:-}" = -force ]; then
-      force=(-force)
-    fi
-    image=${!#}
-    if [ "$#" -ne $((2 + ${#force[@]})) ] || [ "${image#/}" = "$image" ]; then
-      echo "usage: hdiutil-retry.sh detach-image [-force] <absolute image path>" >&2
+    image=${2:-}
+    if [ "$#" -ne 2 ] || [ "${image#/}" = "$image" ]; then
+      echo "usage: hdiutil-retry.sh detach-image <absolute image path>" >&2
       exit 2
     fi
     ;;
@@ -116,7 +115,8 @@ show_state() {
 # They print a line for each image it lists and each of its disks:
 # the image's first disk, its path, the disk the line is about and where that
 # is mounted, with a tab between them. They fail when hdiutil info does, and
-# when that doesn't list as many images as it says there are, each with a disk.
+# when that doesn't list as many images as it says there are, each with a disk
+# and a path without a tab.
 # With no image attached hdiutil info gives no number of them, only its framework
 # and driver lines, each with a number, which on an older macOS has dots.
 parse_images() {
@@ -128,6 +128,7 @@ parse_images() {
     /^image-path +: / {
       if (found && disk == "") bare = 1
       path = $0; sub(/^image-path +: /, "", path); disk = ""; found++
+      if (path ~ /\t/) bare = 1
       print "", path, "", ""
     }
     /^\/dev\/disk[0-9]/ { if (disk == "") disk = $1; print disk, path, $1, $3 }
@@ -233,7 +234,7 @@ while :; do
       echo "hdiutil-retry: hdiutil info doesn't list $image, so there's nothing to detach" >&2
       exit 0
     fi
-    set -- detach ${force[@]+"${force[@]}"} "$disk"
+    set -- detach -force "$disk"
   elif [ "$try" -gt 1 ]; then
     if [ "$(look_for_image)" = unmounted ]; then
       echo "hdiutil-retry: $path is unmounted but still attached, so this try detaches $disk" >&2
@@ -248,6 +249,7 @@ while :; do
     exit 0
   fi
   if [ "$code" -ne 16 ]; then
+    # The first try can fail because the image went off since it was looked up.
     if [ -n "$image" ] || [ "$try" -gt 1 ]; then
       end_if_gone
     fi

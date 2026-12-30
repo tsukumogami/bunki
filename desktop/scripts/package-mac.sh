@@ -76,14 +76,18 @@ last_lines() {
 }
 
 # The path of each attached image of this build: the finished one, or the
-# temporary release/.temp<random><name>.dmg that dmgbuild fills first.
+# temporary release/.temp<random><name>.dmg that dmgbuild fills first. Nothing
+# else in release/ is, whatever its name ends in.
 attached() {
   local folder images
   folder=$(cd release && pwd -P) || return 1
   images=$("$scripts/hdiutil-retry.sh" list-images) || return 1
   FOLDER="$folder/" IMAGE="$name.dmg" awk '
     function ends_with(text, end) { return substr(text, length(text) - length(end) + 1) == end }
-    index($0, ENVIRON["FOLDER"]) == 1 && ends_with($0, ENVIRON["IMAGE"])
+    index($0, ENVIRON["FOLDER"]) == 1 {
+      file = substr($0, length(ENVIRON["FOLDER"]) + 1)
+      if (file == ENVIRON["IMAGE"] || (file ~ /^\.temp[^\/]*$/ && ends_with(file, ENVIRON["IMAGE"]))) print
+    }
   ' <<< "$images"
 }
 
@@ -95,7 +99,8 @@ clean() {
   images=$(attached) || return 1
   while IFS= read -r image; do
     [ -n "$image" ] || continue
-    "$scripts/hdiutil-retry.sh" detach-image -force "$image" < /dev/null || return 1
+    # Not to read the rest of the list as its own input.
+    "$scripts/hdiutil-retry.sh" detach-image "$image" < /dev/null || return 1
   done <<< "$images"
   rm -rf "release/$app_folder" "release/$name".* release/.temp*"$name.dmg"
 }

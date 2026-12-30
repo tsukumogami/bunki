@@ -81,9 +81,9 @@ case "$outcome" in
 esac
 EOF
 
-# hdiutil info prints $STATE/info, or fails when there's none; the other
-# commands are logged. Each of those exits with the next code in
-# $STATE/detach-codes, and with the last one from then on, or with 0 when
+# hdiutil info prints $STATE/info, or fails when there's none or that says
+# "fails"; the other commands are logged. Each of those exits with the next code
+# in $STATE/detach-codes, and with the last one from then on, or with 0 when
 # there's no such file. It also puts $STATE/info.next, when there is one, in the
 # place of $STATE/info, as what hdiutil info says from then on.
 cat > "$work/bin/hdiutil" << 'EOF'
@@ -91,6 +91,7 @@ cat > "$work/bin/hdiutil" << 'EOF'
 set -euo pipefail
 if [ "$1" = info ]; then
   cat "$STATE/info"
+  if [ "$(cat "$STATE/info")" = fails ]; then exit 1; fi
   exit
 fi
 echo "$*" >> "$STATE/hdiutil"
@@ -234,6 +235,14 @@ run arm64
 expect 0 2 1
 expect_detached disk6
 
+# Images in release/ with a name that only ends as this build's do, and one with
+# the build's own name in a folder there, aren't this build's.
+start other-names dmgbuild ok
+attach "$desktop/release/old-bunki-abc1234-macos-arm64.dmg" "$desktop/release/kept/bunki-abc1234-macos-arm64.dmg" "$desktop/release/.temp/bunki-abc1234-macos-arm64.dmg"
+run arm64
+expect 0 2 1
+expect_detached
+
 # Both of this build's images, in a folder whose name holds a space.
 start "left attached" dmgbuild ok
 attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg" "$desktop/release/bunki-abc1234-macos-arm64.dmg"
@@ -280,11 +289,11 @@ rm "$STATE/info"
 run arm64
 expect 1 1 0
 
-# Nor is there one when hdiutil info says nothing, or lists fewer images than
-# it says there are, though it ends well: that doesn't mean that nothing is
+# Nor is there one when it fails later, or ends well but says nothing or lists
+# fewer images than it says there are: that doesn't mean that nothing is
 # attached. At the first look nothing is detached then, and after a busy try
 # nothing more.
-for how in nothing fewer; do
+for how in fails nothing fewer; do
   for look in first later; do
     start "info-says-$how-$look" dmgbuild ok
     attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
@@ -292,6 +301,7 @@ for how in nothing fewer; do
     said="$STATE/info"
     if [ "$look" = later ]; then said="$STATE/info.next"; fi
     case $how in
+      fails) echo fails > "$said" ;;
       nothing) : > "$said" ;;
       fewer) printf '%s\nimages          : 1\n' "$none" > "$said" ;;
     esac
