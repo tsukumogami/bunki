@@ -99,7 +99,7 @@ therefore keeps the first one's.
 and moves it wholly onto that display, or centres it on the main display when
 none holds any of it. The place it's left at then replaces the one it had, so
 plugging a display back in doesn't bring a window back to it. No window is
-under 480 by 320. Wayland neither tells an app where its window is nor lets it
+under 720 by 680 (`MIN_SIZE`), and one kept smaller opens at that size. Wayland neither tells an app where its window is nor lets it
 choose (`systemGivesPlaces`), so there only the size comes back, cut to the
 largest display, and the position kept in an X11 session stays as it was. All of
 this is in `desktop/src/shared/windows.ts` and tested without Electron;

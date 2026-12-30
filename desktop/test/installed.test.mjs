@@ -2288,7 +2288,7 @@ test("a second click where Show all was reaches neither Allow once nor Deny, how
   const command = `${"echo line\n".repeat(199)}echo ok\npwd`;
   assert.equal(command.length, CARD_SHOWS + 1);
   const card = win.locator(".permission-card");
-  for (const width of [1280, 640, 480]) {
+  for (const width of [1280, 960, 720]) {
     processRecord(layout, "waiting", "permission prompt");
     const hook = raiseRequest(t, dataDir, work, layout.SessionID, command);
     await card.waitFor({ state: "visible", timeout: 10_000 });
@@ -3728,9 +3728,9 @@ test("windows come back at their own size and place, on the screen, and maximize
   const first = await launch(t, env);
   await ready(first);
   const [a, b] = await shownWindows(first.proc.pid, 2);
-  xdo("windowsize", a, 700, 500);
+  xdo("windowsize", a, 740, 690);
   xdo("windowmove", a, 100, 80);
-  xdo("windowsize", b, 940, 620);
+  xdo("windowsize", b, 980, 720);
   xdo("windowmove", b, 400, 200);
   await sleep(1_500);
   const wide = await widths(first);
@@ -3755,7 +3755,7 @@ test("windows come back at their own size and place, on the screen, and maximize
 
   // One kept beyond any display.
   const screen = { w: 1600, h: 1000 };
-  const place = { x: 5000, y: 4000, width: 900, height: 640, maximized: false };
+  const place = { x: 5000, y: 4000, width: 900, height: 700, maximized: false };
   writeRecord({ version: 1, default: null, open: [other], places: [{ root: other, ...place }] });
   const third = await launch(t, env);
   await pageOn(third.app, other);
@@ -3783,18 +3783,18 @@ test("windows come back at their own size and place, on the screen, and maximize
   await xclick({ x: Math.round(box.x + fill.x), y: Math.round(box.y + fill.y) }, 2);
   assert.ok(await waitFor(() => !maximized(big), 3_000), "a double-click on the top bar didn't restore the window");
   assert.ok(
-    await waitFor(() => sameBox(contentBox(big), { x: 300, y: 200, w: 900, h: 640 }), 5_000),
+    await waitFor(() => sameBox(contentBox(big), { x: 300, y: 200, w: 900, h: 700 }), 5_000),
     `the window unmaximized to ${JSON.stringify(contentBox(big))}`,
   );
   await quit(fourth);
   const [kept] = readWindowRecord(home).places;
   assert.equal(kept.maximized, false, "the record still says maximized");
-  assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 640 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
+  assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 700 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
 });
 
 test("a window saved under a link opens at its size and place, and the record keeps them for the folder from then on", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
-  saveWindowUnderLink(work, home, layout, { x: 300, y: 200, width: 900, height: 640, maximized: false });
+  saveWindowUnderLink(work, home, layout, { x: 300, y: 200, width: 900, height: 700, maximized: false });
   const kept = () => {
     const place = readWindowRecord(home).places.find((p) => p.root === layout.Workspace);
     return place && { x: place.x, y: place.y, w: place.width, h: place.height };
@@ -3807,7 +3807,7 @@ test("a window saved under a link opens at its size and place, and the record ke
     return id;
   };
 
-  const saved = { x: 300, y: 200, w: 900, h: 640 };
+  const saved = { x: 300, y: 200, w: 900, h: 700 };
   const first = await launch(t, env);
   const id = await opensAt(first, saved);
   assert.ok(await keeps(saved), `the record has ${JSON.stringify(kept())} for the folder`);
@@ -3829,7 +3829,7 @@ test("a window saved under a link opens at its size and place, and the record ke
 test("a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const other = addOtherWorkspace(work, layout);
-  const place = { x: 420, y: 260, width: 760, height: 560, maximized: false };
+  const place = { x: 420, y: 260, width: 760, height: 700, maximized: false };
   writeFileSync(
     join(home, ".config", "bunki", "windows.json"),
     JSON.stringify({ version: 1, default: layout.Workspace, open: [layout.Workspace, other], places: [{ root: other, ...place }] }),
@@ -3919,8 +3919,8 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   }
 
   // Somewhere with room on every side, at a size smaller than the screen.
-  xdo("windowsize", id, 900, 640);
-  xdo("windowmove", id, 300, 200);
+  xdo("windowsize", id, 900, 700);
+  xdo("windowmove", id, 300, 150);
   await sleep(800);
 
   // A page point on the screen: the content box's corner plus the page's
@@ -3954,8 +3954,11 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   assert.ok(dx >= 40 && dx <= 90 && dy >= 25 && dy <= 60, `the drag moved the window ${dx},${dy}`);
 
   // With the list laid over the page, a press on the bar's empty part puts the
-  // list away. After it the bar drags the window again.
-  xdo("windowsize", id, 680, 640);
+  // list away. After it the bar drags the window again. The smallest window has room
+  // for the list at its usual width, and none for the widest.
+  await win.locator(".list-edge").focus();
+  await win.keyboard.press("End");
+  xdo("windowsize", id, 720, 700);
   await win.locator(".tasks.bar").waitFor({ timeout: 5_000 });
   // The left side takes no press for 700 ms after its shape changed.
   await sleep(1_000);
@@ -3971,7 +3974,7 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   await xdrag(hold, { x: hold.x - 80, y: hold.y - 50 });
   const back = geometry(id);
   assert.ok(back.x - still.x <= -40 && back.y - still.y <= -25, `once the list was away, a drag on the top bar moved the window ${back.x - still.x},${back.y - still.y}`);
-  xdo("windowsize", id, 900, 640);
+  xdo("windowsize", id, 900, 700);
   xdo("windowmove", id, moved.x, moved.y);
   await sleep(800);
 
@@ -4006,8 +4009,8 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   );
   xdo("windowactivate", id);
   assert.ok(await waitFor(() => mapState(id) === "IsViewable", 3_000), "the window didn't come back");
-  xdo("windowsize", id, 900, 640);
-  xdo("windowmove", id, 300, 200);
+  xdo("windowsize", id, 900, 700);
+  xdo("windowmove", id, 300, 150);
   await sleep(800);
 
   // Every edge and a corner. The grip is just inside the page's edge, or,

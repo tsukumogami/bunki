@@ -279,10 +279,10 @@ to 20.
 ### move-and-size-window
 
 Move the window by dragging its top, resize it by dragging its right or bottom edge, and
-minimize, maximize, restore or close it. A workspace's window keeps the size and place it's left
-at for the next time it opens.
+minimize, maximize, restore or close it. It gets no smaller than 720 by 680 pixels. A workspace's
+window keeps the size and place it's left at for the next time it opens.
 
-- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 1be4a20559ba
+- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" cb1ffb62538d
 
 ### window-comes-back-in-place
 
@@ -298,19 +298,19 @@ opens at its place too, and comes back where it was left if it's open when bunki
 closed before that, New window or the next start may not have its last place, until the workspace
 has been picked once.
 
-- test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" aa4f1265a695
+- test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" e3d720d8dccd
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
 - test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
-- test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 1a129b5785fe
-- test: `desktop/test/installed.test.mjs` "a window saved under a link opens at its size and place, and the record keeps them for the folder from then on" f2ce157bed4e
+- test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" c4dfd9dc3bdb
+- test: `desktop/test/installed.test.mjs` "a window saved under a link opens at its size and place, and the record keeps them for the folder from then on" 45babdc5af6f
 - test: `desktop/test/windows.test.mjs` "a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile" 51c790927937
 - test: `desktop/test/windows.test.mjs` "a window that had a workspace, listed or not, stays where it is when another is picked in it, and that one's kept place stands until the window is moved" 035539dbf7c6
 - test: `desktop/test/windows.test.mjs` "a window that had a workspace gives its place to a picked one that has none" 2e8dbd873c8f
 - test: `desktop/test/windows.test.mjs` "a window that has gone to its workspace's place stays there at the next pick" 202a4547f42d
 - test: `desktop/test/windows.test.mjs` "a second window on a workspace stays put and never writes its place while the first is open" 3fc63d7ae121
 - test: `desktop/test/windows.test.mjs` "a double click's second click reaches nothing, and a click after the window moved does" 7f961dc81ecb
-- test: `desktop/test/windows.test.mjs` "a place on a display that's gone is centred on the first" 17f059bbf741
-- test: `desktop/test/windows.test.mjs` "where the system keeps places to itself, the size alone comes back" 441e8f4a8e00
+- test: `desktop/test/windows.test.mjs` "a place on a display that's gone is centred on the first" 698b6fc43c45
+- test: `desktop/test/windows.test.mjs` "where the system keeps places to itself, the size alone comes back" b9f2d210b061
 - test: `desktop/test/windows.test.mjs` "where the system keeps places to itself, a window's size is kept and the position kept before stays" bf7f50719e14
 - test: `desktop/test/windows.test.mjs` "a place is kept in whole numbers, which the next start can read" 6c4add99f3b2
 
@@ -1616,7 +1616,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `ui/test/misclick.test.tsx` "the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does" 40d1eae68e3e
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 777a133d50d9
-- test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 5a6726e24b01
+- test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" e27cdbefdd61
 
 ### answer-a-question
 

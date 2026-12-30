@@ -74,7 +74,7 @@ lines, Decline and send under a message held meanwhile running a `retask` withou
 the card within 5 seconds and leaving the hook exiting 0 with no output,
 a hook still held when the window closes ending the same way, and a second
 click where a long request's "Show all" was reaching neither button at 1280,
-640 and 480 pixels; and a
+960 and 720 pixels; and a
 hand-off notice for an `input needed` record, whose Copy puts exactly
 `claude attach <id>` on the clipboard, read back by pasting into the
 message box. Every process check leaves out `bunki-core hook` processes,

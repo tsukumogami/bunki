@@ -538,7 +538,8 @@ window's width, what the person chose and whether they asked to see the list:
 - The bar, 80 pixels wide, with an icon and a word for each place. It's there when
   the person folded the list, and when the main area would get less than 400 pixels
   beside the list. Nothing is written in the second case, so a wider window has the
-  list again.
+  list again. The app's smallest window, 720 pixels wide, has room for a list of up to
+  312, so there it folds by itself only when it has been made wider, or zoomed in.
 - The list laid over the main area, from the fold button in a window with no room
   for it. A pick, the fold button, Escape, a press beside it or on the title bar, and
   anything that changes the view under it put it away. The title bar moves the window
