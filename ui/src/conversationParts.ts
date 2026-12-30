@@ -79,9 +79,9 @@ export function nextConversation(was: Conversation | null, now: Conversation): C
 
 const untoldItems = new WeakMap<Item, Item>();
 
-// untold is an item whose calls at work can't be told to run any more. It's
+// withoutRunning is the item with "can't tell" for each of its calls at work. It's
 // made once for each item, so the view doesn't draw it anew at every read.
-function untold(item: Item): Item {
+function withoutRunning(item: Item): Item {
   if (!hasRunning(item)) {
     return item;
   }
@@ -97,6 +97,6 @@ export function joined(conversation: Conversation | null, parts: readonly Part[]
   if (conversation === null || first === undefined || conversation.status === "other_agent") {
     return conversation;
   }
-  const older = parts.flatMap((p) => (p.untold ? p.items.map(untold) : p.items));
+  const older = parts.flatMap((p) => (p.untold ? p.items.map(withoutRunning) : p.items));
   return { ...conversation, items: [...older, ...conversation.items], earlier: first.earlier };
 }

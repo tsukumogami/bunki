@@ -40,9 +40,6 @@ interface Props {
   card?: ReactNode;
   // footer holds the message box, which stays under the column that scrolls.
   footer?: ReactNode;
-  // toolsAtOpen false hides what the session ran from the start; it shows
-  // otherwise.
-  toolsAtOpen?: boolean;
   // scroller is the main area, which the conversation fills. A key that
   // scrolls, pressed there, scrolls the conversation's column.
   scroller?: RefObject<HTMLElement | null> | undefined;
@@ -55,8 +52,8 @@ interface Props {
   // presenceFailed says bunki-core's last answer for this session said it
   // couldn't take the lease that tells koto the person is here.
   presenceFailed?: boolean | undefined;
-  // unheard says that the last read of the conversation got no answer, so a call
-  // it shows at work may be over.
+  // unheard says that the last read of the conversation gave nothing to go by, so
+  // a call it shows at work may be over. App says when (conversationFailed).
   unheard?: boolean;
 }
 
@@ -473,7 +470,6 @@ export function Conversation({
   state,
   card,
   footer,
-  toolsAtOpen = true,
   scroller,
   removal,
   earlier,
@@ -484,7 +480,7 @@ export function Conversation({
   // A session's conversation opens with what it ran in view; App keys this view
   // by session, so each one opens that way. The line that says what it's doing
   // now, the card, the hand-off notice and the permission lines always show.
-  const [toolsShown, setToolsShown] = useState(toolsAtOpen);
+  const [toolsShown, setToolsShown] = useState(true);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || !isToolsShortcut(event)) {
@@ -646,7 +642,8 @@ function Without({ conversation }: { conversation: ConversationDoc }) {
 
 // Items draws the items. The open turn's "No closing message yet." gives way to the
 // line that says what the session is doing now. An earlier turn that ended without
-// a closing message keeps its own.
+// a closing message keeps its own. It's exported, as EarlierControl is, for the
+// pane, which is to draw an agent's conversation with both.
 export function Items({ items, toolsShown, live, working, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[] }) {
   // An item can come after midnight before useToday has looked for the new day.
   // The last item may have no time, so every item's counts. Only a new day

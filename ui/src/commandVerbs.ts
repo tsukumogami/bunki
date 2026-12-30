@@ -80,10 +80,10 @@ const NEXT = /(?:[,;]\s*|\b(?:and|then|or|but)\s+)(\p{L}[\p{L}'-]*)/gu;
 const mayBeVerb = (word: string) => (/^\p{Ll}/u.test(word) ? !SMALL.has(word) : plain.has(word) || nounsToo.has(word));
 
 // GOES_ON finds a second sentence or command, whatever it begins with: more words
-// after a stop, a colon, a "&" or a bar with a space, after a dash, an arrow or a
-// slash between spaces, in brackets, or on a new line. A stop within a word, as in a
-// file's name, isn't one.
-const GOES_ON = /[.:&|?!]\s+\S|\s(?:[-\u2013\u2014/]\s|[-=]>\s|\()|\n/;
+// after a stop, a colon, a "&" or a bar with a space, after a dash, an arrow, a "+"
+// or a slash between spaces, after a long dash or an arrow sign, in brackets, or on a
+// new line. A stop within a word, as in a file's name, isn't one.
+const GOES_ON = /[.:&|?!\u2026]\s+\S|\s(?:-{1,3}|[\u2013/+]|[-=]+>)\s|\s[([]|[\u2014\u2192]|\n/;
 
 // turned gives a command's description with its first word in the past, or as
 // what goes on now.

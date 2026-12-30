@@ -228,6 +228,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // A failed list read means the connection is lost: every mark shows as
   // Can't tell and nothing is started or sent until a list read answers. A
   // failed conversation read alone says "bunki isn't responding.".
+  // conversationFailed is "busy" when the core only said it's busy, which leaves
+  // a call at work as it was, and "failed" for any other read without a
+  // conversation, a second busy answer in a row included: then no call reads as
+  // running.
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState<false | "busy" | "failed">(false);
   // steps is the selected task's workflow step, undefined until a read answers.
@@ -567,6 +571,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           keepParts(generation, []);
           setEarlierState("idle");
         }
+        // A lost record's answer has no start. The old one stays, so a record that
+        // comes back is read on from there and joins the parts still held.
         held.current = { ...held.current, generation, start: isLost(r.value) ? from : r.value.start };
         setConversation((was) => nextConversation(was, r.value));
         void readParts(id, generation);

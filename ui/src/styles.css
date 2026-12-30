@@ -1096,7 +1096,9 @@ code,
   overflow-anchor: none;
 }
 
-/* A conversation shorter than the column stands over the message box. */
+/* A conversation shorter than the column stands over the message box. The
+ * padding that roomOver (conversationOrder.ts) sets counts into its height, so
+ * it doesn't grow past the column. */
 .conversation-flow {
   display: flex;
   flex-direction: column;
@@ -3296,7 +3298,7 @@ code,
   color: var(--ink-2);
 }
 
-/* The control that shows and hides a conversation's tool calls. */
+/* The control that shows and hides what a session ran. */
 .tools-control {
   margin: 0 0 var(--s-3);
 }

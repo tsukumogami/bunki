@@ -1,6 +1,7 @@
 // What a session ran: in view when its conversation opens, hidden and shown
-// again by one control and by Ctrl+O, the same key on Linux and macOS. What waits on the person, the permission card or the hand-off
-// notice, and the lines a permission request leaves stay in view either way.
+// again by one control and by Ctrl+O, the same key on Linux and macOS. What waits
+// on the person, the permission card, the question or the hand-off notice, and the
+// lines a permission request leaves stay in view either way.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";

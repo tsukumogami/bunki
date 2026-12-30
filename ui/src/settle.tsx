@@ -116,9 +116,10 @@ type Name = string | Element;
 //
 // A guarded button is measured at every look, in view or out of it. Any other
 // only while it's in view, which the browser tells through an
-// IntersectionObserver: a long conversation has a button for each row once a row
-// opens something, and measuring them all made every scroll dear. The browser tells it once a frame is
-// drawn, so a button counts as out of view until the frame after it came in.
+// IntersectionObserver. Once rows open something, a long conversation has
+// hundreds of buttons, and measuring 1,000 of them made every scroll dear. The
+// browser tells it once a frame is drawn, so a button counts as out of view until
+// the frame after it came in.
 //
 // A guarded button that stays where it is can still take over another's place:
 // it gets wider or taller over it, or what lay over it goes, as a branch's arrow
