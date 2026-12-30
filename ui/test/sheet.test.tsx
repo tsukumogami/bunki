@@ -12,13 +12,16 @@ type Rule = Extract<CssNode, { type: "rule" }>;
 const STYLES = "src/styles.css";
 const TOKENS = "src/tokens.css";
 const LOW = "(max-height: 420px)";
-const rules = readStylesheet(readFileSync(STYLES, "utf8"), STYLES).filter((n): n is Rule => n.type === "rule");
+const DARK = "(prefers-color-scheme: dark)";
+const css = readFileSync(STYLES, "utf8");
+const rulesOf = (text: string) => readStylesheet(text, STYLES).filter((n): n is Rule => n.type === "rule");
+const rules = rulesOf(css);
 const tokens = readTokens(readFileSync(TOKENS, "utf8"), TOKENS);
 const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
 
 // of is what the rules for exactly this selector set, the last one winning.
-function of(selector: string, media: string | null = null): Record<string, string> {
-  const found = rules.filter((r) => r.media === media && r.selectors.includes(selector));
+function of(selector: string, media: string | null = null, from: Rule[] = rules): Record<string, string> {
+  const found = from.filter((r) => r.media === media && r.selectors.includes(selector));
   return Object.fromEntries(found.flatMap((r) => r.declarations.map((d) => [d.property, d.value])));
 }
 
@@ -89,6 +92,13 @@ test("the sheet's edge takes a pixel of room, so nothing on the sheet covers it,
   assert.equal(tokens.light.get("--s-2")?.value, `${GUTTER}px`);
 });
 
+test("in dark the sheet's near shadow is 3 pixels soft, and its light upper line and its far shadow are there too", () => {
+  const holds = (from: Rule[]) =>
+    assert.deepEqual(of(".sheet", DARK, from), { "box-shadow": "inset 0 1px 0 var(--sheet-top), 0 1px 3px var(--sheet-shade), 0 10px 28px var(--sheet-shade-far)" });
+  holds(rules);
+  assert.throws(() => holds(rulesOf(`${css}\n@media ${DARK} {\n .sheet {\n box-shadow: none;\n }\n}`)), "a sheet without a shadow passes");
+});
+
 test("in a low window the sheet, the pane in its place and a list laid over it reach the window's lower edge, and nothing else changes", () => {
   for (const selector of [".main", ".pane.over", ".tasks.over"]) {
     assert.deepEqual(of(selector, LOW), { "margin-bottom": "0", "border-bottom-width": "0", "border-bottom-right-radius": "0", "border-bottom-left-radius": "0" }, selector);
@@ -107,9 +117,11 @@ test("a scrollbar that takes room has no track, which would cover the sheet's co
   const others = rules.filter((r) => r.declarations.some((d) => d.property.startsWith("scrollbar"))).flatMap((r) => r.selectors);
   // The list's own bar lies beside its rows, on the left side's ground. The
   // conversation's and the pane's are thin, and so is each box in them that scrolls.
-  const talk = [".conversation-column", ".conversation-column .markdown pre", ".conversation-column .table-scroll", ".conversation-column .question-preview", ".conversation-column textarea"];
+  // What lies under the conversation would take the colour from it, so it has the window's.
+  const talk = [".conversation", ".conversation-column", ".conversation-column .markdown pre", ".conversation-column .table-scroll", ".conversation-column .question-preview", ".conversation-column textarea"];
   const pane = [".pane-body"];
-  assert.deepEqual(others, [".layout", ".rail-scroll", ".task-list .rail-scroll", ...talk, ...pane]);
+  assert.deepEqual(others, [".layout", ".rail-scroll", ".task-list .rail-scroll", ...talk, ".conversation-foot", ...pane]);
+  assert.deepEqual([of(".conversation-foot")["scrollbar-width"], of(".conversation-foot")["scrollbar-color"]], [undefined, of(".layout")["scrollbar-color"]]);
   assert.equal(of(".rail-scroll")["scrollbar-color"], "var(--rail-line) transparent");
   // On the sheet --line is the sheet's own.
   for (const [selectors, colour] of [[talk, "--line"], [pane, "--rail-line"]] as const) {

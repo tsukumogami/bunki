@@ -1079,7 +1079,9 @@ code,
 }
 
 /* Its bar is thin and in the sheet's own line, and so is that of each box in it
- * that scrolls, which would take the colour alone from it. */
+ * that scrolls, which would take the colour alone from it. On a low window the
+ * whole conversation scrolls, with the same bar. */
+.conversation,
 .conversation-column,
 .conversation-column .markdown pre,
 .conversation-column .table-scroll,
@@ -1121,6 +1123,8 @@ code,
   max-height: 50%;
   box-sizing: border-box;
   overflow-y: auto;
+  /* Its bar and the message box's are the window's, not the conversation's. */
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 /* The room at the sides also keeps the focus ring of what stands at a part's

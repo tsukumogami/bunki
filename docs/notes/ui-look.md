@@ -163,7 +163,9 @@ the two would darken each other where they overlap.
 Scrollbars have no track: where they take room a square one would cover the
 sheet's corners. The conversation's and the pane's are thin and in the line of what they lie
 on. A box that scrolls inside one of them takes its colour but not its width, so it's
-named in the same rule; a new one needs its name there. The colour leaves the bars macOS lays over the page as they are.
+named in the same rule; a new one needs its name there. On a low window the whole
+conversation scrolls, so it's in that rule too, and the message box's part under it
+takes the window's own colour back. The colour leaves the bars macOS lays over the page as they are.
 `ui/test/sheet.test.tsx` holds the rules above, but not how macOS draws its bars or
 how the shadows' colours were worked out.
 What floats over a conversation, the header's menu, its two hints and the card of
