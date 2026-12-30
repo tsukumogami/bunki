@@ -827,8 +827,8 @@ words, and a question the window can't take an answer to, say to answer in the s
 When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
 come without leaving the screen. Once nothing on a card waits any more, only the session's name
 heads it, not its state. A card whose question is still open says that it waits on the person,
-beside what came of the answer. While the connection is lost that can't be told, and the state
-is left out there too.
+beside what came of the answer. When the session's state is another one, or can't be told as
+while the connection is lost, it's left out there too, and only the name heads the card.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
@@ -883,13 +883,14 @@ is left out there too.
 - test: `ui/test/answerask.test.tsx` "an answered question isn't off the list while another session's questions haven't been read" 97e8a3ec3593
 - test: `ui/test/answeredcard.test.tsx` "once a question is answered its card is headed by the session's name alone, before and after the list lets it go" afcd4ac83f86
 - test: `ui/test/answeredcard.test.tsx` "a card whose question left the list is headed by the session's name alone, whatever came of the answer and whatever the session's state" ff024fbc335f
-- test: `ui/test/answeredcard.test.tsx` "a card whose question is still open after an answer keeps the gold mark and the word Waiting on you" 6acccae9b359
-- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card that says what came of an answer isn't headed Can't tell" 96ee89738b27
+- test: `ui/test/answeredcard.test.tsx` "a card whose question is still open after an answer keeps the gold mark and the word Waiting on you" d9cfd34b1ec0
+- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card that says what came of an answer isn't headed Can't tell" 59964a741deb
+- test: `ui/test/answeredcard.test.tsx` "an answer that's still being sent as the connection is lost says so under Can't tell, and once the connection is back its result stands there instead" 3da9c8d88b1a
 - test: `ui/test/answeredcard.test.tsx` "a card that still waits says in words what became of the answer, whatever the end, and while the connection is lost too" 9ba2204caa38
 - test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card without an answer still says that the session's state can't be told" d0fc842fa918
 - test: `ui/test/answeredcard.test.tsx` "a card with two questions keeps its mark and word while one of them waits, and has the name alone once both are answered" cc188a74281a
 - test: `ui/test/answeredcard.test.tsx` "Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it" 0f6e0c5b6984
-- test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" a95a0cdff102
+- test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" d261e1c1131d
 - test: `core/internal/api/failedpress_test.go` "TestAPressWithNoListingSendsNothingAndTheNextSendsOnce" 4308958deac2
 
 ### see-which-need-blocks

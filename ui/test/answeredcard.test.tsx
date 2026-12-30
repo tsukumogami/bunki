@@ -52,7 +52,7 @@ function need(id: string): Need {
 interface Page {
   root: FakeElement;
   // needs is what koto's list holds, and down says that bunki-core can't be reached.
-  core: { needs: Need[]; down: boolean; press: () => Response };
+  core: { needs: Need[]; down: boolean; press: () => Response | Promise<Response> };
   // click presses a button at a time, now unless it's given, and more than once in a row.
   click: (name: string, at?: number, times?: number) => Promise<void>;
   // read runs the page's next reads, which it otherwise makes some seconds later.
@@ -72,7 +72,8 @@ function byClass(root: FakeElement, name: string): FakeElement[] {
 }
 
 // onWaiting draws the page for one session, lead, that asks needs. The timers and the
-// intervals of more than three seconds, the page's own reads among them, run only in read.
+// intervals of more than three seconds, the page's own reads among them, run only in read,
+// and those of more than a minute, such as the longest a press may take, not at all.
 async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: Page) => Promise<void>): Promise<void> {
   const session: TaskEntry = { id: "lead", name: "lead", created: "2026-11-30T10:00:00Z", agent: "claude", workspace_root: WS, mark: "working", ...lead };
   const core: Page["core"] = { needs, down: false, press: () => reply(200, ANSWERED) };
@@ -102,7 +103,7 @@ async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: P
   const { setTimeout: timeout, setInterval: interval } = globalThis;
   const once: (() => void)[] = [];
   const again: (() => void)[] = [];
-  globalThis.setTimeout = ((run: () => void, ms?: number) => (ms === undefined || ms <= 3000 ? timeout(run, ms) : (once.push(run), timeout(() => {}, 0)))) as typeof setTimeout;
+  globalThis.setTimeout = ((run: () => void, ms?: number) => (ms === undefined || ms <= 3000 ? timeout(run, ms) : (ms <= 60_000 && once.push(run), timeout(() => {}, 0)))) as typeof setTimeout;
   globalThis.setInterval = ((run: () => void, ms?: number) => (ms === undefined || ms <= 3000 ? interval(run, ms) : (again.push(run), interval(() => {}, 1_000_000)))) as typeof setInterval;
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
@@ -141,7 +142,7 @@ async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: P
   }
 }
 
-async function answer(page: Page, end: () => Response): Promise<void> {
+async function answer(page: Page, end: Page["core"]["press"]): Promise<void> {
   page.core.press = end;
   await page.click("Approve");
   await page.click("Send the answer");
@@ -157,6 +158,19 @@ function headed(root: FakeElement): [string, string, number] {
   return [cards[0]?.hasClass("answered-card") === true ? "answered" : "waiting", heading.textContent, byClass(heading, "mark").length];
 }
 
+// goldMarks is how many marks of the card's heading are the gold one.
+const goldMarks = (root: FakeElement) => byClass(byClass(root, "waiting-card-heading")[0] as FakeElement, "mark-gold").length;
+// buttonsOf is every button of the one card but its heading, by what it says.
+const cardButtons = (root: FakeElement) => elements(byClass(root, "waiting-card")[0] as FakeElement).filter((e) => e.localName === "button" && !e.hasClass("waiting-card-heading"));
+const buttonsOf = (root: FakeElement) => cardButtons(root).map((e) => e.textContent);
+// offButtons is the ones among them that take no press.
+const offButtons = (root: FakeElement) => cardButtons(root).filter((e) => e.hasAttribute("disabled")).map((e) => e.textContent);
+// BUTTONS is what a card offers after each end that leaves its question open.
+const BUTTONS: Record<string, string[]> = {
+  "not recorded": ["Question q1?", "Try again", "Choose another answer", "Open the session"],
+  "can't tell": ["Question q1?", "Approve", "Dismiss"],
+  "not sent": ["Question q1?", "Choose another answer", "Open the session"],
+};
 const said = (root: FakeElement) => byClass(root, "ask-answer")[0]?.textContent ?? "";
 const NAME_ALONE = ["answered", "lead", 0];
 
@@ -200,7 +214,7 @@ test("a card whose question is still open after an answer keeps the gold mark an
       assert.equal(card, "waiting", name);
       assert.ok(heading.includes(WAITING_ON_YOU), `${name}: ${heading}`);
       assert.equal(marks, 1);
-      assert.ok(byClass(page.root, "mark-gold").length > 0, "with the gold mark");
+      assert.equal(goldMarks(page.root), 1, "with the gold mark");
     });
   }
 });
@@ -209,9 +223,14 @@ test("while the connection is lost a card that says what came of an answer isn't
   for (const { name, end, says } of STILL_OPEN) {
     await onWaiting({}, [need("q1")], async (page) => {
       await answer(page, end);
+      // After "can't tell" the options come back once the question was read again.
+      await page.read();
+      assert.deepEqual(buttonsOf(page.root), BUTTONS[name], name);
       page.core.down = true;
       await page.read();
       assert.match(said(page.root), says);
+      assert.deepEqual(buttonsOf(page.root), BUTTONS[name], `${name}: its buttons stay`);
+      assert.deepEqual(offButtons(page.root), buttonsOf(page.root).filter((b) => b === "Try again" || b === "Approve"), `${name}: none that sends or picks an answer takes a press`);
       const [card, heading, marks] = headed(page.root);
       assert.equal(card, "waiting", name);
       assert.match(heading, /^lead/, "the name comes first, and how long it has waited may follow");
@@ -219,7 +238,41 @@ test("while the connection is lost a card that says what came of an answer isn't
       assert.equal(marks, 0);
       page.core.down = false;
       await page.read();
-      assert.ok(headed(page.root)[1].includes(WAITING_ON_YOU), "its state is back with the connection");
+      const [back, state, mark] = headed(page.root);
+      assert.deepEqual([back, mark, goldMarks(page.root)], ["waiting", 1, 1], `${name}: the gold mark is back with the connection`);
+      assert.deepEqual(offButtons(page.root), [], `${name}: every button takes a press again`);
+      assert.ok(state.includes(WAITING_ON_YOU), `${name}: ${state}`);
+    });
+  }
+});
+
+test("an answer that's still being sent as the connection is lost says so under Can't tell, and once the connection is back its result stands there instead", async () => {
+  for (const { name, end, says } of ENDS) {
+    await onWaiting({}, [need("q1")], async (page) => {
+      let arrives = (_: Response): void => assert.fail("nothing was sent");
+      await answer(page, () => new Promise<Response>((resolve) => (arrives = resolve)));
+      page.core.down = true;
+      await page.read();
+      assert.match(said(page.root), /^Sending the answer\./);
+      const [card, heading, marks] = headed(page.root);
+      assert.deepEqual([card, marks, goldMarks(page.root)], ["waiting", 1, 0], name);
+      assert.match(heading, /^ Can't tell lead/);
+
+      page.core.down = false;
+      if (name === "recorded") {
+        page.core.needs = [];
+      }
+      await act(async () => arrives(end()));
+      await page.read();
+      assert.match(said(page.root), says);
+      assert.doesNotMatch(said(page.root), /Sending the answer/);
+      if (name === "recorded") {
+        assert.deepEqual(headed(page.root), NAME_ALONE);
+        return;
+      }
+      const [still, state, mark] = headed(page.root);
+      assert.deepEqual([still, mark, goldMarks(page.root)], ["waiting", 1, 1], name);
+      assert.match(state, /^ Waiting on you lead/, name);
     });
   }
 });
@@ -311,8 +364,13 @@ test("Try again after a press that bunki-core couldn't check sends the answer on
 });
 
 test("an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost", async () => {
+  const words = (root: FakeElement) => byClass(root, "ask-said")[0]?.textContent;
   // The question reads otherwise now, or bunki-core offers no key for its answers.
-  for (const now of [{ ...need("q1"), text: "Another question?" }, { ...need("q1"), choices: need("q1").choices.map(({ key: _, ...c }) => c) }]) {
+  const withdrawals: [Need, string][] = [
+    [{ ...need("q1"), text: "Another question?" }, "The question changed before you sent it."],
+    [{ ...need("q1"), choices: need("q1").choices.map(({ key: _, ...c }) => c) }, "bunki can't send it just now."],
+  ];
+  for (const [now, why] of withdrawals) {
     await onWaiting({}, [need("q1")], async (page) => {
       await page.click("Approve");
       page.core.down = true;
@@ -321,13 +379,13 @@ test("an answer withdrawn before it was sent counts as one: its card isn't heade
       page.core.down = false;
       page.core.needs = [now];
       await page.read();
-      assert.match(said(page.root), /^Your answer "Approve" wasn't sent\. /);
+      assert.equal(words(page.root), `Your answer "Approve" wasn't sent. ${why}`);
       const [card, heading, marks] = headed(page.root);
       assert.deepEqual([card, marks], ["waiting", 1]);
       assert.match(heading, /^ Waiting on you lead/);
       page.core.down = true;
       await page.read();
-      assert.match(said(page.root), /^Your answer "Approve" wasn't sent\. /);
+      assert.equal(words(page.root), `Your answer "Approve" wasn't sent. ${why}`);
       const [, lost, none] = headed(page.root);
       assert.equal(none, 0);
       assert.match(lost, /^lead/);
@@ -338,7 +396,7 @@ test("an answer withdrawn before it was sent counts as one: its card isn't heade
     await page.click("Approve");
     page.core.needs = [];
     await page.read();
-    assert.match(said(page.root), /^Your answer "Approve" wasn't sent\. /);
+    assert.equal(words(page.root), 'Your answer "Approve" wasn\'t sent. The question is no longer in the list.');
     assert.deepEqual(headed(page.root), NAME_ALONE);
   });
 });
