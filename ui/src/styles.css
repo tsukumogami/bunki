@@ -4939,6 +4939,7 @@ code,
   display: block;
   margin: var(--s-2) 0;
   color: var(--ink-2);
+  font-family: var(--f-ui);
   font-size: var(--t-word);
   line-height: var(--lh-word);
 }

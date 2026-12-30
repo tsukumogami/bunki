@@ -195,6 +195,8 @@ test("the Output tab's texts wrap in their box, and what is left out of one is s
   assert.equal(of(".output-text code")["display"], "block");
   const { display, color, visibility, opacity } = of(".output-gap");
   assert.deepEqual({ display, color, visibility, opacity }, { display: "block", color: "var(--ink-2)", visibility: undefined, opacity: undefined });
+  // Those are the page's own words, in a box of the program's.
+  assert.equal(of(".output-gap")["font-family"], "var(--f-ui)");
   // A screen reader says nothing of what isn't displayed.
   assert.equal(of(".output-arrived")["display"], undefined);
   for (const words of [".output-title-words", ".output-call-name"]) {
