@@ -1171,6 +1171,7 @@ windows send it, and one that can't go comes back to the box with the reason.
 - test: `ui/test/held.test.tsx` "marked ${mark}, Enter and a click send as ${plain}, with Control or Command as ${atOnce}" 8668595cd253
 - test: `ui/test/held.test.tsx` "Send says how a message goes at once only while there's work to interrupt, with this system's key" ffcee0a827d9
 - test: `ui/test/held.test.tsx` "marked ${mark}, with ${open} open, the waiting message offers ${offers}" 4d4e8b21350c
+- test: `ui/test/held.test.tsx` "that the request was declined stands before the sent text, so a text of three lines doesn't push it behind Show all" c847ecd56ed3
 - test: `ui/test/held.test.tsx` ""Decline and send" ${declined ? "says that the request was declined" : "that declined no request says nothing of one"}, and has the page read again" 3fa322eccaed
 - test: `ui/test/held.test.tsx` "${label}${waitsId === undefined ? "" : " on a request"} sends the message once by its id, and it says Sending until the list has what came of it" 32436faa493b
 - test: `ui/test/held.test.tsx` "a message that couldn't be sent at once goes back to the box with the reason, after what's there" 75a50dd77290

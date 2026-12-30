@@ -637,7 +637,8 @@ const declinedWords = (declined: readonly Declined[]) =>
 function wordsOf(notice: Notice, shown: string | null): string {
   switch (notice.kind) {
     case "sent":
-      return [`Sent: ${notice.text}`, notice.requestDeclined === true ? REQUEST_DECLINED : "", declinedWords(notice.declined)].filter((s) => s !== "").join("\n");
+      // What became of the request comes first: the text can fill the three lines alone.
+      return [notice.requestDeclined === true ? REQUEST_DECLINED : "", `Sent: ${notice.text}`, declinedWords(notice.declined)].filter((s) => s !== "").join("\n");
     case "held":
       return notice.waits ? HELD_WAITS : HELD_BUSY;
     case "refused":

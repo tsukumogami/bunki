@@ -29,7 +29,7 @@ import {
 } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, Item, Mark, TaskList as TaskListDoc } from "../src/types";
-import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -994,6 +994,32 @@ for (const declined of [true, false]) {
     await act(() => root.unmount());
   });
 }
+
+// Three lines of the notice show, and a text of three lines fills them alone.
+test("that the request was declined stands before the sent text, so a text of three lines doesn't push it behind Show all", async (t) => {
+  const lines = (el: FakeElement) => (el.hasClass("cut-text") ? el.textContent.split("\n").length : 0);
+  for (const [name, height] of [["scrollHeight", (el: FakeElement) => 20 * lines(el)], ["clientHeight", (el: FakeElement) => 20 * Math.min(3, lines(el))]] as const) {
+    const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, name);
+    t.after(() => (laid === undefined ? Reflect.deleteProperty(FakeElement.prototype, name) : Object.defineProperty(FakeElement.prototype, name, laid)));
+    Object.defineProperty(FakeElement.prototype, name, {
+      configurable: true,
+      get(this: FakeElement) {
+        return height(this);
+      },
+    });
+  }
+  const core = new NowCore(200, { result: "delivered", declined: [], request_declined: true });
+  core.go();
+  const long = { ...waiting, text: "first\nsecond\nthird" };
+  const { container, root } = await render(core.box(long, "waiting", undefined, undefined, "r7"));
+  await clickButton(container, DECLINE_AND_SEND);
+  await act(async () => root.render(core.box({ ...long, state: "delivered" }, "working")));
+  await settle();
+  const notice = elements(container).find((e) => e.hasClass("cut-text"))!;
+  assert.deepEqual(notice.textContent.split("\n"), [REQUEST_DECLINED, "Sent: first", "second", "third"]);
+  assert.ok(elements(container).some((e) => e.localName === "button" && e.textContent === "Show all"), "the text is cut, and the sentence is in its first line");
+  await act(() => root.unmount());
+});
 
 test("a message bunki-core left waiting shows as waiting again, with why, and its button can be pressed again", async () => {
   const core = new NowCore(200, { result: "held", reason: "waiting", declined: [] });
