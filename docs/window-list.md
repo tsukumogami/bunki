@@ -389,7 +389,7 @@ question, empty a search or go back to the summary.
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
 - test: `ui/test/moremenu.test.tsx` "the arrows, Home and End move in the menu and round its ends" bae54e44159c
 - test: `ui/test/moremenu.test.tsx` "Escape closes only the menu, and it and Tab give the focus back to the dots" eab69ba1fc8d
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 417f4e357395
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 440a51746e38
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the question, sends nothing and stays on the session" 7f133ad22fe3
 - test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
@@ -1106,9 +1106,9 @@ seconds. When the agents can't be read, or the connection is lost, the window sa
 is left as working.
 
 - test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 531279d33d4d
-- test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" 01305894054b
-- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 319732f1a670
-- test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 963beb3f56e2
+- test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" d2294d1c7493
+- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 2f4419604f1e
+- test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 7a16dafe7d83
 
 ### read-an-agent
 
@@ -1120,7 +1120,7 @@ line says where to write.
 - test: `ui/test/agentview.test.tsx` "opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was" b386442e57b7
 - test: `ui/test/agentview.test.tsx` "an agent that shows again stands at the line that was being read, also once it has written more" 650fa3328d37
 - test: `ui/test/agentview.test.tsx` "Asked by names the session or the agent that started it, and only what's known" 6838034b0c64
-- test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 3f487a054c64
+- test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 1dc56afd3890
 - test: `ui/test/agentview.test.tsx` "a record is said to be gone only when the core says so, and a failed read says it couldn't be read" e65ebe535dcd
 
 ### open-an-agent-from-the-conversation
@@ -1129,10 +1129,10 @@ In the conversation, see an agent's name and state on the row of the call that s
 the row to open the agent beside the conversation. In a window with no room for that, the agent
 covers the conversation, and going back leads to the same row.
 
-- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" e8ed8a33216e
+- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 5b04838d10f1
 - test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
-- test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" c631a0808f0e
-- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens nothing and claims no more than its call" 27a09c95416c
+- test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" fb2135d88da1
+- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens nothing and claims no more than its call" 66146770d98b
 
 ### show-the-pane
 
