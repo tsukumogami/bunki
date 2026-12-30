@@ -232,6 +232,38 @@ func TestNoFileAndBadFile(t *testing.T) {
 	}
 }
 
+// Each of the four methods gives the fixed words and nothing else. It holds them
+// apart from the digest of settings.go, which somebody can renew.
+func TestPrintsAsFixedWords(t *testing.T) {
+	const words = "store settings"
+	read, err := Read(instance(t, fileOf(t, madeUp), 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string]Settings{"settings that were read": read, "none": {}} {
+		if s.String() != words {
+			t.Errorf("%s: String gives something else than the fixed words", name)
+		}
+		if s.GoString() != words {
+			t.Errorf("%s: GoString gives something else than the fixed words", name)
+		}
+		var f written
+		if s.Format(&f, 'v'); f.String() != words {
+			t.Errorf("%s: Format gives something else than the fixed words", name)
+		}
+		if b, err := s.MarshalJSON(); err != nil || string(b) != `"`+words+`"` {
+			t.Errorf("%s: MarshalJSON gives something else than the fixed words, quoted", name)
+		}
+	}
+}
+
+// written is a fmt.State that keeps what's written to it.
+type written struct{ strings.Builder }
+
+func (*written) Width() (int, bool)     { return 0, false }
+func (*written) Precision() (int, bool) { return 0, false }
+func (*written) Flag(int) bool          { return false }
+
 // TestValuesNeverPrint prints a Settings that holds all seven, as a value, as a
 // pointer and inside other values, and every error, in the ways a log line, an
 // error text or an answer to the page could.
