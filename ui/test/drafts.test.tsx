@@ -8,7 +8,8 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { MAY_HAVE_ARRIVED } from "../src/MessageBox";
+import { Drafts } from "../src/drafts";
+import { MAY_HAVE_ARRIVED, MessageBox } from "../src/MessageBox";
 import type { Held, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -50,6 +51,7 @@ class Core {
   takeOut: Promise<void> | null = null;
   send: Promise<void> | null = null;
   sendAnswer: unknown = { result: "delivered" };
+  marks: { [id: string]: TaskEntry["mark"] } = {};
 
   readonly fetch: Fetch = async (input, init) => {
     const method = init?.method ?? "GET";
@@ -92,18 +94,20 @@ class Core {
   private list(): TaskListDoc {
     const tasks = ["a", "b"].map((id): TaskEntry => {
       const held = this.left(id)[0];
-      return { id, name: id, created: null, agent: "claude", workspace_root: "/work/ws", mark: "your_turn", ...(held === undefined ? {} : { held }) };
+      return { id, name: id, created: null, agent: "claude", workspace_root: "/work/ws", mark: this.marks[id] ?? "your_turn", ...(held === undefined ? {} : { held }) };
     });
     return { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks };
   }
 }
 
 // heldUp is a promise and the call that lets it go.
+const releases: (() => void)[] = [];
 function heldUp(): { until: Promise<void>; answer: () => Promise<void> } {
   let release = () => {};
   const until = new Promise<void>((resolve) => {
     release = resolve;
   });
+  releases.push(release);
   return {
     until,
     answer: async () => {
@@ -131,6 +135,11 @@ async function withPage(t: TestContext, core: Core, body: (root: FakeElement) =>
   try {
     await body(container);
   } finally {
+    // A send a failed test left unanswered would keep the file from ending.
+    for (const release of releases.splice(0)) {
+      release();
+    }
+    await settle();
     await act(async () => root.unmount());
     container.remove();
   }
@@ -1122,4 +1131,151 @@ test("a press on the arrow goes to the box under it while a message is on its wa
   });
   const css = readFileSync("src/styles.css", "utf8");
   assert.match(css, /\.message-send\[data-sending\] \{\s*pointer-events: none;/);
+});
+
+test("a composition begun in the empty box after the press isn't touched by a refusal in its middle", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "heron");
+    await dispatch(box(root), new FakeEvent("compositionstart"));
+    await type(root, "に");
+    await answered();
+    await moment();
+    assert.equal(boxText(root), "に");
+    await type(root, "にほ");
+    assert.equal(boxText(root), "にほ");
+    await dispatch(box(root), new FakeEvent("compositionend"));
+    await moment();
+    assert.equal(boxText(root), "heron\n\nにほ");
+    assert.equal(shows(root, LATER.sentence), 1);
+  });
+});
+
+test("why a send was refused stays with the text that came back into an empty box, through another session and back", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "heron");
+    await answered();
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, LATER.sentence), 1);
+    await open(root, "b");
+    assert.equal(shows(root, LATER.sentence), 0);
+    await open(root, "a");
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, LATER.sentence), 1);
+  });
+});
+
+for (const composing of [false, true]) {
+  test(`a text whose send is refused is always in the box or in the line that says it's being sent, never in both or neither${composing ? ", also while a composition holds it back" : ""}`, async () => {
+    const drafts = new Drafts();
+    drafts.change("a", () => ({ text: "heron" }));
+    const late = heldUp();
+    const fetchFn: Fetch = async () => {
+      await late.until;
+      return reply(200, { declined: [], ...LATER });
+    };
+    const container = dom.document.createElement("div");
+    const root = createRoot(container as unknown as Element);
+    await act(async () => root.render(<MessageBox taskId="a" fetchFn={fetchFn} drafts={drafts} />));
+    // Each change of the draft is one the page draws.
+    const places: string[] = [];
+    drafts.subscribe(() => {
+      const d = drafts.get("a");
+      places.push([...(d.text.includes("heron") ? ["box"] : []), ...(d.onItsWay?.text === "heron" ? ["line"] : [])].join(" and "));
+    });
+    await dispatch(elements(container).find((e) => e.localName === "textarea"), new FakeEvent("keydown", { key: "Enter" }));
+    if (composing) {
+      drafts.compose("a");
+    }
+    await late.answer();
+    if (composing) {
+      assert.deepEqual([...new Set(places)], ["line"]);
+      drafts.composed("a");
+      await settle();
+    }
+    assert.deepEqual([...new Set(places)], ["line", "box"]);
+    assert.equal(drafts.get("a").text, "heron");
+    await act(async () => root.unmount());
+  });
+}
+
+test("a refused text comes back exactly as it was sent, its spaces and line breaks too", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "  heron \n");
+    assert.deepEqual(core.sent, ["a:   heron \n"]);
+    await answered();
+    assert.equal(boxText(root), "  heron \n");
+  });
+});
+
+test("a held message handed back while another session is open is there once its own is opened again during the send, between the refused text and what was typed since", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "heron");
+    await type(root, "wren");
+    await open(root, "b");
+    core.hold("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
+    await poll(t);
+    await open(root, "a");
+    assert.equal(boxText(root), "kestrel\n\nwren");
+    await answered();
+    assert.equal(boxText(root), "heron\n\nkestrel\n\nwren");
+    assert.equal(warnings(root), 1);
+  });
+});
+
+for (const [mark, line] of [["working", 0], ["waiting", 0], ["your_turn", 1]] as const) {
+  test(`a message to a session marked ${mark} ${line === 0 ? "only waits for the turn's end, so no line says it's being sent" : "goes at once, and a line says it's being sent"}, also when the session is opened again meanwhile`, async (t) => {
+    const core = new Core();
+    core.marks = { a: mark };
+    core.sendAnswer = LATER;
+    await withPage(t, core, async (root) => {
+      const answered = await pressedWith(root, core, "heron");
+      assert.equal(boxText(root), "");
+      assert.equal(heard(root), "Sending");
+      assert.equal(shows(root, "Sending: heron"), line);
+      await open(root, "b");
+      await open(root, "a");
+      assert.equal(shows(root, "Sending: heron"), line);
+      await type(root, "wren");
+      await answered();
+      assert.equal(boxText(root), "heron\n\nwren");
+      assert.equal(shows(root, LATER.sentence), 1);
+    });
+  });
+}
+
+test("a session that starts working during a send goes on showing the text that went at once", async (t) => {
+  const core = new Core();
+  core.sendAnswer = ANSWERS.held;
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "heron");
+    core.marks = { a: "working" };
+    await poll(t);
+    assert.equal(shows(root, "Sending: heron"), 1);
+    await answered();
+    assert.equal(shows(root, "Sending: heron"), 0);
+  });
+});
+
+test("a message that interrupts a working session goes at once, and a line says it's being sent", async (t) => {
+  const core = new Core();
+  core.marks = { a: "working" };
+  await withPage(t, core, async (root) => {
+    const late = heldUp();
+    core.send = late.until;
+    await open(root, "a");
+    await type(root, "heron");
+    await dispatch(box(root), new FakeEvent("keydown", { key: "Enter", ctrlKey: true, metaKey: true }));
+    assert.deepEqual(core.sent, ["a: heron"]);
+    assert.equal(shows(root, "Sending: heron"), 1);
+    await late.answer();
+    assert.equal(shows(root, "Sent: heron"), 1);
+  });
 });

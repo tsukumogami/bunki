@@ -1219,7 +1219,10 @@ its own. A draft is the text, the text of a send still unanswered (`onItsWay`),
 and the warnings that belong to the text, such as why bunki handed it back.
 
 The box is empty from the press on. "Sending: " and the text stand over the field, where
-"Sent: " and the text do afterwards, and whatever the box holds from then on is new, also
+"Sent: " and the text do afterwards. A message sent to wait for the turn's end gets no such
+line (`waits` in `OnItsWay`): bunki-core keeps it without asking niwa and answers within a
+frame or two, and a line that comes and goes that fast can leave the conversation off its
+end. Whatever the box holds from then on is new, also
 the same words again. So no comparison of texts decides what's in the box: a message
 that was delivered or held changes nothing there (`answered` in `MessageBox.tsx`). Any
 other answer, a refused credential too, puts the sent text in front of what was typed

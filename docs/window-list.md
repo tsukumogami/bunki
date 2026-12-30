@@ -1321,7 +1321,8 @@ and it sends no message and starts no session until the list is back.
 
 Write a message to a session that has finished its turn, isn't running or is marked Can't tell, and
 send it. The session gets exactly that text. The box is empty at once and keeps the focus. A line over it
-says Sending and the text until the answer, and then that it was sent. What's typed meanwhile stays, and
+says Sending and the text until the answer, and then that it was sent. A message that only waits for
+the turn's end has no such line. What's typed meanwhile stays, and
 Enter and the arrow send nothing before the answer. When a click
 opens the session and the arrow comes where that click was, or just beside it, a click on the arrow
 does nothing for 700 ms, so a double-click on a session doesn't send the draft in its box. The same

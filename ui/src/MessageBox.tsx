@@ -163,8 +163,8 @@ export function handedBack(d: Draft, text: string): Partial<Draft> {
 // pressed is the draft as its text goes out: the box is empty and takes the next
 // text. A warning that the message may have arrived holds for this try too, so
 // it goes with the text until that's delivered.
-function pressed(d: Draft): Partial<Draft> {
-  return { text: "", sending: true, onItsWay: { text: d.text, warnings: d.warnings.filter(mayHaveArrived) }, warnings: [] };
+function pressed(d: Draft, mode: SendMode): Partial<Draft> {
+  return { text: "", sending: true, onItsWay: { text: d.text, warnings: d.warnings.filter(mayHaveArrived), waits: mode === "hold" }, warnings: [] };
 }
 
 // answered is the draft once its send has answered r. A message that was
@@ -353,7 +353,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     const sent = now.text;
-    drafts.change(taskId, pressed);
+    drafts.change(taskId, (d) => pressed(d, mode));
     setNotice(null);
     // The arrow is off from here on. Focus on it would be lost, so it goes to the field.
     if (field.current?.contains(document.activeElement) === true) {
@@ -535,7 +535,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     ...(onItsWay?.warnings ?? []),
     ...warnings,
     ...(notice === null ? [] : [notice]),
-    ...(onItsWay === undefined ? [] : [{ kind: "sending", text: onItsWay.text } as const]),
+    ...(onItsWay === undefined || onItsWay.waits ? [] : [{ kind: "sending", text: onItsWay.text } as const]),
   ];
   // Everything that comes and goes stands over the field, so the field and the
   // arrow keep their places as it does.
