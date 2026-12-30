@@ -1513,6 +1513,9 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   row's words and states come from the conversation shown. A call the page no longer holds
   keeps its last words, but isn't said to run. It's asked for all the same while the session
   is at work, since nothing else would tell that it ended.
+- With this tab the pane's head holds three tabs and "Back to the conversation". The tabs
+  keep their width. In a narrow window, 480 pixels wide for example, the way back has its
+  words in two lines, set to the left as drawn, and covers no tab.
 - Back on a session, the open row is there before its conversation has come. Until then a call
   that had no end may have ended or still run, so with no result the tab says what it says
   while reading, and the list says nothing of the call. The same goes for an agent's call until

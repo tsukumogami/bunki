@@ -962,6 +962,26 @@ test("a running call is asked for once more when nothing is at work any longer",
   });
 });
 
+// How wide they are only a browser can tell. These are the styles that keep them apart.
+test("the pane's tabs keep their width, and the way back gives way to them with its words in two lines", () => {
+  const file = "src/styles.css";
+  const said = new Map<string, string[]>();
+  for (const node of readStylesheet(readFileSync(file, "utf8"), file)) {
+    for (const selector of node.type === "rule" ? node.selectors : []) {
+      for (const { property, value } of node.type === "rule" ? node.declarations : []) {
+        const key = `${selector} ${property}`;
+        said.set(key, [...(said.get(key) ?? []), value]);
+      }
+    }
+  }
+  assert.deepEqual(said.get(".pane-tabs flex"), ["1 0 auto"], "the tabs don't shrink");
+  assert.deepEqual(said.get(".pane-back flex"), ["0 1 auto"], "the way back may get narrower");
+  assert.deepEqual(said.get(".pane-back text-align"), ["left"]);
+  for (const property of ["white-space", "overflow", "text-overflow", "height", "max-height"]) {
+    assert.equal(said.get(`.pane-back ${property}`), undefined, `${property} would cut its words`);
+  }
+});
+
 test("no style of the tab hides a text or cuts it off, and what only a screen reader reads stays there for it", () => {
   const file = "src/styles.css";
   const hides = (property: string, value: string) =>
