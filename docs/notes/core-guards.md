@@ -203,7 +203,7 @@ One koto run, the answer to a question, gets the settings that say where the
 asking session's record is kept, since koto refuses an answer whose record it
 can't reach. `core/internal/kotostore` reads them from `.claude/settings.json` in
 that session's own instance folder, only when a person presses an answer or a
-card asks once whether it can have buttons, and keeps nothing. It refuses a file
+card asks whether it can have buttons, and keeps nothing. It refuses a file
 that lies outside the instance once links are followed, one other users can read,
 and one that lacks a name koto needs. It never fills a missing one in. The path style
 is the one name koto can do without: left out it isn't passed, and given blank or not

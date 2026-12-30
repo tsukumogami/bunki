@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,12 +17,20 @@ import (
 )
 
 // wantNoWord looks, and wants what a look says that couldn't find out: neither yes
-// nor no, and no reason.
+// nor no, and no reason, in a header either. A failure shows only sizes and names,
+// since what a fault puts there may be anything.
 func (r *answerRig) wantNoWord() {
 	r.t.Helper()
 	rec := get(r.t, r.h, "GET", r.path(), nil)
 	if rec.Code != 503 || rec.Body.String() != "busy, try again\n" {
-		r.t.Errorf("the look got %d %q, want a 503 that says neither yes nor no", rec.Code, rec.Body.String())
+		r.t.Errorf("the look got %d with %d bytes, want a 503 that says neither yes nor no", rec.Code, rec.Body.Len())
+	}
+	plain := get(r.t, r.h, "GET", "/api/tasks/top/needs/nobody/000000000001/answer", nil)
+	if plain.Code != 404 {
+		r.t.Fatalf("a question nobody asked got %d, want 404", plain.Code)
+	}
+	if !reflect.DeepEqual(rec.Header(), plain.Header()) {
+		r.t.Errorf("the look's headers are %q, want those of any plain refusal, %q, with the same values", slices.Sorted(maps.Keys(rec.Header())), slices.Sorted(maps.Keys(plain.Header())))
 	}
 }
 
@@ -59,6 +69,14 @@ func TestAWorkflowsFailedLookIsNotANo(t *testing.T) {
 				t.Error("the look after it says no")
 			}
 		})
+	}
+}
+
+// An asker with no name has no instance, which isn't a failed read of koto's.
+func TestAnAskerWithNoNameIsNotAFailedRead(t *testing.T) {
+	r := newAnswerRig(t, &answerKoto{}, map[string]string{"top": instanceWith(t, madeUpSettings)})
+	if folder, read := r.srv.askersInstance(context.Background(), askedNeed{}); folder != "" || !read {
+		t.Errorf("an asker with no name is in %q with read %v, want in none, and read", folder, read)
 	}
 }
 
@@ -142,20 +160,24 @@ func (k stoppedLook) History(ctx context.Context, id kotorun.NeedID) (kotorun.Re
 }
 
 // A koto that's too slow for a look is stopped at its limit, through the real
-// runner. By then it has printed a whole answer that would make it a yes, and its
-// environment. The look says neither yes nor no, and nothing of what koto printed is
-// in its answer or the log.
+// runner. By then it has printed a whole answer that would make it a yes, and in the
+// loud cases its environment after that. The look says neither yes nor no, and nothing
+// of what koto printed is in its answer or the log.
 func TestAStoppedLookIsNotANo(t *testing.T) {
 	EmptyEnvironment(t)
 	const marker = "made-up-output"
-	for _, slow := range []string{"", "list", "history"} {
-		t.Run("slow: "+slow, func(t *testing.T) {
+	for _, name := range []string{"", "list", "history", "list, loud", "history, loud"} {
+		t.Run("slow: "+name, func(t *testing.T) {
+			slow, loud := strings.CutSuffix(name, ", loud")
 			dir, bin := instanceWith(t, madeUpSettings), t.TempDir()
 			printed := filepath.Join(t.TempDir(), "printed")
 			answers := func(verb, says string) string {
 				end := "exit 0"
 				if verb == slow {
-					end = "echo " + marker + "; env; touch " + printed + "; sleep 30"
+					end = "touch " + printed + "; sleep 30"
+				}
+				if verb == slow && loud {
+					end = "echo " + marker + "; env; " + end
 				}
 				return verb + ") echo '" + says + "'; " + end + ";;\n"
 			}
@@ -177,21 +199,13 @@ func TestAStoppedLookIsNotANo(t *testing.T) {
 				return
 			}
 			r.srv.SetAnswers(stoppedLook{runner, printed, slow == "list"})
-			rec := get(t, r.h, "GET", r.path(), nil)
+			r.wantNoWord()
 			if _, err := os.Stat(printed); err != nil {
 				t.Fatal("koto wasn't slow")
-			}
-			if rec.Code != 503 || rec.Body.String() != "busy, try again\n" {
-				t.Errorf("the look got %d %s, want a 503 that says neither yes nor no", rec.Code, masking(rec.Body.String(), append(madeUpValues, marker)))
 			}
 			for where, text := range map[string]string{"the log": feedLog.String(), "the program's output": output()} {
 				if text != "" {
 					t.Errorf("%s holds %d bytes, want nothing", where, len(text))
-				}
-			}
-			for _, v := range append([]string{marker, onlyPath}, madeUpValues...) {
-				if strings.Contains(fmt.Sprint(rec.Header()), v) {
-					t.Error("the headers hold what koto printed, or a setting")
 				}
 			}
 		})

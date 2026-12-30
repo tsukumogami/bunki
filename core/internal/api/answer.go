@@ -16,7 +16,7 @@ import (
 
 // AnswerLookSlots is how many looks at whether a need can be answered may run
 // koto at once. One that finds them taken waits for as long as its request does:
-// the page looks once when a card comes, so many may ask together.
+// the page looks when a card comes, so many may ask together.
 const AnswerLookSlots = 2
 
 // maxPressBody is the most bytes a press may post. It names one option's key.
@@ -72,9 +72,9 @@ func (s *Server) findNeed(w http.ResponseWriter, r *http.Request) (askedNeed, bo
 // finds the asking session's instance and, in it, the settings koto needs, and
 // whether koto says that the need waits on the owner and is one that checks where
 // an answer belongs. The settings are dropped at once, and the page keeps only the
-// yes or no. A press looks again. Only what koto did say makes a no. A koto that
-// couldn't be started, was stopped or gave an answer that can't be read said nothing:
-// the look then answers 503, so that the page asks again.
+// yes or no. A press looks again. A run of koto that couldn't be started, failed, was
+// stopped or gave an answer that can't be read is never a no: the look then answers
+// 503, so that the page can ask again.
 func (s *Server) lookAnswer(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.findNeed(w, r)
 	if !ok {
