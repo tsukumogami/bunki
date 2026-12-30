@@ -10,7 +10,7 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { arrowSays } from "../src/MessageBox";
+import { arrowSays, MAY_HAVE_ARRIVED } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
 import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList, WaitDoc } from "../src/types";
 import { WAIT_CYCLE_MS } from "../src/waits";
@@ -1855,6 +1855,6 @@ test("several notices share one text of three lines, the warning that a message 
     assert.equal(notes().length, 1);
     assert.equal(notes()[0]!.getAttribute("role"), "alert");
     const cut = page.shown("cut-text");
-    assert.equal(cut.textContent, "It may have arrived.\nexit status 1\n\nThe session is busy.");
+    assert.equal(cut.textContent, `${MAY_HAVE_ARRIVED}\nThe session is busy.\n\nIt may have arrived.\nexit status 1`);
   });
 });

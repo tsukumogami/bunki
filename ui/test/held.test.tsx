@@ -17,6 +17,7 @@ import {
   HELD_WAITS,
   HeldView,
   INTERRUPT_NOW,
+  MAY_HAVE_ARRIVED,
   MessageBox,
   NoticeView,
   recorded,
@@ -894,6 +895,31 @@ for (const [mark, waits, waitsId, says, does] of [
     await act(() => root.unmount());
   });
 }
+
+test("a warning that a message may have arrived is said in one short line where other notices stand with it, and in full where it's alone", async () => {
+  const refusal = (sentence: string, mayHaveArrived: boolean) => ({ kind: "refused", sentence, detail: "", ...(mayHaveArrived ? { mayHaveArrived } : {}) }) as const;
+  const first = refusal("The first try may have arrived.", true);
+  const second = refusal("The second try may have arrived.", true);
+  const newer = refusal("The session is busy.", false);
+  const cannot = "It can't take messages.";
+  for (const [blocked, warnings, says] of [
+    [null, [first], first.sentence],
+    [null, [first, newer], `${MAY_HAVE_ARRIVED}\n${newer.sentence}\n\n${first.sentence}`],
+    [null, [first, second], `${MAY_HAVE_ARRIVED}\n\n${second.sentence}\n\n${first.sentence}`],
+    [null, [first, second, newer], `${MAY_HAVE_ARRIVED}\n${newer.sentence}\n\n${second.sentence}\n\n${first.sentence}`],
+    [cannot, [first], `${cannot}\n${MAY_HAVE_ARRIVED}\n\n${first.sentence}`],
+    [cannot, [first, newer], `${cannot}\n${MAY_HAVE_ARRIVED}\n${newer.sentence}\n\n${first.sentence}`],
+    [cannot, [newer], `${cannot}\n\n${newer.sentence}`],
+  ] as const) {
+    const drafts = typed("heron");
+    drafts.change("d1", () => ({ warnings }));
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark="your_turn" blocked={blocked} drafts={drafts} />);
+    const notes = elements(container).find((e) => e.hasClass("message-notes"));
+    const text = notes === undefined ? undefined : (elements(notes).find((e) => e.hasClass("cut-text")) ?? notes).textContent;
+    assert.equal(text, says);
+    await act(() => root.unmount());
+  }
+});
 
 // NowCore is bunki-core for one held message that's sent at once: it notes what
 // the page asks, and answers a send once it's let go.

@@ -49,6 +49,10 @@ export const HELD_WAITS = "The session is waiting on you, so bunki is holding th
 const NOT_SENT = "bunki didn't send this message.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
+// MAY_HAVE_ARRIVED stands for a warning that the message may have arrived where other
+// notices stand with it. The whole warning comes last there.
+export const MAY_HAVE_ARRIVED = "This message may have arrived already.";
+
 // REQUEST_DECLINED is the sent notice's sentence when the message declined
 // the permission request bunki held for the task.
 export const REQUEST_DECLINED = "The permission request was declined by this message.";
@@ -649,16 +653,20 @@ function wordsOf(notice: Notice, shown: string | null): string {
 
 // Notices shows what there is to say over the field, the oldest of notices first.
 // Several at once would push the arrow out of a low window, since nothing scrolls
-// here: they share one text, cut to three lines. Why nothing can be sent stands first,
-// then a warning that a message may have arrived, since a person who misses it may send
-// the text twice, and then the rest, the newest first.
+// here: they share one text, cut to three lines. Why nothing can be sent stands first.
+// Then, in one short line, that the message may have arrived, since a person who misses
+// that may send it twice, and right under it the other notices, the newest first. The
+// whole warnings, which can take all three lines, come last.
 function Notices({ notices, blocked }: { notices: readonly Notice[]; blocked: string | null }) {
   const said = notices.filter((n) => wordsOf(n, blocked) !== "");
   const [first] = said;
   if (first !== undefined && said.length + (blocked === null ? 0 : 1) > 1) {
     const newest = [...said].reverse();
-    const inOrder = [...newest.filter(mayHaveArrived), ...newest.filter((n) => !mayHaveArrived(n))];
-    const all = [...(blocked === null ? [] : [blocked]), ...inOrder.map((n) => wordsOf(n, blocked))];
+    const words = (notices: Notice[]) => notices.map((n) => wordsOf(n, blocked)).join("\n\n");
+    const warned = words(newest.filter(mayHaveArrived));
+    const others = words(newest.filter((n) => !mayHaveArrived(n)));
+    const top = warned === "" ? [blocked ?? "", others] : [[blocked ?? "", MAY_HAVE_ARRIVED, others].filter((s) => s !== "").join("\n"), warned];
+    const all = top.filter((s) => s !== "");
     return (
       <div className={blocked !== null || said.some((n) => n.kind === "refused") ? "notice refused" : "notice"} role="alert">
         <Cut text={all.join("\n\n")} of={NOTICES} words />

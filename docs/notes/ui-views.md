@@ -845,8 +845,10 @@ notice, niwa's explanation, the text that was sent and the calls niwa declined, 
 three lines with "Show all" (`useCutText`), which puts all of it into the conversation,
 in `.conversation-texts` after the message that waits (`TextPlace`), with the view and
 the focus. Several notices at once would push the arrow out of a low window. They share one such
-text (`Notices` in `MessageBox.tsx`): why nothing can be sent, then a warning that a
-message may have arrived, which a person mustn't miss, then the rest, the newest first. Nothing stands under the
+text (`Notices` in `MessageBox.tsx`): why nothing can be sent, then
+`MAY_HAVE_ARRIVED`, then the others, the newest first, and last the whole warnings that a
+message may have arrived. Those take up to five lines at 480 pixels, so the short line says it
+within the three that show. A warning that stands alone has no short line. Nothing stands under the
 field, in any state. Enter sends and Shift with Enter starts a new line; an Enter that
 belongs to an input method or a dead key, or repeats while held down, sends nothing.
 While the session is Working or Waiting on you Enter and the arrow hold the message for the

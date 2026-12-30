@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { MAY_HAVE_ARRIVED } from "../src/MessageBox";
 import type { Held, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -511,7 +512,7 @@ test("a text sent again and refused for another reason keeps the warning that it
     core.sendAnswer = LATER;
     await send(root);
     const text = form(root).textContent;
-    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+    assert.ok(text.includes(`${MAY_HAVE_ARRIVED}\n${LATER.sentence}\n\n${MAYBE.sentence}`), text);
 
     // A refusal that says the message wasn't sent goes with the next try.
     await send(root);
@@ -574,7 +575,7 @@ async function holdAfterMaybe(t: TestContext, core: Core, root: FakeElement): Pr
   assert.equal(shows(root, MAYBE.sentence), 0, "the warning left the box with the text");
 }
 
-test("the warning that a text may have arrived stands first, over a long newer refusal", async (t) => {
+test("a short line that a text may have arrived stands first, over a long newer refusal and the whole warning", async (t) => {
   const core = new Core();
   await withPage(t, core, async (root) => {
     await open(root, "a");
@@ -585,7 +586,9 @@ test("the warning that a text may have arrived stands first, over a long newer r
     await send(root);
     const cut = elements(form(root)).find((e) => e.hasClass("cut-text"));
     assert.ok(cut !== undefined, "the notices share one text");
-    assert.ok(cut.textContent.startsWith(`${MAYBE.sentence}\n\n${LATER.sentence}\nexit status 1: `), cut.textContent.slice(0, 200));
+    const said = cut.textContent;
+    assert.ok(said.startsWith(`${MAY_HAVE_ARRIVED}\n${LATER.sentence}\nexit status 1: `), said.slice(0, 200));
+    assert.ok(said.endsWith(`\n\n${MAYBE.sentence}`), said.slice(-200));
   });
 });
 
@@ -600,7 +603,7 @@ test("a text that may have arrived, held and then refused, comes back with both 
     await open(root, "a");
     assert.equal(boxText(root), "heron");
     const text = form(root).textContent;
-    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+    assert.ok(text.includes(`${MAY_HAVE_ARRIVED}\n${LATER.sentence}\n\n${MAYBE.sentence}`), text);
   });
 });
 
