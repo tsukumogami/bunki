@@ -1057,11 +1057,10 @@ test("niwa's warnings about a start show as text over its session, across a relo
     await startOne(root);
     assert.equal(title(root), "fresh");
     const notice = one(startWarnings(root), "warnings notice");
-    assert.deepEqual(
-      byClass(notice, "detail").map((e) => e.textContent),
-      [line, "niwa: warning: a second one"],
-    );
-    assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "p", "section"], "nothing in a line is markup");
+    assert.deepEqual(said(root).slice(0, 3), ["niwa printed warnings as it started this session.", line, "niwa: warning: a second one"]);
+    assert.equal(said(root).length, 4, "and how many bunki left out");
+    assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "div", "p", "section"], "nothing in a line is markup");
+    assert.ok(elements(notice).filter((e) => e.localName === "div").every((e) => e.hasClass("cut-more")), "the div is the row of Dismiss");
     assert.match(notice.textContent, /niwa printed 2 more warnings, or parts of them\. bunki doesn't show them, because/);
     // Another session doesn't show them.
     await click(row(root, "busy"));
@@ -1104,11 +1103,12 @@ test("a start with no warnings shows and keeps nothing, and one with only a coun
 // What a start says when bunki stopped waiting for the rest of niwa's output.
 const MAY_BE_MISSING = "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
 
-// said are the notice's own paragraphs, niwa's lines among them.
+// said are the notice's own lines, niwa's among them. Over a conversation they're one
+// text, over Overview a paragraph each.
 function said(root: FakeElement): string[] {
   return elements(one(startWarnings(root), "warnings notice"))
     .filter((e) => e.localName === "p")
-    .map((e) => e.textContent);
+    .flatMap((e) => e.textContent.split("\n"));
 }
 
 test("a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once", async (t) => {
@@ -1249,6 +1249,9 @@ test("with no storage, or no session named, a start's warnings still show in thi
   await withPage(t, unnamed, async (root) => {
     await startOne(root);
     assert.equal(view(root), "overview");
+    // There's no conversation to put a whole text into, and Overview scrolls.
+    assert.deepEqual(said(root), ["niwa printed warnings as it started this session.", "niwa: warning: x"]);
+    assert.equal(byClass(root, "cut-text").length, 0, "nothing is cut there");
     await click(button(one(startWarnings(root), "warnings notice over Overview"), "Dismiss"));
     assert.equal(startWarnings(root).length, 0);
   });

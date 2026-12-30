@@ -1879,6 +1879,128 @@ for (const goes of ["the refused removal's", "the message box's"] as const) {
   });
 }
 
+// withWarnings opens a session whose start niwa warned of. Every text that can be cut is
+// longer than its three lines here, and all of one is taller than the column.
+const WARNINGS = ["niwa: warning: a repository was skipped", "niwa: warning: another one"];
+const WARNED = `niwa printed warnings as it started this session.\n${WARNINGS.join("\n")}`;
+async function withWarnings(t: TestContext, low: boolean, body: (page: Page, press: (part: string, label: string) => Promise<void>) => Promise<void>): Promise<void> {
+  const kept = new Map([["bunki.start.warnings", JSON.stringify([{ id: "t-a", lines: WARNINGS, leftOut: 0 }])]]);
+  Reflect.set(globalThis.window, "localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
+  const own = FakeElement.prototype.focus;
+  // The tests' DOM leaves the focus where it is.
+  FakeElement.prototype.focus = function (this: FakeElement) {
+    dom.document.activeElement = this;
+  };
+  t.after(() => {
+    Reflect.deleteProperty(globalThis.window, "localStorage");
+    FakeElement.prototype.focus = own;
+  });
+  // The layout gives what stands over the conversation no box, so three lines with a
+  // height of their own are more than fits there, and the warnings are cut as they come.
+  const heights: Heights = (el) => (el.hasClass("whole-text") ? 1038 : el.hasClass("cut-text") ? 60 : heightOf(el));
+  await withPage(t, { items: items(20) }, async (page) => {
+    // The layout takes this away again with the rest.
+    const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+    Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+      },
+    });
+    page.layout.low = low;
+    await body(page, async (part, label) => {
+      const within = page.shown(part);
+      const button = page.all().find((e) => e.localName === "button" && e.textContent === label && within.contains(e));
+      assert.ok(button, `${label} in ${part}`);
+      await page.fire(button, "click");
+    });
+  }, VIEW, heights);
+}
+
+for (const [where, low] of [["a window of the usual height", false], ["a low window", true]] as const) {
+  test(`in ${where} a start's warnings are cut to three lines above the header, and all of them show in the conversation, with the view and the focus, until they go again or are dismissed`, async (t) => {
+    await withWarnings(t, low, async (page, press) => {
+      const notice = () => page.shown("start-warnings");
+      const said = () => elements(notice()).filter((e) => e.localName === "p").map((e) => e.textContent);
+      const parts = page.region().childNodes as FakeElement[];
+      const [own, header] = [parts.indexOf(notice()), parts.indexOf(page.shown("conversation-head"))];
+      assert.ok(own >= 0 && own < header, "it stands in the main area itself, above the header, not in what scrolls");
+      assert.equal(page.shown("cut-text").textContent, WARNED);
+      const end = page.fromEnd();
+
+      await press("start-warnings", SHOW_ALL);
+      const whole = page.shown("whole-text");
+      assert.equal(whole.textContent, WARNED);
+      assert.equal(whole.getAttribute("aria-label"), "All the warnings from the start");
+      assert.deepEqual(said(), ["niwa printed warnings as it started this session."], "the notice keeps its first sentence");
+      const texts = whole.parentNode as FakeElement;
+      assert.ok(texts.hasClass("conversation-texts"), "it's in the conversation");
+      const flow = (texts.parentNode as FakeElement).childNodes as FakeElement[];
+      const after = flow.slice(flow.indexOf(texts) + 1);
+      assert.ok(after.some((e) => e.hasClass("conversation-cards")) && !after.some((e) => e.contains(page.item("m19"))), "after the last message, before what waits");
+      assert.ok(dom.document.activeElement === whole, "it has the focus");
+      const { top } = page.layout.rect(low ? page.shown("conversation") : page.column());
+      assert.equal(page.top(whole), top, "its start is at the upper edge");
+      await page.poll({ items: items(23) });
+      assert.equal(page.top(whole), top, "it stays as messages arrive");
+
+      await press("start-warnings", SHOW_LESS);
+      assert.ok(page.shown("whole-text") === undefined);
+      assert.deepEqual(said(), [WARNED]);
+      assert.equal(page.fromEnd(), end, "the end shows again");
+
+      await press("start-warnings", SHOW_ALL);
+      await press("start-warnings", "Dismiss");
+      assert.ok(notice() === undefined && page.shown("whole-text") === undefined, "dismissed, both go");
+    });
+  });
+}
+
+for (const goes of ["the start's warnings", "the message box's"] as const) {
+  test(`with a start's warnings and the message box's text both open in the conversation, ${goes} go first and the other stays where it's read`, async (t) => {
+    await withWarnings(t, false, async (page, press) => {
+      page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "why it wasn't sent" };
+      await page.type("and the docs");
+      await page.submit();
+      const wholes = () => page.all().filter((e) => e.hasClass("whole-text"));
+      const parts = [["start-warnings", WARNED], ["message-notes", "why it wasn't sent"]] as const;
+      const [first, last] = goes === "the start's warnings" ? parts : [parts[1], parts[0]];
+      await press(first[0], SHOW_ALL);
+      await press(last[0], SHOW_ALL);
+      assert.deepEqual(wholes().map((e) => e.textContent).sort(), [WARNED, "why it wasn't sent"].sort());
+      assert.equal(new Set(wholes().map((e) => e.getAttribute("aria-label"))).size, 2, "each has a name of its own");
+      assert.equal(new Set(wholes().map((e) => e.getAttribute("id"))).size, 2);
+      const read = wholes().find((e) => e.textContent === last[1])!;
+      const { top } = page.layout.rect(page.column());
+      assert.equal(page.top(read), top, "the last one opened starts at the upper edge");
+      assert.ok(dom.document.activeElement === read, "and has the focus");
+      await press(first[0], SHOW_LESS);
+      // A browser sends a scroll as the column gets shorter; the tests' DOM doesn't.
+      await page.scrollTo(page.column().scrollTop);
+      assert.equal(wholes().length, 1);
+      assert.ok(wholes()[0] === read, "the other stays");
+      assert.equal(page.top(read), top, "where it was");
+      await page.poll({ items: items(23) });
+      assert.equal(page.top(read), top, "also as messages arrive");
+      await press(last[0], SHOW_LESS);
+      assert.equal(wholes().length, 0);
+      assert.equal(page.fromEnd(), 0, "the end shows again");
+    });
+  });
+}
+
+test("the question before a removal keeps a start's warnings from use, as it does the header", async (t) => {
+  await withWarnings(t, false, async (page) => {
+    const kept = () => ["start-warnings", "conversation-head"].map((name) => page.shown(name).hasAttribute("inert"));
+    assert.deepEqual(kept(), [false, false]);
+    await page.fire(page.dots(), "click");
+    await page.fire(page.shown("more-remove"), "click");
+    assert.deepEqual(kept(), [true, true]);
+    await page.fire(page.shown("remove-keep"), "click");
+    assert.deepEqual(kept(), [false, false]);
+  });
+});
+
 test("the strip on a low window is as high as what the browser keeps clear of it, and as the room after Send", () => {
   const strip = valueOf(".conversation > .to-newest::before", "height", null);
   assert.equal(strip, `${STRIP / 16}rem`);

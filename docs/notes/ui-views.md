@@ -845,6 +845,13 @@ The browser keeps the warnings of the last 20 starts under
 by session, so they survive a reload; a start that names no session shows its
 warnings over Overview, in that load only, until the next such start.
 
+Over a conversation the notice is one text, cut to three lines, with "Show all" beside
+Dismiss when that cuts it (`Cut` in `MessageBox.tsx`, which is `useCutText`). "Show all" puts
+all of it into the conversation, in `.conversation-texts`, with the view and the focus, and the
+notice keeps its first sentence meanwhile. `Conversation` draws the notice there (`over`), so
+that it can reach that place and turns `inert` under the question before a removal. Over
+Overview, which has no such place and scrolls itself, every line shows.
+
 ## Overview
 
 Overview (`ui/src/Overview.tsx`) is the screen a window opens on. It has every
@@ -960,8 +967,8 @@ words has no list (`lineSaysAll` in `ui/src/waits.ts`): when it was recorded sta
 or below it where there's no room. A card is always last, and stays where it is on the screen when
 what stands between the messages and it comes, changes or goes. The working line isn't counted in that yet: when
 it goes, a card partly in view can move by a line for someone scrolled up. The main region never scrolls while a conversation
-shows: a notice of a start over it takes at most 40 percent of the main area, and scrolls when it
-needs more. The lines and the box take the height they need, and nothing in them scrolls
+shows. A notice of a start over it is cut to three lines, and takes at most 40 percent of the main
+area: only in a window too low for those does it scroll. The lines and the box take the height they need, and nothing in them scrolls
 but the message field. When the window is too low for that, the column keeps 4rem and
 the field gives up lines, down to one (`.message-field`), so Send stays in the window. A
 conversation shorter than the column stands at its lower end, over the box.
@@ -1349,9 +1356,7 @@ to the first item. The menu itself never has the page's ring, which a browser wo
 draw around it when the keyboard was used before; an item reached by key has it. The question covers the main area only, so the
 list stays usable; what draws it has to make the header and the conversation under
 it `inert` while `open` is true, and to put it in a box that doesn't scroll itself, or the dimming
-scrolls away. A start's warnings, which stand above the header, don't turn `inert`:
-the dimming keeps the pointer from them, but Tab from the list still reaches their
-Dismiss. After a press on an item or a button, `pressCover.tsx` keeps an
+scrolls away. A start's warnings, which stand above the header, turn `inert` with it. After a press on an item or a button, `pressCover.tsx` keeps an
 empty box in the same place for a moment, so a double click's second click reaches
 nothing. The box is drawn at the end of the page's body, since the header turns
 `inert` as the question opens and an inert box lets a click through. An answer that takes the conversation away waits for that box to go.

@@ -3681,6 +3681,22 @@ code,
   overflow-wrap: anywhere;
 }
 
+/* Over a conversation a start's warnings have their buttons side by side. */
+.start-warnings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3) var(--s-2);
+}
+
+.start-warnings p {
+  flex: 0 0 100%;
+  margin: 0;
+}
+
+.start-warnings .cut-more {
+  margin-top: 0;
+}
+
 /* A text of any length stands over the conversation in three lines (CutText.tsx),
  * and whole in the conversation's column. */
 .cut-text {

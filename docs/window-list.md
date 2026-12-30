@@ -1697,10 +1697,14 @@ be read and the session may be there all the same, and the window says which.
 
 When niwa warns while it starts a session, read the warnings with that session, and how many bunki
 left out. When bunki couldn't read all of them, or any, it says that some may be missing. All this
-stays until it's dismissed, for the newest 20 starts that had any.
+stays until it's dismissed, for the newest 20 starts that had any. Over the conversation three lines
+of it show, and Show all puts the whole of it into the conversation until Show less.
 
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskWarnings" 38fab01bcc6b
-- test: `ui/test/home.test.tsx` "niwa's warnings about a start show as text over its session, across a reload, until dismissed" e84c3978f5b8
+- test: `ui/test/home.test.tsx` "niwa's warnings about a start show as text over its session, across a reload, until dismissed" 2321815d06f3
+- test: `ui/test/boxplace.test.tsx` "in ${where} a start's warnings are cut to three lines above the header, and all of them show in the conversation, with the view and the focus, until they go again or are dismissed" 27b7a8fa6d09
+- test: `ui/test/boxplace.test.tsx` "with a start's warnings and the message box's text both open in the conversation, ${goes} go first and the other stays where it's read" d5e43041e900
+- test: `ui/test/boxplace.test.tsx` "the question before a removal keeps a start's warnings from use, as it does the header" 78d01514e308
 - test: `ui/test/home.test.tsx` "the browser keeps the last 20 starts' warnings, and reads anything malformed as none" 97d45a3e5502
 - test: `ui/test/home.test.tsx` "a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once" 9596bdf6a1eb
 

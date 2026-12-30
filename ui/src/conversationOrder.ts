@@ -347,8 +347,8 @@ function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
 // session works, where the message box draws the person's message that waits. It's null until the column is there.
 export const OwnPlace = createContext<HTMLElement | null>(null);
 
-// TextPlace is where all of a notice's text goes that the message box shows three
-// lines of: at is the element in the column, null until that's there, and show
+// TextPlace is where all of a notice's text goes that the message box, or the notice
+// over the header, shows three lines of: at is the element in the column, null until that's there, and show
 // scrolls to what stands in it.
 export const TextPlace = createContext<{ at: HTMLElement | null; show: (el: HTMLElement) => void }>({ at: null, show: () => {} });
 
