@@ -309,6 +309,6 @@ test("while the connection is lost Start is disabled and a start is refused befo
         onSubmit={() => {}}
       />,
     );
-  assert.match(view(false), /<button type="submit">Start<\/button>/);
-  assert.match(view(true), /<button type="submit" disabled="">Start<\/button>/);
+  assert.match(view(false), /<button type="submit"(?![^>]* disabled)[^>]*>Start<\/button>/);
+  assert.match(view(true), /<button type="submit"[^>]* disabled=""[^>]*>Start<\/button>/);
 });

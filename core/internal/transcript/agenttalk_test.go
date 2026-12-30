@@ -15,7 +15,7 @@ import (
 
 func (h *agentsHome) talk(id string, w pagedata.ConversationWindow) pagedata.AgentConversation {
 	h.t.Helper()
-	doc, ok := h.r.Conversation(h.task, id, w)
+	doc, _, ok := h.r.Conversation(h.task, id, w)
 	if !ok {
 		h.t.Fatalf("the session has no agent %q", id)
 	}
@@ -242,7 +242,7 @@ func TestAgentTalkOpensNothingElse(t *testing.T) {
 	h.add(filepath.Join(h.dir, "agent-a.b.jsonl"), said("a.b", 1, "planted"))
 	h.add(filepath.Join(filepath.Dir(h.dir), "agent-up.jsonl"), said("up", 1, "planted"))
 	for _, id := range []string{"", "two", "linked", "gone", "a.b", ".", "..", "../up", "../subagents/agent-one", "x/../one", `..\one`, "one.jsonl", "one\x00", strings.Repeat("a", 129)} {
-		if doc, ok := h.r.Conversation(h.task, id, pagedata.ConversationWindow{}); ok || len(doc.Items) != 0 {
+		if doc, _, ok := h.r.Conversation(h.task, id, pagedata.ConversationWindow{}); ok || len(doc.Items) != 0 {
 			t.Errorf("agent %q was opened: %+v", id, doc)
 		}
 	}
@@ -260,12 +260,12 @@ func TestAgentTalkOpensNothingElse(t *testing.T) {
 		if err := os.Symlink(to, from); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{}); ok {
+		if _, _, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{}); ok {
 			t.Errorf("an agent was opened through a link at %q", folder)
 		}
 	}
 	h.task.Session.Agent = "other"
-	if _, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{}); ok {
+	if _, _, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{}); ok {
 		t.Error("another harness's session has an agent")
 	}
 }
@@ -298,7 +298,7 @@ func TestAgentTalkTellsNoAgentFromNoLook(t *testing.T) {
 	h.agent("one", 1, 9, nil)
 	says := func(what, want string) {
 		t.Helper()
-		doc, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{Limit: 5})
+		doc, _, ok := h.r.Conversation(h.task, "one", pagedata.ConversationWindow{Limit: 5})
 		if ok != (want != "") || ok && doc.Status != want {
 			t.Errorf("%s: the answer is %v %q, want %q", what, ok, doc.Status, want)
 		}

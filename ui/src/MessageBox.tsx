@@ -503,7 +503,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             }}
             {...settles(`arrow:${taskId}`)}
           >
-            <Icon name="up" />
+            <Icon name="send" />
           </button>
         )}
       </div>

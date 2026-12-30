@@ -124,8 +124,11 @@ type Name = string | Element;
 // but not what the browser scrolls back when a list got shorter. The other is
 // what they did at once themselves: with a press, as in folding a branch, but for
 // a button that a click brought under the pointer, or one not in AT_ONCE that
-// it brought just beside it, which a double-click could hit; with Esc or one of the keys in keys.ts; by emptying the search; or by
-// moving the list's edge.
+// it brought just beside it, which a double-click could hit; with Esc or one of
+// the keys in keys.ts; by emptying the search; or by moving the list's edge. All
+// of these but a press by pointer also end the wait of a button they move, since
+// it was for the place the button has now left. One they don't move goes on
+// waiting.
 export function useSettle(): void {
   useEffect(() => {
     let last = new Map<Name, Place>();
@@ -264,6 +267,9 @@ export function useSettle(): void {
           continue;
         }
         if (by !== null && (by === "key" || !inside(place, by))) {
+          if (by === "key") {
+            since.delete(key);
+          }
           continue;
         }
         since.set(key, now);

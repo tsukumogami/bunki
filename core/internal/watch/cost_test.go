@@ -52,8 +52,11 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 	}
 	l.SetLineage(n.lineage)
 	l.Talks = &Talks{
-		Slots:   make(chan struct{}, 2),
-		Read:    src.Conversation,
+		Slots: make(chan struct{}, 2),
+		Read: func(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.CallPlace) {
+			doc, calls := src.ConversationWithCalls(ctx, t, w)
+			return doc, transcript.Places(calls)
+		},
 		Lines:   func(tasks.Task) string { return "" },
 		Closing: func(tasks.Task) Ending { return Ending{Ended: true} },
 	}

@@ -277,3 +277,45 @@ func TestDirsKeepsOnlyDirectories(t *testing.T) {
 		t.Fatalf("got %v, want fs.ErrNotExist", err)
 	}
 }
+
+func TestEnds(t *testing.T) {
+	path := writeFile(t, "abcdefgh")
+	for _, c := range []struct {
+		each       int
+		head, tail string
+	}{
+		{3, "abc", "fgh"},
+		{4, "abcdefgh", ""},
+		{5, "abcdefgh", ""},
+	} {
+		head, tail, err := Ends(path, 8, c.each)
+		if err != nil || string(head) != c.head || string(tail) != c.tail {
+			t.Errorf("the ends of %d bytes are %q and %q (%v), want %q and %q", c.each, head, tail, err, c.head, c.tail)
+		}
+	}
+}
+
+func TestEndsRefuses(t *testing.T) {
+	path := writeFile(t, "abcdefgh")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		path string
+		size int64
+	}{
+		"a file with more":  {path, 7},
+		"a file with less":  {path, 9},
+		"a link":            {link, 8},
+		"a folder":          {filepath.Dir(path), 8},
+		"a file that isn't": {path + "x", 8},
+	} {
+		if head, tail, err := Ends(c.path, c.size, 2); err == nil || head != nil || tail != nil {
+			t.Errorf("%s gives %q and %q (%v), want an error alone", name, head, tail, err)
+		}
+	}
+	if _, _, err := Ends(path, 7, 2); !errors.Is(err, ErrSize) {
+		t.Errorf("another size gives %v, want ErrSize", err)
+	}
+}

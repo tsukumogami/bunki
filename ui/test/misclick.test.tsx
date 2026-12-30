@@ -117,6 +117,8 @@ interface Rect {
 
 const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button", "aside"]);
 const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
+// HEAD is the height of a conversation's header, its two lines in their padding.
+const HEAD = 63;
 
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of
@@ -303,6 +305,9 @@ class Layout {
     if (leaf !== undefined) {
       return leaf;
     }
+    if (el.hasClass("conversation-head")) {
+      return HEAD;
+    }
     if (el.hasClass("conversation") && el.parentNode === this.main) {
       return this.left(this.main, this.view - this.over(), el);
     }
@@ -376,9 +381,9 @@ class Layout {
       return this.low ? { ...outer, top: outer.bottom - STRIP } : { ...outer, top: outer.bottom - 8, bottom: outer.bottom - 8 };
     }
     if (parent.hasClass("to-newest")) {
-      const width = el.textContent === "Newest messages" ? 130 : 110;
-      const top = this.low ? outer.top + 5 : outer.top - 30;
-      return { top, bottom: top + 30, left: this.lidEnd - width, right: this.lidEnd };
+      const width = el.textContent === "Newest messages" ? 152 : 129;
+      const top = this.low ? outer.top + 4 : outer.top - 32;
+      return { top, bottom: top + 32, left: this.lidEnd - width, right: this.lidEnd };
     }
     const siblings = this.blocks(parent);
     if (parent.hasClass("actions") || parent.hasClass("question-actions")) {
@@ -3829,7 +3834,7 @@ for (const says of ["Waiting on you", "Newest messages"]) {
 
 // The part of Allow once is narrower than a finger's room, so the button still
 // stands close to all of it.
-for (const [name, end, x] of [["Deny", 250, 130], ["Allow once", 125, 3]] as const) {
+for (const [name, end, x] of [["Deny", 269, 130], ["Allow once", 144, 3]] as const) {
   test(`Newest messages turning into the narrower Waiting on you uncovers a part of ${name}: a press there answers nothing`, async (t) => {
     const core = twoWait();
     await withPage(t, core, async (page) => {
@@ -3855,7 +3860,7 @@ test("Waiting on you going away by itself with the mouse beside it and beside De
     page.layout.under = 60;
     await page.select("alpha");
     const deny = () => page.layout.rect(page.button("Deny"));
-    page.layout.lidEnd = deny().right + 10 + 110;
+    page.layout.lidEnd = deny().right + 10 + 129;
     await page.turned(deny().bottom - (page.layout.rect(page.layout.region).bottom - 8));
     page.now += LATER;
     await page.point({ x: deny().right + 5, y: page.middle(page.button("Deny"), 0).y });
@@ -3879,8 +3884,8 @@ for (const [name, where] of [["Deny", "beside"], ["Deny", "under"], ["Allow once
       const button = () => page.layout.rect(page.button(name));
       const edge = page.layout.rect(page.layout.region).bottom;
       const lid = () => page.layout.rect(lidOf(page)?.childNodes[0] as FakeElement);
-      page.layout.lidEnd = where === "beside" ? button().right + 4 + 110 : button().right;
-      await page.turned(button().bottom - (edge - (where === "beside" ? 8 : 8 + 30 + 4)));
+      page.layout.lidEnd = where === "beside" ? button().right + 4 + 129 : button().right;
+      await page.turned(button().bottom - (edge - (where === "beside" ? 8 : 8 + 32 + 4)));
       page.now += LATER;
       const at = where === "beside" ? { x: lid().left + 3, y: page.middle(page.button(name), 0).y } : { x: ACROSS[name], y: lid().top + 3 };
       assert.ok(page.layout.hit(at.x, at.y) === page.button("Waiting on you"), "it's there");
@@ -3982,7 +3987,8 @@ test("a key that scrolls, pressed on the main area, goes to the conversation's c
 });
 
 // On a low window the conversation scrolls as one. LOW_VIEW is such a window's height.
-const LOW_VIEW = 320;
+// What scrolls is 320 pixels high there, under the header.
+const LOW_VIEW = HEAD + 320;
 
 // low opens a conversation in a low window, by pixels further down than its newest
 // end, or at the message box.
@@ -4126,7 +4132,7 @@ for (const name of BUTTONS) {
         const r = page.layout.rect(page.button(name));
         if (!pointed) {
           at = { x: ACROSS[name], y: (r.top + r.bottom) / 2 };
-          assert.ok(at.y > 0, `${name} comes into view, at ${at.y}`);
+          assert.ok(page.layout.hit(at.x, at.y) === page.button(name), `${name} comes into view, at ${at.y}`);
           return;
         }
         assert.ok(roomLeft(page) > 0 && r.bottom < at.y, "the button went up, clear of the pointer");

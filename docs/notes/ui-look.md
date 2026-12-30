@@ -43,9 +43,10 @@ One rule at the end of `styles.css` gives every button and row, and a link
 that stands on its own, its look under the pointer and while pressed: the
 fill turns to `--hover`, then `--press`, and nothing else changes, but for
 controls with a rule of their own. The three dots in a conversation's header
-(`.head-button`), drawn in `--ink-2`, turn to `--ink` too, by a rule beside the
-shared one. They're grey so that they stay behind the session's name, and take
-the text's ink once a person reaches for them. A grey icon around the
+(`.head-button`) and a row for what a session ran (`.call-row`), drawn in `--ink-2`,
+turn to `--ink` too, by rules beside the shared one. They're grey so that they stay
+behind the session's name and the messages, and take the text's ink once a person
+reaches for them. A grey icon around the
 sheet (the fold button, the icon bar with its words, Refresh and New window) does
 the same with the rail's inks. The workspace's name in the title bar has the fill
 alone. New session's edge turns to the accent under the pointer while its fill
@@ -55,12 +56,14 @@ in `answers.test.tsx` hold which controls may. Of Tree and Flat
 and its word turns to `--rail-ink`. The button that removes a session has
 `--danger-hover` and `--danger-press`: `--danger` 8% lighter under the pointer
 and 8% darker while pressed, in light and dark alike, so that a press never
-looks like more of the same. A link in
+looks like more of the same. While it's pressed its words darken as much, from
+`--on-danger` to `--on-danger-press`, as the design has it. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and
 `--rail-selected-press`, its own fill mixed with a little of the ink, so it stays
-apart from the other rows. The word Stuck turns to `--rail-danger-lit` on those two. Each surface
+apart from the other rows. The word Stuck turns to `--rail-danger-lit` on those two. The open row
+of what a session ran has `--open-hover` and `--open-press`. Each surface
 names its own pair near the top of the file; a control with a fill of its own
 names one too. Each text or mark colour drawn on those fills needs a pair in
 `ui/contrast.json`. The light `--waiting-mark` is as dark as it is for that
@@ -72,7 +75,9 @@ a new control needs a view there. It works the stylesheet out with
 `ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
 of selector is added there. It skips the rules for a low window, so it throws on
 each that its `LOW_RULES` doesn't list whole: a new or changed one is listed
-there with the reason why it hides nothing.
+there with the reason why it hides nothing. For the dark setting it skips one
+thing, the shadows drawn before and after what floats, whose class names it holds,
+so a new box that floats is added there.
 
 The agent's text in the conversation goes through `AgentText` in
 `ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write

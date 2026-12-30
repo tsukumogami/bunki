@@ -2,8 +2,10 @@ import type { Placed } from "./lineage";
 import { STALE_TITLE, waitedWords, type SessionWait, type Waited } from "./waits";
 
 // STUCK_ADVICE is what the card of a Stuck session says, and what the person
-// can do about it.
-export const STUCK_ADVICE = "It stopped partway, and nothing is set to start it again. Write to it to get it going.";
+// can do about it. One stopped on a question that isn't known to be the
+// person's says whom that waits on in place of the first sentence.
+const WRITE_TO_IT = "Write to it to get it going.";
+export const STUCK_ADVICE = `It stopped partway, and nothing is set to start it again. ${WRITE_TO_IT}`;
 
 // RowFacts is what the page knows of a session beyond what its row shows.
 export interface RowFacts {
@@ -26,8 +28,8 @@ export interface RowFacts {
 }
 
 // ago is how long ago something was, as the end of a sentence. Every time in the
-// card comes from here.
-function ago(then: string | null, now: number, form: keyof Waited): string | undefined {
+// card comes from here, and the one in the hover text of Overview's names.
+export function ago(then: string | null, now: number, form: keyof Waited): string | undefined {
   const words = then === null ? undefined : waitedWords((now - Date.parse(then)) / 1000)?.[form];
   return words === undefined ? undefined : words === "now" ? "just now" : `${words} ago`;
 }
@@ -41,7 +43,7 @@ function waitSentence(wait: SessionWait | undefined, now: number, form: keyof Wa
     return undefined;
   }
   if (wait.kind === "unarmed") {
-    return STUCK_ADVICE;
+    return wait.notForYou === undefined ? STUCK_ADVICE : `${ended(wait.notForYou)} ${WRITE_TO_IT}`;
   }
   if (wait.kind === "next") {
     const replied = ago(wait.since ?? null, now, form);

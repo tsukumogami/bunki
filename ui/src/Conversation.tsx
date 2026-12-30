@@ -1,16 +1,16 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
-import { removeSession, type Fetch } from "./api";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AgentText } from "./markdown";
-import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
+import { InColumn, SETTLE_MS } from "./cardPlace";
 import { Left, OwnPlace, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
-import { Mark } from "./Mark";
+import { ConversationHeader, HeaderLines, WaitItems } from "./ConversationHeader";
 import { MessageTools } from "./MessageTools";
-import { PRESENCE_FAILED } from "./presence";
-import { StepLine, type StepLineState } from "./StepLine";
+import { MoreMenu } from "./MoreMenu";
+import { useRemoveQuestion, type Removal } from "./RemoveQuestion";
+import type { StepLineState } from "./StepLine";
 import { dayWords, sameDay, timeWords, useToday } from "./times";
 import { endedWords } from "./toolWords";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
-import { STALE_TITLE, type SessionWait } from "./waits";
+import type { SessionWait } from "./waits";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
 // once, in the list region, and the conversation keeps what it shows.
@@ -21,12 +21,17 @@ interface Props {
   // mark is the task's mark from the latest list; none before the list is
   // read.
   mark?: MarkValue | undefined;
+  // cantTell says nothing says yet what the session does now, so its state
+  // reads Can't tell: while the connection is lost, and after it until the
+  // session's wait is read again.
+  cantTell?: boolean | undefined;
   // gone is the reason the task can't take messages, shown in place of the
   // mark; undefined while it can.
   gone?: string | undefined;
   // wait is what the session's wait says (waits.ts): the mark it draws in
-  // place of the harness mark, the line under the title, and every item of
-  // the wait with when it was recorded. None draws the harness mark alone.
+  // place of the harness mark, the line under the header, and after the last
+  // message every item of the wait with when it was recorded. None draws the
+  // harness mark alone.
   wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
@@ -36,7 +41,7 @@ interface Props {
   card?: ReactNode;
   // footer holds the message box, which stays under the column that scrolls.
   footer?: ReactNode;
-  // steps is the task's workflow step, shown under the header; none shows
+  // steps is the task's workflow step, shown in the header; none shows
   // nothing.
   steps?: StepLineState | undefined;
   // toolsAtOpen shows tool calls from the start; they open hidden.
@@ -44,7 +49,7 @@ interface Props {
   // scroller is the main area, which the conversation fills. A key that
   // scrolls, pressed there, scrolls the conversation's column.
   scroller?: RefObject<HTMLElement | null> | undefined;
-  // removal offers the header's Remove session button; without it, as for a
+  // removal offers Remove session in the header's menu; without it, as for a
   // session no longer listed or while the connection is lost, there's none.
   removal?: Removal | undefined;
   // earlier offers Earlier messages while the conversation says the record
@@ -123,337 +128,9 @@ function ToNewest({ shown, onPress, button, column }: { shown: Exclude<NewestBut
   );
 }
 
-// Removal is what the header's Remove session button needs: the listed
-// session, the name the rail gives it, and what to do with each answer.
-export interface Removal {
-  taskId: string;
-  railName: string;
-  fetchFn: Fetch;
-  // onRemoved runs once the core answers removed: the window goes home and
-  // reads the session list at once.
-  onRemoved: () => void;
-  // onReadList reads the session list now.
-  onReadList: () => void;
-  // onRefused runs when the core no longer takes the page's credential.
-  onRefused?: (() => void) | undefined;
-}
-
-// RemoveState is where a removal stands. "refused" and "unknown" show a
-// notice under the header and offer the button again.
-export type RemoveState = "idle" | "confirming" | "removing" | "refused" | "unknown";
-
-// The removal's words.
-export const REMOVE_SESSION = "Remove session";
-export const REMOVE_CANCEL = "Cancel";
-export const REMOVING = "Removing the session…";
-export const REMOVE_UNKNOWN = "bunki can't tell whether the session was removed. Check the session list.";
-
-// removeConfirm is the confirmation's sentence for the session the rail
-// names railName.
-export function removeConfirm(railName: string): string {
-  return `Remove ${railName}? niwa removes this session's instance folder and its Claude Code entry. Sessions it started stay. If the instance holds work that isn't pushed, niwa refuses and nothing is removed.`;
-}
-
-// RemoveRefusal is the core's sentence for niwa's refusal and niwa's detail.
-export interface RemoveRefusal {
-  sentence: string;
-  detail: string;
-}
-
-interface RemoveViewProps {
-  state: RemoveState;
-  railName: string;
-  refusal: RemoveRefusal | null;
-  onConfirm: () => void;
-  onCancel: () => void;
-  cancelRef?: RefObject<HTMLButtonElement | null> | undefined;
-  promptRef?: RefObject<HTMLDivElement | null> | undefined;
-}
-
-// RemoveView is what shows for a removal: the confirmation, which reads
-// "Removing the session…" once confirmed, or the notice an answer left, which
-// stands in the header's part and scrolls with it. Idle shows nothing. The
-// confirmation is drawn over the conversation (remove-place in styles.css), so
-// opening it moves nothing the person is reading, but for a scroll to its
-// buttons when they're out of view. It's modal: Tab goes between its two
-// buttons only, since what comes after them may be under it.
-export function RemoveView({ state, railName, refusal, onConfirm, onCancel, cancelRef, promptRef }: RemoveViewProps) {
-  const confirmRef = useRef<HTMLButtonElement | null>(null);
-  const onTab = (event: ReactKeyboardEvent) => {
-    if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) {
-      return;
-    }
-    event.preventDefault();
-    (event.target === confirmRef.current ? cancelRef : confirmRef)?.current?.focus();
-  };
-  switch (state) {
-    case "confirming":
-      return (
-        <div className="remove-place">
-          <div className="remove-confirm" ref={promptRef} role="alertdialog" aria-modal="true" aria-label={REMOVE_SESSION} onKeyDown={onTab}>
-            <p>{removeConfirm(railName)}</p>
-            <button type="button" className="remove-danger" ref={confirmRef} onClick={onConfirm}>
-              {REMOVE_SESSION}
-            </button>
-            <button type="button" ref={cancelRef} onClick={onCancel}>
-              {REMOVE_CANCEL}
-            </button>
-          </div>
-        </div>
-      );
-    case "removing":
-      return (
-        <div className="remove-place">
-          <div className="remove-confirm" role="alertdialog" aria-label={REMOVE_SESSION} aria-busy="true">
-            <p>{REMOVING}</p>
-          </div>
-        </div>
-      );
-    case "refused":
-      return (
-        <div className="notice refused remove-notice" role="alert">
-          <p>{refusal?.sentence ?? ""}</p>
-          {refusal !== null && refusal.detail !== "" && <p className="detail">{refusal.detail}</p>}
-        </div>
-      );
-    case "unknown":
-      return (
-        <p className="notice unreadable remove-notice" role="alert">
-          {REMOVE_UNKNOWN}
-        </p>
-      );
-    case "idle":
-      return null;
-  }
-}
-
-// focusInView gives button the focus and scrolls the page only as far as
-// showing it needs, not at all when it's in view: a browser's own scroll to
-// a focused control can go further. The tests' DOM has no scrollIntoView.
-function focusInView(button: HTMLButtonElement | null): void {
-  if (button === null) {
-    return;
-  }
-  button.focus({ preventScroll: true });
-  if (typeof button.scrollIntoView === "function") {
-    button.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
-}
-
-// Cover is where the prompt stood on the screen when one of its buttons was
-// pressed. id tells one press from the next: the prompt can be opened again by
-// key and closed while a cover stands, and the first one's end mustn't end the
-// second.
-interface Cover {
-  id: number;
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
-// useCover keeps the prompt's place from handing a click to what lies under it
-// once the prompt has gone or shrunk: a double click's second click was meant
-// for the button. For SETTLE_MS after cover is called, an empty CardPlace, the
-// guard a permission card has, stands there and takes no press, so the focus
-// doesn't move either. Its place is on the screen, not in the page, since
-// giving the focus back may scroll what's under the pointer. ended resolves
-// once it's gone, at once when there's none.
-function useCover(promptRef: RefObject<HTMLDivElement | null>): { shown: ReactNode; cover: () => void; ended: () => Promise<void> } {
-  const [place, setPlace] = useState<Cover | null>(null);
-  const last = useRef(0);
-  const ending = useRef<Promise<void>>(Promise.resolve());
-  const cover = () => {
-    const prompt = promptRef.current;
-    // Most of the tests' pages lay nothing out.
-    if (prompt === null || typeof prompt.getBoundingClientRect !== "function") {
-      return;
-    }
-    const { top, left, width, height } = prompt.getBoundingClientRect();
-    const id = ++last.current;
-    setPlace({ id, top, left, width, height });
-    ending.current = new Promise((resolve) => {
-      setTimeout(() => {
-        setPlace((now) => (now?.id === id ? null : now));
-        resolve();
-      }, SETTLE_MS);
-    });
-  };
-  // The page's policy blocks style attributes, not a script's own changes.
-  const placed = (el: HTMLDivElement | null) => {
-    if (el !== null && place !== null) {
-      el.style.top = `${place.top}px`;
-      el.style.left = `${place.left}px`;
-      el.style.width = `${place.width}px`;
-      el.style.height = `${place.height}px`;
-    }
-  };
-  const shown = place !== null && (
-    <CardPlace key={place.id}>
-      <div className="remove-cover" ref={placed} />
-    </CardPlace>
-  );
-  return { shown, cover, ended: () => ending.current };
-}
-
-// useRemoval holds a removal's state and gives the header's button, the notice
-// an answer left, which scrolls with the header, and the prompt, which is drawn
-// over what follows it. noticeRef is the notice's element while answered is
-// true. One confirm sends one request; the answer is handled with the latest
-// props the conversation had.
-function useRemoval(removal: Removal | undefined): { button: ReactNode; notice: ReactNode; answered: boolean; noticeRef: RefObject<HTMLDivElement | null>; prompt: ReactNode } {
-  const [state, setState] = useState<RemoveState>("idle");
-  const [refusal, setRefusal] = useState<RemoveRefusal | null>(null);
-  const latest = useRef(removal);
-  if (removal !== undefined) {
-    latest.current = removal;
-  }
-  const sending = useRef(false);
-  const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const openerRef = useRef<HTMLButtonElement | null>(null);
-  const promptRef = useRef<HTMLDivElement | null>(null);
-  const noticeRef = useRef<HTMLDivElement | null>(null);
-  const { shown: covered, cover, ended } = useCover(promptRef);
-  // cancel closes the confirmation, sends nothing and gives the focus back to
-  // the button that opened it.
-  const cancel = () => {
-    setState("idle");
-    focusInView(openerRef.current);
-  };
-  const confirming = state === "confirming";
-  const answered = (state === "refused" || state === "unknown") && removal !== undefined;
-
-  // shown says this conversation is still the one on screen. App keys the
-  // conversation by session, so another pick unmounts it; a removal that
-  // answers after that reads the list but doesn't take the window home
-  // from the session now shown.
-  const shown = useRef(true);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
-
-  // The confirmation takes focus, so Tab and Esc reach it at once.
-  useEffect(() => {
-    if (confirming) {
-      focusInView(cancelRef.current);
-    }
-  }, [confirming]);
-
-  // Esc closes the confirmation and sends nothing. It's taken on the way
-  // down, before the page's own Esc, which would otherwise go home.
-  useEffect(() => {
-    if (!confirming) {
-      return;
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
-        return;
-      }
-      event.preventDefault();
-      cancel();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [confirming]);
-
-  const confirm = () => {
-    const r = latest.current;
-    if (r === undefined || sending.current) {
-      return;
-    }
-    sending.current = true;
-    cover();
-    setState("removing");
-    void removeSession(r.fetchFn, r.taskId).then(async (answer) => {
-      // These two take the whole conversation off the page, and the cover with
-      // it, so they wait for the cover to end.
-      if (answer.result === "removed" || answer.result === "credential") {
-        await ended();
-      }
-      sending.current = false;
-      const now = latest.current ?? r;
-      switch (answer.result) {
-        case "removed":
-          setState("idle");
-          if (shown.current) {
-            now.onRemoved();
-          } else {
-            now.onReadList();
-          }
-          return;
-        case "refused":
-          setRefusal({ sentence: answer.sentence, detail: answer.detail });
-          setState("refused");
-          return;
-        case "credential":
-          setState("idle");
-          now.onRefused?.();
-          return;
-        case "unreadable":
-          setState("unknown");
-          now.onReadList();
-          return;
-      }
-    });
-  };
-
-  const button =
-    removal === undefined ? null : (
-      <button
-        type="button"
-        className="remove-session"
-        ref={openerRef}
-        disabled={state === "removing"}
-        aria-expanded={confirming}
-        onClick={() => setState(confirming ? "idle" : "confirming")}
-      >
-        {REMOVE_SESSION}
-      </button>
-    );
-  const view =
-    removal === undefined && state !== "removing" ? null : (
-      <RemoveView
-        state={state}
-        railName={removal?.railName ?? latest.current?.railName ?? ""}
-        refusal={refusal}
-        onConfirm={confirm}
-        onCancel={() => {
-          cover();
-          cancel();
-        }}
-        cancelRef={cancelRef}
-        promptRef={promptRef}
-      />
-    );
-  return {
-    button,
-    notice: answered ? <div ref={noticeRef}>{view}</div> : null,
-    answered,
-    noticeRef,
-    prompt: (
-      <>
-        {answered ? null : view}
-        {covered}
-      </>
-    ),
-  };
-}
-
-// TOOLS_SHORTCUT is the one key that shows and hides tool calls, the same on
-// Linux and macOS (Control, not Command, on a Mac). aria-keyshortcuts names
-// it as assistive technology expects.
-export const TOOLS_SHORTCUT = "Ctrl+O";
-const TOOLS_SHORTCUT_ARIA = "Control+O";
-
-// toolsLabel is the control's words: what pressing it does, and its key.
-export function toolsLabel(shown: boolean): string {
-  return `${shown ? "Hide" : "Show"} tool calls (${TOOLS_SHORTCUT})`;
-}
-
-// isToolsShortcut is Control and O with no other modifier.
+// isToolsShortcut is Control and O with no other modifier, the one key that
+// shows and hides tool calls, the same on Linux and macOS (Control, not
+// Command, on a Mac). The menu's item names it in aria-keyshortcuts.
 export function isToolsShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
   return event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "o";
 }
@@ -461,6 +138,7 @@ export function isToolsShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "
 export function Conversation({
   name,
   mark,
+  cantTell = false,
   gone,
   wait,
   conversation,
@@ -474,7 +152,8 @@ export function Conversation({
   earlier,
   presenceFailed = false,
 }: Props) {
-  const removing = useRemoval(removal);
+  const dots = useRef<HTMLButtonElement | null>(null);
+  const { ask, removing, open, question, notice, reason, told } = useRemoveQuestion(removal, dots);
   // A session's conversation opens with its tool calls hidden; App keys this
   // view by session, so each one opens that way. The card, the hand-off
   // notice and the permission lines aren't tool calls and always show.
@@ -496,15 +175,24 @@ export function Conversation({
   const { button, low, lid, toNewest, left, show, view } = useReadingPlace(column, cards);
   // The person has to see what came of a removal, wherever they've scrolled to.
   // This stands after useReadingPlace so that it runs after its hold.
-  const { answered, noticeRef } = removing;
+  const answered = notice !== null;
   useLayoutEffect(() => {
-    if (answered && noticeRef.current !== null) {
-      show(noticeRef.current);
+    if (answered && told.current !== null) {
+      show(told.current);
     }
-  }, [answered, noticeRef, show]);
+  }, [answered, told, show]);
+  // All of a refusal's reason, once asked for, takes the view and the focus.
+  const { shown: reasonShown, box: reasonBox } = reason;
+  useLayoutEffect(() => {
+    if (reasonShown && reasonBox.current !== null) {
+      show(reasonBox.current);
+      reasonBox.current.focus({ preventScroll: true });
+    }
+  }, [reasonShown, reasonBox, show]);
   useScrollingKeys(scroller, column);
   const id = useId();
-  const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
+  const nameId = `${id}title`;
+  const lineId = `${id}line`;
   const bursts = conversation?.status === "ok" ? conversation.items.filter((item) => item.kind === "burst").length : 0;
   const newest = button !== null && (
     <div className="to-newest">
@@ -513,70 +201,57 @@ export function Conversation({
   );
   // The header and the message box stay in view; the column between them
   // scrolls. It reads oldest first and ends with what waits on the person. On a
-  // low window all three scroll as one, and the button comes last so it stands at
-  // the lower edge wherever that is.
+  // low window all but the header scrolls as one, and the button comes last so it
+  // stands at the lower edge wherever that is. The question before a removal lies
+  // over all of it, so nothing under it can be used.
   return (
-    <section className="conversation" aria-label="Conversation">
-      <div className="conversation-top">
-        <header role="group" aria-labelledby={named}>
-          <h2 id={`${id}title`}>{name}</h2>
-          {mark !== undefined && (
-            <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} wait={wait?.mark} wordId={`${id}mark`} />
-          )}
-          {removing.button}
-          {wait?.line !== undefined && (
-            <p className={wait.stale === true ? "conversation-wait stale" : "conversation-wait"} id={`${id}line`} title={wait.stale === true ? STALE_TITLE : undefined}>
-              {wait.line}
-            </p>
-          )}
-          {wait?.items !== undefined && (
-            <ul className={wait.stale === true ? "conversation-wait-items stale" : "conversation-wait-items"}>
-              {wait.items.map((item, i) => (
-                <li key={i}>{item}</li>
-              ))}
-              {wait.recorded !== undefined && <li className="conversation-wait-recorded">{wait.recorded}</li>}
-            </ul>
-          )}
-        </header>
-        {steps !== undefined && <StepLine state={steps} />}
-        {presenceFailed && (
-          <p className="notice" role="status">
-            {PRESENCE_FAILED}
-          </p>
-        )}
-        {state === "gone" && <p className="notice">This session is no longer listed.</p>}
-        {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
-        {bursts > 0 && (
-          <p className="tools-control">
-            <button type="button" aria-pressed={toolsShown} aria-keyshortcuts={TOOLS_SHORTCUT_ARIA} onClick={() => setToolsShown((shown) => !shown)}>
-              {toolsLabel(toolsShown)}
-            </button>
-          </p>
-        )}
-        {removing.notice}
-      </div>
-      {removing.prompt}
-      <div className="conversation-view">
-        <div className="conversation-column" ref={column} role="group" aria-labelledby={`${id}title`} tabIndex={0}>
-          <div className="conversation-flow">
-            {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
-            {/* The message box draws the message that waits here, after the
-                last item and before the cards. */}
-            <div className="conversation-own" ref={setOwn} />
-            <div className="conversation-cards" ref={cards}>
-              <InColumn value={view}>{card}</InColumn>
+    <>
+      <ConversationHeader
+        name={name}
+        nameId={nameId}
+        lineId={lineId}
+        mark={mark}
+        cantTell={cantTell}
+        gone={gone}
+        wait={wait}
+        steps={steps}
+        menu={<MoreMenu button={dots} hasTools={bursts > 0} toolsShown={toolsShown} onTools={() => setToolsShown((shown) => !shown)} onRemove={ask} removing={removing} />}
+        inert={open}
+      />
+      <section className="conversation" aria-label="Conversation" inert={open}>
+        <HeaderLines
+          lineId={lineId}
+          wait={wait}
+          presenceFailed={presenceFailed}
+          unlisted={state === "gone"}
+          loading={conversation === null && state === "loading"}
+          notice={notice}
+        />
+        <div className="conversation-view">
+          <div className="conversation-column" ref={column} role="group" aria-labelledby={nameId} tabIndex={0}>
+            <div className="conversation-flow">
+              {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
+              {/* The message box draws the message that waits here, after the
+                  last item. */}
+              <div className="conversation-own" ref={setOwn} />
+              {reason.whole}
+              <WaitItems lineId={lineId} wait={wait} />
+              <div className="conversation-cards" ref={cards}>
+                <InColumn value={view}>{card}</InColumn>
+              </div>
             </div>
+            {!low && newest}
           </div>
-          {!low && newest}
         </div>
-      </div>
-      <div className="conversation-foot">
-        <OwnPlace value={own}>
-          <Left value={left}>{footer}</Left>
-        </OwnPlace>
-      </div>
-      {low && newest}
-    </section>
+        <div className="conversation-foot">
+          <OwnPlace value={own}>
+            <Left value={left}>{footer}</Left>
+          </OwnPlace>
+        </div>
+        {low && newest}
+      </section>
+      {question}
+    </>
   );
 }
 

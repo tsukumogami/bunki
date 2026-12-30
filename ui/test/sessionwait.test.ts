@@ -12,7 +12,7 @@ import {
   CANT_TELL_UNCONFIRMED,
   CANT_TELL_UPDATE,
   cutLine,
-  HEADER_ITEMS,
+  WAIT_ITEMS,
   MORE,
   LEAD_ORDER,
   sessionWait,
@@ -83,22 +83,22 @@ test("a failed read right after an answer draws that answer, marked stale, and a
   assert.deepEqual(sessionWait(task("a"), { state: "failed" }, ctx), { kind: "cant_tell", line: CANT_TELL });
 });
 
-test("the header lists at most HEADER_ITEMS items and counts the rest on a +N more line", () => {
-  const many: WaitItem[] = Array.from({ length: HEADER_ITEMS + 3 }, (_, i) => ({ kind: "checks", checks: [`c${i}`], met: i === 0 }));
+test("the conversation lists at most WAIT_ITEMS items and counts the rest on a +N more line", () => {
+  const many: WaitItem[] = Array.from({ length: WAIT_ITEMS + 3 }, (_, i) => ({ kind: "checks", checks: [`c${i}`], met: i === 0 }));
   const items = sessionWait(task("a"), armed(many), ctx).items ?? [];
-  assert.equal(items.length, HEADER_ITEMS + 1);
-  assert.equal(items[HEADER_ITEMS], `+3 ${MORE}`);
-  assert.ok(items.slice(0, HEADER_ITEMS).every((i) => !i.includes("(done)")), "the unmet items come first, and the met one is among those counted");
-  assert.equal((sessionWait(task("a"), armed(many.slice(0, HEADER_ITEMS)), ctx).items ?? []).length, HEADER_ITEMS, "exactly HEADER_ITEMS lists them all");
+  assert.equal(items.length, WAIT_ITEMS + 1);
+  assert.equal(items[WAIT_ITEMS], `+3 ${MORE}`);
+  assert.ok(items.slice(0, WAIT_ITEMS).every((i) => !i.includes("(done)")), "the unmet items come first, and the met one is among those counted");
+  assert.equal((sessionWait(task("a"), armed(many.slice(0, WAIT_ITEMS)), ctx).items ?? []).length, WAIT_ITEMS, "exactly WAIT_ITEMS lists them all");
 });
 
 test("each lead kind has its words", () => {
   assert.equal(line([{ kind: "need", needs: [PORT], met: false }]), "Waiting on you: Ask Pick a port");
-  assert.equal(line([{ kind: "need", needs: [PORT], met: false }], { ...ctx, needs: new Map() }), "Waiting on you: Ask", "no ok needs answer holds it");
+  assert.equal(line([{ kind: "need", needs: [PORT], met: false }], { ...ctx, needs: new Map() }), CANT_TELL, "no ok needs answer holds it, so nothing says whom it waits on");
   assert.equal(
     sessionWait(task("a"), armed([{ kind: "need", needs: [PORT], met: false }], { needs: [{ identity: PORT, need_kind: "review", blocking: true }] }), { ...ctx, needs: new Map() }).line,
-    "Waiting on you: Review",
-    "the kind from the wait read's own needs",
+    CANT_TELL,
+    "the wait read's own needs don't say whom it waits on either",
   );
   assert.equal(line([{ kind: "next-instruction", met: false }]), "Waiting for your next instruction");
   assert.equal(line([{ kind: "session", sessions: [{ name: "anchor-x", task: "fix-id" }], met: false }]), "Waiting on fix-docs", "the listed name");
@@ -117,7 +117,7 @@ test("the sentence says what a session asks or what it goes on after, and a vagu
   const asks = (kind: NeedKind) => said([{ kind: "need", needs: [PORT], met: false }], {}, { ...ctx, needs: needs(need(PORT, "Pick a port", kind)) });
   assert.deepEqual((["ask", "action", "check", "review"] as const).map(asks), ["Asks you a question.", "Asks you to do something.", "Asks you to check something.", "Asks you for a review."]);
   const unread = { ...ctx, needs: new Map() };
-  assert.equal(said([{ kind: "need", needs: [PORT], met: false }], { needs: [{ identity: PORT, need_kind: "review", blocking: true }] }, unread), "Asks you for a review.", "the kind from the wait read's own needs");
+  assert.equal(said([{ kind: "need", needs: [PORT], met: false }], { needs: [{ identity: PORT, need_kind: "review", blocking: true }] }, unread), undefined, "no needs answer says it's the person's");
   assert.equal(said([{ kind: "need", needs: [PORT], met: false }], {}, unread), undefined, "no answer says its kind");
 
   const cases: [WaitItem, string | undefined][] = [
@@ -311,7 +311,7 @@ test("the whole wait lists unmet items, then met ones ending (done), each in lea
     ctx,
   );
   assert.deepEqual(w.items, ["Waiting on you: Ask Pick a port", WAIT_TASK, "Waiting on checks: build, lint (done)", "Waiting on: deploy-done (done)"]);
-  assert.equal(w.recorded, "Recorded 5m");
+  assert.equal(w.recorded, "Recorded 5 min");
   assert.equal(w.line, `Waiting on you: Ask Pick a port +1 more`);
 });
 

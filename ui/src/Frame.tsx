@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { SETTLE_MS } from "./cardPlace";
-import { ContextPanel } from "./ContextPanel";
-import { frameOf, listWidth, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, type FrameChoice } from "./frameShape";
+import { Covered } from "./covered";
+import { Folded } from "./folded";
+import { frameOf, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, USUAL, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
 import { pressed } from "./keys";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "./Menu";
+import { PANE, USUAL_PANE, paneOf, pressPane, readPane, writePane, type Covering, type PaneChoice } from "./paneShape";
+import { PaneButton, SidePane, type PaneTab } from "./SidePane";
 
 export type FrameStorage = Pick<Storage, "getItem" | "setItem">;
 
-// The name of the list's edge, which the arrow keys move.
+// The names of the list's edge and the pane's, which the arrow keys move.
 export const EDGE = "Width of the list";
+export const PANE_EDGE = "Width of the pane";
 
-// EDGE_STEP is how far one press of an arrow key moves the edge.
+// EDGE_STEP is how far one press of an arrow key moves an edge.
 const EDGE_STEP = 8;
 
 interface Props {
-  // root is the window's workspace, whose fold and width are remembered.
+  // root is the window's workspace, whose folds and widths are remembered.
   root: string | null;
   // storage keeps them across loads. Without one they last for this load.
   storage?: FrameStorage | undefined;
@@ -39,7 +43,16 @@ interface Props {
   // was one.
   list: (picked: () => boolean) => ReactNode;
   main: RefObject<HTMLElement | null>;
+  // pane is what the pane beside a conversation holds. Without one there's no
+  // pane and no button for it.
+  pane?: { tabs: readonly [PaneTab, ...PaneTab[]]; session: string } | undefined;
   children: ReactNode;
+}
+
+type Choice = FrameChoice & PaneChoice;
+
+function read(storage: FrameStorage, root: string | null): Choice {
+  return { ...readFrame(storage, root), ...readPane(storage, root) };
 }
 
 // The left side's parts, and where a press that put the list away came from.
@@ -50,12 +63,13 @@ type Gone = "picked" | "away";
 // it is that takes no second click. on is the title bar or the fold button when
 // they pressed it, and top where that was: while it's still there, a second click
 // lands on it again. It isn't when the page was scrolled, as when zoomed in on a
-// low window, and the bar leaves nothing to scroll.
+// low window, and the bar leaves nothing to scroll. pane says it was in the pane.
 interface Spot {
   x: number;
   y: number;
   on?: Element | undefined;
   top?: number | undefined;
+  pane?: boolean;
 }
 export const SPOT = 48;
 
@@ -63,44 +77,69 @@ function topOf(el: Element | undefined): number | undefined {
   return typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect().top : undefined;
 }
 
+function inPane(el: Element | null): boolean {
+  return el !== null && el.closest(".pane") !== null;
+}
+
 function windowWidth(): number {
   return typeof window === "undefined" || typeof window.innerWidth !== "number" ? Number.POSITIVE_INFINITY : window.innerWidth;
 }
 
 // Frame lays out the window: the title bar, the list or the bar of icons it
-// folds into, and the main area. It holds the window's width and what the
-// person chose, and is the only caller of frameOf.
+// folds into, the main area, and the pane beside a conversation. It holds the
+// window's width and what the person chose, and is the only component that asks
+// frameOf and paneOf for the shapes. paneOf builds on frameOf.
 //
 // The list stays mounted while it's folded, hidden from everyone, so its open
 // branches, what's typed in it and where it was scrolled to are still there.
 // The fold button is one element in every shape, which keeps its place on the
-// screen and the keyboard's focus.
-export function Frame({ root, storage, top, band, place, items, find, list, main, children }: Props) {
+// screen and the keyboard's focus. The main area stays mounted under a pane in its
+// place, so a conversation keeps where it was scrolled to and what's typed in it.
+export function Frame({ root, storage, top, band, place, items, find, list, main, pane: held, children }: Props) {
   const [width, setWidth] = useState(windowWidth);
-  const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : readFrame(storage, root) }));
-  // A window that moves to another workspace takes that one's fold and width.
+  const [kept, setKept] = useState(() => ({ root, choice: storage === undefined ? undefined : read(storage, root) }));
+  // A window that moves to another workspace takes that one's folds and widths.
   if (kept.root !== root) {
-    setKept({ root, choice: storage === undefined ? kept.choice : readFrame(storage, root) });
+    setKept({ root, choice: storage === undefined ? kept.choice : read(storage, root) });
   }
-  const choice: FrameChoice = kept.choice ?? { folded: false, width: LIST.usual };
+  const choice: Choice = kept.choice ?? { ...USUAL, ...USUAL_PANE };
   // asked is the person's wish to see the list where it has no room.
   const [asked, setAsked] = useState(false);
-  // drag is the list's width while its edge is being dragged.
-  const [drag, setDrag] = useState<number | null>(null);
-  const frame = frameOf(width, drag === null ? choice : { ...choice, width: drag }, asked);
+  // drag is the list's width while its edge is being dragged, and the width the
+  // pane beside the conversation was shown at as that began.
+  const [drag, setDrag] = useState<{ list: number; pane: number | undefined } | null>(null);
+  const [paneDrag, setPaneDrag] = useState<number | null>(null);
+  const now: Choice = { ...choice, width: drag?.list ?? choice.width, paneWidth: paneDrag ?? drag?.pane ?? choice.paneWidth };
+  const frame = frameOf(width, now, asked);
   if (asked && frame.room) {
     setAsked(false);
   }
   const over = frame.left === "over";
   const listShown = frame.left !== "bar";
 
+  // covering is why the pane has the conversation's place, while it does.
+  const [covering, setCovering] = useState<Covering>("none");
+  const pane = paneOf(width, now, covering);
+  if (covering === "opened" && pane.fits) {
+    setCovering("none");
+  }
+  const paneShown = held === undefined ? "none" : pane.shown;
+  const covered = paneShown === "over";
+  const beside = paneShown === "beside";
+
   const change = useCallback(
-    (next: Partial<FrameChoice>) => {
+    (next: Partial<Choice>) => {
       setKept({ root, choice: { ...choice, ...next } });
       // Only what changed is written: another window on the workspace may have
       // written the rest since this one read it.
-      if (storage !== undefined) {
+      if (storage === undefined) {
+        return;
+      }
+      if (next.folded !== undefined || next.width !== undefined) {
         writeFrame(storage, root, { ...readFrame(storage, root), ...next });
+      }
+      if (next.paneOpen !== undefined || next.paneWidth !== undefined) {
+        writePane(storage, root, { ...readPane(storage, root), ...next });
       }
     },
     [choice, root, storage],
@@ -108,13 +147,21 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
 
   const side = useRef<HTMLElement>(null);
   const fold = useRef<HTMLButtonElement>(null);
-  // focused says that the focus was on the left side as its shape began to
-  // change. What had it may be gone or hidden once the change is drawn.
+  // focused says that the focus was on the left side, in the main area or in the
+  // pane as the left side's shape began to change. What had it may be gone or
+  // hidden once the change is drawn, as Overview's search field is once the list
+  // is there, or under a list laid over it.
   const focused = useRef(false);
   const gone = useRef<Gone>("away");
   const noteFocus = useCallback(() => {
-    focused.current = side.current?.contains(document.activeElement) ?? false;
-  }, []);
+    const active = document.activeElement;
+    focused.current = [side, main].some((part) => part.current?.contains(active)) || inPane(active);
+  }, [main]);
+  // A resize that left the shape alone may have noted it long ago. A window that
+  // moves to another workspace has another view, and App places the focus there.
+  useLayoutEffect(() => {
+    focused.current = false;
+  }, [root]);
 
   const putAway = useCallback(
     (how: Gone) => {
@@ -127,6 +174,12 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     },
     [noteFocus, over],
   );
+  // uncover gives the conversation its place back, and says whether the pane
+  // had it. A pane that's gone with its conversation doesn't come back enlarged.
+  const uncover = useCallback(() => {
+    setCovering("none");
+    return covered;
+  }, [covered]);
 
   useEffect(() => {
     if (typeof window.addEventListener !== "function") {
@@ -158,9 +211,10 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   };
   useEffect(() => () => clearTimeout(clear.current), []);
   const topbar = useRef<HTMLElement>(null);
+  const paneButton = useRef<HTMLButtonElement>(null);
   const notePress = (event: MouseEvent) => {
     const on = [topbar, fold].find((part) => part.current?.contains(event.target as Node))?.current ?? undefined;
-    mine(event.detail === 0 ? "free" : { x: event.clientX, y: event.clientY, on, top: topOf(on) });
+    mine(event.detail === 0 ? "free" : { x: event.clientX, y: event.clientY, on, top: topOf(on), pane: inPane(event.target as Element) });
   };
 
   // The clear layer lies over the main area as long as the list does. rest is
@@ -218,8 +272,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       return;
     }
     side.current.style.width = `${listShown ? frame.list : frame.column}px`;
-    layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
-  }, [frame.column, frame.list, listShown]);
+    layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)${beside ? ` ${pane.width}px` : ""}`;
+  }, [frame.column, frame.list, listShown, beside, pane.width]);
 
   // After a change of shape that came by itself, as with the window's width, the
   // left side has something else under the pointer and takes no press for
@@ -242,10 +296,36 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     }
     focused.current = false;
     const active = document.activeElement;
-    if (active === null || active === document.body || inHidden(active)) {
+    // What the list is laid over is inert, and the browser takes the focus from
+    // it a little later.
+    const under = frame.left === "over" && (main.current?.contains(active) === true || inPane(active));
+    if (active === null || active === document.body || inHidden(active) || under) {
       (wasOver && gone.current === "picked" ? main : fold).current?.focus();
     }
   }, [frame.left, main]);
+
+  // The conversation that comes back from under the pane has something else under
+  // the pointer too, so it's covered as after a list that lay over it. The focus
+  // that was in a pane that folded, or in a conversation the pane now covers,
+  // goes to the title bar's button. Where that's gone too, App has moved on to
+  // another view and sees to it.
+  const drawnPane = useRef(paneShown);
+  const paneFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (drawnPane.current === paneShown) {
+      return;
+    }
+    const how = own.current;
+    if (drawnPane.current === "over" && (how === null || (how !== "free" && how.pane === true))) {
+      setRest(how ?? "all");
+    }
+    drawnPane.current = paneShown;
+    if (paneFocused.current || (paneShown === "over" && main.current?.contains(document.activeElement) === true)) {
+      paneButton.current?.focus();
+    }
+    paneFocused.current = false;
+  }, [paneShown, main]);
+
   // A press by key has a detail of 0 and lands on the control with the focus,
   // which hasn't moved.
   const guard = (event: MouseEvent) => {
@@ -255,14 +335,19 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     }
   };
 
-  // Escape puts the list away before it does anything else on the page. The
+  // Escape puts the list away before it does anything else on the page, and then
+  // goes back from the pane to the conversation. In a search field that holds
+  // something it empties that first (FindField.tsx). The
   // listener is there from the start, so it's asked before that of a prompt
   // which opened later. The key held down goes on repeating, and that does
   // nothing more. An Escape that ends the composing of a letter in the search
   // field is the keyboard's.
-  const escape = useRef(putAway);
+  const escape = useRef<(event: globalThis.KeyboardEvent) => boolean>(() => false);
   useLayoutEffect(() => {
-    escape.current = putAway;
+    escape.current = (event) => {
+      const text = (event.target as { value?: unknown } | null)?.value;
+      return putAway("away") || ((typeof text !== "string" || text === "") && uncover());
+    };
   });
   useEffect(() => {
     let held = false;
@@ -272,7 +357,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       }
       if (!event.repeat) {
         mine("free");
-        held = !event.defaultPrevented && !event.isComposing && escape.current("away");
+        held = !event.defaultPrevented && !event.isComposing && escape.current(event);
       }
       if (held) {
         event.preventDefault();
@@ -287,8 +372,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     if (shownPlace.current !== place) {
       shownPlace.current = place;
       putAway("picked");
+      uncover();
     }
-  }, [place, putAway]);
+  }, [place, putAway, uncover]);
 
   const toggle = () => {
     noteFocus();
@@ -331,20 +417,46 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const picked = useCallback(() => putAway("picked"), [putAway]);
-  // An item puts away a list that lies over what it leads to.
+  const picked = useCallback(() => {
+    const away = putAway("picked");
+    return uncover() || away;
+  }, [putAway, uncover]);
+  // An item puts away what lies over the place it leads to.
   const places = items.map((item) => ({
     ...item,
     onSelect: () => {
-      putAway("picked");
+      picked();
       item.onSelect();
     },
   }));
   const start = places.find((item) => item.name === "new");
 
+  const onPaneButton = () => {
+    const next = pressPane(width, choice, covering);
+    setCovering(next.covering);
+    if (next.paneOpen !== choice.paneOpen) {
+      change({ paneOpen: next.paneOpen });
+    }
+  };
+  // The pane beside the conversation keeps the width it's shown at while the
+  // person moves the list's edge, which stops where the conversation has its
+  // least. A window that narrowed the pane would otherwise give it what a
+  // narrower list leaves, and the list couldn't have that back.
+  const mostList = Math.min(LIST.max, width - (beside ? pane.width : GUTTER) - MAIN_LEAST);
+  const shownPane = drag !== null ? drag.pane : beside ? pane.width : undefined;
+  const paneNow = useRef(shownPane);
+  useLayoutEffect(() => {
+    paneNow.current = shownPane;
+  });
+  const dragList = useCallback((list: number | null) => setDrag(list === null ? null : { list, pane: paneNow.current }), []);
+  const moveList = (to: number) => change({ width: to, ...(shownPane !== undefined && shownPane < choice.paneWidth ? { paneWidth: shownPane } : {}) });
+
   return (
     <div className="layout" ref={layout} onClickCapture={notePress}>
-      <header className={over ? "topbar over" : "topbar"} ref={topbar} onClickCapture={() => void putAway("away")}>{top}</header>
+      <header className={over ? "topbar over" : "topbar"} ref={topbar} onClickCapture={() => void putAway("away")}>
+        {top}
+        {held !== undefined && <PaneButton open={paneShown !== "folded"} onPress={onPaneButton} button={paneButton} />}
+      </header>
       <aside className={`column tasks${frame.left === "list" ? "" : ` ${frame.left}`}${listShown && frame.list < LIST.usual ? " snug" : ""}${listShown && frame.list < NARROW ? " narrow" : ""}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
           <FoldButton folded={!listShown} onToggle={toggle} button={fold} />
@@ -369,32 +481,59 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
             <IconBar items={places} />
           </div>
         )}
-        {frame.left === "list" && <Edge width={frame.list} most={Math.min(LIST.max, width - GUTTER - MAIN_LEAST)} onDrag={setDrag} onSet={(to) => change({ width: to })} />}
+        {frame.left === "list" && <Edge name={EDGE} look="list-edge" width={frame.list} least={LIST.min} most={mostList} grows={1} onDrag={dragList} onSet={moveList} />}
       </aside>
       {band(over)}
-      {/* What the list covers can't be reached by the keyboard either. */}
-      <main className="column main sheet" ref={main} tabIndex={-1} inert={over}>
-        {children}
+      {/* What the list or the pane covers can't be reached by the keyboard either. */}
+      <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
+        <Covered value={over || covered}>
+          <Folded value={!listShown}>{children}</Folded>
+        </Covered>
       </main>
-      {/* This column holds nothing yet and takes no space (styles.css). */}
-      <aside className="column context">
-        <ContextPanel />
-      </aside>
+      {held !== undefined && paneShown !== "folded" && (
+        <SidePane
+          tabs={held.tabs}
+          session={held.session}
+          over={covered}
+          covered={over}
+          onSize={() => setCovering(covered ? "none" : "enlarged")}
+          onFocusGone={() => {
+            paneFocused.current = true;
+          }}
+          edge={<Edge name={PANE_EDGE} look="pane-edge" width={pane.width} least={PANE.least} most={pane.most} grows={-1} onDrag={setPaneDrag} onSet={(to) => change({ paneWidth: to })} />}
+        />
+      )}
       {veiled && <div className={spot === null ? "veil" : "veil spot"} key={spot === null ? "all" : "spot"} ref={veil} />}
     </div>
   );
 }
 
-// Edge is the list's right edge, which a drag or the arrow keys move. It
-// stops where the main area would get too narrow, so moving it never folds
-// the list. onDrag follows a drag, and onSet has the width it ended at.
-function Edge({ width, most, onDrag, onSet }: { width: number; most: number; onDrag: (width: number | null) => void; onSet: (width: number) => void }) {
-  // from is where a drag began: the pointer's place and the list's width.
-  const from = useRef<{ x: number; width: number } | null>(null);
+interface EdgeProps {
+  name: string;
+  // look is its class.
+  look: string;
+  width: number;
+  least: number;
+  most: number;
+  // grows is 1 for a part that gets wider to the right, and -1 to the left.
+  grows: 1 | -1;
+  onDrag: (width: number | null) => void;
+  onSet: (width: number) => void;
+}
+
+// Edge is the list's right edge or the pane's left one, which a drag or the
+// arrow keys move. It stops where the main area would get too narrow, so moving
+// it never folds what it belongs to. onDrag follows a drag, and onSet has the
+// width it ended at, when that's another one.
+function Edge({ name, look, width, least, most, grows, onDrag, onSet }: EdgeProps) {
+  // from is where a drag began: the pointer's place, the width, and the most it
+  // could be then. A narrower list can make room for the pane, and the same drag
+  // has to lead back.
+  const from = useRef<{ x: number; width: number; most: number } | null>(null);
   // A window that got too narrow takes the edge away in the middle of a drag.
   useEffect(() => () => onDrag(null), [onDrag]);
-  const within = (to: number) => Math.min(most, listWidth(to));
-  const at = (event: PointerEvent) => (from.current === null ? width : within(from.current.width + event.clientX - from.current.x));
+  const within = (to: number, limit = most) => Math.min(limit, Math.max(least, Math.round(to)));
+  const at = (event: PointerEvent) => (from.current === null ? width : within(from.current.width + grows * (event.clientX - from.current.x), from.current.most));
   // The width is written once, as the drag ends. A drag that's called off
   // leaves the width it began with.
   const end = (event: PointerEvent) => {
@@ -410,26 +549,28 @@ function Edge({ width, most, onDrag, onSet }: { width: number; most: number; onD
     }
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    const to = event.key === "ArrowLeft" ? width - EDGE_STEP : event.key === "ArrowRight" ? width + EDGE_STEP : event.key === "Home" ? LIST.min : event.key === "End" ? LIST.max : undefined;
+    const to = event.key === "ArrowLeft" ? width - grows * EDGE_STEP : event.key === "ArrowRight" ? width + grows * EDGE_STEP : event.key === "Home" ? least : event.key === "End" ? most : undefined;
     if (to !== undefined) {
       event.preventDefault();
-      onSet(within(to));
+      if (within(to) !== width) {
+        onSet(within(to));
+      }
     }
   };
   return (
     <div
-      className="list-edge"
+      className={look}
       role="separator"
       aria-orientation="vertical"
-      aria-label={EDGE}
-      aria-valuemin={LIST.min}
+      aria-label={name}
+      aria-valuemin={least}
       aria-valuemax={most}
       aria-valuenow={width}
       tabIndex={0}
       onKeyDown={onKeyDown}
       onPointerDown={(event) => {
         if (event.button === 0) {
-          from.current = { x: event.clientX, width };
+          from.current = { x: event.clientX, width, most };
           event.currentTarget.setPointerCapture(event.pointerId);
         }
       }}

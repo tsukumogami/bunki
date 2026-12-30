@@ -392,6 +392,20 @@ func TestAMakeAndARetryRunOnce(t *testing.T) {
 	}
 }
 
+// A start held back by niwa's version says so in the start form's own words,
+// not in those of a removal.
+func TestStartSentencesAreNotARemovals(t *testing.T) {
+	for _, c := range []struct{ got, want string }{
+		{NiwaMissingSentence, "bunki can't find niwa. " + howToGetNiwa},
+		{NiwaTooOldSentence, "bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + howToGetNiwa},
+		{NiwaNoAnswer, "niwa didn't answer in time. Try again in a moment."},
+	} {
+		if c.got != c.want {
+			t.Errorf("the start form says %q, want %q", c.got, c.want)
+		}
+	}
+}
+
 // The sentences for a niwa that's too old, or whose version can't be read, name
 // the version needed, and those two and the one for a missing niwa give the
 // app's own install command.
@@ -407,7 +421,7 @@ func TestNiwaSentencesSayHowToGetIt(t *testing.T) {
 	if want := "bunki can't find niwa. To install or update it, run this in a terminal: " + string(m[1]); NiwaMissingSentence != want {
 		t.Errorf("with niwa missing the sentence is %q, want %q", NiwaMissingSentence, want)
 	}
-	for _, s := range []string{NiwaTooOldSentence, NiwaUnknownSentence} {
+	for _, s := range []string{NiwaTooOldSentence, RemoveNiwaTooOldSentence, RemoveNiwaUnknownSentence} {
 		if !strings.Contains(s, "bunki needs niwa v"+niwarun.MinimumVersion+" or later. ") || !strings.HasSuffix(s, "run this in a terminal: "+string(m[1])) {
 			t.Errorf("%q doesn't name the version needed and end with the app's command %q", s, m[1])
 		}

@@ -157,10 +157,10 @@ func TestEndToEnd(t *testing.T) {
 		if len(fonts) != 4 {
 			t.Errorf("the page's stylesheet names %d font files, want 4", len(fonts))
 		}
-		// The served page reads the step and draws its line; where the line
-		// sits, under the header, is checked by ui/test/steps.test.tsx,
-		// which renders the page, since no browser runs here.
-		for _, want := range []string{"/steps", "last activity", "The workflow step can"} {
+		// The served page reads the steps and has the Steps tab; what the tab
+		// shows is checked by ui/test/steps.test.tsx, which renders the page,
+		// since no browser runs here.
+		for _, want := range []string{"/steps", "No workflow is running in this session.", "The workflow step can"} {
 			if !strings.Contains(script, want) {
 				t.Errorf("the served script doesn't hold %q", want)
 			}
@@ -279,7 +279,7 @@ func TestEndToEnd(t *testing.T) {
 		if !reflect.DeepEqual(doc, want) {
 			t.Fatalf("steps = %+v, want %+v", doc, want)
 		}
-		t.Logf("step line: %s %s last activity %s", doc.Runs[0].ID, doc.Runs[0].State, doc.Runs[0].LastActivity)
+		t.Logf("step: %s %s last activity %s", doc.Runs[0].ID, doc.Runs[0].State, doc.Runs[0].LastActivity)
 
 		resp, _ = fetch(t, "GET", base+"api/tasks/not-a-listed-task/steps", authed)
 		if resp.StatusCode != 404 {

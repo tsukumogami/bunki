@@ -47,6 +47,12 @@ func startOwnSession(t *testing.T, l fixture.Layout, data, workspace string, lib
 	listed := writeMarkSession(t, l, markSession{id: string(own.ID), name: filepath.Base(own.Instance), lines: []string{markPrompt, markReply}})
 	listed.DispatchID = string(own.DispatchID)
 	listSessions(t, l, []fixture.Listed{listed})
+	// A start through the page has no such gap, because start.go calls
+	// s.watch.Started(); this test starts the session past the page, so nothing
+	// tells the list, and a reading of it can have begun before niwa listed it.
+	r.waitFor("the session in the task list", func() bool {
+		return slices.ContainsFunc(r.list(t, r.cred).Tasks, func(e pagedata.TaskEntry) bool { return e.ID == r.id() })
+	})
 	r.waitIdle()
 	return r, stop
 }

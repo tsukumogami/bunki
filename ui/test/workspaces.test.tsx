@@ -14,10 +14,13 @@ import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORK
 import { FIND } from "../src/FindField";
 import { FRAME_KEY } from "../src/frameShape";
 import { DISMISS, FORGET, GO_ON } from "../src/MakeView";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import { NOT_READ } from "../src/NewTask";
+import { REMOVE_SESSION } from "../src/RemoveQuestion";
 import type { MakeRecord, TaskEntry, Workspace, Workspaces } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
+import { chooseIn } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -373,6 +376,86 @@ test("Make a workspace leads from the screen to its form, and isn't there while 
     await page.click(one(page.main, "chooser-make"));
     assert.equal(byClass(page.main, "chooser").length, 0);
     assert.equal(byClass(page.main, "new-task-form").length, 1);
+    // The form's own button for it is under More options, which is open then.
+    const more = one(page.main, "new-task-more");
+    assert.equal(byClass(more, "make-open").length, 1);
+    assert.equal(more.hasAttribute("open"), true, "the button it leads to is in sight");
+  });
+});
+
+// toMake follows the Workspaces screen's Make a workspace.
+async function toMake(page: Page): Promise<void> {
+  await page.click(one(page.root, "topbar-workspace"));
+  await page.click(one(page.main, "chooser-make"));
+}
+const moreOpen = (page: Page) => one(page.main, "new-task-more").hasAttribute("open");
+
+test("each visit by the screen's Make a workspace opens More options, also after the person closed it, and keeps what was written", async (t) => {
+  await withPage(t, {}, async (page) => {
+    await page.click(one(page.root, "rail-new"));
+    await page.type(page.field("new-task-text"), "a long job");
+    await toMake(page);
+    assert.equal(moreOpen(page), true);
+    assert.equal(page.text("new-task-text"), "a long job");
+    const more = one(page.main, "new-task-more");
+    Reflect.set(more, "open", false);
+    await page.send(more, new FakeEvent("toggle"));
+    assert.equal(moreOpen(page), false, "the person closed it");
+    await toMake(page);
+    assert.equal(moreOpen(page), true);
+    assert.equal(page.text("new-task-text"), "a long job");
+    await page.click(one(page.main, "make-open"));
+    assert.equal(byClass(page.main, "make-form").length, 1);
+  });
+});
+
+test("every New session leaves More options closed where a workspace is chosen, also after a visit that made none, and keeps what was written", async (t) => {
+  const ways: [string, number, (page: Page) => FakeElement | undefined][] = [
+    ["the list", 1280, (page) => one(page.root, "rail-new")],
+    ["the icon bar", 480, (page) => byClass(page.root, "icon-item").find((e) => e.getAttribute("aria-label") === "New session")],
+    ["Overview", 1280, (page) => elements(one(page.main, "overview")).find((e) => e.localName === "button" && e.textContent === "New session")],
+  ];
+  for (const [way, width, button] of ways) {
+    const core = new Core();
+    if (way === "Overview") {
+      core.tasks = [];
+    }
+    await withPage(t, { core, width }, async (page) => {
+      const press = async () => {
+        await page.click(one(page.root, "wordmark"));
+        await page.click(button(page));
+      };
+      await press();
+      assert.equal(moreOpen(page), false, way);
+      await page.type(page.field("new-task-text"), "a long job");
+      await toMake(page);
+      assert.equal(moreOpen(page), true, way);
+      await press();
+      assert.equal(moreOpen(page), false, `${way}, after a visit`);
+      assert.equal(page.text("new-task-text"), "a long job", way);
+    });
+  }
+});
+
+test("the screen's Make a workspace brings the form's into view, and a second click right after it presses nothing there", async (t) => {
+  await withPage(t, {}, async (page) => {
+    const brought: string[] = [];
+    Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement) {
+      brought.push(`${this.className}, ${one(page.main, "new-task-more").hasAttribute("open") ? "in the open part" : "out of sight"}`);
+    });
+    try {
+      await toMake(page);
+    } finally {
+      Reflect.deleteProperty(FakeElement.prototype, "scrollIntoView");
+    }
+    assert.deepEqual(brought, ["make-open, in the open part"]);
+    const second = new FakeEvent("click", { detail: 2, timeStamp: performance.now() });
+    await page.send(one(page.main, "make-open"), second);
+    assert.equal(byClass(page.main, "make-form").length, 0, "the second click is dropped");
+    assert.equal(second.defaultPrevented, true, "so More options doesn't close under it either");
+    // A key's click counts none, and is meant for what has the focus.
+    await page.send(one(page.main, "make-open"), new FakeEvent("click", { detail: 0, timeStamp: performance.now() }));
+    assert.equal(byClass(page.main, "make-form").length, 1);
   });
 });
 
@@ -792,6 +875,16 @@ function withRobin(): Core {
   return core;
 }
 
+test("while a choice in More options is needed New session opens it again, though the person left the form", async (t) => {
+  await withPage(t, { core: withRobin() }, async (page) => {
+    await chooseRobin(page);
+    assert.equal(moreOpen(page), true);
+    await page.click(one(page.root, "wordmark"));
+    await page.click(one(page.root, "rail-new"));
+    assert.equal(moreOpen(page), true);
+  });
+});
+
 // chooseRobin picks it in heron's form.
 async function chooseRobin(page: Page): Promise<void> {
   await page.click(one(page.root, "rail-new"));
@@ -861,10 +954,10 @@ test("a removal that ends after the workspace changed leaves the session opened 
   core.held.set("POST /api/tasks/h-one/remove", late.until);
   await withPage(t, { core }, async (page) => {
     await page.session("h-one");
-    await page.click(one(page.root, "remove-session"));
+    await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
     const asks = elements(page.root).find((e) => e.getAttribute("role") === "alertdialog");
     assert.ok(asks);
-    await page.click(elements(asks).find((e) => e.localName === "button" && e.textContent === "Remove session"));
+    await page.click(elements(asks).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION));
     assert.equal(core.posts.length, 1);
     await page.change(WREN);
     await page.session("w-one");

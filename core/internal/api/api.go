@@ -36,6 +36,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/internal/waits"
 	"github.com/tsukumogami/bunki/core/internal/watch"
 )
@@ -63,8 +64,12 @@ const (
 // couldn't be read, so bunki can't tell whether niwa acted.
 const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session list before trying again."
 
-// ConversationSource reads a window of one task's conversation.
-type ConversationSource = conversation.Source
+// ConversationSource reads a window of one task's conversation, and the text of one
+// of its calls, with where the call is now. transcript.Source is the real one.
+type ConversationSource interface {
+	conversation.Source
+	CallText(ctx context.Context, t tasks.Task, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace)
+}
 
 // Messenger sends a message to a task through niwa, as it is or after
 // stopping the task's turn. niwarun.Runner is the real one.
@@ -92,6 +97,12 @@ type Server struct {
 	listSlots     chan struct{}
 	page          fs.FS
 	convSlots     chan struct{}
+
+	// callSlot is the one place for reads of a call's text, apart from convSlots so
+	// that they never hold a conversation up (calls.go). callLimit is how long a
+	// request for one may take, callTextLimit unless a test sets it.
+	callSlot  chan struct{}
+	callLimit time.Duration
 
 	// life is the context the server runs under, set by HTTPServer. When it
 	// ends, every request and every task-list, steps and needs read in flight is
@@ -275,6 +286,8 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		conversations: cs,
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
+		callSlot:      make(chan struct{}, 1),
+		callLimit:     callTextLimit,
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newNeedReads(),
 		contents:      newNeedContents(),
@@ -360,6 +373,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/agents", s.taskAgents)
 	mux.HandleFunc("GET /api/tasks/{id}/agents/{agent}/conversation", s.agentConversation)
+	mux.HandleFunc("GET /api/tasks/{id}/calls/{call}", s.callText)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
 	mux.HandleFunc("GET /api/tasks/{id}/wait", s.taskWait)
@@ -853,6 +867,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
 			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)
+			s.watch.NoteCalls(t, "", transcript.Places(calls))
 			if h != nil {
 				// Before the lines: a request that ends in between then
 				// shows as its line too, and never as neither.
@@ -944,12 +959,12 @@ func (s *Server) Watch(ctx context.Context) {
 // readTalk reads a session's conversation for the watch loop, as the
 // conversation route does, without what the entry of the session itself has:
 // its card, its question and its notice.
-func (s *Server) readTalk(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+func (s *Server) readTalk(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.CallPlace) {
 	doc, calls := s.conversations.ConversationWithCalls(ctx, t, w)
 	if h, owned := s.holder(t.Entry.ID); h != nil {
 		doc = conversation.Place(ctx, s.conversations, t, doc, calls, s.linesOf(h, owned, t.Entry.ID))
 	}
-	return doc
+	return doc, transcript.Places(calls)
 }
 
 // talkLines tells the permission lines readTalk would put in a session's

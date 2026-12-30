@@ -263,7 +263,7 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
     ".main:has(.conversation) > .conversation": "overflow-y: auto; scroll-padding-bottom: 2.5rem",
     // So its parts stand at their full height, with nothing cut off.
-    ".conversation-top, .conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
+    ".conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
     // The messages take up the empty room, and never less than they need.
     ".conversation-view": "flex: 1 0 auto; min-height: 0",
     ".conversation-column": "display: flex; flex-direction: column",
@@ -283,8 +283,9 @@ export function readSheet(css: string, file: string): Sheet {
     // Nothing here asks about these, so readSheet leaves them out:
     // - what LOW_RULES lists;
     // - the room and the sheet's corners in a narrow or a low window;
-    // - the shadows of what floats, in the dark setting, which are boxes before
-    //   and after it, and no element's;
+    // - the shadows of what floats (the menu, the words over the header, the
+    //   removal question), in the dark setting, which are boxes before and after
+    //   it, and no element's;
     // - motion, and a pointer that doesn't hover, since the tests ask with one
     //   that does. The rules under "(hover: none), (any-pointer: coarse)" are
     //   left out only because rail.test.tsx reads them, so neither goes without
@@ -296,7 +297,7 @@ export function readSheet(css: string, file: string): Sheet {
       const room = /^\(max-(width|height): \d+px\)$/.test(node.media) && node.declarations.every((d) => /^(padding-(left|right)|margin-bottom|border-bottom-(left|right)-radius)$/.test(d.property));
       const shadows =
         node.media === "(prefers-color-scheme: dark)" &&
-        node.selectors.every((text) => /::(before|after)$/.test(text) && readSelector(text) === null) &&
+        node.selectors.every((text) => /^\.(more-menu|head-tip|remove-card)::(before|after)$/.test(text)) &&
         node.declarations.every((d) => /^(box-shadow|opacity)$/.test(d.property));
       if (!low && !room && !shadows && node.media !== "(prefers-reduced-motion: reduce)" && node.media !== "(hover: none)" && node.media !== "(hover: none), (any-pointer: coarse)") {
         throw new Error(`${file}: ${node.selectors.join(", ")} { ${node.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} } under @media ${node.media} is outside what this reads`);
