@@ -138,9 +138,9 @@ on: <event>", or "Waiting on: <kind>". More unmet items add " +N more"; a line
 past 120 characters is cut to 120 ending "...", never inside an escape; koto's
 text is plain text with control, bidirectional and invisible characters
 escaped (R2). A harness hold keeps its words and "Waiting on you"; a dialog
-tagged with a need reads that need's line (R3). A selected session's header
-lists the items, unmet first, met ones with " (done)", at most eight with a
-"+N more" line for the rest, then "Recorded 5m" (R4). The mark follows the wait (R5): a `need` lead reads "Waiting on you",
+tagged with a need reads that need's line (R3). The end of a selected
+session's conversation lists the items, unmet first, met ones with " (done)", at most eight with a
+"+N more" line for the rest, then "Recorded 5 min" (R4). The mark follows the wait (R5): a `need` lead reads "Waiting on you",
 a `next-instruction` lead or an owner's-turn stop reads "Your turn" (both
 gold), any other armed wait reads a new "Waiting" mark, an unarmed stop reads
 a new "Unarmed" mark in the fault colour, and can't tell keeps the harness
@@ -594,7 +594,7 @@ the name with a listed task, else koto's name, and "Waiting on N sessions"
 for more than one. `cutLine(s, 120)` counts code points, treats each `\u`
 escape as one unit and ends a cut line in "..." at exactly 120. `items` (R4)
 lists the items in R2's words, unmet first, then met with " (done)", each
-group in lead order, the first eight (`HEADER_ITEMS`) and then one "+N
+group in lead order, the first eight (`WAIT_ITEMS`) and then one "+N
 more" line counting the rest, and `recorded` is "Recorded " and the band's age form of
 `recorded_at`.
 
@@ -942,7 +942,7 @@ drew.
   `StopMark`.
 - `ui/src/TaskList.tsx`, `SessionTree.tsx`, `Conversation.tsx`, `Band.tsx`,
   `Home.tsx` and `NeedItem.tsx`: lines, marks, the collapsed node's unarmed
-  count, the header's full list, the stop marks and "Notifications are off".
+  count, the selected session's full list, the stop marks and "Notifications are off".
 - `ui/src/App.tsx`: the rail memo `{arranged, waits, band}`, the pollers,
   and an optional `bridge` prop (injected as `workspace` is) that sends
   `observe` and `listed` and takes `onSelect` and `onNotificationsOff`. With

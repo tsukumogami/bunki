@@ -114,6 +114,12 @@ var reads = []struct {
 	}, func(string) string {
 		return "decisions|content|read|--|" + testNeed + "|"
 	}, func(string) string { return "/" }, ContentMaxAnswer},
+	{"History", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := NewNeedID(testNeed)
+		return r.History(ctx, id)
+	}, func(string) string {
+		return "decisions|history|--|" + testNeed + "|"
+	}, func(string) string { return "/" }, HistoryMaxAnswer},
 	{"WaitByHarness", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
 		id, _ := niwarun.NewSessionID(testSession)
 		return r.WaitByHarness(ctx, HarnessIDFor(id))
@@ -457,7 +463,7 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 			bin := fakeKoto(t, "trap '' TERM\nsleep 30 &\necho $! > "+pidFile+"\nwait\n")
 			began := time.Now()
 			ctx := context.Background()
-			if read.name == "Needs" || read.name == "Content" {
+			if read.name == "Needs" || read.name == "Content" || read.name == "History" {
 				// Its own limit is too long to wait for, so ctx ends first; the
 				// kill is the same.
 				var cancel context.CancelFunc

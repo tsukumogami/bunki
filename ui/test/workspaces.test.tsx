@@ -14,10 +14,13 @@ import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORK
 import { FIND } from "../src/FindField";
 import { FRAME_KEY } from "../src/frameShape";
 import { DISMISS, FORGET, GO_ON } from "../src/MakeView";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import { NOT_READ } from "../src/NewTask";
+import { REMOVE_SESSION } from "../src/RemoveQuestion";
 import type { MakeRecord, TaskEntry, Workspace, Workspaces } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
+import { chooseIn } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -951,10 +954,10 @@ test("a removal that ends after the workspace changed leaves the session opened 
   core.held.set("POST /api/tasks/h-one/remove", late.until);
   await withPage(t, { core }, async (page) => {
     await page.session("h-one");
-    await page.click(one(page.root, "remove-session"));
+    await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
     const asks = elements(page.root).find((e) => e.getAttribute("role") === "alertdialog");
     assert.ok(asks);
-    await page.click(elements(asks).find((e) => e.localName === "button" && e.textContent === "Remove session"));
+    await page.click(elements(asks).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION));
     assert.equal(core.posts.length, 1);
     await page.change(WREN);
     await page.session("w-one");

@@ -12,11 +12,15 @@ import { Conversation, REQUEST, SENT, THE_SESSION } from "../src/Conversation";
 import { COPIED } from "../src/HandOffNotice";
 import { COPIED_MS, MESSAGE_COPY_FAILED } from "../src/MessageTools";
 import { PermissionCard } from "../src/PermissionCard";
+import { REMOVE_UNKNOWN, RemoveNotice } from "../src/RemoveQuestion";
+import { PRESENCE_FAILED } from "../src/presence";
 import { DAY_CHECK_MS } from "../src/times";
 import { askWords } from "../src/toolWords";
 import type { Conversation as ConversationDoc, Item } from "../src/types";
-import { all, readMarkup, readSheet } from "./cascade";
+import type { SessionWait } from "../src/waits";
+import { all, readMarkup, readSheet, type El } from "./cascade";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { WholeHeader } from "./wholeheader";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -196,6 +200,131 @@ test("the row with the time and Copy takes its room always, and shows on the mes
     assert.ok(shown.includes(`${kind}:focus-within > .message-tools`), kind);
   }
 });
+
+// sizeRules is the stylesheet at a window size, for the reader above: every rule
+// with no condition, and those whose condition on the size holds there. A rem is
+// 16 pixels.
+function sizeRules(width: number, height: number): string {
+  const holds = (media: string) =>
+    media.split(",").some((all) =>
+      all.split(" and ").every((one) => {
+        const [, side, limit, unit] = /^\s*\(max-(width|height): ([\d.]+)(px|rem)\)\s*$/.exec(one) ?? [];
+        return side !== undefined && (side === "width" ? width : height) <= Number(limit) * (unit === "rem" ? 16 : 1);
+      }),
+    );
+  return readStylesheet(css, STYLES)
+    .flatMap((n) => (n.type === "rule" && (n.media === null || holds(n.media)) ? [`${n.selectors.join(", ")} { ${n.declarations.map((d) => `${d.property}: ${d.value};`).join(" ")} }`] : []))
+    .join("\n");
+}
+
+const TOKENS = readFileSync("src/tokens.css", "utf8");
+
+// lower is the pixels a style gives an element's lower side as margin or padding.
+function lower(style: Map<string, string>, side: "margin" | "padding"): number {
+  const all = style.get(side);
+  const own = style.get(`${side}-bottom`);
+  assert.ok(all === undefined || own === undefined, `${side} is set twice, which this doesn't read`);
+  const parts = (all ?? "0").split(/\s+/);
+  const value = (own ?? parts[2] ?? parts[0] ?? "").replace(/^var\((--[\w-]+)\)$/, (_, name: string) => new RegExp(`^\\s*${name}: ([^;]+);`, "m").exec(TOKENS)?.[1] ?? "");
+  const px = /^(-?[\d.]+)(px)?$/.exec(value);
+  assert.ok(px !== null && (px[2] === "px" || Number(px[1]) === 0), `${side}: ${value} isn't in pixels`);
+  return Number(px[1]);
+}
+
+// This adds the room up from the styles and lays nothing out, so it's no proof
+// that the page doesn't scroll: only a browser shows that. The reason for it is
+// that what reaches below the padding of the box that scrolls makes it scroll,
+// with a bar where bars take room, though everything in it is in view.
+for (const [width, height] of [[1200, 800], [480, 800]] as const) {
+  test(`the styles leave the column enough room for the row under its last message: ${width}x${height}`, () => {
+    const sheet = readSheet(sizeRules(width, height), STYLES);
+    for (const id of ["p1", "m1", "c1"]) {
+      const last = TALK.slice(0, TALK.findIndex((item) => item.id === id) + 1);
+      const root = readMarkup(renderToStaticMarkup(<body>{show(last)}</body>));
+      const li = all(root).filter((e) => e.attrs.has("data-item")).at(-1);
+      const row = li?.children.at(-1);
+      assert.ok(row !== undefined && li?.attrs.get("data-item") === id && row.classes.has("message-tools"), `${id} is last, with its row`);
+      let room = lower(sheet.style(row), "margin");
+      let box = row.parent;
+      while (box !== null && !box.classes.has("conversation-column")) {
+        const own = lower(sheet.style(box), "margin") + lower(sheet.style(box), "padding");
+        // The flow is as high as the column before any room of its own, which would make it higher.
+        assert.ok(own === 0 || !box.classes.has("conversation-flow"), "the flow has room at its lower end");
+        room += own;
+        box = box.parent;
+      }
+      assert.ok(box !== null, "the column holds the messages");
+      room += lower(sheet.style(box), "padding");
+      assert.ok(room >= 0, `${id}: its row reaches ${-room} pixels below the column's room`);
+    }
+  });
+}
+
+// scrollers are the elements of what stands over the messages that the styles, at
+// a window size, give a scroll of their own or a height that cuts them off. The
+// three lines of a long reason are cut on purpose: its button shows the rest.
+function scrollers(rules: string, root: El): string[] {
+  const sheet = readSheet(rules, STYLES);
+  const top = all(root).filter((e) => e.classes.has("conversation-head") || e.classes.has("conversation-top"));
+  assert.equal(top.length, 2, "the header and the lines under it");
+  return top.flatMap((e) => [e, ...all(e)]).flatMap((e) => {
+    const style = sheet.style(e);
+    const name = [...e.classes].join(".") || e.tag;
+    const scrolls = ["overflow", "overflow-x", "overflow-y"].filter((p) => /auto|scroll/.test(style.get(p) ?? ""));
+    const cuts = ["height", "max-height"].filter((p) => e.classes.has("conversation-top") && (style.get(p) ?? "none") !== "none");
+    return [...scrolls, ...cuts].map((p) => `${name} { ${p}: ${style.get(p)} }`);
+  });
+}
+
+// Every line that can stand over the messages, all at once, each at its longest.
+const LONG_NAME = "a name as long as they get ".repeat(5);
+const LONG_WAIT = { mark: "waiting", line: "Waiting on checks: ".padEnd(120, "x"), items: Array.from({ length: 9 }, (_, i) => `Waiting on ${i} `.padEnd(120, "x")), recorded: "Recorded 5 min", stale: true } as unknown as SessionWait;
+const everyLine = (
+  <body>
+    <WholeHeader
+      name={LONG_NAME}
+      mark="your_turn"
+      wait={LONG_WAIT}
+      steps={{ status: "running", runs: [{ id: "r", state: "running_the_tests_of_every_package", last_activity: at(9, 9, 1) }] }}
+      presenceFailed
+      unlisted
+      loading
+      notice={
+        <>
+          <RemoveNotice state="refused" sentence={"The session wasn't removed. ".repeat(9)} reason={<p className="detail cut-text">{"one line of the reason\n".repeat(170)}</p>} />
+          <RemoveNotice state="unknown" />
+        </>
+      }
+    />
+  </body>
+);
+
+// This adds up the styles and lays nothing out, so it says only that no rule gives
+// a part a scroll of its own: a browser has to show how tall the lines get.
+for (const [width, height] of [[1280, 800], [480, 800]] as const) {
+  test(`adding up the styles, nothing over the messages scrolls by itself or is cut off, with every line there at its longest: ${width}x${height}`, () => {
+    const root = readMarkup(renderToStaticMarkup(everyLine));
+    const said = renderToStaticMarkup(everyLine);
+    for (const words of [LONG_NAME, LONG_WAIT.line ?? "", PRESENCE_FAILED, REMOVE_UNKNOWN, "no longer listed", "Loading..."]) {
+      assert.ok(said.includes(renderToStaticMarkup(<>{words}</>)), words);
+    }
+    const rules = sizeRules(width, height);
+    assert.deepEqual(scrollers(rules, root), []);
+    for (const part of [".conversation-top", ".head-lines", ".remove-notice", ".conversation-head"]) {
+      assert.ok(scrollers(`${rules}\n${part} { overflow-y: auto; }`, root).length > 0, `a planted scroll on ${part} is found`);
+    }
+    assert.equal(scrollers(`${rules}\n.conversation-top { max-height: 30%; }`, root).length, 1, "and a planted height");
+    // The reason stops after three lines, or a long one would stand over the messages whole.
+    const reason = all(root).find((e) => e.classes.has("cut-text"));
+    assert.ok(reason !== undefined, "the reason is drawn");
+    const style = readSheet(rules, STYLES).style(reason);
+    assert.deepEqual(
+      ["display", "-webkit-box-orient", "-webkit-line-clamp", "overflow"].map((p) => style.get(p)),
+      ["-webkit-box", "vertical", "3", "hidden"],
+      "the reason isn't cut after three lines",
+    );
+  });
+}
 
 test("an outcome's time keeps its place after the words, however long they are, and shows on the line under the pointer or with the focus", () => {
   const root = readMarkup(renderToStaticMarkup(<body>{show(TALK)}</body>));

@@ -4,7 +4,18 @@
 # hosted macOS runner happens for a few seconds after a copy out of a mounted
 # image or right after a detach. A busy try waits HDIUTIL_RETRY_WAIT seconds
 # (3 unless set) and runs the same command again, up to HDIUTIL_RETRY_ATTEMPTS
-# tries in all (5 unless set). Any other failure isn't retried.
+# tries in all (5 unless set); a detach can differ, as below. Any other failure
+# isn't retried.
+#
+# A busy detach can have unmounted the image and left its disk attached, and
+# then the next try finds nothing at the mount point. So a detach, whose mount
+# point has to be the last argument, first notes which image is mounted there.
+# When hdiutil info lists that image right before a later try, on the same disk
+# but not mounted there any more, that try detaches the disk, never with -force.
+# A detach that still fails after a busy try is a success when hdiutil info
+# lists neither the image nor its disk any more, and stderr says so. When
+# hdiutil info can't be read, or listed no image there at the start, a detach
+# is like any other command.
 #
 # hdiutil's output passes through unchanged, so `info=$(hdiutil-retry.sh info)`
 # reads what hdiutil printed. When the command fails for good, this adds to
@@ -62,19 +73,108 @@ show_state() {
   fi
 }
 
+# images prints a line for each image hdiutil info lists and each of its disks:
+# the image's first disk, its path, the disk the line is about and where that
+# is mounted, with a tab between them. It fails when hdiutil info does, and
+# when that doesn't list as many images as it says there are, each with a disk.
+# With no image attached hdiutil info gives no number, only its framework and
+# driver lines.
+images() {
+  local said
+  said=$(hdiutil info 2> /dev/null) || return 1
+  awk -F '\t' -v OFS='\t' '
+    /./ { lines++ }
+    /^framework +: / { framework = 1 }
+    /^driver +: / { driver = 1 }
+    /^images +: / { says = $0; sub(/^images +: /, "", says); counted = 1 }
+    /^image-path +: / {
+      if (found && disk == "") bare = 1
+      path = $0; sub(/^image-path +: /, "", path); disk = ""; found++
+      print "", path, "", ""
+    }
+    /^\/dev\/disk[0-9]/ { if (disk == "") disk = $1; print disk, path, $1, $3 }
+    END {
+      if (found && disk == "") bare = 1
+      if (counted) exit !(says ~ /^[0-9]+$/ && says + 0 == found + 0 && !bare)
+      exit !(framework && driver && lines == 2)
+    }
+  ' <<< "$said"
+}
+
+# The image a detach is about, once it's known: its first disk, its path, and
+# where it was mounted, in hdiutil info's own words.
+disk=""
+path=""
+mounted=""
+note_image() {
+  local place=$1 real=$1 all noted
+  # hdiutil info can name a mount point by its resolved path.
+  if [ -d "$place" ]; then
+    real=$(cd "$place" && pwd -P) || real=$place
+  fi
+  all=$(images) || return 0
+  noted=$(PLACE=$place REAL=$real awk -F '\t' -v OFS='\t' '
+    $4 != "" && ($4 == ENVIRON["PLACE"] || $4 == ENVIRON["REAL"]) && !seen++ { print $1, $2, $4 }
+  ' <<< "$all")
+  IFS=$'\t' read -r disk path mounted <<< "$noted" || true
+}
+
+# look_for_image says "unmounted" when the noted image is on the noted disk but
+# not mounted where it was, "gone" when neither is listed, and "other" for
+# everything else, such as another image on that disk.
+look_for_image() {
+  local all
+  if [ -z "$disk" ] || ! all=$(images); then
+    echo other
+    return
+  fi
+  IMAGE_DISK=$disk IMAGE_PATH=$path MOUNTED=$mounted awk -F '\t' '
+    $1 == ENVIRON["IMAGE_DISK"] && $2 == ENVIRON["IMAGE_PATH"] { both = 1 }
+    $1 == ENVIRON["IMAGE_DISK"] || $3 == ENVIRON["IMAGE_DISK"] || $2 == ENVIRON["IMAGE_PATH"] { either = 1 }
+    $4 == ENVIRON["MOUNTED"] { still = 1 }
+    END { print (both && !still) ? "unmounted" : (either ? "other" : "gone") }
+  ' <<< "$all"
+}
+
+# end_if_gone ends with success when a detach that failed left nothing.
+end_if_gone() {
+  if [ "$(look_for_image)" = gone ]; then
+    echo "hdiutil-retry: hdiutil info doesn't list $path any more, so it's detached" >&2
+    exit 0
+  fi
+}
+
+if [ "$1" = detach ] && [ "$#" -gt 1 ]; then
+  note_image "${!#}"
+fi
+
+given=("$@")
 try=1
 while :; do
+  if [ "$try" -gt 1 ]; then
+    # Right before the try: a disk's number can go to another image.
+    if [ "$(look_for_image)" = unmounted ]; then
+      echo "hdiutil-retry: $path is unmounted but still attached, so this try detaches $disk" >&2
+      set -- detach "$disk"
+    else
+      set -- "${given[@]}"
+    fi
+  fi
   code=0
   hdiutil "$@" || code=$?
   if [ "$code" -eq 0 ]; then
     exit 0
   fi
   if [ "$code" -ne 16 ]; then
+    if [ "$try" -gt 1 ]; then
+      end_if_gone
+    fi
     echo "hdiutil-retry: hdiutil $* failed with exit $code" >&2
     show_state
     exit "$code"
   fi
   if [ "$try" -ge "$attempts" ]; then
+    end_if_gone
     echo "hdiutil-retry: hdiutil $* failed with exit 16 after $try tries, the image still busy" >&2
     show_state
     exit 16

@@ -263,7 +263,8 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // changed and made up for each other, and as each press on the card begins,
 // for a move the page hasn't drawn yet.
 //
-// The Remove prompt's cover relies on this too, with no buttons inside: all it
+// The cover left where something was pressed (pressCover.tsx) relies on this
+// too, with no buttons inside: all it
 // gets is that presses are dropped for SETTLE_MS after it appears. It must hold
 // no button whose class starts with "permission-", or that button would be
 // measured and given room like a card's.
