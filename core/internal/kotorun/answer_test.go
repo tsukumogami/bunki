@@ -270,8 +270,8 @@ func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
 		"https://h.invalid/%4Dade-up-box":    {"%4Dade-up-box": true, "in Made-up-box": true, "in made-up-box": true, "desk": false},
 		"https://h.invalid/%C3%89made-up":    {"in Émade-up": true, "desk": false},
 		"https://u:%4Dade-up-w%@h.invalid/":  {"with %4Dade-up-w%": true, "desk": false},
-		// The capital comes out of an escape, and what's undone can't be undone again: only
-		// looking for it in small letters as it is finds it.
+		// Undone, this ends in a bare %, which can't be undone a second time. So only a
+		// comparison in small letters, without undoing it again, finds it.
 		"https://h.invalid/x%2F%4Dade-up-w%25": {"with Made-up-w%": true, "desk": false},
 		"s.invalid/account-0123":               {"on s.invalid": true, "in account-0123": true, "desk": false},
 		"//s.invalid/x":                        {"on s.invalid": true, "desk": false},

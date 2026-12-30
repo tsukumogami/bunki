@@ -13,7 +13,7 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { NeedsResult } from "../src/api";
 import { useAskStates, useShownTrees } from "../src/askStates";
 import { SETTLE_MS, usePointer } from "../src/cardPlace";
-import { COPIED, COPY_FAILED, type Clipboard } from "../src/HandOffNotice";
+import type { Clipboard } from "../src/HandOffNotice";
 import type { NeedsBand, NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
 import { needContent } from "../src/needContent";
 import { NEEDS_CYCLE_MS, NEEDS_OLD_MS, NeedsPoller, type Clock } from "../src/needsPoll";
@@ -418,14 +418,14 @@ test("a double-click on Copy copies the command as it's shown, and does nothing 
     assert.deepEqual(clipboard.texts, [COMMAND, COMMAND]);
     assert.equal(shown, COMMAND, "what's copied is what's there to read");
     assert.deepEqual(elements(entry), before, "its answer has its place already, so no button moves");
-    assert.deepEqual(byClass(entry, "ask-copied").map((e) => e.textContent), [COPIED, ""]);
+    assert.deepEqual(byClass(entry, "ask-copied").map((e) => e.textContent), ["Copied.", ""]);
 
     await click(named(entry, "Copy /shirabe:pending"));
     assert.equal(clipboard.texts[2], "/shirabe:pending");
-    assert.deepEqual(byClass(entry, "ask-copied").map((e) => e.textContent), ["", COPIED]);
+    assert.deepEqual(byClass(entry, "ask-copied").map((e) => e.textContent), ["", "Copied."]);
     clipboard.refuses = true;
     await click(copy);
-    assert.deepEqual(byClass(entry, "ask-copied").map((e) => e.textContent), [COPY_FAILED, ""]);
+    assert.deepEqual(byClass(entry, "ask-copied").map((e) => e.textContent), ["Couldn't copy. Select the command and copy it.", ""]);
   });
 });
 
