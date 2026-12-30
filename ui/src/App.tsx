@@ -24,7 +24,7 @@ import { FIND, FindField, useFind } from "./FindField";
 import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
 import { inHidden } from "./hidden";
-import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, withoutAnswered, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, concerns, lineageRoots, needsBand, needsTops, offList, placementOf, railOrder, shortFor, useLineage, whileChoosing, withoutAnswered, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { answerable, QuestionSlot } from "./QuestionCard";
@@ -420,8 +420,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Which questions the person has open and has answered, kept here so that it
   // outlives the screen that shows them. One that's answered waits no more, though
   // koto's list may hold it for a few seconds yet.
+  // Once the list lacks it that's over: koto can open a question again, and it waits then.
   const asks = useAskStates(root);
-  const { settled } = asks;
+  const { settled, change: changeAsk } = asks;
+  useEffect(() => {
+    if (list !== null && !choosing) {
+      offList(arranged, needs, settled).forEach((identity) => changeAsk(identity, { settled: undefined }));
+    }
+  }, [list, choosing, arranged, needs, settled, changeAsk]);
   // A list that came with a problem may lack a session that waits, unless the
   // problem is another workspace's.
   const listShort = list !== null && shortFor(list.problems, root);

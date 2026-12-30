@@ -6,7 +6,8 @@ import type { Need, ShownText } from "./types";
 // AskState is what the person did to one ask: opened it, had its shortened
 // texts shown whole, what came of the last Copy in it, and how far answering it
 // is. look is whether bunki can hand an answer over; it's there once bunki-core
-// was asked. settled says that a press answered the ask or found it closed.
+// was asked. settled says that a press answered the ask or found it closed, until koto's
+// list lacks it (offList in lineage.ts).
 export interface AskState {
   open: boolean;
   all: boolean;

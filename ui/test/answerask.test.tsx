@@ -12,7 +12,7 @@ import { App } from "../src/App";
 import { NO_UNDO } from "../src/AskAnswer";
 import { SETTLE_MS } from "../src/cardPlace";
 import { useAskStates, type AskState } from "../src/askStates";
-import type { BandTree } from "../src/lineage";
+import { arrange, offList, type BandTree, type TreeRead } from "../src/lineage";
 import { askedOf, COPY_COMMAND, COPY_PENDING, NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
 import type { Need, Needs, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -1474,4 +1474,65 @@ test("a press that's turned down for the page's credential leaves the card as it
       assert.equal(place(root), said, "what was said of the first answer is back");
     }),
   );
+});
+
+test("an answered question that koto opens again waits on the person again, and until the list has lacked it once it stays answered", async () => {
+  for (const [result, dismissed] of [[RECORDED, false], [RECORDED, true], [{ ...RECORDED, result: "answered", answer: "Approve" }, false]] as const) {
+    const core = new FakeCore();
+    core.press = () => reply(200, result);
+    const q = core.needs;
+    const count = (root: FakeElement) => byClass(root, "rail-count")[0]?.textContent;
+    await holdingTimers((held) =>
+      onWaiting(core, async (root) => {
+        await press(root, "Approve");
+        await press(root, "Send the answer");
+        const said = place(root);
+        if (dismissed) {
+          await press(root, "Dismiss");
+        }
+        const answered = (why: string, counted?: string) => {
+          assert.equal(count(root), counted, why);
+          assert.equal(byClass(root, "waiting-card").length, 0, why);
+          assert.equal(place(root), dismissed ? "" : said, why);
+        };
+        // Something else in the answers changes each time, so that each is drawn.
+        core.needs = [need("lead/q1", { age_seconds: 61 })];
+        await round(held);
+        answered("the list still holds it from before");
+        core.needs = [];
+        core.beside = { unread: true };
+        await round(held);
+        answered("a partial read that lacks it doesn't tell", "0+");
+        core.beside = {};
+        core.needs = [need("lead/q1", { age_seconds: 62 })];
+        await round(held);
+        answered("nor has it left the list by then");
+        core.needs = [];
+        await round(held);
+        answered("it's off the list");
+        core.needs = q;
+        await round(held);
+        assert.equal(count(root), "1", "it's open again");
+        assert.equal(byClass(root, "waiting-card").length, 1);
+        if (!dismissed) {
+          assert.equal(place(root), said);
+          await press(root, "Dismiss");
+        }
+        assert.match(place(root), /^ApproveSend back$/);
+      }),
+    );
+  }
+});
+
+test("an answered question isn't off the list while another session's questions haven't been read", async () => {
+  const lead = task("lead");
+  const second = task("second");
+  const at = arrange([lead, second], new Map([[WS, { state: "ok", links: [] }]]), undefined);
+  const ok = (needs: Need[]): TreeRead => ({ state: "ok", needs, unread: false, familyUnread: false });
+  const settled = new Set(["lead/q1"]);
+  assert.deepEqual(offList(at, new Map([["lead", ok([])]]), settled), []);
+  assert.deepEqual(offList(at, new Map<string, TreeRead>([["lead", ok([])], ["second", { state: "reading" }]]), settled), []);
+  assert.deepEqual(offList(at, new Map([["lead", ok([])], ["second", ok([need("lead/q1")])]]), settled), []);
+  assert.deepEqual(offList(at, new Map([["lead", ok([])], ["second", ok([])]]), settled), ["lead/q1"]);
+  assert.deepEqual(offList(at, new Map<string, TreeRead>([["lead", ok([])], ["second", { state: "failed" }]]), settled), ["lead/q1"], "one that only fails isn't waited for");
 });

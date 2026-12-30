@@ -413,7 +413,13 @@ dialog of its own open, which only the conversation shows.
 
 A question that a press settled is taken out of the band at once
 (`withoutAnswered` in `ui/src/lineage.ts`), so the count and the rows agree with
-the card though koto's list may hold it for some seconds more. The Waiting screen
+the card though koto's list may hold it for some seconds more. That lasts until every
+tree was read and none holds the question (`offList`); a tree whose reads only fail isn't
+waited for. koto can open a question again, for example when the session that holds its
+answer is removed, and one listed after that waits and counts like any other. One that
+opens again before a read has lacked it can't be told from the old state, and stays out.
+A result that wasn't put away still stands on its card, and the options come back with
+Dismiss. The Waiting screen
 still draws it, marked `gone`, until its result is put away (`withPressed` in
 `ui/src/askStates.ts`), and so does one that leaves the list while its answer is on
 its way. A card that holds nothing else has a plain top edge in place of the gold one.

@@ -571,8 +571,8 @@ function bandOf(trees: BandTree[], troubles: NeedsBand["troubles"], state: BandS
 }
 
 // withoutAnswered is band without the needs settled holds, which a press answered
-// or found closed: koto's list may hold one for a few seconds more. A wait that was
-// merged with one stands on its own again.
+// or found closed: koto's list may hold one for a few seconds more (offList). A wait that
+// was merged with one stands on its own again.
 export function withoutAnswered(band: NeedsBand, settled: ReadonlySet<string>): NeedsBand {
   const isSettled = (i: BandItem) => i.kind === "need" && settled.has(i.need.identity);
   if (!band.trees.some((t) => t.items.some(isSettled))) {
@@ -625,6 +625,20 @@ export function needsTops(arranged: Arranged): string[] {
     return [];
   }
   return treesOf(arranged).map((t) => t.top.id);
+}
+
+// offList are the asks of settled that have left koto's list, so that one it lists later is
+// open again. It's none while a tree has no answer yet, since any may hold the ask. After a
+// failed or partial read the poller keeps the asks it had, so they count as listed. A tree
+// whose reads have only failed holds nothing up: it may go on so, and a question that shows a
+// moment too long does less harm than one that never shows.
+export function offList(arranged: Arranged, needs: NeedsByTop, settled: ReadonlySet<string>): string[] {
+  const reads = needsTops(arranged).map((id) => needs.get(id));
+  if (settled.size === 0 || arranged.lost || !arranged.settled || reads.some((r) => r === undefined || r.state === "reading")) {
+    return [];
+  }
+  const listed = new Set(reads.flatMap((r) => (r?.state === "ok" ? r.needs.map((n) => n.identity) : [])));
+  return [...settled].filter((identity) => !listed.has(identity));
 }
 
 // OwnedTree is a tree with the needs drawn under it: the open needs of its

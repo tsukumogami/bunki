@@ -740,7 +740,8 @@ it can't tell. It gives the machine to answer on or the command to run when it k
 koto's usual command, said to be that, and a second try where one may help and the question hasn't
 changed. That stays until the person presses Dismiss or answers again, and it's there again when they come back from another workspace. Leaving
 the screen drops only an answer that wasn't sent yet and the plain word that one was recorded. When it
-can't tell, the options come back once the question was read again and is still open. Only a question that waits on the person takes an answer, not one that's
+can't tell, the options come back once the question was read again and is still open. An answered
+question that left koto's list and is opened again waits on the person as before. Only a question that waits on the person takes an answer, not one that's
 settled or waits on another session. No button takes a press in the moment it appears or moves. A
 rule that an option sets for later is said before it's sent. An option that needs the person's own
 words, and a question the window can't take an answer to, say to answer in the session.
@@ -786,6 +787,8 @@ words, and a question the window can't take an answer to, say to answer in the s
 - test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known the question is read until the list lacks it too, and through the session that lists it by then" a5a3ab6feaa1
 - test: `ui/test/answerask.test.tsx` "a look that's turned down for the page's credential says so to the page, and the question gets no buttons" e96bc3ce51c6
 - test: `ui/test/answerask.test.tsx` "a press that's turned down for the page's credential leaves the card as it was before, and says so to the page" 1d497a293c53
+- test: `ui/test/answerask.test.tsx` "an answered question that koto opens again waits on the person again, and until the list has lacked it once it stays answered" fb5c41c4bf28
+- test: `ui/test/answerask.test.tsx` "an answered question isn't off the list while another session's questions haven't been read" 97e8a3ec3593
 
 ### see-which-need-blocks
 
