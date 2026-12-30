@@ -113,7 +113,9 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
     return () => {
       pane.removeEventListener("scroll", again);
       sizes?.disconnect();
-      box?.removeAttribute(IN_ROW);
+      if (box !== null) {
+        box.className = OVER_LIST;
+      }
     };
   }, [told]);
   const words = stepWords(state);
@@ -136,7 +138,7 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
           {timeWords(at, now, timeZone)}
         </time>
       )}
-      <span className="head-tip step-tip" ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
+      <span className={OVER_LIST} ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
         {state}
         {at !== undefined && <span className="step-full">{fullWords(at, timeZone)}</span>}
       </span>
@@ -144,8 +146,10 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
   );
 }
 
-// IN_ROW is the attribute of words that stand in their row, not over the list.
-const IN_ROW = "data-in-row";
+// The classes of words that stand over the list, and of those that stand in their
+// row. React only ever sets the first, so it leaves the second where put wrote it.
+const OVER_LIST = "head-tip step-tip";
+const IN_ROW = `${OVER_LIST} in-row`;
 
 // put places a row's words over it where the pane (SidePane's .pane-body, which
 // scrolls) has room there, else under it, and where neither side has room over the
@@ -161,11 +165,11 @@ function put(row: HTMLElement | null, tip: HTMLElement | null): void {
   if (row === null || tip === null || pane === null || pane === undefined || typeof row.getBoundingClientRect !== "function") {
     return;
   }
-  for (let turn = 0; turn < 2 && !tip.hasAttribute(IN_ROW); turn++) {
+  for (let turn = 0; turn < 2 && tip.className !== IN_ROW; turn++) {
     const [at, room, { height }] = [row.getBoundingClientRect(), pane.getBoundingClientRect(), tip.getBoundingClientRect()];
     if (height > room.height) {
       tip.style.top = "";
-      tip.setAttribute(IN_ROW, "");
+      tip.className = IN_ROW;
       return;
     }
     const [over, under] = [at.top - room.top, room.bottom - at.bottom];

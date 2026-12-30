@@ -109,7 +109,9 @@ export interface Expand {
 
 // expandOf is the button in a window this wide, none where the list has no
 // room. before is the last arrangement that wasn't the widest. Without one, or
-// when it would change nothing here, the list comes back.
+// when it would change nothing here, the list comes back. A pane that's chosen
+// open now, and folded for lack of room, stays chosen open either way: another
+// window on the workspace may have opened it since before.
 export function expandOf(width: number, choice: Choice, covering: Covering, before: Arrangement | undefined): Expand | undefined {
   if (!frameOf(width, choice, false).room) {
     return undefined;
@@ -117,7 +119,7 @@ export function expandOf(width: number, choice: Choice, covering: Covering, befo
   if (!widest(width, choice, covering)) {
     return { name: "Expand the conversation", back: false, to: { folded: true, paneOpen: false } };
   }
-  const last = before ?? { folded: false, paneOpen: false };
+  const last = { folded: before?.folded ?? false, paneOpen: choice.paneOpen || before?.paneOpen === true };
   const to = widest(width, { ...choice, ...last }, "none") ? { folded: false, paneOpen: last.paneOpen } : last;
   const pane = paneOf(width, { ...choice, ...to }, "none").shown === "beside";
   return { name: `Bring back ${[to.folded ? "" : "the list", pane ? "the pane" : ""].filter((part) => part !== "").join(" and ")}`, back: true, to };

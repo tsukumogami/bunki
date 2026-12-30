@@ -273,20 +273,20 @@ test("words higher than all the pane shows stand in their row, so the list scrol
     const top = () => (Reflect.get(tip, "style") as { top?: string }).top ?? "";
     at.tall = 101;
     await at.view.send(row, "focusin");
-    assert.deepEqual([tip.hasAttribute("data-in-row"), top()], [true, ""]);
+    assert.deepEqual([tip.hasClass("in-row"), top()], [true, ""]);
     // In the row they're wider, so less high. They stay while the list scrolls.
     at.tall = 80;
     await at.scroll(2, 40);
     await at.view.draw(inPane(RUN, BARE));
-    assert.deepEqual([tip.hasAttribute("data-in-row"), top()], [true, ""], "they jumped out of the row");
+    assert.deepEqual([tip.hasClass("in-row"), top()], [true, ""], "they jumped out of the row");
     await at.view.send(row, "focusout");
-    assert.ok(!tip.hasAttribute("data-in-row"));
+    assert.ok(!tip.hasClass("in-row"));
     at.tall = 100;
     await at.view.send(row, "focusin");
-    assert.ok(!tip.hasAttribute("data-in-row"), "words as high as the pane fit in it");
+    assert.ok(!tip.hasClass("in-row"), "words as high as the pane fit in it");
   });
   const css = readFileSync("src/styles.css", "utf8");
-  assert.match(/\n\.step-tip\[data-in-row\] \{([^}]*)\}/.exec(css)?.[1] ?? "", /position: relative;[^}]*flex: 0 0 100%;/);
+  assert.match(/\n\.step-tip\.in-row \{([^}]*)\}/.exec(css)?.[1] ?? "", /position: relative;[^}]*flex: 0 0 100%;/);
   assert.match(/\n\.step-row \{([^}]*)\}/.exec(css)?.[1] ?? "", /flex-wrap: wrap;/, "they'd stand beside the step");
 });
 

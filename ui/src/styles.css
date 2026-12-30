@@ -3925,7 +3925,7 @@ code,
 }
 
 /* Words higher than all the pane shows (put in StepsTab.tsx). */
-.step-tip[data-in-row] {
+.step-tip.in-row {
   position: relative;
   top: auto;
   left: 0;

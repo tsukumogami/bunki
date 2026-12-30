@@ -16,7 +16,6 @@ import { readPane, USUAL_PANE, writePane } from "../src/paneShape";
 import type { Bridge } from "../src/notify";
 import type { PresenceHost } from "../src/presence";
 import { BACK, ENLARGE, FOLD_PANE, OPEN_PANE } from "../src/SidePane";
-import { timeWords } from "../src/times";
 import { elements, type FakeElement, FakeEvent } from "./dom";
 import { chooseIn, dots, menuItem } from "./menu";
 import { byClass, Core, memory, one, type Page, same, shown, task, withPage, WS } from "./framepage";
@@ -601,21 +600,27 @@ test("one drag of the list's edge that brings the pane back can go to where it b
   );
 });
 
-test("on the page a step has its time in the computer's zone, with the day when that isn't today", async () => {
-  const today = new Date().toISOString();
-  const made = core();
-  made.steps.set("one", [{ ...run("first-run", "scrutiny"), history: [{ state: "entry", entered_at: "2026-01-05T21:00:00Z" }, { state: "scrutiny", entered_at: today }] }]);
-  await withSession(
-    1280,
-    async (page) => {
-      const times = byClass(paneOf(page), "step-time").map((e) => e.textContent);
-      assert.equal(times.length, 2);
-      assert.equal(times[0], timeWords("2026-01-05T21:00:00Z", Date.now()));
-      assert.match(times[0] ?? "", /Jan/);
-      assert.match(times[1] ?? "", /^\d\d:\d\d$/, "a step of today says its day");
-    },
-    { core: made },
-  );
+test("on the page a step has its time in the computer's zone, with the day when that isn't today", async (t) => {
+  const iso = (month: number, day: number, hour: number, minute: number) => new Date(2026, month, day, hour, minute).toISOString();
+  t.mock.timers.enable({ apis: ["Date"] });
+  for (const [hour, said] of [[9, "9:05"], [21, "21:05"]] as const) {
+    t.mock.timers.setTime(new Date(2026, 11, 30, hour, 6).getTime());
+    const made = core();
+    const history = [
+      { state: "entry", entered_at: iso(0, 5, 9, 12) },
+      { state: "scrutiny", entered_at: iso(11, 29, 23, 59) },
+      { state: "review", entered_at: iso(11, 30, hour, 5) },
+    ];
+    made.steps.set("one", [{ ...run("first-run", "review"), history }]);
+    await withSession(
+      1280,
+      async (page) => {
+        const times = byClass(paneOf(page), "step-time").map((e) => e.textContent);
+        assert.deepEqual(times, ["5 Jan 9:12", "29 Dec 23:59", said]);
+      },
+      { core: made },
+    );
+  }
 });
 
 test("the button in the conversation's header expands it: the pane and the list fold, and a second press brings both back", async () => {

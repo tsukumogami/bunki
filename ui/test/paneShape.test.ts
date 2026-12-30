@@ -10,6 +10,8 @@ type Choice = FrameChoice & PaneChoice;
 const usual: Choice = { folded: false, width: LIST.usual, ...USUAL_PANE };
 const barred: Choice = { ...usual, folded: true };
 const COVERINGS: Covering[] = ["none", "opened", "enlarged"];
+// What the expand button can have to come back to.
+const BEFORE: (Arrangement | undefined)[] = [undefined, { folded: false, paneOpen: false }, { folded: false, paneOpen: true }, { folded: true, paneOpen: true }];
 
 const pane = (width: number, choice: Choice = usual, covering: Covering = "none") => {
   const { shown, width: wide } = paneOf(width, Object.freeze({ ...choice }), covering);
@@ -149,7 +151,7 @@ test("a press on the button always changes what's shown, and its name is what it
   for (let width = 712; width <= 1300; width += 4) {
     for (const folded of [false, true]) {
       for (const paneOpen of [false, true]) {
-        for (const before of [undefined, { folded: false, paneOpen: false }, { folded: false, paneOpen: true }, { folded: true, paneOpen: true }]) {
+        for (const before of BEFORE) {
           const mine = { ...usual, folded, paneOpen };
           const expand = expandOf(width, mine, "none", before);
           assert.ok(expand !== undefined);
@@ -164,6 +166,28 @@ test("a press on the button always changes what's shown, and its name is what it
       }
     }
   }
+});
+
+test("a press that brings something back never closes a pane the person chose open", () => {
+  // Where the pane has no room, nothing shows that it's open.
+  for (const width of [712, 750, 799]) {
+    assert.deepEqual(expandOf(width, barred, "none", undefined), { name: "Bring back the list", back: true, to: { folded: false, paneOpen: true } }, `${width}`);
+  }
+  let backs = 0;
+  for (let width = 712; width <= 1300; width++) {
+    for (const folded of [false, true]) {
+      for (const paneOpen of [false, true]) {
+        for (const before of BEFORE) {
+          const expand = expandOf(width, { ...usual, folded, paneOpen }, "none", before);
+          if (expand?.back === true && paneOpen) {
+            backs++;
+            assert.equal(expand.to.paneOpen, true, `${width} ${folded} ${JSON.stringify(before)}`);
+          }
+        }
+      }
+    }
+  }
+  assert.equal(backs, 88 * BEFORE.length, "a folded list in every window from 712 to 799");
 });
 
 test("without room for the list the button isn't there", () => {

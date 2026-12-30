@@ -468,8 +468,10 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   }));
   const start = places.find((item) => item.name === "new");
 
-  // onPaneButton is for whatever opens the pane or folds it, and from is what the
-  // person pressed for it.
+  // onPaneButton is a press on the title bar's button, which folds an open pane
+  // too. from is what the person pressed, for the focus to go back to. Anything
+  // else that opens the pane, as a row could, needs a way that only opens it and
+  // sets opener as here.
   const onPaneButton = (from: HTMLElement | null) => {
     const next = pressPane(width, choice, covering);
     opener.current = next.covering === "opened" ? from : null;

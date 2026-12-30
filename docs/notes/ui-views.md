@@ -1090,8 +1090,9 @@ the title bar's button. `SidePane` says so from a layout effect's cleanup, which
 runs before it takes the pane off the page. When the pane was opened over the
 conversation, the focus goes back to what the person pressed for that (`opener`)
 instead, if it's still there, and after Escape it does so from anywhere: the focus
-may be on the title bar's button or further on by then. Whatever opens the pane
-hands itself to `onPaneButton`. A list laid over the
+may be on the title bar's button or further on by then. `onPaneButton` is the title
+bar button's alone, since it folds an open pane too: a row that opens the pane needs a
+way that only opens it and sets `opener` the same. A list laid over the
 pane takes the focus from it to the fold button. Escape puts away a laid-over list
 first and then the covering pane, but in a search field with a word in it that word
 goes first. A change of what the main area shows ends the covering too.
@@ -1124,7 +1125,8 @@ screen. `expandOf` in `paneShape.ts` gives its name and what a press does. `Fram
 remembers the last arrangement of this workspace that wasn't the widest, for as long as
 the window is open. So a list the person had folded before stays folded on the way back.
 Without such an arrangement, or when it would change nothing at this width, the list
-comes back. The button isn't there where the window has no room for the list, and focus
+comes back. A pane that's chosen open but has no room stays chosen open through that
+press. The button isn't there where the window has no room for the list, and focus
 that was on it goes to the main area then. It reads what it needs from `ExpandContext`,
 so the header it stands in passes nothing on.
 
