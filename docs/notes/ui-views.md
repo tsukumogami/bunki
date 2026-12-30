@@ -1027,8 +1027,12 @@ the start of a card the person hasn't seen yet. It says that at the end too, whe
 request came above a question whose buttons kept their place. In a column too low for both, it
 doesn't show once a waiting card stands in the upper half, whose words it would
 cover. A column the browser itself scrolled back, since what it holds got shorter
-or the message box under it got lower, counts as neither, also when a message arrives in
-the same frame. A low window misses that last case.
+or the message box under it got lower, counts as neither. For the box that holds when a
+message arrives in the same frame too, but not on a low window. A known limit: a scroll up by
+the person of just under four pixels in that very frame can count as the browser's, and the
+first frame of an arrow key or a fine step of the wheel can be that short. The view goes on
+following then, and the next movement counts as the person's. Comparing the last line's
+place with the column's lower edge, with no rounded heights, would end that (bunki#716).
 While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from
