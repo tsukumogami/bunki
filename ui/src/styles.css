@@ -2688,8 +2688,9 @@ code,
  * display face, in the rail's ink: gold is for what waits on the person.
  */
 .wordmark {
-  padding: var(--s-1) var(--s-2);
+  padding: 3px var(--s-2);
   border: 0;
+  border-radius: var(--r-2);
   background: none;
   color: var(--rail-ink);
   font-family: var(--f-display);

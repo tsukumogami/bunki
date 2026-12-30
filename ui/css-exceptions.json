@@ -82,6 +82,7 @@
     { "file": "src/styles.css", "selector": ".ask-toggle", "property": "margin-left", "value": "calc(-1 * var(--s-1))" },
     { "file": "src/styles.css", "selector": ".permission-card .text-line.tabbed", "property": "padding-left", "value": "8ch" },
     { "file": "src/styles.css", "selector": ".topbar", "property": "gap", "value": "6px" },
+    { "file": "src/styles.css", "selector": ".wordmark", "property": "padding", "value": "3px var(--s-2)" },
     { "file": "src/styles.css", "selector": ".topbar-workspace", "property": "gap", "value": "6px" },
     { "file": "src/styles.css", "selector": ".topbar-workspace", "property": "padding", "value": "5px var(--s-2)" },
     { "file": "src/styles.css", "selector": ".topbar", "property": "padding-left", "value": "calc(env(titlebar-area-x, 0px) + var(--s-4))" },
