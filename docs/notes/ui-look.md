@@ -47,7 +47,7 @@ controls with a rule of their own. The three dots in a conversation's header
 turn to `--ink` too, by rules beside the shared one. They're grey so that they stay
 behind the session's name and the messages, and take the text's ink once a person
 reaches for them. A grey icon around the
-sheet (the fold button, the icon bar with its words, Refresh and New window) does
+sheet (the fold button, the icon bar with its words) does
 the same with the rail's inks. The workspace's name in the title bar has the fill
 alone. New session's edge turns to the accent under the pointer while its fill
 stays, and a press changes the fill. `TURNS_TO_INK`, `TO_INK` and their tests

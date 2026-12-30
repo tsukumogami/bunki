@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { readStylesheet } from "../scripts/css.mjs";
 import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
-import { App, NEW_WINDOW, POLL_MS, REFRESH } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
 import { CHOOSE_HEADING, MAKE_WORKSPACE, OPEN_HERE, OPEN_WORKSPACE, READING_WORKSPACES, TRY_AGAIN, WORKSPACES_HEADING, WORKSPACES_LEAD } from "../src/Chooser";
 import { FIND } from "../src/FindField";
@@ -19,6 +19,7 @@ import { NOT_READ } from "../src/NewTask";
 import { REMOVE_SESSION } from "../src/RemoveQuestion";
 import type { MakeRecord, TaskEntry, Workspace, Workspaces } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
+import { ALL_WORKSPACES } from "../src/WorkspaceMenu";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 import { chooseIn } from "./menu";
 import { withNeeds } from "./needsfake";
@@ -251,9 +252,30 @@ class Page {
     return this.click(byClass(this.root, "task").find((e) => byClass(e, "task-name")[0]?.textContent === id));
   }
 
-  // change goes to another workspace by the title bar and its line.
-  async change(root: string): Promise<void> {
+  // entry is an entry of the menu under the workspace's name, by its words.
+  entry(words: string): FakeElement {
+    const found = byClass(one(this.root, "workspace-menu"), "more-item").find((e) => e.textContent === words);
+    assert.ok(found, `an entry ${words}`);
+    return found;
+  }
+
+  // again is Workspaces in the list's menu, which reads them again while the
+  // screen shows.
+  get again(): FakeElement {
+    const found = byClass(this.root, "menu-item").filter((e) => e.getAttribute("title") === WORKSPACES_HEADING);
+    assert.equal(found.length, 1, "one Workspaces in the list's menu");
+    return found[0] as FakeElement;
+  }
+
+  // all opens the Workspaces screen from the title bar.
+  async all(): Promise<void> {
     await this.click(one(this.root, "topbar-workspace"));
+    await this.click(this.entry(ALL_WORKSPACES));
+  }
+
+  // change goes to another workspace by that screen and its line.
+  async change(root: string): Promise<void> {
+    await this.all();
     await this.click(this.line(root));
   }
 
@@ -308,7 +330,7 @@ async function withPage(t: TestContext, { core = new Core(), root: at = HERON, w
 
 test("the Workspaces screen has a line for each workspace, and says which one the window shows", async (t) => {
   await withPage(t, {}, async (page) => {
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     const screen = one(page.main, "chooser");
     assert.equal(elements(screen).find((e) => e.localName === "h2")?.textContent, WORKSPACES_HEADING);
     assert.equal(one(screen, "chooser-lead").textContent, WORKSPACES_LEAD);
@@ -328,7 +350,7 @@ test("a line's tooltip and its name for a screen reader hold the folder, which s
   const core = new Core();
   core.workspaces = { ...core.workspaces, workspaces: [workspace(HERON), workspace(WREN, "twin"), workspace(FINCH, "twin")] };
   await withPage(t, { core }, async (page) => {
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     assert.deepEqual(
       page.lines.map((e) => [e.getAttribute("title"), e.textContent, one(e, "chooser-root").hasClass("only-heard"), e.getAttribute("aria-label")]),
       [
@@ -347,7 +369,7 @@ test("a line's tooltip and its name for a screen reader hold the folder, which s
 test("a press on another workspace's line shows that workspace, and one on the window's own leads to Overview", async (t) => {
   await withPage(t, {}, async (page) => {
     await page.session("h-one");
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     await page.click(page.line(HERON));
     assert.deepEqual(page.ws.chosen, [], "the workspace is the same");
     assert.equal(byClass(page.main, "overview").length, 1);
@@ -356,7 +378,7 @@ test("a press on another workspace's line shows that workspace, and one on the w
     await page.change(WREN);
     assert.deepEqual(page.ws.chosen, [WREN]);
     assert.deepEqual([page.title, page.rows, byClass(page.main, "overview").length], ["wren", ["w-one"], 1]);
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     assert.equal(page.line(WREN).getAttribute("aria-current"), "true");
     assert.equal(page.line(HERON).getAttribute("aria-current"), null);
     assert.deepEqual(page.ws.opened, [], "no other window opens");
@@ -366,13 +388,13 @@ test("a press on another workspace's line shows that workspace, and one on the w
 test("Make a workspace leads from the screen to its form, and isn't there while a setup item is failing", async (t) => {
   const core = new Core();
   await withPage(t, { core }, async (page) => {
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     assert.equal(one(page.main, "chooser-make").textContent, MAKE_WORKSPACE);
     core.workspaces = { ...core.workspaces, setup: [{ id: "claude-sign-in", state: "failing", sentence: "Claude Code isn't signed in.", fix: [] }] };
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     assert.equal(byClass(page.main, "chooser-make").length, 0);
     core.workspaces = { ...core.workspaces, setup: [] };
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     await page.click(one(page.main, "chooser-make"));
     assert.equal(byClass(page.main, "chooser").length, 0);
     assert.equal(byClass(page.main, "new-task-form").length, 1);
@@ -385,7 +407,7 @@ test("Make a workspace leads from the screen to its form, and isn't there while 
 
 // toMake follows the Workspaces screen's Make a workspace.
 async function toMake(page: Page): Promise<void> {
-  await page.click(one(page.root, "topbar-workspace"));
+  await page.all();
   await page.click(one(page.main, "chooser-make"));
 }
 const moreOpen = (page: Page) => one(page.main, "new-task-more").hasAttribute("open");
@@ -482,7 +504,7 @@ test("Make a workspace comes once a core that never answers has had its time", a
   // The reads' time limits end when the test says so.
   const limits: (() => void)[] = [];
   const real = globalThis.setTimeout;
-  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms?: number) => real(ms === FETCH_TIMEOUT_MS ? () => void limits.push(fn) : fn, ms === FETCH_TIMEOUT_MS ? 0 : ms)) as typeof setTimeout);
+  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms?: number) => (ms === FETCH_TIMEOUT_MS ? (limits.push(fn), real(() => {}, 0)) : real(fn, ms))) as typeof setTimeout);
   await withPage(t, { core, root: null }, async (page) => {
     assert.equal(byClass(page.main, "chooser-make").length, 0, "while it's read");
     await act(async () => limits.splice(0).forEach((end) => end()));
@@ -492,7 +514,7 @@ test("Make a workspace comes once a core that never answers has had its time", a
   });
 });
 
-test("Refresh after a failed read takes Make a workspace away until it ends, and the focus stays on Refresh", async (t) => {
+test("Workspaces pressed after a failed read takes Make a workspace away until that read ends, and keeps the focus", async (t) => {
   const core = new Core();
   core.gone = true;
   await withPage(t, { core, root: null }, async (page) => {
@@ -500,12 +522,12 @@ test("Refresh after a failed read takes Make a workspace away until it ends, and
     const second = heldUp();
     core.held.set("GET /api/workspaces", second.until);
     // The browser gives a button that's pressed the focus.
-    const refresh = one(page.root, "refresh");
-    refresh.focus();
-    await page.click(refresh);
+    const again = page.again;
+    again.focus();
+    await page.click(again);
     assert.equal(byClass(page.main, "chooser-make").length, 0);
     // A browser takes the focus from a button that goes or is turned off.
-    const kept = () => dom.document.activeElement === refresh && one(page.root, "refresh") === refresh && !refresh.hasAttribute("disabled");
+    const kept = () => dom.document.activeElement === again && page.again === again && !again.hasAttribute("disabled");
     assert.ok(kept(), "while it's read");
     await second.answer();
     assert.equal(byClass(page.main, "chooser-make").length, 1);
@@ -518,14 +540,14 @@ test("the screen reads the workspaces again as it's opened, and says while it ha
   const first = heldUp();
   core.held.set("GET /api/workspaces", first.until);
   await withPage(t, { core }, async (page) => {
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     assert.ok(one(page.main, "chooser").textContent.includes(READING_WORKSPACES));
     await first.answer();
     assert.equal(page.lines.length, 3);
     // One made since, in a terminal say.
     core.workspaces = { ...core.workspaces, workspaces: [...core.workspaces.workspaces, workspace("/work/new")] };
     await page.click(one(page.root, "wordmark"));
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     assert.equal(page.lines.length, 4);
   });
 });
@@ -534,26 +556,26 @@ for (const { root, kind } of [
   { root: HERON, kind: "a window with a workspace" },
   { root: null, kind: "a window without one" },
 ]) {
-  test(`${kind} says that the workspaces couldn't be read, and Refresh reads them again`, async (t) => {
+  test(`${kind} says that the workspaces couldn't be read, and Workspaces reads them again at once`, async (t) => {
     const core = new Core();
     core.gone = true;
     await withPage(t, { core, root }, async (page) => {
       const says = () => byClass(one(page.main, "chooser"), "notice").map((e) => e.textContent);
       const asks = root === null ? [CHOOSE_HEADING] : [];
       if (root !== null) {
-        await page.click(one(page.root, "topbar-workspace"));
+        await page.all();
       }
       assert.deepEqual(says(), [...asks, `${NOT_READ} ${TRY_AGAIN}`]);
       assert.equal(page.lines.length, 0);
       // Still nothing: it says it's reading while it is, then the same again.
       const second = heldUp();
       core.held.set("GET /api/workspaces", second.until);
-      await page.click(one(page.root, "refresh"));
+      await page.click(page.again);
       assert.deepEqual(says(), [...asks, READING_WORKSPACES]);
       await second.answer();
       assert.deepEqual(says(), [...asks, `${NOT_READ} ${TRY_AGAIN}`]);
       core.gone = false;
-      await page.click(one(page.root, "refresh"));
+      await page.click(page.again);
       assert.deepEqual(says(), asks);
       assert.equal(page.lines.length, 3);
     });
@@ -562,7 +584,7 @@ for (const { root, kind } of [
 
 // ---- The ways to it
 
-test("the title bar's workspace is a button with an arrow that leads to the workspaces, its name whole in its tooltip", async (t) => {
+test("the title bar's workspace is a button with an arrow that opens a menu, its name whole in its tooltip, and the menu leads to the screen", async (t) => {
   const long = "a-workspace-with-a-name-much-longer-than-the-title-bar-has-room-for-in-a-narrow-window";
   const core = new Core();
   core.workspaces = { ...core.workspaces, workspaces: [workspace(HERON, long), workspace(WREN)] };
@@ -573,8 +595,12 @@ test("the title bar's workspace is a button with an arrow that leads to the work
     assert.equal(button.getAttribute("title"), `${long}, ${HERON}`);
     assert.equal(button.getAttribute("aria-label"), `${long}, ${WORKSPACES_HEADING}`);
     assert.equal(byClass(button, "icon").length, 1);
+    assert.equal(button.getAttribute("aria-haspopup"), "menu");
     await page.click(button);
+    assert.equal(byClass(page.main, "chooser").length, 0, "the menu alone opens");
+    await page.click(page.entry(ALL_WORKSPACES));
     assert.equal(byClass(page.main, "chooser").length, 1);
+    assert.equal(byClass(page.root, "workspace-menu").length, 0);
   });
   await withPage(t, { root: null }, async (page) => {
     assert.equal(byClass(page.root, "topbar-workspace").length, 0, "a window with no workspace has no such button");
@@ -600,32 +626,20 @@ test("the list's menu and the icon bar have Workspaces right after Overview, mar
   }
 });
 
-test("Refresh and New window are icons in that order, each with its word as tooltip and name", async (t) => {
+test("the title bar has the wordmark and the workspace's name, and no other button", async (t) => {
   await withPage(t, {}, async (page) => {
     const buttons = elements(one(page.root, "topbar")).filter((e) => e.localName === "button");
-    assert.deepEqual(
-      buttons.slice(-2).map((e) => [e.textContent, e.getAttribute("title"), e.getAttribute("aria-label"), byClass(e, "icon").length]),
-      [
-        [REFRESH, REFRESH, null, 1],
-        [NEW_WINDOW, NEW_WINDOW, null, 1],
-      ],
-    );
+    assert.deepEqual(buttons.map((e) => e.getAttribute("class")), ["wordmark", "topbar-workspace"]);
   });
 });
 
-test("the stylesheet: the title bar's icons are 32 by 32 with their word outside, a long name is cut before its arrow, and the menu's current item and the icon bar lie as drawn", () => {
+test("the stylesheet: in the title bar a long name is cut before its arrow, and the menu's current item and the icon bar lie as drawn", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const value = (selector: string, property: string) =>
     rules
       .flatMap((r) => (r.type === "rule" && r.media === null && r.selectors.includes(selector) ? r.declarations : []))
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  for (const name of [".refresh", ".new-window"]) {
-    assert.deepEqual(["width", "height", "box-sizing", "overflow", "white-space", "flex"].map((p) => value(name, p)), ["32px", "32px", "border-box", "hidden", "nowrap", "none"], name);
-    // 6 and an icon of 20 (its own width attribute), then a gap of 8: the word
-    // begins at 34, past the button's edge.
-    assert.deepEqual([value(name, "padding"), value(name, "gap")], ["0 0 0 6px", "var(--s-2)"], name);
-  }
   assert.deepEqual(["overflow", "text-overflow", "white-space"].map((p) => value(".topbar-name", p)), ["hidden", "ellipsis", "nowrap"]);
   assert.equal(value(".topbar-workspace", "min-width"), "0");
   assert.equal(value(".topbar .icon", "flex"), "none");
@@ -839,7 +853,7 @@ test("a workspace made for one workspace's form isn't chosen in another's, thoug
   const late = heldUp();
   core.held.set("POST /api/makes", late.until);
   await withPage(t, { core }, async (page) => {
-    await page.click(one(page.root, "topbar-workspace"));
+    await page.all();
     await page.click(one(page.main, "chooser-make"));
     await page.click(one(page.main, "make-open"));
     await page.type(page.field("make-name"), "robin");
@@ -1045,6 +1059,7 @@ test("by keyboard the change leaves the focus in the main area, and a way that s
     way.focus();
     // A key's press on a button is a click with a detail of 0.
     await page.send(way, new FakeEvent("click", { detail: 0 }));
+    await page.send(page.entry(ALL_WORKSPACES), new FakeEvent("click", { detail: 0 }));
     assert.ok(dom.document.activeElement === way, "the button is still there");
     for (const line of page.lines) {
       assert.deepEqual([line.localName, line.getAttribute("tabindex"), line.hasAttribute("disabled")], ["button", null, false]);
@@ -1080,11 +1095,11 @@ test("a line that has just moved takes no press for a moment, by click, Enter or
           });
           await settle();
         };
-        await page.click(one(page.root, "topbar-workspace"));
+        await page.all();
         now += 5000;
         // One made elsewhere comes first, and moves every line down by one.
         core.workspaces = { ...core.workspaces, workspaces: [workspace("/work/new"), ...core.workspaces.workspaces] };
-        await page.click(one(page.root, "topbar-workspace"));
+        await page.all();
         assert.equal(page.lines.length, 4);
         now += SETTLE_MS - 100;
         await press(page.line("/work/new"));
@@ -1095,7 +1110,7 @@ test("a line that has just moved takes no press for a moment, by click, Enter or
         await press(page.line(WREN));
         assert.deepEqual(page.ws.chosen, [WREN]);
         // A list that wasn't there before takes one at once.
-        await page.click(one(page.root, "topbar-workspace"));
+        await page.all();
         await press(page.line(HERON));
         assert.deepEqual(page.ws.chosen, [WREN, HERON]);
       });

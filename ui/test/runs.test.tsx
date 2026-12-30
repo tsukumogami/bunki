@@ -377,7 +377,7 @@ test("earlier parts with a call at work are read one after another, and no secon
   core.most = 0;
   let n = core.reads.length;
   await page.read();
-  await page.press("Refresh");
+  await page.read();
   assert.equal(core.before(n).length, 1, "one read is out");
   assert.equal(core.out, 1);
   core.hold = undefined;
@@ -461,12 +461,11 @@ test("with the connection lost nothing is said to run, until a read is answered"
         }
       };
       lose(true);
-      // The list rests between two reads, so the second one asks for it for sure.
-      await page.press("Refresh");
+      await page.read();
       assert.equal(lines(), 0, "the line goes on counting");
       assert.ok(page.item("b1").textContent.includes(CANT_TELL), page.item("b1").textContent);
       lose(false);
-      await page.press("Refresh");
+      await page.read();
       assert.equal(lines(), 1);
       assert.match(page.item("b1").textContent, /Running/);
     });

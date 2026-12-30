@@ -7,15 +7,16 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
-import { App, NEW_WINDOW } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { BAND_EMPTY, BAND_EMPTY_HERE } from "../src/Band";
 import { LIST_MAY_LACK } from "../src/waitingCount";
 import { withNeeds } from "./needsfake";
-import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
+import { CAME_FROM, CHOOSE_ANOTHER, CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES, OPEN_WORKSPACE } from "../src/Chooser";
 import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { Need, Problem, TaskEntry, Workspaces } from "../src/types";
-import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
+import { addressWorkspace, handedTo, handOff, OPENER_FOR_MS, OPENER_KEY, openerIn, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
+import { NEW_WINDOW } from "../src/WorkspaceMenu";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -118,6 +119,12 @@ async function mounted(t: TestContext, ui: ReactElement, body: (root: FakeElemen
     });
     container.remove();
   }
+}
+
+// poll is the page's own read every 5 seconds, come round now.
+async function poll(t: TestContext): Promise<void> {
+  await act(async () => t.mock.timers.tick(POLL_MS));
+  await settle();
 }
 
 async function click(el: FakeElement | undefined): Promise<void> {
@@ -280,6 +287,22 @@ test("a window whose workspace niwa no longer lists asks again, saying so", asyn
   });
 });
 
+test("a window whose workspace has gone says to choose another only while niwa lists one", async (t) => {
+  for (const [state, others, says] of [
+    ["ready", READY.workspaces.filter((w) => w.root !== WS), `${goneSentence(WS)} ${CHOOSE_ANOTHER}`],
+    ["none", [], goneSentence(WS)],
+  ] as const) {
+    const core = new FakeCore();
+    core.workspaces = { ...READY, state, workspaces: [...others] };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
+      assert.equal(byClass(root, "chooser-gone")[0]?.textContent, says, state);
+      assert.equal(byClass(root, "chooser-choice").length, others.length, state);
+      assert.equal(byClass(root, "chooser")[0]?.textContent.includes(NO_WORKSPACES), others.length === 0, state);
+    });
+    t.mock.timers.reset();
+  }
+});
+
 test("a workspaces read that can't say keeps the window on its workspace", async (t) => {
   for (const state of ["unreadable", "missing", "too-old"] as const) {
     const core = new FakeCore();
@@ -313,8 +336,11 @@ test("New window asks for another window on the chooser", async (t) => {
   const core = new FakeCore();
   const ws = new FakeWorkspace(WS);
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
+    assert.equal(button(root, NEW_WINDOW), undefined, "it's in the menu alone");
+    await click(byClass(root, "topbar-workspace")[0]);
     await click(button(root, NEW_WINDOW));
     assert.deepEqual(ws.opened, [null]);
+    assert.equal(byClass(root, "workspace-menu").length, 0);
   });
 });
 
@@ -563,7 +589,7 @@ for (const { what, path } of [
         assert.ok(openedSession(root), "no session is open");
         core.credential = "fresh";
         storage.value = "fresh";
-        await click(button(root, "Refresh"));
+        await poll(t);
         assert.ok(!openedSession(root), "the page kept the old credential");
         assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
 
@@ -583,7 +609,7 @@ for (const { what, path } of [
 
         // A refusal of the credential the page does hold still counts.
         core.credential = "next";
-        await click(button(root, "Refresh"));
+        await poll(t);
         assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
       },
     );
@@ -614,7 +640,7 @@ test("a session opened with the new credential stays open when a read with the o
       await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
       core.credential = "fresh";
       storage.value = "fresh";
-      await click(button(root, "Refresh"));
+      await poll(t);
       assert.ok(!openedSession(root), "the page kept the old credential");
       await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
       const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));
@@ -965,6 +991,50 @@ test("a stored start opens only in its own workspace's window, once, and not whe
   there.started?.(WS, (s) => got.push(s))();
   assert.deepEqual(got, ["started-1"]);
   assert.equal(browser.items.get(STARTED_KEY), undefined);
+});
+
+test("the window New window opens marks the workspace of the window it came from, and doesn't say that it shows it", async (t) => {
+  const core = new FakeCore();
+  const browser = new FakeBrowser();
+  await mountedMany(t, async (mount) => {
+    const here = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await click(byClass(here, "topbar-workspace")[0]);
+    await click(button(here, NEW_WINDOW));
+    assert.deepEqual(browser.opened, [windowAddress(browser.origin, null)]);
+    const there = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(null))} />);
+    const lines = () => byClass(there, "chooser-choice").map((e) => [e.getAttribute("title"), byClass(e, "chooser-state")[0]?.textContent, byClass(e, "icon").length, e.getAttribute("aria-current")]);
+    assert.deepEqual(lines(), [
+      [WS, OPEN_WORKSPACE, 1, null],
+      [OTHER, CAME_FROM, 2, null],
+    ]);
+    assert.ok(there.textContent.includes(CHOOSE_HEADING));
+    assert.equal(browser.items.get(OPENER_KEY), undefined, "it's taken out once it's read");
+    const third = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(null))} />);
+    assert.ok(!third.textContent.includes(CAME_FROM), "it marks nothing in a window opened later");
+  });
+});
+
+test("an opener left in the storage counts for a short time, once, and only on the chooser", () => {
+  const now = 1_000_000;
+  const stored = JSON.stringify({ root: WS, at: now });
+  assert.equal(openerIn(stored, now + OPENER_FOR_MS), WS);
+  assert.equal(openerIn(stored, now + OPENER_FOR_MS + 1), null, "older than that");
+  assert.equal(openerIn(stored, now - 1), null, "a time ahead of this window's clock");
+  for (const bad of [null, "", "{", "[]", "null", '"s"', "7", JSON.stringify({ root: "relative", at: now }), JSON.stringify({ root: 7, at: now }), JSON.stringify({ root: WS })]) {
+    assert.equal(openerIn(bad, now), null, String(bad));
+  }
+
+  const browser = new FakeBrowser();
+  const opened = (root: string | null, at = now) => addressWorkspace(browser.window(root), () => at);
+  opened(WS).open(null);
+  assert.equal(opened(OTHER).from, null, "a window with a workspace takes nothing");
+  assert.ok(browser.items.has(OPENER_KEY), "nor removes it");
+  assert.equal(opened(null, now + OPENER_FOR_MS + 1).from, null);
+  assert.ok(!browser.items.has(OPENER_KEY), "an old one is taken out too");
+  opened(WS).open(OTHER);
+  opened(null).open(null);
+  assert.ok(!browser.items.has(OPENER_KEY), "only a window with a workspace that opens the chooser leaves one");
+  assert.equal(opened(null).from, null);
 });
 
 test("a start that named no session opens that workspace's window on Overview, with the Started notice", async (t) => {

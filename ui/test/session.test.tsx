@@ -464,7 +464,7 @@ test("page: a window opened while bunki doesn't answer takes the stored sign-in,
   const store = memoryStore("cred-from-an-earlier-start");
   t.mock.timers.enable({ apis: ["setInterval"] });
   const page = await renderStart(t, { fetch: fetchFn }, store, "code-2");
-  assert.ok(page.text().includes("Refresh"), page.text());
+  assert.ok(page.text().includes("New session"), page.text());
   down = false;
   await act(async () => {
     t.mock.timers.tick(5000);
