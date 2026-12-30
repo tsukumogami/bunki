@@ -100,6 +100,23 @@ test("after a minute it wakes once a minute", async (t) => {
   assert.equal(clock.woken - before, 2);
 });
 
+test("a second that turns while the line is drawn shows at once, not a step later", async (t) => {
+  // SlowClock goes on by two milliseconds with each reading.
+  class SlowClock extends MadeClock {
+    override now(): number {
+      const now = this.time;
+      this.time += 2;
+      return now;
+    }
+  }
+  const clock = new SlowClock();
+  clock.time = START + 4_999;
+  const page = await draw(t, <WorkingLine calls={[running("Ran npm")]} working clock={clock} />);
+  assert.equal(page.text(), "Running npm, 4 seconds so far");
+  await clock.go(0.01);
+  assert.equal(page.text(), "Running npm, 5 seconds so far");
+});
+
 test("of three calls it says the last started and how many more, and with none it says Working", async (t) => {
   const clock = new MadeClock();
   const three = [running("Ran npm"), running("Ran go", 5), read("reader/rows.go", "running", at(10)), call("command", "Ran make", "background", at(12))];

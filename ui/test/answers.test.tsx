@@ -9,8 +9,9 @@
 // contrast.json, which npm run contrast holds to their floors.
 //
 // Two kinds answer in another way. A link in running text takes no fill, and
-// its underline and colour answer instead. A row for what a session ran is
-// grey at rest, and its words turn to the ink with the fill.
+// its underline and colour answer instead. A row for what a session ran and a
+// button in the conversation's header (head-button) are grey at rest, and their
+// words or icon turn to the ink with the fill.
 //
 // The rail's selected row and a row whose call is open answer with fills of
 // their own, so they still read as selected and as open.

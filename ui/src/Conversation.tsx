@@ -55,6 +55,9 @@ interface Props {
   // presenceFailed says bunki-core's last answer for this session said it
   // couldn't take the lease that tells koto the person is here.
   presenceFailed?: boolean | undefined;
+  // unheard says that the last read of the conversation got no answer, so a call
+  // it shows at work may be over.
+  unheard?: boolean;
 }
 
 // EarlierState is where a read of earlier messages stands: none running, one
@@ -475,6 +478,7 @@ export function Conversation({
   removal,
   earlier,
   presenceFailed = false,
+  unheard = false,
 }: Props) {
   const removing = useRemoval(removal);
   // A session's conversation opens with what it ran in view; App keys this view
@@ -507,15 +511,16 @@ export function Conversation({
   const id = useId();
   const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
   const ran = conversation?.items.some((item) => item.kind === "burst") === true;
-  // While the session is at work or waits on the person, and its record can be
-  // read, a call without a result is still at work.
-  const listed = gone === undefined && state !== "gone";
+  // While the session is at work or waits on the person, and the page hears from
+  // it and its record can be read, a call without a result is still at work. With
+  // the whole connection lost the mark says that nothing can be told.
+  const heard = gone === undefined && state !== "gone" && !unheard;
   const readable = conversation?.status === "ok";
-  const live = listed && readable && (mark === "working" || mark === "waiting");
+  const live = heard && readable && (mark === "working" || mark === "waiting");
   // The line under the messages follows the state the header shows.
-  const working = listed && mark === "working" && wait?.mark === undefined && conversation !== null && conversation.status !== "other_agent";
+  const working = heard && mark === "working" && wait?.mark === undefined && conversation !== null && conversation.status !== "other_agent";
   // bunki-core gives a call as running only in the open turn, so these are that
-  // turn's, whichever part of the conversation they began in.
+  // turn's, whichever part of the conversation they began in, in the record's order.
   const calls = useMemo(() => (readable ? conversation.items.flatMap((item) => (hasRunning(item) ? (item.list ?? NO_CALLS) : NO_CALLS)) : NO_CALLS), [readable, conversation]);
   const newest = button !== null && (
     <div className="to-newest">

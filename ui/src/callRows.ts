@@ -8,7 +8,7 @@ import type { CallFact } from "./types";
 
 // CallRow is one row: a call alone, or neighbours that read or change files.
 export interface CallRow {
-  // id is the first call's, so a row keeps its own when more calls join it.
+  // id is the first call's.
   id: string;
   kind: CallFact["kind"];
   calls: CallFact[];

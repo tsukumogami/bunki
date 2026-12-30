@@ -51,6 +51,8 @@ class Core {
   // an earlier part does.
   fail: "no" | "error" | "lost" = "no";
   failBefore = false;
+  // failList is whether a read of the list goes wrong.
+  failList = false;
   reads: string[] = [];
 
   constructor(...parts: Part[]) {
@@ -59,6 +61,9 @@ class Core {
 
   readonly fetch: Fetch = async (input) => {
     const json = (doc: unknown) => new Response(JSON.stringify(doc), { status: 200 });
+    if (input === "/api/tasks" && this.failList) {
+      return new Response("broken", { status: 500 });
+    }
     if (input === "/api/tasks") {
       const task: TaskEntry = { id: "t-a", name: "alpha", created: "2026-12-29T10:00:00Z", agent: "claude", workspace_root: "/ws", mark: this.mark };
       const doc: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [task] };
@@ -282,6 +287,56 @@ test("the line of what a session does now follows the state in the header, and h
   assert.ok(!page.text().includes(NO_CLOSING));
 });
 
+test("with the connection lost nothing is said to run, until a read is answered", async (t) => {
+  for (const how of ["the list", "the conversation"] as const) {
+    await t.test(how, async (t) => {
+      const core = new Core({ start: "0", end: "90", items: [prompt("p1", "Fix the import."), run("b1", command("c1", "Run the import tests", "running"))] });
+      const page = await opened(t, core);
+      const lines = () => page.found("working-line").length;
+      assert.equal(lines(), 1);
+      const lose = (lost: boolean) => {
+        if (how === "the list") {
+          core.failList = lost;
+        } else {
+          core.fail = lost ? "lost" : "no";
+        }
+      };
+      lose(true);
+      // The list rests between two reads, so the second one asks for it for sure.
+      await page.press("Refresh");
+      assert.equal(lines(), 0, "the line goes on counting");
+      assert.ok(page.item("b1").textContent.includes(CANT_TELL), page.item("b1").textContent);
+      lose(false);
+      await page.press("Refresh");
+      assert.equal(lines(), 1);
+      assert.match(page.item("b1").textContent, /Running/);
+    });
+  }
+});
+
+test("of two calls at work in two parts, the line names the one that started last", async (t) => {
+  const core = twoParts();
+  const last = core.parts[1] as Part;
+  last.items = [...last.items, run("b3", command("c3", "Build the parser", "running"))];
+  const page = await opened(t, core);
+  await page.press("Earlier messages");
+  assert.equal(page.found("working-line")[0]?.textContent, "Building the parser, and 1 more");
+});
+
+test("a message between two reads of files parts them", async (t) => {
+  const file = (id: string, name: string): CallFact => ({ id, kind: "read", about: `Read ${name}`, files: [name], file_count: 1, state: "done" });
+  const [a, b] = [file("c1", "a.go"), file("c2", "b.go")];
+  const rows = (page: Page) => page.found("call-row").map((e) => e.textContent.trim());
+  await t.test("without one they share a row", async (t) => {
+    const page = await opened(t, new Core({ start: "0", end: "90", items: [run("b1", a, b)] }));
+    assert.deepEqual(rows(page), ["Read 2 files"]);
+  });
+  await t.test("with one each has its own", async (t) => {
+    const page = await opened(t, new Core({ start: "0", end: "90", items: [run("b1", a), message("m1", "Now the other."), run("b2", b)] }));
+    assert.deepEqual(rows(page), ["Read a.go", "Read b.go"]);
+  });
+});
+
 test("an open conversation whose record goes keeps its messages and rows, with the sentence for that under them", async (t) => {
   const core = twoParts();
   const page = await opened(t, core);
@@ -431,8 +486,16 @@ test("a call's end in 200 turns of ten calls draws its own run and the line agai
   await page.read();
   assert.deepEqual(drawnSince(was), []);
 
-  was = counts();
+  // Whether the session is at work reaches only the run with a call at work.
   const last = `b${TURNS - 1}`;
+  for (const mark of ["your_turn", "working"] as const) {
+    was = counts();
+    core.mark = mark;
+    await page.read();
+    assert.deepEqual(drawnSince(was), [last], mark);
+  }
+
+  was = counts();
   const untouched = elements(page.root).filter((e) => e.hasAttribute("data-item") && e.getAttribute("data-item") !== last);
   const words = untouched.map((e) => e.textContent);
   core.parts = [{ start: "0", end: "90", items: longTalk("failed") }];

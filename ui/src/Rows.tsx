@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
+import { Check } from "./Check";
 import { Icon } from "./Icon";
 import { Mark } from "./Mark";
 import { agentMark, earlierCount, joinCalls, rowState, rowWords, type AgentMark, type CallRow, type Words } from "./callRows";
@@ -42,14 +43,7 @@ export function WordsView({ words, comma = false }: { words: Words; comma?: bool
 
 // An agent that finished has a check. The other shapes are a session's marks.
 function AgentShape({ mark }: { mark: AgentMark }) {
-  if (mark !== "done") {
-    return <Mark task={{ mark }} compact wordless />;
-  }
-  return (
-    <svg className="call-check" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return mark === "done" ? <Check className="call-check" /> : <Mark task={{ mark }} compact wordless />;
 }
 
 function RowView({ row, live, open, onOpen }: { row: CallRow; live: boolean; open: boolean; onOpen: ((row: Pressed) => void) | undefined }) {
@@ -79,6 +73,27 @@ function RowView({ row, live, open, onOpen }: { row: CallRow; live: boolean; ope
   );
 }
 
+// useRowKeys gives each row a key that stays its own while the run changes at
+// either end: calls join its last row, and bunki-core leaves out the oldest calls
+// of a long run, which can take a shared row's first. A row keeps the key it had
+// as long as one of its calls is still there.
+function useRowKeys(rows: readonly CallRow[]): string[] {
+  const known = useRef<ReadonlyMap<string, string>>(new Map());
+  return useMemo(() => {
+    const next = new Map<string, string>();
+    const taken = new Set<string>();
+    const keys = rows.map((row) => {
+      const had = row.calls.map((c) => known.current.get(c.id)).find((k) => k !== undefined);
+      const key = had === undefined || taken.has(had) ? row.id : had;
+      taken.add(key);
+      row.calls.forEach((c) => next.set(c.id, key));
+      return key;
+    });
+    known.current = next;
+    return keys;
+  }, [rows]);
+}
+
 // Rows draws one run of calls. more is how many calls came before those in
 // list. live says the session is Working or Waiting on you and the page still
 // hears from it: without that, a call with no result can't be told to run.
@@ -86,7 +101,11 @@ function RowView({ row, live, open, onOpen }: { row: CallRow; live: boolean; ope
 // the id of the call that's open: the row that holds it shows so, also once
 // more calls have joined it. onFold is told before the earlier rows open or
 // close, so that who scrolls can leave the button where it is.
-export function Rows({
+//
+// It's drawn again only when one of these changes, so who draws it has to hand
+// over the same list, onOpen and onFold as long as they mean the same, and live
+// as true only for a run with a call at work.
+export const Rows = memo(function Rows({
   list,
   more = 0,
   live,
@@ -103,7 +122,9 @@ export function Rows({
 }) {
   const [all, setAll] = useState(false);
   const rows = useMemo(() => joinCalls(list), [list]);
+  const keys = useRowKeys(rows);
   const earlier = earlierCount(rows);
+  const from = all ? 0 : earlier;
   if (rows.length === 0 && more === 0) {
     return null;
   }
@@ -127,12 +148,12 @@ export function Rows({
         </button>
       )}
       <ul className="call-list">
-        {(all ? rows : rows.slice(earlier)).map((row) => (
-          <li key={row.id}>
+        {rows.slice(from).map((row, i) => (
+          <li key={keys[from + i]}>
             <RowView row={row} live={live} open={open !== undefined && row.calls.some((c) => c.id === open)} onOpen={onOpen} />
           </li>
         ))}
       </ul>
     </div>
   );
-}
+});

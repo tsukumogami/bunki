@@ -1238,6 +1238,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
+          unheard={conversationFailed}
           card={
             carded ? (
               <>

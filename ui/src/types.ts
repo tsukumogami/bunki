@@ -153,10 +153,10 @@ export interface Item {
   more?: number;
 }
 
-// CallFact is what a burst's list tells of one tool call. Rows.tsx and
-// WorkingLine.tsx draw it, and no view shows those yet. All the call was given and answered is at /api/tasks/<id>/calls/<call's
-// id>, with ?agent=<agent's id> for an agent's (schema/bunki.call.v1.json), while a
-// window has the conversation open.
+// CallFact is what a burst's list tells of one tool call, for Rows.tsx and
+// WorkingLine.tsx to draw. All the call was given and answered is at
+// /api/tasks/<id>/calls/<call's id>, with ?agent=<agent's id> for an agent's
+// (schema/bunki.call.v1.json), while a window has the conversation open.
 export interface CallFact {
   // id is a hash of the harness's id for the call.
   id: string;

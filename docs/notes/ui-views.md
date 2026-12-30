@@ -949,7 +949,7 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
-## What a session ran
+### What a session ran
 
 `Rows` (`ui/src/Rows.tsx`) draws one run of calls and `WorkingLine`
 (`ui/src/WorkingLine.tsx`) the line under the last message that says what the
@@ -960,13 +960,16 @@ for one name and the build then can't tell the two imports apart.
 
 Neighbours that read files share a row, and so do neighbours that change them; a
 command, an agent, any other tool and a call with no file named stand alone. The
-caller ends a run at a message, so nothing joins across one. A row's key is its
-first call's id, which keeps the row in place while calls join it. Six rows show
+caller ends a run at a message, so nothing joins across one. A row keeps its key,
+and with it the focus, while calls join it, and also when bunki-core leaves out the
+oldest of more than 200 calls and the row loses its first (`useRowKeys`). Six rows show
 whole; of a longer run the last five show, under a button for the others.
 
 `live` says that the session is Working or Waiting on you, that the page still
 hears from it and that its record can be read. Without it a call with no result says "Can't tell how it ended",
-never "Running". Descriptions are shown as somebody wrote them, but for the first
+never "Running", and the working line goes. The page hears nothing when the list can't be
+read, which makes the mark "Can't tell", or when the last read of the conversation got no
+answer (`unheard`). Descriptions are shown as somebody wrote them, but for the first
 word of a command's: "Run the import tests" says "Ran" in the row once the command
 finished or failed, and "Running" in the working line. `ui/src/commandVerbs.ts` lists
 the verbs with both forms, and says when one stays as written. The working line also
@@ -987,7 +990,9 @@ In the working line the comma after the words belongs to the dots that cut them
 that doesn't take a text there shows the dots without it; Chrome 159 takes it.
 
 The working line's clock is its own and draws nothing else again. It wakes when
-its words change: each second for a minute, then each minute. It has
+its words change: each second for a minute, then each minute. The words and the next
+wake go by one reading of the clock. It takes the last running call for the one that started
+last, so its list has to be in the record's order. It has
 `aria-live="off"`, so that no screen reader speaks the seconds; a view that puts it
 in a live region has to keep them out of it.
 
@@ -998,8 +1003,9 @@ conversation it began in.
 
 A read gives every item anew. `keepItems` (`ui/src/conversationParts.ts`) keeps the
 object of each one that didn't change, and an item is drawn again only for another object,
-so a call's end draws its own run and the working line. Whatever is handed to an item has to
-hold still too: `today` is the day's first moment, and `live` is true only for a run with a
+so a call's end draws its own run and the working line. `Rows` is drawn again only for
+another list, handler, open call or `live`, so whoever else draws it has the same to do.
+Whatever is handed to an item has to hold still too: `today` is the day's first moment, and `live` is true only for a run with a
 call at work. `ui/test/runs.test.tsx` counts the draws in a conversation of 200 turns.
 
 Earlier messages keeps each part it loads apart, with its two edges. A part with a
@@ -1011,6 +1017,11 @@ says so for good: bunki-core looks for no notice of its end past the part's own.
 When the record of an open conversation goes, its messages and rows stay with
 `RECORD_GONE` under them, and nothing reads as running. A record that can't be read
 keeps the sentence it has without messages.
+
+Two of its lengths are none of the tokens and stand in `ui/css-exceptions.json`. A row's margin is
+-8 pixels at both sides, as much as its padding, so that the fill reaches past the text's
+column and the icon still stands at its edge. The gap between the state and the chevron is 6
+pixels, which lies between two tokens.
 
 Opening or closing a run's earlier rows leaves the button where it is (`folding` in
 `useReadingPlace`). At the end of the conversation that stops the view from following the
