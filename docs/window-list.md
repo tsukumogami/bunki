@@ -824,7 +824,9 @@ settled or waits on another session. No button takes a press in the moment it ap
 rule that an option sets for later is said before it's sent. An option that needs the person's own
 words, and a question the window can't take an answer to, say to answer in the session.
 When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
-come without leaving the screen.
+come without leaving the screen. Once nothing on a card waits any more, only the session's name
+heads it, not its state. A card whose question is still open says that it waits on the person,
+beside what came of the answer.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
@@ -877,6 +879,13 @@ come without leaving the screen.
 - test: `ui/test/answerask.test.tsx` "a press that's turned down for the page's credential leaves the card as it was before, and says so to the page" 1d497a293c53
 - test: `ui/test/answerask.test.tsx` "an answered question that koto opens again waits on the person again, and until the list has lacked it once it stays answered" fb5c41c4bf28
 - test: `ui/test/answerask.test.tsx` "an answered question isn't off the list while another session's questions haven't been read" 97e8a3ec3593
+- test: `ui/test/answeredcard.test.tsx` "once a question is answered its card is headed by the session's name alone, before and after the list lets it go" afcd4ac83f86
+- test: `ui/test/answeredcard.test.tsx` "a card whose question left the list is headed by the session's name alone, whatever came of the answer and whatever the session's state" ff024fbc335f
+- test: `ui/test/answeredcard.test.tsx` "a card whose question is still open after an answer keeps the gold mark and the word Waiting on you" 6acccae9b359
+- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card that says what came of an answer isn't headed Can't tell" 96ee89738b27
+- test: `ui/test/answeredcard.test.tsx` "a card that still waits says in words what became of the answer, whatever the end, and while the connection is lost too" 9ba2204caa38
+- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card without an answer still says that the session's state can't be told" d0fc842fa918
+- test: `ui/test/answeredcard.test.tsx` "a card with two questions keeps its mark and word while one of them waits, and has the name alone once both are answered" cc188a74281a
 
 ### see-which-need-blocks
 

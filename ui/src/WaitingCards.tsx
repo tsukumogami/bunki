@@ -47,6 +47,10 @@ interface Props {
 // with the result of an answer, ends with a button that opens the session. So does one
 // whose question stands for the session's own stop as well (item.wait): the session may
 // have a dialog of its own open, which only the conversation shows.
+//
+// A session's state goes with its name only where the card doesn't say what came of an
+// answer, or still waits on the person. Over "You answered ..." a "Can't tell" would read
+// as if bunki couldn't tell whether the answer arrived.
 export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, inPlace, fetchFn, onRefused, onSelect, now }: Props) {
   if (cards.length === 0) {
     return null;
@@ -76,6 +80,8 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
         // Nothing in the card waits on the person any more: it's there for what came
         // of their answer.
         const over = items.every(({ item }) => item.kind === "need" && item.gone === true && asks.of(item.need.identity).answer?.step !== "sending");
+        const result = items.some(({ item }) => item.kind === "need" && asks.of(item.need.identity).answer?.step === "done");
+        const nameOnly = over || (result && word !== WAITING_ON_YOU);
         // The button that opens the session. Under the one question a card holds it stands
         // beside the buttons of its answer's result, as the design sets buttons side by side.
         const open = !items.every(answerable) && (
@@ -88,8 +94,12 @@ export function WaitingCards({ cards, asks, answering, waits, lost, workspaces, 
         return (
           <li key={id} className={over ? "answered-card" : "waiting-card"}>
             <button type="button" className="waiting-card-heading" onClick={() => onSelect(id)} {...settles(`card:${id}`)}>
-              <Mark task={session.task} lost={lost} wait={wait} wordless />{" "}
-              <span className={word === WAITING_ON_YOU ? "waiting-word only-heard" : "waiting-word"}>{word}</span>{" "}
+              {!nameOnly && (
+                <>
+                  <Mark task={session.task} lost={lost} wait={wait} wordless />{" "}
+                  <span className={word === WAITING_ON_YOU ? "waiting-word only-heard" : "waiting-word"}>{word}</span>{" "}
+                </>
+              )}
               <span className="home-name" title={name}>
                 {name}
               </span>
