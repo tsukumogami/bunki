@@ -343,6 +343,10 @@ export class FakeElement extends FakeNode {
     return this.attributes.get(name.toLowerCase()) ?? null;
   }
 
+  getAttributeNames(): string[] {
+    return [...this.attributes.keys()];
+  }
+
   hasAttribute(name: string): boolean {
     return this.attributes.has(name.toLowerCase());
   }
