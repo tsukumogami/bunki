@@ -158,10 +158,22 @@ test("three looks that fail in a row end the run and its tests", async (t) => {
 });
 
 test("two looks that fail, one that works and two more don't end the run", (t) => {
-  const copy = copyWith(t, { "a.test.ts": lasts(6500) });
+  // The test in the copy lasts until the fifth look, however long the looks
+  // take, and fails when there hasn't been one after 30 seconds. Its test
+  // doesn't start a line, or core/tools/windowlist would take it for this file's.
+  const fiveLooks = `import { existsSync, readFileSync } from "node:fs";
+    const looks = () => (existsSync("looks.txt") ? readFileSync("looks.txt", "utf8").length : 0);
+    import { test } from "node:test"; test("lasts five looks", async () => {
+      const end = Date.now() + 30000;
+      while (looks() < 5) {
+        if (Date.now() > end) throw new Error("only " + looks() + " looks in 30 seconds");
+        await new Promise((done) => setTimeout(done, 50));
+      }
+    });`;
+  const copy = copyWith(t, { "a.test.ts": fiveLooks });
   copy.watchWith(looksThatFail("looks !== 3 && looks < 6"));
   const run = copy.run([]);
-  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.status, 0, run.stderr + run.stdout);
   assert.ok(copy.file("looks.txt").length >= 5, `${copy.file("looks.txt").length} looks`);
 });
 

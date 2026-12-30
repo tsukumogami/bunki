@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { Covered } from "./covered";
 import { useEscape } from "./escapeKey";
 import { Icon } from "./Icon";
 import { keepOnePress, useCover } from "./pressCover";
+import { settles } from "./settle";
 
 // The menu's words.
 export const MORE = "More";
@@ -20,7 +22,8 @@ interface Props {
   // onRemove opens the question before a removal; none for a session that can't
   // be removed from here.
   onRemove?: (() => void) | undefined;
-  // removing says a removal is under way.
+  // removing says a removal is under way. The header is inert then, so the item
+  // turned off is a second guard, for a click that reaches it all the same.
   removing?: boolean | undefined;
 }
 
@@ -77,6 +80,15 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
       setOpen(null);
     }
   }, [list.length]);
+
+  // A list laid over the main area, or a pane in its place, leaves the menu out
+  // of reach, and the next Escape has that to put away.
+  const outOfReach = useContext(Covered);
+  useEffect(() => {
+    if (outOfReach) {
+      setOpen(null);
+    }
+  }, [outOfReach]);
 
   const close = () => {
     setOpen(null);
@@ -141,6 +153,8 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
+        // The second click of a double-click that opened the session may land here.
+        {...settles("more")}
         // A click that a key or a screen reader made counts no presses.
         onClick={(event) => setOpen(isOpen ? null : event.detail === 0 ? "first" : "menu")}
         onKeyDown={(event) => {

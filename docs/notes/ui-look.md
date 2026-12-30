@@ -56,7 +56,8 @@ in `answers.test.tsx` hold which controls may. Of Tree and Flat
 and its word turns to `--rail-ink`. The button that removes a session has
 `--danger-hover` and `--danger-press`: `--danger` 8% lighter under the pointer
 and 8% darker while pressed, in light and dark alike, so that a press never
-looks like more of the same. A link in
+looks like more of the same. While it's pressed its words darken as much, from
+`--on-danger` to `--on-danger-press`, as the design has it. A link in
 running text (`.markdown a`) takes no fill: its underline thickens to 2px
 under the pointer, and it turns to `--ink` while pressed. The selected row in
 the rail has a pair of its own, `--rail-selected-hover` and

@@ -303,15 +303,15 @@ bunki's own `removal-running`. When niwa answers, the listing under way is
 cancelled, unless two in a row were, and whoever asks from then on gets a newer
 one. On `removed` the in-memory `can_message: false` entry for the task is dropped; a
 held message for it is left alone and shows under `held_elsewhere` once the
-session isn't listed (with two, one is under `held_beside`). The page asks for it from the conversation header,
-whose "Remove session" button every listed session has, gone ones included,
-and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
-an in-page confirm (a `role="alertdialog"` naming the session as the rail
-does, drawn over the conversation so that opening it moves nothing, but for a
-scroll to its buttons when they're out of view; Cancel and Esc close it, send
-nothing and give the focus back to the button), and confirming posts `{}`
-once through `removeSession` in `ui/src/api.ts`, the dialog reading
-"Removing the session…" and the button disabled until the answer. `removed`
+session isn't listed (with two, one is under `held_beside`). The page asks for it from the menu in the conversation's header,
+whose "Remove session..." every listed session has, gone ones included,
+and none while the connection is lost (`ui/src/MoreMenu.tsx`). It opens
+a question in the page (`ui/src/RemoveQuestion.tsx`, a `role="alertdialog"` naming the
+session as the rail does, drawn over the whole conversation so that opening it moves
+nothing; Keep it and Esc close it, send
+nothing and give the focus back to the menu's button), and confirming posts `{}`
+once through `removeSession` in `ui/src/api.ts`, the question reading
+"Removing the session…" and the menu's item disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
 and niwa's detail under the header and leaves the session as it was;
 `unreadable`, a request that doesn't reach bunki-core or an answer the page
