@@ -4634,8 +4634,9 @@ code,
 /*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill changes, so nothing moves or resizes. The ink
- * of the header's grey dots, of the pane's tabs and of a row for what a session
- * ran goes with it, and three looks further down. What takes no fill is there too. Other controls
+ * of the header's grey dots, of the pane's tabs, of Copy under a message and of a
+ * row for what a session ran goes with it, and three looks further down. What
+ * takes no fill is there too. Other controls
  * with a rule of their own, such as Tree and Flat in the list, have it beside
  * their other styles.
  * A press comes after the pointer, since both hold during one. A button
@@ -4648,7 +4649,8 @@ code,
 }
 
 :root .head-button:enabled:hover,
-:root .pane-tab:enabled:hover {
+:root .pane-tab:enabled:hover,
+:root .message-copy:enabled:hover {
   color: var(--ink);
 }
 

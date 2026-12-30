@@ -134,7 +134,7 @@ const MAY_CHANGE = new Set(["background", "fill"]);
 // The controls on the sheet drawn in grey that turn to the text's ink as well.
 // Those around the sheet are in TO_INK; a branch's toggle and Tree and Flat have
 // lists of their own below.
-const TURNS_TO_INK = ["head-button", "call-row", "pane-tab"];
+const TURNS_TO_INK = ["head-button", "call-row", "pane-tab", "message-copy"];
 
 function inked(e: El, property: string, from: string | undefined, to: string | undefined): boolean {
   return TURNS_TO_INK.some((c) => e.classes.has(c)) && property === "color" && from === "var(--ink-2)" && to === "var(--ink)";
@@ -403,7 +403,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".question-option input:checked:enabled:hover, .make-trust input:checked:enabled:hover { border-color: var(--accent-hover); background: var(--accent-hover); }",
     ".question-option input:checked:enabled:active, .make-trust input:checked:enabled:active { border-color: var(--accent-press); background: var(--accent-press); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
-    ":root .head-button:enabled:hover, :root .pane-tab:enabled:hover { color: var(--ink); }",
+    ":root .head-button:enabled:hover, :root .pane-tab:enabled:hover, :root .message-copy:enabled:hover { color: var(--ink); }",
     ":root .call-row:enabled:hover { color: var(--ink); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
