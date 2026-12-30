@@ -100,7 +100,7 @@ func (s *Server) lookAnswer(w http.ResponseWriter, r *http.Request) {
 
 // pressAnswer records a person's answer to a need. The body names the option by
 // its key. The need is read right before, and nothing is sent when it's no
-// longer open or its settings can't be used. The run goes on when the page goes
+// longer open, its settings can't be used, or a read of either failed. The run goes on when the page goes
 // away, since koto may be writing. 400 is a body out of shape, 404 a need or an
 // option that isn't there, and 409 another press under way for the same need;
 // everything after that is a 200 whose document says what came of it, but for the
@@ -141,7 +141,11 @@ func (s *Server) pressAnswer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, out)
 		return
 	}
-	settings, dir, ok, _ := s.answerSettings(ctx, a)
+	settings, dir, ok, read := s.answerSettings(ctx, a)
+	if !read {
+		writeJSON(w, notChecked())
+		return
+	}
 	if !ok {
 		writeJSON(w, needs.Answered(pagedata.AnswerNotRecorded, pagedata.AnswerSettings))
 		return
@@ -150,16 +154,21 @@ func (s *Server) pressAnswer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, needs.Settle(label, a.raiser.Arg(), res, err, func() needs.Standing { return needs.Stands(ctx, s.answers, a.id) }))
 }
 
+// notChecked is what a press says when a read before it failed, of the need or of
+// koto's listing. Nothing was sent, so a press may be made again, though nobody knows
+// whether the need can be answered then: the next press reads both first too.
+func notChecked() pagedata.NeedAnswered {
+	out := needs.Answered(pagedata.AnswerNotRecorded, pagedata.AnswerNotChecked)
+	out.TryAgain = true
+	return out
+}
+
 // notOpen is what a press says when the read before it doesn't find a need the
-// owner may answer, and whether it does. Nothing was sent then, so a press may be
-// made again after a read that failed, though nobody knows then whether the need
-// is still open: the next press reads it first too.
+// owner may answer, and whether it does.
 func notOpen(before needs.Standing) (out pagedata.NeedAnswered, open bool) {
 	switch {
 	case !before.Read:
-		out = needs.Answered(pagedata.AnswerNotRecorded, pagedata.AnswerNotChecked)
-		out.TryAgain = true
-		return out, false
+		return notChecked(), false
 	case before.Answerable():
 		return pagedata.NeedAnswered{}, true
 	case before.Open && !before.Owner:
