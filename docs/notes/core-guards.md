@@ -271,12 +271,12 @@ values. These things it doesn't hold, and the person who reads a change has to:
   branch at a time, in the functions that send an answer and those they call
   with a setting, koto's text or an environment in reach: all of `answer.go` in api, needs and
   kotorun, kotorun's `run`, `find` and `Env`, niwarun's `Env`, fsread's `ReadPrivate`,
-  the escaping in needs and shown, `writeJSON`, and all of kotostore. Two such ways are
-  left there. One is the `return` after the loop in `askersInstance`, and the program
-  can't take it: `RaiserTask` gives the id of a session in the list it was handed, and
-  the loop looks for that id in the same list. No settings have been read there yet. The
-  other is in kotostore's `Read`, for a file that can't be read for another reason than
-  its size, its kind or its permissions; nothing of the file is there then. A file that
+  the escaping in needs and shown, `writeJSON`, and all of kotostore. One such way is
+  left there, the `return` after the loop in `askersInstance`, and the program can't
+  take it: `RaiserTask` gives the id of a session in the list it was handed, and the
+  loop looks for that id in the same list. No settings have been read there yet. One
+  branch of kotostore's `Read`, for a file that can't be opened, is taken only when the
+  tests don't run as root. A file that
   opens and then can't be described or read, as on a network drive, is one fsread's
   tests stand in for (`readOpened`).
 

@@ -212,6 +212,11 @@ func TestNoFileAndBadFile(t *testing.T) {
 	if _, err := Read(filepath.Join(t.TempDir(), "gone")); !errors.Is(err, ErrMissing) {
 		t.Errorf("no folder: %v", err)
 	}
+	if os.Geteuid() != 0 { // root opens it all the same
+		if _, err := Read(instance(t, fileOf(t, madeUp), 0)); !errors.Is(err, ErrMissing) {
+			t.Errorf("a file that can't be opened: %v, want ErrMissing", err)
+		}
+	}
 	for _, bad := range []string{"", "[]", `{"env": "made-up-secret"}`, `{"env": {"a": `} {
 		_, err := Read(instance(t, []byte(bad), 0o600))
 		if !errors.Is(err, ErrUnreadable) {
@@ -256,7 +261,8 @@ func TestValuesNeverPrint(t *testing.T) {
 		}
 		out = append(out, string(b))
 	}
-	out = append(out, fmt.Errorf("wrapped: %v", s).Error())
+	// fmt asks Format for every form, so nothing above calls the last two.
+	out = append(out, fmt.Errorf("wrapped: %v", s).Error(), s.String(), s.GoString())
 	for _, bad := range [][]byte{
 		fileOf(t, with(map[string]string{nameRegion: "-"})),
 		append(fileOf(t, madeUp), "made-up-secret"...),
