@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { act } from "react";
 import type { Fetch } from "../src/api";
-import { App } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import type { FrameStorage } from "../src/Frame";
 import type { Bridge } from "../src/notify";
 import type { PresenceHost } from "../src/presence";
@@ -20,6 +20,21 @@ Reflect.set(dom.document, "oninput", null);
 FakeElement.prototype.focus = function (this: FakeElement) {
   dom.document.activeElement = this;
 };
+// polls are the pages' own 5-second timers, for Page.poll. A test that mocks
+// setInterval has its own way to them.
+const polls = new Map<unknown, () => void>();
+const [setReal, clearReal] = [globalThis.setInterval, globalThis.clearInterval];
+Reflect.set(globalThis, "setInterval", (fn: () => void, ms?: number) => {
+  const id = setReal(fn, ms);
+  if (ms === POLL_MS) {
+    polls.set(id, fn);
+  }
+  return id;
+});
+Reflect.set(globalThis, "clearInterval", (id: ReturnType<typeof setInterval>) => {
+  polls.delete(id);
+  clearReal(id);
+});
 const { createRoot } = await import("react-dom/client");
 
 export const WS = "/work/ws";
@@ -187,6 +202,13 @@ export class Page {
     return this.send(el, new FakeEvent("click", timeStamp === undefined ? {} : { timeStamp }));
   }
 
+  // poll is the page's own read every 5 seconds, come round now.
+  async poll(): Promise<void> {
+    assert.equal(polls.size, 1, "one page with one such timer");
+    await act(async () => polls.forEach((read) => read()));
+    await settle();
+  }
+
   async resize(width: number): Promise<void> {
     Reflect.set(window, "innerWidth", width);
     await act(async () => this.listeners.forEach((fn) => fn()));
@@ -203,9 +225,12 @@ interface Options {
   // started hands the page the starts of other windows.
   started?: WindowWorkspace["started"];
   presence?: PresenceHost;
+  // asked hears each change of the window's workspace and each window opened,
+  // null being one on the chooser.
+  asked?: (what: "choose" | "open", root: string | null) => void;
 }
 
-export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge, started, presence }: Options, body: (page: Page) => Promise<void>): Promise<void> {
+export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge, started, presence, asked = () => {} }: Options, body: (page: Page) => Promise<void>): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const drawn = createRoot(container as unknown as Element);
@@ -214,7 +239,7 @@ export async function withPage({ width, core = new Core(), storage = memory(), r
   Reflect.set(window, "innerWidth", width);
   Reflect.set(window, "addEventListener", (type: string, fn: () => void) => void (type === "resize" && listeners.add(fn)));
   Reflect.set(window, "removeEventListener", (_: string, fn: () => void) => void listeners.delete(fn));
-  const workspace = { root, choose: () => {}, open: () => {}, ...(started === undefined ? {} : { started }) };
+  const workspace: WindowWorkspace = { root, choose: (to) => asked("choose", to), open: (on) => asked("open", on), ...(started === undefined ? {} : { started }) };
   try {
     await act(async () => drawn.render(<App fetchFn={core.fetch} frameStorage={storage} workspace={workspace} bridge={bridge} presence={presence} />));
     await settle();

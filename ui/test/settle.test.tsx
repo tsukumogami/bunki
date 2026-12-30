@@ -1025,6 +1025,28 @@ for (const key of ["Enter", " "] as const) {
   });
 }
 
+test("an arrow key opens the header's menu while the three dots still take no click, and leaves nothing for the next one", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 718, clientY: TOP + ROW / 2 };
+      const click = ["pointerdown", "pointerup", "click"];
+      await page.send(page.entry("one"), click, at);
+      page.now += 180;
+      const button = dots(page.root);
+      assert.ok(button);
+      // The click the key makes comes now, as in a browser, not long after.
+      button.click = () => void button.dispatchEvent(new FakeEvent("click", { timeStamp: page.now, detail: 0 }));
+      await page.send(button, ["keydown", "keyup"], { key: "ArrowDown" });
+      assert.equal(asked(page), "menu", "the key");
+      page.now += SETTLED;
+      await page.send(button, click, at);
+      assert.equal(asked(page), "", "the next click closes it");
+    },
+    overTheDots,
+  );
+});
+
 test("the keys that open and fold the list hold up no entry they move, and the same move by itself does", async (t) => {
   for (const key of ["b", "k", undefined]) {
     await withPage(t, async (page) => {

@@ -351,6 +351,10 @@ export class FakeElement extends FakeNode {
     return this.attributes.get(name.toLowerCase()) ?? null;
   }
 
+  getAttributeNames(): string[] {
+    return [...this.attributes.keys()];
+  }
+
   hasAttribute(name: string): boolean {
     return this.attributes.has(name.toLowerCase());
   }
@@ -387,6 +391,11 @@ export class FakeElement extends FakeNode {
   focus(): void {}
 
   blur(): void {}
+
+  // click is a script's click, which counts no presses.
+  click(): void {
+    this.dispatchEvent(new FakeEvent("click", { detail: 0 }));
+  }
 
   // options is a <select>'s option elements, which React walks to mark the
   // chosen one.

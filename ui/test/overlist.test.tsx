@@ -337,8 +337,8 @@ test("the list goes when something else changes what it lies over, and with a pr
     assert.equal(page.view, "conversation");
     assert.equal(page.left, "bar", "a notification was pressed");
     await open(page);
-    await page.click(one(page.root, "refresh"));
-    assert.equal(page.left, "bar", "Refresh was pressed");
+    await page.click(one(page.root, "topbar-workspace"));
+    assert.equal(page.left, "bar", "the workspace's name was pressed");
     assert.equal(page.view, "conversation");
     await open(page);
     await page.click(one(page.root, "wordmark"));
@@ -439,8 +439,17 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   assert.ok(Number(of(".tasks.over")["z-index"]) > Number(of(".veil")["z-index"]));
   assert.deepEqual([of(".veil")["pointer-events"], of(".veil")["display"]], [undefined, undefined], "the layer takes no press");
   // A row's card lies over the list too, and it isn't in the main area.
-  const over = [".veil", ".tasks.over", ".row-card"];
+  // The title bar's menu, while it's open, lies over all of them.
+  const over = [".veil", ".tasks.over", ".row-card", ".topbar:has(.workspace-menu)"];
   assert.ok(Number(of(".row-card")["z-index"]) > Number(of(".tasks.over")["z-index"]));
+  const bar = Number(of(".topbar:has(.workspace-menu)")["z-index"]);
+  assert.ok(bar > Number(of(".row-card")["z-index"]));
+  // The pane, its fold button and the sheet are there too: whatever has a level
+  // of its own, the bar's open menu has a higher one.
+  const levels = rules.flatMap((r) => (r.type === "rule" ? r.declarations.filter((d) => d.property === "z-index").map((d) => [r.selectors.join(", "), Number(d.value)] as const) : []));
+  assert.deepEqual(levels.filter(([selector, level]) => level >= bar && selector !== ".topbar:has(.workspace-menu)"), []);
+  assert.equal(of(".topbar")["position"], "relative", "without it the bar's level counts for nothing");
+  assert.equal(of(".topbar")["overflow"], undefined, "the bar cuts its menu off");
   // Nothing in the main area is drawn over the layer.
   const others = rules.flatMap((r) => (r.type === "rule" && !r.selectors.some((s) => over.includes(s)) ? r.declarations.filter((d) => d.property === "z-index").map((d) => Number(d.value)) : []));
   assert.ok(Math.max(...others) < Number(of(".veil")["z-index"]));
