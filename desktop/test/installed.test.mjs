@@ -3170,10 +3170,10 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
 
 // Overview, in the window itself: what it shows on opening, the main
 // area ending 8 pixels from the window's right edge, the keyboard's way through the
-// page with the design's outline on every stop, the three ways home, and
+// page with the design's outline on every stop, the two ways home, and
 // the new-session form in the main area. Nothing here asks another origin
 // for anything.
-test("the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home", async (t) => {
+test("the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark and Esc go home, where a second click on a row doesn't", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -3373,14 +3373,25 @@ test("the window opens on Overview, the keyboard reaches every control with its 
     assert.equal(await selectedRows(), 0, `${key} on the wordmark left a row marked selected`);
   }
 
-  // A second click on the selected session's row goes home.
+  // After a second click on the selected session's row its conversation still shows, and
+  // so it does after a double-click and Enter.
   await row.click();
   await conversation.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await box.inputValue(), "typed and not sent", "the message box didn't keep its unsent text");
-  await row.click();
+  for (const [what, press] of [
+    ["a second click", () => row.click()],
+    ["a double-click", () => row.dblclick()],
+    ["Enter", () => row.press("Enter")],
+  ]) {
+    await press();
+    await sleep(300);
+    assert.equal(await view(), "conversation", `${what} on the selected row`);
+    assert.equal(await selectedRows(), 1, `${what} on the selected row left it unselected`);
+    assert.equal(await box.inputValue(), "typed and not sent", `${what} on the selected row lost the unsent text`);
+  }
+  await wordmark.click();
   await overview.waitFor({ state: "visible", timeout: 5_000 });
-  assert.equal(await view(), "overview", "a second click on the selected row");
-  assert.equal(await selectedRows(), 0, "a second click on the row left it marked selected");
+  assert.equal(await selectedRows(), 0, "a click on the wordmark left a row marked selected");
 
   // The form: the list's New session button shows it in the main area, never
   // beside a conversation and never in the rail, with its fields in order.

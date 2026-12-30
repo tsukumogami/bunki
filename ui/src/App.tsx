@@ -930,16 +930,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     openForm();
   }, [openForm]);
 
-  // select is a click on a row or a band entry: on the selected session it
-  // goes home, on any other it shows that session.
-  const select = (id: string) => {
-    if (id === selection.current.id) {
-      goHome();
-    } else {
-      show(id);
-    }
-  };
-
   // A start closes the form and shows the new session, whose row is selected
   // as soon as the list read that follows names it, with the start's
   // "Started." notice over it. An answer that names no session still closes
@@ -1228,7 +1218,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       pane={
         choosing || selected === null
           ? undefined
-          : { session: selected, tabs: [
+          : { session: selected, onShown: agents?.shown.setPane, tabs: [
                 { name: AGENTS_TAB, label: "Agents", draw: (onGone) => <AgentsPane output={output} onGone={onGone} /> },
                 { name: OUTPUT_TAB, label: "Output", draw: (onGone) => <OutputPane output={output} lost={lost} onGone={onGone} /> },
                 { name: STEPS_TAB, label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> },
@@ -1269,10 +1259,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           failed={conversationFailed !== false && !workspaceUnread}
           lost={lost}
           onSelect={(id) => {
-            // The open session's row, in a list laid over its conversation,
-            // goes back to the conversation.
-            if (!picked() || id !== selected) {
-              select(id);
+            // The open session's row leads to the conversation that shows already, so it
+            // only puts away what lies over it.
+            picked();
+            if (id !== selected) {
+              show(id);
             }
           }}
           fetchFn={fetchFn}
@@ -1293,8 +1284,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {shownWarnings !== undefined && !choosing && !formOpen && selected === null && (
         <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
       )}
-      {/* Overview shows only while nothing is selected, so an entry
-          always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
         <Chooser workspaces={workspaces} notRead={notRead} current={root} from={workspace?.from} gone={gone} none={none} onChoose={choose} onMake={withheld ? undefined : openToMake} />
       )}

@@ -234,14 +234,12 @@ test("opening an agent takes the focus to All agents, and going back brings it t
   act(() => button("b").focus());
   press(button("b"));
   assert.equal(shown.get("one")?.id, "b");
-  assert.ok(shown.shows("one", "b"));
   assert.ok(focus() === button("All agents"));
   assert.ok(button("a Finished") === undefined, "the list gives its place");
   pane.scrollTop = 900;
   pane.dispatchEvent(new FakeEvent("scroll"));
   press(button("All agents"));
   assert.equal(shown.get("one"), null);
-  assert.ok(!shown.shows("one", "b"));
   assert.ok(focus() === button("b"));
   assert.equal(pane.scrollTop, 120);
 });

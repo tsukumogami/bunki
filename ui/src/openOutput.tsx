@@ -10,6 +10,7 @@ import { Conversation } from "./Conversation";
 import { getCall } from "./output";
 import { OutputTab, type OpenOutput, type ReadCall, type Refresh, type Unsure } from "./OutputTab";
 import { OpenPane } from "./paneContext";
+import { RowMarks } from "./rowMark";
 import type { Pressed } from "./Rows";
 import type { CallFact, Conversation as ConversationDoc, Item } from "./types";
 
@@ -181,7 +182,8 @@ export interface OutputHere {
   // live says that the open row's calls can be told to run, and unsure why not.
   live: boolean;
   unsure: Unsure | undefined;
-  // call is the open row's, for the conversation to mark.
+  // call is the open row's, for the conversation to mark unless an agent was opened
+  // since (rowMark.ts).
   call: string | undefined;
   read: ReadCall;
   refresh: Refresh;
@@ -270,18 +272,32 @@ interface PaneProps {
 // OutputPane is what the pane draws for the Output tab.
 export function OutputPane({ output, lost, onGone }: PaneProps & { lost: boolean }) {
   const here = useContext(AgentsHere);
-  const { opened, open, live, unsure, read, refresh, onPick } = output;
+  const { opened, open, live, unsure, read, refresh, onPick: pick } = output;
+  const shown = here?.shown;
+  const session = here?.session.id;
+  const agent = opened?.agent;
+  // A file picked from a row's list is what was opened last, as a press on the row is.
+  // The way back to that list opens nothing.
+  const onPick = useCallback(
+    (call: string | undefined) => {
+      pick(call);
+      if (call !== undefined && session !== undefined) {
+        shown?.setLast(session, agent === undefined ? "row" : { agent });
+      }
+    },
+    [pick, shown, session, agent],
+  );
   if (here !== null && opened?.agent !== undefined) {
-    return <AgentsOutput key={JSON.stringify([here.session.id, opened.agent])} here={here} opened={opened} agent={opened.agent} output={output} onGone={onGone} />;
+    return <AgentsOutput key={JSON.stringify([here.session.id, opened.agent])} here={here} opened={opened} agent={opened.agent} output={output} onPick={onPick} onGone={onGone} />;
   }
   return <OutputTab open={open} live={live} unsure={unsure} connected={!lost} read={read} refresh={refresh} onPick={onPick} onGone={onGone} />;
 }
 
 // AgentsOutput is the open row of an agent's conversation, which it has read for as
 // long as it shows.
-function AgentsOutput({ here, opened, agent, output, onGone }: PaneProps & { here: Here; opened: Opened; agent: string }) {
+function AgentsOutput({ here, opened, agent, output, onPick, onGone }: PaneProps & { here: Here; opened: Opened; agent: string; onPick: OutputHere["onPick"] }) {
   const { session, reads, talkOf, lost } = here;
-  const { read, talkWith, seek, onPick, way, opens } = output;
+  const { read, talkWith, seek, way, opens } = output;
   // The reader that the Agents tab uses ends unless its agent is the opened one
   // (OneTalk). A row stays open here when the person goes on to another agent or to
   // the list, so then it's read by one of this tab's own.
@@ -379,13 +395,20 @@ export function AgentsPane({ output, onGone }: PaneProps) {
   const { opened, onAgentPress, way, opens } = output;
   const at = useAgentRow(opened);
   const box = useRef<HTMLDivElement>(null);
+  const here = useContext(AgentsHere);
+  const shown = here?.shown;
+  const session = here?.session.id;
   const onOpen = useCallback<OpenCall>(
     (row, agent, talk) => {
       way.current = "call";
       onAgentPress(row, agent, talk);
+      // In the conversation it's the agent's row that leads here.
+      if (session !== undefined) {
+        shown?.setLast(session, { agent });
+      }
       opens.current(OUTPUT_TAB, null);
     },
-    [onAgentPress, opens, way],
+    [onAgentPress, opens, way, shown, session],
   );
   // The way back from a call leads to its row, or to the tab where that's gone.
   const gone = useRef(onGone);
@@ -435,14 +458,23 @@ export function OpensRows({ output, ...conversation }: { output: OutputHere } & 
       if (row.kind === "agent") {
         if (session !== undefined) {
           shown?.close(session);
+          shown?.setLast(session, null);
         }
         openPane(AGENTS_TAB, from);
         return;
       }
       onPress(row);
+      if (session !== undefined) {
+        shown?.setLast(session, "row");
+      }
       openPane(OUTPUT_TAB, from);
     },
     [onPress, openPane, shown, session],
   );
-  return <Conversation {...conversation} onOpen={onOpen} />;
+  const marks = useMemo(() => (shown === undefined || session === undefined ? null : { shown, session }), [shown, session]);
+  return (
+    <RowMarks value={marks}>
+      <Conversation {...conversation} onOpen={onOpen} />
+    </RowMarks>
+  );
 }

@@ -2734,16 +2734,18 @@ code,
  * on a double-click, and its controls take clicks (app-region no-drag).
  * The window controls the desktop app draws over it (Linux at the right
  * end, macOS's traffic lights at the left) keep their room through the
- * titlebar-area variables, which a page outside the app doesn't have.
+ * titlebar-area variables, which a page outside the app doesn't have. The
+ * traffic lights' room ends in free space, and the wordmark's own 8 pixels lie in it.
  */
 .topbar {
+  --bar-start: max(var(--s-4), calc(env(titlebar-area-x, 0px) - var(--s-2)));
   position: relative;
   z-index: 1;
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
+  padding-left: var(--bar-start);
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
   color: var(--rail-ink);
   -webkit-app-region: drag;
@@ -4137,11 +4139,11 @@ code,
  * under the start of the name. A long name takes more lines. In a low window
  * the workspaces scroll, and what's under the line stays in sight.
  * --menu-room is what's right of the name's start, less 8 pixels: the name
- * starts 120 pixels after the room of macOS's window controls. Where that room is
+ * starts 104 pixels after the bar's own start. Where that room is
  * less than the menu's 200 pixels, it starts further left.
  */
 .workspace-menu {
-  --menu-room: calc(100vw - env(titlebar-area-x, 0px) - 128px);
+  --menu-room: calc(100vw - var(--bar-start) - 112px);
   top: calc(100% + 3px);
   right: auto;
   left: min(0px, calc(var(--menu-room) - 200px));
@@ -4394,6 +4396,12 @@ code,
   color: var(--off);
 }
 
+/* The time is smaller than the words and stands on their first line. */
+.step-words,
+.step-time {
+  align-self: baseline;
+}
+
 .step-words {
   flex: 1;
   min-width: 0;
@@ -4403,6 +4411,8 @@ code,
 .step-time {
   flex: none;
   color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .step-tip {
@@ -4431,10 +4441,6 @@ code,
 
 .pane.over .step-mark {
   height: var(--lh-talk);
-}
-
-.pane.over .step-time {
-  line-height: var(--lh-talk);
 }
 
 /*

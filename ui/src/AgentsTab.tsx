@@ -203,8 +203,6 @@ function Tab({ session, reads, talkOf, shown, lost, open: openCall, onOpen }: He
     shown.close(session.id);
   }, [shown, session.id]);
   const onCall = useMemo<OpenCall | undefined>(() => onOpen && ((row, agent, its) => (row.kind === "agent" ? toList() : onOpen(row, agent, its))), [onOpen, toList]);
-  // The agent's row in the conversation is marked for as long as this shows it.
-  useLayoutEffect(() => (id === undefined ? undefined : shown.show(session.id, id)), [shown, session.id, id]);
   if (opened === null || talk === null) {
     return <AgentsList read={read} session={session.name} lost={lost} place={place} onOpen={open} />;
   }

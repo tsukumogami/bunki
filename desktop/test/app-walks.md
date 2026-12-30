@@ -697,12 +697,13 @@ niwa and links a niwa issue instead of a bunki one.
 ### J7f: Overview
 
 - **Do:** Select a session, press Esc outside a field; select it again and
-  click its row a second time; select it again and click the wordmark.
+  click its row a second time; click the wordmark.
 - **Readings:** the main area after each, and what Overview showed at
   its top.
-- **Expect:** Overview each time, with how many sessions wait on the person
-  and those sessions at its top.
-- **Result line:** `- J7f, Ubuntu: <value>. <each way back>; <Overview's top>.`
+- **Expect:** Overview after Esc and after the wordmark, with how many
+  sessions wait on the person and those sessions at its top. After the
+  second click on the row, the session's conversation still there.
+- **Result line:** `- J7f, Ubuntu: <value>. <each way back>; <the second click>; <Overview's top>.`
 
 ### J7g: The fonts with the network off
 

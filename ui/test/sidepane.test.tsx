@@ -4,11 +4,13 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Profiler } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { SETTLE_MS } from "../src/cardPlace";
 import { BACK, ENLARGE, SidePane, type PaneTab } from "../src/SidePane";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP, type StepLineState } from "../src/StepLine";
 import { NO_STEPS, STEPS_LOST, StepsTab } from "../src/StepsTab";
 import type { StepRun } from "../src/types";
+import { all, readMarkup, readSheet } from "./cascade";
 import { elements, FakeElement } from "./dom";
 import { focused, withView, type View } from "./headerpage";
 
@@ -45,6 +47,25 @@ function notes(view: View): string[] {
 function shownTips(view: View): string[] {
   return view.all("step-tip").filter((e) => !e.hasAttribute("hidden")).map((e) => e.textContent);
 }
+
+test("a step's time is 13 pixels on the line of its words, beside the conversation and in its place", () => {
+  const sheet = readSheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
+  for (const [over, words] of [[false, "row"], [true, "talk"]] as const) {
+    const page = readMarkup(
+      renderToStaticMarkup(
+        <body>
+          <div className="layout">
+            <SidePane tabs={[{ name: "steps", label: "Steps", draw: () => steps(running(RUN)) }]} session="one" over={over} onSize={noop} />
+          </div>
+        </body>,
+      ),
+    );
+    const looks = (name: string) => [...new Set(all(page).filter((e) => e.classes.has(name)).map((e) => [sheet.inherited(e, "font-size"), sheet.inherited(e, "line-height"), sheet.style(e).get("align-self")].join(" ")))];
+    assert.deepEqual(looks("step-time"), ["var(--t-word) var(--lh-word) baseline"], `over: ${over}`);
+    assert.deepEqual(looks("step-words"), [`var(--t-${words}) var(--lh-${words}) baseline`], `over: ${over}`);
+  }
+  assert.match(readFileSync("src/tokens.css", "utf8"), /--t-word: 13px;/);
+});
 
 test("the steps stand oldest first, ticked but for the current one, with the day of a time that isn't today's", async () => {
   await withView(steps(running(RUN)), async (view) => {
