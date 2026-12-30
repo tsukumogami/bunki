@@ -23,6 +23,7 @@ import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotic
 import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
+import { Rows } from "../src/Rows";
 import { SetupBand } from "../src/SetupBand";
 import { PaneButton, SidePane, type PaneTab } from "../src/SidePane";
 import type { StepLineState } from "../src/StepLine";
@@ -30,8 +31,10 @@ import { StepsTab } from "../src/StepsTab";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
+import { WorkingLine } from "../src/WorkingLine";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
 import type {
+  CallFact,
   Card,
   Conversation as ConversationDoc,
   ConversationStatus,
@@ -48,6 +51,7 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { call, change, read } from "./calls";
 import { Overview, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
 
@@ -395,6 +399,20 @@ const menuItems: MenuItem[] = [
   { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: noop, barOnly: true },
 ];
 
+// ran is what a session ran: every kind of call, in every state one can have.
+// ranIn is the part of it in one state, the agent first.
+const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
+const ranIn = (state: CallFact["state"]): CallFact[] => [
+  call("agent", "check the other readers", state),
+  call("command", "Run the import tests", state),
+  call("other", "Used Grep", state),
+  read("reader/rows/read.go", state),
+  read("reader/cells/read.go"),
+  change("reader/rows/rows.go", state),
+  change("reader/rows/blank.go"),
+];
+const ran = callStates.flatMap(ranIn);
+
 // headers has the conversation's new header, its menu and the question before a
 // removal, in each state.
 const refused = { sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" };
@@ -655,4 +673,12 @@ export const views: [string, ReactElement, Place?][] = [
     <SetupBand items={[{ id: "niwa", state: "failing", sentence: "niwa isn't installed.", fix: ["brew install niwa"] }]} onCheckAgain={() => Promise.resolve(null)} />,
     "panel",
   ],
+  ["what a session ran, as plain text", <Rows list={ran} more={12} live />],
+  ...callStates.map((state): [string, ReactElement] => {
+    const list = ranIn(state);
+    return [`what a session ran, its rows to open, ${state}`, <Rows list={list} live open={list[0]?.id} onOpen={noop} />];
+  }),
+  ["what a session ran, connection lost", <Rows list={ranIn("running")} live={false} onOpen={noop} />],
+  ["what a session is doing now", <WorkingLine calls={ran} working />],
+  ["a session with no call at work", <WorkingLine calls={[]} working />],
 ];
