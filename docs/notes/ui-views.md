@@ -498,9 +498,10 @@ tell (`mayHaveStopped`), as in the first moments after its turn ended. A session
 resumes by itself needs no message, and one that replied or isn't running may be done. Under a
 parent's card there's no session to write to: the one that asked is gone, takes no messages or isn't
 listed. "This question was already answered" and "Another answer stands" go without it, since nobody
-knows whether the session heard of that answer. The sentence follows the state the session has now, and nothing is remembered: a session that works and
-stops again has it again. That state comes from the list (`sessions`), not from the card's item,
-which keeps its session as it was when koto's list last had the question.
+knows whether the session heard of that answer. The sentence follows the state the session has now,
+and nothing is remembered: a session that works and stops again has it again. That state comes from
+the list (`sessions`), not from the card's item, which keeps its session as it was when koto's list
+last had the question.
 `ui/test/writetoit.test.tsx` covers that.
 
 A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter

@@ -901,11 +901,11 @@ while the connection is lost, it's left out there too.
 - test: `ui/test/answeredcard.test.tsx` "Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it" 0f6e0c5b6984
 - test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" d261e1c1131d
 - test: `ui/test/writetoit.test.tsx` "a recorded answer is followed by what to do if the session that asked has stopped, uploaded or not, before and after the list lets the question go" c5f4474ab2a0
-- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't under an answer that wasn't recorded, or of which bunki can't tell" 1a3090f7c72f
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't under an answer that wasn't recorded, or of which bunki can't tell" 1587dd0af3e1
 - test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes once the list shows the session working, and comes back when it stops again" 6aa4d0f683d0
 - test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there once the session says that it's done for now, will resume by itself, isn't running or hasn't stopped" 2b9c43e6117e
 - test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session can't be written to: it's gone, off the list, or takes no message" 2f9d9eb9ccde
-- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session is stopped on something in its conversation" f6c19a356fed
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session is stopped on something in its conversation" fdee5660b8df
 - test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session waits until nothing else is open on the card, and is there once for two answers" 7d5b365a018e
 - test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session is on a child session's own card, and not under its parent's" 0544783e233d
 - test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes while the connection is lost, when no message gets through, and is back after that" f722e287d075

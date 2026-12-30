@@ -194,15 +194,20 @@ test("a recorded answer is followed by what to do if the session that asked has 
 
 test("the sentence about a stopped session isn't under an answer that wasn't recorded, or of which bunki can't tell", async () => {
   const ends: [string, () => Response][] = [
-    // Each reason has words of its own (saidOf in ui/src/answerWords.ts).
-    ...["update_koto", "passed_on", "settings", "elsewhere", "store_mismatch", "upload_owed", "unreachable", "timeout", "throttled", "denied", "unreadable", "copied_home", "closed", "not_taken", "a reason the page doesn't know"].map(
+    // Every reply that has words of its own (saidOf in ui/src/answerWords.ts).
+    ...["not_checked", "update_koto", "passed_on", "settings", "elsewhere", "store_mismatch", "upload_owed", "unreachable", "timeout", "throttled", "denied", "unreadable", "copied_home", "closed", "not_taken", "a reason the page doesn't know"].map(
       (reason): [string, () => Response] => [`not recorded: ${reason}`, () => reply(200, { ...RECORDED, result: "not_recorded", reason })],
     ),
     ["not recorded, with a second try", () => reply(200, { ...RECORDED, result: "not_recorded", reason: "unreachable", try_again: true })],
     ["another answer stands", () => reply(200, { ...RECORDED, result: "not_recorded", reason: "other_answer", answer: "Send back" })],
     ["already answered", () => reply(200, { ...RECORDED, result: "answered", answer: "Send back" })],
     ["can't tell", () => reply(500, {})],
-    ["not sent", () => reply(503, {})],
+    ["already answered, with no word how", () => reply(200, { ...RECORDED, result: "answered" })],
+    ["closed before", () => reply(200, { ...RECORDED, result: "answered", reason: "closed" })],
+    ["another answer stands, with no word which", () => reply(200, { ...RECORDED, result: "not_recorded", reason: "other_answer" })],
+    ["not sent: turned down", () => reply(503, {})],
+    ["not sent: it isn't there any more", () => reply(404, {})],
+    ["not sent: another press is on its way", () => reply(409, {})],
   ];
   for (const [name, answered] of ends) {
     await onWaiting({ answered }, async (page) => {
@@ -284,6 +289,8 @@ test("the sentence about a stopped session isn't there while the session is stop
   const stops: [string, Partial<TaskEntry>][] = [
     ["a permission", { wait: { kind: "permission", card: false } }],
     ["a question", { wait: { kind: "question", card: false } }],
+    ["a question that koto has too", { wait: { kind: "question", card: false }, dialog_needs: ["lead/q9"] }],
+    ["another dialog", { wait: { kind: "dialog", card: false } }],
     ["something with no kind", {}],
   ];
   for (const [name, stop] of stops) {
