@@ -9,8 +9,8 @@ import (
 
 const (
 	// maxPlaced is how many conversations placed remembers the calls of, and
-	// maxPlaces how many calls of all of them together. The biggest conversation
-	// seen had 8,700. TestWhatPlacesCost holds what one costs in memory.
+	// maxPlaces how many calls of all of them together. TestWhatPlacesCost holds
+	// what one costs in memory.
 	maxPlaced = 32
 	maxPlaces = 50_000
 )
@@ -155,8 +155,7 @@ func (l *Loop) reading(task tasks.Task) *talk {
 // set of that agent's, by the id the page has for it, and which task the session is,
 // or was when niwa last listed it. The place is empty for a call that isn't known of.
 // known is false when nothing is known of the conversation: no window has it open, it's
-// no longer kept, and no route found a call in it in the last lingers, or niwa no
-// longer lists it.
+// no longer kept, and either placed doesn't have it any more or niwa no longer lists it.
 func (l *Loop) Call(id, agent, call string) (task tasks.Task, place transcript.CallPlace, known bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -604,7 +604,7 @@ test("the list says nothing of a call with no end before the conversation has co
   await opened(core, async (page) => {
     await press(page, row(page, "2 files"));
     const names = () => byClass(page.root, "output-call").map((e) => e.textContent);
-    assert.deepEqual(names(), ["src/a.tsRunning", "src/b.tsRunning"]);
+    assert.deepEqual(names(), ["src/a.ts Running", "src/b.ts Running"]);
     await page.click(page.row("one"));
     hold = true;
     await page.click(page.row("two"));
@@ -632,7 +632,7 @@ test("the list says how each call stands", async () => {
     core.record = [burst("b1", { ...a, state: "failed" }, { ...b, state: "running" })];
     await opened(core, async (page) => {
       await press(page, row(page, "2 files"));
-      assert.deepEqual(byClass(page.root, "output-call").map((e) => e.textContent), ["src/a.tsFailed", `src/b.ts${note}`]);
+      assert.deepEqual(byClass(page.root, "output-call").map((e) => e.textContent), ["src/a.ts Failed", `src/b.ts ${note}`]);
     });
   }
 });
@@ -873,7 +873,7 @@ test("the list still says how a call ended before the conversation has come", as
     await page.click(page.row("one"));
     hold = true;
     await page.click(page.row("two"));
-    assert.deepEqual(byClass(page.root, "output-call").map((e) => e.textContent), ["src/a.tsFailed", "src/b.ts"]);
+    assert.deepEqual(byClass(page.root, "output-call").map((e) => e.textContent), ["src/a.ts Failed", "src/b.ts"]);
   });
 });
 
@@ -884,7 +884,7 @@ test("with the connection lost, the list leaves no call as running", async () =>
   await opened(core, async (page) => {
     await press(page, row(page, "2 files"));
     const names = () => byClass(page.root, "output-call").map((e) => e.textContent);
-    assert.deepEqual(names(), ["src/a.tsRunning", "src/b.tsRunning"]);
+    assert.deepEqual(names(), ["src/a.ts Running", "src/b.ts Running"]);
     core.gone = true;
     await page.poll();
     assert.ok(names().every((n) => !n.includes("Running")), names().join());
@@ -943,9 +943,34 @@ test("a session listed as at work whose conversation is gone or can't be read ha
       await page.click(page.row("two"));
       await page.poll();
       const names = () => byClass(page.root, "output-call").map((e) => e.textContent);
-      assert.deepEqual(names(), ["src/a.tsCan't tell how it ended", "src/b.tsCan't tell how it ended"], what);
+      assert.deepEqual(names(), ["src/a.ts Can't tell how it ended", "src/b.ts Can't tell how it ended"], what);
       await press(page, byClass(page.root, "output-call")[0] as FakeElement);
       assert.ok(text(page).includes(SENTENCES.noResult), `${what}: ${text(page)}`);
     });
   }
+});
+
+test("the change that failed in a row of several shows what came back, and the one that went well only its lines", async () => {
+  const core = new Records();
+  const edit = (i: number, state: CallFact["state"]) => fact(`e${i}`, "change", `Changed src/e${i}.ts`, { files: [`src/e${i}.ts`], file_count: 1, state });
+  core.record = [burst("b1", edit(0, "done"), edit(1, "failed"))];
+  await opened(core, async (page) => {
+    await press(page, row(page, "2 files"));
+    await page.click(byClass(page.root, "output-call")[1] as FakeElement);
+    assert.ok(text(page).includes("e1 gave xylophone"), text(page));
+    await page.click(one(one(page.root, "output-title"), "head-button"));
+    await page.click(byClass(page.root, "output-call")[0] as FakeElement);
+    assert.ok(text(page).includes("run e0") && !text(page).includes("xylophone"), text(page));
+  });
+});
+
+test("a row of an earlier part opened after one of the newest has its own part read again", async () => {
+  const core = new Records();
+  await opened(core, async (page) => {
+    await loadEarlier(page);
+    await press(page, row(page, "Ran the import tests"));
+    core.known.clear();
+    await press(page, row(page, "Ran the first tests"));
+    assert.ok(text(page).includes("old gave xylophone"), text(page));
+  });
 });

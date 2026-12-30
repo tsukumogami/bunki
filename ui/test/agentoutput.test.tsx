@@ -7,8 +7,9 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { SENTENCES } from "../src/output";
 import { BACK, TO_AGENT, TRY_AGAIN } from "../src/OutputTab";
+import { countRedraws, REDRAWS_KEY, type Redraws } from "../src/redraws";
 import type { AgentFact, CallFact, Item } from "../src/types";
-import { elements, FakeEvent, type FakeElement } from "./dom";
+import { elements, FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, one, same, settle, withPage, type Page } from "./framepage";
 
 const fact = (id: string, kind: CallFact["kind"], about: string, over: Partial<CallFact> = {}): CallFact => ({ id, kind, about, state: "done", ...over });
@@ -1198,14 +1199,14 @@ test("with the list of agents unreadable or empty an agent's call isn't said to 
     over(core, (input) => (fails && input.endsWith("/agents") ? bad() : undefined));
     await opened(core, async (page) => {
       await press(page, rowIn(inside(page), "2 files"));
-      assert.deepEqual(names(page), ["src/a.tsRunning", "src/b.tsRunning"]);
+      assert.deepEqual(names(page), ["src/a.ts Running", "src/b.ts Running"]);
       if (how === "empty") {
         core.agents = [];
       } else {
         fails = true;
       }
       await pass(t, page, 12);
-      assert.deepEqual(names(page), [`src/a.ts${CANT}`, `src/b.ts${CANT}`], how);
+      assert.deepEqual(names(page), [`src/a.ts ${CANT}`, `src/b.ts ${CANT}`], how);
     });
   }
 });
@@ -1221,14 +1222,14 @@ test("a session whose record is gone, or that can't take messages, has no call s
     await withPage({ width: 1600, core }, async (page) => {
       await page.click(page.row("two"));
       await press(page, rowIn(inMain(page), "2 files"));
-      assert.deepEqual(names(page), ["src/a.tsRunning", "src/b.tsRunning"]);
+      assert.deepEqual(names(page), ["src/a.ts Running", "src/b.ts Running"]);
       off = true;
       if (how === "gone") {
         core.tasks = core.tasks.map((x) => (x.id === "two" ? { ...x, can_message: false, message_reason: "transcript-gone" } : x));
       }
       await page.poll();
       assert.ok(!/running/i.test(rowIn(inMain(page), "2 files").textContent), how);
-      assert.deepEqual(names(page), [`src/a.ts${CANT}`, `src/b.ts${CANT}`], how);
+      assert.deepEqual(names(page), [`src/a.ts ${CANT}`, `src/b.ts ${CANT}`], how);
     });
   }
 });
@@ -1513,5 +1514,83 @@ test("an agent that goes between two reads of an older call is said to be no lon
     await away(page, core);
     says(page, SENTENCES.agentNotListed);
     assert.equal(core.searches, 0);
+  });
+});
+
+test("a double-click on the way back leads to the row's list and not on to the agent", async (t) => {
+  // Both ways back lie at one place, one after the other. Nothing else has a place.
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  proto.getBoundingClientRect = function () {
+    const laid = [BACK, TO_AGENT].includes(this.getAttribute("aria-label") ?? "");
+    return laid ? { top: 100, bottom: 130, left: 0, right: 30 } : { top: 0, bottom: 0, left: 0, right: 0 };
+  };
+  Object.defineProperty(FakeElement.prototype, "parentElement", {
+    configurable: true,
+    get(this: FakeElement) {
+      return this.parentNode instanceof FakeElement ? this.parentNode : null;
+    },
+  });
+  let now = 10_000;
+  t.mock.method(performance, "now", () => now);
+  t.after(() => {
+    delete proto.getBoundingClientRect;
+    Reflect.deleteProperty(FakeElement.prototype, "parentElement");
+  });
+  await opened(new AgentCalls(), async (page) => {
+    await press(page, rowIn(inside(page), "Read 2 files"));
+    await press(page, byClass(page.root, "output-call")[1] as FakeElement);
+    now += 5000;
+    const strike = async () => {
+      for (const type of ["pointerdown", "pointerup", "click"]) {
+        await page.send(back(page), new FakeEvent(type, { clientX: 10, clientY: 110, timeStamp: now }));
+      }
+    };
+    assert.equal(back(page).getAttribute("aria-label"), BACK);
+    await strike();
+    assert.equal(back(page).getAttribute("aria-label"), TO_AGENT);
+    now += 200;
+    await strike();
+    assert.equal(current(page), "Output", "the second click leads nowhere");
+    assert.equal(byClass(page.root, "output-call").length, 2);
+    now += 1000;
+    await strike();
+    assert.equal(current(page), "Agents", "a later press goes back to the agent");
+  });
+});
+
+test("an agent's output isn't drawn again while a person writes", async (t) => {
+  const counting: { localStorage: Pick<Storage, "getItem">; bunkiRedraws?: () => Redraws } = { localStorage: { getItem: (key) => (key === REDRAWS_KEY ? "1" : null) } };
+  countRedraws(counting);
+  t.after(() => countRedraws({ localStorage: { getItem: () => null } }));
+  await opened(new AgentCalls(), async (page) => {
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+    const drawn = () => counting.bunkiRedraws?.()["output"];
+    const before = drawn();
+    assert.deepEqual(before, { k1: 1 });
+    const box = await writes(page);
+    for (const words of ["half a sentence, a", "half a sentence, an", "half a sentence, and"]) {
+      Reflect.set(box, "value", words);
+      await page.send(box, new FakeEvent("input"));
+    }
+    assert.deepEqual(drawn(), before);
+  });
+});
+
+test("a search that meets a replaced record shows the call when that lists it", async () => {
+  const core = new LongAgent();
+  // Once the search has begun, what's before a place is answered with the end of a shorter record.
+  over(core, (path) => {
+    if (core.searches === 0 || !path.includes("/agents/a1/conversation?before=")) {
+      return undefined;
+    }
+    core.known.add("older");
+    return new Response(JSON.stringify({ schema: "bunki.agent/v1", agent: "a1", task: { id: "two", name: "two" }, status: "ok", items: [core.record[1]], start: "0", end: "1", earlier: false }));
+  });
+  await opened(core, async (page) => {
+    await openOlder(page);
+    await away(page, core);
+    says(page, "older gave xylophone");
+    assert.equal(core.searches, 1);
   });
 });

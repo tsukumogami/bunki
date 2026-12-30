@@ -1183,8 +1183,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // unheard says that no call of the conversation reads as running.
   const unheard = conversationFailed === "failed";
   // The open row of the conversation, for the pane's Output tab. Its calls can be
-  // told to run as the conversation tells it (Conversation.tsx), once
-  // that has been read.
+  // told to run as the conversation tells it, once that has been read. This has to
+  // match live in Conversation.tsx, or the tab and the row say different things of one
+  // call. A session in untold needs no look here: its wait is pending, so its mark is
+  // your_turn.
   const atWork = selectedGone === undefined && conversationState !== "gone" && !unheard && (conversation === null || conversation.status === "ok") && (selectedMark === "working" || selectedMark === "waiting");
   const output = useOutput(fetchFn, selected, shownConversation, atWork, held);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";

@@ -1,7 +1,9 @@
 // The pane's Output tab: what it shows of the open row, and when it reads.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
+import { readStylesheet } from "../scripts/css.mjs";
 import { heldWords, SENTENCES, type CallAnswer, type CallText } from "../src/output";
 import { BACK, NOTHING_OPEN, OutputTab, RUNNING_MS, TRY_AGAIN, type OpenOutput, type OutputCall, type Unsure } from "../src/OutputTab";
 import type { FakeElement } from "./dom";
@@ -584,9 +586,9 @@ test("a row of several calls lists them, and leads to one and back", async () =>
   await withView(<></>, async (view) => {
     const draw = () => view.draw(tab(core, { open: row({ words: { text: "Read 2 files" }, calls, picked }), onPick: (id) => (picked = id) }));
     await draw();
-    assert.equal(view.root.textContent, "Read 2 filesreader/rowsreader/textFailed");
+    assert.equal(view.root.textContent, "Read 2 filesreader/rowsreader/text Failed");
     assert.equal(core.asked.length, 0);
-    await view.press("reader/textFailed");
+    await view.press("reader/text Failed");
     assert.equal(picked, "c2");
     await draw();
     assert.equal(focused()?.getAttribute("aria-label"), BACK);
@@ -595,7 +597,7 @@ test("a row of several calls lists them, and leads to one and back", async () =>
     await view.press(BACK);
     await draw();
     assert.deepEqual(boxes(view), []);
-    assert.equal(focused()?.textContent, "reader/textFailed");
+    assert.equal(focused()?.textContent, "reader/text Failed");
   });
 });
 
@@ -894,13 +896,18 @@ test("the focus is handed to the newest place, while its element is still on the
   });
 });
 
-test("the names and the way back drop a stray click, and the way back has a tooltip", async () => {
+test("the click guard knows the names and the way back but not Try again, and the way back has a tooltip", async () => {
   const calls = [call("c1"), call("c2")];
   await withView(tab(new Core(), { open: row({ calls }) }), async (view) => {
     assert.deepEqual(view.all("output-call").map((e) => e.getAttribute("data-settles")), ["output:c1", "output:c2"]);
     await view.draw(tab(new Core(), { open: row({ calls, picked: "c1" }) }));
     assert.equal(view.button(BACK).getAttribute("data-settles"), `output:${BACK}`);
     assert.equal(view.button(BACK).getAttribute("title"), BACK);
+  });
+  const core = new Core();
+  await withView(tab(core), async (view) => {
+    await core.answer(0, without("c1", "unreadable"));
+    assert.equal(view.button(TRY_AGAIN).getAttribute("data-settles"), null);
   });
 });
 
@@ -953,4 +960,26 @@ test("a running call is asked for once more when nothing is at work any longer",
     await view.draw(tab(over, { live: false }));
     assert.equal(over.asked.length, 1, "a call that has ended isn't");
   });
+});
+
+test("no style of the tab hides a text or cuts it off, and what only a screen reader reads stays there for it", () => {
+  const file = "src/styles.css";
+  const hides = (property: string, value: string) =>
+    /^(max-)?(height|block-size)$|^(-webkit-)?line-clamp$|^text-overflow$|^clip/.test(property) ||
+    (/^overflow(-[xy])?$/.test(property) && value !== "visible") ||
+    (property === "white-space" && value.includes("nowrap")) ||
+    (property === "opacity" && value !== "1");
+  let seen = 0;
+  for (const node of readStylesheet(readFileSync(file, "utf8"), file)) {
+    if (node.type !== "rule" || !node.selectors.some((s) => /\.output(?![a-z])/.test(s))) {
+      continue;
+    }
+    seen++;
+    for (const { property, value } of node.declarations) {
+      const said = `${node.selectors.join(", ")} { ${property}: ${value} }`;
+      assert.ok(!(property === "display" && value === "none") && property !== "visibility" && property !== "content-visibility", said);
+      assert.ok(node.selectors.join() === ".output-arrived" || !hides(property, value), said);
+    }
+  }
+  assert.ok(seen > 10, `${seen} rules`);
 });

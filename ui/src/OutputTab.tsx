@@ -361,7 +361,7 @@ function CallName({ call, names, onClick }: { call: OutputCall; names: RefObject
       <code className="output-call-name">
         <bdi>{call.words.file ?? call.words.text}</bdi>
       </code>
-      {call.note !== "" && <span className="output-call-note">{call.note}</span>}
+      {call.note !== "" && <>{" "}<span className="output-call-note">{call.note}</span></>}
     </button>
   );
 }

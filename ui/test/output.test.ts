@@ -184,3 +184,12 @@ test("another tool's field shows under its own name, whatever that is", () => {
   }
   assert.deepEqual(blocksOf([{ label: "constructor", text: "a", left_out: 0 }], { text: "" }), [{ label: "constructor", pieces: [{ text: "a" }] }]);
 });
+
+test("blank lines and spaces at a text's ends are kept", () => {
+  const part = (label: string, text: string) => ({ label, text, left_out: 0 });
+  assert.deepEqual(blocksOf([part("removed", "\n  a\n\n\n"), part("added", "  b  \n\n")], { text: "" }), [{ pieces: [{ text: "- \n-   a\n- \n- " }, { text: "+   b  \n+ " }] }]);
+  assert.deepEqual(blocksOf([part("pattern", "  foo "), part("content", "\n  a\n\n")], { text: "" }).map((b) => b.pieces), [[{ text: "  foo " }], [{ text: "\n  a\n\n" }]]);
+  const result = { head: "\n\n", tail: "", left_out: 0, images: 0, others: 0, rest_gone: false };
+  assert.deepEqual(resultPieces(result), [{ text: "\n\n" }], "a call that gave blank lines gave something");
+  assert.deepEqual(resultPieces({ ...result, head: "  a\n\n", tail: "\n  z \n", left_out: 3 }), [{ text: "  a\n\n" }, { leftOut: 3 }, { text: "\n  z \n" }]);
+});

@@ -176,12 +176,13 @@ record, in those of the agents that started others and at the end of each agent'
 list, it reads the agent's record and answers with its conversation as it does for a
 session's: what the agent was asked, what it wrote, and the same few facts about each
 call. bunki's own page asks for the list while the pane's Agents tab or an agent's
-call shows, and for one agent's conversation while that agent is open there or a call of
-its shows.
+call shows, or the row of a call that started an agent is in view, and for one agent's
+conversation while that agent is open there or a call of its shows.
 
-Asked for one call of a conversation that was read in the last 30 seconds, a session's
-or one of its agents', bunki-core reads the record again and answers with all the call was
-given and what it answered, tokens and passwords included if they were there. A
+Asked for one call of a conversation that a window has open or that was read in the last
+30 seconds, a session's or one of its agents', bunki-core reads the record again and
+answers with all the call was given and what it answered, tokens and passwords
+included if they were there. A
 text of more than 256 KiB is given as its first and last 128 KiB. A result the
 harness kept in a file of its own is read from the folder it keeps for that
 session, and from nowhere else. When that file is gone, the answer has the part the

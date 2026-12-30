@@ -169,7 +169,7 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
 carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines, the
-agents' rows with All agents, both kinds of Copy,
+agents' rows with All agents, both kinds of Copy, the Output tab's way back and its names of calls,
 the message box's arrow, the buttons under a message that waits,
 the three dots of a conversation's header, which can come where an entry of Overview was pressed, and
 Show all and Show less of a text that's cut (`CutText.tsx`). Give a new
@@ -1567,6 +1567,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   that fails before a search is no such answer either. bunki-core gives
   its latest window where the record has none at the place asked for. That one isn't the
   part, so it counts only when it lists the call or is the whole record.
+- "Try again" carries no `settles`, unlike the way back and the names of calls: all a
+  stray press on it does is read again, so it takes a press the moment it comes.
 - "Try again" is there only when another try can help: for `unreadable`, and when no answer
   came. A status the page doesn't know gets a sentence too. When bunki-core has no such
   session or agent any more (a 404), the tab says that it's no longer listed (`NOT_LISTED`),
