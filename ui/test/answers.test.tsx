@@ -309,7 +309,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, Remove session's words one while pressed, and only a tree node's toggle, the two grey controls, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field and a link in running text have rules of their own", () => {
+test("one rule paints the pointer's look and one the press, a grey icon and New session's edge take a colour under the pointer, Remove session's words one while pressed, and only a tree node's toggle, the two grey controls, a selected row's Stuck, Tree and Flat, the list's scrollbar, the edges of the list and the pane, Overview's search field, a question's choices, the make form's tick boxes and a link in running text have rules of their own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
@@ -330,6 +330,11 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ".tool-name:hover > .tool-raw, .tool-name:focus > .tool-raw { opacity: 1; }",
     ".rail-view-part:hover { color: var(--rail-ink); }",
     ".overview-find .find input:hover { border-color: var(--ink-3); }",
+    // A question's choices and the tick boxes, which fieldlooks.test.tsx checks.
+    ".question-option input:enabled:hover, .make-trust input:enabled:hover { border-color: var(--accent); background: var(--hover); }",
+    ".question-option input:enabled:active, .make-trust input:enabled:active { border-color: var(--accent); background: var(--press); }",
+    ".question-option input:checked:enabled:hover, .make-trust input:checked:enabled:hover { border-color: var(--accent-hover); background: var(--accent-hover); }",
+    ".question-option input:checked:enabled:active, .make-trust input:checked:enabled:active { border-color: var(--accent-press); background: var(--accent-press); }",
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root .head-button:enabled:hover { color: var(--ink); }",
     ":root .call-row:enabled:hover { color: var(--ink); }",

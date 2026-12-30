@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { startMake, type Fetch, type MakeStartResult } from "./api";
 import type { MakeRepo, MakeTrust } from "./types";
 import { fallbackSentence } from "./NewTask";
-import { TrustNotice } from "./MakeView";
+import { repoStateWord, TrustNotice } from "./MakeView";
 
 // MAKING is what the Make button says while the core is asked.
 export const MAKING = "Making…";
@@ -494,7 +494,7 @@ export function MakeNoticeView({ notice }: { notice: MakeNotice }) {
             <ul className="make-repos" aria-label="Repositories not cloned">
               {notice.repos.map((r, i) => (
                 <li key={`${i}-${r.name}`} className="make-repo">
-                  <span className="make-repo-name">{r.name}</span> <span className="make-state">{r.state}</span>
+                  <span className="make-repo-name">{r.name}</span> <span className="make-state">{repoStateWord(r.state)}</span>
                   {r.reason !== "" && <span className="make-reason"> ({r.reason})</span>}
                   {r.detail !== "" && <p className="detail">{r.detail}</p>}
                 </li>
