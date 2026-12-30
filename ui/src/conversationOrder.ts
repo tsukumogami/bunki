@@ -284,6 +284,9 @@ export interface ReadingPlace {
   toNewest: () => void;
   // left is what Left is told.
   left: () => void;
+  // folding is told as something in the column is about to open or close at the
+  // person's press.
+  folding: () => void;
   // show scrolls to something in the header that the person has to see.
   show: (el: HTMLElement) => void;
   // view is what a card in the column needs to know of it (cardPlace.tsx).
@@ -302,6 +305,10 @@ export interface ReadingPlace {
 // first item in view stays where it is on the screen. When the column's width
 // changes, though, the part of that item over the column's edge breaks its lines
 // anew too, and would move all the rest: then it's what Steady names that stays.
+//
+// A press that opens or closes something in the column, a long run's earlier
+// rows, leaves what was pressed where it is, at the end too: what opens goes on
+// below it, and the view no longer follows the end unless it's still there.
 //
 // A box that grows or shrinks changes the column's height. At the end the view
 // goes with its lower edge; scrolled up, the line being read stays.
@@ -330,6 +337,8 @@ export function useReadingPlace(
   const following = useRef(true);
   const seen = useRef<Seen | null>(null);
   const told = useRef<HTMLElement | null>(null);
+  // folded says a press opened or closed something since the last look.
+  const folded = useRef(false);
 
   // allShows says there's nothing to scroll, so the view is at the end. On a low
   // window it isn't while something the person was shown (show) is still there:
@@ -494,6 +503,11 @@ export function useReadingPlace(
         }
       }
     }
+    if (folded.current) {
+      folded.current = false;
+      const after = look(column.current, cards.current);
+      following.current = after !== null && after.end - after.scrollTop <= AT_END;
+    }
     note(was === null || Math.abs(now.scrollTop - leftAt) < (sized ? 1 : 0.01));
   }, [column, cards, note, goToEnd, cross, allShows]);
 
@@ -535,6 +549,11 @@ export function useReadingPlace(
     note();
     checkCards();
   }, [column, cards, goToEnd, note]);
+
+  const folding = useCallback(() => {
+    following.current = false;
+    folded.current = true;
+  }, []);
 
   const toNewest = useCallback(() => {
     const now = look(column.current, cards.current);
@@ -594,7 +613,7 @@ export function useReadingPlace(
     };
     return { scroller, strip, lid, drawn: () => shown.current, following: () => following.current, atBox: () => seen.current !== null && (seen.current.inBox || typing(seen.current)), hold, note };
   }, [column, hold, note]);
-  return { button: drawn.button, low: drawn.low, lid, toNewest, left, show, view };
+  return { button: drawn.button, low: drawn.low, lid, toNewest, left, folding, show, view };
 }
 
 // SCROLLING are the keys that scroll.

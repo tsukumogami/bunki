@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from "react";
 import { Mark } from "./Mark";
 import { WordsView } from "./Rows";
+import { useRedrawCount } from "./redraws";
 import { nowWords, runningCalls, soFar, untilChange } from "./callRows";
 import type { CallFact } from "./types";
 
@@ -20,6 +21,7 @@ const pageClock: LineClock = {
 };
 
 function Line({ calls, clock }: { calls: readonly CallFact[]; clock: LineClock }) {
+  useRedrawCount("working-line");
   const [tick, again] = useReducer((n: number) => n + 1, 0);
   const running = runningCalls(calls);
   const call = running[running.length - 1];

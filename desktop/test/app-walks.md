@@ -290,7 +290,7 @@ then this one again, so it starts on the latest window.
 ### J5a: Newest last, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, Show tool calls, then Earlier
+- **Expect:** from the top under the header, Hide what it ran, then Earlier
   messages, then the items with the newest at the bottom, then any
   permission card or hand-off notice, and the Message box and Send under them
   all. Earlier messages is out of view until the items are scrolled up.
@@ -758,16 +758,16 @@ niwa and links a niwa issue instead of a bunki one.
   back once expanded. At least three levels checked.
 - **Result line:** `- J7i, Ubuntu: <value>. <levels and controls>; <collapse>; <expand>.`
 
-### J7j: The tool calls' shortcut
+### J7j: The shortcut for what a session ran
 
 - **Do:** Open the conversation of a session that ran tools and has a
   permission request waiting; press Ctrl+O, then again. Do the same on a
   session with a question waiting.
-- **Readings:** whether a tool call showed on opening; the control's label
-  and the tool-call lines after each press; the card or the hand-off notice
-  each time.
-- **Expect:** no tool call on opening, Ctrl+O showing them and hiding them
-  again, and the card or notice shown both ways.
+- **Readings:** whether what the session ran showed on opening; the control's
+  label and the rows after each press; the card or the hand-off notice each
+  time.
+- **Expect:** its rows on opening, Ctrl+O hiding them and showing them again,
+  and the card or notice shown both ways.
 - **Result line:** `- J7j, Ubuntu: <value>. <the conversation>; <each press>; <the card or notice>.`
 
 ### J7k: A renamed session
@@ -802,5 +802,5 @@ answered on Ubuntu by Ctrl+O only.
 | 7, the fonts with the network off | J7g |
 | 8, the top level grouped by role | J7h |
 | 9, collapse controls at every level | J7i |
-| 10, the tool calls' shortcut | J7j |
+| 10, the shortcut for what a session ran | J7j |
 | 11, the current name | J7k |

@@ -408,8 +408,14 @@ and fixed mark only.
   such a line. `is_error` is often left out for a call that went well.
 - `toolDenialKind` stands on a refused call from 2.1.277 on. It's `user-rejected`,
   `permission-rule` (a hook's refusal too), `automode-unavailable`,
-  `automode-blocked`, `interrupted` or `cancelled`. The last two read `stopped` and
-  the others `denied`, though `cancelled` is a guess (see "Not known" below).
+  `automode-blocked`, `automode-parsing-error`, `interrupted` or `cancelled`. The
+  last two read `stopped` and the others `denied`. `cancelled` means that Claude Code
+  itself called the call off, before it ran or while it did, and that nobody refused it
+  ([claude-code#86650](https://github.com/anthropics/claude-code/issues/86650) and
+  [#86001](https://github.com/anthropics/claude-code/issues/86001), which also names
+  `automode-parsing-error`, seen in no record yet); a new message or a notice from the
+  background can bring that about. The result's own text then says
+  that the user refused, and bunki doesn't read it.
   `permissionDecision` stands beside it on some lines, and its `source`
   tells more: `user_reject` for a person in the terminal, `config` when nobody was
   there to ask, `hook` for a hook. `config` was seen with every kind but `cancelled`,
@@ -435,12 +441,11 @@ says how the request ended. `resultBlock.ending` is the one place to change, and
 never by the words of the result: those can say anything. An older harness, which
 marks no refusal, has the same `failed`.
 
-Not known either: what `cancelled` means. One line had it beside `toolCallEnded:
-"stopped_before_run"`, and from that line alone it's taken for a call that was called
-off and that nobody refused. `stopped_before_run` itself isn't read: with no
-`cancelled` beside it, the call reads by its other marks.
+That has to be settled with a record of such a session before bunki offers sessions it
+runs itself. The sessions niwa runs aren't affected.
 
-Both have to be settled before a page shows these states.
+`toolCallEnded: "stopped_before_run"` was seen on one line, beside `cancelled`. It
+isn't read: with no `cancelled` beside it, the call reads by its other marks.
 
 ## One spelling for a workspace's folder
 
