@@ -649,13 +649,16 @@ function wordsOf(notice: Notice, shown: string | null): string {
 
 // Notices shows what there is to say over the field, the oldest of notices first.
 // Several at once would push the arrow out of a low window, since nothing scrolls
-// here: they share one text, cut to three lines, with why nothing can be sent first
-// and then the newest.
+// here: they share one text, cut to three lines. Why nothing can be sent stands first,
+// then a warning that a message may have arrived, since a person who misses it may send
+// the text twice, and then the rest, the newest first.
 function Notices({ notices, blocked }: { notices: readonly Notice[]; blocked: string | null }) {
   const said = notices.filter((n) => wordsOf(n, blocked) !== "");
   const [first] = said;
   if (first !== undefined && said.length + (blocked === null ? 0 : 1) > 1) {
-    const all = [...(blocked === null ? [] : [blocked]), ...said.map((n) => wordsOf(n, blocked)).reverse()];
+    const newest = [...said].reverse();
+    const inOrder = [...newest.filter(mayHaveArrived), ...newest.filter((n) => !mayHaveArrived(n))];
+    const all = [...(blocked === null ? [] : [blocked]), ...inOrder.map((n) => wordsOf(n, blocked))];
     return (
       <div className={blocked !== null || said.some((n) => n.kind === "refused") ? "notice refused" : "notice"} role="alert">
         <Cut text={all.join("\n\n")} of={NOTICES} words />

@@ -1036,11 +1036,13 @@ holds when the arrow comes later than the session. Enter and Space on the arrow 
 field Enter sends too, and Shift with Enter starts a new line. An Enter that belongs to a text being
 put together by an input method or a dead key, or that repeats while it's held down, sends nothing.
 Three lines of a long notice over the field show, and Show all puts all of it into the conversation until
-Show less. Several notices at once share one such text, the newest first.
+Show less. Several notices at once share one such text: why nothing
+can be sent, then a warning that a message may have arrived, then the rest, the newest first.
 
 - test: `ui/test/boxplace.test.tsx` "all of a notice's text shows in the conversation, with the view and the focus, and goes again${low ? ", also on a low window" : ""}" 8279ffef9d64
 - test: `ui/test/boxplace.test.tsx` "with two whole texts open in the conversation, ${goes} goes and the other stays where it's read" 7392a70c81fe
-- test: `ui/test/boxplace.test.tsx` "several notices share one text of three lines, why nothing can be sent first and then the newest" 74c5737dacd9
+- test: `ui/test/drafts.test.tsx` "the warning that a text may have arrived stands first, over a long newer refusal" f00a2a2a8d5c
+- test: `ui/test/boxplace.test.tsx` "several notices share one text of three lines, the warning that a message may have arrived first" 0478fd17a3e6
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c

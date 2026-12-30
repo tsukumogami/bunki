@@ -1843,7 +1843,7 @@ for (const low of [false, true]) {
   });
 }
 
-test("several notices share one text of three lines, why nothing can be sent first and then the newest", async (t) => {
+test("several notices share one text of three lines, the warning that a message may have arrived first", async (t) => {
   await withPage(t, { items: items(1) }, async (page) => {
     const notes = () => page.shown("message-notes").childNodes as FakeElement[];
     page.answer = { result: "refused", reason: "x", sentence: "It may have arrived.", detail: "exit status 1", may_have_arrived: true };
@@ -1855,6 +1855,6 @@ test("several notices share one text of three lines, why nothing can be sent fir
     assert.equal(notes().length, 1);
     assert.equal(notes()[0]!.getAttribute("role"), "alert");
     const cut = page.shown("cut-text");
-    assert.equal(cut.textContent, "The session is busy.\n\nIt may have arrived.\nexit status 1");
+    assert.equal(cut.textContent, "It may have arrived.\nexit status 1\n\nThe session is busy.");
   });
 });
