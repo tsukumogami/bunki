@@ -62,7 +62,7 @@ Trade-offs settles each.
 ## Problem Statement
 
 bunki has a visual design, drawn from bunki running on a working machine
-with 41 sessions in four workspaces. It lives in
+with many sessions. It lives in
 `docs/wireframes/visual-design/`. The page a person opens doesn't follow it
 yet, and the gap costs them in four ways.
 

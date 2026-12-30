@@ -495,7 +495,7 @@ a typed prompt; which of them start a turn?
 notifications, messages from other sessions, reminders, slash command wrappers
 and compaction summaries don't.
 
-**Evidence:** In a sampled finished session, 8 of 61 such entries were a person's
+**Evidence:** In a sampled finished session, few such entries were a person's
 prompts; the rest were notifications, reminders, peer messages and command
 wrappers.
 
