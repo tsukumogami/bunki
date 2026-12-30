@@ -8,6 +8,7 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
+import { UNCHECKED } from "../src/OpenAsk";
 import type { Need, TaskEntry } from "../src/types";
 import { WAITING_ON_YOU } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -211,6 +212,30 @@ test("a card whose question left the list is headed by the session's name alone,
         await page.read();
         assert.match(said(page.root), says);
         assert.deepEqual(headed(page.root), NAME_ALONE, `${name}, ${lead.mark ?? "working"}`);
+      });
+    }
+  }
+});
+
+test("while the connection is lost a question that left the list doesn't say it couldn't be checked, and one still open does", async () => {
+  const notChecked = (root: FakeElement) => byClass(root, "ask-unchecked").filter((e) => e.textContent.includes(UNCHECKED)).length;
+  for (const gone of [true, false]) {
+    for (const { name, end, says } of STILL_OPEN) {
+      await onWaiting({}, [need("q1")], async (page) => {
+        await answer(page, end);
+        // The notice stands among the question's details.
+        await page.click("Question q1?");
+        if (gone) {
+          page.core.needs = [];
+        }
+        await page.read();
+        assert.equal(headed(page.root)[0], gone ? "answered" : "waiting", name);
+        assert.equal(byClass(page.root, "ask-details").length, 1, `${name}: its details are open`);
+        assert.equal(notChecked(page.root), 0, name);
+        page.core.down = true;
+        await page.read();
+        assert.match(said(page.root), says);
+        assert.equal(notChecked(page.root), gone ? 0 : 1, `${name}, ${gone ? "gone" : "still open"}`);
       });
     }
   }
