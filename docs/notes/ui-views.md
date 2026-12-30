@@ -1342,8 +1342,9 @@ Both edges show one line, drawn by one rule, under the pointer and through a dra
 back what was there. "Expanded" isn't kept anywhere: it's the list and the pane both
 folded, however that came about, so the button can't disagree with what's on the
 screen. `expandOf` in `paneShape.ts` gives its name and what a press does. `Frame.tsx`
-remembers the last arrangement that wasn't the widest, for as long as the window stays on
-the workspace. So a list the person had folded before stays folded on the way back.
+remembers the last arrangement that wasn't the widest, one for the whole window and not
+stored: a conversation shown with its list or its pane in another workspace replaces it,
+and a restart forgets it. So a list the person had folded before stays folded on the way back.
 Without such an arrangement, or when it would change nothing at this width, the list
 comes back. A pane that's chosen open but has no room stays chosen open through that
 press. The button isn't there where the window has no room for the list, and focus
