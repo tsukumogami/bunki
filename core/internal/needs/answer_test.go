@@ -154,6 +154,8 @@ func TestStandsReadsOnlyAnAnswerAboutTheNeed(t *testing.T) {
 			Standing{Read: true, Answered: true, Option: "Yes", Text: shownAs("Yes"), Ours: true}},
 		{"answered by another program", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"option":"Yes","settled_by":"person-program","program":"other"}}`, 0, nil,
 			Standing{Read: true, Answered: true, Option: "Yes", Text: shownAs("Yes")}},
+		{"answered in koto itself, though it names bunki", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"option":"Yes","settled_by":"person","program":"bunki"}}`, 0, nil,
+			Standing{Read: true, Answered: true, Option: "Yes", Text: shownAs("Yes")}},
 		{"answered in words", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"option":null,"text":"Not yet","outcome":"settled"}}`, 0, nil,
 			Standing{Read: true, Answered: true, Text: shownAs("Not yet")}},
 		{"answered in words on two lines, one with a hidden character", `{"v":1,"identity":"a/000000000001","open":false,"answer":{"text":"Not\nyet\udb40\udc01"}}`, 0, nil,
