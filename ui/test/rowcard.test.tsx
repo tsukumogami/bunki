@@ -267,7 +267,7 @@ test("the card has the shape, the word and the time of its session's wait, and w
       assert.ok((await reads("later", "Will resume", "mark-wait")).includes("Goes on by itself when the checks finish."));
       assert.ok((await reads("done", "Replied", "mark-replied")).includes("Replied 12 min ago."), "how long ago is the wait's own time");
       core.gone = true;
-      await page.click(one(page.root, "refresh"));
+      await page.poll();
       assert.ok(!(await reads("stopped", "Can't tell", "mark-unknown")).includes(STUCK_ADVICE));
     },
     { core },
@@ -629,12 +629,12 @@ test("a session that leaves the list before its card opens has none, and leaves 
       await page.click(page.row("two"));
       await enter(page.row("one"));
       core.tasks = all.filter((one) => one.id !== "one");
-      await page.click(one(page.root, "refresh"));
+      await page.poll();
       await clock.tick(REST_MS);
       await key(page.root, "Escape");
       assert.equal(page.view, "overview", "Escape goes home, as with no card");
       core.tasks = all;
-      await page.click(one(page.root, "refresh"));
+      await page.poll();
       assert.equal(byClass(page.side, "task").length, all.length, "the row is back");
       assert.equal(cards().length, 0, "with no card, since no pointer is on it");
     },
@@ -647,16 +647,15 @@ test("a session that leaves the list takes its card along, and comes back withou
   await laidOut(
     t,
     async (page) => {
-      const refresh = () => page.click(one(page.root, "refresh"));
       const all = core.tasks;
       await focus(page.row("one"));
       assert.equal(cards().length, 1);
       core.tasks = all.filter((one) => one.id !== "one");
-      await refresh();
+      await page.poll();
       assert.equal(byClass(page.side, "task").length, all.length - 1, "the row went");
       assert.equal(cards().length, 0, "with its card");
       core.tasks = all;
-      await refresh();
+      await page.poll();
       assert.equal(byClass(page.side, "task").length, all.length, "the row is back");
       assert.equal(cards().length, 0, "without a card");
     },

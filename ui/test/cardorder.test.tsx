@@ -6,7 +6,7 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
-import { App } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
 import { ORDER_WAIT_MS } from "../src/cardOrder";
 import type { LineageLink, Need, TaskEntry } from "../src/types";
@@ -486,16 +486,21 @@ test("a connection lost before the order is settled settles it once it's back", 
       page.hung.add("one");
     },
     async (page) => {
+      // The screen opens just before the list is read again, so that read fails
+      // while the order still waits.
+      await page.pass(POLL_MS - ORDER_WAIT_MS / 2);
+      await page.open();
       page.down = true;
-      await page.press(byClass(page.root, "refresh")[0]);
+      await page.pass(ORDER_WAIT_MS / 2);
       assert.deepEqual(page.names(), [], "nothing is told while it's lost");
       await page.pass(ORDER_WAIT_MS);
       page.down = false;
       await page.answer("one");
-      await page.press(byClass(page.root, "refresh")[0]);
+      await page.pass(POLL_MS);
       assert.equal(page.filled(), 3);
       assert.deepEqual(page.names(), ["three", "two", "one", "asks"]);
     },
+    false,
   );
 });
 
@@ -507,7 +512,7 @@ test("a question that's all the screen shows while the connection is lost keeps 
       await page.pass(LONG_AFTER);
       await page.press(elements(page.card("asks")).find((e) => e.getAttribute("aria-expanded") === "false"));
       page.down = true;
-      await page.press(byClass(page.root, "refresh")[0]);
+      await page.pass(POLL_MS);
       await page.press(byClass(page.root, "wordmark")[0]);
       await page.press(byClass(page.root, "rail-waiting")[0]);
       assert.deepEqual(page.names(), ["asks"]);

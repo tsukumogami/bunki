@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
-import { Covered } from "./covered";
+import { Covered, MenuOpen } from "./covered";
 import { useCutText, type CutText } from "./CutText";
 import { useEscape } from "./escapeKey";
 import { keepOnePress, useCover } from "./pressCover";
@@ -207,9 +207,10 @@ export function useRemoveQuestion(removal: Removal | undefined, opener: RefObjec
   // conversation's place nobody sees the question, so an Escape the pane leaves
   // for the search isn't its answer. Once the removal is sent Escape does
   // nothing, and the page doesn't get it either: going home would leave before
-  // the answer.
+  // the answer. While a menu of the title bar is open, Escape closes that.
   const outOfReach = useContext(Covered);
-  useEscape(removing || (confirming && !outOfReach), () => {
+  const menuOpen = useContext(MenuOpen);
+  useEscape(!menuOpen && (removing || (confirming && !outOfReach)), () => {
     if (confirming) {
       setState("idle");
     }
