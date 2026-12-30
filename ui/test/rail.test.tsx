@@ -1813,6 +1813,7 @@ test("with lineage unreadable every session is at the top level, still grouped b
 
 // How every control answers the pointer is answers.test.tsx's.
 test("the rail's Tree and Flat switch has the page's focus ring, outside the button, and nothing around it cuts it off", async () => {
+  assert.equal(declared(":focus-visible", "outline-offset"), "2px");
   assert.equal(declared(".rail-view-part:focus-visible", "outline-offset"), undefined);
   // What the switch lies in, up to the list's own part of the window. The first
   // three are held against what's drawn, below. Frame.tsx draws the last two,
@@ -1830,10 +1831,12 @@ test("the rail's Tree and Flat switch has the page's focus ring, outside the but
     }
     assert.deepEqual(seen, around.slice(0, 3), "the elements around the switch");
   });
-  // Under any condition, and on the element itself, not on what's drawn in it.
+  // Under any condition, and on the element itself, not on what's drawn in it. What a
+  // :has() or a :not() holds names other elements, and can have a space in it.
+  const itself = (s: string) => s.replace(/:(has|not)\((?:[^()]|\([^()]*\))*\)/g, "");
   const cuts = (readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n) => n.type === "rule") as StyleRule[]).flatMap((r) =>
     r.selectors
-      .filter((s) => new RegExp(`\\.(${around.join("|")})(?![-\\w])[^ >~+]*$`).test(s) && !s.includes("::"))
+      .filter((s) => new RegExp(`\\.(${around.join("|")})(?![-\\w])[^ >~+]*$`).test(itself(s)) && !s.includes("::"))
       .flatMap((s) => r.declarations.filter((d) => /^(overflow(-[xy])?|clip-path|clip|contain|mask)$/.test(d.property)).map((d) => `${s} ${d.property}: ${d.value}`)),
   );
   // Only the size is contained while the setup band shows, which cuts nothing off.

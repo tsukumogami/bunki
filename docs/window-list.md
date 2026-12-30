@@ -88,7 +88,7 @@ starts it also says what it found, and once that's fixed, checking again, in eit
 without starting bunki anew, except in an open window when the tool is now in a folder made since
 bunki started. Over an open conversation in a low window, that part scrolls, so Send stays in view.
 
-- test: `desktop/test/installed.test.mjs` "in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll" df2caabd0c4a
+- test: `desktop/test/installed.test.mjs` "in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll" 481c486738a7
 - test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, Overview or the chooser" 02fcf486f873
 - test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 1fc787dfaf8b
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 88b5756e4a8c
@@ -319,7 +319,7 @@ has been picked once.
 
 Switch the system between light and dark, and bunki follows, with nothing to set in bunki itself.
 
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 38f8af3fef6c
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 5244876a553a
 - test: `desktop/test/windows.test.mjs` "the window controls take the top bar's colours from the page's tokens" 7d7071216808
 
 ### see-what-a-click-lands-on
@@ -330,7 +330,7 @@ So do the name and the question on a card of the Waiting screen, which open what
 
 - test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer, Tree and Flat their word's ink, and its fill while pressed, and nothing else, and a Waiting card's name and question stay as they are" 7e8f97311d42
 - test: `ui/test/answers.test.tsx` "a grey icon or word around the sheet turns to ink under the pointer and New session's edge to the accent, and no other control may" eaa35d7bfae3
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 38f8af3fef6c
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 5244876a553a
 
 ### open-only-what-i-pressed
 
@@ -1617,7 +1617,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `ui/test/misclick.test.tsx` "the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does" 40d1eae68e3e
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 777a133d50d9
-- test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" e27cdbefdd61
+- test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 79cb0b7ad914
 
 ### answer-a-question
 
@@ -1791,7 +1791,7 @@ stays until it's dismissed, for the newest 20 starts that had any. Over the conv
 of it show, and Show all puts the whole of it into the conversation until Show less.
 
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskWarnings" 38fab01bcc6b
-- test: `ui/test/home.test.tsx` "niwa's warnings about a start show as text over its session, across a reload, until dismissed" 2321815d06f3
+- test: `ui/test/home.test.tsx` "niwa's warnings about a start show as text over its session, across a reload, until dismissed" 4f083f78dd6d
 - test: `ui/test/boxplace.test.tsx` "in ${where} a start's warnings are cut to three lines above the header, and all of them show in the conversation, with the view and the focus, until they go again or are dismissed" 27b7a8fa6d09
 - test: `ui/test/boxplace.test.tsx` "with a start's warnings and the message box's text both open in the conversation, ${goes} go first and the other stays where it's read" d5e43041e900
 - test: `ui/test/boxplace.test.tsx` "the question before a removal keeps a start's warnings from use, as it does the header" 78d01514e308

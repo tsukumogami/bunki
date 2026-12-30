@@ -864,7 +864,8 @@ test("Check again on the band says when it found the same answer, and clears the
 
 // The page's own tests lay nothing out. The items are the app's own words for each
 // set, put into the answer the page reads, since with those tools really gone there
-// would be no session to open.
+// would be no session to open. In the smallest window only the longest set has to
+// scroll: another font could make the other one fit. Send has to be whole under both.
 test("in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll", async (t) => {
   const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   setSignIn(tools, 1);
@@ -895,18 +896,21 @@ test("in the smallest window the setup band gives way to an open conversation an
         band: over.getBoundingClientRect().height,
       };
     });
+  // Without scrolls the band may do either.
   const check = async (what, scrolls) => {
     const at = await stands();
     assert.ok(at.whole, `${what}: Send isn't whole in the window: ${JSON.stringify(at)}`);
-    assert.equal(at.hidden > 1, scrolls, `${what}: the band ${scrolls ? "doesn't scroll" : "scrolls"}: ${JSON.stringify(at)}`);
+    if (scrolls !== undefined) {
+      assert.equal(at.hidden > 1, scrolls, `${what}: the band ${scrolls ? "doesn't scroll" : "scrolls"}: ${JSON.stringify(at)}`);
+    }
   };
   assert.equal(await items.count(), 1);
   await check("one item in the smallest window", false);
 
   const tools4 = (names, problem) => names.map((name) => ({ name, problem, minimum: "0.99.0" }));
   const sets = [
-    ["four missing tools", { tools: tools4(["niwa", "koto", "shirabe", "claude"], "missing") }],
-    ["the four longest items", { tools: tools4(["koto", "shirabe"], "too-old"), plugin: { problem: "unreadable" }, signIn: "missing" }],
+    ["four missing tools", undefined, { tools: tools4(["niwa", "koto", "shirabe", "claude"], "missing") }],
+    ["the four longest items", true, { tools: tools4(["koto", "shirabe"], "too-old"), plugin: { problem: "unreadable" }, signIn: "missing" }],
   ];
   await win.evaluate(() => {
     const real = window.fetch.bind(window);
@@ -920,7 +924,7 @@ test("in the smallest window the setup band gives way to an open conversation an
       return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
     };
   });
-  for (const [what, report] of sets) {
+  for (const [what, scrolls, report] of sets) {
     const setup = JSON.parse(toSetupLine(report)).items;
     assert.equal(setup.length, 4, what);
     await size(MIN_SIZE.width, MIN_SIZE.height);
@@ -931,7 +935,7 @@ test("in the smallest window the setup band gives way to an open conversation an
     await items.filter({ hasText: setup[0].sentence }).waitFor({ state: "visible", timeout: 15_000 });
     await band.locator(".setup-checked").waitFor({ state: "attached", timeout: 15_000 });
     assert.equal(await items.count(), 4, what);
-    await check(`${what} in the smallest window`, true);
+    await check(`${what} in the smallest window`, scrolls);
     await size(1280, 1000);
     await check(`${what} in a window with room`, false);
   }
@@ -2365,7 +2369,7 @@ test("a second click where Show all was reaches neither Allow once nor Deny, how
   const command = `${"echo line\n".repeat(199)}echo ok\npwd`;
   assert.equal(command.length, CARD_SHOWS + 1);
   const card = win.locator(".permission-card");
-  for (const width of [1280, 960, 720]) {
+  for (const width of [1280, 960, 720, 640, 480]) {
     processRecord(layout, "waiting", "permission prompt");
     const hook = raiseRequest(t, dataDir, work, layout.SessionID, command);
     await card.waitFor({ state: "visible", timeout: 10_000 });
@@ -2551,7 +2555,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     assert.match(src, /^url\("[^"]*\.woff2"\) format\("woff2"\)$/, "a face's source isn't one .woff2 file");
     assert.ok(!src.includes("data:"), "a face is declared from a data: address");
   }
-  assert.match(fonts.ui, /^system-ui,/, "interface text isn't set in the system's typeface");
+  assert.equal(fonts.ui, '-apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", system-ui, sans-serif', "interface text isn't set in the system's typeface");
   assert.match(fonts.machine, /^"?M PLUS 1 Code"?,/, "a machine value isn't set in M PLUS 1 Code");
 
   // The type scale: body text, a rail row's name, a mark's word, the

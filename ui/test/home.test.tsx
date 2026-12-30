@@ -1059,6 +1059,7 @@ test("niwa's warnings about a start show as text over its session, across a relo
     const notice = one(startWarnings(root), "warnings notice");
     assert.deepEqual(said(root).slice(0, 3), ["niwa printed warnings as it started this session.", line, "niwa: warning: a second one"]);
     assert.equal(said(root).length, 4, "and how many bunki left out");
+    assert.equal(elements(notice).filter((e) => e.localName === "p").length, 1, "over a conversation they're one text");
     assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "div", "p", "section"], "nothing in a line is markup");
     assert.ok(elements(notice).filter((e) => e.localName === "div").every((e) => e.hasClass("cut-more")), "the div is the row of Dismiss");
     assert.match(notice.textContent, /niwa printed 2 more warnings, or parts of them\. bunki doesn't show them, because/);
@@ -1275,6 +1276,7 @@ test("with no storage, or no session named, a start's warnings still show in thi
     assert.equal(view(root), "overview");
     // There's no conversation to put a whole text into, and Overview scrolls.
     assert.deepEqual(said(root), ["niwa printed warnings as it started this session.", "niwa: warning: x"]);
+    assert.equal(elements(one(startWarnings(root), "warnings notice")).filter((e) => e.localName === "p").length, 2, "a paragraph each");
     assert.equal(byClass(root, "cut-text").length, 0, "nothing is cut there");
     await click(button(one(startWarnings(root), "warnings notice over Overview"), "Dismiss"));
     assert.equal(startWarnings(root).length, 0);
