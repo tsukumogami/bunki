@@ -395,7 +395,7 @@ question, empty a search or go back to the summary.
 - test: `ui/test/keys.test.tsx` "Escape does one thing at a time too in a window that began with no workspace" de606a753b88
 - test: `ui/test/keys.test.tsx` "in a prompt that has to be answered first, neither key does anything" 1f024d4a3285
 - test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" 7f747bc44c50
-- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed" 128440133317
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed" bf4bedde8ca8
 
 ### use-the-macos-menu
 

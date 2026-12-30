@@ -302,20 +302,24 @@ test("Escape closes the title bar's menu before it answers the question whether 
       assert.deepEqual(there(), [0, asking, 1], "held down it does nothing more");
       await up();
     };
-    await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
-    await closes(1);
-    await key(name, page, "Escape");
-    await up();
-    assert.deepEqual(there(), [0, 0, 0], "the next one is the question's");
-    assert.equal(answers.length, 0, "no removal was sent");
-    await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
-    await page.click(one(page.root, "remove-danger"));
-    await closes(0);
-    await key(name, page, "Escape");
-    assert.deepEqual([...there(), page.view], [0, 0, 1, "conversation"], "the removal goes on");
-    // Unanswered, it would keep the test's process there until its time limit.
-    assert.equal(answers.length, 1);
-    await act(async () => answers[0]?.(new Response("{}", { status: 500 })));
+    try {
+      await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
+      await closes(1);
+      await key(name, page, "Escape");
+      await up();
+      assert.deepEqual(there(), [0, 0, 0], "the next one is the question's");
+      assert.equal(answers.length, 0, "no removal was sent");
+      await chooseIn(page.root, ASK_REMOVE, (el) => page.click(el));
+      await page.click(one(page.root, "remove-danger"));
+      await closes(0);
+      await key(name, page, "Escape");
+      assert.deepEqual([...there(), page.view], [0, 0, 1, "conversation"], "the removal goes on");
+      assert.equal(answers.length, 1);
+    } finally {
+      // Unanswered, it would keep the test's process there until its time limit,
+      // also when the test fails.
+      await act(async () => answers.forEach((answer) => answer(new Response("{}", { status: 500 }))));
+    }
   }, { core: made });
 });
 
