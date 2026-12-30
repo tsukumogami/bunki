@@ -1684,6 +1684,51 @@ for (const [wide, working, waiting] of ACROSS) {
   });
 }
 
+// A request that's read while the list still marks the session as working turns the one
+// button into the other in one update.
+for (const [wide, working, waiting] of ACROSS) {
+  test(`${wide} wide, a click where Interrupt and send now turns into Decline and send in one update does nothing, and one 900 ms later declines`, async (t) => {
+    await withPage(t, async (page) => {
+      page.atOnce = 600;
+      page.across = working;
+      page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, held: WAITING } : one));
+      await page.refresh();
+      await page.press(page.row("one"), "a click");
+      page.now += 5000;
+      const at = { clientX: (working[0] + working[1]) / 2, clientY: page.atOnce + ROW / 2 };
+      const click = () => page.send(page.sendsNow(), ["pointerdown", "pointerup", "click"], at);
+
+      // Each look of the guard's asks where the buttons are, so drawn has what it saw.
+      const drawn: (string | null)[] = [];
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        const now = page.find((e) => e.getAttribute("data-settles")?.startsWith("held:") === true).map((e) => e.textContent).join() || null;
+        if (drawn.at(-1) !== now) {
+          drawn.push(now);
+        }
+        return rect(el);
+      };
+      await page.refresh();
+      page.across = waiting;
+      page.permission = PERMISSION;
+      // The clock runs here, as in a browser. If it stood still, the guard would take the
+      // old button to have gone at its latest look, and drop the click for that alone.
+      page.tick = 0.001;
+      await page.refresh();
+      page.tick = 0;
+      assert.deepEqual(drawn, ["Interrupt and send now", "Decline and send"], "nothing is drawn in between");
+      const { left, right } = page.rect(page.sendsNow());
+      assert.ok(left < at.clientX && at.clientX < right, "the pointer is on the new button");
+
+      await click();
+      assert.deepEqual(page.posts, [], "right after the change");
+      page.now += 900;
+      await click();
+      assert.deepEqual(page.posts, ["decline"], "900 ms later");
+    });
+  });
+}
+
 for (const how of ["Enter", "Space"] as const) {
   test(`the arrow takes ${how} at once in a session just opened`, async (t) => {
     await withPage(t, async (page) => {
