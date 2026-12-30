@@ -260,16 +260,18 @@ test("while the connection is lost a card that says what came of an answer isn't
       await page.read();
       const [back, state, mark] = headed(page.root);
       assert.deepEqual([back, mark, goldMarks(page.root)], ["waiting", 1, 1], `${name}: the gold mark is back with the connection`);
+      assert.ok(state.includes(WAITING_ON_YOU), `${name}: ${state}`);
       assert.deepEqual(offButtons(page.root), [], `${name}: every button takes a press again`);
-      if (name === "not sent") {
-        return;
+      if (name !== "not recorded") {
+        await page.click(name === "not sent" ? "Choose another answer" : "Dismiss");
+        assert.doesNotMatch(said(page.root), says, `${name}: and a press puts the result away`);
+        assert.ok(buttonsOf(page.root).includes("Approve"), `${name}: with the question's answers there again`);
       }
       page.core.press = () => reply(200, ANSWERED);
       const before = page.core.posts;
       await sendAgain(page, name);
       assert.equal(page.core.posts, before + 1, `${name}: and a press sends the answer once`);
       assert.match(said(page.root), /^You answered "Approve"\./, name);
-      assert.ok(state.includes(WAITING_ON_YOU), `${name}: ${state}`);
     });
   }
 });
@@ -292,6 +294,15 @@ test("a session that takes no messages has its name alone over an answer that di
         assert.match(said(page.root), says, `${name}: the card says what became of the answer`);
         assert.deepEqual(buttonsOf(page.root), BUTTONS[name], `${name}: and has its buttons`);
         assert.deepEqual(offButtons(page.root), [], `${name}: each takes a press`);
+        page.core.press = () => reply(200, ANSWERED);
+        const before = page.core.posts;
+        if (name === "not sent") {
+          await page.click("Choose another answer");
+        }
+        await sendAgain(page, name);
+        assert.equal(page.core.posts, before + 1, `${name}: a press sends the answer once`);
+        assert.match(said(page.root), /^You answered "Approve"\./, name);
+        assert.deepEqual(headed(page.root), NAME_ALONE, `${name}: and the name still stands alone`);
       });
     }
   }
