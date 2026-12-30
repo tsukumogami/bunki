@@ -5,6 +5,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
+import { ExpandContext, type Expanding } from "../src/ExpandButton";
 import { PRESENCE_FAILED } from "../src/presence";
 import { RemoveNotice, REMOVE_UNKNOWN } from "../src/RemoveQuestion";
 import { STALE_TITLE, type SessionWait } from "../src/waits";
@@ -76,6 +77,24 @@ test("the raw name of the step shows while the pointer is on it and while it has
       await view.send(step, off);
       assert.deepEqual(tips(view), [], off);
     }
+  });
+});
+
+test("the button that expands the conversation stands left of the menu, and only where the window gives one", async () => {
+  const pressed: unknown[] = [];
+  const at = (expand: Expanding["expand"]) => (
+    <ExpandContext value={{ expand, onPress: (e) => void pressed.push(e.to), onFocusGone: () => {} }}>
+      <WholeHeader name="fix-report-0" mark="working" menu={<button type="button">menu</button>} />
+    </ExpandContext>
+  );
+  const to = { folded: true, paneOpen: false };
+  await withView(at({ name: "Expand the conversation", back: false, to }), async (view) => {
+    const head = () => (view.all("conversation-head")[0] as FakeElement).childNodes.slice(1) as FakeElement[];
+    assert.deepEqual(head().map((e) => e.getAttribute("aria-label") ?? e.textContent), ["Expand the conversation", "menu"]);
+    await view.send(head()[0] as FakeElement, "click");
+    assert.deepEqual(pressed, [to]);
+    await view.draw(at(undefined));
+    assert.deepEqual(head().map((e) => e.textContent), ["menu"]);
   });
 });
 

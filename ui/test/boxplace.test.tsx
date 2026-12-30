@@ -19,6 +19,7 @@ import { SHOW_LESS } from "../src/CutText";
 import { SHOW_ALL } from "../src/OpenAsk";
 import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut } from "./column";
 import { elements, FakeElement, FakeEvent, type FakeNode, installDom } from "./dom";
+import { dots } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -171,6 +172,12 @@ class Page {
 
   all(): FakeElement[] {
     return elements(this.container);
+  }
+
+  dots(): FakeElement {
+    const el = dots(this.container);
+    assert.ok(el, "the header's three dots");
+    return el;
   }
 
   text(): string {
@@ -1283,7 +1290,7 @@ for (const [what, answer] of [
           if (from !== undefined) {
             await page.wholeTo(from);
           }
-          await page.fire(page.shown("head-button"), "click");
+          await page.fire(page.dots(), "click");
           await page.fire(page.shown("more-remove"), "click");
           await page.fire(page.shown("remove-danger"), "click");
           await settle();
@@ -1305,7 +1312,7 @@ test("on a low window a removal's notice stays when all of a short conversation 
   await withPage(t, { items: items(1) }, async (page) => {
     await page.sized(true, 600);
     page.answer = { result: "unreadable", sentence: "x", declined: [] };
-    await page.fire(page.shown("head-button"), "click");
+    await page.fire(page.dots(), "click");
     await page.fire(page.shown("more-remove"), "click");
     await page.fire(page.shown("remove-danger"), "click");
     await settle();
@@ -1798,7 +1805,8 @@ for (const at of SIZES) {
       });
       const button = (label: string) => page.all().find((e) => e.localName === "button" && e.textContent === label) as FakeElement;
       page.answer = { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "a long reason", declined: [] };
-      for (const name of ["head-button", "more-remove", "remove-danger"]) {
+      await page.fire(page.dots(), "click");
+      for (const name of ["more-remove", "remove-danger"]) {
         await page.fire(page.shown(name), "click");
       }
       await settle();

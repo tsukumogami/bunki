@@ -1,14 +1,17 @@
-// What the window shows of a conversation's pane at each width, and what a press
-// on its button in the title bar changes.
+// What the window shows of a conversation's pane at each width, what a press on
+// its button in the title bar changes, and where the button that expands the
+// conversation leads.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIST, MAIN_LEAST, frameOf, type FrameChoice } from "../src/frameShape";
-import { PANE, USUAL_PANE, paneOf, pressPane, type Covering, type PaneChoice } from "../src/paneShape";
+import { BAR, LIST, MAIN_LEAST, frameOf, type FrameChoice } from "../src/frameShape";
+import { PANE, USUAL_PANE, arrangement, expandOf, paneOf, pressPane, type Arrangement, type Covering, type PaneChoice } from "../src/paneShape";
 
 type Choice = FrameChoice & PaneChoice;
 const usual: Choice = { folded: false, width: LIST.usual, ...USUAL_PANE };
 const barred: Choice = { ...usual, folded: true };
 const COVERINGS: Covering[] = ["none", "opened", "enlarged"];
+// What the expand button can have to come back to.
+const BEFORE: (Arrangement | undefined)[] = [undefined, { folded: false, paneOpen: false }, { folded: false, paneOpen: true }, { folded: true, paneOpen: true }];
 
 const pane = (width: number, choice: Choice = usual, covering: Covering = "none") => {
   const { shown, width: wide } = paneOf(width, Object.freeze({ ...choice }), covering);
@@ -114,4 +117,82 @@ test("a press on the title bar's button always changes what's shown", () => {
       }
     }
   }
+});
+
+test("the button expands the conversation and brings back what was there, and says what", () => {
+  const cases: [string, number, Choice, string][] = [
+    ["both", 1280, usual, "Bring back the list and the pane"],
+    ["the list alone", 1280, { ...usual, paneOpen: false }, "Bring back the list"],
+    ["the pane alone", 1280, barred, "Bring back the pane"],
+    ["an open pane that has no room", 900, usual, "Bring back the list"],
+  ];
+  for (const [what, width, choice, name] of cases) {
+    const before = arrangement(width, choice, "none");
+    const expand = expandOf(width, choice, "none", before);
+    assert.deepEqual(expand, { name: "Expand the conversation", back: false, to: { folded: true, paneOpen: false } }, what);
+    const wide = { ...choice, ...expand?.to };
+    assert.equal(arrangement(width, wide, "none"), undefined, "the widest isn't one to come back to");
+    const back = expandOf(width, wide, "none", before);
+    assert.equal(back?.name, name, what);
+    assert.equal(back?.back, true);
+    assert.deepEqual({ ...wide, ...back?.to }, choice, `${what}: all as it was, for a wider window too`);
+  }
+});
+
+test("with the list and the pane folded by hand the button shows its way back, to the list when there's nothing else", () => {
+  const both = { ...barred, paneOpen: false };
+  const list: Arrangement = { folded: false, paneOpen: false };
+  assert.deepEqual(expandOf(1280, both, "none", undefined), { name: "Bring back the list", back: true, to: list });
+  // The last one before had only the pane, which has no room now.
+  assert.deepEqual(expandOf(790, both, "none", { folded: true, paneOpen: true }), { name: "Bring back the list", back: true, to: { folded: false, paneOpen: true } });
+});
+
+test("a press on the button always changes what's shown, and its name is what it does", () => {
+  for (let width = 712; width <= 1300; width += 4) {
+    for (const folded of [false, true]) {
+      for (const paneOpen of [false, true]) {
+        for (const before of BEFORE) {
+          const mine = { ...usual, folded, paneOpen };
+          const expand = expandOf(width, mine, "none", before);
+          assert.ok(expand !== undefined);
+          const then = { ...mine, ...expand.to };
+          const list = frameOf(width, then, false).left === "list";
+          const beside = paneOf(width, then, "none").shown === "beside";
+          const said = `${width} ${folded} ${paneOpen} ${JSON.stringify(before)}: ${expand.name}`;
+          assert.equal(expand.back ? expand.name.includes("the list") : false, list, said);
+          assert.equal(expand.name.includes("the pane"), beside, said);
+          assert.equal(expand.back, list || beside, said);
+        }
+      }
+    }
+  }
+});
+
+test("a press that brings something back never closes a pane the person chose open", () => {
+  // Where the pane has no room, nothing shows that it's open.
+  for (const width of [712, 750, 799]) {
+    assert.deepEqual(expandOf(width, barred, "none", undefined), { name: "Bring back the list", back: true, to: { folded: false, paneOpen: true } }, `${width}`);
+  }
+  let backs = 0;
+  for (let width = 712; width <= 1300; width++) {
+    for (const folded of [false, true]) {
+      for (const paneOpen of [false, true]) {
+        for (const before of BEFORE) {
+          const expand = expandOf(width, { ...usual, folded, paneOpen }, "none", before);
+          if (expand?.back === true && paneOpen) {
+            backs++;
+            assert.equal(expand.to.paneOpen, true, `${width} ${folded} ${JSON.stringify(before)}`);
+          }
+        }
+      }
+    }
+  }
+  assert.equal(backs, 88 * BEFORE.length, "a folded list in every window from 712 to 799");
+});
+
+test("without room for the list the button isn't there", () => {
+  assert.equal(expandOf(711, usual, "none", undefined), undefined);
+  assert.equal(expandOf(711, barred, "none", undefined), undefined);
+  assert.notEqual(expandOf(712, usual, "none", undefined), undefined);
+  assert.equal(BAR + MAIN_LEAST <= 711, true);
 });

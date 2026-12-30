@@ -228,6 +228,7 @@ the list has been read.
 - test: `ui/test/workspacereads.test.tsx` "an entry takes a press at once in a menu the person has just opened, by pointer or by key" 2e6b25eb3a2c
 - test: `ui/test/workspacereads.test.tsx` "a double-click on the name opens no window and changes no workspace" 396b5187561b
 - test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it goes back from the enlarged pane" d645648d3ce3
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu alone, with the conversation expanded and under a list laid over it" a9c3e1adc7ed
 - test: `ui/test/workspacereads.test.tsx` "a list that comes late to an open menu takes no press where it puts the entries, for a moment" cb5212a9eef7
 - test: `ui/test/workspacereads.test.tsx` "a workspace that's gone, and an empty list, are said once and stand through the reads" 44ae2813160c
 - test: `ui/test/workspacemenu.test.tsx` "the menu has the workspaces with the window's own marked, a line, New window and All workspaces, in that order" 32b7f7167a79
@@ -559,7 +560,7 @@ hides or covers what had the focus, the button gets it.
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
 - test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
-- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" ec9d6d67eda9
+- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" c2b1f8a66e40
 - test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
@@ -1125,18 +1126,34 @@ then folds, before the list does, and comes back with the room.
 - test: `ui/test/sidepane.test.tsx` "a step's name as koto has it and its full time show by pointer and by key" 1148c4a4565c
 - test: `ui/test/sidepane.test.tsx` "none, unreadable and a lost connection are each said in a sentence, and nothing is said before the first read" 8379e9b33105
 
+### expand-the-conversation
+
+Give the conversation all the room there is: a button in its header folds the list and the pane,
+and what waits on the person stays in sight in the icon bar. Pressed again, it brings back what was
+there before, and its name says what that is: the list, the pane, or both. A list the person had
+folded before stays folded. With both folded by hand it leads back too. Opening the pane ends it. In
+a window too narrow for the list the button isn't there.
+
+- test: `ui/test/pane.test.tsx` "the button in the conversation's header expands it: the pane and the list fold, and a second press brings both back" 57bc76d03b88
+- test: `ui/test/pane.test.tsx` "a list the person folded before expanding stays folded: only the pane comes back, and the tip says so" e4f2638fe936
+- test: `ui/test/pane.test.tsx` "a pane opened while the conversation is expanded ends that, and the way back from the next press is the pane alone" 721e2e2b88e1
+- test: `ui/test/pane.test.tsx` "with the list and the pane folded by hand the header's button leads back, and after a new start to the list" b50b916950b6
+- test: `ui/test/pane.test.tsx` "where the list has no room the header has no such button, and its focus goes to the conversation" bc86016f8d56
+
 ### read-the-pane-large
 
 Give the pane the conversation's place, to read it large, and go back. A pane opened in a window
 with no room for it beside the conversation takes that place too, until there's room. The way back
-is its button, Escape, the title bar's button, or picking a session. What was typed in the
-conversation is still there, and the session goes on counting the person as there.
+is its button, Escape, the title bar's button, or picking a session. After Escape the keyboard's
+focus is on what opened it there. What was typed in the conversation is still there, and the
+session goes on counting the person as there.
 
 - test: `ui/test/pane.test.tsx` "opened without room the pane covers the conversation until it's left, and is beside it once there's room" 7bd7c2c3843d
 - test: `ui/test/pane.test.tsx` "the pane enlarged stays so at every width, and its button leads back beside the conversation" e592e847838b
 - test: `ui/test/pane.test.tsx` "the conversation under the pane can't be reached, keeps what's typed in it, and is the same one afterwards" 3ffc1024ae54
 - test: `ui/test/pane.test.tsx` "the person counts as present while the pane covers the conversation" 1c81671dbb21
 - test: `ui/test/pane.test.tsx` "Escape puts away a list, then goes back from the pane, then leaves the conversation" 4c62fe652772
+- test: `ui/test/pane.test.tsx` "Escape gives the focus back to what opened the covering pane, wherever it went since" 8dc4d1d9b855
 - test: `ui/test/pane.test.tsx` "where the pane was, the conversation takes no press for 700 ms, and all of it none when the pane went by itself" 4352683af275
 
 ### set-the-pane-width
@@ -1148,7 +1165,7 @@ for each workspace.
 - test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" 5121aa2b592b
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" dc3229e5d694
 
 ### told-why-nothing-shows
 

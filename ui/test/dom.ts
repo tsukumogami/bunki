@@ -30,7 +30,8 @@ function isCapture(options: boolean | { capture?: boolean } | undefined): boolea
 export class FakeEvent {
   target: FakeNode | null = null;
   currentTarget: FakeNode | null = null;
-  readonly bubbles = true;
+  // blur and focus reach the element alone, and those above it only on the way down.
+  readonly bubbles: boolean;
   readonly cancelable = true;
   readonly button = 0;
   // timeStamp is when the input happened, on performance.now()'s clock. An
@@ -84,6 +85,7 @@ export class FakeEvent {
       detail?: number;
     } = {},
   ) {
+    this.bubbles = type !== "blur" && type !== "focus";
     this.timeStamp = init.timeStamp ?? Number.MAX_SAFE_INTEGER;
     this.clientX = init.clientX ?? 0;
     this.clientY = init.clientY ?? 0;
@@ -148,6 +150,21 @@ function changed(): void {
   }
 }
 
+// loseFocus moves the focus to the body when node, about to leave its parent, has
+// it or holds what has it. As in Chrome, the element hears blur and focusout once
+// each, while it's still in its place and the body already has the focus. A test
+// may keep its page outside the document, so that isn't looked at.
+function loseFocus(node: FakeNode): void {
+  const doc = node.ownerDocument;
+  const had = doc?.activeElement;
+  if (!doc || !had || had === doc.body || !node.contains(had)) {
+    return;
+  }
+  doc.activeElement = doc.body;
+  had.dispatchEvent(new FakeEvent("blur"));
+  had.dispatchEvent(new FakeEvent("focusout"));
+}
+
 export class FakeNode {
   parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
@@ -197,6 +214,9 @@ export class FakeNode {
 
   set textContent(text: string) {
     for (const c of this.childNodes) {
+      loseFocus(c);
+    }
+    for (const c of this.childNodes) {
       c.parentNode = null;
     }
     this.childNodes = [];
@@ -228,6 +248,9 @@ export class FakeNode {
   }
 
   removeChild<T extends FakeNode>(child: T): T {
+    if (child.parentNode === this) {
+      loseFocus(child);
+    }
     const at = this.childNodes.indexOf(child);
     if (at < 0) {
       throw new Error("removeChild: the node isn't a child of this node");
@@ -274,7 +297,7 @@ export class FakeNode {
         node.fire(event, true);
       }
     }
-    for (const node of path) {
+    for (const node of event.bubbles ? path : [this]) {
       if (!event.stopped) {
         node.fire(event, false);
       }
