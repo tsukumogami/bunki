@@ -518,9 +518,9 @@ var CallKinds = []string{CallCommand, CallRead, CallChange, CallAgent, CallOther
 
 // The states of a call. Background means it was sent there and no notice of its
 // end was read; none is looked for past the end of an earlier part. Denied means
-// a person or a rule refused it, and stopped that it was interrupted, or that the
-// harness marked it cancelled, which is taken to mean called off. Unknown means
-// the record doesn't say how it ended.
+// a person or a rule refused it, and stopped that it was interrupted, or that
+// Claude Code called it off itself. Unknown means the record doesn't say how it
+// ended.
 const (
 	CallRunning    = "running"
 	CallBackground = "background"

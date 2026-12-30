@@ -1,16 +1,20 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AgentText } from "./markdown";
 import { InColumn, SETTLE_MS } from "./cardPlace";
+import { hasRunning, isLost } from "./conversationParts";
 import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { ConversationHeader, HeaderLines, WaitItems } from "./ConversationHeader";
 import { MessageTools } from "./MessageTools";
 import { MoreMenu } from "./MoreMenu";
+import { useRedrawCount } from "./redraws";
 import { useRemoveQuestion, type Removal } from "./RemoveQuestion";
+import { Rows } from "./Rows";
 import type { StepLineState } from "./StepLine";
-import { dayWords, sameDay, timeWords, useToday } from "./times";
+import { dayOf, dayWords, sameDay, timeWords, useToday } from "./times";
 import { endedWords } from "./toolWords";
-import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
+import type { CallFact, Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
 import type { SessionWait } from "./waits";
+import { WorkingLine } from "./WorkingLine";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
 // once, in the list region, and the conversation keeps what it shows.
@@ -44,8 +48,6 @@ interface Props {
   // steps is the task's workflow step, shown in the header; none shows
   // nothing.
   steps?: StepLineState | undefined;
-  // toolsAtOpen shows tool calls from the start; they open hidden.
-  toolsAtOpen?: boolean;
   // scroller is the main area, which the conversation fills. A key that
   // scrolls, pressed there, scrolls the conversation's column.
   scroller?: RefObject<HTMLElement | null> | undefined;
@@ -58,6 +60,9 @@ interface Props {
   // presenceFailed says bunki-core's last answer for this session said it
   // couldn't take the lease that tells koto the person is here.
   presenceFailed?: boolean | undefined;
+  // unheard says that the last read of the conversation gave nothing to go by, so
+  // a call it shows at work may be over. App says when (conversationFailed).
+  unheard?: boolean;
 }
 
 // EarlierState is where a read of earlier messages stands: none running, one
@@ -78,7 +83,7 @@ export const EARLIER_FAILED = "Earlier messages can't be read.";
 
 // EarlierControl loads the window before the items shown. It sits at the
 // conversation's old end, over the items.
-function EarlierControl({ earlier }: { earlier: Earlier }) {
+export function EarlierControl({ earlier }: { earlier: Earlier }) {
   const loading = earlier.state === "loading";
   return (
     <p className="earlier-control">
@@ -129,7 +134,7 @@ function ToNewest({ shown, onPress, button, column }: { shown: Exclude<NewestBut
 }
 
 // isToolsShortcut is Control and O with no other modifier, the one key that
-// shows and hides tool calls, the same on Linux and macOS (Control, not
+// shows and hides what a session ran, the same on Linux and macOS (Control, not
 // Command, on a Mac). The menu's item names it in aria-keyshortcuts.
 export function isToolsShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
   return event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "o";
@@ -146,18 +151,18 @@ export function Conversation({
   card,
   footer,
   steps,
-  toolsAtOpen = false,
   scroller,
   removal,
   earlier,
   presenceFailed = false,
+  unheard = false,
 }: Props) {
   const dots = useRef<HTMLButtonElement | null>(null);
   const { ask, removing, open, question, notice, reason, told } = useRemoveQuestion(removal, dots);
-  // A session's conversation opens with its tool calls hidden; App keys this
-  // view by session, so each one opens that way. The card, the hand-off
-  // notice and the permission lines aren't tool calls and always show.
-  const [toolsShown, setToolsShown] = useState(toolsAtOpen);
+  // A session's conversation opens with what it ran in view; App keys this view
+  // by session, so each one opens that way. The line that says what it's doing
+  // now, the card, the hand-off notice and the permission lines always show.
+  const [toolsShown, setToolsShown] = useState(true);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || !isToolsShortcut(event)) {
@@ -171,7 +176,7 @@ export function Conversation({
   }, []);
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
-  const { button, low, lid, toNewest, left, show, view } = useReadingPlace(column, cards);
+  const { button, low, lid, toNewest, left, folding, show, view } = useReadingPlace(column, cards);
   // The person has to see what came of a removal, wherever they've scrolled to.
   // This stands after useReadingPlace so that it runs after its hold.
   const answered = notice !== null;
@@ -192,7 +197,18 @@ export function Conversation({
   const id = useId();
   const nameId = `${id}title`;
   const lineId = `${id}line`;
-  const bursts = conversation?.status === "ok" ? conversation.items.filter((item) => item.kind === "burst").length : 0;
+  const ran = conversation?.items.some((item) => item.kind === "burst") === true;
+  // While the session is at work or waits on the person, and the page hears from
+  // it and its record can be read, a call without a result is still at work. While
+  // the header says Can't tell, nothing here says more.
+  const heard = gone === undefined && state !== "gone" && !unheard && !cantTell;
+  const readable = conversation?.status === "ok";
+  const live = heard && readable && (mark === "working" || mark === "waiting");
+  // The line under the messages follows the state the header shows.
+  const working = heard && mark === "working" && wait?.mark === undefined && conversation !== null && conversation.status !== "other_agent";
+  // bunki-core gives a call as running only in the open turn, so these are that
+  // turn's, whichever part of the conversation they began in, in the record's order.
+  const calls = useMemo(() => (readable ? conversation.items.flatMap((item) => (hasRunning(item) ? (item.list ?? NO_CALLS) : NO_CALLS)) : NO_CALLS), [readable, conversation]);
   const newest = button !== null && (
     <div className="to-newest">
       <ToNewest shown={button} onPress={toNewest} button={lid} column={column} />
@@ -214,7 +230,7 @@ export function Conversation({
         gone={gone}
         wait={wait}
         steps={steps}
-        menu={<MoreMenu button={dots} hasTools={bursts > 0} toolsShown={toolsShown} onTools={() => setToolsShown((shown) => !shown)} onRemove={ask} removing={removing} />}
+        menu={<MoreMenu button={dots} hasTools={ran} toolsShown={toolsShown} onTools={() => setToolsShown((shown) => !shown)} onRemove={ask} removing={removing} />}
         inert={open}
       />
       <section className="conversation" aria-label="Conversation" inert={open}>
@@ -229,10 +245,11 @@ export function Conversation({
         <div className="conversation-view">
           <div className="conversation-column" ref={column} role="group" aria-labelledby={nameId} tabIndex={0}>
             <div className="conversation-flow">
-              {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
+              {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} live={live} working={working} earlier={earlier} onFold={folding} />}
               {/* The page's own messages go here, after the last item. It's empty
                   as yet. */}
               <div className="conversation-own" />
+              <WorkingLine calls={calls} working={working} />
               {reason.whole}
               <WaitItems lineId={lineId} wait={wait} />
               <div className="conversation-cards" ref={cards}>
@@ -252,12 +269,44 @@ export function Conversation({
   );
 }
 
+// NO_CALLS is one list for every place without calls.
+const NO_CALLS: readonly CallFact[] = [];
+
+// RECORD_GONE stands under the messages an open conversation keeps when its
+// record goes.
+export const RECORD_GONE = "This session's record is no longer on this computer.";
+
+interface BodyProps {
+  conversation: ConversationDoc;
+  toolsShown: boolean;
+  // live says that a call without a result is still at work.
+  live: boolean;
+  // working says the line of what the session is doing now stands under the
+  // items.
+  working: boolean;
+  earlier?: Earlier | undefined;
+  onFold: () => void;
+}
+
 // Body shows the record's items, oldest first, with Earlier messages over
-// them. Tool-call lines show only while toolsShown.
-function Body({ conversation, toolsShown, earlier }: { conversation: ConversationDoc; toolsShown: boolean; earlier?: Earlier | undefined }) {
-  // An item can come after midnight before useToday has looked for the new day.
-  // The last item may have no time, so every item's counts.
-  const today = conversation.items.reduce((latest, i) => Math.max(latest, Date.parse(i.time ?? "") || 0), useToday());
+// them. What the session ran shows only while toolsShown. Items the page keeps
+// of a record that went stay, with the sentence for that under them.
+function Body({ conversation, toolsShown, live, working, earlier, onFold }: BodyProps) {
+  const lost = isLost(conversation);
+  if (conversation.items.length === 0 && conversation.status !== "ok") {
+    return <Without conversation={conversation} />;
+  }
+  return (
+    <>
+      {earlier !== undefined && !lost && conversation.earlier === true && <EarlierControl earlier={earlier} />}
+      <Items items={conversation.items} toolsShown={toolsShown} live={live} working={working} onFold={onFold} />
+      {conversation.status === "nothing_recorded" ? <p className="notice">{RECORD_GONE}</p> : <Without conversation={conversation} />}
+    </>
+  );
+}
+
+// Without says why a record gives no items, or no more of them.
+function Without({ conversation }: { conversation: ConversationDoc }) {
   switch (conversation.status) {
     case "nothing_recorded":
       return <p className="notice">Nothing recorded yet.</p>;
@@ -265,24 +314,33 @@ function Body({ conversation, toolsShown, earlier }: { conversation: Conversatio
       return <p className="notice">This agent's conversation can't be shown yet.</p>;
     case "unreadable":
       return <p className="notice">Couldn't read this session's record: {conversation.error ?? "unknown error"}</p>;
-    case "ok": {
-      const shown = conversation.items.filter((item) => toolsShown || item.kind !== "burst");
-      const days = firstOfDay(shown);
-      return (
-        <>
-          {earlier !== undefined && conversation.earlier === true && <EarlierControl earlier={earlier} />}
-          <ol className="items">
-            {shown.map((item) => (
-              <Fragment key={item.id}>
-                {days.has(item) && <DayLine time={item.time ?? ""} today={today} />}
-                <ItemView item={item} today={today} />
-              </Fragment>
-            ))}
-          </ol>
-        </>
-      );
-    }
+    case "ok":
+      return null;
   }
+}
+
+// Items draws the items. The open turn's "No closing message yet." gives way to the
+// line that says what the session is doing now. An earlier turn that ended without
+// a closing message keeps its own. It's exported, as EarlierControl is, for the
+// pane, which is to draw an agent's conversation with both.
+export function Items({ items, toolsShown, live, working, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[] }) {
+  // An item can come after midnight before useToday has looked for the new day.
+  // The last item may have no time, so every item's counts. Only a new day
+  // draws the items anew.
+  const today = dayOf(items.reduce((latest, i) => Math.max(latest, Date.parse(i.time ?? "") || 0), useToday()));
+  const open = working ? items[items.length - 1] : undefined;
+  const shown = items.filter((item) => (toolsShown || item.kind !== "burst") && !(item === open && item.kind === "no_closing"));
+  const days = firstOfDay(shown);
+  return (
+    <ol className="items">
+      {shown.map((item) => (
+        <Fragment key={item.id}>
+          {days.has(item) && <DayLine time={item.time ?? ""} today={today} />}
+          <ItemView item={item} today={today} live={live && hasRunning(item)} onFold={onFold} />
+        </Fragment>
+      ))}
+    </ol>
+  );
 }
 
 // isMessage says that an item is something a person, another session or the
@@ -333,7 +391,11 @@ export const THE_SESSION = "The session";
 // into React elements; a person's prompt stays plain text.
 // Each element carries the item's id (data-item), which the reading place is
 // kept by (conversationOrder.ts).
-function ItemView({ item, today }: { item: Item; today: number }) {
+// It's drawn again only when something in it changes: the page keeps an item
+// that a read didn't change (conversationParts.ts), and live is true only for a
+// run with a call at work.
+const ItemView = memo(function ItemView({ item, today, live, onFold }: { item: Item; today: number; live: boolean; onFold: () => void }) {
+  useRedrawCount("item", item.id);
   switch (item.kind) {
     case "prompt":
       return (
@@ -344,7 +406,11 @@ function ItemView({ item, today }: { item: Item; today: number }) {
         </li>
       );
     case "burst":
-      return <li data-item={item.id} className="burst">{burstLine(item)}</li>;
+      return (
+        <li data-item={item.id} className="burst">
+          <Rows list={item.list ?? NO_CALLS} more={item.list === undefined ? item.calls : item.more} live={live} onFold={onFold} />
+        </li>
+      );
     // A message is text the session wrote before something else in the same
     // turn; the closing message is the turn's last text. Both show the same way.
     case "message":
@@ -381,7 +447,7 @@ function ItemView({ item, today }: { item: Item; today: number }) {
         </li>
       );
   }
-}
+});
 
 // unknownCommandLine says the session stopped on a command its workspace
 // doesn't have, as a skill whose plugin the workspace doesn't enable is.
@@ -449,14 +515,6 @@ export function permissionLine(item: Item): string {
     default:
       return line(question ? "Question ended" : `${requestAtStart} ended`);
   }
-}
-
-// burstLine reads "<n> tool call(s): <tools>", the tools named once each in
-// the order they were first used.
-export function burstLine(item: Item): string {
-  const calls = item.calls ?? 0;
-  const tools = (item.tools ?? []).join(", ");
-  return `${calls} ${calls === 1 ? "tool call" : "tool calls"}: ${tools}`;
 }
 
 // Time shows a line's time after its words, with the day when that isn't today.

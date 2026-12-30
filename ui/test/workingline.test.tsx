@@ -80,11 +80,11 @@ test("one call at work for 40 seconds, counting on with nothing else drawn again
       </Profiler>
     </>,
   );
-  assert.equal(page.text(), "besideRun the import tests");
+  assert.equal(page.text(), "besideRunning the import tests");
   await clock.go(40);
-  assert.equal(page.text(), "besideRun the import tests, 40 seconds so far");
+  assert.equal(page.text(), "besideRunning the import tests, 40 seconds so far");
   await clock.go(1);
-  assert.equal(page.text(), "besideRun the import tests, 41 seconds so far");
+  assert.equal(page.text(), "besideRunning the import tests, 41 seconds so far");
   assert.equal(beside, 1);
   assert.equal(commits, 42);
 });
@@ -98,6 +98,23 @@ test("after a minute it wakes once a minute", async (t) => {
   await clock.go(120);
   assert.equal(page.text(), "Running npm, 3 minutes so far");
   assert.equal(clock.woken - before, 2);
+});
+
+test("a second that turns while the line is drawn shows at once, not a step later", async (t) => {
+  // SlowClock goes on by two milliseconds with each reading.
+  class SlowClock extends MadeClock {
+    override now(): number {
+      const now = this.time;
+      this.time += 2;
+      return now;
+    }
+  }
+  const clock = new SlowClock();
+  clock.time = START + 4_999;
+  const page = await draw(t, <WorkingLine calls={[running("Ran npm")]} working clock={clock} />);
+  assert.equal(page.text(), "Running npm, 4 seconds so far");
+  await clock.go(0.01);
+  assert.equal(page.text(), "Running npm, 5 seconds so far");
 });
 
 test("of three calls it says the last started and how many more, and with none it says Working", async (t) => {
@@ -171,7 +188,7 @@ test("the line's words are cut where there's no room, and its time stays whole",
   const words = all(bare).find((x) => x.classes.has("call-text"));
   assert.ok(words !== undefined);
   assert.equal(sheet.style(words).get("text-overflow"), "ellipsis");
-  assert.match(renderToStaticMarkup(<WorkingLine calls={[running("Run the import tests")]} working clock={clock} />), /title="Run the import tests"/);
+  assert.match(renderToStaticMarkup(<WorkingLine calls={[running("Run the import tests")]} working clock={clock} />), /title="Running the import tests"/);
 });
 
 test("the comma after a file's name is in the text's font, also when the name is cut", () => {

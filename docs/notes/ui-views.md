@@ -177,7 +177,11 @@ another button stood until less than 700 ms before, or stood already and stays, 
 press there may be meant for that one. Only buttons count, no link or text field, and
 none under the list laid over a narrow window (`inert`). A message's Copy
 (`message-copy`) doesn't count either: there's one for each message, and measuring
-them all on every scroll costs more the longer the conversation. Anywhere else it takes a
+them all on every scroll costs more the longer the conversation. Any other button
+without `settles` is measured only while it's in view, which an `IntersectionObserver`
+tells, for the same reason: with 1,000 rows as buttons that takes about a sixth of the
+time. One with `settles` is measured wherever it stands, since something may move it in
+under the pointer. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`. Any button that isn't in `AT_ONCE`, like the three dots, waits
@@ -482,8 +486,8 @@ rail's hidden mark words, stays inside it. A box laid out against the window
 instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
-rail in both views, the Waiting screen, Overview, and a conversation with its
-tool calls hidden and shown. The top bar also has
+rail in both views, the Waiting screen, Overview, and a conversation with
+what its session ran hidden and shown. The top bar also has
 the window's workspace, a button that leads to the Workspaces screen, and two icons: Refresh
 and, in the app, New window, which opens a window without a workspace. An icon's word is in the
 button, drawn past its edge and cut off, so it's read out and found by its text. While the window
@@ -716,12 +720,12 @@ Overview, the last with the whole page.
 ## The conversation
 
 A part of the record that's too long to read is an `omitted` item. In the conversation that item is a plain notice, in the `notice` class
-and with no role, saying something is left out there. A conversation opens with its tool
-calls hidden: an item of the header's menu, there once the conversation has any,
-and Ctrl+O on Linux and macOS
-alike (`isToolsShortcut` in `ui/src/Conversation.tsx`), show and hide the
-lines of tool calls, never the permission card, the question card or the
-hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
+and with no role, saying something is left out there. A conversation opens with what the
+session ran in view: an item of the header's menu, there once the session ran anything,
+and Ctrl+O on Linux and macOS alike (`isToolsShortcut` in `ui/src/Conversation.tsx`)
+hide those rows and show them again, never the line that says what the session is doing
+now, the permission card, the question card or the hand-off notice, and a conversation
+opened again shows them; `ui/test/tools.test.tsx` covers it.
 What was sent to a session stands at the right on a shade of its own, as typed,
 and what the session wrote at the left with no shape. No name of a message's kind shows: a
 hidden line (`.message-by`) says "Request", "Sent to the session" or "The session".
@@ -752,10 +756,11 @@ notice when it comes (`show` in `useReadingPlace`, below). Between them a column
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
-draws itself (`.conversation-own`), the whole reason of a refusal while it's shown, the
-list of what the session waits for (`WaitItems`), then the permission card, the question card
+draws itself (`.conversation-own`), the line for what the session does now (`WorkingLine`),
+the whole reason of a refusal while it's shown, the list of what the session waits for (`WaitItems`), then the permission card, the question card
 or the hand-off notice. A card is always last, and stays where it is on the screen when
-what stands between the messages and it comes, changes or goes. The main region never scrolls while a conversation
+the reason or the list comes, changes or goes. The working line isn't counted in that yet: when
+it goes, a card partly in view can move by a line for someone scrolled up. The main region never scrolls while a conversation
 shows: the box takes at most 50 percent of the conversation's height,
 and a notice of a start over it 40 percent of the main area, and each scrolls when it
 needs more. The lines take the height they need. In a window too low for the longest of
@@ -977,24 +982,34 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
-## What a session ran, not in a view yet
+### What a session ran
 
 `Rows` (`ui/src/Rows.tsx`) draws one run of calls and `WorkingLine`
 (`ui/src/WorkingLine.tsx`) the line under the last message that says what the
-session is doing now. No view shows either yet. `ui/src/callRows.ts` works out their
-words. It isn't called `rows.ts`, since a Mac's disk takes that and `Rows.tsx`
+session is doing now. The conversation draws the first in each `burst` item, and the
+second after the items, outside what "Hide what it ran" hides. `ui/src/callRows.ts` works
+out their words. It isn't called `rows.ts`, since a Mac's disk takes that and `Rows.tsx`
 for one name and the build then can't tell the two imports apart.
 
 Neighbours that read files share a row, and so do neighbours that change them; a
 command, an agent, any other tool and a call with no file named stand alone. The
-caller ends a run at a message, so nothing joins across one. A row's key is its
-first call's id, which keeps the row in place while calls join it. Six rows show
+caller ends a run at a message, so nothing joins across one. A row keeps its key,
+and with it the focus, while calls join it, and also when bunki-core leaves out the
+oldest of more than 200 calls and the row loses its first (`useRowKeys`). Six rows show
 whole; of a longer run the last five show, under a button for the others.
 
-`live` says that the session is Working or Waiting on you and that the page still
-hears from it. Without it a call with no result says "Can't tell how it ended",
-never "Running". Descriptions are shown as somebody wrote them. The working line
-turns only the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
+`live` says that the session is Working or Waiting on you, that the page still
+hears from it and that its record can be read. Without it a call with no result says "Can't tell how it ended",
+never "Running", and the working line names no call. The page hears nothing when the list can't be
+read, which makes the mark "Can't tell", or when the last read of the conversation got no
+answer (`unheard`). One answer that bunki-core is busy isn't silence: what's shown stays
+until the next read. A second in a row counts as no answer. Descriptions are shown as somebody wrote them, but for the first
+word of a command's: "Run the import tests" says "Ran" in the row once the command
+finished or failed, and "Running" in the working line. `ui/src/commandVerbs.ts` lists
+the verbs with both forms, and says when one stays as written. A failed command's
+description also stays when the past would say that it worked, as in "Installed the
+dependencies" or "Checked out the branch". The working line also
+turns the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
 and it can't tell a description that reads the same ("Ran tests") from those.
 An agent at work says "Working" and one that ended well "Finished", where another call
 says "Running" and nothing. One sent to the background has the dotted ring of
@@ -1011,14 +1026,57 @@ In the working line the comma after the words belongs to the dots that cut them
 that doesn't take a text there shows the dots without it; Chrome 159 takes it.
 
 The working line's clock is its own and draws nothing else again. It wakes when
-its words change: each second for a minute, then each minute. It has
+its words change: each second for a minute, then each minute. The words and the next
+wake go by one reading of the clock. It takes the last running call for the one that started
+last, so its list has to be in the record's order. It has
 `aria-live="off"`, so that no screen reader speaks the seconds; a view that puts it
 in a live region has to keep them out of it.
 
-Before a view shows the rows, two things are open. The states "Refused" and "Didn't
-finish" wait for what `core-sessions.md` lists as not known about them. And a
-run that grows moves its oldest shown row behind the button, also when that row has the
-keyboard's focus or is the open one.
+The line stands while the header says "Working" and the page hears from the session. When
+only the record is gone or can't be read, it stands without a call, under the sentence for
+that. While it stands, the open turn's "No closing message yet." isn't drawn, since the two
+say the same; an earlier turn that ended without a closing message keeps its own. bunki-core gives a call as running only in the
+open turn, so the line takes every running call the page holds, whichever part of the
+conversation it began in.
+
+A read gives every item anew. `keepItems` (`ui/src/conversationParts.ts`) keeps the
+object of each one that didn't change, and an item is drawn again only for another object,
+so a call's end draws its own run and the working line. `Rows` is drawn again only for
+another list, handler, open call or `live`, so whoever else draws it has the same to do.
+Whatever is handed to an item has to hold still too: `today` is the day's first moment, and `live` is true only for a run with a
+call at work. `ui/test/runs.test.tsx` counts the draws in a conversation of 200 turns.
+
+Earlier messages keeps each part it loads apart, with its two edges. A part with a
+running call is read again after each read of the latest one, and no other part is. They're
+read one after another, since bunki-core takes two conversation reads at once from every
+window together, and a round that's still under way isn't joined by a second. A part
+that can't be read again, or comes with other edges, shows "Can't tell how it ended" for
+those calls until a later read says more. It's also read on while bunki-core can't tell what
+became of a call the page saw running (`awaited`), since a prompt that came in between makes it
+say so and the result can still follow. After twelve such reads in a row the page gives up
+(`UNSURE_READS`), as some calls never get a result; a later one shows once the conversation
+is opened again. A call sent to the background from an earlier part
+says so for good: bunki-core looks for no notice of its end past the part's own.
+
+When the record of an open conversation goes, its messages and rows stay with
+`RECORD_GONE` under them, and nothing reads as running. A record that can't be read
+keeps the sentence it has without messages.
+
+Two of its lengths are none of the tokens and stand in `ui/css-exceptions.json`. A row's margin is
+-8 pixels at both sides, as much as its padding, so that the fill reaches past the text's
+column and the icon still stands at its edge. The gap between the state and the chevron is 6
+pixels, which lies between two tokens.
+
+Opening or closing a run's earlier rows leaves the button where it is (`folding` in
+`useReadingPlace`). At the end of the conversation that stops the view from following the
+end, until it's there again. A conversation shorter than its column stands at the lower
+edge, so for as long the room over it stays too, as the flow's padding (`roomOver`). Once
+the view is at the end that room is given up, and closing the rows then lets the button
+down with the lower edge.
+
+Two things wait for rows that can be opened. A run that grows moves its oldest shown row
+behind the button, also when that row has the keyboard's focus or is the open one. And
+hiding what a session ran takes the open row off the page, and folds the earlier rows again.
 
 ### The conversation's header
 
@@ -1148,7 +1206,7 @@ out of order or not at all.
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
-page to move over to, part by part. Nothing the page loads imports them, so
+page to move over to, part by part. Nothing the page loads imports the first two, so
 the rest of these notes still describes the page.
 
 `store.ts` holds the entries bunki-core's store sends, by key. `Store.apply`
@@ -1168,9 +1226,11 @@ The types there repeat the Go types in `core/internal/store`, and
 conversations opened last, and the messages sent that the feed hasn't brought
 yet. `drafts.ts` is still the one the page uses.
 
-`redraws.ts` counts how often each part is drawn, when the window's
-`localStorage` has `bunki.redraws` set to `1` as the page loads.
-`window.bunkiRedraws()` then gives the counts by part and id.
+`redraws.ts` counts how often each part is drawn. Each item of a conversation and the
+working line count themselves (`useRedrawCount`), but only the tests switch the count on:
+nothing in the page calls `countRedraws` yet. Once it does, a window whose `localStorage`
+has `bunki.redraws` set to `1` as the page loads counts, and `window.bunkiRedraws()` gives
+the counts by part and id.
 
 ## The question card
 
