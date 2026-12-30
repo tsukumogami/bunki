@@ -1330,6 +1330,26 @@ test("on a low window a removal's notice stays when all of a short conversation 
   }, VIEW, withNotice(60));
 });
 
+// Only a whole text goes on to the end of the conversation once it's shown.
+test("on a low window a removal's notice that's in view leaves the view where it is, however near the end of the conversation is", async (t) => {
+  await withPage(t, { items: items(5) }, async (page) => {
+    // The end is NEAR further down, and the notice more than that under the header.
+    const NEAR = 5;
+    await page.sized(true, 600);
+    await page.wholeTo(0);
+    await page.sized(true, page.layout.rect(page.column()).bottom + STRIP - NEAR);
+    page.answer = { result: "unreadable", sentence: "x", declined: [] };
+    await page.fire(page.dots(), "click");
+    await page.fire(page.shown("more-remove"), "click");
+    await page.fire(page.shown("remove-danger"), "click");
+    await settle();
+    const seen = page.layout.view - STRIP;
+    assert.ok(page.top(page.shown("remove-notice")) - NEAR >= HEADER, `the notice is at ${page.top(page.shown("remove-notice"))}`);
+    assert.equal(page.layout.rect(page.column()).bottom - seen, NEAR, "nothing moved");
+    assert.equal(page.whole().scrollTop, 0);
+  });
+});
+
 test("on a low window a waiting card taller than what can be seen shows from its start, and once scrolled to its end it stays there", async (t) => {
   await withLow(t, { items: items(20) }, async (page) => {
     await page.poll({ items: items(20), card });
@@ -2145,10 +2165,13 @@ for (const [what, size, low, asked, end] of [
   ["a whole text that fits shows with the end of the conversation on a low window too, not with the end of the message box", 400, true, false, true],
   ["a whole text taller than the column shows from its start, with the button to the newest messages", 1038, false, false, false],
   ["a whole text whose start a question under it would push out of view at the end stays in view", 400, false, true, false],
+  ["a whole text with a question under it ends over the strip on a low window", 700, true, true, false],
+  ["a whole text as high as the room there is shows with the end of the conversation", "the room", false, false, true],
 ] as const) {
   test(`${what}, once all of it is asked for`, async (t) => {
+    let high = size === "the room" ? 0 : size;
     const heights: Heights = (el) =>
-      el.hasClass("whole-text") ? size : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el);
+      el.hasClass("whole-text") ? high : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el);
     await withPage(t, { items: items(20), ...(asked ? { question } : {}) }, async (page) => {
       page.layout.low = low;
       const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
@@ -2161,9 +2184,16 @@ for (const [what, size, low, asked, end] of [
       page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "a long reason" };
       await page.type("and the docs");
       await page.submit();
+      if (size === "the room") {
+        const room = page.layout.rect(page.column());
+        high = room.bottom - room.top - AFTER;
+      }
       await page.fire(page.all().find((e) => e.localName === "button" && e.textContent === SHOW_ALL)!, "click");
       const whole = page.layout.rect(page.shown("whole-text"));
       const { top } = page.layout.rect(low ? page.whole() : page.column());
+      if (size === "the room") {
+        assert.equal(whole.top, top, "its start is at the upper edge");
+      }
       const edge = low ? page.layout.view - STRIP : page.layout.rect(page.column()).bottom;
       if (end) {
         assert.ok(whole.top >= top, "its start is in view");
@@ -2171,7 +2201,8 @@ for (const [what, size, low, asked, end] of [
         assert.ok(page.newest() === undefined, "no button lies over it");
       } else if (asked) {
         assert.ok(whole.top >= top && whole.bottom <= edge, "all of it is in view");
-        assert.ok(whole.top - page.fromEnd() < top, "at the end its start would be out of view");
+        const rest = low ? page.layout.rect(page.column()).bottom - edge : page.fromEnd();
+        assert.ok(whole.top - rest < top, "at the end its start would be out of view");
         assert.equal(page.newest()?.textContent, "Waiting on you");
       } else {
         assert.equal(whole.top, top, "its start is at the upper edge");
