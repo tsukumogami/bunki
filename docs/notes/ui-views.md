@@ -967,7 +967,7 @@ whole; of a longer run the last five show, under a button for the others.
 
 `live` says that the session is Working or Waiting on you, that the page still
 hears from it and that its record can be read. Without it a call with no result says "Can't tell how it ended",
-never "Running", and the working line goes. The page hears nothing when the list can't be
+never "Running", and the working line names no call. The page hears nothing when the list can't be
 read, which makes the mark "Can't tell", or when the last read of the conversation got no
 answer (`unheard`). Descriptions are shown as somebody wrote them, but for the first
 word of a command's: "Run the import tests" says "Ran" in the row once the command
@@ -996,8 +996,10 @@ last, so its list has to be in the record's order. It has
 `aria-live="off"`, so that no screen reader speaks the seconds; a view that puts it
 in a live region has to keep them out of it.
 
-The line stands while the header says "Working", and "No closing message yet." isn't
-drawn while it does: the two say the same. bunki-core gives a call as running only in the
+The line stands while the header says "Working" and the page hears from the session. When
+only the record is gone or can't be read, it stands without a call, under the sentence for
+that. While it stands, the open turn's "No closing message yet." isn't drawn, since the two
+say the same; an earlier turn that ended without a closing message keeps its own. bunki-core gives a call as running only in the
 open turn, so the line takes every running call the page holds, whichever part of the
 conversation it began in.
 
@@ -1009,7 +1011,9 @@ Whatever is handed to an item has to hold still too: `today` is the day's first 
 call at work. `ui/test/runs.test.tsx` counts the draws in a conversation of 200 turns.
 
 Earlier messages keeps each part it loads apart, with its two edges. A part with a
-running call is read again after each read of the latest one, and no other part is. A part
+running call is read again after each read of the latest one, and no other part is. They're
+read one after another, since bunki-core takes two conversation reads at once from every
+window together, and a round that's still under way isn't joined by a second. A part
 that can't be read again, or comes with other edges, shows "Can't tell how it ended" for
 those calls until a later read says more. A call sent to the background from an earlier part
 says so for good: bunki-core looks for no notice of its end past the part's own.

@@ -644,14 +644,16 @@ function Without({ conversation }: { conversation: ConversationDoc }) {
   }
 }
 
-// Items draws the items. The line of a turn without a closing message gives way
-// to the one that says what the session is doing now.
+// Items draws the items. The open turn's "No closing message yet." gives way to the
+// line that says what the session is doing now. An earlier turn that ended without
+// a closing message keeps its own.
 export function Items({ items, toolsShown, live, working, onFold }: Pick<BodyProps, "toolsShown" | "live" | "working" | "onFold"> & { items: Item[] }) {
   // An item can come after midnight before useToday has looked for the new day.
   // The last item may have no time, so every item's counts. Only a new day
   // draws the items anew.
   const today = dayOf(items.reduce((latest, i) => Math.max(latest, Date.parse(i.time ?? "") || 0), useToday()));
-  const shown = items.filter((item) => (toolsShown || item.kind !== "burst") && !(working && item.kind === "no_closing"));
+  const open = working ? items[items.length - 1] : undefined;
+  const shown = items.filter((item) => (toolsShown || item.kind !== "burst") && !(item === open && item.kind === "no_closing"));
   const days = firstOfDay(shown);
   return (
     <ol className="items">

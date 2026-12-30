@@ -53,6 +53,11 @@ class Core {
   failBefore = false;
   // failList is whether a read of the list goes wrong.
   failList = false;
+  // hold keeps the answers to the reads of earlier parts back, as they were when
+  // asked for. out is how many of those reads are under way, and most the most at once.
+  hold: Promise<void> | undefined;
+  out = 0;
+  most = 0;
   reads: string[] = [];
 
   constructor(...parts: Part[]) {
@@ -92,7 +97,14 @@ class Core {
       ...(this.status === "unreadable" ? { error: "/x: denied" } : {}),
       ...(ok ? { start: part.start, end: part.end, ...(at > 0 ? { earlier: true } : {}) } : {}),
     };
-    return json(doc);
+    const answer = json(doc);
+    if (before !== null) {
+      this.out++;
+      this.most = Math.max(this.most, this.out);
+      await this.hold;
+      this.out--;
+    }
+    return answer;
   };
 
   // before gives the reads of earlier parts since read n.
@@ -251,6 +263,49 @@ test("an earlier part that can't be read again says nothing runs, until a read s
   }
 });
 
+test("earlier parts with a call at work are read one after another, and no second round joins one under way", async (t) => {
+  const core = new Core(
+    { start: "0", end: "50", items: [prompt("p1", "Fix the import."), run("b1", command("c1", "Run the import tests", "running"))] },
+    { start: "50", end: "90", items: [message("m2", "The parser looks fine."), run("b2", command("c2", "Look at the parser", "running"))] },
+    { start: "90", end: "99", items: [message("m3", "Both are under way.")] },
+  );
+  const page = await opened(t, core);
+  await page.press("Earlier messages");
+  await page.press("Earlier messages");
+  assert.deepEqual(page.ids(), ["p1", "b1", "m2", "b2", "m3"]);
+
+  let answer = () => {};
+  core.hold = new Promise((resolve) => (answer = resolve));
+  core.most = 0;
+  let n = core.reads.length;
+  await page.read();
+  await page.press("Refresh");
+  assert.equal(core.before(n).length, 1, "one read is out");
+  assert.equal(core.out, 1);
+  core.hold = undefined;
+  answer();
+  await settle();
+  assert.equal(core.before(n).length, 2, "the other part is read after it");
+  assert.equal(core.most, 1);
+
+  // The round is over, so the next read of the latest part begins another.
+  n = core.reads.length;
+  await page.read();
+  assert.equal(core.before(n).length, 2);
+  assert.match(page.item("b1").textContent, /Running/);
+  assert.match(page.item("b2").textContent, /Running/);
+});
+
+test("while a session works, only the open turn's missing closing message gives way to the line", async (t) => {
+  const earlier: Item = { id: "p1:no-closing", kind: "no_closing" };
+  const core = new Core({ start: "0", end: "90", items: [prompt("p1", "Fix the import."), earlier, prompt("p2", "Look at the parser first."), run("b1", command("c1", "Look at the parser", "running")), noClosing] });
+  const page = await opened(t, core);
+  assert.deepEqual(page.ids(), ["p1", "p1:no-closing", "p2", "b1"]);
+  core.mark = "waiting";
+  await page.read();
+  assert.deepEqual(page.ids(), ["p1", "p1:no-closing", "p2", "b1", noClosing.id]);
+});
+
 test("the line of what a session does now follows the state in the header, and hides with nothing", async (t) => {
   const core = new Core({ start: "0", end: "90", items: [prompt("p1", "Fix the import."), run("b1", command("c1", "Run the import tests", "running")), noClosing] });
   const page = await opened(t, core);
@@ -353,6 +408,7 @@ test("an open conversation whose record goes keeps its messages and rows, with t
   assert.ok(notice > all.findIndex((e) => e.getAttribute("data-item") === "b2"), page.text());
   assert.ok(!page.text().includes("Nothing recorded yet."));
   assert.ok(page.item("b1").textContent.includes(CANT_TELL), page.item("b1").textContent);
+  assert.equal(page.found("working-line")[0]?.textContent, "Working", "the line follows the header and names no call");
 
   // It's back: the sentence goes and the call runs again.
   core.status = "ok";

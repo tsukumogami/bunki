@@ -353,8 +353,8 @@ has had a needs answer.
 ## What each call is told as
 
 A burst's item has a `list` of its calls (`pagedata.CallFact`), the latest 200 in
-order, and `more`, how many came before those. The page doesn't draw them yet. A
-burst split by a permission request gives each part its own calls. All of it is in
+order, and `more`, how many came before those. The page draws them as
+rows ([ui-views.md](ui-views.md), "What a session ran"). A burst split by a permission request gives each part its own calls. All of it is in
 `core/internal/transcript/callfacts.go`.
 
 - A call's id is a hash of the harness's own, so it stays the same wherever a read

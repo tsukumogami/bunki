@@ -201,6 +201,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const [parts, setParts] = useState<Part[]>([]);
   const [earlierState, setEarlierState] = useState<EarlierState>("idle");
   const held = useRef<Held>({ generation: 0, start: undefined, parts: [] });
+  // readingParts is the generation whose older windows are being read again.
+  const readingParts = useRef<number | undefined>(undefined);
   // startedNotice is the start the main area still says "Started." for: the
   // form hides the moment niwa answers, so its own notice would go unread.
   // It holds the session the start opened ("" when the answer named none)
@@ -497,17 +499,24 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   }, []);
 
   // readParts reads each older window that holds a call at work again, since
-  // the call's end shows in the window it began in. A window read again keeps
+  // the call's end shows in the window it began in. It reads one after another, as
+  // bunki-core takes two conversation reads at once from all its windows together,
+  // and not while an earlier round is still under way, so no older answer comes
+  // after a newer one. A window read again keeps
   // its edges. When one can't be read, or comes with other edges, its calls
   // can't be told to run any more, until a later read says more.
   const readParts = useCallback(
     async (id: string, generation: number) => {
+      if (readingParts.current === generation) {
+        return;
+      }
+      readingParts.current = generation;
       const read = async (part: Part) => {
         const r = await getConversation(fetchFn, id, { before: part.end });
         const all = held.current.generation === generation ? held.current.parts : [];
         const at = samePart(all, part);
         const now = all[at];
-        // A late answer can't bring a call back that another read saw end.
+        // The page may have dropped the window meanwhile, or loaded it anew.
         if (now === undefined || !goesOn(now)) {
           return;
         }
@@ -521,7 +530,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           keepParts(generation, all.map((p, i) => (i === at ? next : p)));
         }
       };
-      await Promise.all(held.current.parts.filter(goesOn).map(read));
+      for (const part of held.current.parts.filter(goesOn)) {
+        if (held.current.generation === generation) {
+          await read(part);
+        }
+      }
+      if (readingParts.current === generation) {
+        readingParts.current = undefined;
+      }
     },
     [fetchFn, onRefused, keepParts],
   );
