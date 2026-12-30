@@ -233,7 +233,9 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
   const onPick = useCallback((call: string | undefined) => {
     const { session: id, opened: was } = latest.current;
     if (id !== null && was !== undefined) {
-      setAll((old) => new Map(old).set(id, { ...was, picked: call }));
+      // Back in the list it's the row of the call that was shown: its first call can be
+      // in another row by now.
+      setAll((old) => new Map(old).set(id, { ...was, call: call ?? was.picked ?? was.call, picked: call }));
     }
   }, []);
   const read = useCallback<ReadCall>((id, call, agent, signal) => getCall(fetchFn, id, call, agent, signal), [fetchFn]);

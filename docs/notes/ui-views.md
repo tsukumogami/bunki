@@ -1400,6 +1400,7 @@ out of order or not at all.
 has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the presses.
 `ui/test/openoutput.test.tsx` holds the three together in the whole page, and
 `ui/test/agentoutput.test.tsx` does for the rows of an opened agent.
+`ui/test/outputway.test.tsx` holds where the way back and the focus go as a row changes.
 
 - `useOutput` remembers each session's open row until the page is closed: the call that was
   pressed, the row as last seen and the window of the conversation it's in, never a text. The
@@ -1413,7 +1414,7 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
 - The page holds at most the latest 200 calls of a burst, so an open row can lose its first
   ones, and a line that comes between two of its calls parts it. With a call's text shown,
   the open row is the one that holds that call, and without one it's found by any call it
-  had. A press does nothing only on that row.
+  had, the call that was last shown before the others. A press does nothing only on that row.
 - `refresh` asks for that window again, `from` its start for the newest part and `before` its
   end for an older one. It changes nothing the conversation shows.
 - `OpensRows` is inside the frame, since `OpenPane` is only there, and only around the
@@ -1470,7 +1471,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   came. A status the page doesn't know gets a sentence too. When bunki-core has no such
   session or agent any more, the tab says that the record is gone.
 - What had the focus and goes (that button, a text's box, the way back, a name of the
-  list) hands it to the tab's own button, unless a press in the tab says where it goes.
+  list) hands it to the tab's own button, unless a press in the tab says where it goes. When
+  that place is gone too, it goes to the tab's button after all.
 - The lines an edit takes out and puts in come as two parts. They share a box, with "-" and
   "+" before each line, unless something was left out at the end of the first: then the
   second starts a box of its own, so the gap isn't taken for the other's.

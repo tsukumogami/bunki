@@ -168,8 +168,12 @@ interface CallViewProps {
 // view.
 function CallView({ session, agent, call, live, unsure, connected, read, refresh }: CallViewProps) {
   const [doc, setDoc] = useState<CallText | undefined>();
-  const [reading, setReading] = useState(true);
   const [asked, setAsked] = useState(0);
+  // answered is what the last answer was asked for. As soon as something else is to be
+  // asked for, the call is being read, so nothing is said of it from the answer before.
+  const [answered, setAnswered] = useState<string | undefined>();
+  const asking = JSON.stringify([call.state, call.endedAt, call.size, asked]);
+  const reading = answered !== asking;
   // behind says that the text is from before the connection was lost.
   const [behind, setBehind] = useState(false);
   const latest = useRef({ read, refresh });
@@ -187,12 +191,13 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
   useEffect(() => {
     if (!connected) {
       search.current = true;
+      setAnswered(undefined);
       setBehind(true);
       return;
     }
     const ending = new AbortController();
     const ask = () => latest.current.read(session, call.id, agent, ending.signal);
-    setReading(true);
+    setAnswered(undefined);
     void (async () => {
       let answer = await ask();
       if (!ending.signal.aborted && answer.ok && answer.doc.status === "not_in_record") {
@@ -208,19 +213,19 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
       if (!ending.signal.aborted) {
         search.current = false;
         setDoc(answer.ok ? answer.doc : answer.reason === "gone" ? { schema: "bunki.call/v1", session, call: call.id, status: "record_gone" } : undefined);
-        setReading(false);
+        setAnswered(asking);
         setBehind(false);
       }
     })().catch(() => {
       if (!ending.signal.aborted) {
         search.current = false;
         setDoc(undefined);
-        setReading(false);
+        setAnswered(asking);
         setBehind(false);
       }
     });
     return () => ending.abort();
-  }, [session, agent, call.id, call.state, call.endedAt, call.size, connected, asked]);
+  }, [session, agent, call.id, asking, connected]);
 
   // A running call is asked for until it has a result, while the window can be
   // seen. That its record is gone is an answer too. A call that bunki-core doesn't
@@ -400,10 +405,16 @@ export function OutputTab({
   const shown = picked?.id;
   useEffect(() => {
     if (from.current !== undefined) {
-      (shown === undefined ? rows.current.get(from.current) : back.current)?.focus();
+      const next = shown === undefined ? rows.current.get(from.current) : back.current;
       from.current = undefined;
+      // The call may have left the row while its text showed.
+      if (next == null) {
+        onGone?.();
+      } else {
+        next.focus();
+      }
     }
-  }, [shown]);
+  }, [shown, onGone]);
 
   useEffect(() => {
     if (takesFocus?.() === true) {
