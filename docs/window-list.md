@@ -825,7 +825,10 @@ settled or waits on another session. No button takes a press in the moment it ap
 rule that an option sets for later is said before it's sent. An option that needs the person's own
 words, and a question the window can't take an answer to, say to answer in the session.
 When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
-come without leaving the screen.
+come without leaving the screen. Once nothing on a card waits any more, only the session's name
+heads it, not its state. A card whose question is still open says that it waits on the person,
+beside what came of the answer. When the session's state is another one, or can't be told as
+while the connection is lost, it's left out there too.
 
 - test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 1f86a33653c4
 - test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
@@ -840,7 +843,7 @@ come without leaving the screen.
 - test: `ui/test/answerask.test.tsx` "no buttons without a yes from the look, or without a key; the open question says where to answer" 4bdfa55b34fc
 - test: `ui/test/answerask.test.tsx` "an option that needs the person's own words says where to give it, beside the ones with a button" b4848ad4b255
 - test: `ui/test/answerask.test.tsx` "a rule that goes with an option is said before it's sent" 9f94f17bf349
-- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" f8598d08af9b
+- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" 5ef836119308
 - test: `ui/test/answerask.test.tsx` "only bunki-core's own word says that nothing was sent: every other end of a press is not known" 5875f049451c
 - test: `ui/test/answerask.test.tsx` "once the question is no longer in the list, its card offers no answer: not the options, not Send, not Try again" d41c43f137b0
 - test: `ui/test/answerask.test.tsx` "picking an answer puts the focus on Cancel, and Cancel or Escape puts it back on that answer; sending keeps it in the place" 4fa60e42ef8f
@@ -884,6 +887,18 @@ come without leaving the screen.
 - test: `ui/test/answerask.test.tsx` "a press that's turned down for the page's credential leaves the card as it was before, and says so to the page" 1d497a293c53
 - test: `ui/test/answerask.test.tsx` "an answered question that koto opens again waits on the person again, and until the list has lacked it once it stays answered" fb5c41c4bf28
 - test: `ui/test/answerask.test.tsx` "an answered question isn't off the list while another session's questions haven't been read" 97e8a3ec3593
+- test: `ui/test/answeredcard.test.tsx` "once a question is answered its card is headed by the session's name alone, before and after the list lets it go" afcd4ac83f86
+- test: `ui/test/answeredcard.test.tsx` "a card whose question left the list is headed by the session's name alone, whatever came of the answer and whatever the session's state" ff024fbc335f
+- test: `ui/test/answeredcard.test.tsx` "a session that takes no messages has its name alone over an answer that didn't get through, with what became of it and the buttons" b883357e59b5
+- test: `ui/test/answeredcard.test.tsx` "a card whose question is still open after an answer keeps the gold mark and the word Waiting on you" d9cfd34b1ec0
+- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card that says what came of an answer isn't headed Can't tell" cf2f2b095cb9
+- test: `ui/test/answeredcard.test.tsx` "an answer that's still being sent as the connection is lost says so under Can't tell, and once the connection is back its result stands there instead" 3da9c8d88b1a
+- test: `ui/test/answeredcard.test.tsx` "a card that still waits says in words what became of the answer, whatever the end, and while the connection is lost too" 9ba2204caa38
+- test: `ui/test/answeredcard.test.tsx` "while the connection is lost a card without an answer still says that the session's state can't be told" d0fc842fa918
+- test: `ui/test/answeredcard.test.tsx` "a card with two questions keeps its mark and word while one of them waits, and has the name alone once both are answered" 652f2df45124
+- test: `ui/test/answeredcard.test.tsx` "Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it" 0f6e0c5b6984
+- test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" d261e1c1131d
+- test: `core/internal/api/failedpress_test.go` "TestAPressWithNoListingSendsNothingAndTheNextSendsOnce" 4308958deac2
 
 ### see-which-need-blocks
 

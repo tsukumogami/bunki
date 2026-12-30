@@ -480,7 +480,14 @@ A result that wasn't put away still stands on its card, and the options come bac
 Dismiss. The Waiting screen
 still draws it, marked `gone`, until its result is put away (`withPressed` in
 `ui/src/askStates.ts`), and so does one that leaves the list while its answer is on
-its way. A card that holds nothing else has a plain top edge in place of the gold one.
+its way. A card that holds nothing else has a plain top edge in place of the gold one, and
+its heading is the session's name alone, whatever came of the answer: a "Can't tell" over
+"You answered ..." would read as if bunki couldn't tell whether the answer arrived. A card that
+shows what came of an answer while something in it still waits keeps the mark and the word
+Waiting on you, and leaves out any other state, as while the connection is lost.
+An answer that was picked and withdrawn before it was sent counts too, by the same rule that
+gives the card its sentence (`withdrawn` in `ui/src/AskAnswer.tsx`).
+`ui/test/answeredcard.test.tsx` covers that.
 
 A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter
 that's still down sends nothing, and Cancel or Escape puts it back on that option. It also

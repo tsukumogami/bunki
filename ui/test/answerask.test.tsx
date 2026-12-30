@@ -326,7 +326,7 @@ test("every end of a press has its own sentence, true with a machine or a comman
     [{ result: "not_sent", why: "gone" }, "Nothing was sent. This question, or this answer to it, isn't there any more."],
     [{ result: "not_sent", why: "turned_down" }, "Nothing was sent. bunki couldn't take the answer just then."],
     [{ result: "not_sent", why: "pressing" }, "Another answer to this question was already being sent, so this one wasn't."],
-    [not("not_checked", { tryAgain: true }), `Your answer "Approve" wasn't sent. bunki couldn't check that the question is still open.`],
+    [not("not_checked", { tryAgain: true }), `Your answer "Approve" wasn't sent. bunki can't send it just now.`],
     [not("update_koto"), "Nothing was sent. Answering here needs a newer koto. Answer in the session that asked."],
     [not("passed_on"), "Nothing was sent. The question waits on someone else now."],
     [not("settings"), "Nothing was sent. bunki can't use the settings of the session that asked. Answer in the session that asked."],
