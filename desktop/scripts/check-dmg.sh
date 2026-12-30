@@ -81,7 +81,9 @@ if ! "$scripts/hdiutil-retry.sh" attach -readonly -nobrowse -noautoopen -mountpo
   exit 1
 fi
 attached=1
-if images=$("$scripts/hdiutil-retry.sh" list-images 2> /dev/null) && grep -qxF -e "$image" <<< "$images"; then
+if ! images=$("$scripts/hdiutil-retry.sh" list-images 2> /dev/null); then
+  echo "check-dmg: hdiutil info can't be read after the attach, so $image can't be detached by its path" >&2
+elif grep -qxF -e "$image" <<< "$images"; then
   listed=1
 else
   echo "check-dmg: hdiutil info doesn't list $image after the attach, so it can't be detached by its path" >&2

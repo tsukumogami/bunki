@@ -26,11 +26,11 @@
 #     waited is left alone. Only the moment between that look and the detach is
 #     left, since hdiutil has no detach by path. When hdiutil info doesn't list
 #     the image, before a try or after one that failed, nothing's left to detach,
-#     and that's a success. When hdiutil info can't be read, nothing more is
-#     detached, and that's a failure.
+#     and that's a success. When hdiutil info can't be read, or is busy once,
+#     nothing more is detached, and that's a failure.
 #   list-images
 #     prints the path of each attached image, one per line, and fails when
-#     hdiutil info can't be read.
+#     hdiutil info can't be read. A busy one is tried again first.
 #
 # hdiutil info can be read when it succeeds and what it prints is complete: as
 # many images as it says there are, or the two lines it prints with none. An
@@ -114,9 +114,9 @@ show_state() {
 # parse_images reads what hdiutil info said from stdin, and images runs it first.
 # They print a line for each image it lists and each of its disks:
 # the image's first disk, its path, the disk the line is about and where that
-# is mounted, with a tab between them. They fail when hdiutil info does, and
-# when that doesn't list as many images as it says there are, each with a disk
-# and a path without a tab.
+# is mounted, with a tab between them. Both fail when it doesn't list as many
+# images as it says there are, each with a disk and a path without a tab, and
+# images also when hdiutil info does.
 # With no image attached hdiutil info gives no number of them, only its framework
 # and driver lines, each with a number, which on an older macOS has dots.
 parse_images() {
@@ -162,7 +162,8 @@ find_image() {
 }
 
 # The image a plain detach is about, once it's known: its first disk, its path, and
-# where it was mounted, in hdiutil info's own words.
+# where it was mounted, in hdiutil info's own words. A detach by path has its
+# path in $image instead, which is empty otherwise, and sets only disk of these.
 disk=""
 path=""
 mounted=""

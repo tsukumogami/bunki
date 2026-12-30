@@ -246,7 +246,8 @@ says 1 "${ours[@]}" "$(cd "$work/resolved" && pwd -P)"
 says 2 "${ours[@]}" ""
 AT=$work/link expect_detach "a detach whose mount point is listed by its resolved path" 0 "$work/link" /dev/disk4
 
-# A disk is never detached with -force, also when the mount point was.
+# A plain detach never goes on to the disk with -force, also when the mount
+# point was detached with it.
 reset detach-forced
 queue detach 16 16
 says 1 "${ours[@]}" /some/mount
@@ -573,11 +574,11 @@ done
 # unmounted: the forced one finds nothing at the mount point, and the last one
 # reaches the image's disk by its path, given here as a relative link to it. When
 # another image has that disk by then, it's left alone, and when hdiutil info
-# can't be read, or the image was listed by another path after the attach, it
-# counts as still attached.
+# can't be read, then or after the attach, or it listed the image by another
+# path after the attach, the image counts as still attached.
 listed="$(cd "$work" && pwd -P)/fake.dmg"
 ln -s fake.dmg "$work/link.dmg"
-for then in ours taken unreadable elsewhere; do
+for then in ours taken unreadable elsewhere unlisted; do
   reset "unmounted-$then"
   queue detach 16 16 1 0
   says 1 "$listed" disk4 @mount@
@@ -590,6 +591,11 @@ for then in ours taken unreadable elsewhere; do
     taken) says 8 "${other[0]}" disk4 /other/mount ;;
     unreadable) : > "$FAKE_HDIUTIL_STATE/info.8" ;;
     elsewhere) says 1 "/elsewhere$listed" disk4 @mount@ ;;
+    unlisted)
+      # What that failure shows is one look more, before the first try's.
+      : > "$FAKE_HDIUTIL_STATE/info.1"
+      says 3 "$listed" disk4 @mount@
+      ;;
   esac
   (cd "$work" && HDIUTIL_RETRY_ATTEMPTS=2 "$scripts/check-dmg.sh" link.dmg arm64 0000000) > /dev/null 2> "$work/err" || true
   mount=$(cat "$FAKE_HDIUTIL_STATE/mount")
@@ -601,7 +607,7 @@ for then in ours taken unreadable elsewhere; do
   fi
   still=$(grep -c '^check-dmg: .* still attached' "$work/err" || true)
   case $then in
-    unreadable | elsewhere)
+    unreadable | elsewhere | unlisted)
       if [ "$still" -eq 0 ]; then fail "check-dmg.sh doesn't say that the image is still attached ($then)"; fi
       ;;
     *)
@@ -609,7 +615,10 @@ for then in ours taken unreadable elsewhere; do
       ;;
   esac
   if [ "$then" = elsewhere ] && ! grep -q "doesn't list .* after the attach" "$work/err"; then
-    fail "check-dmg.sh doesn't say why it can't detach the image by its path"
+    fail "check-dmg.sh doesn't say that the image is listed by another path"
+  fi
+  if [ "$then" = unlisted ] && ! grep -q "hdiutil info can't be read after the attach" "$work/err"; then
+    fail "check-dmg.sh doesn't say that hdiutil info can't be read after the attach"
   fi
 done
 
@@ -695,9 +704,9 @@ if [ "$code" -ne 2 ] || [ "$(calls)" -ne 0 ]; then
 fi
 
 # A caller that passes -quiet would only fail in the macOS job, so this looks
-# for one here, line by line, in check-dmg.sh and the workflows, the only
-# places that call hdiutil-retry.sh.
-if grep -nE 'hdiutil(-retry\.sh"?)? [a-z]+ .*-quiet' "$scripts"/check-dmg.sh "$scripts"/../../.github/workflows/*.yml >&2; then
+# for one here, line by line, in check-dmg.sh, package-mac.sh and the
+# workflows, the only places that call hdiutil-retry.sh.
+if grep -nE 'hdiutil(-retry\.sh"?)? [a-z]+ .*-quiet' "$scripts"/check-dmg.sh "$scripts"/package-mac.sh "$scripts"/../../.github/workflows/*.yml >&2; then
   fail "a command above passes hdiutil -quiet, which leaves hdiutil's own message out of the log"
 fi
 
