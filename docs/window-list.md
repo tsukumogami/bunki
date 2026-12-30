@@ -906,6 +906,7 @@ In a long run of calls, which shows its last five rows, open the earlier ones in
 them again.
 
 - test: `ui/test/runs.test.tsx` "opening a long run's earlier rows leaves the button where it is, ${where}" 8e488bf54491
+- test: `ui/test/runs.test.tsx` "in a conversation shorter than its column, opening a run's earlier rows leaves the button where it is, ${fits}" 445cbb80c9fa
 
 ### keep-conversation-without-record
 

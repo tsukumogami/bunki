@@ -17,7 +17,7 @@ import { useAskStates, useShownTrees } from "./askStates";
 import { Chooser, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
-import { goesOn, isLost, joined, keepItems, nextConversation, samePart, type Part } from "./conversationParts";
+import { awaitedIn, goesOn, isLost, joined, keepItems, nextConversation, samePart, type Part } from "./conversationParts";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
 import { FIND, FindField, useFind } from "./FindField";
@@ -229,7 +229,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Can't tell and nothing is started or sent until a list read answers. A
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
-  const [conversationFailed, setConversationFailed] = useState(false);
+  const [conversationFailed, setConversationFailed] = useState<false | "busy" | "failed">(false);
   // steps is the selected task's workflow step, undefined until a read answers.
   const [steps, setSteps] = useState<StepLineState | undefined>(undefined);
   // listFailedNow is listFailed as the step read sees it when its answer
@@ -504,39 +504,47 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // and not while an earlier round is still under way, so no older answer comes
   // after a newer one. A window read again keeps
   // its edges. When one can't be read, or comes with other edges, its calls
-  // can't be told to run any more, until a later read says more.
+  // can't be told to run any more, until a later read says more. A busy answer
+  // leaves it as it was.
   const readParts = useCallback(
     async (id: string, generation: number) => {
       if (readingParts.current === generation) {
         return;
       }
       readingParts.current = generation;
-      const read = async (part: Part) => {
+      // read answers whether the round goes on.
+      const read = async (part: Part): Promise<boolean> => {
         const r = await getConversation(fetchFn, id, { before: part.end });
         const all = held.current.generation === generation ? held.current.parts : [];
         const at = samePart(all, part);
         const now = all[at];
         // The page may have dropped the window meanwhile, or loaded it anew.
-        if (now === undefined || !goesOn(now)) {
-          return;
+        if (now === undefined || !goesOn(now) || (!r.ok && r.reason === "busy")) {
+          return true;
         }
         if (!r.ok && r.reason === "refused") {
           onRefused?.();
-          return;
+          return false;
         }
         const same = r.ok && r.value.status === "ok" && r.value.start === part.start && r.value.end === part.end;
-        const next = same ? { ...now, items: keepItems(now.items, r.value.items), untold: false } : { ...now, untold: true };
+        const next = same
+          ? { ...now, items: keepItems(now.items, r.value.items), awaited: awaitedIn(r.value.items, now.awaited), untold: false }
+          : { ...now, untold: true };
         if (next.items !== now.items || next.untold !== now.untold) {
           keepParts(generation, all.map((p, i) => (i === at ? next : p)));
         }
+        return true;
       };
-      for (const part of held.current.parts.filter(goesOn)) {
-        if (held.current.generation === generation) {
-          await read(part);
+      try {
+        for (const part of held.current.parts.filter(goesOn)) {
+          if (held.current.generation !== generation || !(await read(part))) {
+            break;
+          }
         }
-      }
-      if (readingParts.current === generation) {
-        readingParts.current = undefined;
+      } finally {
+        if (readingParts.current === generation) {
+          readingParts.current = undefined;
+        }
       }
     },
     [fetchFn, onRefused, keepParts],
@@ -581,7 +589,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         setConversationState("gone");
         setConversationFailed(false);
       } else {
-        setConversationFailed(true);
+        setConversationFailed(r.reason);
       }
     },
     [fetchFn, onRefused, keepParts, readParts],
@@ -621,7 +629,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     setEarlierState("idle");
     if (r.value.end === before && r.value.start !== undefined) {
       const { items, start } = r.value;
-      keepParts(generation, [{ items, start, end: before, earlier: r.value.earlier === true, untold: false }, ...now.parts]);
+      keepParts(generation, [{ items, start, end: before, earlier: r.value.earlier === true, awaited: awaitedIn(items), untold: false }, ...now.parts]);
       return;
     }
     keepParts(generation, []);
@@ -1204,7 +1212,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <TaskList
           list={list}
           selected={selected}
-          failed={conversationFailed && !workspaceUnread}
+          failed={conversationFailed !== false && !workspaceUnread}
           lost={lost}
           onSelect={(id) => {
             // The open session's row, in a list laid over its conversation,
@@ -1254,7 +1262,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
-          unheard={conversationFailed}
+          unheard={conversationFailed === "failed"}
           card={
             carded ? (
               <>

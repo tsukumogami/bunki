@@ -121,6 +121,11 @@ test("a description that could read wrong stays as it was written, byte for byte
     "Check the log and the files and list them",
     "Check the log\nand list the files",
     "Update the notes and élargir la marge",
+    "Check the log. List the files",
+    "Fetch the branch. Then list its files",
+    "Check the log: list the files",
+    "Run the tests & fix the lint",
+    "Run the tests && push the branch",
   ]) {
     assert.equal(row(kept), kept);
     assert.equal(line(kept), kept);
@@ -128,7 +133,7 @@ test("a description that could read wrong stays as it was written, byte for byte
 });
 
 test("a joining word before a small word, a name or a number holds nothing up", () => {
-  for (const rest of ["the log and the files", "the log, the files or a folder", "the log and README.md", "the log; 2 files", "the android folder", "1,000 rows"]) {
+  for (const rest of ["the log and the files", "the log, the files or a folder", "the log and README.md", "the log; 2 files", "the android folder", "1,000 rows", "settings.tsx", "the log.", "the page at 10:30", "R&D notes"]) {
     assert.equal(row(`Check ${rest}`), `Checked ${rest}`);
     assert.equal(line(`Check ${rest}`), `Checking ${rest}`);
   }

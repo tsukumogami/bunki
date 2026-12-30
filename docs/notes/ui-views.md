@@ -969,7 +969,8 @@ whole; of a longer run the last five show, under a button for the others.
 hears from it and that its record can be read. Without it a call with no result says "Can't tell how it ended",
 never "Running", and the working line names no call. The page hears nothing when the list can't be
 read, which makes the mark "Can't tell", or when the last read of the conversation got no
-answer (`unheard`). Descriptions are shown as somebody wrote them, but for the first
+answer (`unheard`). An answer that bunki-core is busy isn't silence: what's shown stays
+until the next read. Descriptions are shown as somebody wrote them, but for the first
 word of a command's: "Run the import tests" says "Ran" in the row once the command
 finished or failed, and "Running" in the working line. `ui/src/commandVerbs.ts` lists
 the verbs with both forms, and says when one stays as written. The working line also
@@ -1015,7 +1016,9 @@ running call is read again after each read of the latest one, and no other part 
 read one after another, since bunki-core takes two conversation reads at once from every
 window together, and a round that's still under way isn't joined by a second. A part
 that can't be read again, or comes with other edges, shows "Can't tell how it ended" for
-those calls until a later read says more. A call sent to the background from an earlier part
+those calls until a later read says more. It's also read on while bunki-core can't tell what
+became of a call the page saw running (`awaited`), since a prompt that came in between makes it
+say so and the result can still follow. A call sent to the background from an earlier part
 says so for good: bunki-core looks for no notice of its end past the part's own.
 
 When the record of an open conversation goes, its messages and rows stay with
@@ -1029,7 +1032,8 @@ pixels, which lies between two tokens.
 
 Opening or closing a run's earlier rows leaves the button where it is (`folding` in
 `useReadingPlace`). At the end of the conversation that stops the view from following the
-end, until it's there again.
+end, until it's there again. A conversation shorter than its column stands at the lower
+edge, so for as long the room over it stays too, as the flow's padding (`roomOver`).
 
 One thing waits for rows that can be opened: a run that grows moves its oldest shown row
 behind the button, also when that row has the keyboard's focus or is the open one.
@@ -1150,7 +1154,7 @@ out of order or not at all.
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
-page to move over to, part by part. Nothing the page loads imports them, so
+page to move over to, part by part. Nothing the page loads imports the first two, so
 the rest of these notes still describes the page.
 
 `store.ts` holds the entries bunki-core's store sends, by key. `Store.apply`
@@ -1170,9 +1174,11 @@ The types there repeat the Go types in `core/internal/store`, and
 conversations opened last, and the messages sent that the feed hasn't brought
 yet. `drafts.ts` is still the one the page uses.
 
-`redraws.ts` counts how often each part is drawn, when the window's
-`localStorage` has `bunki.redraws` set to `1` as the page loads.
-`window.bunkiRedraws()` then gives the counts by part and id.
+`redraws.ts` counts how often each part is drawn. Each item of a conversation and the
+working line count themselves (`useRedrawCount`), but only the tests switch the count on:
+nothing in the page calls `countRedraws` yet. Once it does, a window whose `localStorage`
+has `bunki.redraws` set to `1` as the page loads counts, and `window.bunkiRedraws()` gives
+the counts by part and id.
 
 ## The question card
 

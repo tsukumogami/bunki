@@ -163,7 +163,7 @@ export function useSettle(): void {
     // again, with a guarded one in its place, before the next look. One that goes
     // out of view is dropped from the last look without counting as gone: scrolled
     // out of its column it can lie behind another button, and nobody could press it
-    // there. The places it stood in before are in left already. A browser
+    // there. The places that a look saw it leave are in left already. A browser
     // without the observer, as the tests' DOM is, has them all measured.
     const views =
       typeof IntersectionObserver === "undefined"

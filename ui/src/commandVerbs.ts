@@ -75,12 +75,17 @@ const nounsToo = new Map(NOUNS_TOO.map((verb) => [verb[0], verb]));
 // "Checked the log and list the files".
 const NEXT = /(?:[,;]\s*|\b(?:and|then|or|but)\s+)(\p{Ll}[\p{L}'-]*)/gu;
 
+// GOES_ON finds a full stop, a colon or a "&" with a space and more words after it:
+// a second sentence or command, whatever it begins with. A stop within a word, as in
+// a file's name, isn't one.
+const GOES_ON = /[.:&]\s+\S/;
+
 // turned gives a command's description with its first word in the past, or as
 // what goes on now.
 export function turned(about: string, to: "past" | "now"): string {
   const [, word = "", rest = ""] = /^([A-Z][a-z]+) (\S.*)$/s.exec(about) ?? [];
   const verb = plain.get(word) ?? (SMALL.has(/^\S+/.exec(rest)?.[0] ?? "") ? nounsToo.get(word) : undefined);
-  if (verb === undefined || [...rest.matchAll(NEXT)].some(([, next = ""]) => !SMALL.has(next))) {
+  if (verb === undefined || GOES_ON.test(rest) || [...rest.matchAll(NEXT)].some(([, next = ""]) => !SMALL.has(next))) {
     return about;
   }
   return `${verb[to === "past" ? 1 : 2]} ${rest}`;

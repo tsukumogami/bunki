@@ -1101,6 +1101,7 @@ code,
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  box-sizing: border-box;
   width: 100%;
   max-width: 700px;
   min-height: 100%;

@@ -49,8 +49,8 @@ class Core {
   status: ConversationDoc["status"] = "ok";
   // fail is how a read of the latest part goes wrong, and failBefore whether one of
   // an earlier part does.
-  fail: "no" | "error" | "lost" = "no";
-  failBefore = false;
+  fail: "no" | "error" | "busy" | "lost" = "no";
+  failBefore: false | "error" | "busy" | "refused" = false;
   // failList is whether a read of the list goes wrong.
   failList = false;
   // hold keeps the answers to the reads of earlier parts back, as they were when
@@ -82,8 +82,12 @@ class Core {
     if (before === null && this.fail === "lost") {
       throw new TypeError("fetch failed");
     }
-    if (before === null ? this.fail === "error" : this.failBefore) {
-      return new Response("busy", { status: 503 });
+    const fail = before === null ? this.fail : this.failBefore;
+    if (fail === "refused") {
+      return new Response('{"reason":"credential-refused"}', { status: 403 });
+    }
+    if (fail === "error" || fail === "busy") {
+      return new Response(fail, { status: fail === "busy" ? 503 : 500 });
     }
     const at = before === null ? this.parts.length - 1 : this.parts.findIndex((p) => p.end === before);
     const part = this.parts[at];
@@ -245,7 +249,7 @@ test("an earlier part that can't be read again says nothing runs, until a read s
       await page.press("Earlier messages");
       const first = core.parts[0] as Part;
       if (how === "fails") {
-        core.failBefore = true;
+        core.failBefore = "error";
       } else {
         first.start = "7";
       }
@@ -256,6 +260,55 @@ test("an earlier part that can't be read again says nothing runs, until a read s
 
       core.failBefore = false;
       first.start = "0";
+      withCall(core, "failed");
+      await page.read();
+      assert.match(page.item("b1").textContent, /Failed/);
+    });
+  }
+});
+
+test("a call the page saw at work is read on while bunki-core can't tell what became of it", async (t) => {
+  const core = twoParts();
+  const page = await opened(t, core);
+  await page.press("Earlier messages");
+  withCall(core, "unknown");
+  await page.read();
+  assert.ok(page.item("b1").textContent.includes(CANT_TELL), page.item("b1").textContent);
+  withCall(core, "failed");
+  await page.read();
+  assert.match(page.item("b1").textContent, /Failed/);
+  const n = core.reads.length;
+  await page.read();
+  assert.deepEqual(core.before(n), [], "it has ended");
+
+  await t.test("one that couldn't be told from the start isn't", async (t) => {
+    const core = twoParts("unknown");
+    const page = await opened(t, core);
+    await page.press("Earlier messages");
+    const n = core.reads.length;
+    await page.read();
+    assert.deepEqual(core.before(n), []);
+  });
+});
+
+test("while bunki-core is busy, a call goes on as it was", async (t) => {
+  for (const which of ["the latest part", "an earlier part"] as const) {
+    await t.test(which, async (t) => {
+      const core = twoParts();
+      const page = await opened(t, core);
+      await page.press("Earlier messages");
+      const shown = () => [page.item("b1").textContent, page.found("working-line")[0]?.textContent];
+      const before = shown();
+      assert.match(before[0] ?? "", /Running/);
+      if (which === "the latest part") {
+        core.fail = "busy";
+      } else {
+        core.failBefore = "busy";
+      }
+      await page.read();
+      assert.deepEqual(shown(), before);
+      core.fail = "no";
+      core.failBefore = false;
       withCall(core, "failed");
       await page.read();
       assert.match(page.item("b1").textContent, /Failed/);
@@ -294,6 +347,12 @@ test("earlier parts with a call at work are read one after another, and no secon
   assert.equal(core.before(n).length, 2);
   assert.match(page.item("b1").textContent, /Running/);
   assert.match(page.item("b2").textContent, /Running/);
+
+  // A refused read ends the round.
+  core.failBefore = "refused";
+  n = core.reads.length;
+  await page.read();
+  assert.equal(core.before(n).length, 1);
 });
 
 test("while a session works, only the open turn's missing closing message gives way to the line", async (t) => {
@@ -504,6 +563,59 @@ for (const where of ["at the end", "scrolled up"] as const) {
     }
   });
 }
+
+// All 30 rows have room in the higher window, and only the first few in the other.
+for (const { fits, view, low } of [
+  { fits: "with room for them all", view: 1400, low: false },
+  { fits: "with room for a few", view: 700, low: false },
+  { fits: "on a low window", view: 700, low: true },
+]) {
+  test(`in a conversation shorter than its column, opening a run's earlier rows leaves the button where it is, ${fits}`, async (t) => {
+    const layout = layOut(rowHeights, { view, low });
+    t.after(layout.remove);
+    const long = run("b1", ...Array.from({ length: 30 }, (_, i) => command(`c${i}`, `Step ${i + 1}`)));
+    const core = new Core({ start: "0", end: "90", items: [prompt("p1", "One."), long, message("m1", "Done.")] });
+    core.mark = "your_turn";
+    const page = await opened(t, core);
+    const button = page.found("call-earlier")[0] as FakeElement;
+    const places = () => [button, page.item("p1")].map((el) => layout.rect(el).top);
+    const before = places();
+    const end = layout.rect(page.item("m1")).bottom;
+    assert.ok((before[1] ?? 0) > 150, "there's room over the first message");
+
+    await page.press("Show 25 earlier");
+    assert.deepEqual(places(), before, "opened");
+    await page.read();
+    assert.deepEqual(places(), before, "after a read");
+    await page.press("Hide 25 earlier");
+    assert.deepEqual(places(), before, "closed again");
+    await page.read();
+    assert.deepEqual(places(), before, "and after a read");
+    assert.equal(layout.rect(page.item("m1")).bottom, end);
+
+    // What comes next takes the room over the conversation again.
+    (core.parts[0] as Part).items.push(message("new", "Something new."));
+    await page.read();
+    assert.equal(layout.rect(page.item("new")).bottom, end, "the view follows the end again");
+  });
+}
+
+test("what comes under rows opened in a short conversation is reached at the end, with the room over it given up", async (t) => {
+  const layout = layOut(rowHeights, { view: 700 });
+  t.after(layout.remove);
+  const long = run("b1", ...Array.from({ length: 10 }, (_, i) => command(`c${i}`, `Step ${i + 1}`)));
+  const core = new Core({ start: "0", end: "90", items: [long, message("m1", "Done.")] });
+  core.mark = "your_turn";
+  const page = await opened(t, core);
+  const region = columnOf(page.root);
+  await page.press("Show 5 earlier");
+  region.scrollTop = 10_000;
+  await act(async () => {
+    region.dispatchEvent(new FakeEvent("scroll"));
+  });
+  assert.equal(layout.rect(page.item("m1")).bottom, layout.rect(region).bottom, "at the end");
+  assert.ok(!page.found("conversation-flow")[0]?.style.paddingTop, "no room is kept");
+});
 
 const TURNS = 200;
 const CALLS = 10;
