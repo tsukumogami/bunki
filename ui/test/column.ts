@@ -54,10 +54,11 @@ export interface Window {
 export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0, low = false }: Window = {}): LaidOut {
   const at = { low, view: tall };
   const kids = (el: FakeElement) => el.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
+  const padding = (el: FakeElement) => Number.parseFloat(el.style.paddingTop ?? "") || 0;
   const height = (el: FakeElement): number =>
     el.hasAttribute("hidden") || el.hasClass("to-newest")
       ? 0
-      : (heights(el) ?? (Number.parseFloat(el.style.height ?? "") || kids(el).reduce((sum, c) => sum + height(c), 0)));
+      : (heights(el) ?? (Number.parseFloat(el.style.height ?? "") || padding(el) + kids(el).reduce((sum, c) => sum + height(c), 0)));
   const part = (section: FakeElement, name: string) => elements(section).find((e) => e.hasClass(name));
   const sectionOf = (el: FakeElement): FakeElement | null => {
     for (let n: unknown = el; n instanceof FakeElement; n = n.parentNode) {
@@ -134,6 +135,7 @@ export function layOut(heights: Heights = HEIGHTS, { view: tall = VIEW, over = 0
         elements(part).forEach((inner, i) => inner !== part && found.set(inner, { top: y + Math.min(10 * i, h - 20), bottom: y + Math.min(10 * i, h - 20) + 20 }));
         return;
       }
+      y += padding(part);
       for (const c of kids(part)) {
         place(c, y);
         y += height(c);
