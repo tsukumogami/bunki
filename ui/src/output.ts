@@ -42,8 +42,9 @@ export interface CallText {
   result?: CallResult;
 }
 
-// CallAnswer is a read's outcome. lost is no usable answer: the connection is
-// gone, or bunki-core said no.
+// CallAnswer is a read's outcome. refused is bunki-core's no to the page itself, gone its
+// word that it has no such session or agent (getCall), and lost any other answer that
+// can't be used, or none in time.
 export type CallAnswer = { ok: true; doc: CallText } | { ok: false; reason: "lost" | "refused" | "gone" };
 
 // CALL_TIMEOUT_MS outlasts the 10 seconds after which bunki-core itself answers
@@ -67,6 +68,10 @@ export async function getCall(fetchFn: Fetch, session: string, call: string, age
   return r.ok ? { ok: true, doc: r.value } : { ok: false, reason: r.reason === "refused" || r.reason === "gone" ? r.reason : "lost" };
 }
 
+// NOT_LISTED is the page's own status for a call of a session or an agent that bunki-core
+// no longer has. It says nothing of the record: bunki-core didn't look for it.
+export const NOT_LISTED = "not_listed";
+
 export const SENTENCES = {
   reading: "Reading the output.",
   arrived: "The output is shown.",
@@ -75,6 +80,9 @@ export const SENTENCES = {
   noResult: "No output is in the session's record.",
   empty: "It gave no output.",
   recordGone: "This session's record is no longer on this computer, so the output can't be shown.",
+  agentRecordGone: "This agent's record is no longer on this computer, so the output can't be shown.",
+  notListed: "This session is no longer listed, so the output can't be shown.",
+  agentNotListed: "This agent or its session is no longer listed, so the output can't be shown.",
   notInRecord: "This output is no longer in the session's record.",
   restGone: "The rest of this output is no longer on this computer.",
   unreadable: "bunki couldn't read this output.",
@@ -85,8 +93,9 @@ export const SENTENCES = {
 
 // statusSentence says why there's no result to show, or undefined for an answer
 // that has one. live says the session is at work and the page hears from it:
-// without that, a call with no result can't be said to run.
-export function statusSentence(status: string, state: CallFact["state"], live: boolean): string | undefined {
+// without that, a call with no result can't be said to run. ofAgent says that the call is
+// an agent's.
+export function statusSentence(status: string, state: CallFact["state"], live: boolean, ofAgent = false): string | undefined {
   switch (status) {
     case "ok":
       return undefined;
@@ -96,7 +105,9 @@ export function statusSentence(status: string, state: CallFact["state"], live: b
       }
       return state === "background" ? SENTENCES.background : SENTENCES.noResult;
     case "record_gone":
-      return SENTENCES.recordGone;
+      return ofAgent ? SENTENCES.agentRecordGone : SENTENCES.recordGone;
+    case NOT_LISTED:
+      return ofAgent ? SENTENCES.agentNotListed : SENTENCES.notListed;
     case "not_in_record":
       return SENTENCES.notInRecord;
     case "unreadable":
@@ -166,11 +177,11 @@ function signed(sign: string, text: string): string {
   return lines.map((line) => `${sign} ${line}`).join("\n");
 }
 
-const SIGNS: Record<string, string> = { removed: "-", added: "+" };
+const SIGNS = new Map([["removed", "-"], ["added", "+"]]);
 
 // LABELS are the names a person reads for the fields of the calls sessions make
-// most. Any other field keeps its own.
-const LABELS: Record<string, string> = { command: "Command", file: "File", pattern: "Pattern", content: "Content", description: "Description" };
+// most. Any other field keeps its own, which can be any word at all.
+const LABELS = new Map([["command", "Command"], ["file", "File"], ["pattern", "Pattern"], ["content", "Content"], ["description", "Description"]]);
 
 // OutputWords are a row's words, as the conversation has them. file is the part
 // that names a file.
@@ -198,16 +209,17 @@ function titleSays(p: CallPart, words: OutputWords): boolean {
 // already says in full. The two sides of an edit share a
 // box only when nothing is left out between them: past a gap, the next part may
 // belong to another edit.
-export function inputBlocks(parts: readonly CallPart[], words: OutputWords): Block[] {
+// Only a change has the two sides: another tool can have a field called "added".
+export function inputBlocks(parts: readonly CallPart[], words: OutputWords, kind: CallFact["kind"]): Block[] {
   const blocks: Block[] = [];
   let removedBefore = false;
   for (const p of parts) {
-    const sign = SIGNS[p.label];
+    const sign = kind === "change" ? SIGNS.get(p.label) : undefined;
     if (sign === undefined) {
       removedBefore = false;
       const pieces = piecesOf(p.text, p.tail ?? "", p.left_out);
       if (pieces.length > 0 && !titleSays(p, words)) {
-        blocks.push({ label: LABELS[p.label] ?? p.label, pieces });
+        blocks.push({ label: LABELS.get(p.label) ?? p.label, pieces });
       }
       continue;
     }

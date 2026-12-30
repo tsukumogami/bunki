@@ -403,13 +403,21 @@ test("the focus is handed on when the box, the way back or the name it's on goes
   }
 });
 
-test("a session or an agent that bunki-core no longer has is said to have no record", async (t) => {
+test("a session or an agent that bunki-core no longer has is said to be no longer listed, not to have no record", async (t) => {
   const core = new Core();
   await withView(tab(core), async (view) => {
     await core.answer(0, { ok: false, reason: "gone" });
-    assert.equal(status(view), SENTENCES.recordGone);
+    assert.equal(status(view), SENTENCES.notListed);
     assert.equal(view.has(TRY_AGAIN), false);
   });
+  for (const [answer, sentence] of [[{ ok: false, reason: "gone" }, SENTENCES.agentNotListed], [without("c1", "record_gone"), SENTENCES.agentRecordGone]] as [CallAnswer, string][]) {
+    const agents = new Core();
+    await withView(tab(agents, { open: { ...row(), agent: "a1" } }), async (view) => {
+      await agents.answer(0, answer);
+      assert.equal(status(view), sentence);
+      assert.equal(view.has(TRY_AGAIN), false);
+    });
+  }
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const open = row({ calls: [call("c1", { state: "running" })] });
   await withView(tab(core, { open }), async (view) => {
@@ -417,7 +425,7 @@ test("a session or an agent that bunki-core no longer has is said to have no rec
     await act(async () => t.mock.timers.tick(RUNNING_MS));
     await core.answer(2, { ok: false, reason: "gone" });
     await core.answer(3, { ok: false, reason: "gone" });
-    assert.equal(status(view), SENTENCES.recordGone, "a running call's too");
+    assert.equal(status(view), SENTENCES.notListed, "a running call's too");
   });
 });
 
@@ -624,23 +632,34 @@ test("a connection lost while a call's conversation is unread is said, whatever 
   });
 });
 
-test("a session's running call that left the page and isn't known for a while is still asked for", async (t) => {
+test("a session's running call that left the page has its part read again once bunki-core no longer knows it", async (t) => {
   const pass = clock(t);
-  const core = new Core();
-  let refreshed = 0;
-  const refresh = async () => ++refreshed < 0;
-  await withView(tab(core, { open: RUN, live: false, unsure: "left", refresh }), async (view) => {
-    await core.answer(0, without("c1", "no_result"));
-    await pass(RUNNING_MS);
-    await core.answer(1, without("c1", "not_in_record"));
-    await pass(RUNNING_MS);
-    await core.answer(2, without("c1", "not_in_record"));
-    assert.equal(refreshed, 0, "its part of the conversation wouldn't have it");
-    assert.equal(status(view), SENTENCES.noResult);
-    await pass(RUNNING_MS);
-    await core.answer(3, gave("c1", "all of it"));
-    assert.deepEqual(boxes(view), ["all of it", "run c1"]);
-  });
+  for (const found of [true, false]) {
+    const core = new Core();
+    let refreshed = 0;
+    const refresh = async () => {
+      refreshed++;
+      return found;
+    };
+    await withView(tab(core, { open: RUN, live: false, unsure: "left", refresh }), async (view) => {
+      await core.answer(0, without("c1", "no_result"));
+      await pass(RUNNING_MS);
+      await core.answer(1, without("c1", "not_in_record"));
+      assert.equal(status(view), SENTENCES.noResult, "nothing else is said meanwhile");
+      await core.answer(2, without("c1", "not_in_record"));
+      assert.equal(refreshed, 1);
+      if (!found) {
+        assert.equal(status(view), SENTENCES.unreadable);
+        assert.ok(view.find((e) => e.textContent === TRY_AGAIN) !== undefined);
+        return;
+      }
+      await core.answer(3, without("c1", "no_result"));
+      assert.equal(status(view), SENTENCES.noResult);
+      await pass(RUNNING_MS);
+      await core.answer(4, gave("c1", "all of it"));
+      assert.deepEqual(boxes(view), ["all of it", "run c1"]);
+    });
+  }
 });
 
 test("an answer or a failure that comes after a newer read changes nothing", async (t) => {
@@ -868,23 +887,6 @@ test("coming from the agent moves the focus without a scroll", async () => {
   focusCalls.length = 0;
   await withView(<OutputTab open={row()} live connected read={new Core().read} onPick={noop} onBack={noop} takesFocus={() => true} />, async () => {
     assert.deepEqual(focusCalls.at(-1)?.[1], { preventScroll: true });
-  });
-});
-
-test("a running call whose row leaves the page while it shows is still asked for when it isn't known", async (t) => {
-  const pass = clock(t);
-  const core = new Core();
-  const shown = { open: RUN, refresh: async () => false };
-  await withView(tab(core, shown), async (view) => {
-    await core.answer(0, without("c1", "no_result"));
-    await view.draw(tab(core, { ...shown, live: false, unsure: "left" }));
-    await pass(RUNNING_MS);
-    await core.answer(1, without("c1", "not_in_record"));
-    assert.equal(status(view), SENTENCES.noResult);
-    assert.equal(core.asked.length, 2, "its part isn't read again for that");
-    await pass(RUNNING_MS);
-    await core.answer(2, gave("c1", "3 passed"));
-    assert.deepEqual(boxes(view), ["3 passed", "run c1"]);
   });
 });
 

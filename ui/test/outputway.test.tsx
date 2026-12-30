@@ -365,7 +365,7 @@ test("a call whose row grew and then left the page still leads to all of the row
   });
 });
 
-test("a running call that left the page while it showed isn't said to have left the record", async (t) => {
+test("a running call that left the page while it showed is said to have left the record only once its part was read again", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const core = new Answers();
   core.own = [burst("b1", RUN)];
@@ -376,9 +376,20 @@ test("a running call that left the page while it showed isn't said to have left 
     core.own = [burst("b1", C)];
     await page.poll();
     assert.equal(status(page), SENTENCES.noResult);
+    // bunki-core has forgotten the call, and knows it again once its part is read.
     core.answers.set("run", { status: "not_in_record" });
+    core.held = (path) => {
+      if (path.startsWith("conversation")) {
+        core.answers.set("run", NONE);
+      }
+      return false;
+    };
     await pass(t, page, 3);
     assert.equal(status(page), SENTENCES.noResult);
+    core.held = undefined;
+    core.answers.set("run", { status: "not_in_record" });
+    await pass(t, page, 3);
+    assert.equal(status(page), SENTENCES.notInRecord);
   });
 });
 

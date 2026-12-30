@@ -35,6 +35,7 @@ test("each reason has its sentence, and one the page doesn't know a plain one", 
   const said = CALL_STATUSES.map((s) => statusSentence(s, "done", true));
   assert.deepEqual(said, [undefined, SENTENCES.noResult, SENTENCES.recordGone, SENTENCES.notInRecord, SENTENCES.unreadable]);
   assert.equal(statusSentence("a_later_word", "done", true), SENTENCES.unknown);
+  assert.equal(statusSentence("record_gone", "done", true, true), SENTENCES.agentRecordGone, "an agent's record isn't the session's");
   assert.equal(statusSentence("no_result", "running", true), SENTENCES.running);
   assert.equal(statusSentence("no_result", "running", false), SENTENCES.noResult, "a session that isn't at work runs nothing");
   assert.equal(statusSentence("no_result", "background", true), SENTENCES.background);
@@ -48,8 +49,11 @@ test("a count of bytes is never said larger than it is", () => {
   assert.equal(leftOutWords(2048), "2 KB left out here");
 });
 
+// blocksOf is inputBlocks for a change, whose two sides have signs.
+const blocksOf = (parts: Parameters<typeof inputBlocks>[0], words: OutputWords) => inputBlocks(parts, words, "change");
+
 test("a change's lines have their signs, and each edit a box of its own", () => {
-  const blocks = inputBlocks(
+  const blocks = blocksOf(
     [
       { label: "file", text: "reader/rows", left_out: 0 },
       { label: "removed", text: "stop\nhere\n", left_out: 0 },
@@ -67,7 +71,7 @@ test("a change's lines have their signs, and each edit a box of its own", () => 
 });
 
 test("what follows a gap isn't paired with the lines before it", () => {
-  const blocks = inputBlocks(
+  const blocks = blocksOf(
     [
       { label: "removed", text: "a", tail: "z", left_out: 5000 },
       { label: "added", text: "b", left_out: 0 },
@@ -78,7 +82,7 @@ test("what follows a gap isn't paired with the lines before it", () => {
 });
 
 test("what the title says in full isn't said again", () => {
-  const kept = (label: string, text: string, words: OutputWords, left_out = 0) => inputBlocks([{ label, text, left_out }], words).length === 1;
+  const kept = (label: string, text: string, words: OutputWords, left_out = 0) => blocksOf([{ label, text, left_out }], words).length === 1;
   const ran = { text: "Ran the import tests" };
   assert.equal(kept("description", "Ran the import tests", ran), false);
   assert.equal(kept("description", "Run the import tests", ran), false, "the title has its first word in the past");
@@ -92,7 +96,7 @@ test("what the title says in full isn't said again", () => {
   assert.ok(kept("file", "/made-up/my-reader/rows", inside), "another file whose path only ends alike");
   assert.ok(kept("file", "/elsewhere/rows", { text: "Changed", file: "rows" }), "a file outside the session's folder is named by its last part alone");
   assert.ok(kept("file", "/made-up/reader/rows", { text: "Changed" }));
-  assert.deepEqual(inputBlocks([{ label: "some_field", text: "x", left_out: 0 }], { text: "" }), [{ label: "some_field", pieces: [{ text: "x" }] }]);
+  assert.deepEqual(blocksOf([{ label: "some_field", text: "x", left_out: 0 }], { text: "" }), [{ label: "some_field", pieces: [{ text: "x" }] }]);
 });
 
 test("a long result has its beginning, what is left out, and its end", () => {
@@ -116,6 +120,9 @@ test("the sentences say what they should", () => {
     noResult: "No output is in the session's record.",
     empty: "It gave no output.",
     recordGone: "This session's record is no longer on this computer, so the output can't be shown.",
+    agentRecordGone: "This agent's record is no longer on this computer, so the output can't be shown.",
+    notListed: "This session is no longer listed, so the output can't be shown.",
+    agentNotListed: "This agent or its session is no longer listed, so the output can't be shown.",
     notInRecord: "This output is no longer in the session's record.",
     restGone: "The rest of this output is no longer on this computer.",
     unreadable: "bunki couldn't read this output.",
@@ -132,13 +139,13 @@ test("the sentences say what they should", () => {
 test("a given text that's cut has its gap and its end, and only two neighbours share a box", () => {
   const words = { text: "" };
   const part = (label: string, text: string) => ({ label, text, left_out: 0 });
-  assert.deepEqual(inputBlocks([{ label: "content", text: "a", tail: "z", left_out: 1 }], words), [{ label: "Content", pieces: [{ text: "a" }, { leftOut: 1 }, { text: "z" }] }]);
-  assert.deepEqual(inputBlocks([part("removed", "a"), { label: "added", text: "b", tail: "c", left_out: 7 }], words), [{ pieces: [{ text: "- a" }, { text: "+ b" }, { leftOut: 7 }, { text: "+ c" }] }]);
-  const count = (...labels: string[]) => inputBlocks(labels.map((l, i) => part(l, `${i}`)), words).length;
+  assert.deepEqual(blocksOf([{ label: "content", text: "a", tail: "z", left_out: 1 }], words), [{ label: "Content", pieces: [{ text: "a" }, { leftOut: 1 }, { text: "z" }] }]);
+  assert.deepEqual(blocksOf([part("removed", "a"), { label: "added", text: "b", tail: "c", left_out: 7 }], words), [{ pieces: [{ text: "- a" }, { text: "+ b" }, { leftOut: 7 }, { text: "+ c" }] }]);
+  const count = (...labels: string[]) => blocksOf(labels.map((l, i) => part(l, `${i}`)), words).length;
   assert.equal(count("removed", "other", "added"), 3);
   assert.equal(count("removed", "added", "added"), 2);
-  assert.deepEqual(inputBlocks([part("added", "\n")], words), [{ pieces: [{ text: "+ " }] }]);
-  assert.deepEqual(inputBlocks([part("pattern", "a"), part("description", "b")], words).map((b) => b.label), ["Pattern", "Description"]);
+  assert.deepEqual(blocksOf([part("added", "\n")], words), [{ pieces: [{ text: "+ " }] }]);
+  assert.deepEqual(blocksOf([part("pattern", "a"), part("description", "b")], words).map((b) => b.label), ["Pattern", "Description"]);
 });
 
 test("a read ends with its signal, and waits for as long as bunki-core may take", async (t) => {
@@ -160,4 +167,13 @@ test("a refused read doesn't say that the record is gone", async () => {
   const refused = { error: "credential-refused", reason: "credential-refused", code: "credential-refused" };
   const r = await getCall(answering(refused, 403).fetchFn, "s1", "c1");
   assert.ok(!r.ok && r.reason !== "gone");
+});
+
+test("another tool's field shows under its own name, whatever that is", () => {
+  for (const label of ["added", "removed", "constructor", "toString", "valueOf", "__proto__"]) {
+    for (const kind of ["other", "command", "read", "agent"] as const) {
+      assert.deepEqual(inputBlocks([{ label, text: "a\nb", left_out: 0 }], { text: "" }, kind), [{ label, pieces: [{ text: "a\nb" }] }], `${kind} ${label}`);
+    }
+  }
+  assert.deepEqual(blocksOf([{ label: "constructor", text: "a", left_out: 0 }], { text: "" }), [{ label: "constructor", pieces: [{ text: "a" }] }]);
 });

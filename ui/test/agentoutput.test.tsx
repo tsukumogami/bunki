@@ -782,6 +782,9 @@ test("a search for an agent's older call ends with the call shown, the pane, the
     "another tab": async (page) => {
       await page.click(tab(page, "Steps"));
     },
+    "the folded pane": async (page) => {
+      await press(page, one(page.root, "pane-button"));
+    },
     "another session": async (page) => {
       await page.click(page.row("one"));
     },
@@ -1402,7 +1405,7 @@ test("a search goes on, once, when the list of agents comes in the middle of it"
     assert.equal(core.searches, 1);
     assert.ok(let_ !== undefined, "the agents are still being read");
     await act(async () => let_?.());
-        assert.equal(core.searches, 1, "started over");
+    assert.equal(core.searches, 1, "started over");
     assert.deepEqual(core.waiting.map((w) => w.signal?.aborted), [false]);
   });
 });
@@ -1477,7 +1480,7 @@ test("a search left while it waits after a busy answer starts anew when it's com
     core.status = undefined;
     await page.click(tab(page, "Output"));
     await act(async () => t.mock.timers.tick(400));
-        says(page, "older gave xylophone");
+    says(page, "older gave xylophone");
   });
 });
 
@@ -1500,7 +1503,7 @@ test("a hidden window shown again doesn't say the agent couldn't be read", async
   });
 });
 
-test("a record that goes between two reads of an older call is said to be gone", async () => {
+test("an agent that goes between two reads of an older call is said to be no longer listed", async () => {
   const core = new LongAgent();
   let reads: number | undefined;
   over(core, (input) => (reads !== undefined && input.includes("/calls/older") && ++reads > 1 ? new Response("{}", { status: 404 }) : undefined));
@@ -1508,7 +1511,7 @@ test("a record that goes between two reads of an older call is said to be gone",
     await openOlder(page);
     reads = 0;
     await away(page, core);
-    says(page, SENTENCES.recordGone);
+    says(page, SENTENCES.agentNotListed);
     assert.equal(core.searches, 0);
   });
 });

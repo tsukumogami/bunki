@@ -54,11 +54,28 @@ function wasRead(asked: ConversationWindow, call: string, { status, items, start
 }
 
 // SEEK_ITEMS is how much of an agent's conversation is read at once on the way back to a
-// call: the largest window the core gives (MaxWindow). SEEK_BUSY is how often one read is
-// asked again after a busy answer: the core reads two of these at once, and the agent's own
-// reader can have both.
+// call: the largest window the core gives (MaxWindow).
 const SEEK_ITEMS = 500;
-const SEEK_BUSY = 5;
+
+// MOST_BUSY is how often one read is asked again after a busy answer: the core reads two
+// conversations at once, and the page's own reads and other windows' can have both.
+const MOST_BUSY = 5;
+
+// pastBusy does one read, and does it again after a busy answer. It waits while the
+// window is hidden, and gives nothing once signal has ended.
+async function pastBusy<R extends { ok: true } | { ok: false; reason: string }>(read: () => Promise<R>, signal: AbortSignal): Promise<R | undefined> {
+  for (let busy = 0; ; busy++) {
+    await windowShown(signal);
+    if (signal.aborted) {
+      return undefined;
+    }
+    const r = await read();
+    if (r.ok || r.reason !== "busy" || busy === MOST_BUSY) {
+      return r;
+    }
+    await new Promise((resolve) => setTimeout(resolve, TALK_RETRY_MS));
+  }
+}
 
 // seekCall reads an agent's conversation from its end back to the part that holds a call,
 // so that the core knows the call again. It says whether it got to that part, or to the
@@ -67,22 +84,11 @@ const SEEK_BUSY = 5;
 // place are its reader's.
 async function seekCall(fetchFn: Fetch, session: string, agent: string, call: string, signal: AbortSignal): Promise<boolean> {
   let window: AgentWindow = { limit: SEEK_ITEMS };
-  let busy = 0;
   for (;;) {
-    await windowShown(signal);
-    if (signal.aborted) {
+    const r = await pastBusy(() => getAgentConversation(fetchFn, session, agent, window, signal), signal);
+    if (r === undefined || !r.ok || r.value.status !== "ok") {
       return false;
     }
-    const r = await getAgentConversation(fetchFn, session, agent, window, signal);
-    if (!r.ok && r.reason === "busy" && busy < SEEK_BUSY) {
-      busy++;
-      await new Promise((resolve) => setTimeout(resolve, TALK_RETRY_MS));
-      continue;
-    }
-    if (!r.ok || r.value.status !== "ok") {
-      return false;
-    }
-    busy = 0;
     const { items, start, end, earlier } = r.value;
     if (holds(items, call)) {
       return true;
@@ -245,8 +251,8 @@ export function useOutput(fetchFn: Fetch, session: string | null, conversation: 
       if (id === null || was === undefined) {
         return false;
       }
-      const r = await getConversation(fetchFn, id, was.window, signal);
-      return r.ok && wasRead(was.window, call, r.value);
+      const r = await pastBusy(() => getConversation(fetchFn, id, was.window, signal), signal);
+      return r !== undefined && r.ok && wasRead(was.window, call, r.value);
     },
     [fetchFn],
   );

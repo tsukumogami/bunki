@@ -1418,7 +1418,9 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   the open row is the one that holds that call, and without one it's found by any call it
   had, the call that was last shown before the others. A press does nothing only on that row.
 - `refresh` asks for that window again, `from` its start for the newest part and `before` its
-  end for an older one. It changes nothing the conversation shows.
+  end for an older one. It changes nothing the conversation shows. It asks again after a
+  busy answer, as `seekCall` does (`pastBusy`). A running call that left the page is read
+  again the same way once bunki-core no longer knows it.
 - `OpensRows` is inside the frame, since `OpenPane` is only there, and only around the
   conversation. What the pane draws gets it from there, through `output.opens`. A call that
   started an agent the page can't match opens the list of agents and no output.
@@ -1432,9 +1434,10 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   That can be many reads, so it runs only when a call is opened or come back to, after Try
   again and once the connection is back, one at a time, and ends with the call's view. Each
   time a running call is asked for again it's not allowed (`search`), so one that bunki-core
-  forgot meanwhile, as after 30 seconds in a hidden window, gets Try again. It asks again after
-  a busy answer, and waits while the window is hidden. On a made-up record of 20,000 calls the
-  way to the oldest took 81 reads and 3.7 seconds.
+  forgot meanwhile gets Try again. That takes 30 seconds without any read of the session's
+  conversation or of the agent's, as when the computer slept or another session was shown.
+  It asks again after a busy answer, and waits while the window is hidden. On a made-up
+  record of 20,000 calls the way to the oldest took 81 reads and 3.7 seconds.
 - A hidden window reads nothing of an agent's, so what was asked for in one is asked for
   again once it shows.
 - The reader comes from `OneTalk`, which ends it once its agent isn't the opened one. The
@@ -1462,7 +1465,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   tab's own, for as long as nothing tells the page of a change as it happens. Once something
   does, the tab can ask on that instead. When nothing is at work any longer the call is read
   once more: with its row off the page, nothing else would show a result from just before.
-- bunki-core finds a call only in a conversation it has read since it started. On
+- bunki-core finds a call only in a conversation it has read for the page in the last 30
+  seconds, or holds open on the feed. On
   `not_in_record` the tab runs `refresh` once, which has to read the part of the
   conversation, or the agent's conversation, that holds the call, and then asks again.
   `refresh` says whether that part was read, whether or not the call was in it. Only then
@@ -1473,7 +1477,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   part, so it counts only when it lists the call or is the whole record.
 - "Try again" is there only when another try can help: for `unreadable`, and when no answer
   came. A status the page doesn't know gets a sentence too. When bunki-core has no such
-  session or agent any more, the tab says that the record is gone.
+  session or agent any more (a 404), the tab says that it's no longer listed (`NOT_LISTED`),
+  and not that the record is gone, which only `record_gone` says: nobody looked for it.
 - What had the focus and goes (that button, a text's box, the way back, a name of the
   list) hands it to the tab's own button, unless a press in the tab says where it goes. When
   that place is gone too, it goes to the tab's button after all.
@@ -1660,11 +1665,11 @@ The types there repeat the Go types in `core/internal/store`, and
 conversations opened last, and the messages sent that the feed hasn't brought
 yet. `drafts.ts` is still the one the page uses.
 
-`redraws.ts` counts how often each part is drawn. Each item of a conversation and the
-working line count themselves (`useRedrawCount`), but only the tests switch the count on:
-nothing in the page calls `countRedraws` yet. Once it does, a window whose `localStorage`
-has `bunki.redraws` set to `1` as the page loads counts, and `window.bunkiRedraws()` gives
-the counts by part and id.
+`redraws.ts` counts how often each part is drawn. Each item of a conversation, the
+working line and the texts of the Output tab count themselves (`useRedrawCount`), but only
+the tests switch the count on: nothing in the page calls `countRedraws` yet. Once it does,
+a window whose `localStorage` has `bunki.redraws` set to `1` as the page loads counts, and
+`window.bunkiRedraws()` gives the counts by part and id.
 
 ## The question card
 

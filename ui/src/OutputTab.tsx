@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { heldWords, inputBlocks, leftOutWords, resultPieces, SENTENCES, statusSentence, type CallAnswer, type CallResult, type CallText, type OutputWords, type Piece } from "./output";
+import { heldWords, inputBlocks, leftOutWords, NOT_LISTED, resultPieces, SENTENCES, statusSentence, type CallAnswer, type CallResult, type CallText, type OutputWords, type Piece } from "./output";
+import { useRedrawCount } from "./redraws";
 import { settles } from "./settle";
 import type { CallFact } from "./types";
 
@@ -138,7 +139,8 @@ function Answer({ result, label }: { result: CallResult; label?: string }) {
 // tell how the change went. One that was refused, didn't finish or can't be told of has
 // its answer.
 function Texts({ doc, call, awaited }: { doc: CallText; call: ShownCall; awaited: boolean }) {
-  const blocks = inputBlocks(doc.input?.parts ?? [], call.words);
+  useRedrawCount("output", doc.call);
+  const blocks = inputBlocks(doc.input?.parts ?? [], call.words, call.kind);
   const lines = blocks.filter((b) => b.label === undefined);
   const result = call.kind === "change" && (call.state === "done" || (call.state === "running" && awaited)) ? undefined : doc.result;
   return (
@@ -214,7 +216,7 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
       }
       if (!ending.signal.aborted) {
         search.current = false;
-        setDoc(answer.ok ? answer.doc : answer.reason === "gone" ? { schema: "bunki.call/v1", session, call: call.id, status: "record_gone" } : undefined);
+        setDoc(answer.ok ? answer.doc : answer.reason === "gone" ? { schema: "bunki.call/v1", session, call: call.id, status: NOT_LISTED } : undefined);
         setAnswered(asking);
         setBehind(false);
       }
@@ -230,12 +232,11 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
   }, [session, agent, call.id, asking, connected]);
 
   // A running call is asked for until it has a result, while the window can be
-  // seen. That its record is gone is an answer too. A call that bunki-core doesn't
+  // seen. That its record or its session is gone is an answer too. A call that bunki-core doesn't
   // know any more is read from the start again, its part of the conversation too, and
   // nothing is asked beside that. It's one call, once in RUNNING_MS, and only while the
   // tab shows it: no change that the page is told of names a call. One that left what the
   // page holds is asked for too, since nothing else would tell that it ended.
-  const left = unsure === "left";
   const waits = connected && !reading && atWork && call.state === "running" && doc?.status === "no_result";
   useEffect(() => {
     if (!waits) {
@@ -260,9 +261,7 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
         }
       } else if (answer.doc.status === "ok" || answer.doc.status === "record_gone") {
         setDoc(answer.doc);
-      } else if (answer.doc.status === "not_in_record" && (!left || agent !== undefined)) {
-        // The part of the session's conversation that's read again wouldn't have a call
-        // that left it. An agent's can be searched for, once the person asks for that.
+      } else if (answer.doc.status === "not_in_record") {
         setAsked((n) => n + 1);
       }
     };
@@ -271,7 +270,7 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
       ending.abort();
       clearTimeout(timer);
     };
-  }, [waits, left, session, agent, call.id]);
+  }, [waits, session, agent, call.id]);
 
   let said: string | undefined;
   if (!connected) {
@@ -284,7 +283,7 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
     // It may have ended since, or still run.
     said = SENTENCES.reading;
   } else {
-    said = statusSentence(doc.status, call.state, live);
+    said = statusSentence(doc.status, call.state, live, agent !== undefined);
   }
   const onAgain = () => {
     search.current = true;

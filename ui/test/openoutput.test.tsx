@@ -2,15 +2,17 @@
 // press opens, and how the call's part of the conversation is read again when
 // bunki-core no longer knows the call.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "react";
+import { TALK_RETRY_MS } from "../src/agentTalk";
 import type { Fetch } from "../src/api";
 import { BACK as TO_CONVERSATION } from "../src/SidePane";
 import { NOTHING_OPEN, RUNNING_MS, TRY_AGAIN } from "../src/OutputTab";
 import { SENTENCES } from "../src/output";
 import { countRedraws, REDRAWS_KEY, type Redraws } from "../src/redraws";
 import type { CallFact, Item } from "../src/types";
-import { byClass, Core, memory, one, same, withPage, type Page } from "./framepage";
+import { byClass, Core, memory, one, same, settle, withPage, type Page } from "./framepage";
 import { elements, FakeEvent, type FakeElement } from "./dom";
 
 const fact = (id: string, kind: CallFact["kind"], about: string, over: Partial<CallFact> = {}): CallFact => ({ id, kind, about, state: "done", ...over });
@@ -40,11 +42,19 @@ class Records extends Core {
       }
       const [, id = "", what, rest = ""] = m;
       this.asked.push(`${what}${rest}`);
+      if (what === "conversation" && this.busy > 0) {
+        this.busy--;
+        return new Response("{}", { status: 503 });
+      }
       return new Response(JSON.stringify(what === "calls" ? this.callText(id, rest.slice(1)) : this.part(id, new URLSearchParams(rest))));
     };
     Reflect.set(this, "fetch", own);
   }
 
+  // busy is how many reads of a conversation are still answered that others are under way.
+  busy = 0;
+  // long is how much text each result has besides its words.
+  long = 0;
   // silent are the calls that ended without output.
   silent = new Set<string>();
   // cut says that the record no longer starts where the page's window does.
@@ -66,7 +76,7 @@ class Records extends Core {
     }
     const input = { parts: [{ label: "command", text: `run ${call}`, left_out: 0 }] };
     const state = this.record.flatMap((item) => item.list ?? []).find((c) => c.id === call)?.state;
-    return state === "running" || this.silent.has(call) ? { ...doc, status: "no_result", input } : { ...doc, status: "ok", input, result: { head: `${call} gave xylophone`, tail: "", left_out: 0, images: 0, others: 0, rest_gone: false } };
+    return state === "running" || this.silent.has(call) ? { ...doc, status: "no_result", input } : { ...doc, status: "ok", input, result: { head: `${call} gave xylophone${"x".repeat(this.long)}`, tail: "", left_out: 0, images: 0, others: 0, rest_gone: false } };
   }
 }
 
@@ -128,6 +138,24 @@ test("a call of the newest part that bunki-core no longer knows shows once that 
     assert.deepEqual(core.asked, ["calls/new", "conversation?from=2", "calls/new"]);
     assert.ok(text(page).includes("new gave xylophone"));
   });
+});
+
+test("a busy answer isn't taken for a read that failed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [busy, words] of [[5, "new gave xylophone"], [6, SENTENCES.unreadable]] as const) {
+    const core = new Records();
+    await opened(core, async (page) => {
+      core.known.clear();
+      core.busy = busy;
+      await press(page, row(page, "Ran the import tests"));
+      assert.ok(text(page).includes(SENTENCES.reading), text(page));
+      for (let i = 0; i < 5; i++) {
+        await act(async () => t.mock.timers.tick(TALK_RETRY_MS));
+        await settle();
+      }
+      assert.ok(text(page).includes(words), text(page));
+    });
+  }
 });
 
 test("a call of an earlier part has that part read again, not the newest", async () => {
@@ -777,6 +805,30 @@ test("whatever comes back or goes in the tab, a person who writes in the message
       assert.equal(Reflect.get(box, "value"), "half a sentence", what);
     });
   }
+});
+
+test("a long output isn't drawn again while a person writes, nor does it lay the page out", async (t) => {
+  const counting: { localStorage: Pick<Storage, "getItem">; bunkiRedraws?: () => Redraws } = { localStorage: { getItem: (key) => (key === REDRAWS_KEY ? "1" : null) } };
+  countRedraws(counting);
+  t.after(() => countRedraws({ localStorage: { getItem: () => null } }));
+  const core = new Records();
+  core.long = 256 * 1024;
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the import tests"));
+    assert.ok(text(page).length > core.long, "all of it is there");
+    const drawn = () => counting.bunkiRedraws?.()["output"];
+    const before = drawn();
+    assert.deepEqual(before, { new: 1 });
+    const box = await writes(page);
+    for (const words of ["half a sentence, a", "half a sentence, an", "half a sentence, and"]) {
+      Reflect.set(box, "value", words);
+      await page.send(box, new FakeEvent("input"));
+    }
+    assert.deepEqual(drawn(), before);
+  });
+  // A key press in the page doesn't lay out what's inside the box, however long it is.
+  const box = /\n\.output-text \{([^}]*)\}/.exec(readFileSync("src/styles.css", "utf8"))?.[1] ?? "";
+  assert.match(box, /^\s*contain: content;$/m);
 });
 
 test("a call's answer that comes while a person writes takes no focus, nor does the button it takes away", async () => {
