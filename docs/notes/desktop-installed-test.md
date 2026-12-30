@@ -13,10 +13,10 @@ tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
 opens the session list with one bunki-core; with Claude Code signed out, where
 the band shows and a start still goes through, until "Check again" on the band
-clears it; in the smallest window with a conversation open, where four missing tools,
-and then the four longest items, put into the page's own read of the workspaces, make
-the band scroll and leave Send whole, while one item, or four in a window with room,
-don't; with a stand-in `gh` first on the launch
+clears it; in the smallest window with a conversation open, where Send stays whole under
+one item, four missing tools and the four longest items, the fours put into the page's own
+read of the workspaces, and the band scrolls for the longest and not for one item, nor for
+four in a window with room; with a stand-in `gh` first on the launch
 PATH that exits 1, where picking a kind that opens a pull request shows the
 GitHub notice and Start still starts it, and then exits 0, where the next
 start shows none; and through the failure cases (the
@@ -77,7 +77,7 @@ lines, Decline and send under a message held meanwhile running a `retask` withou
 the card within 5 seconds and leaving the hook exiting 0 with no output,
 a hook still held when the window closes ending the same way, and a second
 click where a long request's "Show all" was reaching neither button at 1280,
-960 and 720 pixels; and a
+960, 720, 640 and 480 pixels; and a
 hand-off notice for an `input needed` record, whose Copy puts exactly
 `claude attach <id>` on the clipboard, read back by pasting into the
 message box. Every process check leaves out `bunki-core hook` processes,

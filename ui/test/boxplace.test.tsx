@@ -2060,8 +2060,8 @@ test("nothing under the conversation scrolls by itself, the message field gives 
   // What keeps Send in the window: the conversation keeps 4rem and no more, the part and
   // the box in it get lower, the notices don't, and the field does, down to one line. Over
   // it the setup band gives way (below). In the app's smallest window, 720x680, that's
-  // enough for four setup items with every notice at once. This reads the styles; where
-  // Send stands was measured in Chrome.
+  // enough for setup items with two long notices at once, and not for three. This reads
+  // the styles; where Send stands was measured in Chrome and in the app.
   for (const [part, property, value] of [
     [".conversation-top", "flex", "none"],
     [".conversation-view", "min-height", "4rem"],

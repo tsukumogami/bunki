@@ -1002,9 +1002,10 @@ the field gives up lines, down to one (`.message-field`). The setup band over th
 before that, and scrolls: its row in `.layout` gets what the main area doesn't need, and at least
 3.5rem, one item's room. With room for both it has its whole height and doesn't scroll. So Send
 stays in the window from the app's smallest size up (`MIN_SIZE` in
-`desktop/src/shared/windows.ts`), with four setup items and every notice at once. In a page
-zoomed in or a browser's window below that, but not low yet, all of them together can put Send
-under the edge, and the wheel doesn't bring it. A
+`desktop/src/shared/windows.ts`), with setup items and two long notices at once. Three (a start's
+warnings, a refused removal and a refused message) put it under the edge there (bunki#696), and so can
+fewer in a page zoomed in or a browser's window below that, but not low yet. The wheel
+doesn't bring it. A
 conversation shorter than the column stands at its lower end, over the box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
