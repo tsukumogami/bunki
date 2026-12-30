@@ -1,6 +1,8 @@
-import type { RefObject } from "react";
+import { useContext, type RefObject } from "react";
+import { Covered } from "./covered";
 import { Icon } from "./Icon";
 import { useOpenMenu } from "./openMenu";
+import { settles } from "./settle";
 
 // The menu's words.
 export const MORE = "More";
@@ -19,7 +21,8 @@ interface Props {
   // onRemove opens the question before a removal; none for a session that can't
   // be removed from here.
   onRemove?: (() => void) | undefined;
-  // removing says a removal is under way.
+  // removing says a removal is under way. The header is inert then, so the item
+  // turned off is a second guard, for a click that reaches it all the same.
   removing?: boolean | undefined;
 }
 
@@ -42,14 +45,25 @@ export function MoreMenu({ button, hasTools, toolsShown, onTools, onRemove, remo
     ...(hasTools ? [{ id: "tools" as const, label: toolsShown ? HIDE_TOOLS : SHOW_TOOLS, className: "more-item", onSelect: onTools, disabled: false, keys: "Control+O" }] : []),
     ...(onRemove !== undefined ? [{ id: "remove" as const, label: ASK_REMOVE, className: "more-item more-remove", onSelect: onRemove, disabled: removing }] : []),
   ];
-  const { isOpen, buttonProps, menuProps, entryProps, pick, covered } = useOpenMenu(button, list);
+  // A list laid over the main area, or a pane in its place, leaves the menu out
+  // of reach, and the next Escape has that to put away.
+  const { isOpen, buttonProps, menuProps, entryProps, pick, covered } = useOpenMenu(button, list, { outOfReach: useContext(Covered) });
   if (list.length === 0) {
     return <>{covered}</>;
   }
 
   return (
     <>
-      <button type="button" className="head-button" ref={button} aria-label={MORE} title={MORE} {...buttonProps}>
+      <button
+        type="button"
+        className="head-button"
+        ref={button}
+        aria-label={MORE}
+        title={MORE}
+        // The second click of a double-click that opened the session may land here.
+        {...settles("more")}
+        {...buttonProps}
+      >
         <Icon name="more" />
       </button>
       {isOpen && (

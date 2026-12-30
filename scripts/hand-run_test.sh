@@ -34,7 +34,10 @@ esac
 cp "$NOTES/command" "$4" && chmod +x "$4"
 EOF
 # The stand-in command notes how it was started. Told to wait, it does until a
-# signal comes, and ends with 2 as the real one does.
+# signal comes, and ends with 2 as the real one does. It sleeps in the
+# background, since on a Mac an INT was sometimes lost while it slept in the
+# foreground. When no signal comes it says so after about 10 seconds and ends
+# with 0, which fails the test.
 cat >"$work/command" <<'EOF'
 #!/usr/bin/env bash
 echo "$$" >"$NOTES/pid"
@@ -47,7 +50,11 @@ for name in INT TERM HUP; do
 done
 if [ "${COMMAND_WAITS:-}" = yes ]; then
   : >"$NOTES/ready"
-  for _ in $(seq 600); do sleep 0.1; done
+  for _ in $(seq 100); do
+    sleep 0.1 &
+    wait "$!"
+  done
+  echo "the stand-in command waited about 10 seconds and no signal ever arrived" >&2
 fi
 end "${COMMAND_EXIT:-0}"
 EOF

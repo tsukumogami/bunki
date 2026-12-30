@@ -469,25 +469,26 @@ Key assumptions:
 
 - The header can reach the session's rail name, the `name` the rail shows.
 
-#### Chosen: an in-page confirmation under the header, then home
+#### Chosen: an in-page confirmation over the conversation, then home
 
-A "Remove session" button sits in the conversation header of every listed
-session and is hidden while the connection is lost. It opens an
-`alertdialog` under the header: "Remove <rail name>? niwa removes this
-session's instance folder and its Claude Code entry. Sessions it started
-stay. If the instance holds work that isn't pushed, niwa refuses and nothing
-is removed." with "Remove session" and "Cancel"; Cancel and Escape close it
-with no request. After confirming, the dialog becomes "Removing the
-session…" and the header's button is disabled until the answer.
+The menu in the conversation header of every listed session has a "Remove
+session..." item, which is missing while the connection is lost. It opens an
+`alertdialog` over the whole conversation: "Remove this session?", the rail
+name, and "It leaves the list and its folder is deleted. Its conversation can
+usually be brought back from a terminal until about 30 days after it was last
+used. Sessions it started stay, and nothing is removed if it has work that
+isn't pushed." with "Keep it" and "Remove session"; Keep it and Escape close
+it with no request. After confirming, the dialog becomes "Removing the
+session…" until the answer, and Escape doesn't close it.
 
 On `removed` the window calls `goHome()` and starts a list read at once. On
 `refused` a notice under the header shows the core's sentence and, under it
 in mono, niwa's detail verbatim; the session's row, mark and box are
-unchanged and the button is offered again. On `unreadable`, or a request
+unchanged and the item is offered again. On `unreadable`, or a request
 that doesn't reach the core or answers something the page can't read, the
 notice says "bunki can't tell whether the session was removed. Check the
 session list." and the page starts a list read: if the session is still
-listed the button is offered again, and if not the conversation shows
+listed the item is offered again, and if not the conversation shows
 today's "This session is no longer listed." A refused credential takes the
 existing `onRefused` path.
 
@@ -619,11 +620,11 @@ command list by that one shape.
   `unreadable`; a network failure or an unreadable body reads as
   `unreadable`, and a 403 with the reason `credential-refused` as the
   credential refusal.
-- `ui/src/Conversation.tsx`: the "Remove session" button in the header and
-  the `alertdialog`, following `MakeView.tsx`'s confirm, with the state
+- `ui/src/MoreMenu.tsx`: the "Remove session..." item of the header's menu.
+- `ui/src/RemoveQuestion.tsx`: the `alertdialog` and the notice, with the state
   `idle | confirming | removing | refused | unknown`.
 - `ui/src/App.tsx`: passes the rail name, `goHome`, a "read the list now"
-  callback and `onRefused`; hides the button while the connection is lost.
+  callback and `onRefused`; hides the item while the connection is lost.
 
 **Guards.**
 
@@ -672,25 +673,25 @@ shutdown is unreadable.
 | Reason | Sentence |
 |--------|----------|
 | `removal-running` | This session is already being removed. |
-| `session-running` | This session is still running, so niwa won't remove it. Stop it first. |
-| `unpushed-work` | This session's instance holds work that isn't pushed, so niwa didn't remove the session. |
-| `instance-shared` | Another session shares this session's instance, so niwa won't remove it. |
-| `instance-in-use` | Something still uses this session's folder, so niwa didn't remove the session. You can try again in a few minutes. |
-| `removal-gate` | A check stopped the removal, so niwa didn't remove the session. |
-| `cleanup-incomplete` | niwa removed only part of this session. Try removing the session again. |
-| `removal-record-unwritten` | niwa couldn't record this session's removal, so nothing was removed. |
-| `short-id-shared` | niwa can't tell this session from another, so it didn't remove the session. |
-| `ambiguous-target` | niwa can't tell this session from another, so it didn't remove the session. |
-| `unknown-target` | niwa doesn't know this session any more. Check the session list. |
-| `state-unknown` | niwa can't read this session's state, so it didn't remove the session. |
-| `invalid-record` | niwa found this session's record damaged, so it didn't remove the session. |
-| `concurrency` | niwa was busy with this session. Try removing the session again. |
-| `agent-unsupported` | niwa can't remove a session of this kind. |
-| `workspace-unknown` | niwa doesn't know this session's workspace. |
-| `not-in-workspace` | niwa didn't find this session's workspace in its folder. |
-| `usage` | bunki asked niwa to remove the session in a way niwa didn't accept. |
-| `failed` | niwa couldn't remove the session. |
-| any other | niwa refused to remove the session. |
+| `session-running` | The session wasn't removed: it's still running. Stop it first. |
+| `unpushed-work` | The session wasn't removed: it has work that isn't pushed. |
+| `instance-shared` | The session wasn't removed: another session uses the same folder. |
+| `instance-in-use` | The session wasn't removed: something still uses its folder. You can try again in a few minutes. |
+| `removal-gate` | The session wasn't removed: a check stopped the removal. |
+| `cleanup-incomplete` | Only part of the session was removed. Try removing it again. |
+| `removal-record-unwritten` | The session wasn't removed: its removal couldn't be recorded. |
+| `short-id-shared` | The session wasn't removed: it couldn't be told apart from another one. |
+| `ambiguous-target` | The session wasn't removed: it couldn't be told apart from another one. |
+| `unknown-target` | The session wasn't found. Check the session list. |
+| `state-unknown` | The session wasn't removed: its state couldn't be read. |
+| `invalid-record` | The session wasn't removed: its record is damaged. |
+| `concurrency` | The session wasn't removed: something else was being done with it. Try removing it again. |
+| `agent-unsupported` | The session wasn't removed: sessions of this kind can't be removed here. |
+| `workspace-unknown` | The session wasn't removed: its workspace isn't known. |
+| `not-in-workspace` | The session wasn't removed: its workspace wasn't found in its folder. |
+| `usage` | The session wasn't removed: bunki asked for it in a way that wasn't accepted. |
+| `failed` | The session couldn't be removed. |
+| any other | The session wasn't removed. |
 
 A program in the folder and a check that ran out of time can pass by
 themselves, so for a refusal whose first reason is `instance-in-use` or
@@ -699,10 +700,10 @@ blocking. Besides the two sentences above, it has these:
 
 | What blocks | Sentence |
 |-------------|----------|
-| the check, out of time | A check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
-| a program, and the check out of time | Something still uses this session's folder and a check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
-| a program, and the check for another reason | Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it. |
-| a program and any third reason, with or without the check | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
+| the check, out of time | The session wasn't removed: a check ran out of time. You can try again in a few minutes. |
+| a program, and the check out of time | The session wasn't removed: something still uses its folder, and a check ran out of time. You can try again in a few minutes. |
+| a program, and the check for another reason | The session wasn't removed: something still uses its folder, and a check stopped the removal. Trying again in a few minutes helps only once the check allows it. |
+| a program and any third reason, with or without the check | The session wasn't removed: something still uses its folder. Trying again in a few minutes helps only once everything else in the way is settled. |
 | the check and any third reason, no program | the `removal-gate` sentence above |
 
 The last two rows leave out whether the check ran out of time: trying again
@@ -786,9 +787,9 @@ Depends on phase 4's route.
 
 Deliverables:
 - `removeSession` in `api.ts`
-- the header button, dialog, under-way, refused and unknown states in
-  `Conversation.tsx`, and the wiring in `App.tsx`
-- page tests for each answer, Escape and Cancel, and the hidden button while
+- the menu's item in `MoreMenu.tsx`, the dialog, under-way, refused and unknown
+  states in `RemoveQuestion.tsx`, and the wiring in `App.tsx`
+- page tests for each answer, Escape and Keep it, and the hidden item while
   the connection is lost
 
 ## Security Considerations

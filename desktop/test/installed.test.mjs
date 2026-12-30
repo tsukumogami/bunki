@@ -2482,10 +2482,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       [
         ["body", "body"],
         ["row", ".task-list button.task .task-name"],
-        ["word", ".conversation header .mark:not(.compact) .mark-word"],
+        ["word", ".conversation-head .mark:not(.compact) .mark-word"],
         ["waiting", ".rail-waiting .rail-waiting-label"],
         ["talk", ".conversation ol.items .text"],
-        ["name", ".conversation h2"],
+        ["name", ".conversation-head .head-name"],
       ].map(([name, selector]) => {
         const el = document.querySelector(selector);
         const style = el === null ? null : getComputedStyle(el);
@@ -2612,7 +2612,7 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
   writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), status: "busy" }));
   await pressWhenStill(task);
   const rail = ".tasks button.task .mark.mark-working";
-  const header = ".conversation header .mark-working";
+  const header = ".conversation-head .mark-working";
   await win.locator(`${rail} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
   await win.locator(`${header} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
 
@@ -3028,7 +3028,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
 
   // Its conversation: the header's mark isn't gold either.
   await row.click();
-  await win.locator(".conversation header .mark-replied").waitFor({ state: "attached", timeout: 15_000 });
+  await win.locator(".conversation-head .mark-replied").waitFor({ state: "attached", timeout: 15_000 });
   await onlyAllowed("the conversation at a session's turn", "", []);
 
   // A permission request: the session is Waiting on you, with its card in
@@ -3041,7 +3041,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   const card = win.locator(".permission-card");
   await card.waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".rail-waiting .rail-count").waitFor({ state: "visible", timeout: 10_000 });
-  await win.locator(".conversation header .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
+  await win.locator(".conversation-head .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
   await onlyAllowed("the conversation with a permission request", "1", ["count", "mark", "card"]);
 
   // Overview with that session waiting: its entry's mark is the gold, and it

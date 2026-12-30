@@ -12,7 +12,7 @@ import {
   CANT_TELL_UNCONFIRMED,
   CANT_TELL_UPDATE,
   cutLine,
-  HEADER_ITEMS,
+  WAIT_ITEMS,
   MORE,
   LEAD_ORDER,
   sessionWait,
@@ -83,13 +83,13 @@ test("a failed read right after an answer draws that answer, marked stale, and a
   assert.deepEqual(sessionWait(task("a"), { state: "failed" }, ctx), { kind: "cant_tell", line: CANT_TELL });
 });
 
-test("the header lists at most HEADER_ITEMS items and counts the rest on a +N more line", () => {
-  const many: WaitItem[] = Array.from({ length: HEADER_ITEMS + 3 }, (_, i) => ({ kind: "checks", checks: [`c${i}`], met: i === 0 }));
+test("the conversation lists at most WAIT_ITEMS items and counts the rest on a +N more line", () => {
+  const many: WaitItem[] = Array.from({ length: WAIT_ITEMS + 3 }, (_, i) => ({ kind: "checks", checks: [`c${i}`], met: i === 0 }));
   const items = sessionWait(task("a"), armed(many), ctx).items ?? [];
-  assert.equal(items.length, HEADER_ITEMS + 1);
-  assert.equal(items[HEADER_ITEMS], `+3 ${MORE}`);
-  assert.ok(items.slice(0, HEADER_ITEMS).every((i) => !i.includes("(done)")), "the unmet items come first, and the met one is among those counted");
-  assert.equal((sessionWait(task("a"), armed(many.slice(0, HEADER_ITEMS)), ctx).items ?? []).length, HEADER_ITEMS, "exactly HEADER_ITEMS lists them all");
+  assert.equal(items.length, WAIT_ITEMS + 1);
+  assert.equal(items[WAIT_ITEMS], `+3 ${MORE}`);
+  assert.ok(items.slice(0, WAIT_ITEMS).every((i) => !i.includes("(done)")), "the unmet items come first, and the met one is among those counted");
+  assert.equal((sessionWait(task("a"), armed(many.slice(0, WAIT_ITEMS)), ctx).items ?? []).length, WAIT_ITEMS, "exactly WAIT_ITEMS lists them all");
 });
 
 test("each lead kind has its words", () => {
@@ -311,7 +311,7 @@ test("the whole wait lists unmet items, then met ones ending (done), each in lea
     ctx,
   );
   assert.deepEqual(w.items, ["Waiting on you: Ask Pick a port", WAIT_TASK, "Waiting on checks: build, lint (done)", "Waiting on: deploy-done (done)"]);
-  assert.equal(w.recorded, "Recorded 5m");
+  assert.equal(w.recorded, "Recorded 5 min");
   assert.equal(w.line, `Waiting on you: Ask Pick a port +1 more`);
 });
 

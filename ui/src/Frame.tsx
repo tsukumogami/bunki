@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { SETTLE_MS } from "./cardPlace";
+import { Covered } from "./covered";
 import { Folded } from "./folded";
 import { frameOf, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, NARROW, USUAL, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
@@ -491,7 +492,9 @@ export function Frame({ root, storage, top, menuOpen = false, band, place, items
       {band(over)}
       {/* What the list or the pane covers can't be reached by the keyboard either. */}
       <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
-        <Folded value={!listShown}>{children}</Folded>
+        <Covered value={over || covered}>
+          <Folded value={!listShown}>{children}</Folded>
+        </Covered>
       </main>
       {held !== undefined && paneShown !== "folded" && (
         <SidePane

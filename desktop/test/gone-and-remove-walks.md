@@ -66,12 +66,14 @@ The section's setup notes say how each state was made.
 
 ## G2a: Remove a session and confirm
 
-- **Do:** Open D and press "Remove session" in its header.
-- **Expect:** the confirmation "Remove D? niwa removes this session's
-  instance folder and its Claude Code entry. Sessions it started stay. If
-  the instance holds work that isn't pushed, niwa refuses and nothing is
-  removed.", with "Remove session" and "Cancel". Press "Remove session" and
-  see "Removing the session…".
+- **Do:** Open D, press the three dots in its header and pick "Remove
+  session...".
+- **Expect:** the question "Remove this session?" over the conversation,
+  with D's name, "It leaves the list and its folder is deleted. Its
+  conversation can usually be brought back from a terminal until about 30
+  days after it was last used. Sessions it started stay, and nothing is
+  removed if it has work that isn't pushed.", and the buttons "Keep it" and
+  "Remove session". Press "Remove session" and see "Removing the session…".
 
 ## G2b: The removed session leaves the list
 
@@ -80,16 +82,17 @@ The section's setup notes say how each state was made.
 
 ## G3a: niwa refuses a removal
 
-- **Do:** Open C, press "Remove session" and confirm.
-- **Expect:** "This session's instance holds work that isn't pushed, so
-  niwa didn't remove the session." under the header, with niwa's detail
+- **Do:** Open C, pick "Remove session..." from the three dots in its
+  header and confirm.
+- **Expect:** "The session wasn't removed: it has work that isn't
+  pushed." under the header, with niwa's detail
   line beneath it. The line quotes the refusal as shown.
 
 ## G3b: The refused session stays as it was
 
 - **Expect:** C is still listed, with the mark it had before, its
-  conversation as before and its message box in place. "Remove session" is
-  offered again.
+  conversation as before and its message box in place. "Remove session..."
+  is offered again.
 
 ## Cleaning up
 

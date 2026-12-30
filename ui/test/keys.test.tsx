@@ -2,10 +2,11 @@
 // Escape, which closes one thing a press (keys.ts, Frame.tsx, FindField.tsx).
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
-import { REMOVE_SESSION } from "../src/Conversation";
 import { pressed } from "../src/keys";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import { elements, type FakeElement, FakeEvent } from "./dom";
 import { byClass, one, type Page, same, shown, withPage } from "./framepage";
+import { chooseIn, dots, menuItem } from "./menu";
 
 type Input = FakeElement & { value: string };
 const field = (page: Page) => elements(one(page.side, "find")).find((e) => e.localName === "input") as Input;
@@ -141,14 +142,46 @@ test("in a prompt that has to be answered first, neither key does anything", asy
   await withPage({ width: 1200 }, async (page) => {
     await page.click(page.row("one"));
     const main = one(page.root, "main");
-    await page.click(elements(main).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION) as FakeElement);
-    const cancel = elements(one(main, "remove-confirm")).find((e) => e.localName === "button") as FakeElement;
+    await chooseIn(main, ASK_REMOVE, (el) => page.click(el));
+    const keep = one(main, "remove-keep");
     for (const letter of ["k", "b"]) {
-      const event = await send(page, keydown(letter, { ctrlKey: true }), cancel);
+      const event = await send(page, keydown(letter, { ctrlKey: true }), keep);
       assert.ok(!event.defaultPrevented, letter);
     }
     assert.ok(page.focused !== field(page), "the focus stays in the prompt");
     assert.equal(page.left, "list");
+  });
+});
+
+test("with the header's menu open, K closes it on the way to the search, and Escape closes it before it empties the search", async (t) => {
+  on(t, "Linux x86_64");
+  await withPage({ width: 1200 }, async (page) => {
+    await page.click(page.row("one"));
+    await type(page, "one");
+    Reflect.set(field(page), "select", () => undefined);
+    const main = one(page.root, "main");
+    const opener = dots(main) as FakeElement;
+    const isOpen = () => menuItem(main, ASK_REMOVE) !== undefined;
+    await page.click(opener);
+    assert.ok(isOpen());
+    const from = page.focused;
+    await send(page, keydown("k", { ctrlKey: true }));
+    same(page.focused, field(page), "K goes to the search");
+    // The page here moves the focus without the event a browser sends with it.
+    const left = new FakeEvent("focusout");
+    Reflect.set(left, "relatedTarget", field(page));
+    await send(page, left, from);
+    assert.ok(!isOpen(), "and leaves no menu open");
+    await page.click(opener);
+    assert.ok(isOpen());
+    const escape = async () => {
+      await send(page, new FakeEvent("keydown", { key: "Escape" }));
+      await send(page, new FakeEvent("keyup", { key: "Escape" }));
+      return [isOpen(), field(page).value, page.view];
+    };
+    assert.deepEqual(await escape(), [false, "one", "conversation"], "the menu first");
+    assert.deepEqual(await escape(), [false, "", "conversation"], "then the search");
+    assert.deepEqual(await escape(), [false, "", "overview"], "then the view");
   });
 });
 

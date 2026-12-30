@@ -1008,17 +1008,19 @@ code,
 }
 
 /*
- * A conversation fills the main area: its top, the column that scrolls, and
- * the message box under it. The column takes the height the other two leave.
- * They scroll in themselves when they'd take too much of it. On a low window,
+ * A conversation fills the main area under its header, which never scrolls: the
+ * lines under the header, the column that scrolls, and the message box under it.
+ * The column takes the height the other two leave. The lines never scroll by
+ * themselves, so whatever can get long belongs in the column. What stands over the
+ * message box scrolls when it'd take too much. On a low window,
  * at the end of this part, all three scroll as one instead. The main area never
  * scrolls while a conversation shows: what stands over that, a notice about a
  * start, scrolls in itself when it's long.
  *
- * The main area's padding is on its parts instead, so what scrolls in them runs
- * to the sheet's edge and is cut off there: .conversation-top,
- * .conversation-column and .conversation-foot have it, and .remove-place and
- * the notices have a margin. A new part needs its own.
+ * The main area's padding is on its parts instead, so the header's line and what
+ * scrolls run to the sheet's edge: .head-lines, .conversation-column and
+ * .conversation-foot have it, and the notices have a margin. A new part needs its
+ * own.
  */
 .main:has(.conversation) {
   display: flex;
@@ -1049,11 +1051,7 @@ code,
 }
 
 .conversation-top {
-  position: relative;
-  flex: 0 1 auto;
-  max-height: 30%;
-  box-sizing: border-box;
-  overflow-y: auto;
+  flex: none;
 }
 
 .conversation-view {
@@ -1091,11 +1089,14 @@ code,
 }
 
 /* What stands over the field scrolls when it has too little room, so the
- * field and Send stay in reach. */
+ * field and Send stay in reach. The part gives way as well: in a window too low
+ * for the longest lines over the messages it gets lower and scrolls by itself, or
+ * Send would be under the window's edge with nothing to scroll. On a low window it
+ * scrolls with the rest and keeps its height. */
 .conversation-foot {
   position: relative;
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-direction: column;
   max-height: 50%;
   box-sizing: border-box;
@@ -1103,17 +1104,20 @@ code,
 }
 
 /* The room at the sides also keeps the focus ring of what stands at a part's
- * edge, which the part would cut off. */
-.conversation-top {
-  padding: var(--s-4) var(--s-4) var(--s-2);
-}
-
+ * edge, which the part would cut off. The room at the lower end is what the row
+ * with the time and Copy reaches below the last message (.message-tools), so a
+ * conversation that fits doesn't scroll. */
 .conversation-column {
-  padding: var(--s-3) 20px var(--s-1);
+  padding: var(--s-3) 20px 6px;
 }
 
 .conversation-foot {
   padding: 0 var(--s-4) var(--s-4);
+}
+
+/* It takes the focus itself and reaches the sheet's edge. */
+.conversation-column:focus-visible {
+  outline-offset: -2px;
 }
 
 /* The button to the newest end lies over the column's lower edge, at the
@@ -1139,9 +1143,10 @@ code,
 }
 
 /*
- * On a low window the header, the column and the message box scroll as one, or
- * too few lines of the conversation would show. A narrow window is low sooner,
- * since its header and box break into more lines. This is the one place that says
+ * On a low window the lines under the header, the column and the message box
+ * scroll as one, or too few lines of the conversation would show. The header
+ * itself stays. A narrow window is low sooner, since those lines and the box
+ * break into more lines. This is the one place that says
  * which windows are low: conversationOrder.ts reads it from here, by the column's
  * overflow. It reads the height of the strip with the button from the conversation's
  * scroll padding, which also keeps what has the focus clear of the strip. The room
@@ -1153,7 +1158,6 @@ code,
     scroll-padding-bottom: 2.5rem;
   }
 
-  .conversation-top,
   .conversation-column,
   .conversation-foot {
     max-height: none;
@@ -1207,20 +1211,14 @@ code,
   bottom: var(--s-1);
 }
 
-.conversation h2 {
-  margin-top: 0;
-  margin-bottom: var(--s-1);
-}
-
-/* What the session waits for, under the title, then every item of its
- * wait and when it was recorded. */
+/* What the session waits for, under the header, and after the last message every
+ * item of its wait and when it was recorded. */
 .conversation-wait {
-  margin: var(--s-1) 0 0;
   color: var(--ink-2);
 }
 
 .conversation-wait-items {
-  margin: var(--s-1) 0 0;
+  margin: var(--s-3) 0 0;
   padding-left: var(--s-5);
   color: var(--ink-2);
   font-size: var(--t-word);
@@ -2008,7 +2006,11 @@ code,
   margin-top: var(--s-3);
 }
 
-.question-actions button {
+/* The design's plain button, on a question's card, under a text that's cut and over
+ * the column's lower edge. */
+.question-actions button,
+.cut-more button,
+.to-newest button {
   padding: 5px 14px;
   border-radius: 9px;
   font-size: var(--t-row);
@@ -2769,11 +2771,6 @@ code,
   font-weight: 700;
 }
 
-.conversation h2 {
-  font-size: var(--t-name);
-  line-height: var(--lh-name);
-}
-
 /* The Waiting screen's column, and what its cards share (WaitingCards.tsx). */
 /*
  * The browser's own scroll anchoring would move a permission card here by
@@ -3292,17 +3289,6 @@ code,
   color: var(--ink-2);
 }
 
-/* The control that shows and hides a conversation's tool calls. */
-.tools-control {
-  margin: 0 0 var(--s-3);
-}
-
-.tools-control button {
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  color: var(--ink-2);
-}
-
 /*
  * Earlier messages (Conversation.tsx), at the conversation's old end, over
  * the items.
@@ -3317,18 +3303,9 @@ code,
   color: var(--ink-2);
 }
 
-/*
- * The conversation header's Remove session button, its confirmation and the
- * notice an answer leaves (Conversation.tsx). A refusal takes its danger
- * colour from .refused and .unreadable. The confirmation is drawn over what
- * follows the header, from a place with no height, so opening it moves
- * nothing, but for a scroll to its buttons when they're out of view.
- */
-.remove-session {
-  margin: var(--s-2) 0 var(--s-3) var(--s-2);
-}
-
-.remove-confirm,
+/* The notice a removal's answer leaves under the header (RemoveQuestion.tsx), and
+ * the one of a start's warnings. A refusal takes its danger colour from .refused
+ * and .unreadable. */
 .remove-notice {
   margin: 0 0 var(--s-3);
   padding: var(--s-2) var(--s-3);
@@ -3336,64 +3313,37 @@ code,
   border-radius: var(--r-2);
 }
 
-.remove-place {
-  position: relative;
-  margin: 0 var(--s-4);
-}
-
-.remove-confirm {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  right: 0;
-  left: 0;
-  border-color: var(--line-strong);
-  background: var(--surface);
-}
-
-/* Where the prompt stood, for a moment after a press on one of its buttons:
- * nothing to see, and it takes a double click's second click. */
-.remove-cover {
-  position: fixed;
-  z-index: 2;
-}
-
-.remove-confirm p,
 .remove-notice p {
   margin: 0 0 var(--s-2);
-}
-
-/* The sentence names the session, which may be one long word. */
-.remove-confirm p {
-  overflow-wrap: anywhere;
-}
-
-.remove-confirm button {
-  scroll-margin: var(--s-3);
-  margin: 0 var(--s-2) var(--s-1) 0;
-}
-
-/* The ring shows on any focus here, not only :focus-visible's: the page moves
- * the focus to Cancel, and Enter presses it, after a click as after a key. */
-.remove-confirm button:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* The button that removes is filled and Cancel is an outline, so the two
- * differ at a glance and without the colour: the fill holds 3:1 against the
- * surface in both appearances (contrast.json). */
-.remove-danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--surface);
-  font-weight: 700;
 }
 
 .remove-notice .detail {
   font-family: var(--f-mono);
   font-size: var(--t-mono);
   line-height: var(--lh-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A text of any length stands over the conversation in three lines (CutText.tsx),
+ * and whole in the conversation's column. */
+.cut-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+/* As far under the text as a card's buttons are. */
+.cut-more {
+  margin-top: var(--s-3);
+}
+
+.whole-text {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -3447,6 +3397,128 @@ code,
 }
 
 /*
+ * The rows for what a session ran (Rows.tsx) and the line that says what it's
+ * doing now (WorkingLine.tsx). A row's fill reaches past the text's column on
+ * both sides, so its icon stands at the column's edge. Its state stays whole and
+ * its words are cut.
+ */
+.call-rows {
+  margin: 0 0 var(--s-3);
+}
+
+.call-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.call-row,
+.call-left-out,
+.working-line {
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.call-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: var(--s-1) var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  text-align: left;
+}
+
+.call-row .icon,
+.call-check {
+  flex: none;
+}
+
+/* An agent's check keeps its grey under the pointer, as a mark keeps its colour. */
+.call-check {
+  color: var(--ink-2);
+}
+
+/* The row whose call is open keeps its tint and its edge under the pointer. */
+.call-open {
+  --hover: var(--open-hover);
+  --press: var(--open-press);
+  background: var(--accent-tint);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--ink);
+}
+
+.call-left-out {
+  margin: 0;
+  padding: var(--s-1) 0;
+}
+
+.call-what {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.call-text,
+.call-file,
+.call-what > code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside a file's name the word before it stays whole. */
+.call-named .call-text {
+  flex: none;
+}
+
+/*
+ * Words with more after them keep their comma when they're cut: it's part of
+ * the dots. A browser that takes no text here shows the dots alone.
+ */
+.call-goes-on .call-text,
+.call-goes-on .call-file {
+  text-overflow: "\2026,";
+}
+
+/* A shared row can count many endings: they wrap before they push the words out. */
+.call-state {
+  display: flex;
+  flex: none;
+  max-width: 60%;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  text-align: right;
+}
+
+.working-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+}
+
+.working-says {
+  display: flex;
+  min-width: 0;
+}
+
+.working-time {
+  flex: none;
+  white-space: pre;
+}
+
+/*
  * A conversation's header (ConversationHeader.tsx): the session's name, its
  * state and its workflow's step, and the menu's button, closed off by a line.
  * What else there is to say stands under the line (.head-lines).
@@ -3487,7 +3559,6 @@ code,
 
 .head-state {
   display: flex;
-  flex-wrap: wrap;
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -3504,8 +3575,11 @@ code,
   font-weight: 600;
 }
 
-/* The dot stays with the state's word, so a step that wraps never begins with it. */
+/* The state's word shows whole, with its dot. A step too long for the rest of the
+ * line is cut off, and its tip has all of it: nothing over the messages scrolls,
+ * so a second line would take its height from them. */
 .head-mark {
+  flex: none;
   white-space: nowrap;
 }
 
@@ -3516,11 +3590,14 @@ code,
 
 .head-step {
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .head-step-words {
+  display: block;
+  overflow: hidden;
   border-radius: var(--r-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .head-button {
@@ -3545,7 +3622,7 @@ code,
 }
 
 .head-lines p,
-.head-lines .conversation-wait-items {
+.head-lines .remove-notice {
   margin: 0;
 }
 
@@ -3608,7 +3685,7 @@ code,
 }
 
 /* It opens 3 pixels under the dots, whose button is 32 pixels high and stands
- * in the middle of the header, however many lines the step takes. */
+ * in the middle of the header, with or without its second line. */
 .more-menu {
   position: absolute;
   z-index: 4;
@@ -3617,6 +3694,12 @@ code,
   min-width: 200px;
   padding: var(--s-1);
   border-radius: 10px;
+}
+
+/* Opened with the mouse the menu itself has the focus, for the arrows, and is no
+ * control. Its items keep their ring. */
+.more-menu:focus {
+  outline: none;
 }
 
 .more-item {
@@ -3992,11 +4075,13 @@ code,
   scroll-margin: var(--s-3);
 }
 
-/* The fill itself is .remove-danger's, further up, as .remove-notice's look is.
- * It lies under the clear border too, so the edge turns with it under the
- * pointer and while pressed. */
+/* The button that removes is filled and Keep it is an outline, so the two
+ * differ at a glance and without the colour: the fill holds 3:1 against the
+ * surface in both appearances (contrast.json). It lies under the clear border
+ * too, so the edge turns with it under the pointer and while pressed. */
 .remove-acts .remove-danger {
   border-color: transparent;
+  background: var(--danger);
   color: var(--on-danger);
 }
 
@@ -4023,9 +4108,9 @@ code,
 /*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill changes, so nothing moves or resizes. The ink
- * of the header's grey dots goes with it, and two looks further down. Other
- * controls with a rule of their own, such as Tree and Flat in the list, have it
- * beside their other styles.
+ * of the header's grey dots and of a row for what a session ran goes with it,
+ * and three looks further down. Other controls with a rule of their own, such as
+ * Tree and Flat in the list, have it beside their other styles.
  * A press comes after the pointer, since both hold during one. A button
  * that's off keeps its look. :root puts these over each control's own fill.
  */
@@ -4036,6 +4121,14 @@ code,
 }
 
 :root .head-button:enabled:hover {
+  color: var(--ink);
+}
+
+/*
+ * A row for what a session ran is grey at rest, so that it stands back from the
+ * messages around it. Under the pointer it's what's being read, and takes their ink.
+ */
+:root .call-row:enabled:hover {
   color: var(--ink);
 }
 
@@ -4055,6 +4148,12 @@ code,
 
 :root .rail-new:enabled:hover {
   border-color: var(--accent);
+}
+
+/* The words of the button that removes a session darken with its fill while
+ * it's held down. */
+:root .remove-danger:enabled:active {
+  color: var(--on-danger-press);
 }
 
 /*

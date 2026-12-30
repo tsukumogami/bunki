@@ -40,10 +40,6 @@ const (
 // desktop app gives (INSTALL_COMMANDS in desktop/src/shared/toolcheck.ts).
 const niwaUpdate = "To install or update it, run this in a terminal: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh"
 
-// NiwaUnknownSentence refuses a removal by a niwa whose version bunki can't
-// read, which may be one that removes too much.
-const NiwaUnknownSentence = "bunki can't read this niwa's version, so it won't remove a session with it. bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
-
 // The states of the workspaces document. Only StateReady offers starting a
 // task.
 const (
