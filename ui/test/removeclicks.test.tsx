@@ -549,10 +549,16 @@ for (const width of WIDTHS) {
   }
 
   for (const name of PRESSED) {
-    test(`${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request`, async (t) => {
+    test(`${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request`, async (t) => {
       const core = new Core("none yet", PERMISSION);
       await opened(t, core, width, async (page) => {
-        assert.ok(page.root.textContent.includes("Decline and send"), "the send choices are there");
+        const field = page.find((e) => e.getAttribute("id") === "message-text")!;
+        Reflect.set(field, "value", "skip the deploy");
+        await act(async () => {
+          field.dispatchEvent(new FakeEvent("input"));
+        });
+        page.now += LATER;
+        assert.equal(page.find((e) => e.hasClass("message-send"))?.hasAttribute("disabled"), false, "there's a text to send");
         await doubleClick(page, core, name);
         await page.later(LATER);
         assert.deepEqual(core.writes, name === KEEP ? [] : ["/api/tasks/fix-report/remove"], "no message and no answer");

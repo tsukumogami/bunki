@@ -22,11 +22,13 @@ type page struct {
 	unlisted bool // the session isn't in the list
 	items    []pagedata.Item
 	card     *pagedata.Card
+	held     string // the message left for the session, sent by its id alone
 	// Once the request is answered, or from the start with early, this many
 	// reads of the list, and of the conversation, come back unread.
 	noList, noTalk int
 	early          bool
 	answered       bool
+	silent         bool // the answer doesn't say that the request was declined
 }
 
 // forever is more reads than a step makes.
@@ -60,7 +62,11 @@ func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if p.card != nil {
 				mark = pagedata.MarkWaiting
 			}
-			list.Tasks = []pagedata.TaskEntry{{ID: dispatchID, Name: listedName(p.h), Mark: mark}}
+			e := pagedata.TaskEntry{ID: dispatchID, Name: listedName(p.h), Mark: mark}
+			if p.held != "" {
+				e.Held = &pagedata.Held{ID: "message-1", State: pagedata.HeldWaiting, Text: p.held}
+			}
+			list.Tasks = []pagedata.TaskEntry{e}
 		}
 		answer = list
 	case strings.HasSuffix(path, "/conversation"):
@@ -74,6 +80,11 @@ func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Text string `json:"text"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&sent)
+		if p.card != nil {
+			p.held = sent.Text
+			answer = map[string]string{"result": held}
+			break
+		}
 		p.items = append(p.items, pagedata.Item{Kind: pagedata.KindPrompt, Text: sent.Text})
 		if n, ok := strings.CutPrefix(sent.Text, "RUN "); ok {
 			p.card = &pagedata.Card{ID: "request-1", Tool: "Bash", Text: p.h.script + " " + n}
@@ -81,6 +92,20 @@ func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			settle("GOT " + sent.Text)
 		}
 		answer = map[string]string{"result": delivered}
+	case strings.HasSuffix(path, "/held/message-1/send"):
+		var press struct {
+			Mode    string `json:"mode"`
+			Request string `json:"request"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&press)
+		if p.held == "" || p.card == nil || press.Mode != "decline" || press.Request != p.card.ID {
+			http.NotFound(w, r)
+			return
+		}
+		p.items = append(p.items, pagedata.Item{Kind: pagedata.KindPrompt, Text: p.held})
+		settle("GOT " + p.held)
+		p.held = ""
+		answer = map[string]any{"result": delivered, "request_declined": !p.silent}
 	case strings.Contains(path, "/requests/"):
 		settle("REFUSED")
 		answer = map[string]bool{"applied": true}
@@ -102,6 +127,23 @@ func (p *page) open(t *testing.T, h *hand) {
 	h.session = session{task: dispatchID, id: sessionID}
 	h.dispatched = true
 	h.lim.poll = time.Second
+}
+
+// The step passes only when bunki says that the request ended as declined.
+func TestDeclineHearsThatTheRequestWasDeclined(t *testing.T) {
+	for silent, want := range map[bool]fault{false: "", true: "bunki sent the message but didn't say that the request was declined"} {
+		b := newBench(t)
+		b.clock = newHandClock()
+		h, err := newHand(b.tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &page{silent: silent}
+		p.open(t, h)
+		if f := h.decline(context.Background()); f != want {
+			t.Errorf("silent %v: got %q, want %q", silent, f, want)
+		}
+	}
 }
 
 // TestUnreadIsNotGone takes each look that ends because something is no longer

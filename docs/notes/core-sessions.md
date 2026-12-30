@@ -220,6 +220,29 @@ an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
 one, and any other query is 400 rather than a guess.
 
+`POST /api/tasks/{id}/held/{message}/send` sends the waiting message with that id
+before its turn's end (`sendheld.go`). Its `mode` is `interrupt` or `decline`, and
+`request` names the request or question a decline was offered for. A decline that
+names none is held while the session waits, as one that names another is. `Store.BeginMessage` marks the message `sending` in its
+file before niwa has it, so of any number of presses one sends:
+
+| The message | The answer |
+|-------------|------------|
+| isn't this session's, or was delivered, handed back or taken back | 404 |
+| is being sent | 409, `sending` |
+| meets a request, a question or a wait in the terminal that its press wasn't for; an interrupt is for none | `held`, with the reason `waiting`: it waits on, and nothing is declined |
+| meets a `busy` or a `concurrency`, or a bunki-core that's stopping | `held`: it waits on, under the loop's rules |
+| gets any other refusal, or an answer that can't be read | as for a message sent at once, and the message is handed back with the reason |
+
+What's open is read once, after the session's mark, which takes longer to read, and
+only that request is ended as declined. A request that opens after it, while niwa
+starts, can't be told from here.
+
+Text held during that send is kept as during one of the loop's. `Store.end` closes
+only the attempt it's given the id of: an own session's process that ends can have
+the message handed back meanwhile (`HandBackNotGot`), with another one on its way by
+then. No answer and no log line has the text.
+
 The loop first sorts out a message for a session bunki runs itself
 (`Deliverer.RunsItself`): niwa must never get one. It goes by rules of its own, in
 [core-own-sessions.md](core-own-sessions.md#messages-from-the-window).

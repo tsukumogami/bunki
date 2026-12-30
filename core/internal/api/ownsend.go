@@ -32,11 +32,12 @@ const (
 	// OwnUnsureSentence is shown when the send failed, for a message sent now
 	// and for one handed back.
 	OwnUnsureSentence = "bunki can't tell whether your message arrived. Check the conversation before you send it again."
-	// OwnDeclinedUnsureSentence is shown when it failed after the session's open
-	// requests had been declined.
+	// OwnDeclinedUnsureSentence is for a send that failed after the session's open
+	// requests had been declined. The page doesn't show it: it says what came of the
+	// message from the list.
 	OwnDeclinedUnsureSentence = "The request was declined, but bunki can't tell whether your message arrived. Check the conversation before you send it again."
-	// OwnDeclinedBehindSentence and OwnBehindSentence are shown when the message
-	// waits in the session's process for a turn that hasn't stopped.
+	// OwnDeclinedBehindSentence and OwnBehindSentence are for a message that waits in
+	// the session's process for a turn that hasn't stopped. The page doesn't show them.
 	OwnDeclinedBehindSentence = "The request was declined, but the turn hasn't stopped yet. Your message comes after it."
 	OwnBehindSentence         = "The turn hasn't stopped yet. Your message comes after it."
 )
@@ -156,9 +157,8 @@ func (s *Server) ownTask(id hostlib.DispatchID, session hostlib.SessionID, works
 //
 //  1. Whether the session can take a message at all.
 //  2. "Send when the turn ends": the text is held.
-//  3. A request or a question is open: "Decline and send" declines it, and the text
-//     is sent. A message held earlier stays held, and goes after this one's turn.
-//     Any other send is held, and declines nothing.
+//  3. A request or a question is open: the text is held, and declines nothing. Only
+//     a held message's own send declines (see sendHeldOwn).
 //  4. An interrupt: the turn in flight is stopped, and the text sent.
 //  5. The session is working, or this is a plain send and an earlier message is
 //     still held: the text is held, joined to that one. Such a send to one of
@@ -207,15 +207,13 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	defer release()
 
 	var send func(context.Context, hostlib.SessionID, string) (sessions.Sent, error)
-	switch asks := s.asksPerson(id); {
-	case asks && mode != modeDecline:
+	switch {
+	case s.asksPerson(id):
 		s.holdFor(w, r, task, text, refusal.Waiting)
 		return
-	case asks:
-		send = s.manager.DeclineAndSend
 	case mode == modeInterrupt:
 		send = s.manager.InterruptAndSend
-	case own.Working || mode == modeNow && s.isHolding(id):
+	case own.Working || s.isHolding(id):
 		s.holdFor(w, r, task, text, reasonBusy)
 		return
 	default:
@@ -225,14 +223,7 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	var no *hostlib.Refusal
 	switch {
 	case err == nil && ok:
-		res := ActResult{Result: resultDelivered, RequestDeclined: sent.Declined, Declined: []niwarun.Declined{}}
-		if sent.Behind {
-			res.Sentence = OwnBehindSentence
-			if sent.Declined {
-				res.Sentence = OwnDeclinedBehindSentence
-			}
-		}
-		writeJSON(w, res)
+		writeJSON(w, ownDelivered(sent))
 	case errors.As(err, &no) && passes(no.Reason):
 		s.holdFor(w, r, task, text, reasonBusy)
 	case errors.As(err, &no):
@@ -241,12 +232,30 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		if s.unread(r) {
 			s.handBack(task, text)
 		}
-		res := ActResult{Result: resultUnreadable, Sentence: OwnUnsureSentence, Declined: []niwarun.Declined{}}
-		if errors.Is(err, sessions.ErrDeclinedNotSent) {
-			res.Sentence, res.RequestDeclined = OwnDeclinedUnsureSentence, true
-		}
-		writeJSON(w, res)
+		writeJSON(w, ownUnsure(err))
 	}
+}
+
+// ownDelivered is the answer to a send the session's process took.
+func ownDelivered(sent sessions.Sent) ActResult {
+	res := ActResult{Result: resultDelivered, RequestDeclined: sent.Declined, Declined: []niwarun.Declined{}}
+	if sent.Behind {
+		res.Sentence = OwnBehindSentence
+		if sent.Declined {
+			res.Sentence = OwnDeclinedBehindSentence
+		}
+	}
+	return res
+}
+
+// ownUnsure is the answer to a send that failed with err, so that its text may have
+// arrived.
+func ownUnsure(err error) ActResult {
+	res := ActResult{Result: resultUnreadable, Sentence: OwnUnsureSentence, Declined: []niwarun.Declined{}}
+	if errors.Is(err, sessions.ErrDeclinedNotSent) {
+		res.Sentence, res.RequestDeclined = OwnDeclinedUnsureSentence, true
+	}
+	return res
 }
 
 // turnAway refuses text, a message to t, whose session can't take one for reason.
@@ -349,6 +358,12 @@ func (s *Server) SendOwn(ctx context.Context, id, text string) niwarun.Answer {
 		return niwarun.Answer{Outcome: niwarun.Refused, Reason: refused}
 	}
 	_, err, ok := s.tellOwn(ctx, own.ID, text, s.plain)
+	return ownAnswer(err, ok)
+}
+
+// ownAnswer is what the held store is told of a send to a session bunki runs, which
+// ended with err, or hadn't when its time was over and ok is false.
+func ownAnswer(err error, ok bool) niwarun.Answer {
 	var no *hostlib.Refusal
 	switch {
 	case !ok:

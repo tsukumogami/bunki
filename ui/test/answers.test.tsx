@@ -322,9 +322,11 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     // Where a finger can press, the arrow has room of its own and the word stays.
     ".branch:hover .state-word, .branch:has(:focus-visible) .state-word { opacity: 1; }",
     // These paint nothing on what they're on: they show what lies under a
-    // message, and a tool's own name.
+    // message, and a tool's own name. The message field, which is no button, has
+    // a darker edge.
     ".prompt:hover > .message-tools, .prompt:focus-within > .message-tools, .message:hover > .message-tools, .message:focus-within > .message-tools, .closing:hover > .message-tools, .closing:focus-within > .message-tools { opacity: 1; }",
     ".permission-line:hover > time, .permission-line:focus > time { opacity: 1; }",
+    ".message-box > .message-field:hover { border-color: var(--ink-3); }",
     ".tool-name:hover > .tool-raw, .tool-name:focus > .tool-raw { opacity: 1; }",
     ".rail-view-part:hover { color: var(--rail-ink); }",
     ".overview-find .find input:hover { border-color: var(--ink-3); }",
@@ -641,7 +643,7 @@ function notDrawn(found: Written[]): string[] {
 }
 
 test("in a low window only the page's own listed rules are let through: any other rule, property or value is refused", () => {
-  const low = "(max-height: 30rem)";
+  const other = "(max-height: 30rem)";
   const scrolls = "(max-height: 39.99rem) and (max-width: 56.24rem), (max-height: 34.99rem)";
   const read = (media: string, selector: string, declarations: string): Sheet =>
     readSheet(`${css}\n@media ${media} {\n  ${selector} {\n    ${declarations};\n  }\n}\n`, "plant.css");
@@ -655,7 +657,7 @@ test("in a low window only the page's own listed rules are let through: any othe
     "overflow: hidden", "overflow-y: hidden", "overflow-x: hidden", "clip-path: inset(50%)",
     "font-size: 0", "line-height: 0", "text-indent: -9999px", "color: transparent", "some-new-property: 1",
   ];
-  for (const media of [low, scrolls]) {
+  for (const media of [other, scrolls]) {
     for (const hide of hides) {
       for (const selector of [".permission-deny", ".conversation-foot", ".message-box"]) {
         refused(media, selector, hide);
@@ -663,15 +665,17 @@ test("in a low window only the page's own listed rules are let through: any othe
     }
   }
   // A listed rule passes whole, under its own condition and selector, and no other way.
-  const caption = ".message-box:has(.send-mode) > .label";
-  const away = "position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset(50%)";
-  assert.doesNotThrow(() => read(low, caption, away));
-  refused(scrolls, caption, away);
-  refused(low, ".message-box > .label", away);
-  refused(low, `${caption},\n  .permission-deny`, away);
-  refused(low, caption, `${away};\n    color: transparent`);
-  assert.doesNotThrow(() => read(low, ".message-box textarea", "height: 2.25rem"));
-  refused(low, ".message-box textarea", "height: 0.25rem");
+  const field = ".message-field textarea";
+  const fewer = "max-height: calc(45vh - 112px)";
+  assert.doesNotThrow(() => read(scrolls, field, fewer));
+  refused(other, field, fewer);
+  refused(scrolls, ".message-box textarea", fewer);
+  refused(scrolls, `${field},\n  .permission-deny`, fewer);
+  refused(scrolls, field, `${fewer};\n    color: transparent`);
+  refused(scrolls, field, "max-height: calc(5vh - 112px)");
+  const room = "flex: none;\n    height: 2.5rem;\n    content: \"\"";
+  assert.doesNotThrow(() => read(scrolls, ".conversation-foot::after", room));
+  refused(other, ".conversation-foot::after", room);
 });
 
 test("in the dark setting only the shadow of a box before or after what floats may change", () => {

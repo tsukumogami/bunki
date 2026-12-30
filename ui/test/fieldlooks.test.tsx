@@ -2,10 +2,6 @@
 // text, a round choice and a tick box. Each has the page's colours on every view
 // of views.tsx, in pairs of contrast.json, which npm run contrast holds to
 // their floors. A check of ui/src finds one that no view draws.
-//
-// The two round choices over the message box are left out, by name, until
-// bunki#618 takes them away and this exemption with them. No other may have that
-// name, and the check fails once nothing in ui/src does.
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,10 +26,6 @@ const css = readFileSync(STYLES, "utf8");
 const tokens = readTokens(readFileSync(TOKENS, "utf8"), TOKENS);
 const colours = { light: resolveColours(tokens, "light", TOKENS), dark: resolveColours(tokens, "dark", TOKENS) };
 const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
-
-// LEFT_OUT is the name of the two round choices over the message box, which
-// bunki#618 removes.
-const LEFT_OUT = "send-mode";
 
 function drawn(view: ReactElement, place: Place = "main"): El {
   const inPlace =
@@ -209,7 +201,7 @@ function choiceProblems(on: Page, e: El): string[] {
 }
 
 const hinted = pages.flatMap(([name, root]) => all(root).filter((e) => e.attrs.has("placeholder")).map((e): [string, El] => [name, e]));
-const choices = pages.flatMap(([name, root]) => all(root).filter((e) => isChoice(e) && e.attrs.get("name") !== LEFT_OUT).map((e): [string, El] => [name, e]));
+const choices = pages.flatMap(([name, root]) => all(root).filter((e) => isChoice(e)).map((e): [string, El] => [name, e]));
 
 const problemsOf = (found: [string, El][], check: (on: Page, e: El) => string[], on: Page) => [...new Set(found.flatMap(([name, e]) => check(on, e).map((p) => `${name}: ${p}`)))];
 
@@ -329,32 +321,11 @@ function notDrawn(found: Written[]): string[] {
   return found.flatMap((w) => (vague(w) ? [`${w.where}: this ${w.tag} can't be told from another`] : fieldsDrawn.some((e) => is(w, e)) ? [] : [`${w.where}: no view draws this ${w.tag}`]));
 }
 
-const isLeftOut = (w: Written) => w.said.get("name") === LEFT_OUT;
-
-// leftOutProblems is what's wrong with the two that are left out: they're one
-// input of MessageBox.tsx, which its option(...) draws once for each call.
-function leftOutProblems(sources: [string, string][]): string[] {
-  const inputs = sources.flatMap(([file, source]) => written(file, source)).filter(isLeftOut);
-  if (inputs.length === 0) {
-    return [`nothing is named ${LEFT_OUT} now, so take it out of this check`];
-  }
-  const files = inputs.map((w) => `${w.where.replace(/:\d+$/, "")} ${w.said.get("type")}`);
-  const calls = sources.filter(([file]) => file === "src/MessageBox.tsx").flatMap(([, source]) => [...source.matchAll(/\boption\(([^,)]*),/g)].map((m) => m[1]));
-  const is = `${files.join(", ")} for ${calls.join(", ")}`;
-  return is === 'src/MessageBox.tsx radio for "hold", "interrupt"' ? [] : [`only the two over the message box may be named ${LEFT_OUT}, and these are: ${is}`];
-}
-
-test("every field with example text, round choice and tick box in ui/src is on a view, but for the two over the message box while they're there", () => {
+test("every field with example text, round choice and tick box in ui/src is on a view", () => {
   const sources = readdirSync("src").filter((f) => f.endsWith(".tsx")).map((f): [string, string] => [join("src", f), readFileSync(join("src", f), "utf8")]);
-  const found = sources.flatMap(([file, source]) => written(file, source)).filter((w) => !isLeftOut(w));
+  const found = sources.flatMap(([file, source]) => written(file, source));
   assert.ok(found.length >= 6, `only ${found.length} were read`);
   assert.deepEqual(notDrawn(found), []);
-
-  assert.deepEqual(leftOutProblems(sources), []);
-  const box = (from: string, to: string) => leftOutProblems(sources.map(([file, source]) => [file, file === "src/MessageBox.tsx" ? source.replace(from, to) : source])).join("\n");
-  assert.match(leftOutProblems([...sources, ["src/Plant.tsx", `export const P = () => <input type="checkbox" name="${LEFT_OUT}" />;`]]).join("\n"), /only the two .*src\/Plant\.tsx checkbox/);
-  assert.match(box('{option("hold",', '{option("later", "Later")}\n{option("hold",'), /only the two .*"later", "hold", "interrupt"/);
-  assert.match(box(`name="${LEFT_OUT}"`, 'name="other"'), /nothing is named send-mode now/);
 
   const plant = (jsx: string) => notDrawn(written("src/Plant.tsx", `export const P = () => <div className="plant">${jsx}</div>;`)).length;
   assert.equal(plant('<input type="checkbox" id="planted" />'), 1);

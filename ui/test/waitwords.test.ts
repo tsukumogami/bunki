@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 const src = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 
-test("the permission and hand-off sentences name a session", () => {
+test("the permission, message box and hand-off sentences are the agreed ones", () => {
   const want: Record<string, string[]> = {
     "HandOffNotice.tsx": [
       "This session is waiting on a permission request.",
@@ -16,7 +16,7 @@ test("the permission and hand-off sentences name a session", () => {
       "This session is waiting on a dialog.",
       "Answer it in the session's own terminal.",
     ],
-    "MessageBox.tsx": ["The session is waiting on you. Sending now would decline what it's waiting on."],
+    "MessageBox.tsx": ["Send when this turn ends. It's waiting on you.", "Sending declines the request.", "Sending turns the question down."],
     "PermissionCard.tsx": ["This session is no longer listed."],
     "TaskList.tsx": ["bunki can't receive permission requests right now, so each session's requests stay in its own terminal."],
   };

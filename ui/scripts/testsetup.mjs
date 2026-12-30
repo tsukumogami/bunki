@@ -21,7 +21,14 @@ import { Worker } from "node:worker_threads";
 const started = process.env.BUNKI_TEST_STARTED;
 const runner = Number(process.env.BUNKI_TEST_RUNNER);
 if (started !== undefined) {
-  writeFileSync(join(started, String(process.pid)), basename(fileURLToPath(import.meta.url)));
+  const bundle = basename(fileURLToPath(import.meta.url));
+  writeFileSync(join(started, String(process.pid)), bundle);
+  // A file that ends by itself after its time limit says so.
+  process.on("exit", () => {
+    if (process.uptime() * 1000 > Number(process.env.BUNKI_TEST_LIMIT)) {
+      writeFileSync(join(started, `late-${process.pid}`), bundle);
+    }
+  });
 }
 
 // A test process whose runner is gone has nobody left to stop it, so it ends
@@ -77,6 +84,20 @@ function field(value, name) {
 const isNode = (value) =>
   isObject(value) && typeof field(value, "nodeType") === "number" && typeof field(value, "nodeName") === "string";
 
+// behind gives what a property holds. It runs a getter of the value's own, as
+// node does when it writes the value out.
+function behind(value, key) {
+  const found = Object.getOwnPropertyDescriptor(value, key);
+  if (found?.get === undefined || !found.enumerable) {
+    return found?.value;
+  }
+  try {
+    return value[key];
+  } catch {
+    return undefined;
+  }
+}
+
 function holdsElement(...values) {
   const seen = new Set(values.filter(isObject));
   for (const value of seen) {
@@ -94,7 +115,7 @@ function holdsElement(...values) {
       continue;
     }
     for (const key of Reflect.ownKeys(value)) {
-      const held = Object.getOwnPropertyDescriptor(value, key)?.value;
+      const held = behind(value, key);
       if (isObject(held)) seen.add(held);
     }
   }
