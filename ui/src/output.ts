@@ -3,8 +3,8 @@ import { turned } from "./commandVerbs";
 import type { CallFact } from "./types";
 
 // What the Output tab reads and says of one call (OutputTab.tsx draws it).
-// bunki-core reads a call's text from the session's record each time it's asked,
-// and nothing here keeps it.
+// bunki-core reads a call's text from the session's record, or for an agent's call from
+// the agent's, each time it's asked, and nothing here keeps it.
 
 export const CALL_STATUSES = ["ok", "no_result", "record_gone", "not_in_record", "unreadable"] as const;
 
@@ -69,7 +69,7 @@ export async function getCall(fetchFn: Fetch, session: string, call: string, age
 }
 
 // NOT_LISTED is the page's own status for a call of a session or an agent that bunki-core
-// no longer has. It says nothing of the record: bunki-core didn't look for it.
+// no longer has. That answer doesn't tell whether the record is gone.
 export const NOT_LISTED = "not_listed";
 
 export const SENTENCES = {

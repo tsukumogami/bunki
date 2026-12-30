@@ -1410,8 +1410,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
 - Back on a session, the open row is there before its conversation has come. Until then a call
   that had no end may have ended or still run, so with no result the tab says what it says
   while reading, and the list says nothing of the call. The same goes for an agent's call until
-  the list of agents and the agent's conversation have come. `unsure` is "unread" then, and
-  "left" for a running call that the page no longer holds.
+  the list of agents and the agent's conversation have come. While the session or the agent is
+  at work, `unsure` is "unread" then, and "left" once the page no longer holds the open row.
   Once a read of the conversation has failed, no call is said to run or to be read, as in its
   rows (`conversationFailed`).
 - The page holds at most the latest 200 calls of a burst, so an open row can lose its first
@@ -1479,7 +1479,7 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
 - "Try again" is there only when another try can help: for `unreadable`, and when no answer
   came. A status the page doesn't know gets a sentence too. When bunki-core has no such
   session or agent any more (a 404), the tab says that it's no longer listed (`NOT_LISTED`),
-  and not that the record is gone, which only `record_gone` says: nobody looked for it. For
+  and not that the record is gone, which only `record_gone` says: a 404 doesn't tell. For
   an agent's call every sentence that names a record names the agent's, since that's the one
   that was read.
 - What had the focus and goes (that button, a text's box, the way back, a name of the
