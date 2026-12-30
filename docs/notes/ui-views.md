@@ -168,7 +168,8 @@ it, `ui/test/waitingscreen.test.tsx` the drawing.
 ### A press after something moved
 
 `useSettle` (`ui/src/settle.tsx`), which App calls once, guards every button that
-carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines, both kinds of Copy,
+carries `settles("...")`: the rows, a branch's toggle, the entries, the workspaces' lines, the
+agents' rows with All agents, both kinds of Copy,
 the message box's arrow, the buttons under a message that waits,
 the three dots of a conversation's header, which can come where an entry of Overview was pressed, and
 Show all and Show less of a text that's cut (`CutText.tsx`). Give a new
@@ -177,7 +178,8 @@ screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), jud
 when the press began. It covers any such button, not just the one under the
 pointer.
 
-A row, a toggle, an entry of Overview or a workspace's line (`AT_ONCE`) that arrives waits only where
+A row, a toggle, an entry of Overview, a workspace's line, an agent's row or All agents
+(`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
 press there may be meant for that one. Only buttons count, no link or text field, but for
 one case: a link takes no click by pointer where a button under a waiting message stood
@@ -200,8 +202,11 @@ A message's Copy is guarded too: the second click of a double-click on a session
 Overview would otherwise copy the message that came under it. There's one Copy for each
 message, and measuring them all on every scroll costs more the longer the conversation,
 so the guard finds the first one in view by halving and measures only those in view.
-That holds as long as they stand one under the other in the page's order and none is in a
-closed or hidden part, where it has no place.
+It does that once for the conversation and once for the pane's body (`.pane-body`), since
+an open agent has messages of its own beside the conversation's. In each of the two it
+holds as long as they stand one under the other in the page's order and none is in a
+closed or hidden part, where it has no place. Messages in a third column that scrolls by
+itself, or side by side in one, need a halving of their own in `places()`.
 
 A Copy the person scrolls into view takes a press at once. Copy in the hand-off notice is
 guarded wherever the notice stands: `HandOffNotice` gives it a name of its own when it's
@@ -1602,9 +1607,12 @@ what its call alone tells, but for a call that's done: "Can't tell" while the li
 can't be read or the connection is lost, and neither word nor shape while the first
 list is on its way. It has none either while the list is read again for an agent last
 seen at work. A list that was read but has no single agent for a call keeps the call's
-own "Finished". That's so when the agent has no record, when the call's result shares
-its line with another's, or when the record of the agent that made the call can't be
-read.
+own "Finished". That's so when the agent has no record, when two agents name the same
+call, and when the agent was cut from a list that's too long. An agent's own small file
+names its call. Only where it names none, as for an agent started under a name, or can't
+be read, is the call found through its result instead, and then there's no agent for it
+either when the result shares its line with another's or the record of the agent that made
+the call can't be read.
 
 The row has the agents read only while it's in view (`ui/src/inView.ts`) and the pane
 doesn't cover the conversation. It draws itself alone, and only when its own agent

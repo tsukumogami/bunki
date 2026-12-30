@@ -5,6 +5,7 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
+import { TALK_POLL_MS } from "../src/agentTalk";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { COPY_FAILED } from "../src/HandOffNotice";
@@ -1790,6 +1791,192 @@ test("only the Copy buttons in view are measured, however many messages there ar
     },
     says(300),
   );
+});
+
+// Beside is session one's conversation and an agent's beside it, each with Copy
+// buttons a row lower than the last, and with some of them scrolled over the
+// window's top.
+interface Beside {
+  said: number;
+  above: number;
+  told: number;
+  over: number;
+}
+
+class TwoColumns {
+  // told is what the agent's conversation holds.
+  told: { id: string; kind: string; text: string }[] = [];
+  constructor(
+    readonly page: Page,
+    private readonly at: Beside,
+  ) {
+    says(at.said)(page);
+    this.tell(at.told);
+    const { fetch } = page;
+    const both: Fetch = async (input, init) => {
+      if (input === "/api/tasks/one/agents") {
+        return reply({ schema: "bunki.agents/v1", task: { id: "one", name: "one" }, status: "read", agents: [{ id: "a1", name: "check the readers", call: "c1", state: "working" }] });
+      }
+      if (input.startsWith("/api/tasks/one/agents/a1/conversation")) {
+        return reply({ schema: "bunki.agent/v1", task: { id: "one", name: "one" }, agent: "a1", status: "ok", start: "0", end: "1", earlier: false, items: this.told });
+      }
+      return fetch(input, init);
+    };
+    Reflect.set(page, "fetch", both);
+    const rect = page.rect.bind(page);
+    // The agents' one row is where the agent's first Copy in view comes.
+    page.rect = (el) => (el.hasClass("agent-row") ? this.place(0, 900, 1200) : el.hasClass("message-copy") ? this.copyRect(el) : rect(el));
+  }
+
+  tell(count: number): void {
+    this.told = Array.from({ length: count }, (_, i) => ({ id: `t${i}`, kind: "message", text: `Told ${i}.` }));
+  }
+
+  private place(top: number, left: number, right: number) {
+    return { top, bottom: top + ROW, left, right };
+  }
+
+  private copyRect(el: FakeElement) {
+    const inAgent = el.closest(".pane-body") !== null;
+    const at = ((inAgent ? this.agents() : this.conversations()) as unknown[]).indexOf(el);
+    return inAgent ? this.place((at - this.at.over) * ROW, 900, 1200) : this.place(at * ROW - (this.page.column()?.scrollTop ?? 0), 400, 800);
+  }
+
+  agents(): FakeElement[] {
+    return this.page.copies().filter((e) => e.closest(".pane-body") !== null);
+  }
+
+  conversations(): FakeElement[] {
+    return this.page.copies().filter((e) => e.closest(".pane-body") === null);
+  }
+
+  inView(copies: FakeElement[]): FakeElement[] {
+    return copies.filter((e) => this.page.rect(e).bottom > 0 && this.page.rect(e).top < VIEW);
+  }
+
+  // ready opens session one and scrolls its conversation, and gives the agent's row.
+  async ready(): Promise<FakeElement> {
+    const { page, at } = this;
+    await page.clickAt(TOP + ROW / 2);
+    assert.equal(page.opened(), "one");
+    const column = page.column() as FakeElement;
+    column.scrollTop = at.above * ROW;
+    await page.send(column, ["scroll"]);
+    page.now += 5000;
+    const row = page.find((e) => e.hasClass("agent-row"))[0];
+    assert.ok(row, "the pane lists the agent");
+    return row;
+  }
+}
+
+async function withAgent(t: TestContext, at: Beside, body: (columns: TwoColumns) => Promise<void>): Promise<void> {
+  let columns: TwoColumns | undefined;
+  Reflect.set(window, "innerWidth", 1600);
+  try {
+    await withPage(
+      t,
+      () => body(columns as TwoColumns),
+      (page) => {
+        columns = new TwoColumns(page, at);
+      },
+    );
+  } finally {
+    Reflect.deleteProperty(window, "innerWidth");
+  }
+}
+
+const DOUBLE: Record<string, Beside> = {
+  "the conversation scrolled further": { said: 300, above: 150, told: 60, over: 0 },
+  "the agent scrolled further": { said: 60, above: 3, told: 40, over: 12 },
+};
+
+for (const [how, at] of Object.entries(DOUBLE)) {
+  test(`the second click of a double-click on an agent's row copies none of its messages, with ${how}`, async (t) => {
+    await withAgent(t, at, async (columns) => {
+      const { page } = columns;
+      const row = await columns.ready();
+      const { top } = page.rect(row);
+      await page.press(row, "a click");
+      const copy = columns.agents()[at.over] as FakeElement;
+      assert.equal(page.rect(copy).top, top, "a Copy came where the row was");
+      await page.press(copy, "a click");
+      assert.deepEqual(copied, []);
+      page.now += SETTLED;
+      await page.press(copy, "a click");
+      assert.deepEqual(copied, [`Told ${at.over}.`]);
+    });
+  });
+}
+
+// Each has new messages come below, which move nothing. more brings them.
+const UNMOVED: Record<string, { at: Beside; more: (columns: TwoColumns) => Promise<void>; copy: (columns: TwoColumns) => FakeElement | undefined; text: string }> = {
+  "in the conversation, with the agent scrolled further": {
+    at: { said: 14, above: 3, told: 15, over: 12 },
+    more: async ({ page }) => {
+      page.said = [...page.said, { id: "m14", kind: "message", text: "Message 14." }, { id: "m15", kind: "message", text: "Message 15." }];
+      await page.refresh();
+    },
+    copy: (columns) => columns.conversations()[5],
+    text: "Message 5.",
+  },
+  "in the agent, with the conversation scrolled further": {
+    at: { said: 50, above: 15, told: 49, over: 12 },
+    more: async (columns) => {
+      columns.tell(51);
+      await act(async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, TALK_POLL_MS));
+      });
+      await settle();
+    },
+    copy: (columns) => columns.agents()[14],
+    text: "Told 14.",
+  },
+};
+
+for (const [where, { at, more, copy, text }] of Object.entries(UNMOVED)) {
+  test(`a Copy that didn't move takes a click right after new messages, ${where}`, async (t) => {
+    await withAgent(t, at, async (columns) => {
+      const { page } = columns;
+      await page.press(await columns.ready(), "a click");
+      page.now += 5000;
+      const before = page.copies().length;
+      const button = copy(columns) as FakeElement;
+      const { top } = page.rect(button);
+      assert.ok(top > 0 && top < VIEW, "it's in view");
+      await more(columns);
+      assert.equal(page.copies().length, before + 2, "two more messages came");
+      assert.ok(copy(columns) === button && page.rect(button).top === top, "and moved nothing");
+      await page.press(button, "a click");
+      assert.deepEqual(copied, [text]);
+    });
+  });
+}
+
+test("only the Copy buttons in view are measured with an agent beside the conversation, and each has a name of its own", async (t) => {
+  await withAgent(t, { said: 300, above: 150, told: 200, over: 100 }, async (columns) => {
+    const { page } = columns;
+    await page.press(await columns.ready(), "a click");
+    const names = page.copies().map((e) => e.getAttribute("data-settles"));
+    assert.equal(names.length, 500);
+    assert.equal(new Set(names).size, 500, "no two share a name");
+    const measured = new Map<FakeElement, number>();
+    const rect = page.rect;
+    page.rect = (el) => {
+      if (el.hasClass("message-copy")) {
+        measured.set(el, (measured.get(el) ?? 0) + 1);
+      }
+      return rect(el);
+    };
+    await page.send(page.column() as FakeElement, ["scroll"]);
+    page.rect = rect;
+    for (const copies of [columns.conversations(), columns.agents()]) {
+      const seen = columns.inView(copies);
+      assert.ok(seen.length > 0 && seen.every((e) => measured.has(e)), "those in view are");
+      const times = copies.reduce((sum, e) => sum + (measured.get(e) ?? 0), 0);
+      // Halving finds each column's first in view, and one past the edge ends its walk.
+      assert.ok(times <= seen.length + Math.ceil(Math.log2(copies.length)) + 1, `${times} of ${copies.length} were measured`);
+    }
+  });
 });
 
 // Views stands in for the browser's IntersectionObserver over a window HEIGHT
