@@ -538,9 +538,9 @@ func TestAgentsRefusedBesideAnotherResult(t *testing.T) {
 	h.want(true, map[string]string{"one": "unknown"})
 }
 
-// Nothing in the session's record ends an agent that's at work by its own, also not
-// the harness's message that it rests or a text that looks like it. And no such
-// message is needed: it can come late or never.
+// The harness's message that an agent rests isn't read, nor is a text that looks like
+// it. So it can't end an agent that's at work by its own record, and it isn't needed
+// to end one: it can come late or never.
 func TestAgentsNamedAreEndedByTheirOwnRecordAlone(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("one", 1, 9, named("one"))
