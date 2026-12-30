@@ -52,7 +52,8 @@ function need(id: string): Need {
 interface Page {
   root: FakeElement;
   // needs is what koto's list holds, and down says that bunki-core can't be reached.
-  core: { needs: Need[]; down: boolean; press: () => Response | Promise<Response> };
+  // posts counts the answers the page sent, those that met a lost connection too.
+  core: { needs: Need[]; down: boolean; press: () => Response | Promise<Response>; posts: number };
   // click presses a button at a time, now unless it's given, and more than once in a row.
   click: (name: string, at?: number, times?: number) => Promise<void>;
   // read runs the page's next reads, which it otherwise makes some seconds later.
@@ -76,7 +77,7 @@ function byClass(root: FakeElement, name: string): FakeElement[] {
 // and those of more than a minute, such as the longest a press may take, not at all.
 async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: Page) => Promise<void>): Promise<void> {
   const session: TaskEntry = { id: "lead", name: "lead", created: "2026-11-30T10:00:00Z", agent: "claude", workspace_root: WS, mark: "working", ...lead };
-  const core: Page["core"] = { needs, down: false, press: () => reply(200, ANSWERED) };
+  const core: Page["core"] = { needs, down: false, press: () => reply(200, ANSWERED), posts: 0 };
   const answers: Fetch = withNeeds(
     async (input, init) => {
       if (input.endsWith("/answer")) {
@@ -98,7 +99,12 @@ async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: P
     },
     () => core.needs,
   );
-  const fetchFn: Fetch = (input, init) => (core.down ? Promise.reject(new TypeError("no connection")) : answers(input, init));
+  const fetchFn: Fetch = (input, init) => {
+    if (input.endsWith("/answer") && init?.method === "POST") {
+      core.posts++;
+    }
+    return core.down ? Promise.reject(new TypeError("no connection")) : answers(input, init);
+  };
 
   const { setTimeout: timeout, setInterval: interval } = globalThis;
   const once: (() => void)[] = [];
@@ -142,6 +148,15 @@ async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: P
   }
 }
 
+// sendAgain presses what sends the answer again after the end called name: Try again, or an
+// option and then the button that sends it, when picking it brings that one.
+async function sendAgain(page: Page, name: string): Promise<void> {
+  await page.click(name === "not recorded" ? "Try again" : "Approve");
+  if (elements(page.root).some((e) => e.localName === "button" && e.textContent === "Send the answer")) {
+    await page.click("Send the answer");
+  }
+}
+
 async function answer(page: Page, end: Page["core"]["press"]): Promise<void> {
   page.core.press = end;
   await page.click("Approve");
@@ -160,7 +175,7 @@ function headed(root: FakeElement): [string, string, number] {
 
 // goldMarks is how many marks of the card's heading are the gold one.
 const goldMarks = (root: FakeElement) => byClass(byClass(root, "waiting-card-heading")[0] as FakeElement, "mark-gold").length;
-// buttonsOf is every button of the one card but its heading, by what it says.
+// cardButtons is every button of the one card but its heading, and buttonsOf what they say.
 const cardButtons = (root: FakeElement) => elements(byClass(root, "waiting-card")[0] as FakeElement).filter((e) => e.localName === "button" && !e.hasClass("waiting-card-heading"));
 const buttonsOf = (root: FakeElement) => cardButtons(root).map((e) => e.textContent);
 // offButtons is the ones among them that take no press.
@@ -230,6 +245,11 @@ test("while the connection is lost a card that says what came of an answer isn't
       await page.read();
       assert.match(said(page.root), says);
       assert.deepEqual(buttonsOf(page.root), BUTTONS[name], `${name}: its buttons stay`);
+      if (name !== "not sent") {
+        const before = page.core.posts;
+        await sendAgain(page, name);
+        assert.equal(page.core.posts, before, `${name}: a press sends nothing while the connection is lost`);
+      }
       assert.deepEqual(offButtons(page.root), buttonsOf(page.root).filter((b) => b === "Try again" || b === "Approve"), `${name}: none that sends or picks an answer takes a press`);
       const [card, heading, marks] = headed(page.root);
       assert.equal(card, "waiting", name);
@@ -241,8 +261,39 @@ test("while the connection is lost a card that says what came of an answer isn't
       const [back, state, mark] = headed(page.root);
       assert.deepEqual([back, mark, goldMarks(page.root)], ["waiting", 1, 1], `${name}: the gold mark is back with the connection`);
       assert.deepEqual(offButtons(page.root), [], `${name}: every button takes a press again`);
+      if (name === "not sent") {
+        return;
+      }
+      page.core.press = () => reply(200, ANSWERED);
+      const before = page.core.posts;
+      await sendAgain(page, name);
+      assert.equal(page.core.posts, before + 1, `${name}: and a press sends the answer once`);
+      assert.match(said(page.root), /^You answered "Approve"\./, name);
       assert.ok(state.includes(WAITING_ON_YOU), `${name}: ${state}`);
     });
+  }
+});
+
+test("a session that takes no messages has its name alone over an answer that didn't get through, with what became of it and the buttons", async () => {
+  // Before an answer such a card is headed by the session's state, which isn't Waiting on you.
+  const leads: [Partial<TaskEntry>, RegExp][] = [
+    [{ can_message: false }, /^ Can't tell lead/],
+    [{ can_message: false, message_reason: "instance-gone" }, /^ Session gone lead/],
+  ];
+  for (const [lead, state] of leads) {
+    for (const { name, end, says } of STILL_OPEN) {
+      await onWaiting(lead, [need("q1")], async (page) => {
+        assert.match(headed(page.root)[1], state);
+        await answer(page, end);
+        await page.read();
+        const [card, heading, marks] = headed(page.root);
+        assert.deepEqual([card, marks], ["waiting", 0], name);
+        assert.match(heading, /^lead/, "the name comes first, and how long it has waited may follow");
+        assert.match(said(page.root), says, `${name}: the card says what became of the answer`);
+        assert.deepEqual(buttonsOf(page.root), BUTTONS[name], `${name}: and has its buttons`);
+        assert.deepEqual(offButtons(page.root), [], `${name}: each takes a press`);
+      });
+    }
   }
 });
 
