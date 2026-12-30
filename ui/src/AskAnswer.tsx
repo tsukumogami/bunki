@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useContext, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { noMore, notSentChanged, notSentGone, notSentNow, quoted, saidOf, SENDING } from "./answerWords";
 import type { AskedText, AskState } from "./askStates";
+import { MenuOpen } from "./covered";
 import { useEscape } from "./escapeKey";
 import type { ShownText } from "./types";
 
@@ -153,7 +154,10 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
       to({ answer: confirming.before });
     }
   };
-  useEscape(confirms, cancel);
+  // While a menu of the title bar is open, Escape closes that. A list laid over the
+  // page takes its Escape before this one hears it (Frame.tsx).
+  const menuOpen = useContext(MenuOpen);
+  useEscape(confirms && !menuOpen, cancel);
   // A confirmation that's withdrawn, not by a press, takes Cancel and the focus with it.
   const confirmed = useRef(false);
   useLayoutEffect(() => {

@@ -524,6 +524,60 @@ test("Escape takes the confirmation back and sends nothing, and the Waiting scre
   });
 });
 
+// escape presses Escape once, held long enough to repeat, and lets it go.
+async function escape(): Promise<void> {
+  for (const event of [{ key: "Escape" }, { key: "Escape", repeat: true }]) {
+    await act(async () => {
+      dom.document.dispatchEvent(new FakeEvent("keydown", event));
+    });
+    await settle();
+  }
+  await act(async () => {
+    dom.document.dispatchEvent(new FakeEvent("keyup", { key: "Escape" }));
+  });
+}
+
+test("with the workspace's menu open over a confirmation, one Escape closes the menu and the next takes the answer back", async () => {
+  const core = new FakeCore();
+  await inWorkspace(core, async (root) => {
+    await openWaiting(root);
+    await press(root, "Approve");
+    const asking = place(root);
+    await click(byClass(root, "topbar-workspace")[0], "the workspace in the title bar");
+    assert.equal(byClass(root, "workspace-menu").length, 1);
+    await escape();
+    assert.equal(byClass(root, "workspace-menu").length, 0);
+    assert.equal(place(root), asking, "the confirmation stays");
+    assert.ok(focusAt !== button(root, "Approve"), "the focus isn't taken to the card");
+    await escape();
+    assert.equal(place(root), "ApproveSend back");
+    assert.equal(core.bodies.length, 0);
+  });
+});
+
+test("with the list laid over a confirmation, one Escape puts the list away and the next takes the answer back", async () => {
+  const core = new FakeCore();
+  Reflect.set(window, "innerWidth", 600);
+  try {
+    await drawn(<App fetchFn={core.fetch} />, async (root) => {
+      await click(byClass(root, "icon-item").find((e) => byClass(e, "icon-word")[0]?.textContent === "Waiting"), "the icon bar's Waiting");
+      await press(root, "Approve");
+      const asking = place(root);
+      await click(byClass(root, "rail-fold")[0], "the fold button");
+      assert.ok(byClass(root, "tasks")[0]?.hasClass("over"));
+      await escape();
+      assert.ok(!byClass(root, "tasks")[0]?.hasClass("over"));
+      assert.equal(place(root), asking, "the confirmation stays");
+      assert.ok(focusAt !== button(root, "Approve"), "the focus isn't taken to the card");
+      await escape();
+      assert.equal(place(root), "ApproveSend back");
+      assert.equal(core.bodies.length, 0);
+    });
+  } finally {
+    Reflect.deleteProperty(window, "innerWidth");
+  }
+});
+
 test("one confirmation is open at a time: choosing on another question closes the first and sends nothing", async () => {
   const core = new FakeCore();
   core.needs = [need("lead/q1"), need("lead/q2")];

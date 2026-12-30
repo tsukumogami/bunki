@@ -377,7 +377,8 @@ Space. Control with K, or Command with K on a Mac, goes to the search over the l
 and brings the list back first if it's folded. The same with B folds the list and brings it back.
 Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
 card beside a session is put away first, then the menu under the workspace's name, then a list laid
-over the page, then the menu in a conversation's header is closed, then a search is emptied, or a
+over the page, then the menu in a conversation's header is closed or an answer that waits to be confirmed is taken
+back, then a search is emptied, or a
 pane in the conversation's place gives it back. While bunki asks whether to remove a session, Escape keeps the session, Tab keeps to
 the two answers and the two keys do nothing. While the session is being removed, Escape still puts
 away a card beside a session, the workspace's menu, or a list or a pane laid over the page, but it doesn't close the
@@ -398,6 +399,8 @@ question, empty a search or go back to the summary.
 - test: `ui/test/keys.test.tsx` "in a prompt that has to be answered first, neither key does anything" 1f024d4a3285
 - test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" 7f747bc44c50
 - test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed" bf4bedde8ca8
+- test: `ui/test/answerask.test.tsx` "with the workspace's menu open over a confirmation, one Escape closes the menu and the next takes the answer back" eb1963c6ff6f
+- test: `ui/test/answerask.test.tsx` "with the list laid over a confirmation, one Escape puts the list away and the next takes the answer back" 4dceea977323
 
 ### use-the-macos-menu
 
