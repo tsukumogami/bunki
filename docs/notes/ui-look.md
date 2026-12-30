@@ -71,9 +71,9 @@ the rail has a pair of its own, `--rail-selected-hover` and
 `--rail-selected-press`, its own fill mixed with a little of the ink, so it stays
 apart from the other rows. What else is chosen around the sheet, which is an
 entry at the top of the list or in the icon bar, Tree or Flat and the pane's tab,
-turns a little further while pressed, to `--rail-current-press`. The grey number
+turns to `--rail-current-press` while pressed, which goes a little further in dark. The grey number
 of Waiting on you turns to the ink with it, in the list and in the icon bar, since
-it would fall under 4.5 to 1 on that fill in dark. The word Stuck turns to `--rail-danger-lit` on those two. The open row
+it would fall under 4.5 to 1 on that fill in dark. The word Stuck turns to `--rail-danger-lit` on the selected row's two fills. The open row
 of what a session ran has `--open-hover` and `--open-press`. Each surface
 names its own pair near the top of the file; a control with a fill of its own
 names one too. Each text or mark colour drawn on those fills needs a pair in

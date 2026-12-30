@@ -34,8 +34,8 @@
 }
 
 /* What else is chosen around the sheet (the list's own entries, the icon bar's,
- * Tree or Flat and the pane's tab) turns a little further than a selected row
- * while it's pressed. */
+ * Tree or Flat and the pane's tab) turns a little further in dark than a selected
+ * row while it's pressed. */
 .tasks .current {
   --hover: var(--rail-selected-hover);
   --press: var(--rail-current-press);

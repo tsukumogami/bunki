@@ -700,7 +700,8 @@ export function useReadingPlace(
   // button to the newest end doesn't lie over it. In a commit that brings el it has
   // to come after hold, which would take el for something new above what's being read
   // and move the view on by its height. The view is then held where this leaves it,
-  // so what arrives next doesn't take the person away from el.
+  // so an el taller than the view stays as more arrives. One that fits is pushed
+  // down by what arrives after it.
   const show = useCallback((el: HTMLElement) => {
     const part = column.current;
     // Most of the tests' pages lay nothing out.

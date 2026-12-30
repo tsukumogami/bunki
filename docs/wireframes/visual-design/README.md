@@ -74,7 +74,8 @@ pair of fills (`--main-hover` and `--main-press`, `--rail-hover` and
 `--rail-press`), and so do each filled button and the rail's selected row
 (`--rail-selected-hover` and `--rail-selected-press`), which still reads as
 selected then. The list's own entries, Tree or Flat and the pane's tab, where one is
-chosen, turn a little further while pressed (`--rail-current-press`). In dark the red of Stuck is a little lighter on those two
+chosen, turn a little further in dark while pressed (`--rail-current-press`). In dark
+the red of Stuck is a little lighter on the selected row's two fills
 (`--rail-danger-lit`), or it would be too faint to read. A link in running text takes no fill: its underline thickens
 under the pointer, and it turns to the text's ink while it's pressed.
 
