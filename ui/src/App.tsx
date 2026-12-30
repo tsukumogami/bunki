@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { AGENTS_TAB, AgentsHere, useAgentsHere } from "./agentsHere";
+import { AgentsTab } from "./AgentsTab";
 import {
   answerQuestion,
   getChanges,
@@ -41,6 +43,7 @@ import type { RailViewStore } from "./railView";
 import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, WORKSPACES, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { StepsTab } from "./StepsTab";
+import { STEPS_TAB } from "./SidePane";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, SetupItem, Workspaces } from "./types";
@@ -1177,7 +1180,10 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           onRefused,
         };
 
+  const agents = useAgentsHere(choosing ? null : selected, selectedName, lost, fetchFn, onRefused);
+
   return (
+    <AgentsHere value={agents}>
     <Frame
       root={root ?? null}
       storage={frameStorage}
@@ -1186,7 +1192,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       pane={
         choosing || selected === null
           ? undefined
-          : { session: selected, tabs: [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+          : { session: selected, tabs: [{ name: AGENTS_TAB, label: "Agents", draw: () => <AgentsTab /> }, { name: STEPS_TAB, label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
       }
       items={items}
       top={
@@ -1272,6 +1278,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           state={conversationState}
           earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
           steps={steps}
+          onToolsShown={agents?.shown.setRanShown}
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
@@ -1340,5 +1347,6 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         />
       </div>
     </Frame>
+    </AgentsHere>
   );
 }

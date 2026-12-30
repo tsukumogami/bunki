@@ -8,6 +8,7 @@ import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
 import { pressed } from "./keys";
 import { FoldButton, IconBar, ListMenu, type MenuItem } from "./Menu";
+import { OpenPane } from "./paneContext";
 import { PANE, USUAL_PANE, paneOf, pressPane, readPane, writePane, type Covering, type PaneChoice } from "./paneShape";
 import { PaneButton, SidePane, type PaneTab } from "./SidePane";
 
@@ -129,7 +130,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
 
   const change = useCallback(
     (next: Partial<Choice>) => {
-      setKept({ root, choice: { ...choice, ...next } });
+      // One press can change two things, one after the other.
+      setKept((held) => ({ root, choice: { ...(held.root === root ? (held.choice ?? choice) : choice), ...next } }));
       // Only what changed is written: another window on the workspace may have
       // written the rest since this one read it.
       if (storage === undefined) {
@@ -138,7 +140,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       if (next.folded !== undefined || next.width !== undefined) {
         writeFrame(storage, root, { ...readFrame(storage, root), ...next });
       }
-      if (next.paneOpen !== undefined || next.paneWidth !== undefined) {
+      if (next.paneOpen !== undefined || next.paneWidth !== undefined || next.paneTab !== undefined) {
         writePane(storage, root, { ...readPane(storage, root), ...next });
       }
     },
@@ -311,6 +313,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   // another view and sees to it.
   const drawnPane = useRef(paneShown);
   const paneFocused = useRef(false);
+  // opener is what in the conversation opened a pane that then covered it. The
+  // focus goes back there with the conversation, if it's still there.
+  const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (drawnPane.current === paneShown) {
       return;
@@ -321,9 +326,17 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     }
     drawnPane.current = paneShown;
     if (paneFocused.current || (paneShown === "over" && main.current?.contains(document.activeElement) === true)) {
-      paneButton.current?.focus();
+      const from = opener.current;
+      if (paneShown !== "over" && from !== null && document.contains(from) && !inHidden(from)) {
+        from.focus({ preventScroll: true });
+      } else {
+        paneButton.current?.focus();
+      }
     }
     paneFocused.current = false;
+    if (paneShown !== "over") {
+      opener.current = null;
+    }
   }, [paneShown, main]);
 
   // A press by key has a detail of 0 and lands on the control with the focus,
@@ -438,6 +451,19 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       change({ paneOpen: next.paneOpen });
     }
   };
+  // openPane is for the conversation to show a tab of the pane (paneContext.ts).
+  // It stays one function, so nothing is drawn again for it.
+  const openTab = useRef<(name: string, from: HTMLElement | null) => void>(() => {});
+  useLayoutEffect(() => {
+    openTab.current = (name, from) => {
+      change({ paneTab: name });
+      if (paneShown === "folded") {
+        opener.current = from;
+        onPaneButton();
+      }
+    };
+  });
+  const openPane = useCallback((name: string, from: HTMLElement | null) => openTab.current(name, from), []);
   // The pane beside the conversation keeps the width it's shown at while the
   // person moves the list's edge, which stops where the conversation has its
   // least. A window that narrowed the pane would otherwise give it what a
@@ -486,13 +512,17 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
       {band(over)}
       {/* What the list or the pane covers can't be reached by the keyboard either. */}
       <main className={`column main sheet${covered ? " covered" : beside ? " paned" : ""}`} ref={main} tabIndex={-1} inert={over || covered}>
-        <Covered value={over || covered}>
-          <Folded value={!listShown}>{children}</Folded>
-        </Covered>
+        <OpenPane value={openPane}>
+          <Covered value={over || covered}>
+            <Folded value={!listShown}>{children}</Folded>
+          </Covered>
+        </OpenPane>
       </main>
       {held !== undefined && paneShown !== "folded" && (
         <SidePane
           tabs={held.tabs}
+          picked={choice.paneTab}
+          onPick={(name) => change({ paneTab: name })}
           session={held.session}
           over={covered}
           covered={over}

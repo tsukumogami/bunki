@@ -138,7 +138,9 @@ export type PermissionOutcome =
 // omitted item stands where one line of the record was too long to read.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command" | "omitted";
+  // asked is a prompt an agent was given, by whoever started it or by another
+  // agent. Only an agent's conversation has it (AgentConversation).
+  kind: "prompt" | "asked" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command" | "omitted";
   time?: string;
   text?: string;
   request?: boolean;
@@ -692,4 +694,18 @@ export interface Agents {
   status: "reading" | "read" | "none" | "unreadable";
   agents?: AgentFact[];
   more?: number;
+}
+
+// AgentConversation is the bunki.agent/v1 document: a window of one agent's
+// conversation. Its fields are as a Conversation's.
+export interface AgentConversation {
+  schema: string;
+  task: { id: string; name: string };
+  agent: string;
+  status: ConversationStatus;
+  error?: string;
+  items: Item[];
+  start?: string;
+  end?: string;
+  earlier?: boolean;
 }

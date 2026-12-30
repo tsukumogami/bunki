@@ -1013,6 +1013,11 @@ comes as its bare name, so two such files of one name count as one.
 Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
 row that can be opened is a button, and gives its kind and all its calls' ids.
 
+`Conversation` hands `open`, the id of the open call, and `onOpen` down to `Rows`. Only
+the item that lists that call gets `open`, so a press draws the item it opens and the
+one it closes, and no other (`openrow.test.tsx`). `onOpen` has to stay one function for
+that.
+
 In the working line the comma after the words belongs to the dots that cut them
 (`text-overflow` with a text of its own), so it stands right after them. A browser
 that doesn't take a text there shows the dots without it; Chrome 159 takes it.
@@ -1141,7 +1146,15 @@ conversation's place the main area stays mounted, `inert` and with `visibility: 
 so what's typed and where it was scrolled to are kept. Open and enlarged are different
 things: only the first is stored, in the entry of `bunki.frame` that holds the list's
 choice. `keep` in `frameShape.ts` writes some of an entry's fields and leaves the rest,
-so neither choice writes over the other.
+so neither choice writes over the other. The tab the pane last showed by a press, on the
+tab or on something in the conversation, is stored there too. One that isn't among the
+pane's tabs gives way to Steps and stays stored, and with none stored the first tab shows.
+
+A part of the conversation opens the pane on a named tab through `OpenPane`
+(`ui/src/paneContext.ts`), which `Frame.tsx` gives as one function that never changes,
+so nothing is drawn again for it. Where the pane then covers the conversation, the focus
+goes back to what was pressed once that ends. `Covered` tells what's in the conversation
+that the pane lies over it.
 
 Focus that was in a pane that went, or in a conversation the pane now covers, goes to
 the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
@@ -1194,6 +1207,129 @@ read and a lost connection each have a sentence, and no list.
 `ui/test/sidepane.test.tsx` covers the pane and the tab, `ui/test/pane.test.tsx` the
 whole page with it, and `ui/test/steps.test.tsx` what the tab says as answers come late,
 out of order or not at all.
+
+## The agents of a session
+
+`ui/src/AgentsTab.tsx` draws the agents a session started, from
+`GET /api/tasks/{id}/agents` ([what it answers](core-sessions.md)). It's the pane's
+first tab. The sessions started through niwa aren't agents and never show there.
+
+`AgentReads` (`ui/src/agents.ts`) does the reading, outside the components.
+Whatever shows something of a session's agents calls `useAgents` with the session's
+id, and only those parts are drawn again when the answer changes. The page asks at
+once, then every 5 seconds, and gives a read up after 4, so a new agent or an
+agent's end shows within 10. It asks for nothing while nobody watches, or while the
+window is hidden. An answer that comes for a session left meanwhile is dropped, also
+when that session is chosen again.
+
+A failed read, two busy answers in a row or a lost connection put a sentence in the
+list's place at once, so an old Working never stands. When the core answers that it
+reads the records again, the list stays until 10 seconds after it was last read. A
+row that goes while it has the focus hands it to the list's box and gets it back
+when it returns, and the scroll place comes back too.
+
+A list outlives its last watcher by the same 10 seconds. An agent opened over the
+conversation needs that: the row it was opened from has stopped watching before the
+tab starts, and the agent would lose its state until the next answer.
+
+The agents' rows and All agents are under the guard for rows that move
+(`ui/src/settle.tsx`), since the list and an opened agent take each other's place. The
+second click of a double-click opens and closes nothing.
+
+An agent stands under the one that started it, 22 pixels further in for each level
+and no further after the third. Among those with one starter the agents at work come
+first, one with an agent at work below it included, then the one started last. The
+rows are one flat list in the markup, so a screen reader hears the starter in the
+row itself: only what the core says of it, and nothing when it doesn't know.
+
+`ui/src/AgentMark.tsx` has the shapes and words of the five states. Working, Can't
+tell and Stopped's hollow circle are the session marks' own; Failed is that circle
+with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
+`ui/test/agentstab.test.tsx` cover all of this.
+
+### An agent opened
+
+Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with the
+way back, the whole name and the state, stays at the top of whatever scrolls it.
+Under it stands what the agent was asked at its start and by whom, then its
+conversation, drawn by the main conversation's own `Items`, and a last line that says
+where to write, since an agent takes no messages. What the agent runs now says so in
+its row, so there's no `WorkingLine`. Hiding what the session ran hides it here too. Going back
+gives the focus to the row that was pressed, puts the list where it was, and scrolls
+it only as far as that row needs to be seen.
+
+While the list is being read the view shows no state: that isn't yet to say it can't
+be told. The name and the starter stay from what the page last knew, also after
+another tab was shown (`Opened` in `ui/src/agentsShown.ts`).
+
+`AgentTalk` (`ui/src/agentTalk.ts`) reads the conversation from
+`GET /api/tasks/{id}/agents/{agent}/conversation`, one second and a half from one
+start to the next, so what's recorded shows within 2 seconds. It asks for nothing
+while the window is hidden or no agent is opened. Each poll reads from the first
+message held to the record's end. Earlier messages moves that start back, so a call
+at work in them is read again with the rest.
+
+The core reads two of these conversations at once and answers 503 to a third. The
+polls take one place. The other is for Earlier messages and for one look, up to 500
+items back, for what the agent was asked at its start. When that's further back
+still, the box says so.
+
+The core answers 404 both for an agent it doesn't know and for a session that left
+its list. So the page says that a record is no longer on this computer only when
+the core says there's none, or answers 404 for an agent whose conversation was read
+before while the session's agents can still be read. A read that failed says that it
+couldn't be read. What was read before stays on the page in both cases.
+
+`OneTalk`, in the same file, holds the opened agent's `AgentTalk` outside the tab, one
+at most. So a call of the agent, shown where the tab was, reads through the same one,
+and what was read is there when the agent shows again. Opening another agent, another
+session or the list ends it (`useAgentsHere`), also for whoever still watches it. It
+reads only while something watches it.
+
+`AgentsTab` takes `onOpen`, which opens a call of the opened agent's, and `open`, the
+id of the call that's open. `onOpen` gets the pressed row, the agent's id and its
+`AgentTalk`, and has to stay the same function, or every item is drawn again. Without
+it the agent's rows can't be pressed. The row of a call that started an agent the page
+can't match goes to the list of agents instead. `AgentTalk.again` reads the held
+window at once, for a call the core no longer knows, and says whether that worked and
+which items came. It joins a read under way, and nothing repeats it. Whoever asks has
+to watch the talk first: while nothing does, the answer is at once that it didn't work.
+
+`useKeptLine` (`ui/src/linePlace.ts`) brings an agent that shows again back to the line
+that was being read, also when more was written or read in front meanwhile. It keeps
+the item at the upper edge and how far down that item the edge is, in `Opened`. In a
+pane of another width that's a share of the item's height, so there the line is close
+and not exact. When the item is gone, or the person was at the end, the agent shows its
+end. A press on another agent, or on the same one again, starts at the end too. The
+runs of calls the person unfolded are unfolded again (`useUnfolded`), since the line can
+be in one of them. The session's own conversation stays while its session is open,
+so nothing keeps that for it.
+
+What an agent was asked later (the item kind `asked`) stands where it came, in the
+same box (`ui/src/Asked.tsx`), and never looks like the person's own message.
+`ui/test/agentTalk.test.ts` and `ui/test/agentview.test.tsx` cover this.
+
+### An agent's row in the conversation
+
+The row of a call that started an agent (`AgentRowView` in `ui/src/Rows.tsx`) finds
+the agent by the call's id, with `useAgentOfCall` (`ui/src/agentOfCall.ts`). It then
+has the agent's name, mark and state, and a press opens the agent in the pane. Until
+the agent is found, when two agents name one call, and while the list can't be read,
+the state is what the call alone tells. After a lost connection it's never Working.
+
+The row has the agents read only while it's in view (`ui/src/inView.ts`) and the pane
+doesn't cover the conversation. It draws itself alone, and only when its own agent
+changes. What the row and the tab share comes through the context `AgentsHere`
+(`ui/src/agentsHere.ts`), not through the views between them. `AgentsShown`
+(`ui/src/agentsShown.ts`) holds which agent is opened in each session, so another
+session shows what was last opened there, and a press doesn't draw the conversation
+again. The row is marked while the pane shows its agent.
+
+A row opens the pane through `OpenPane` (`ui/src/paneContext.ts`), which `Frame.tsx`
+gives: it shows the tab named, and opens a folded pane as the title bar's button
+does. The focus goes to All agents. When the pane had to cover the conversation, going
+back gives the focus to the row, or to the title bar's button if the row is gone.
+`ui/test/agentpane.test.tsx` covers this in the whole page.
 
 ## The page's store, not in use yet
 

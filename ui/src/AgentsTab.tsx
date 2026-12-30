@@ -1,10 +1,16 @@
-import { memo, useLayoutEffect, useMemo, useRef, type FocusEvent } from "react";
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type FocusEvent, type RefObject } from "react";
 import { AgentMark, agentWord } from "./AgentMark";
-import { agentState, orderAgents, useAgents, type AgentReads, type AgentRow, type AgentsRead } from "./agents";
-import { LOST } from "./TaskList";
+import { agentState, orderAgents, useAgents, type AgentRow, type AgentsRead } from "./agents";
+import { AgentsHere, type Here } from "./agentsHere";
+import { AgentView, type OpenCall } from "./AgentView";
+import { scrollerOf } from "./scroller";
+import { settles } from "./settle";
 
-// The sentences that stand in the list's place. A lost connection has the
-// page's own (LOST).
+// The conversation says beside the pane that the connection is lost, so the tab
+// says only what it keeps from being read, as the steps do.
+export const AGENTS_LOST = "The connection is lost, so the agents can't be read.";
+
+// The sentences that stand in the list's place when the connection stands.
 const NO_LIST: Record<Exclude<AgentsRead["kind"], "list">, string> = {
   none: "This session hasn't started any agents.",
   reading: "Reading this session's agents.",
@@ -30,36 +36,30 @@ function startedBy(starter: AgentRow["starter"], session: string): string {
   }
 }
 
-// scrollerOf is what scrolls the part, if anything does. Where the list stands
-// decides that, not the list.
-function scrollerOf(part: HTMLElement): HTMLElement | null {
-  if (typeof getComputedStyle !== "function") {
-    return null;
-  }
-  for (let e: HTMLElement | null = part; e !== null; e = e.parentElement) {
-    if (/^(auto|scroll)$/.test(getComputedStyle(e).overflowY)) {
-      return e;
-    }
-  }
-  return null;
-}
-
 // left says whether the focus went on to something else. It didn't when the
 // whole window lost it: the element still has it when the window is back.
 function left(e: FocusEvent<HTMLElement>): boolean {
   return e.target.ownerDocument.activeElement !== e.target;
 }
 
+// Place is where the person is in the list: how far they scrolled, and the row
+// that gets the focus once it shows. back says that the person comes back to
+// that row from its agent, so it's brought into view too.
+interface Place {
+  top: number;
+  handed: string | null;
+  back?: boolean;
+}
+
 // useKeptPlace keeps the person's place while the list goes and comes back. A
 // row that goes while it has the focus hands it to the list's box, so it never
 // falls to the page, and gets it back if it returns. The scroll place comes back
-// with the list too. rows are the agents that show, null without a list.
-function useKeptPlace(rows: readonly AgentRow[] | null) {
+// with the list too. rows are the agents that show, null without a list. place
+// outlasts the list, which goes while an agent is opened.
+function useKeptPlace(rows: readonly AgentRow[] | null, place: RefObject<Place>) {
   const box = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const focused = useRef<string | null>(null);
-  const handed = useRef<string | null>(null);
-  const top = useRef(0);
   const listed = rows !== null;
 
   useLayoutEffect(() => {
@@ -67,29 +67,36 @@ function useKeptPlace(rows: readonly AgentRow[] | null) {
     if (scroller === null) {
       return;
     }
-    if (top.current > 0) {
-      scroller.scrollTop = top.current;
-    }
+    scroller.scrollTop = place.current.top;
     const note = () => {
-      top.current = scroller.scrollTop;
+      place.current.top = scroller.scrollTop;
     };
     scroller.addEventListener("scroll", note, { passive: true });
     return () => scroller.removeEventListener("scroll", note);
-  }, [listed]);
+  }, [listed, place]);
 
   useLayoutEffect(() => {
     if (focused.current !== null && !buttons.current.has(focused.current)) {
-      handed.current = focused.current;
+      place.current.handed = focused.current;
       focused.current = null;
-      box.current?.focus({ preventScroll: true });
-    } else if (handed.current !== null) {
-      const back = buttons.current.get(handed.current);
-      if (back !== undefined) {
-        handed.current = null;
-        back.focus({ preventScroll: true });
-      }
     }
-  }, [rows]);
+    const id = place.current.handed;
+    if (id === null) {
+      return;
+    }
+    const back = buttons.current.get(id);
+    if (back === undefined) {
+      box.current?.focus({ preventScroll: true });
+    } else {
+      place.current.handed = null;
+      back.focus({ preventScroll: true });
+      // The tests' DOM has no scrollIntoView.
+      if (place.current.back === true && typeof back.scrollIntoView === "function") {
+        back.scrollIntoView({ block: "nearest" });
+      }
+      place.current.back = false;
+    }
+  }, [rows, place]);
 
   return {
     box,
@@ -97,7 +104,8 @@ function useKeptPlace(rows: readonly AgentRow[] | null) {
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (left(e)) {
         focused.current = null;
-        handed.current = null;
+        place.current.handed = null;
+        place.current.back = false;
       }
     },
     row: (id: string) => ({
@@ -122,27 +130,30 @@ export const AgentsList = memo(function AgentsList({
   read,
   session,
   lost = false,
+  place,
   onOpen,
 }: {
   read: AgentsRead;
   session: string;
   lost?: boolean;
-  onOpen: (id: string) => void;
+  place?: RefObject<Place>;
+  onOpen: (id: string, name: string) => void;
 }) {
+  const own = useRef<Place>({ top: 0, handed: null });
   const list = !lost && read.kind === "list" ? read : null;
   const rows = useMemo(() => list && orderAgents(list.agents), [list]);
-  const { box, onBlur, row } = useKeptPlace(rows);
+  const { box, onBlur, row } = useKeptPlace(rows, place ?? own);
   return (
     <div className="agents" ref={box} tabIndex={-1} onBlur={onBlur}>
       {rows === null ? (
-        <p className="agents-note">{lost || read.kind === "list" ? LOST : NO_LIST[read.kind]}</p>
+        <p className="agents-note">{lost || read.kind === "list" ? AGENTS_LOST : NO_LIST[read.kind]}</p>
       ) : (
         <ul className="agents-list" aria-label="Agents">
           {rows.map(({ agent, level, starter }) => {
             const state = agentState(agent);
             return (
               <li key={agent.id}>
-                <button type="button" className="agent-row" onClick={() => onOpen(agent.id)} {...row(agent.id)}>
+                <button type="button" className="agent-row" onClick={() => onOpen(agent.id, agent.name)} {...row(agent.id)} {...settles(`agent:${agent.id}`)}>
                   {Array.from({ length: Math.min(level, MOST_STEPS) }, (_, i) => (
                     <span key={i} className="agent-step" />
                   ))}
@@ -162,19 +173,54 @@ export const AgentsList = memo(function AgentsList({
   );
 });
 
-// AgentsTab is the list for the session shown. Its key makes another session's
-// list a new one, which takes over no place in it.
-export function AgentsTab({
-  session,
-  reads,
-  lost = false,
-  onOpen,
-}: {
-  session: { id: string; name: string };
-  reads: AgentReads;
-  lost?: boolean;
-  onOpen: (id: string) => void;
-}) {
+// AgentsTab is the pane's tab with the agents of the session shown, or one of
+// them opened. Its key makes another session's a new one, which takes over no
+// place in it. onOpen, which has to stay the same function, opens a call of the
+// opened agent's, and open is the id of the one that's open. A call that started
+// an agent the page can't match to one opens the list instead.
+export function AgentsTab(calls: Calls) {
+  const here = useContext(AgentsHere);
+  return here && <Tab key={here.session.id} {...here} {...calls} />;
+}
+
+interface Calls {
+  open?: string | undefined;
+  onOpen?: OpenCall | undefined;
+}
+
+function Tab({ session, reads, talkOf, shown, lost, open: openCall, onOpen }: Here & Calls) {
   const read = useAgents(reads, session.id);
-  return <AgentsList key={session.id} read={read} session={session.name} lost={lost} onOpen={onOpen} />;
+  const now = () => shown.get(session.id);
+  const opened = useSyncExternalStore(shown.watch, now, now);
+  const ranShown = useSyncExternalStore(shown.watch, shown.ranShown, shown.ranShown);
+  const place = useRef<Place>({ top: 0, handed: null });
+  const id = opened?.id;
+  const talk = useMemo(() => (id === undefined ? null : talkOf(session.id, id)), [talkOf, session.id, id]);
+  const open = useCallback((agent: string, name: string) => shown.open(session.id, agent, name), [shown, session.id]);
+  const toList = useCallback(() => {
+    place.current.handed = shown.get(session.id)?.id ?? null;
+    place.current.back = true;
+    shown.close(session.id);
+  }, [shown, session.id]);
+  const onCall = useMemo<OpenCall | undefined>(() => onOpen && ((row, agent, its) => (row.kind === "agent" ? toList() : onOpen(row, agent, its))), [onOpen, toList]);
+  // The agent's row in the conversation is marked for as long as this shows it.
+  useLayoutEffect(() => (id === undefined ? undefined : shown.show(session.id, id)), [shown, session.id, id]);
+  if (opened === null || talk === null) {
+    return <AgentsList read={read} session={session.name} lost={lost} place={place} onOpen={open} />;
+  }
+  return (
+    <AgentView
+      key={opened.id}
+      opened={opened}
+      session={session.name}
+      read={read}
+      talk={talk}
+      lost={lost}
+      callsShown={ranShown}
+      takesFocus={shown}
+      open={openCall}
+      onOpen={onCall}
+      onBack={toList}
+    />
+  );
 }

@@ -88,7 +88,7 @@ async function press(init: ConstructorParameters<typeof FakeEvent>[1]): Promise<
   return event.defaultPrevented;
 }
 
-const RAN = ["Used Read, Used Grep", "Used Edit"];
+const RAN = ["Used Read, Searched in files", "Used Edit"];
 
 const ctrlO = { key: "o", ctrlKey: true };
 

@@ -20,7 +20,7 @@ test("a call alone says what it did and how it ended", () => {
   assert.deepEqual(says([call("command", "Drop the table", "denied")]), ["Drop the table | Refused"]);
   assert.deepEqual(says([call("command", "Run the import tests", "stopped")]), ["Run the import tests | Didn't finish"]);
   assert.deepEqual(says([call("command", "Start the server", "background")]), ["Start the server | Sent to the background"]);
-  assert.deepEqual(says([call("other", "Used Grep", "unknown")]), ["Used Grep | Can't tell how it ended"]);
+  assert.deepEqual(says([call("other", "Used Edit", "unknown")]), ["Used Edit | Can't tell how it ended"]);
   assert.deepEqual(says([read("reader/rows.go")]), ["Read [reader/rows.go]"]);
 });
 
@@ -37,11 +37,11 @@ test("an agent that runs is working, and one that ended has finished", () => {
   };
   assert.deepEqual(agent("running"), ["Working", "working"]);
   assert.deepEqual(agent("running", false), ["Can't tell how it ended", "unknown"]);
-  assert.deepEqual(agent("done"), ["Finished", "done"]);
+  assert.deepEqual(agent("done"), ["Finished", "finished"]);
   assert.deepEqual(agent("unknown"), ["Can't tell how it ended", "unknown"]);
-  assert.deepEqual(agent("failed"), ["Failed", "not_running"]);
-  assert.deepEqual(agent("denied"), ["Refused", "not_running"]);
-  assert.deepEqual(agent("stopped"), ["Didn't finish", "not_running"]);
+  assert.deepEqual(agent("failed"), ["Failed", "failed"]);
+  assert.deepEqual(agent("denied"), ["Refused", "stopped"]);
+  assert.deepEqual(agent("stopped"), ["Didn't finish", "stopped"]);
   assert.deepEqual(agent("background"), ["Sent to the background", "unknown"]);
 });
 
@@ -51,7 +51,7 @@ test("neighbours that read share a row, neighbours that change share one, and no
   assert.deepEqual(says([read("a/1"), call("command", "Ran npm"), read("a/2")]), ["Read [a/1]", "Ran npm", "Read [a/2]"]);
   assert.deepEqual(says([call("command", "Ran npm"), call("command", "Ran npm")]), ["Ran npm", "Ran npm"]);
   assert.deepEqual(says([call("agent", "one"), call("agent", "two")]), ["one | Finished", "two | Finished"]);
-  assert.deepEqual(says([call("other", "Used Grep"), call("other", "Used Grep")]), ["Used Grep", "Used Grep"]);
+  assert.deepEqual(says([call("other", "Used Edit"), call("other", "Used Edit")]), ["Used Edit", "Used Edit"]);
 });
 
 test("a read with no file known joins nothing, before it or after it", () => {
@@ -111,7 +111,7 @@ test("the last line turns bunki-core's own words and a command's first verb, and
   assert.equal(now(call("command", "Ran npm")), "Running npm");
   assert.equal(now(call("command", "Ran g++")), "Running g++");
   assert.equal(now(call("command", "Ran a command")), "Running a command");
-  assert.equal(now(call("other", "Used Grep")), "Using Grep");
+  assert.equal(now(call("other", "Used Edit")), "Using Edit");
   assert.equal(now(call("read", "Used Read")), "Using Read");
   assert.equal(now(call("agent", "Used Agent")), "Using Agent");
   assert.equal(now(read("reader/rows.go")), "Reading [reader/rows.go]");
@@ -120,6 +120,29 @@ test("the last line turns bunki-core's own words and a command's first verb, and
   assert.equal(now(call("command", "Ran the import tests again")), "Ran the import tests again");
   assert.equal(now(call("command", "Used Grep to find it")), "Used Grep to find it");
   assert.equal(now(call("agent", "Used readers")), "Used readers");
+});
+
+test("four tools without a description say what they do, and every other tool keeps its name", () => {
+  const now = (c: CallFact) => nowWords(c).text;
+  const words = [
+    ["Used Grep", "Searched in files", "Searching in files"],
+    ["Used Glob", "Looked for files", "Looking for files"],
+    ["Used WebSearch", "Searched the web", "Searching the web"],
+    ["Used WebFetch", "Asked for a web page", "Asking for a web page"],
+    ["Used Edit", "Used Edit", "Using Edit"],
+    ["Used GrepX", "Used GrepX", "Using GrepX"],
+    ["Used Grep twice", "Used Grep twice", "Using Grep twice"],
+  ] as const;
+  for (const [about, row, running] of words) {
+    assert.deepEqual(says([call("other", about)]), [row]);
+    assert.deepEqual(says([call("other", about, "failed")]), [`${row} | Failed`]);
+    assert.equal(now(call("other", about, "running")), running);
+  }
+  // A command's own description, and an agent's, may read the same.
+  for (const kind of ["command", "agent"] as const) {
+    assert.deepEqual(says([call(kind, "Used Grep", "denied")]), ["Used Grep | Refused"]);
+    assert.equal(now(call(kind, "Used Grep", "running")), "Used Grep");
+  }
 });
 
 const START = "2026-12-29T10:00:00Z";

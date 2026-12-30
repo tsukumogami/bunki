@@ -388,6 +388,7 @@ test("a pane with a long step history stops at its last step, and the conversati
   await withPage(t, "tree", async (root) => {
     const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
     await click(rowFor, "session 5's row");
+    await click(elements(root).find((e) => e.hasClass("pane-tab") && e.textContent === "Steps"), "the Steps tab");
     const m = main(root);
     const list = one(root, (e) => e.hasClass("pane-body"), "pane's content");
     assert.equal(

@@ -1,5 +1,5 @@
 import { turned } from "./commandVerbs";
-import type { CallFact } from "./types";
+import type { AgentState, CallFact } from "./types";
 
 // The rows for what a session ran, and the words of the line that says what
 // it's doing now. All of it is worked out from bunki-core's facts of each call,
@@ -69,6 +69,20 @@ function sharedFolder(files: readonly string[]): string | undefined {
   return depth === 0 ? undefined : first.slice(0, depth).join("/");
 }
 
+// TOOLS are the tools bunki-core has no description for, but a person knows by what
+// they do: what a row says, then what the last line says while one runs. Every
+// other tool keeps its name.
+const TOOLS = new Map<string, readonly [did: string, does: string]>([
+  ["Used Grep", ["Searched in files", "Searching in files"]],
+  ["Used Glob", ["Looked for files", "Looking for files"]],
+  ["Used WebSearch", ["Searched the web", "Searching the web"]],
+  ["Used WebFetch", ["Asked for a web page", "Asking for a web page"]],
+]);
+
+// toolWords are a call's words from TOOLS. A command's description that reads the
+// same was written by somebody, so it has none.
+const toolWords = (c: CallFact) => (c.kind === "other" ? TOOLS.get(c.about) : undefined);
+
 // rowWords is what a row says it did. A command's own description has its first
 // word put into the past once it finished or failed, where commandVerbs.ts can: a
 // failed one never says that it worked. In any other state, and for an agent, a
@@ -78,7 +92,7 @@ export function rowWords(row: CallRow): Words {
   const [file] = files;
   if (file === undefined) {
     const [call] = row.calls;
-    const about = call?.about ?? "";
+    const about = call === undefined ? "" : (toolWords(call)?.[0] ?? call.about);
     const to = call?.state === "done" ? "past" : call?.state === "failed" ? "failed" : undefined;
     return { text: row.kind === "command" && to !== undefined ? turned(about, to) : about };
   }
@@ -117,21 +131,25 @@ const TOGETHER: [State, (n: number) => string][] = [
   ["unknown", (n) => `can't tell how ${n} ended`],
 ];
 
-// AgentMark is the shape at the start of an agent's row.
-export type AgentMark = "working" | "done" | "unknown" | "not_running";
-
-// agentMark can't tell more of an agent in the background than that it was sent
+// agentMark is the state whose shape stands at the start of an agent's row, as far
+// as its call alone tells. It can't tell more of an agent in the background than that it was sent
 // there: nobody has read an end, so it may be at work or not.
-export function agentMark(row: CallRow, live: boolean): AgentMark {
+export function agentMark(row: CallRow, live: boolean): AgentState {
   const [call] = row.calls;
   const state = call === undefined ? "unknown" : stateOf(call, live);
-  if (state === "running") {
-    return "working";
+  switch (state) {
+    case "running":
+      return "working";
+    case "done":
+      return "finished";
+    case "failed":
+      return "failed";
+    case "denied":
+    case "stopped":
+      return "stopped";
+    default:
+      return "unknown";
   }
-  if (state === "background") {
-    return "unknown";
-  }
-  return state === "done" || state === "unknown" ? state : "not_running";
 }
 
 // rowState is what a row says at its right edge, or "" when there's nothing to
@@ -173,8 +191,8 @@ export function runningCalls(calls: readonly CallFact[]): CallFact[] {
 }
 
 // nowWords is what a call at work is doing. The words bunki-core makes itself
-// are turned: "Ran npm" for a command without a description, and "Used Grep" for
-// any other tool. A description that reads the same, "Ran tests", can't be told
+// are turned: "Ran npm" for a command without a description, and "Used Edit" for
+// any other tool, where TOOLS has no words of its own. A description that reads the same, "Ran tests", can't be told
 // from them and is turned too. So is a command's own description that begins with
 // a verb commandVerbs.ts knows.
 export function nowWords(c: CallFact): Words {
@@ -187,7 +205,7 @@ export function nowWords(c: CallFact): Words {
       ? turned(c.about, "now").replace(/^Ran (a command|[A-Za-z0-9._+-]+)$/, "Running $1")
       : c.kind === "agent"
         ? c.about.replace(/^Used Agent$/, "Using Agent")
-        : c.about.replace(/^Used /, "Using ");
+        : (toolWords(c)?.[1] ?? c.about.replace(/^Used /, "Using "));
   return { text };
 }
 

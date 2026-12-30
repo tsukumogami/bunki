@@ -294,3 +294,30 @@ test("a list stays while the core reads again, but not once it's too old", async
     [3 * AGENTS_POLL_MS, "reading"],
   ]);
 });
+
+test("a part that takes over from the last one that watched starts from its list, for as long as that can stand", async () => {
+  const page = new Page();
+  const watchOnce = () => page.reads.watch("one", () => {})();
+  const stop = page.reads.watch("one", () => {});
+  await page.answer("one", doc({ agents: [agent("a", { state: "working" })] }));
+  stop();
+  const next = page.reads.watch("one", () => {});
+  assert.deepEqual(page.names("one"), ["a"], "while the new read is on its way");
+  next();
+  await page.clock.advance(AGENTS_KEPT_MS - 1);
+  assert.deepEqual(page.names("one"), ["a"]);
+  await page.clock.advance(1);
+  assert.equal(page.names("one"), "reading", "too old");
+  watchOnce();
+  assert.equal(page.names("one"), "reading", "watching it again doesn't make it younger");
+});
+
+test("a list that couldn't be read is handed on to nobody", async () => {
+  const page = new Page();
+  const stop = page.reads.watch("one", () => {});
+  await page.answer("one", {}, 500);
+  assert.equal(page.names("one"), "unreadable");
+  stop();
+  page.reads.watch("one", () => {});
+  assert.equal(page.names("one"), "reading");
+});
