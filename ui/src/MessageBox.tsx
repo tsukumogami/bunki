@@ -238,7 +238,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const [withdrawing, setWithdrawing] = useState(false);
   // asked is the held message the person had sent at once. until is what the
   // list said of it when the answer came: until the next list the message shows as
-  // being sent, so its button doesn't come back for a moment.
+  // being sent, so its button doesn't come back for a moment. That rests on each read
+  // of the list giving new objects, for a message that hasn't changed too.
   const [asked, setAsked] = useState<{ id: string; until?: Held | undefined } | null>(null);
   const latest = useRef(held);
   latest.current = held;

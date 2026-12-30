@@ -63,7 +63,8 @@ func (s *Server) sendHeld(w http.ResponseWriter, r *http.Request) {
 }
 
 // openFor is the id of the request or the question open for session id, or "". It
-// doesn't count as showing a request's card.
+// doesn't count as showing a request's card. A question of one of niwa's
+// sessions counts as shown once it's found.
 func (s *Server) openFor(id string) string {
 	if open := s.PendingRequest(id); open != "" {
 		return open
@@ -178,6 +179,7 @@ func (s *Server) sendHeldOwn(w http.ResponseWriter, r *http.Request, id, message
 	open := s.openFor(id)
 	var send func(context.Context, hostlib.SessionID, string) (sessions.Sent, error)
 	switch {
+	// A session bunki runs itself waits on a person only for what openFor finds.
 	case meetsAnother(mode, request, open, false):
 		writeHeldOn(w, refusal.Waiting)
 		return

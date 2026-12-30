@@ -186,8 +186,8 @@ interface Seen {
   scrollHeight: number;
   top: number;
   bottom: number;
-  // boxes are the items, then the notices' whole texts and the list of what the
-  // session waits for, then the cards. under is how high the texts and the list
+  // boxes are the items, then the message that waits, the notices' whole texts and the
+  // list of what the session waits for, then the cards. under is how high the texts and the list
   // are, 0 without them, and texts are the whole texts' elements.
   boxes: Box[];
   under: number;
@@ -343,8 +343,8 @@ function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
   return a.length === b.length && a.every((el, i) => el === b[i]);
 }
 
-// OwnPlace is the element after the conversation's last item, where the message box
-// draws the person's message that waits. It's null until the column is there.
+// OwnPlace is the element under the conversation's last item and the line that says the
+// session works, where the message box draws the person's message that waits. It's null until the column is there.
 export const OwnPlace = createContext<HTMLElement | null>(null);
 
 // TextPlace is where all of a notice's text goes that the message box shows three
@@ -556,7 +556,7 @@ export function useReadingPlace(
       goToEnd();
     } else if ((sameField && typing(was)) || (following.current && (was.inBox || (now.inBox && now.scrollTop > from)))) {
       // The field keeps its place too when a line comes over it in the box, and
-      // it grows upwards: the arrow and the line under it stay. As the
+      // it grows upwards: the arrow stays. As the
       // window gets lower or higher both go with its lower edge, but not over the upper.
       const [then, here] = sameField && was.field !== undefined && now.field !== undefined ? [was.field.bottom, now.field.bottom] : [was.foot, now.foot];
       const edge = now.bottom - was.bottom;

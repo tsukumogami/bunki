@@ -5,7 +5,9 @@ import { pressed } from "./keys";
 // A row of the session list, or an entry of another list, can move under a
 // resting pointer: a session starts or ends, the setup band comes, the page
 // scrolls. This guard keeps a press meant for what was there before from
-// opening what's there now. The cards have a guard of their own, CardPlace,
+// opening what's there now. The buttons that send, decline, withdraw and copy are under
+// it too, and so is a link that comes where a button under a waiting message was.
+// The cards have a guard of their own, CardPlace,
 // which also makes room for them; rows never move to make room.
 
 // SETTLES is the attribute that puts a button under the guard. Its value says
@@ -13,7 +15,9 @@ import { pressed } from "./keys";
 // comes back with the same value in the same place hasn't moved.
 const SETTLES = "data-settles";
 
-// settles gives the attribute for a button that does what key says.
+// settles gives the attribute for a button that does what key says. What stands before
+// key's first colon can change how the guard treats the button: see AT_ONCE, COPY,
+// ARROW and WAITING.
 export function settles(key: string): { "data-settles": string } {
   return { [SETTLES]: key };
 }

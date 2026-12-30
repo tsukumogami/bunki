@@ -32,11 +32,12 @@ const (
 	// OwnUnsureSentence is shown when the send failed, for a message sent now
 	// and for one handed back.
 	OwnUnsureSentence = "bunki can't tell whether your message arrived. Check the conversation before you send it again."
-	// OwnDeclinedUnsureSentence is shown when it failed after the session's open
-	// requests had been declined.
+	// OwnDeclinedUnsureSentence is for a send that failed after the session's open
+	// requests had been declined. The page doesn't show it: it says what came of the
+	// message from the list.
 	OwnDeclinedUnsureSentence = "The request was declined, but bunki can't tell whether your message arrived. Check the conversation before you send it again."
-	// OwnDeclinedBehindSentence and OwnBehindSentence are shown when the message
-	// waits in the session's process for a turn that hasn't stopped.
+	// OwnDeclinedBehindSentence and OwnBehindSentence are for a message that waits in
+	// the session's process for a turn that hasn't stopped. The page doesn't show them.
 	OwnDeclinedBehindSentence = "The request was declined, but the turn hasn't stopped yet. Your message comes after it."
 	OwnBehindSentence         = "The turn hasn't stopped yet. Your message comes after it."
 )
