@@ -4,16 +4,15 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, useEffect, useState, type ReactElement } from "react";
-import { useAnswering } from "../src/answering";
+import { LOOK_AGAIN_MS, useAnswering } from "../src/answering";
 import { answerPath, getLook, LOOKS_AT_ONCE, PRESS_TIMEOUT_MS, pressAnswer, type Pressed } from "../src/answerPress";
-import { noMore, notSentChanged, notSentGone, notSentNow, saidOf, SENDING, settledBy, USUAL } from "../src/answerWords";
+import { noMore, saidOf, SENDING, settledBy, USUAL } from "../src/answerWords";
 import type { Fetch } from "../src/api";
-import { App } from "../src/App";
-import { NO_UNDO } from "../src/AskAnswer";
+import { App, POLL_MS } from "../src/App";
 import { SETTLE_MS } from "../src/cardPlace";
 import { useAskStates, type AskState } from "../src/askStates";
 import { arrange, offList, type BandTree, type TreeRead } from "../src/lineage";
-import { askedOf, COPY_COMMAND, COPY_PENDING, NOT_HERE_LEAD, OpenAsk, PENDING_LEAD } from "../src/OpenAsk";
+import { askedOf, COPY_COMMAND, COPY_PENDING, OpenAsk } from "../src/OpenAsk";
 import type { Need, Needs, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -37,6 +36,11 @@ const RECORDED = { schema: "bunki.need-answered/v1", result: "recorded" };
 const YES = { text: "Approve", shortened: false };
 // AGAIN is what stands under an answer that may be recorded, once the question was read again.
 const AGAIN = "The question still shows as open, so you can answer it again. Your first answer may still count.ApproveSend backDismiss";
+
+// What the card says before an answer is sent, written out here and not taken from the page.
+const PENDING_LEAD = "To answer in the session that asked, type this there:";
+const NOT_HERE_LEAD = "You can't answer this in bunki. To answer, type this in the session that asked:";
+const NO_UNDO = "The first answer closes the question, and it can't be taken back here.";
 
 function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -69,10 +73,15 @@ class FakeCore {
   needs: Need[] = [need("lead/q1")];
   // second is what the session "second" asks, where a test has one.
   second: Need[] = [];
+  // links says which session runs under which.
+  links: { id: string; parent: string }[] = [];
   // beside is what else the needs document says.
   beside: Partial<Needs> = {};
   calls: string[] = [];
   bodies: string[] = [];
+  // lists counts the reads of the session list, which fail while lost is set.
+  lists = 0;
+  lost = false;
   look: () => Promise<Response> | Response = () => reply(200, LOOKED);
   press: () => Promise<Response> | Response = () => reply(200, RECORDED);
 
@@ -89,6 +98,10 @@ class FakeCore {
       }
       switch (input.split("?")[0]) {
         case "/api/tasks":
+          this.lists++;
+          if (this.lost) {
+            throw new TypeError("down");
+          }
           return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
         case "/api/workspaces":
           return reply(200, { schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "tsuku", root: WS, skills: true }, { name: "other", root: OTHER_WS, skills: true }] });
@@ -97,7 +110,7 @@ class FakeCore {
         case "/api/makes":
           return reply(200, { schema: "bunki.makes/v1", current: null, last: null, records: [] });
         case "/api/lineage":
-          return reply(200, { schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: [] });
+          return reply(200, { schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: this.links });
       }
       return reply(404, {});
     },
@@ -144,21 +157,37 @@ function place(root: FakeElement): string {
 // holdingTimers keeps every timer of more than three seconds that starts during body
 // from running by itself, so a test runs the next round of reads when it wants to.
 async function holdingTimers(body: (held: (() => void)[]) => Promise<void>): Promise<void> {
-  const real = globalThis.setTimeout;
+  const { setTimeout: real, clearTimeout: clear } = globalThis;
   const held: (() => void)[] = [];
+  const runs = new Map<unknown, () => void>();
   globalThis.setTimeout = ((run: () => void, ms?: number) => {
     if (ms === undefined || ms <= 3000) {
       return real(run, ms);
     }
+    const timer = real(() => {}, 0);
     held.push(run);
-    return real(() => {}, 0);
+    runs.set(timer, run);
+    pauses.set(run, ms);
+    return timer;
   }) as typeof setTimeout;
+  // One that the page calls off while it's held doesn't run. round takes all of them out at once, so
+  // one called off by another of the same round still runs.
+  globalThis.clearTimeout = ((timer: ReturnType<typeof setTimeout> | undefined) => {
+    const at = held.indexOf(runs.get(timer) as () => void);
+    if (at >= 0) {
+      held.splice(at, 1);
+    }
+    clear(timer);
+  }) as typeof clearTimeout;
   try {
     await body(held);
   } finally {
-    globalThis.setTimeout = real;
+    Object.assign(globalThis, { setTimeout: real, clearTimeout: clear });
   }
 }
+
+// pauses has how long each timer that holdingTimers held was to wait.
+const pauses = new WeakMap<() => void, number>();
 
 // round runs what holdingTimers held so far.
 async function round(held: (() => void)[]): Promise<void> {
@@ -236,11 +265,13 @@ test("only bunki-core's own word says that nothing was sent: every other end of 
     assert.deepEqual(await pressed(async () => reply(status, {})), { result: "not_sent", why: "turned_down" });
   }
   assert.deepEqual(await pressed(async () => reply(403, { reason: "credential-refused" })), { result: "credential" });
+  assert.deepEqual(await pressed(async () => reply(403, { reason: "other" })), { result: "not_sent", why: "turned_down" });
   const unknown: (() => Promise<Response>)[] = [
     async () => reply(500, {}),
     async () => reply(502, {}),
     async () => reply(200, {}),
     async () => reply(200, { ...RECORDED, result: "a_new_word" }),
+    async () => reply(200, { ...RECORDED, schema: "other" }),
     async () => new Response("{", { status: 200 }),
     () => Promise.reject(new TypeError("down")),
     () => new Promise(() => {}),
@@ -255,6 +286,18 @@ test("only bunki-core's own word says that nothing was sent: every other end of 
   );
 });
 
+test("a recorded answer is read with all that bunki-core says of it", async () => {
+  const all = { ...RECORDED, not_uploaded: true, upload_unknown: true, try_again: true, answer: YES, machine: "studio" };
+  assert.deepEqual(await pressAnswer(async () => reply(200, all), "lead", "lead/q1", "approve", 20), {
+    result: "recorded",
+    notUploaded: true,
+    uploadUnknown: true,
+    tryAgain: true,
+    answer: YES,
+    machine: "studio",
+  });
+});
+
 test("every end of a press has its own sentence, true with a machine or a command and without one", () => {
   const not = (reason: string, over: object = {}): Pressed => ({ result: "not_recorded", reason, ...over });
   const text = (p: Pressed, open = true) => {
@@ -262,43 +305,52 @@ test("every end of a press has its own sentence, true with a machine or a comman
     return [...lines, ...(lead === undefined ? [] : [lead]), ...(command === undefined ? [] : [command])].join(" ");
   };
   const back = { text: "Send back", shortened: false };
-  const rows: [Pressed, RegExp][] = [
-    [{ result: "recorded" }, /^You answered "Approve"\. If you change your mind, say so in the session that asked\.$/],
-    [{ result: "recorded", notUploaded: true, command: "koto up" }, /^You answered "Approve"\. If you change your mind, say so in the session that asked\. It's recorded on this computer, but not uploaded\. To upload it, run this: koto up$/],
-    [{ result: "recorded", notUploaded: true }, /change your mind, say so in the session that asked\. It's recorded on this computer, but not uploaded\. bunki has no command.*This is the usual one\..* koto session flush anchor-lead$/],
-    [{ result: "recorded", uploadUnknown: true }, /can't tell whether the answer was uploaded/],
-    [{ result: "answered", answer: back }, /already answered: "Send back"\. Nothing was sent\.$/],
-    [{ result: "answered" }, /^This question was already answered\. Nothing was sent\.$/],
-    [{ result: "answered", reason: "closed" }, /closed without an answer\. Nothing was sent\.$/],
-    [{ result: "not_known" }, /^bunki can't tell whether your answer "Approve" was recorded\./],
-    [{ result: "not_sent", why: "gone" }, /^Nothing was sent\./],
-    [{ result: "not_sent", why: "turned_down" }, /^Nothing was sent\./],
-    [{ result: "not_sent", why: "pressing" }, /already being sent, so this one wasn't\.$/],
-    [not("not_checked", { tryAgain: true }), /^Your answer "Approve" wasn't sent\..*couldn't check/],
-    [not("update_koto"), /^Nothing was sent\..*newer koto/],
-    [not("passed_on"), /^Nothing was sent\..*someone else/],
-    [not("settings"), /^Nothing was sent\..*settings/],
-    [not("elsewhere", { machine: "studio" }), /wasn't recorded\. The session that asked runs on studio\. Answer it on that machine: type \/shirabe:pending in the session that asked\.$/],
-    [not("elsewhere"), /runs on another machine\. Answer it on that machine: type \/shirabe:pending in the session that asked\.$/],
-    [not("store_mismatch"), /wasn't recorded\. The session that asked is kept in a different store from the one its settings name\. Answer in the session that asked\.$/],
-    [not("upload_owed", { command: "koto up" }), /something from earlier to upload first\. Once that's done, answer again\. Run this first: koto up$/],
-    [not("upload_owed"), /This is the usual one\..* koto session flush anchor-lead$/],
-    [not("unreachable", { tryAgain: true }), /wasn't recorded\..*couldn't reach/],
-    [not("timeout", { tryAgain: true }), /wasn't recorded\..*in time/],
-    [not("throttled", { tryAgain: true }), /wasn't recorded\..*too many requests/],
-    [not("denied"), /wasn't recorded\..*Check this machine's access to the store\. The question stays open\.$/],
-    [not("unreadable"), /wasn't recorded\..*The question stays open\. Answer in the session that asked if it's still running\.$/],
-    [not("copied_home", { command: "koto mend" }), /a copy of another machine's\. Answer where the session that asked runs\. To mend this machine, run this: koto mend$/],
-    [not("copied_home"), /This is the usual one\..* koto session new-home-id$/],
-    [not("other_answer", { answer: back }), /Another answer stands: "Send back"\.$/],
-    [not("other_answer"), /Another answer stands\.$/],
-    [not("closed"), /closed without an answer\.$/],
-    [not("not_taken"), /takes no answer to this question any more/],
-    [not("refused"), /koto didn't take it\. The question stays open\. You can choose an answer again, or answer in the session that asked if it's still running\.$/],
-    [not("a_new_word"), /koto didn't take it\. The question stays open\. You can choose an answer again, or answer in the session that asked if it's still running\.$/],
+  // Each is all that the card says, written out: a changed word of it fails here.
+  const wasnt = `Your answer "Approve" wasn't recorded.`;
+  const usual = "bunki has no command from koto that it can show. This is the usual one. If it doesn't work, what it prints says what to do:";
+  const changeMind = `You answered "Approve". If you change your mind, say so in the session that asked.`;
+  const onlyHere = "It's recorded on this computer, but not uploaded.";
+  const owed = `${wasnt} koto has something from earlier to upload first. Once that's done, answer again.`;
+  const copied = `${wasnt} This machine's koto folder is a copy of another machine's. Answer where the session that asked runs.`;
+  const thatMachine = "Answer it on that machine: type /shirabe:pending in the session that asked.";
+  const notTaken = `${wasnt} koto didn't take it. The question stays open. You can choose an answer again, or answer in the session that asked if it's still running.`;
+  const rows: [Pressed, string][] = [
+    [{ result: "recorded" }, changeMind],
+    [{ result: "recorded", notUploaded: true, command: "koto up" }, `${changeMind} ${onlyHere} To upload it, run this: koto up`],
+    [{ result: "recorded", notUploaded: true }, `${changeMind} ${onlyHere} ${usual} koto session flush anchor-lead`],
+    [{ result: "recorded", uploadUnknown: true }, `${changeMind} bunki can't tell whether the answer was uploaded.`],
+    [{ result: "answered", answer: back }, `This question was already answered: "Send back". Nothing was sent.`],
+    [{ result: "answered" }, "This question was already answered. Nothing was sent."],
+    [{ result: "answered", reason: "closed" }, "This question was closed without an answer. Nothing was sent."],
+    [{ result: "not_known" }, `bunki can't tell whether your answer "Approve" was recorded. bunki is reading the question again.`],
+    [{ result: "not_sent", why: "gone" }, "Nothing was sent. This question, or this answer to it, isn't there any more."],
+    [{ result: "not_sent", why: "turned_down" }, "Nothing was sent. bunki couldn't take the answer just then."],
+    [{ result: "not_sent", why: "pressing" }, "Another answer to this question was already being sent, so this one wasn't."],
+    [not("not_checked", { tryAgain: true }), `Your answer "Approve" wasn't sent. bunki couldn't check that the question is still open.`],
+    [not("update_koto"), "Nothing was sent. Answering here needs a newer koto. Answer in the session that asked."],
+    [not("passed_on"), "Nothing was sent. The question waits on someone else now."],
+    [not("settings"), "Nothing was sent. bunki can't use the settings of the session that asked. Answer in the session that asked."],
+    [not("elsewhere", { machine: "studio" }), `${wasnt} The session that asked runs on studio. ${thatMachine}`],
+    [not("elsewhere"), `${wasnt} The session that asked runs on another machine. ${thatMachine}`],
+    [not("store_mismatch"), `${wasnt} The session that asked is kept in a different store from the one its settings name. Answer in the session that asked.`],
+    [not("upload_owed", { command: "koto up" }), `${owed} Run this first: koto up`],
+    [not("upload_owed"), `${owed} ${usual} koto session flush anchor-lead`],
+    [not("unreachable", { tryAgain: true }), `${wasnt} koto couldn't reach the store that keeps the session.`],
+    [not("timeout", { tryAgain: true }), `${wasnt} The store that keeps the session didn't answer in time.`],
+    [not("throttled", { tryAgain: true }), `${wasnt} The store that keeps the session is taking too many requests.`],
+    [not("denied"), `${wasnt} The store that keeps the session refused this machine. Check this machine's access to the store. The question stays open.`],
+    [not("unreadable"), `${wasnt} koto couldn't tell where the session that asked is kept. The question stays open. Answer in the session that asked if it's still running.`],
+    [not("copied_home", { command: "koto mend" }), `${copied} To mend this machine, run this: koto mend`],
+    [not("copied_home"), `${copied} ${usual} koto session new-home-id`],
+    [not("other_answer", { answer: back }), `${wasnt} Another answer stands: "Send back".`],
+    [not("other_answer"), `${wasnt} Another answer stands.`],
+    [not("closed"), `${wasnt} The question was closed without an answer.`],
+    [not("not_taken"), `${wasnt} koto takes no answer to this question any more, and doesn't say why.`],
+    [not("refused"), notTaken],
+    [not("a_new_word"), notTaken],
   ];
   for (const [p, said] of rows) {
-    assert.match(text(p), said, JSON.stringify(p));
+    assert.equal(text(p), said, JSON.stringify(p));
     assert.doesNotMatch(text(p, false), /stays open|choose an answer again|still running/, `${JSON.stringify(p)}: once the question is gone`);
     if (p.result !== "recorded") {
       assert.doesNotMatch(text(p), /^You answered/, "only a recorded answer reads as one");
@@ -307,6 +359,8 @@ test("every end of a press has its own sentence, true with a machine or a comman
       assert.match(text(p), /"Approve"/, "the card with Try again names the answer it sends");
     }
   }
+  const cut = saidOf({ result: "recorded" }, { text: "Approve the dar", shortened: true }, { identity: "lead/1", open: true });
+  assert.equal(cut.lines.join(" "), `You answered "Approve the dar" (shortened). If you change your mind, say so in the session that asked.`);
   // Without its options under it, a card doesn't say to choose one.
   assert.match(saidOf(not("refused"), YES, { identity: "lead/1", open: true }).lines.join(" "), /The question stays open\. Answer in the session that asked if it's still running\.$/);
   assert.equal(saidOf({ result: "recorded", notUploaded: true }, YES, { identity: "a.b~c/1", open: true }).command, "koto session flush a.b~c");
@@ -335,7 +389,7 @@ test("the options stand under the closed question; one press picks, a second sen
     assert.equal(place(root), "ApproveSend back");
     await press(root, "Send back");
     await press(root, "Send the answer");
-    assert.equal(place(root), SENDING, "no button while it's being sent");
+    assert.equal(place(root), "Sending the answer. This can take a minute and a half.", "no button while it's being sent");
     assert.deepEqual(core.bodies, ['{"choice":"send_back"}']);
     assert.equal(byClass(root, "rail-count")[0]?.textContent, "1", "it waits until it's known to be answered");
 
@@ -349,6 +403,19 @@ test("the options stand under the closed question; one press picks, a second sen
     await press(root, "Dismiss");
     assert.equal(byClass(root, "answered-card").length, 0);
     assert.equal(core.bodies.length, 1);
+  });
+});
+
+test("the question of a session that runs under another is looked at and answered through the one whose list has it", async () => {
+  const core = new FakeCore();
+  core.tasks = [task("lead"), task("second")];
+  core.links = [{ id: "second", parent: "lead" }];
+  core.needs = [need("second/q1", { raised_by: { name: "anchor-second", task_id: "second" } })];
+  await onWaiting(core, async (root) => {
+    assert.equal(byClass(root, "waiting-under")[0]?.textContent, "under lead");
+    await press(root, "Approve");
+    await press(root, "Send the answer");
+    assert.deepEqual(core.calls, ["GET /api/tasks/lead/needs/second/q1/answer", "POST /api/tasks/lead/needs/second/q1/answer"]);
   });
 });
 
@@ -481,7 +548,7 @@ test("once the question is no longer in the list, its card offers no answer: not
   const left = `${cant}The question is no longer in the list. The session that asked can say what stands.Dismiss`;
   const states: [AskState["answer"], string, string][] = [
     [undefined, "ApproveSend back", ""],
-    [{ ...picked, step: "confirm" }, `Answer with "Approve"? ${NO_UNDO}Send the answerCancel`, `${notSentGone(YES)}Dismiss`],
+    [{ ...picked, step: "confirm" }, `Answer with "Approve"? ${NO_UNDO}Send the answerCancel`, `Your answer "Approve" wasn't sent. The question is no longer in the list.Dismiss`],
     [{ ...picked, step: "done", pressed: unreachable }, `${couldnt}Try againChoose another answer`, `${couldnt}Dismiss`],
     [{ ...picked, step: "done", pressed: { result: "not_known" } }, `${cant}bunki is reading the question again.`, left],
     [{ ...picked, step: "done", pressed: { result: "not_known" }, reread: true }, `${cant}${AGAIN}`, left],
@@ -537,18 +604,29 @@ async function escape(): Promise<void> {
   });
 }
 
+// timersDone waits for the timers without a pause that are set by now, so that a focus moved by
+// one, after the press itself, is noticed too. Node gives those a pause
+// of 1 ms, and timers of one length run in the order they were set.
+async function timersDone(): Promise<void> {
+  await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 1)));
+  await settle();
+}
+
 test("with the workspace's menu open over a confirmation, one Escape closes the menu and the next takes the answer back", async () => {
   const core = new FakeCore();
   await inWorkspace(core, async (root) => {
     await openWaiting(root);
     await press(root, "Approve");
     const asking = place(root);
-    await click(byClass(root, "topbar-workspace")[0], "the workspace in the title bar");
+    const opener = byClass(root, "topbar-workspace")[0] as FakeElement;
+    opener.focus();
+    await click(opener, "the workspace in the title bar");
     assert.equal(byClass(root, "workspace-menu").length, 1);
     await escape();
     assert.equal(byClass(root, "workspace-menu").length, 0);
     assert.equal(place(root), asking, "the confirmation stays");
-    assert.ok(focusAt !== button(root, "Approve"), "the focus isn't taken to the card");
+    await timersDone();
+    assert.ok(dom.document.activeElement === opener, "the focus is back on the menu's button");
     await escape();
     assert.equal(place(root), "ApproveSend back");
     assert.equal(core.bodies.length, 0);
@@ -563,12 +641,15 @@ test("with the list laid over a confirmation, one Escape puts the list away and 
       await click(byClass(root, "icon-item").find((e) => byClass(e, "icon-word")[0]?.textContent === "Waiting"), "the icon bar's Waiting");
       await press(root, "Approve");
       const asking = place(root);
-      await click(byClass(root, "rail-fold")[0], "the fold button");
+      const fold = byClass(root, "rail-fold")[0] as FakeElement;
+      fold.focus();
+      await click(fold, "the fold button");
       assert.ok(byClass(root, "tasks")[0]?.hasClass("over"));
       await escape();
       assert.ok(!byClass(root, "tasks")[0]?.hasClass("over"));
       assert.equal(place(root), asking, "the confirmation stays");
-      assert.ok(focusAt !== button(root, "Approve"), "the focus isn't taken to the card");
+      await timersDone();
+      assert.ok(dom.document.activeElement === byClass(root, "rail-fold")[0], "the focus is on the fold button");
       await escape();
       assert.equal(place(root), "ApproveSend back");
       assert.equal(core.bodies.length, 0);
@@ -596,7 +677,7 @@ test("a question that changed while its answer waited to be confirmed takes none
   let change: Partial<AskState> | undefined;
   const ask = <OpenAsk identity="lead/q1" need={need("lead/q1")} unchecked={false} state={state} onState={(_, c) => (change = c)} onAnswer={() => assert.fail("nothing is sent")} />;
   await drawn(ask, async (root) => {
-    assert.equal(place(root), `${notSentChanged(YES)}Choose an answer`);
+    assert.equal(place(root), 'Your answer "Approve" wasn\'t sent. The question changed before you sent it.Choose an answer');
     await press(root, "Choose an answer");
     assert.deepEqual(change, { answer: undefined });
   });
@@ -609,7 +690,7 @@ test("a question that changed while its answer waited to be confirmed takes none
   // Nor is one that bunki-core offers no keys for just now.
   const keyless = need("lead/q1", { choices: need("lead/q1").choices.map(({ key: _, ...c }) => c) });
   await drawn(<OpenAsk identity="lead/q1" need={keyless} unchecked={false} state={{ ...state, answer: { step: "confirm", key: "approve", label: YES, asked: same } }} onState={() => {}} onAnswer={() => {}} />, async (root) => {
-    assert.equal(place(root), `${notSentNow(YES)}Dismiss`);
+    assert.equal(place(root), 'Your answer "Approve" wasn\'t sent. bunki can\'t send it just now.Dismiss');
   });
 });
 
@@ -659,7 +740,7 @@ test("only a question that waits on the person takes an answer: one the list nam
         core.beside = { ...named, unread: true };
         await act(async () => held.splice(0).forEach((run) => run()));
         await settle();
-        assert.equal(place(root), `${notSentGone(YES)}Dismiss`);
+        assert.equal(place(root), `Your answer "Approve" wasn't sent. The question is no longer in the list.Dismiss`);
         assert.equal(core.bodies.length, 0);
         await press(root, "Dismiss");
         assert.equal(byClass(root, "ask").length, 0);
@@ -948,6 +1029,132 @@ test("a look that got no word is made again once the connection is back, and one
   });
 });
 
+test("a look that ends once the person has left the screen isn't the question's last", async () => {
+  const core = new FakeCore();
+  let end: (r: Response) => void = () => {};
+  core.look = () => new Promise((resolve) => (end = resolve));
+  await onWaiting(core, async (root) => {
+    await press(root, "Overview");
+    await act(async () => end(reply(500, {})));
+    await settle();
+    core.look = () => reply(200, LOOKED);
+    await openWaiting(root);
+    assert.equal(place(root), "ApproveSend back");
+    assert.equal(core.calls.length, 2);
+  });
+});
+
+test("a look to come is called off as the person leaves the screen, so back there the question is looked at once", async () => {
+  const core = new FakeCore();
+  core.look = () => reply(500, {});
+  await holdingTimers((held) =>
+    onWaiting(core, async (root) => {
+      await press(root, "Overview");
+      await openWaiting(root);
+      assert.equal(core.calls.length, 2);
+      await round(held);
+      assert.equal(core.calls.length, 3);
+    }),
+  );
+});
+
+test("a look to come is called off with the workspace, and the pauses start over", async () => {
+  let looks = 0;
+  const { at, ui } = probing(async () => {
+    looks++;
+    return reply(500, {});
+  });
+  await holdingTimers((held) =>
+    drawn(ui, async () => {
+      await round(held);
+      const pause = () => pauses.get(held.at(-1) as () => void);
+      assert.deepEqual([looks, pause()], [2, 2 * LOOK_AGAIN_MS]);
+      await act(async () => at.move(OTHER_WS));
+      await settle();
+      assert.deepEqual([looks, pause()], [3, LOOK_AGAIN_MS]);
+      await round(held);
+      assert.equal(looks, 4, "one look, and none from the workspace before");
+    }),
+  );
+});
+
+// holdingPolls runs body with the regular read of the list held back: next lets it come once,
+// as an interval does, and moves the page's clock on by its pause, since the page puts the read
+// off while that clock says a slow one was too short ago. One that the page has called off
+// doesn't come.
+async function holdingPolls(body: (next: () => Promise<void>) => Promise<void>): Promise<void> {
+  let on = 0;
+  const { now } = performance;
+  const { setInterval: every, clearInterval: clear } = globalThis;
+  const polls = new Map<unknown, () => void>();
+  performance.now = () => now.call(performance) + on;
+  globalThis.setInterval = ((run: () => void, ms?: number) => {
+    if (ms !== POLL_MS) {
+      return every(run, ms);
+    }
+    const timer = every(() => {}, ms);
+    polls.set(timer, run);
+    return timer;
+  }) as typeof setInterval;
+  globalThis.clearInterval = ((timer: ReturnType<typeof setInterval> | undefined) => {
+    polls.delete(timer);
+    clear(timer);
+  }) as typeof clearInterval;
+  try {
+    await body(async () => {
+      on += POLL_MS;
+      await act(async () => [...polls.values()].forEach((run) => run()));
+      await settle();
+    });
+  } finally {
+    performance.now = now;
+    Object.assign(globalThis, { setInterval: every, clearInterval: clear });
+  }
+}
+
+for (const over of [false, true]) {
+  test(`once a lost connection is back, a question whose look got no word is looked at at once, ${over ? "and not while it was lost, though its pause ran out" : "before its pause is over"}`, async () => {
+    const core = new FakeCore();
+    core.look = () => reply(500, {});
+    await holdingPolls((next) => holdingTimers((held) =>
+      onWaiting(core, async (root) => {
+        const poll = async () => {
+          const before = core.lists;
+          await next();
+          assert.equal(core.lists, before + 1);
+        };
+        assert.equal(core.calls.length, 1);
+        core.lost = true;
+        await poll();
+        assert.match(root.textContent, /Can't be read: connection lost\./);
+        if (over) {
+          await round(held);
+        }
+        assert.equal(core.calls.length, 1, "no look while it's lost");
+        core.lost = false;
+        core.look = () => reply(200, LOOKED);
+        await poll();
+        assert.equal(core.calls.length, 2);
+        assert.equal(place(root), "ApproveSend back");
+      }),
+    ));
+  });
+}
+
+test("the session list is read at once after an answer", async () => {
+  const core = new FakeCore();
+  await holdingPolls(() =>
+    holdingTimers(() =>
+      onWaiting(core, async (root) => {
+        await press(root, "Approve");
+        const { lists } = core;
+        await press(root, "Send the answer");
+        assert.equal(core.lists, lists + 1);
+      }),
+    ),
+  );
+});
+
 test("back in a workspace its questions are looked at again, though the Waiting screen wasn't opened in the other one", async () => {
   const core = new FakeCore();
   await inWorkspace(core, async (root) => {
@@ -1085,11 +1292,32 @@ test("the confirmation is described by what a person should know before they sen
     await press(root, "Approve");
     const group = byClass(root, "ask-confirm")[0] as FakeElement;
     const says = String(group.getAttribute("aria-describedby")).split(" ").map((id) => elements(group).find((e) => e.getAttribute("id") === id)?.textContent);
+    assert.equal(group.getAttribute("aria-label"), 'Answer with "Approve"?');
     assert.equal(says[0], NO_UNDO);
     assert.match(String(says[1]), /It's what the tests show\./);
     assert.match(String(says[2]), /Always approve these\./);
     assert.equal(says.length, 3);
   });
+});
+
+test("an option whose label is cut short says so on its button, and what names it afterwards has the whole label, or says so too", async () => {
+  const cut = { label: "Approve the dar", label_shortened: true, meaning: "confirmed", meaning_shortened: false, key: "approve" };
+  for (const [choice, named] of [
+    [{ ...cut, label_full_text: "Approve the dark theme" }, '"Approve the dark theme"'],
+    [cut, '"Approve the dar" (shortened)'],
+  ] as const) {
+    const core = new FakeCore();
+    core.needs = [need("lead/q1", { choices: [choice] })];
+    core.press = () => reply(200, RECORDED);
+    await onWaiting(core, async (root) => {
+      assert.equal(place(root), "Approve the dar (shortened)");
+      await press(root, "Approve the dar (shortened)");
+      assert.equal(place(root), `Answer with ${named}? ${NO_UNDO}Send the answerCancel`);
+      assert.equal(byClass(root, "ask-confirm")[0]?.getAttribute("aria-label"), `Answer with ${named}?`);
+      await press(root, "Send the answer");
+      assert.equal(place(root), `You answered ${named}.If you change your mind, say so in the session that asked.Dismiss`);
+    });
+  }
 });
 
 test("Try again goes once the question reads otherwise, its details or the option's own rule included", async () => {
@@ -1409,20 +1637,59 @@ test("a confirmation that's withdrawn while it holds the focus leaves the focus 
 // Probe draws nothing but how lead/q1 stands, with the answering hook over trees a test sets.
 function probing(fetchFn: Fetch, onRefused?: () => void, looked?: (look: string | undefined) => void) {
   const listing = (top: string): BandTree[] => [{ top: { task: task(top) }, items: [{ kind: "need", need: need("lead/q1") }] }] as unknown as BandTree[];
-  const at: { list: (top: string | undefined) => void; send: (key: string, text: string) => void } = { list: () => {}, send: () => {} };
+  const at: { list: (top: string | undefined) => void; send: (key: string, text: string) => void; move: (to: string) => void; lose: (lost: boolean) => void } = { list: () => {}, send: () => {}, move: () => {}, lose: () => {} };
   function Probe() {
     const [trees, setTrees] = useState(() => listing("lead"));
     at.list = (top) => setTrees(top === undefined ? [] : listing(top));
-    const states = useAskStates(WS);
-    const { see, send } = useAnswering(states, { fetchFn, lost: false, root: WS, onRefused });
+    const [root, setRoot] = useState(WS);
+    at.move = setRoot;
+    const [lost, setLost] = useState(false);
+    at.lose = setLost;
+    const states = useAskStates(root);
+    const { see, send } = useAnswering(states, { fetchFn, lost, root, onRefused });
     at.send = (key, text) => send("lead", "lead/q1", key, { text, shortened: false });
-    useEffect(() => see(trees), [see, trees]);
+    useEffect(() => see(trees), [see, trees, root]);
     const { answer, look } = states.of("lead/q1");
     looked?.(look);
     return <p>{answer === undefined ? "none" : [answer.step, answer.label.text, answer.step === "done" && answer.reread === true ? "reread" : ""].join(" ").trim()}</p>;
   }
   return { at, ui: <Probe /> };
 }
+
+test("an answer goes out neither while another to the same question is on its way nor while the connection is lost, whatever the buttons let through", async () => {
+  const sent: string[] = [];
+  let end: () => void = () => {};
+  const fetchFn: Fetch = async (_, init) => {
+    if (init?.method !== "POST") {
+      return reply(200, LOOKED);
+    }
+    sent.push(JSON.parse(String(init.body)).choice);
+    await new Promise<void>((resolve) => (end = resolve));
+    return reply(200, { schema: "bunki.need-answered/v1", result: "not_recorded", reason: "unreachable", try_again: true });
+  };
+  const { at, ui } = probing(fetchFn);
+  await drawn(ui, async (root) => {
+    await act(async () => {
+      at.send("approve", "Approve");
+      at.send("approve", "Approve");
+      at.send("send_back", "Send back");
+    });
+    assert.deepEqual(sent, ["approve"]);
+    assert.equal(root.textContent, "sending Approve");
+    end();
+    await settle();
+    assert.equal(root.textContent, "done Approve");
+    await act(async () => at.lose(true));
+    await act(async () => at.send("send_back", "Send back"));
+    assert.deepEqual(sent, ["approve"], "nothing goes out while the connection is lost");
+    assert.equal(root.textContent, "done Approve");
+    await act(async () => at.lose(false));
+    await act(async () => at.send("send_back", "Send back"));
+    assert.deepEqual(sent, ["approve", "send_back"]);
+    end();
+    await settle();
+  });
+});
 
 test("after an answer of which nothing is known the question is read until the list lacks it too, and through the session that lists it by then", async () => {
   const reads: string[] = [];
@@ -1479,7 +1746,30 @@ test("after an answer of which nothing is known the question is read until the l
   );
 });
 
-test("a look that's turned down for the page's credential says so to the page, and the question gets no buttons", async () => {
+test("after an answer of which nothing is known a read that fails isn't the last, though the question isn't on the screen", async () => {
+  let down = true;
+  const { at, ui } = probing(async (input, init) =>
+    init?.method === "POST" || (down && !input.endsWith("/answer"))
+      ? reply(500, {})
+      : reply(200, input.endsWith("/answer") ? LOOKED : { schema: "bunki.needs/v1", task_id: "lead", status: "ok", needs: [need("lead/q1")], unread: false }),
+  );
+  await holdingTimers((held) =>
+    drawn(ui, async (root) => {
+      await act(async () => at.send("approve", "Approve"));
+      await settle();
+      await act(async () => at.list(undefined));
+      await settle();
+      await round(held);
+      await round(held);
+      assert.equal(root.textContent, "done Approve");
+      down = false;
+      await round(held);
+      assert.equal(root.textContent, "done Approve reread");
+    }),
+  );
+});
+
+test("a look that's turned down for the page's credential says so to the page, and is never a yes", async () => {
   let refused = 0;
   const seen: (string | undefined)[] = [];
   const { ui } = probing(async () => reply(403, { reason: "credential-refused" }), () => refused++, (look) => seen.push(look));
@@ -1487,6 +1777,21 @@ test("a look that's turned down for the page's credential says so to the page, a
     assert.equal(refused, 1);
     assert.ok(seen.every((look) => look !== "yes"));
   });
+});
+
+test("a question whose look was turned down for the page's credential isn't looked at again by itself, and it gets no buttons", async () => {
+  const core = new FakeCore();
+  core.look = () => reply(403, { reason: "credential-refused" });
+  await holdingTimers((held) =>
+    onWaiting(core, async (root) => {
+      assert.equal(core.calls.length, 1);
+      await round(held);
+      await round(held);
+      assert.equal(core.calls.length, 1);
+      assert.ok(button(root, "Question lead/q1?"));
+      assert.equal(button(root, "Approve"), undefined);
+    }),
+  );
 });
 
 test("a press that's turned down for the page's credential leaves the card as it was before, and says so to the page", async () => {
