@@ -65,7 +65,7 @@ test("the permission card and the question card take the design's gold top edge,
 
   const button = designRule(".b");
   same(".permission-card .actions button", button, ["border", "border-radius", "padding", "background", "color", "font-weight"]);
-  for (const other of [".question-actions button", ".waiting-open"]) {
+  for (const other of [".question-actions button", ".cut-more button", ".to-newest button", ".waiting-open"]) {
     same(other, button, ["border-radius", "padding", "font-weight"]);
   }
   const allow = designRule(".b.allow");

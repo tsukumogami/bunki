@@ -19,8 +19,8 @@ import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { FIND } from "../src/FindField";
+import { PANE_EDGE } from "../src/Frame";
 import { closingLine, CLOSING_TICKS, NEW_SESSION, NO_SESSIONS } from "../src/Overview";
-import { age } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { UNREADABLE_END } from "../src/NewTask";
 import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
@@ -437,7 +437,6 @@ test("on opening, the main area shows Overview: the counts and every session, an
       ["Waiting on you", "In progress", "Replied"],
     );
     assert.deepEqual(names(root), ["asks (koto)", "busy (tsuku)", "turn (tsuku)"], "with two workspaces each name says its own");
-    assert.equal(age(ago(3), Date.now()), "3h", "the age is the rail's own");
     assert.equal(countText(root), "1", "the count over the list is the same");
     // The mark is the one the rail draws: a shape hidden from assistive
     // technology.
@@ -1527,8 +1526,7 @@ test("the rail has its workspace names on a first load, the form never opened", 
 });
 
 // focusable are the controls Tab stops at, in the order the page draws them,
-// which is the order Tab takes: only the list's edge, a separator, has a tab
-// index above -1, and it's 0.
+// which is the order Tab takes: no tab index is above 0.
 function focusable(root: FakeElement): FakeElement[] {
   return elements(root).filter(
     (e) => (["button", "input", "select", "textarea", "a"].includes(e.localName) || e.getAttribute("tabindex") === "0") && !e.hasAttribute("disabled") && shown(e),
@@ -1547,7 +1545,7 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
           text,
         );
       const edge = one(
-        elements(root).filter((e) => e.getAttribute("role") === "separator"),
+        elements(rail(root)).filter((e) => e.getAttribute("role") === "separator"),
         "the list's edge",
       );
       assert.equal(edge.getAttribute("tabindex"), "0");
@@ -1580,9 +1578,14 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
         const index = e.getAttribute("tabindex");
         // A conversation's column is a stop, so the keys can scroll it.
         const column = index === "0" && what === "a conversation" && e.hasClass("conversation-column");
+        // So are the pane's edge and its steps, and of its tabs the picked one.
+        const inPane =
+          what === "a conversation" &&
+          byClass(root, "pane").some((pane) => pane.contains(e)) &&
+          ((index === "0" && (e.getAttribute("aria-label") === PANE_EDGE || e.hasClass("step-row"))) || (e.hasClass("pane-tab") && index === (e.hasClass("current") ? "0" : "-1")));
         assert.ok(
-          index === null || (index === "-1" && e === main(root)) || e === edge || column,
-          `${what}: only the main area, which is no Tab stop, the list's edge and a conversation's column carry a tab index`,
+          index === null || (index === "-1" && e === main(root)) || e === edge || column || inPane,
+          `${what}: only the main area, which is no Tab stop, the list's edge, a conversation's column and its pane's edge, tabs and steps carry a tab index`,
         );
       }
     };
@@ -1692,9 +1695,9 @@ test("an entry of Overview is two lines high at any width, and a name that's cut
 });
 
 // What the browser computes is checked in the installed-app test. Here the
-// stylesheet's own rules are read, so a rule that drops the outline, gives
-// the third column its width back or puts gold on Overview fails
-// without a window.
+// stylesheet's own rules are read, so a rule that drops the outline, declares
+// more than the layout's two columns or puts gold on Overview fails without a
+// window. The pane's column is Frame.tsx's to set.
 test("the stylesheet: outlines, the two columns, the title's size, and no gold on the wordmark or Overview", () => {
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
@@ -1722,24 +1725,34 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   assert.ok(Number(outline[1]) >= 2, "at least 2 pixels wide");
   assert.equal(value(".tasks :focus-visible", "outline-color"), "var(--rail-ink)");
   assert.equal(value(".topbar :focus-visible", "outline-color"), "var(--rail-ink)");
+  // These fields' outline is clear, since the box around each shows the focus
+  // with its edge and its ring. It isn't none: where the system forces its
+  // colours the ring isn't drawn, and the outline is.
+  const CLEAR = new Map([[".overview-find .find input:focus", ".overview-find .find input:focus"]]);
+  for (const [field, box] of CLEAR) {
+    assert.equal(value(field, "outline"), "2px solid transparent", field);
+    assert.equal(value(box, "border-color"), "var(--accent)", box);
+    assert.equal(value(box, "box-shadow"), "0 0 0 3px var(--accent-tint)", box);
+  }
   for (const r of rules) {
     for (const d of r.declarations) {
-      if (d.property === "outline" || d.property === "outline-width" || d.property === "outline-style") {
-        // The main area takes focus only from the page, to hand it on.
-        assert.ok(
-          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus"),
-          `${r.selectors.join(", ")} takes the outline away`,
-        );
+      if (["outline", "outline-width", "outline-style", "outline-color"].includes(d.property)) {
+        // The main area takes focus only from the page, to hand it on. The
+        // header's menu itself is no control and only takes the focus for the
+        // arrows; Tab never reaches it (moremenu.test.tsx).
+        const taken = /^(none|0)\b/.test(d.value) && !r.selectors.every((s) => s === ".main:focus" || s === ".more-menu:focus");
+        const clear = /\btransparent\b/.test(d.value) && !r.selectors.every((s) => CLEAR.has(s));
+        assert.ok(!taken && !clear, `${r.selectors.join(", ")} takes the outline away`);
       }
     }
   }
   assert.equal(value(".main:focus", "outline"), "none");
+  assert.equal(value(".more-menu:focus", "outline"), "none");
   assert.equal(value(".main:focus-visible", "outline"), undefined);
 
-  // Two columns: the third takes no space.
+  // Two columns. Frame.tsx sets a third for the pane beside a conversation.
   const columns = value(".layout", "grid-template-columns") ?? "";
   assert.match(columns, /^\d+rem minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
-  assert.equal(value(".context", "display"), "none");
   // The form's place is hidden by the attribute alone; a display rule on it
   // would show the form beside a conversation.
   for (const r of rules) {
@@ -1749,8 +1762,8 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
 
   // The selected session's title.
-  assert.equal(value(".conversation h2", "font-size"), "var(--t-name)");
-  assert.equal(value(".conversation h2", "line-height"), "var(--lh-name)");
+  assert.equal(value(".conversation-head .head-name", "font-size"), "var(--t-name)");
+  assert.equal(value(".conversation-head .head-name", "line-height"), "var(--lh-name)");
   const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
   const token = (name: string) => tokens.light.get(name)?.value;
   assert.equal(token("--t-name"), "17px");

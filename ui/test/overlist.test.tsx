@@ -9,8 +9,9 @@ import { readStylesheet } from "../scripts/css.mjs";
 import { SETTLE_MS } from "../src/cardPlace";
 import { SPOT } from "../src/Frame";
 import { elements, FakeElement, FakeEvent } from "./dom";
-import { byClass, Core, memory, one, type Page, same, withPage } from "./framepage";
-import { REMOVE_SESSION } from "../src/Conversation";
+import { byClass, Core, memory, one, type Page, same, shown, withPage } from "./framepage";
+import { ASK_REMOVE } from "../src/MoreMenu";
+import { chooseIn, dots, menuItem } from "./menu";
 import type { Bridge } from "../src/notify";
 
 const veiled = (page: Page) => byClass(page.root, "veil").length === 1;
@@ -40,6 +41,37 @@ test("the button lays the list over the main area and puts it away, and nothing 
     assert.ok(!main.hasAttribute("inert"));
     assert.equal(storage.writes, 0);
   });
+});
+
+test("focus in what the list is laid over goes to the fold button, and stays there once the list is put away", async () => {
+  const box = (page: Page) => elements(one(page.root, "main")).find((e) => e.localName === "textarea" && shown(e)) as FakeElement;
+  const places: Record<string, (page: Page) => Promise<FakeElement>> = {
+    "an entry": async (page) => byClass(page.root, "overview-entry")[0] as FakeElement,
+    "a message": async (page) => {
+      await page.click(byClass(page.root, "overview-entry")[0] as FakeElement);
+      assert.equal(page.view, "conversation");
+      return box(page);
+    },
+    "the new-session form": async (page) => {
+      await page.click(page.icon("New"));
+      assert.equal(page.view, "new-task");
+      return box(page);
+    },
+  };
+  for (const [where, at] of Object.entries(places)) {
+    await withPage({ width: 600 }, async (page) => {
+      const on = await at(page);
+      on.focus();
+      // The keys fold the list without a press that takes the focus itself.
+      const fold = () => page.send(page.root, new FakeEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true }));
+      await fold();
+      assert.equal(page.left, "over", where);
+      same(page.focused, page.fold, `${where}: the fold button has the focus`);
+      await fold();
+      assert.equal(page.left, "bar", where);
+      same(page.focused, page.fold, `${where}: it still has it`);
+    });
+  }
 });
 
 test("a list under its usual width says so to the styles, for a finger's rows, and one under 288 for all", async () => {
@@ -205,7 +237,7 @@ test("Escape puts the list away before it answers the question whether to remove
     await open(page);
     await page.click(page.row("one"));
     const main = one(page.root, "main");
-    await page.click(elements(main).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION) ?? main);
+    await chooseIn(main, ASK_REMOVE, (el) => page.click(el));
     const asks = () => byClass(main, "remove-danger").length;
     assert.equal(asks(), 1);
     await open(page);
@@ -215,6 +247,31 @@ test("Escape puts the list away before it answers the question whether to remove
     await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
     assert.equal(asks(), 0);
     assert.equal(page.view, "conversation");
+  });
+});
+
+test("a list laid over the header's menu closes it, so one Escape puts the list away and the next goes home", async () => {
+  await withPage({ width: 600 }, async (page) => {
+    await open(page);
+    await page.click(page.row("one"));
+    const main = one(page.root, "main");
+    const opener = dots(main);
+    assert.ok(opener);
+    await page.click(opener);
+    assert.ok(menuItem(main, ASK_REMOVE) !== undefined);
+    // A screen reader's press is a click alone, without the pointer's press and
+    // the move of the focus that close a menu too.
+    await page.click(page.fold);
+    assert.equal(page.left, "over");
+    assert.ok(menuItem(main, ASK_REMOVE) === undefined, "the menu closed as the list came over it");
+    assert.equal(opener.getAttribute("aria-expanded"), "false");
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(page.left, "bar");
+    assert.equal(page.view, "conversation");
+    assert.ok(menuItem(main, ASK_REMOVE) === undefined, "and it doesn't come back");
+    await page.send(page.fold, new FakeEvent("keyup", { key: "Escape" }));
+    await page.send(page.fold, new FakeEvent("keydown", { key: "Escape" }));
+    assert.equal(page.view, "overview");
   });
 });
 
@@ -372,7 +429,7 @@ test("the stylesheet: the layer lies over the main area's column and under the l
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
   const of = (selector: string) =>
     Object.fromEntries(rules.flatMap((r) => (r.type === "rule" && r.selectors.includes(selector) ? r.declarations.map((d) => [d.property, d.value]) : [])));
-  assert.equal(of(".veil")["grid-column"], "2");
+  assert.equal(of(".veil")["grid-column"], "2 / -1", "the layer covers the main area, and the pane where there is one");
   assert.equal(of(".veil")["grid-row"], "2 / -1");
   // What's left of it is placed in the window, where the person pressed.
   assert.equal(of(".veil.spot")["position"], "fixed");

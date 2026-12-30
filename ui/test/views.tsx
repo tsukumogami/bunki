@@ -6,9 +6,10 @@ import type { ReactElement } from "react";
 import type { AskState } from "../src/askStates";
 import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
-import { ContextPanel } from "../src/ContextPanel";
-import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
-import { ConversationHeader } from "../src/ConversationHeader";
+import { Conversation } from "../src/Conversation";
+import { WaitItems } from "../src/ConversationHeader";
+import { FIND } from "../src/FindField";
+import { Folded } from "../src/folded";
 import { HandOffNotice } from "../src/HandOffNotice";
 import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
@@ -18,16 +19,22 @@ import { FoldButton, IconBar, ListMenu, type MenuItem } from "../src/Menu";
 import { ASK_REMOVE, HIDE_TOOLS, MORE, MoreMenu } from "../src/MoreMenu";
 import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
+import { SHOW_ALL } from "../src/OpenAsk";
 import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { RemoveCard, RemoveNotice } from "../src/RemoveQuestion";
+import { Rows } from "../src/Rows";
 import { SetupBand } from "../src/SetupBand";
+import { PaneButton, SidePane, type PaneTab } from "../src/SidePane";
 import type { StepLineState } from "../src/StepLine";
+import { StepsTab } from "../src/StepsTab";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
+import { WorkingLine } from "../src/WorkingLine";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
 import type {
+  CallFact,
   Card,
   Conversation as ConversationDoc,
   ConversationStatus,
@@ -39,10 +46,13 @@ import type {
   Mark,
   Need,
   Question,
+  StepRun,
   TaskList as TaskListDoc,
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { call, change, read } from "./calls";
+import { WholeHeader } from "./wholeheader";
 import { Overview, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
 
@@ -223,7 +233,7 @@ export function recordView(r: MakeRecord, confirming: boolean): ReactElement {
 }
 
 // waiting is a stopped session's wait with an item of every kind, the
-// background task's included, so the line and the header's list say each.
+// background task's included, so the line and the list say each.
 export const waiting: SessionWait = sessionWait(
   { id: "w", name: "w", created: null, agent: "claude", workspace_root: "/ws", mark: "your_turn" },
   {
@@ -352,11 +362,26 @@ const menuItems: MenuItem[] = [
   { name: "chat", label: "Chat", short: "Chat", tip: "Back to the conversation", onSelect: noop, badge: { text: "1", says: "1 new reply", kind: "replies" } },
   { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: noop, current: true },
   { name: "workspaces", label: "Workspaces", short: "Workspaces", tip: "Workspaces", onSelect: noop, disabled: true },
+  { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: noop, barOnly: true },
 ];
 
-// headers has the conversation's new header, its menu and the question before a
+// ran is what a session ran: every kind of call, in every state one can have.
+// ranIn is the part of it in one state, the agent first.
+const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
+const ranIn = (state: CallFact["state"]): CallFact[] => [
+  call("agent", "check the other readers", state),
+  call("command", "Run the import tests", state),
+  call("other", "Used Grep", state),
+  read("reader/rows/read.go", state),
+  read("reader/cells/read.go"),
+  change("reader/rows/rows.go", state),
+  change("reader/rows/blank.go"),
+];
+const ran = callStates.flatMap(ranIn);
+
+// headers has the conversation's header, its menu and the question before a
 // removal, in each state.
-const refused = { sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" };
+const refused = { sentence: "The session wasn't removed: it has work that isn't pushed.", detail: "branch main is ahead" };
 const ranSteps: StepLineState = {
   status: "running",
   runs: [
@@ -365,16 +390,40 @@ const ranSteps: StepLineState = {
   ],
 };
 const headers: [string, ReactElement][] = [
-  ["a header with a step and its menu closed", <ConversationHeader name="fix-report-0" mark="working" steps={ranSteps} menu={<MoreMenu button={{ current: null }} hasTools toolsShown={false} onTools={noop} onRemove={noop} />} />],
-  ...marks.map((mark): [string, ReactElement] => [`a header, ${mark}`, <ConversationHeader name="fix-report-0" mark={mark} />]),
-  ...refusals.map((reason): [string, ReactElement] => [`a header of a session that's gone, ${reason}`, <ConversationHeader name="fix-report-0" mark="your_turn" gone={reason} />]),
-  ["a header with a whole wait", <ConversationHeader name="x" mark="your_turn" wait={waiting} />],
+  ["a header with a step and its menu closed", <WholeHeader name="fix-report-0" mark="working" steps={ranSteps} menu={<MoreMenu button={{ current: null }} hasTools toolsShown={false} onTools={noop} onRemove={noop} />} />],
+  ...marks.map((mark): [string, ReactElement] => [`a header, ${mark}`, <WholeHeader name="fix-report-0" mark={mark} />]),
+  ...refusals.map((reason): [string, ReactElement] => [`a header of a session that's gone, ${reason}`, <WholeHeader name="fix-report-0" mark="your_turn" gone={reason} />]),
+  [
+    "a header with a whole wait",
+    <>
+      <WholeHeader name="x" mark="your_turn" wait={waiting} />
+      <WaitItems lineId="line-id" wait={waiting} />
+    </>,
+  ],
   [
     "a header with everything that can fail under it",
-    <ConversationHeader name="x" mark="unknown" steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" refusal={null} />} />,
+    <WholeHeader name="x" mark="unknown" steps={{ status: "unreadable" }} presenceFailed unlisted loading notice={<RemoveNotice state="unknown" />} />,
   ],
-  ...(["refused", "unknown"] as const).map((state): [string, ReactElement] => [`a removal's notice, ${state}`, <RemoveNotice state={state} refusal={refused} />]),
+  ...(["refused", "unknown"] as const).map((state): [string, ReactElement] => [`a removal's notice, ${state}`, <RemoveNotice state={state} sentence={refused.sentence} reason={<p className="detail cut-text">{refused.detail}</p>} />]),
   ...(["confirming", "removing"] as const).map((state): [string, ReactElement] => [`the removal's question, ${state}`, <RemoveCard state={state} railName="fix-report-0" onKeep={noop} onConfirm={noop} />]),
+  // Only a laid out page can tell that a text is cut.
+  [
+    "a removal's notice with its reason cut, written out",
+    <RemoveNotice
+      state="refused"
+      sentence={refused.sentence}
+      reason={
+        <>
+          <p className="detail cut-text">{refused.detail}</p>
+          <div className="cut-more">
+            <button type="button" aria-expanded={false}>
+              {SHOW_ALL}
+            </button>
+          </div>
+        </>
+      }
+    />,
+  ],
   // The menu opens on a press, which static markup can't make.
   [
     "the open menu, written out",
@@ -392,6 +441,25 @@ const headers: [string, ReactElement][] = [
   ],
 ];
 
+// stepRuns are a workflow with its history, and one whose history can't be read.
+export const stepRuns: StepRun[] = [
+  {
+    id: "work-on-125",
+    state: "running_the_tests",
+    last_activity: "2026-12-16T22:00:00Z",
+    history: [
+      { state: "entry", entered_at: "2026-12-16T21:00:00Z" },
+      { state: "implementation", entered_at: "2026-12-16T21:10:00Z" },
+      { state: "running_the_tests", entered_at: "2026-12-16T21:50:00Z" },
+    ],
+  },
+  { id: "scope-9", state: "review", last_activity: "2026-12-16T20:00:00Z" },
+];
+
+export function stepsTab(steps: StepLineState | undefined, lost = false): [PaneTab] {
+  return [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} now={Date.parse("2026-12-16T22:05:00Z")} timeZone="UTC" /> }];
+}
+
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
 export const views: [string, ReactElement, Place?][] = [
@@ -399,12 +467,26 @@ export const views: [string, ReactElement, Place?][] = [
   ["the page of a window on a workspace", <App fetchFn={noFetch} workspace={{ root: "/ws/tools", choose: noop, open: noop }} />, "page"],
   ["the page of a window with no workspace yet", <App fetchFn={noFetch} workspace={{ root: null, choose: noop, open: noop }} />, "page"],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
-  ["the context panel", <ContextPanel />],
+  ["the pane beside a conversation, one workflow", <SidePane tabs={stepsTab({ status: "running", runs: [stepRuns[0]!] })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane beside a conversation, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={false} onSize={noop} />, "panel"],
+  ["the enlarged pane, two tabs and several workflows", <SidePane tabs={[...stepsTab({ status: "running", runs: stepRuns }), { name: "other", label: "Other", draw: () => null }]} session="x" over={true} onSize={noop} />, "panel"],
+  ["the pane, no workflow", <SidePane tabs={stepsTab({ status: "none" })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, steps that can't be read", <SidePane tabs={stepsTab({ status: "unreadable" })} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, connection lost", <SidePane tabs={stepsTab({ status: "none" }, true)} session="x" over={false} onSize={noop} />, "panel"],
+  ["the pane, before the first read", <SidePane tabs={stepsTab(undefined)} session="x" over={false} onSize={noop} />, "panel"],
   ["Overview, before the first read", <Overview list={null} rail={railFor(null)} onSelect={noop} onNew={noop} />],
   ["Overview, no sessions", <Overview list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />],
   ["Overview, sessions waiting", <Overview list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["Overview, nothing waiting", <Overview list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
   ["Overview, connection lost", <Overview list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
+  ...["", "dispatch", "no such name"].map((text): [string, ReactElement] => [
+    `Overview beside a folded list, "${text}" sought`,
+    <Folded value={true}>
+      <Overview list={list} rail={railFor(list)} onSelect={noop} find={{ text, onText: noop }} />
+    </Folded>,
+  ]),
+  ["the title bar's button while the pane is open", <PaneButton open={true} onPress={noop} button={{ current: null }} />, "rail"],
+  ["the title bar's button while the pane is folded", <PaneButton open={false} onPress={noop} button={{ current: null }} />, "rail"],
   ["the button that folds the list", <FoldButton folded={false} onToggle={noop} button={{ current: null }} />, "rail"],
   ["the list's menu", <ListMenu items={menuItems} />, "rail"],
   ["the bar of icons", <IconBar items={menuItems} />, "rail"],
@@ -463,32 +545,7 @@ export const views: [string, ReactElement, Place?][] = [
     />,
   ],
   [
-    "a conversation with its step line, a step history and one that can't be read",
-    <Conversation
-      name="fix-report-0"
-      mark="working"
-      conversation={conversation("ok")}
-      state="shown"
-      steps={{
-        status: "running",
-        runs: [
-          {
-            id: "work-on-125",
-            state: "analysis",
-            last_activity: "2026-12-16T22:52:03.101Z",
-            history: [
-              { state: "entry", entered_at: "2026-12-16T22:46:48.956Z" },
-              { state: "analysis", entered_at: "2026-12-16T22:51:18.253Z" },
-            ],
-          },
-          { id: "release-0", state: "draft", last_activity: "2026-12-16T22:00:00Z" },
-        ],
-      }}
-    />,
-  ],
-  ["a conversation whose step can't be read", <Conversation name="fix-report-0" mark="working" conversation={conversation("ok")} state="shown" steps={{ status: "unreadable" }} />],
-  [
-    "a conversation with its Remove session button",
+    "a conversation whose session can be removed",
     <Conversation
       name="fix-report-0"
       mark="your_turn"
@@ -497,16 +554,6 @@ export const views: [string, ReactElement, Place?][] = [
       removal={{ taskId: "fix-report-0", railName: "fix-report-0", fetchFn: noFetch, onRemoved: noop, onReadList: noop }}
     />,
   ],
-  ...(["idle", "confirming", "removing", "refused", "unknown"] as RemoveState[]).map((state): [string, ReactElement] => [
-    `a removal, ${state}`,
-    <RemoveView
-      state={state}
-      railName="fix-report-0"
-      refusal={{ sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" }}
-      onConfirm={noop}
-      onCancel={noop}
-    />,
-  ]),
   ...headers,
   ...refusals.map((reason): [string, ReactElement] => [
     `a conversation whose session is gone, ${reason}`,
@@ -599,4 +646,12 @@ export const views: [string, ReactElement, Place?][] = [
     <SetupBand items={[{ id: "niwa", state: "failing", sentence: "niwa isn't installed.", fix: ["brew install niwa"] }]} onCheckAgain={() => Promise.resolve(null)} />,
     "panel",
   ],
+  ["what a session ran, as plain text", <Rows list={ran} more={12} live />],
+  ...callStates.map((state): [string, ReactElement] => {
+    const list = ranIn(state);
+    return [`what a session ran, its rows to open, ${state}`, <Rows list={list} live open={list[0]?.id} onOpen={noop} />];
+  }),
+  ["what a session ran, connection lost", <Rows list={ranIn("running")} live={false} onOpen={noop} />],
+  ["what a session is doing now", <WorkingLine calls={ran} working />],
+  ["a session with no call at work", <WorkingLine calls={[]} working />],
 ];

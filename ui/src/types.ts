@@ -155,8 +155,8 @@ export interface Item {
   more?: number;
 }
 
-// CallFact is what a burst's list tells of one tool call. The page doesn't use
-// it yet. All the call was given and answered is at /api/tasks/<id>/calls/<call's
+// CallFact is what a burst's list tells of one tool call. Rows.tsx and
+// WorkingLine.tsx draw it, and no view shows those yet. All the call was given and answered is at /api/tasks/<id>/calls/<call's
 // id>, with ?agent=<agent's id> for an agent's (schema/bunki.call.v1.json), while a
 // window has the conversation open.
 export interface CallFact {
@@ -317,6 +317,10 @@ export interface NeedChoice {
   meaning: string;
   meaning_shortened: boolean;
   meaning_full_text?: string;
+  // key is what bunki-core knows the option by, when a person's answer can name
+  // it. own_words says it needs what the person would write, so it has none.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedRaiser is the session that raised a need: koto's name for it and,
@@ -350,6 +354,9 @@ export interface ContentOption {
   description?: ShownText;
   rule?: ShownText;
   standing?: boolean;
+  // key and own_words are as in NeedChoice.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedContent is what the session that raised a need wrote beside its

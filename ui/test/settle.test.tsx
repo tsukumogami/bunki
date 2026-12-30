@@ -8,9 +8,11 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { COPY_FAILED } from "../src/HandOffNotice";
+import { ASK_REMOVE } from "../src/MoreMenu";
 import type { Need, TaskEntry } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn, dots, menuItem } from "./menu";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -81,6 +83,8 @@ class Page {
   asks = false;
   // said is what session one's conversation holds.
   said: { id: string; kind: string; text: string }[] = [];
+  // refusal is what a removal is answered.
+  refusal: unknown;
   // listed is when bunki-core has the list.
   listed: Promise<void> = Promise.resolve();
   // rest is how long the first list has stood there when a test begins.
@@ -95,6 +99,9 @@ class Page {
   beside = false;
   // width is a row's.
   width = 304;
+  // head lays the three dots of a conversation's header over the first entry's
+  // place.
+  head = false;
   // main is where Overview's entries begin, right of the list.
   main = 400;
   // checked is when bunki-core has the workspaces' answer, with the setup's.
@@ -112,6 +119,9 @@ class Page {
       await this.listed;
       const problems = this.unread ? [{ subject: "niwa", error: "the list can't be read" }] : [];
       return reply({ schema: "bunki.task-list/v1", mode: "listing", problems, tasks: this.unread ? [] : this.tasks });
+    }
+    if (input.endsWith("/remove") && this.refusal !== undefined) {
+      return reply(this.refusal);
     }
     if (input === "/api/workspaces") {
       await this.checked;
@@ -164,6 +174,9 @@ class Page {
     if (entry >= 0) {
       const top = TOP + (entry + (this.under ? 1 : 0)) * ROW;
       return { top, bottom: top + ROW, left: this.under ? 0 : this.main, right: 800 };
+    }
+    if (this.head && (dots(this.root) as unknown) === el) {
+      return { top: TOP, bottom: TOP + ROW, left: 700, right: 736 };
     }
     const rows = this.rows();
     const toggle = el.hasClass("tree-toggle");
@@ -781,6 +794,117 @@ test("the second click of a double-click on an entry opens no row that lay under
   );
 });
 
+// asked is what of the header's removal shows.
+function asked(page: Page): string {
+  return page.find((e) => ["menu", "alertdialog"].includes(e.getAttribute("role") ?? "")).map((e) => e.getAttribute("role")).join();
+}
+
+function overTheDots(page: Page): void {
+  page.head = true;
+}
+
+test("the second click of a double-click on an entry opens neither the header's menu nor its question, and a click of its own does", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 718, clientY: TOP + ROW / 2 };
+      const click = ["pointerdown", "pointerup", "click"];
+      const button = (): FakeElement => {
+        const found = dots(page.root);
+        assert.ok(found, "the header has its three dots");
+        return found;
+      };
+      await page.send(page.entry("one"), click, at);
+      assert.equal(page.opened(), "one");
+      page.now += 180;
+      await page.send(button(), click, at);
+      assert.equal(asked(page), "", "the second click");
+      page.now += SETTLED;
+      await page.send(button(), click, at);
+      assert.equal(asked(page), "menu", "a click of its own");
+      const item = menuItem(page.root, ASK_REMOVE);
+      assert.ok(item);
+      await page.send(item, click, { clientX: 650, clientY: TOP + 3 * ROW });
+      assert.equal(asked(page), "alertdialog", "and the item's question");
+    },
+    overTheDots,
+  );
+});
+
+test(`the button for all of a long reason takes no press for ${SETTLED} ms after it comes, nor after it moves`, async (t) => {
+  let top = 0;
+  const all = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+  Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+    configurable: true,
+    get(this: FakeElement) {
+      return this.hasClass("cut-text") ? 1020 : 0;
+    },
+  });
+  try {
+    await withPage(
+      t,
+      async (page) => {
+        const button = () => page.find((e) => e.localName === "button" && (e.parentNode as FakeElement).hasClass("cut-more"))[0] as FakeElement;
+        const click = (el: FakeElement) => page.send(el, ["pointerdown", "pointerup", "click"], { clientX: 710, clientY: 400 });
+        const whole = () => page.find((e) => e.hasClass("whole-text")).length;
+        await page.send(page.entry("one"), ["click"]);
+        page.now += SETTLED;
+        await chooseIn(page.root, ASK_REMOVE, click);
+        page.now += SETTLED;
+        await click(page.find((e) => e.hasClass("remove-danger"))[0] as FakeElement);
+        assert.ok(button() !== undefined, "the reason is cut");
+        page.now += SETTLED - 1;
+        await click(button());
+        assert.equal(whole(), 0, "just after it came");
+        page.now += SETTLED;
+        top = 40;
+        await page.refresh();
+        await click(button());
+        assert.equal(whole(), 0, "just after it moved");
+        page.now += SETTLED;
+        await click(button());
+        assert.equal(whole(), 1);
+        page.now += SETTLED - 1;
+        await click(button());
+        assert.equal(whole(), 1, "just after it moved up to where the lines were");
+        page.now += SETTLED;
+        await click(button());
+        assert.equal(whole(), 0, "and it's back under the lines");
+      },
+      (page) => {
+        page.refusal = { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "a long reason", declined: [] };
+        const places = page.rect.bind(page);
+        page.rect = (el) => {
+          if (el.localName !== "button" || !(el.parentNode instanceof FakeElement) || !el.parentNode.hasClass("cut-more")) {
+            return places(el);
+          }
+          const at = 400 + top - (page.find((e) => e.hasClass("cut-text")).length === 0 ? 60 : 0);
+          return { top: at, bottom: at + 30, left: 700, right: 760 };
+        };
+      },
+    );
+  } finally {
+    Object.defineProperty(FakeElement.prototype, "scrollHeight", all);
+  }
+});
+
+for (const key of ["Enter", " "] as const) {
+  test(`${key === " " ? "Space" : key} opens a session and then the header's menu with no wait`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await page.strike(page.entry("one"), key);
+        assert.equal(page.opened(), "one");
+        const button = dots(page.root);
+        assert.ok(button);
+        await page.strike(button, key);
+        assert.equal(asked(page), "menu");
+      },
+      overTheDots,
+    );
+  });
+}
+
 test("the keys that open and fold the list hold up no entry they move, and the same move by itself does", async (t) => {
   for (const key of ["b", "k", undefined]) {
     await withPage(t, async (page) => {
@@ -998,6 +1122,48 @@ test("Overview that Esc brings takes a press at once, and an entry that moved by
     await pressEntry(page);
     assert.equal(page.opened(), "one");
   });
+});
+
+test("a row that moved by itself goes on waiting through a key that changes the page but doesn't move it", async (t) => {
+  await withPage(t, async (page) => {
+    await page.clickAt(TOP + 5);
+    assert.equal(page.opened(), "one");
+    page.now += 5000;
+    page.tasks = [task("new", 9), ...page.tasks];
+    await page.refresh();
+    page.now += 100;
+    await page.send(page.root, ["keydown", "keyup"], { key: "Escape" });
+    assert.equal(page.opened(), undefined, "Esc went to Overview");
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), undefined, "the row is where it moved to by itself");
+    page.now += SETTLED;
+    await page.clickAt(MIDDLE);
+    assert.equal(page.opened(), "one");
+  });
+});
+
+test("a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      page.tasks = [...page.tasks, task("new", 2)];
+      await page.refresh();
+      assert.equal(page.at(TOP + 3 * ROW + 5).getAttribute("data-settles"), "row:three", "a new session pushed it down");
+      page.now += 100;
+      const toggle = page.find((e) => e.hasClass("tree-toggle"))[0] as FakeElement;
+      await page.send(toggle, ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+      const y = TOP + 2 * ROW + 5;
+      assert.equal(page.at(y).getAttribute("data-settles"), "row:three", "folding the branch moved it up");
+      await page.clickAt(y);
+      assert.equal(page.opened(), undefined);
+      page.now += SETTLED;
+      await page.clickAt(y);
+      assert.equal(page.opened(), "three");
+    },
+    (page) => {
+      page.links = [{ id: "two", parent: "one" }];
+    },
+  );
 });
 
 test("a key typed in a text field is no scroll of the person's: what the page then scrolls under the pointer takes no press", async (t) => {

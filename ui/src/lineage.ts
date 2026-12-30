@@ -137,27 +137,6 @@ export function workspaceName(names: WorkspaceNames | undefined, root: string): 
   return last ?? root;
 }
 
-// age says how long ago created was, as the rail shows it: now under a
-// minute, then whole minutes, hours and days. It's empty for a session with
-// no creation time or one the page can't read, and a time ahead of now reads
-// now. waitedWords (waits.ts) is the one for how long something has waited, "4
-// min": a new step in how these round belongs in both.
-export function age(created: string | null, now: number): string {
-  const at = created === null ? NaN : Date.parse(created);
-  if (Number.isNaN(at)) {
-    return "";
-  }
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) {
-    return "now";
-  }
-  if (minutes < 60) {
-    return `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
 // isHarnessWait says a session is a harness wait, an item of the band: it
 // shows the Waiting on you mark, stopped on something only the person can
 // answer (a permission request, a question, a dialog). A session niwa

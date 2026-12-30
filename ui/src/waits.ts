@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type WaitResult } from "./api";
 import { KeyedPoller, realClock, type Clock } from "./poller";
-import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
+import { ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
 import { clock, dateWords, sameDay, timeWords } from "./times";
 import { asksPermission } from "./toolWords";
@@ -336,7 +336,7 @@ export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 //   - pending: no wait answer yet, or one with nothing armed (not armed, or
 //     a wait that is null or ended) and no mode answer yet. The harness
 //     mark and no line.
-// items and recorded are the whole wait, for the selected session's header.
+// items and recorded are the whole wait, for the selected session's conversation.
 // sentence is the state in one sentence, for a place with room for no more, as
 // Overview's entries: what the session asks (asksSentence), what it goes on
 // after (goesOnSentence), or that nothing will wake it (STUCK_SENTENCE). A wait
@@ -497,16 +497,16 @@ function openItems(ordered: readonly WaitItem[], ctx: WaitContext): WaitItem[] {
 // for the files that already import it from this one.
 export { timeWords };
 
-// Waited is how long something has waited: short as the page shows it, "4 min",
-// and full as a screen reader says it, "4 minutes".
+// Waited is how long something has waited, or how long ago it was: short as the
+// page shows it, "4 min", and full as a screen reader says it, "4 minutes".
 export interface Waited {
   short: string;
   full: string;
 }
 
-// waitedWords says a span counted in seconds in whole minutes, hours or days,
-// and "now" under a minute, a negative span included. It's undefined for a span
-// that isn't a number.
+// waitedWords says a span counted in seconds, a wait's or the one since a session
+// was started, in whole minutes, hours or days, and "now" under a minute, a
+// negative span included. It's undefined for a span that isn't a number.
 export function waitedWords(seconds: number): Waited | undefined {
   if (!Number.isFinite(seconds)) {
     return undefined;
@@ -729,27 +729,27 @@ function leadLine(open: readonly WaitItem[], ctx: WaitContext, max: number = LIN
   return cutLine(more > 0 ? `${itemWords(lead, ctx)} +${more} ${MORE}` : itemWords(lead, ctx), max);
 }
 
-// HEADER_ITEMS is how many of a wait's items the header lists; the rest
+// WAIT_ITEMS is how many of a wait's items the conversation lists; the rest
 // are counted on one "+N more" line, so a wait koto records with many items
-// can't push the conversation down the window.
-export const HEADER_ITEMS = 8;
+// can't push the messages far up the window.
+export const WAIT_ITEMS = 8;
 
-// whole is the header's list of a wait's items, those that still hold it first,
-// in the line's order, then the met and the settled ones with " (done)", at most
-// HEADER_ITEMS of them and a "+N more" line for the rest, and when it was
+// whole is the conversation's list of a wait's items, those that still hold it
+// first, in the line's order, then the met and the settled ones with " (done)", at most
+// WAIT_ITEMS of them and a "+N more" line for the rest, and when it was
 // recorded.
 function whole(ordered: readonly WaitItem[], recordedAt: string, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
   const open = openItems(ordered, ctx);
   const all = [...open, ...ordered.filter((i) => !open.includes(i))];
-  const items = all.slice(0, HEADER_ITEMS).map((i) => {
+  const items = all.slice(0, WAIT_ITEMS).map((i) => {
     const words = itemWords(i, ctx);
     return cutLine(unmet(i) || words === QUESTION_DONE ? words : `${words} ${DONE}`);
   });
-  if (all.length > HEADER_ITEMS) {
-    items.push(`+${all.length - HEADER_ITEMS} ${MORE}`);
+  if (all.length > WAIT_ITEMS) {
+    items.push(`+${all.length - WAIT_ITEMS} ${MORE}`);
   }
-  const ago = age(recordedAt, ctx.now);
-  return ago === "" ? { items } : { items, recorded: `${RECORDED} ${ago}` };
+  const ago = waitedWords((ctx.now - Date.parse(recordedAt)) / 1000);
+  return ago === undefined ? { items } : { items, recorded: `${RECORDED} ${ago.short}` };
 }
 
 // unarmedLine is the line of a session that isn't interactive and stopped

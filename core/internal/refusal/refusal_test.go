@@ -1,6 +1,7 @@
 package refusal
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -250,24 +251,24 @@ func TestMakeFormSentences(t *testing.T) {
 // bunki's own removal-running, each with its sentence.
 var removal = []struct{ word, sentence string }{
 	{"removal-running", "This session is already being removed."},
-	{"session-running", "This session is still running, so niwa won't remove it. Stop it first."},
-	{"unpushed-work", "This session's instance holds work that isn't pushed, so niwa didn't remove the session."},
-	{"instance-shared", "Another session shares this session's instance, so niwa won't remove it."},
-	{"instance-in-use", "Something still uses this session's folder, so niwa didn't remove the session. You can try again in a few minutes."},
-	{"removal-gate", "A check stopped the removal, so niwa didn't remove the session."},
-	{"cleanup-incomplete", "niwa removed only part of this session. Try removing the session again."},
-	{"removal-record-unwritten", "niwa couldn't record this session's removal, so nothing was removed."},
-	{"short-id-shared", "niwa can't tell this session from another, so it didn't remove the session."},
-	{"ambiguous-target", "niwa can't tell this session from another, so it didn't remove the session."},
-	{"unknown-target", "niwa doesn't know this session any more. Check the session list."},
-	{"state-unknown", "niwa can't read this session's state, so it didn't remove the session."},
-	{"invalid-record", "niwa found this session's record damaged, so it didn't remove the session."},
-	{"concurrency", "niwa was busy with this session. Try removing the session again."},
-	{"agent-unsupported", "niwa can't remove a session of this kind."},
-	{"workspace-unknown", "niwa doesn't know this session's workspace."},
-	{"not-in-workspace", "niwa didn't find this session's workspace in its folder."},
-	{"usage", "bunki asked niwa to remove the session in a way niwa didn't accept."},
-	{"failed", "niwa couldn't remove the session."},
+	{"session-running", "The session wasn't removed: it's still running. Stop it first."},
+	{"unpushed-work", "The session wasn't removed: it has work that isn't pushed."},
+	{"instance-shared", "The session wasn't removed: another session uses the same folder."},
+	{"instance-in-use", "The session wasn't removed: something still uses its folder. You can try again in a few minutes."},
+	{"removal-gate", "The session wasn't removed: a check stopped the removal."},
+	{"cleanup-incomplete", "Only part of the session was removed. Try removing it again."},
+	{"removal-record-unwritten", "The session wasn't removed: its removal couldn't be recorded."},
+	{"short-id-shared", "The session wasn't removed: it couldn't be told apart from another one."},
+	{"ambiguous-target", "The session wasn't removed: it couldn't be told apart from another one."},
+	{"unknown-target", "The session wasn't found. Check the session list."},
+	{"state-unknown", "The session wasn't removed: its state couldn't be read."},
+	{"invalid-record", "The session wasn't removed: its record is damaged."},
+	{"concurrency", "The session wasn't removed: something else was being done with it. Try removing it again."},
+	{"agent-unsupported", "The session wasn't removed: sessions of this kind can't be removed here."},
+	{"workspace-unknown", "The session wasn't removed: its workspace isn't known."},
+	{"not-in-workspace", "The session wasn't removed: its workspace wasn't found in its folder."},
+	{"usage", "The session wasn't removed: bunki asked for it in a way that wasn't accepted."},
+	{"failed", "The session couldn't be removed."},
 }
 
 func TestEveryRemovalWordHasItsSentence(t *testing.T) {
@@ -280,8 +281,40 @@ func TestEveryRemovalWordHasItsSentence(t *testing.T) {
 		t.Errorf("the table has %d words, the test %d", len(removeSentences), len(removal))
 	}
 	for _, word := range []string{"made-up-reason", "busy", "session-gone", ""} {
-		if got := RemoveSentence(word); got != "niwa refused to remove the session." {
+		if got := RemoveSentence(word); got != "The session wasn't removed." {
 			t.Errorf("RemoveSentence(%q) = %q, want the general sentence", word, got)
+		}
+	}
+}
+
+// The page shows a removal's sentence as it is, to a person who may know
+// nothing of niwa. niwa's own words stand under it. This is every reason niwa
+// refuses for; the three sentences of the api package that say to install or
+// update niwa name it on purpose.
+func TestNoRemovalSentenceNamesNiwaOrAnInstance(t *testing.T) {
+	check := func(what, sentence string) {
+		t.Helper()
+		if low := strings.ToLower(sentence); strings.Contains(low, "niwa") || strings.Contains(low, "instance") {
+			t.Errorf("%s: %q", what, sentence)
+		}
+	}
+	check("the general sentence", RemoveGeneral)
+	reasons := []string{"made-up-reason"}
+	for word := range removeSentences {
+		reasons = append(reasons, word)
+	}
+	for _, reason := range reasons {
+		check(reason, RemoveSentence(reason))
+		for set := range 8 {
+			var blockers []string
+			for i, b := range []string{InstanceInUse, RemovalGate, "unpushed-work"} {
+				if set&(1<<i) != 0 {
+					blockers = append(blockers, b)
+				}
+			}
+			for _, late := range []bool{false, true} {
+				check(fmt.Sprintf("%s, blocked by %v, the check out of time: %t", reason, blockers, late), RemoveBlockedSentence(reason, blockers, late))
+			}
 		}
 	}
 }

@@ -24,7 +24,9 @@ import { App } from "../src/App";
 import { withNeeds } from "./needsfake";
 import type { RailView, RailViewStore } from "../src/railView";
 import type { Item, TaskEntry } from "../src/types";
+import { SHOW_TOOLS } from "../src/MoreMenu";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -235,8 +237,8 @@ function items(): Item[] {
   return out;
 }
 
-// HISTORY_SESSION's running workflow has a step history longer than its list
-// shows, so the list scrolls inside the conversation.
+// HISTORY_SESSION's running workflow has a step history longer than the pane
+// shows, so the pane's content scrolls beside the conversation.
 const HISTORY_SESSION = "s5";
 const HISTORY_LENGTH = 300;
 
@@ -371,8 +373,7 @@ for (const tools of ["hidden", "shown"] as const) {
       const m = main(root);
       one(m, (e) => e.hasClass("conversation"), "conversation");
       if (tools === "shown") {
-        const control = elements(m).find((e) => e.localName === "button" && e.getAttribute("aria-pressed") === "false" && e.textContent.includes("Ctrl+O"));
-        await click(control, "the tool-call control");
+        await chooseIn(m, SHOW_TOOLS, (el) => click(el, "the menu's tool calls"));
       }
       const bursts = elements(m).filter((e) => e.hasClass("burst"));
       assert.equal(bursts.length > 0, tools === "shown", `the tool calls are ${tools}`);
@@ -382,19 +383,19 @@ for (const tools of ["hidden", "shown"] as const) {
   });
 }
 
-test("a conversation with a long step history stops at its last item, and so does the history", async (t) => {
+test("a pane with a long step history stops at its last step, and the conversation beside it at its last item", async (t) => {
   await withPage(t, "tree", async (root) => {
     const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
     await click(rowFor, "session 5's row");
     const m = main(root);
-    const list = one(m, (e) => e.localName === "ol" && e.hasClass("step-history-list"), "step history list");
+    const list = one(root, (e) => e.hasClass("pane-body"), "pane's content");
     assert.equal(
-      elements(list).filter((e) => e.localName === "li").length,
+      elements(list).filter((e) => e.hasClass("step-row")).length,
       HISTORY_LENGTH,
       "every entry is drawn",
     );
     checkEnd(list, "the step history");
-    checkEnd(m, "the conversation with a long step history");
+    checkEnd(m, "the conversation beside a long step history");
     checkEnd(rail(root), "the rail beside the conversation");
   });
 });

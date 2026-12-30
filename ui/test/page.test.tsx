@@ -192,7 +192,7 @@ test("the page has the top bar, the rail and the main area, which opens on Overv
   assert.match(html, /class="topbar"/);
   assert.match(html, /class="column tasks"/);
   assert.match(html, /class="column main sheet"/);
-  assert.match(html, /class="column context"/);
+  assert.ok(!html.includes("pane"), "Overview has no pane beside it, and no button for one");
   assert.match(html, /<section class="overview"/);
   assert.ok(!html.includes("Select a session"), html);
 });
