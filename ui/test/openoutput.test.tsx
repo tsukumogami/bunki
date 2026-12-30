@@ -835,3 +835,17 @@ test("a call picked from a row that left the page leads back to all of the row's
     assert.deepEqual(names(), ["src/a.ts", "src/b.ts", "src/c.ts"]);
   });
 });
+
+// A browser needn't give a pressed button the focus.
+test("a row pressed without getting the focus leads back to where the focus was, in the conversation or the message box", async () => {
+  await opened(new Records(), async (page) => {
+    await page.click(row(page, "Ran the import tests"));
+    await press(page, one(page.root, "pane-back"));
+    assert.equal(byClass(page.root, "pane").length, 0);
+    same(page.focused, one(page.root, "main"), "the focus isn't in the conversation");
+    const box = await writes(page);
+    await page.click(row(page, "Ran the import tests"));
+    await press(page, one(page.root, "pane-back"));
+    same(page.focused, box, "the focus is back in the message box");
+  }, 900);
+});
