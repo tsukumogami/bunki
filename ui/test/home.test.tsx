@@ -1722,7 +1722,10 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   const outline = /^(\d+(?:\.\d+)?)px solid var\(--accent\)$/.exec(value(":focus-visible", "outline") ?? "");
   assert.ok(outline !== null, "the page-wide outline is a solid accent line");
   assert.ok(Number(outline[1]) >= 2, "at least 2 pixels wide");
-  assert.deepEqual(rules.filter((r) => r.declarations.some((d) => d.property === "outline-color")).flatMap((r) => r.selectors), [], "nothing gives it another colour");
+  const otherColours = (from: Rule[]) => from.filter((r) => r.declarations.some((d) => d.property === "outline-color" && d.value !== "var(--accent)")).flatMap((r) => r.selectors);
+  assert.deepEqual(otherColours(rules), [], "nothing gives it another colour");
+  const planted = readStylesheet(".tasks :focus-visible {\n outline-color: var(--rail-ink);\n}", STYLES).filter((n): n is Rule => n.type === "rule");
+  assert.deepEqual(otherColours(planted), [".tasks :focus-visible"]);
   // These fields' outline is clear, since the box around each shows the focus
   // with its edge and its ring. It isn't none: where the system forces its
   // colours the ring isn't drawn, and the outline is.
