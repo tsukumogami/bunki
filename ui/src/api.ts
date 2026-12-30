@@ -41,7 +41,7 @@ async function readOrBusy<T>(
 
 // readTimed is readOrBusy, but a read cut off by its own timer answers
 // timeout rather than failed, as does a 202: the core is still at the read.
-async function readTimed<T>(
+export async function readTimed<T>(
   fetchFn: Fetch,
   path: string,
   accept: Accept,
@@ -312,7 +312,7 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
 
 // refusalReason reads the reason word of a 403, 409 or 503 answer, or "" when
 // there's none.
-async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
+export async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
     const body = resp.json();
     const doc: unknown = await (timedOut === undefined ? body : Promise.race([body, timedOut]));

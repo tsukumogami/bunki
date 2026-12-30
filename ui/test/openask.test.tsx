@@ -106,7 +106,7 @@ function Asks({ entries, clipboard }: { entries: Entry[]; clipboard: Clipboard }
             unchecked={unchecked}
             state={states.of(n.identity)}
             onState={states.change}
-            onAnswer={() => assert.fail("nothing answers an ask yet")}
+            onAnswer={() => assert.fail("no option here has a key")}
             clipboard={clipboard}
           />
         </li>
@@ -250,7 +250,7 @@ function declared(nodes: CssNode[], selector: string): Record<string, string> {
   return out;
 }
 
-test("an open ask shows the whole of it, and where to answer, with no control that answers", async () => {
+test("an open ask shows the whole of it, and where to answer, with no control that answers when no option has a key", async () => {
   await drawn(<Asks entries={[{ need: need("a") }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
     const entry = askOf(root, 0);
     await click(toggle(entry));
@@ -263,7 +263,7 @@ test("an open ask shows the whole of it, and where to answer, with no control th
       ["Possible answers", "Yes confirmsThe test can run.Both are set.No declinesThe test waits.Sets a rule for later: Ask again tomorrow.NeverSets a rule for later."],
       ["Waiting on the answer", "The window testThe release"],
     ]);
-    assert.equal(byClass(entry, "ask-where")[0]?.textContent, "You can't answer in bunki yet. To answer, type this in the session that asked:");
+    assert.equal(byClass(entry, "ask-where")[0]?.textContent, "You can't answer this in bunki. To answer, type this in the session that asked:");
     assert.deepEqual(
       elements(entry)
         .filter((e) => e.localName === "code")

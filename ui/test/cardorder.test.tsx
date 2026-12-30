@@ -1,6 +1,6 @@
 // The order of the Waiting screen's cards (cardOrder.ts), on the whole page:
-// what can be answered on the screen first, then the rest, the longest wait
-// first in both. It's settled once, when the times of the permission requests
+// permission requests first, then questions with a button for every answer, then
+// the rest, the longest wait first in each. It's settled once, when the times of the permission requests
 // are read or a second after the screen opened, and nothing moves after that.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
@@ -604,3 +604,66 @@ for (const from of ["the Waiting screen", "Overview"]) {
     );
   });
 }
+
+// keyed gives a session's question the answers named, each with a button but those in without.
+function keyed(page: Page, id: string, without: string[] = []): void {
+  page.needs.set(
+    id,
+    (page.needs.get(id) ?? []).map((n) => ({
+      ...n,
+      choices: ["Approve", "Send back"].map((label) => ({ label, label_shortened: false, meaning: "confirmed", meaning_shortened: false, ...(without.includes(label) ? { own_words: true } : { key: label }) })),
+    })),
+  );
+}
+
+test("permission requests come first, then questions with a button for every answer, then the rest, in each the longest wait first", async (t) => {
+  await withPage(
+    t,
+    (page) => {
+      page.stopped("dialog", 95);
+      page.question("words", 90, 80);
+      keyed(page, "words", ["Send back"]);
+      page.question("plain", 85, 70);
+      page.question("young", 80, 3);
+      keyed(page, "young");
+      page.question("old", 75, 50);
+      keyed(page, "old");
+      page.permission("quick", 70, 1);
+      page.permission("slow", 65, 6);
+      page.question("both", 60, 2);
+      keyed(page, "both");
+      page.permission("both", 60, 2);
+      page.tasks = page.tasks.filter((e, i) => e.id !== "both" || i === page.tasks.length - 1);
+    },
+    async (page) => {
+      assert.deepEqual(page.names(), ["slow", "both", "quick", "old", "young", "words", "plain", "dialog"]);
+    },
+  );
+});
+
+test("a question whose buttons come or go once the order is settled moves no card, and has its new place when the screen is opened again", async (t) => {
+  await withPage(
+    t,
+    (page) => {
+      page.question("goes", 30, 20);
+      keyed(page, "goes");
+      page.question("stays", 25, 10);
+      keyed(page, "stays");
+      page.question("comes", 20, 40);
+      page.question("plain", 15, 30);
+    },
+    async (page) => {
+      const before = ["goes", "stays", "comes", "plain"];
+      assert.deepEqual(page.names(), before);
+      await page.pass(ORDER_WAIT_MS);
+      keyed(page, "goes", ["Approve", "Send back"]);
+      keyed(page, "comes");
+      for (let i = 0; i < 8; i++) {
+        await page.pass(LONG_AFTER);
+        assert.deepEqual(page.names(), before);
+      }
+      await page.open();
+      assert.deepEqual(page.names(), ["comes", "stays", "plain", "goes"]);
+    },
+  );
+});
