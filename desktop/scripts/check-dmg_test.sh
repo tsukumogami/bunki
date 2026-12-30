@@ -555,7 +555,7 @@ done
 # runs. So is a path that isn't absolute: hdiutil info never lists one like
 # that, and the image would count as gone.
 for arguments in detach-image "detach-image -force" "detach-image /a.dmg /b.dmg" "detach-image a.dmg" "detach-image -force -force" "list-images /a.dmg"; do
-  reset "refused-$arguments"
+  reset "refused-${arguments//\//}"
   code=0
   # shellcheck disable=SC2086 # each word is an argument
   "$scripts/hdiutil-retry.sh" $arguments > /dev/null 2> "$work/err" || code=$?
@@ -590,7 +590,7 @@ for then in ours taken unreadable; do
     fail "check-dmg.sh on an image that is only unmounted ($then) made other detach calls than: ${want[*]}"
     cat "$FAKE_HDIUTIL_STATE/calls" "$work/err" >&2
   fi
-  still=$(grep -c 'still attached' "$work/err" || true)
+  still=$(grep -c '^check-dmg: .* still attached' "$work/err" || true)
   if [ "$then" = unreadable ] && [ "$still" -eq 0 ]; then
     fail "check-dmg.sh doesn't say that the image is still attached when hdiutil info can't be read"
   elif [ "$then" != unreadable ] && [ "$still" -ne 0 ]; then

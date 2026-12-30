@@ -10,7 +10,8 @@
 # check leaves nothing attached. Every failure is reported, not only the
 # first. The attach and detach go through hdiutil-retry.sh, which tries again
 # while hdiutil says the image is busy and says which hdiutil command failed
-# for good and why.
+# for good and why. An image that is only unmounted by then is detached by its
+# path.
 #
 # Runs on macOS (hdiutil, and what check-zip.sh needs), from any directory,
 # with Go and the desktop app's node_modules installed.
@@ -45,6 +46,12 @@ if [ ! -f "$dmg" ] || [ ! -s "$dmg" ]; then
   exit 1
 fi
 
+# The path as hdiutil info lists it, with no link in it.
+if ! image=$(realpath "$dmg"); then
+  echo "check-dmg: the full path of $dmg can't be read" >&2
+  exit 1
+fi
+
 # mktemp -d makes the folder readable by its owner alone, so nothing else
 # reaches the image through it.
 mount=$(mktemp -d)
@@ -52,8 +59,12 @@ attached=0
 # shellcheck disable=SC2317,SC2329 # the EXIT trap below runs it (older shellcheck says SC2317, newer SC2329)
 detach() {
   if [ "$attached" -eq 1 ]; then
-    if ! "$scripts/hdiutil-retry.sh" detach "$mount" > /dev/null && ! "$scripts/hdiutil-retry.sh" detach -force "$mount" > /dev/null; then
-      echo "check-dmg: $dmg is still attached at $mount" >&2
+    # The last one is for an image that isn't mounted there any more though its
+    # disk is still attached.
+    if ! "$scripts/hdiutil-retry.sh" detach "$mount" > /dev/null &&
+      ! "$scripts/hdiutil-retry.sh" detach -force "$mount" > /dev/null &&
+      ! "$scripts/hdiutil-retry.sh" detach-image -force "$image" > /dev/null; then
+      echo "check-dmg: $dmg is still attached, at $mount or only unmounted" >&2
       exit 1
     fi
   fi
