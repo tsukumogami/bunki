@@ -501,7 +501,7 @@ function shows(root: FakeElement, text: string): number {
   return form(root).textContent.split(text).length - 1;
 }
 
-test("a text sent again and refused for another reason keeps the warning that it may have arrived, above the new one", async (t) => {
+test("a text sent again and refused for another reason keeps the warning that it may have arrived, after the new one", async (t) => {
   const core = new Core();
   await withPage(t, core, async (root) => {
     await open(root, "a");
@@ -511,7 +511,7 @@ test("a text sent again and refused for another reason keeps the warning that it
     core.sendAnswer = LATER;
     await send(root);
     const text = form(root).textContent;
-    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+    assert.ok(text.includes(LATER.sentence) && text.indexOf(LATER.sentence) < text.indexOf(MAYBE.sentence), text);
 
     // A refusal that says the message wasn't sent goes with the next try.
     await send(root);
@@ -585,7 +585,7 @@ test("a text that may have arrived, held and then refused, comes back with both 
     await open(root, "a");
     assert.equal(boxText(root), "heron");
     const text = form(root).textContent;
-    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+    assert.ok(text.includes(LATER.sentence) && text.indexOf(LATER.sentence) < text.indexOf(MAYBE.sentence), text);
   });
 });
 

@@ -688,9 +688,11 @@ const long: Question = {
   questions: [{ header: "Port", text: "Which port?", multiple: false, options: Array.from({ length: 12 }, (_, i) => ({ label: `Port ${i}`, description: "Free" })) }],
 };
 
+// The header and the message box take 163 pixels of the view, so the column is 127
+// high and then 128, the least with room for both (LOW_COLUMN).
 for (const [view, over] of [
-  [220, undefined],
-  [440, WAITING_ON_YOU],
+  [290, undefined],
+  [291, WAITING_ON_YOU],
 ] as const) {
   test(`a card whose buttons are further down shows from its start, ${over === undefined ? "with no button over its words in a short column" : "with the button where there's room for both"}`, async (t) => {
     await withPage(
@@ -703,6 +705,7 @@ for (const [view, over] of [
         await page.fire(page.newest()!, "click");
         const column = page.layout.rect(page.column());
         assert.equal(page.top(page.shown("question-card")), column.top);
+        assert.equal(column.bottom - column.top, over === undefined ? 127 : 128);
         assert.ok(page.layout.rect(page.shown("question-card")).bottom > column.bottom, "it goes on below");
         assert.equal(page.newest()?.textContent, over);
       },
@@ -1675,6 +1678,54 @@ for (const at of SIZES) {
       assert.equal(page.fromEnd(), 0, "the end shows, not what stood far above");
       await page.poll({ items: items(25) });
       assert.equal(page.fromEnd(), 0, "and is followed again");
+    });
+  });
+}
+
+for (const goes of ["the refused removal's", "the message box's"] as const) {
+  test(`with two whole texts open in the conversation, ${goes} goes and the other stays where it's read`, async (t) => {
+    await withWait(t, SIZES[0], undefined, {}, async (page) => {
+      const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+      t.after(() => Object.defineProperty(FakeElement.prototype, "scrollHeight", laid));
+      Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+        configurable: true,
+        get(this: FakeElement) {
+          return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+        },
+      });
+      const press = async (part: string, label: string) => {
+        const within = page.shown(part);
+        await page.fire(page.all().find((e) => e.localName === "button" && e.textContent === label && within.contains(e)) as FakeElement, "click");
+      };
+      const wholes = () => page.all().filter((e) => e.hasClass("whole-text"));
+      page.answer = { result: "refused", reason: "unpushed-work", sentence: "The session wasn't removed.", detail: "why it stays", declined: [] };
+      for (const name of ["head-button", "more-remove", "remove-danger"]) {
+        await page.fire(page.shown(name), "click");
+      }
+      await settle();
+      page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "why it wasn't sent" };
+      await page.type("and the docs");
+      await page.submit();
+      // The one opened last is the one read, and it's the one that stays.
+      const parts = ["remove-notice", "message-notes"];
+      const [first, last] = goes === "the refused removal's" ? parts : parts.reverse();
+      await press(first!, SHOW_ALL);
+      await press(last!, SHOW_ALL);
+      assert.deepEqual(wholes().map((e) => e.textContent).sort(), ["why it stays", "why it wasn't sent"]);
+      const read = wholes().find((e) => e.textContent === (last === "message-notes" ? "why it wasn't sent" : "why it stays"))!;
+      const { top } = page.layout.rect(page.column());
+      assert.equal(page.top(read), top, "the last one opened starts at the upper edge");
+      await press(first!, SHOW_LESS);
+      // A browser sends a scroll as the column gets shorter; the tests' DOM doesn't.
+      await page.scrollTo(page.column().scrollTop);
+      assert.equal(wholes().length, 1);
+      assert.ok(wholes()[0] === read, "the other stays");
+      assert.equal(page.top(read), top, "where it was");
+      await page.poll({ items: items(23) });
+      assert.equal(page.top(read), top, "also as messages arrive");
+      await press(last!, SHOW_LESS);
+      assert.equal(wholes().length, 0);
+      assert.equal(page.fromEnd(), 0, "the end shows again");
     });
   });
 }

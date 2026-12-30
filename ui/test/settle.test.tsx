@@ -1718,7 +1718,8 @@ test("only the Copy buttons in view are measured, however many messages there ar
       };
       await page.send(column, ["scroll"]);
       assert.ok(measured >= VIEW / ROW, "those in view are");
-      assert.ok(measured <= VIEW / ROW + 20, `${measured} were measured`);
+      // Halving the 300 finds the first in view, and one past the edge ends the walk.
+      assert.ok(measured <= VIEW / ROW + Math.ceil(Math.log2(300)) + 1, `${measured} were measured`);
     },
     says(300),
   );

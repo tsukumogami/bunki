@@ -571,7 +571,7 @@ nothing says whom a question is for, it says so.
 - test: `ui/test/elsewhere.test.tsx` "a question no answer says the addressee of can't be told, and never reads Waiting on you" 819b656d136f
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1
 - test: `ui/test/waitlines.test.tsx` "a rail row says its wait in its description, not on the row, with the wait's mark" db76a50f4308
-- test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and the whole wait is listed after the messages, right before the cards" 125a3fc6e3a9
+- test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and the whole wait is listed after the messages, right before the cards" d559bcff32b6
 - test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} ${comes ? "that arrives" : "there as the session opens"} stands where it would without a list of ten things over it" 25a990fef2aa
 - test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} stays where it is as the list over it comes, grows and goes${up > 0 ? ", also for a person who scrolled up" : ""}" b21b1844e27a
 - test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 1d0cdc05e848
@@ -1039,6 +1039,7 @@ Three lines of a long notice over the field show, and Show all puts all of it in
 Show less. Several notices at once share one such text, the newest first.
 
 - test: `ui/test/boxplace.test.tsx` "all of a notice's text shows in the conversation, with the view and the focus, and goes again${low ? ", also on a low window" : ""}" 8279ffef9d64
+- test: `ui/test/boxplace.test.tsx` "with two whole texts open in the conversation, ${goes} goes and the other stays where it's read" 7392a70c81fe
 - test: `ui/test/boxplace.test.tsx` "several notices share one text of three lines, why nothing can be sent first and then the newest" 74c5737dacd9
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
@@ -1135,6 +1136,7 @@ windows send it, and one that can't go comes back to the box with the reason.
 - test: `ui/test/held.test.tsx` "marked ${mark}, Enter and a click send as ${plain}, with Control or Command as ${atOnce}" 8668595cd253
 - test: `ui/test/held.test.tsx` "Send says how a message goes at once only while there's work to interrupt, with this system's key" ffcee0a827d9
 - test: `ui/test/held.test.tsx` "marked ${mark}, with ${open} open, the waiting message offers ${offers}" 4d4e8b21350c
+- test: `ui/test/held.test.tsx` ""Decline and send" ${declined ? "says that the request was declined" : "that declined no request says nothing of one"}, and has the page read again" 3fa322eccaed
 - test: `ui/test/held.test.tsx` "${label}${waitsId === undefined ? "" : " on a request"} sends the message once by its id, and it says Sending until the list has what came of it" 32436faa493b
 - test: `ui/test/held.test.tsx` "a message that couldn't be sent at once goes back to the box with the reason, after what's there" 75a50dd77290
 - test: `ui/test/held.test.tsx` "${label} pressed from the keyboard leaves the focus in the message field as the buttons go" 50f324bc3dfd

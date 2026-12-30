@@ -951,6 +951,24 @@ for (const [label, mark, waitsId, body] of [
   });
 }
 
+// The answer to the press alone has the page read again, so a declined request's
+// card goes without waiting for the timer.
+for (const declined of [true, false]) {
+  test(`"Decline and send" ${declined ? "says that the request was declined" : "that declined no request says nothing of one"}, and has the page read again`, async () => {
+    const core = new NowCore(200, { result: "delivered", declined: [], ...(declined ? { request_declined: true } : {}) });
+    core.go();
+    const { container, root } = await render(core.box(waiting, "waiting", undefined, undefined, "r7"));
+    await clickButton(container, DECLINE_AND_SEND);
+    assert.deepEqual(core.asked, ['POST /api/tasks/d1/held/m1/send {"mode":"decline","request":"r7"}']);
+    assert.equal(core.changed, 1, "the page is read again");
+    await act(async () => root.render(core.box({ ...waiting, state: "delivered" }, "working")));
+    await settle();
+    assert.ok(container.textContent.includes("Sent: please continue"), container.textContent);
+    assert.equal(container.textContent.includes(REQUEST_DECLINED), declined, container.textContent);
+    await act(() => root.unmount());
+  });
+}
+
 test("a message bunki-core left waiting shows as waiting again, with why, and its button can be pressed again", async () => {
   const core = new NowCore(200, { result: "held", reason: "waiting", declined: [] });
   core.go();
