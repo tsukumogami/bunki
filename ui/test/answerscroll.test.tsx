@@ -276,8 +276,8 @@ test("Send the answer takes no press just after the page scrolled with no wheel 
   await onScreen(100, 120, async ({ root, screen, sent }) => {
     await click(button(root, "Approve q1"));
     await later(LONG, async () => {
-      // The person moved the focus out of the question, as with Tab. With the focus still on
-      // Cancel the guard would notice the scroll in a second way.
+      // The person moved the focus out of the question, as with Tab. With it still on Cancel, a
+      // guard that heeds a scroll only while the focus is in the question would pass.
       await act(async () => (byClass(root, "rail-waiting")[0] as FakeElement).focus());
       const card = byClass(root, "ask")[0] as FakeElement;
       assert.ok(dom.document.activeElement === byClass(root, "rail-waiting")[0]);
