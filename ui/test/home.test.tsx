@@ -1,7 +1,6 @@
 // Overview, the top bar and the three views of the main area: what the
-// page opens on, the ways back to it (the wordmark, Esc, a second click on
-// the selected session), and the new-session form shown in the main area and
-// kept alive while it's hidden. The whole page is rendered into the fake DOM
+// page opens on, the ways back to it (the wordmark and Esc), and the
+// new-session form shown in the main area and kept alive while it's hidden. The whole page is rendered into the fake DOM
 // (see dom.ts) against a fake core, with node:test's mocked setInterval
 // standing in for the page's 5-second refresh and the form's 1-second read
 // of a running make.
