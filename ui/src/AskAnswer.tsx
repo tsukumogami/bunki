@@ -115,6 +115,8 @@ interface Props {
   commandLine: (command: string) => ReactNode;
   // beside is a button of the card's, drawn last in the row under a result (resultRow).
   beside?: ReactNode;
+  // writeToIt says that a recorded answer's words say what to do when the session has stopped.
+  writeToIt?: boolean | undefined;
 }
 
 // AskAnswer is the place under a question where it's answered: a button for
@@ -137,7 +139,7 @@ interface Props {
 // would open below it. Nothing that comes later scrolls.
 // Every button here is behind the ask's guard (CardPlace), so the second click of a
 // double-click does nothing.
-export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine, beside }: Props) {
+export function AskAnswer({ identity, options, asked, state, onState, onAnswer, gone, off, commandLine, beside, writeToIt }: Props) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const confirmation = useRef<HTMLDivElement>(null);
@@ -195,7 +197,7 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
     }
   });
 
-  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes, earlier: answer.before?.label }) : undefined;
+  const said = answer?.step === "done" ? saidOf(answer.pressed, answer.label, { identity, open: !gone, reread: answer.reread, offered: takes, earlier: answer.before?.label, writeToIt }) : undefined;
   const pressed = answer?.step === "done" ? answer.pressed : undefined;
   // Of an answer that may be recorded, the options come back only once the
   // question was read again, and until then there's nothing to press.
