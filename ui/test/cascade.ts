@@ -328,8 +328,8 @@ const LOW_RULES: Record<string, Record<string, string>> = {
 // FORCED_RULES are the page's rules under forced colours, whole: they give the
 // round choices and tick boxes back to the browser, and nothing here asks about
 // that setting. The selectors are the controls' own, one by one, so a rule there
-// for anything else fails.
-const FORCED_RULES: Record<string, string> = {
+// for anything else fails. fieldlooks.test.tsx checks that the page has each one.
+export const FORCED_RULES: Record<string, string> = {
   ".question-option input, .make-trust input": "appearance: auto",
   ".question-option input:checked::before, .make-trust input:checked::before": "content: none",
 };

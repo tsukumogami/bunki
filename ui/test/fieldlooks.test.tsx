@@ -3,8 +3,9 @@
 // of views.tsx, in pairs of contrast.json, which npm run contrast holds to
 // their floors. A check of ui/src finds one that no view draws.
 //
-// The two round choices over the message box are left out, by name, until they
-// go. The check fails once nothing in ui/src has that name.
+// The two round choices over the message box are left out, by name, until
+// bunki#618 takes them away and this exemption with them. No other may have that
+// name, and the check fails once nothing in ui/src does.
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import ts from "typescript";
 import { readStylesheet, readTokens, resolveColours, type ContrastConfig } from "../scripts/css.mjs";
 import { MakeForm, type MakeFields } from "../src/MakeForm";
 import { QuestionSlot } from "../src/QuestionCard";
-import { all, readLive, readMarkup, readSheet, selects, type El, type Sheet, type State } from "./cascade";
+import { all, FORCED_RULES, readLive, readMarkup, readSheet, selects, type El, type Sheet, type State } from "./cascade";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 import { fields, noFetch, noop, views, type Place } from "./views";
 
@@ -30,7 +31,8 @@ const tokens = readTokens(readFileSync(TOKENS, "utf8"), TOKENS);
 const colours = { light: resolveColours(tokens, "light", TOKENS), dark: resolveColours(tokens, "dark", TOKENS) };
 const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
 
-// LEFT_OUT is the name of the round choices over the message box.
+// LEFT_OUT is the name of the two round choices over the message box, which
+// bunki#618 removes.
 const LEFT_OUT = "send-mode";
 
 function drawn(view: ReactElement, place: Place = "main"): El {
@@ -292,7 +294,7 @@ function written(file: string, source: string): Written[] {
       const tag = opening.tagName.getText(tree);
       const type = said.get("type");
       const spread = (tag === "input" || tag === "textarea") && opening.attributes.properties.some(ts.isJsxSpreadAttribute);
-      const choice = tag === "input" && (has.includes("type") || type === "radio" || type === "checkbox") && said.get("name") !== LEFT_OUT;
+      const choice = tag === "input" && (has.includes("type") || type === "radio" || type === "checkbox");
       if (choice || spread || (/^[a-z]/.test(tag) && (said.has("placeholder") || has.includes("placeholder")))) {
         const { line } = tree.getLineAndCharacterOfPosition(opening.getStart(tree));
         out.push({ where: `${file}:${line + 1}`, tag, said, has, spread, around });
@@ -327,12 +329,32 @@ function notDrawn(found: Written[]): string[] {
   return found.flatMap((w) => (vague(w) ? [`${w.where}: this ${w.tag} can't be told from another`] : fieldsDrawn.some((e) => is(w, e)) ? [] : [`${w.where}: no view draws this ${w.tag}`]));
 }
 
+const isLeftOut = (w: Written) => w.said.get("name") === LEFT_OUT;
+
+// leftOutProblems is what's wrong with the two that are left out: they're one
+// input of MessageBox.tsx, which its option(...) draws once for each call.
+function leftOutProblems(sources: [string, string][]): string[] {
+  const inputs = sources.flatMap(([file, source]) => written(file, source)).filter(isLeftOut);
+  if (inputs.length === 0) {
+    return [`nothing is named ${LEFT_OUT} now, so take it out of this check`];
+  }
+  const files = inputs.map((w) => `${w.where.replace(/:\d+$/, "")} ${w.said.get("type")}`);
+  const calls = sources.filter(([file]) => file === "src/MessageBox.tsx").flatMap(([, source]) => [...source.matchAll(/\boption\(([^,)]*),/g)].map((m) => m[1]));
+  const is = `${files.join(", ")} for ${calls.join(", ")}`;
+  return is === 'src/MessageBox.tsx radio for "hold", "interrupt"' ? [] : [`only the two over the message box may be named ${LEFT_OUT}, and these are: ${is}`];
+}
+
 test("every field with example text, round choice and tick box in ui/src is on a view, but for the two over the message box while they're there", () => {
   const sources = readdirSync("src").filter((f) => f.endsWith(".tsx")).map((f): [string, string] => [join("src", f), readFileSync(join("src", f), "utf8")]);
-  const found = sources.flatMap(([file, source]) => written(file, source));
+  const found = sources.flatMap(([file, source]) => written(file, source)).filter((w) => !isLeftOut(w));
   assert.ok(found.length >= 6, `only ${found.length} were read`);
   assert.deepEqual(notDrawn(found), []);
-  assert.ok(sources.some(([, source]) => source.includes(`name="${LEFT_OUT}"`)), `nothing is named ${LEFT_OUT} now, so take it out of this check`);
+
+  assert.deepEqual(leftOutProblems(sources), []);
+  const box = (from: string, to: string) => leftOutProblems(sources.map(([file, source]) => [file, file === "src/MessageBox.tsx" ? source.replace(from, to) : source])).join("\n");
+  assert.match(leftOutProblems([...sources, ["src/Plant.tsx", `export const P = () => <input type="checkbox" name="${LEFT_OUT}" />;`]]).join("\n"), /only the two .*src\/Plant\.tsx checkbox/);
+  assert.match(box('{option("hold",', '{option("later", "Later")}\n{option("hold",'), /only the two .*"later", "hold", "interrupt"/);
+  assert.match(box(`name="${LEFT_OUT}"`, 'name="other"'), /nothing is named send-mode now/);
 
   const plant = (jsx: string) => notDrawn(written("src/Plant.tsx", `export const P = () => <div className="plant">${jsx}</div>;`)).length;
   assert.equal(plant('<input type="checkbox" id="planted" />'), 1);
@@ -403,6 +425,8 @@ test("a click that chooses changes the look, though the element's attribute stay
 test("under forced colours only the round choices and tick boxes go back to the browser, and any other rule there is refused", () => {
   const forced = readStylesheet(css, STYLES).flatMap((n) => (n.type === "rule" && n.media === "(forced-colors: active)" ? [`${n.selectors.join(", ")} { ${n.declarations.map((d) => `${d.property}: ${d.value}`).join("; ")} }`] : []));
   assert.deepEqual(forced, [".question-option input, .make-trust input { appearance: auto }", ".question-option input:checked::before, .make-trust input:checked::before { content: none }"]);
+  // Every entry of the list is a rule the page has, so none outlives its rule.
+  assert.deepEqual(Object.entries(FORCED_RULES).map(([selectors, said]) => `${selectors} { ${said} }`), forced);
   const under = (rule: string) => () => readSheet(`${css}\n@media (forced-colors: active) {\n  ${rule}\n}\n`, "plant.css");
   const refused = /under @media \(forced-colors: active\) is outside what this reads/;
   assert.throws(under(".new-task button {\n    border-color: transparent;\n  }"), refused);
@@ -411,4 +435,10 @@ test("under forced colours only the round choices and tick boxes go back to the 
   assert.throws(under(".question-option input, .make-trust input, .task {\n    appearance: auto;\n  }"), refused);
   assert.throws(under(".question-option input, .make-trust input {\n    opacity: 0;\n  }"), refused);
   assert.doesNotThrow(under(".question-option input, .make-trust input {\n    appearance: auto;\n  }"));
+  const mark = ".question-option input:checked::before, .make-trust input:checked::before";
+  assert.throws(under(`${mark} {\n    opacity: 0;\n  }`), refused);
+  assert.throws(under(`${mark} {\n    content: none;\n    background: transparent;\n  }`), refused);
+  assert.throws(under(`${mark}, .task::before {\n    content: none;\n  }`), refused);
+  assert.throws(under(".question-option input::before, .make-trust input::before {\n    content: none;\n  }"), refused);
+  assert.doesNotThrow(under(`${mark} {\n    content: none;\n  }`));
 });
