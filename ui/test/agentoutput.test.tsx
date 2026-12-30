@@ -635,7 +635,7 @@ const SEARCH = "limit=500";
 // the first of three. A search begins with a read that names a limit alone, which no other
 // read does, and hold makes that one wait until let() is called. status is what the reads of
 // the parts before the latest one answer instead, busy how often each of them is said to be
-// busy first, and unreadable has them say that the record couldn't be read.
+// busy first in a search, and unreadable has a search told that the record can't be read.
 class LongAgent extends AgentCalls {
   record: Item[];
   reads: string[] = [];
@@ -667,10 +667,11 @@ class LongAgent extends AgentCalls {
       if (q.has("before") && this.status !== undefined) {
         return new Response("{}", { status: this.status });
       }
-      if (q.has("before") && this.reads.filter((r) => r === query).length <= this.busy) {
+      const search = this.reads.slice(this.reads.lastIndexOf(SEARCH));
+      if (q.has("before") && search[0] === SEARCH && search.filter((r) => r === query).length <= this.busy) {
         return new Response("{}", { status: 503 });
       }
-      if (q.has("before") && this.unreadable) {
+      if ((q.has("before") || query === SEARCH) && this.unreadable) {
         return new Response(JSON.stringify({ schema: "bunki.agent/v1", agent: "a1", task: { id: "two", name: "two" }, status: "unreadable", items: [] }));
       }
       if (!q.has("before")) {

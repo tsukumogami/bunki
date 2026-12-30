@@ -614,10 +614,12 @@ test("a session's running call that left the page and isn't known for a while is
     await core.answer(0, without("c1", "no_result"));
     await pass(RUNNING_MS);
     await core.answer(1, without("c1", "not_in_record"));
+    await pass(RUNNING_MS);
+    await core.answer(2, without("c1", "not_in_record"));
     assert.equal(refreshed, 0, "its part of the conversation wouldn't have it");
     assert.equal(status(view), SENTENCES.noResult);
     await pass(RUNNING_MS);
-    await core.answer(2, gave("c1", "all of it"));
+    await core.answer(3, gave("c1", "all of it"));
     assert.deepEqual(boxes(view), ["all of it", "run c1"]);
   });
 });
