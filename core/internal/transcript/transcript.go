@@ -56,7 +56,7 @@ var harnessTags = []string{
 	"<command-message",
 	"<local-command-",
 	"<system-reminder",
-	"[Request interrupted by user",
+	"[Request interrupted by user", // turnEnd has the whole line
 }
 
 // Source reads conversations from the harness home in Home. HomeErr is set

@@ -31,7 +31,8 @@ const (
 	// agentNameLength is the most characters of an agent's name.
 	agentNameLength = 200
 	// worksOn is how long after its end an agent's record may still grow
-	// without the agent counting as at work again.
+	// without the agent counting as at work again. One started under a name has
+	// no such time (state).
 	worksOn = 5 * time.Second
 )
 
@@ -44,7 +45,8 @@ var timeCaps = fsread.Caps{MaxBytes: 16 << 20, MaxLine: fsread.RecordCaps.MaxLin
 
 // Agents lists the agents that sessions started, from the harness's files: a
 // record for each, a small file beside it, and the marks of its end in the
-// record of whoever started it (docs/notes/core-sessions.md). It reads when it's
+// record of whoever started it, or in its own when it was started under a name
+// (docs/notes/core-sessions.md). It reads when it's
 // asked and looks at nothing otherwise.
 type Agents struct {
 	src Source
@@ -137,12 +139,14 @@ type smallFile struct {
 // fields are what the small file beside an agent's record says.
 type fields struct {
 	Description string `json:"description"`
-	Name        string `json:"name"`
-	AgentType   string `json:"agentType"`
-	Parent      string `json:"parentAgentId"`
-	Call        string `json:"toolUseId"`
-	Finished    bool   `json:"finished"`
-	Stopped     bool   `json:"stoppedByUser"`
+	// Name is there when the agent was started under one, and then its own record
+	// says how it ended. The page isn't told it.
+	Name      string `json:"name"`
+	AgentType string `json:"agentType"`
+	Parent    string `json:"parentAgentId"`
+	Call      string `json:"toolUseId"`
+	Finished  bool   `json:"finished"`
+	Stopped   bool   `json:"stoppedByUser"`
 }
 
 // times are when an agent's record starts, as the page is told it, and when its
@@ -403,7 +407,8 @@ func lastLine(path string) (at time.Time, turned string) {
 // turnEnd is how line raw, the last of its record, ended the agent's turn. An agent
 // at work must not be told as done, so only the ends that are known count, and any
 // other line gives "". An answer can be written as several lines, each with its
-// stop_reason, and the text is in the last of them.
+// stop_reason, and the text is in the last of them. The harness's words for a turn
+// that was broken off have to be the whole text, unlike in harnessTags.
 func turnEnd(raw []byte) string {
 	var l struct {
 		Type    string `json:"type"`

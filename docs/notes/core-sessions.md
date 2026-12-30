@@ -967,7 +967,13 @@ What isn't known, and what follows:
   taken to be an error then, and the agent reads unknown.
 - An agent started under a name that was stopped in the middle of its work, with no
   word of that in its record, has nothing that says so. It reads working while its
-  session does.
+  session does. So does one that has ended but has no small file, or one that's torn
+  or too big, since nothing else says that it was started under a name.
+- Whether the harness ever gives an agent more on an `attachment` line right after an
+  end. It would read as ended until its next `user` or `assistant` line.
+- Whether a later call's result names an agent too. If the starter's record is
+  missing, or the first call's result shares its line, the later call is told as the
+  one that started it.
 - Other agents were seen to go on by themselves after they were broken off. One
   started under a name would read stopped until then.
 - What a notice with no `status` means (rarely seen, in 2.1.347). It's passed over.

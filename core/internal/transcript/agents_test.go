@@ -472,6 +472,7 @@ func TestAgentsNamedSaysHowItEnded(t *testing.T) {
 		{"an answer", said("assistant", "end_turn", nil, text("Done.")), "finished"},
 		{"thinking and an answer", said("assistant", "end_turn", nil, thinking, text("Done.")), "finished"},
 		{"an answer whose text is still to come", said("assistant", "end_turn", nil, thinking), "working"},
+		{"an answer that isn't text to its end", said("assistant", "end_turn", nil, text("Done."), thinking), "working"},
 		{"an answer with nothing in it", said("assistant", "end_turn", nil), "working"},
 		{"a tool's use", said("assistant", "tool_use", nil, text("Let me look.")), "working"},
 		{"a pause", said("assistant", "pause_turn", nil, text("Wait.")), "working"},
@@ -524,6 +525,39 @@ func TestAgentsNamedWithANotice(t *testing.T) {
 	h.step("a notice after a turn's end", "one", "stopped", at(30))
 	h.own("one", answered("one", 30.002, "tool_use"))
 	h.step("a line a moment after the notice", "one", "working", "")
+}
+
+// The name alone says that an agent was started under one, whatever else is in its
+// small file. Its own record then comes before the marks there.
+func TestAgentsNamedByTheirSmallFile(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("name", 1, 9, map[string]any{"name": "a name"})
+	h.agent("call", 1, 9, with(named("call"), "toolUseId", "toolu_own"))
+	h.agent("byhand", 1, 9, with(named("byhand"), "stoppedByUser", true))
+	h.agent("marked", 1, 9, with(named("marked"), "finished", true))
+	h.agent("bare", 1, 9, nil)
+	for _, id := range []string{"name", "call", "byhand", "bare"} {
+		h.own(id, answered(id, 20, "end_turn"))
+	}
+	h.own("marked", with(answered("marked", 20, "stop_sequence"), "isApiErrorMessage", true))
+	h.want(true, map[string]string{"name": "finished", "call": "finished", "byhand": "finished", "marked": "failed", "bare": "working"})
+	h.step("a turn's end beside the mark", "byhand", "finished", at(20))
+}
+
+// An agent keeps no end from before once its own record can't be read.
+func TestAgentsNamedWithAnUnreadableRecord(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", answered("one", 20, "end_turn"))
+	h.step("at rest", "one", "finished", at(20))
+	h.own("one", agentLine("one", "user", 30, nil))
+	if err := os.Chmod(filepath.Join(h.dir, "agent-one.jsonl"), 0); err != nil {
+		t.Fatal(err)
+	}
+	h.step("it went on and can't be read", "one", "working", "")
 }
 
 // A line can have the results of two calls. One that came as an error started no
@@ -822,7 +856,8 @@ func TestAgentsReadAFileThatCameBack(t *testing.T) {
 }
 
 // The first call that names an agent may stand in the record of the one that started
-// it. While that can't be read, a later one isn't told as its call.
+// it. While that can't be read, a later one isn't told as its call. That hides neither
+// the end in the agent's own record nor the call of an agent the session started.
 func TestAgentsCallWithoutTheStartersRecord(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads every file")
@@ -830,15 +865,17 @@ func TestAgentsCallWithoutTheStartersRecord(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("top", 1, 9, aboutAgent("top"))
 	h.agent("one", 2, 9, with(named("one"), "parentAgentId", "top"))
-	h.add(h.record, spawn(5, "one", "toolu_later"))
+	h.agent("two", 1, 9, named("two"))
+	h.own("one", answered("one", 20, "end_turn"))
+	h.add(h.record, spawn(5, "one", "toolu_later"), spawn(1, "two", "toolu_two"))
 	h.wantCall("one", "toolu_later")
 	if err := os.Chmod(filepath.Join(h.dir, "agent-top.jsonl"), 0); err != nil {
 		t.Fatal(err)
 	}
 	h.r = NewAgents(h.r.src)
-	if a := h.list(true).Agents; len(a) != 2 || a[1].ID != "one" || a[1].Call != "" {
-		t.Errorf("listed %+v, want one with no call", a)
-	}
+	h.wantCall("one", "")
+	h.wantCall("two", "toolu_two")
+	h.step("with its starter's record unreadable", "one", "finished", at(20))
 }
 
 func TestAgentsOneUnreadableFile(t *testing.T) {

@@ -170,7 +170,7 @@ command it asked about, as before.
 bunki-core can also list the agents a session started, with how each stands. It
 reads that only when it's asked: which files the harness keeps for the session's
 agents, the small file about each, and what says how they ended in the session's
-record and in those of the agents that started others. Asked for one agent of that
+record, in those of the agents that started others and at the end of each agent's own. Asked for one agent of that
 list, it reads the agent's record and answers with its conversation as it does for a
 session's: what the agent was asked, what it wrote, and the same few facts about each
 call. bunki's own page asks for neither yet.
