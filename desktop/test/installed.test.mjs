@@ -3390,6 +3390,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   }
   await wordmark.click();
   await overview.waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await selectedRows(), 0, "a click on the wordmark left a row marked selected");
 
   // The form: the list's New session button shows it in the main area, never
   // beside a conversation and never in the rail, with its fields in order.

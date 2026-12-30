@@ -195,8 +195,9 @@ test("a screen reader hears why the menu has no workspaces as it opens, and noth
   });
 });
 
-// LIGHTS is the room macOS keeps for its three window controls, measured in the app.
-// A page outside the app has none, and neither has Linux at this end.
+// LIGHTS is the room macOS keeps for its three window controls, measured in the app
+// with them where TRAFFIC_LIGHTS puts them, which desktop/test/windows.test.mjs holds:
+// when that changes, measure again and change LIGHTS. A page outside the app has none, and neither has Linux at this end.
 const LIGHTS = 92;
 
 const CSS = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");

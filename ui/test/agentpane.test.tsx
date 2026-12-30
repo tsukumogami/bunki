@@ -448,6 +448,23 @@ test("a row that can't be matched to an agent opens none and claims no more than
   }
 });
 
+test("a row that can't be matched to an agent opens the list of agents, and then no row is marked", async () => {
+  const made = core();
+  made.agents.set("one", [
+    { id: "a1", name: "first", call: "c1", state: "finished" },
+    { id: "a2", name: "second", call: "c1", state: "working" },
+  ]);
+  await withAgents(1600, made, async (page) => {
+    const marks = () => rows(page).map((e) => e.getAttribute("aria-current"));
+    await page.click(rows(page)[1] as FakeElement);
+    assert.deepEqual(marks(), [null, "true"], "an output was opened");
+    await page.click(agentRow(page));
+    assert.equal(tab(page, "Agents").getAttribute("aria-selected"), "true");
+    assert.equal(byClass(page.root, "agent-row").length, 2, "the list shows both");
+    assert.deepEqual(marks(), [null, null], "the output isn't the one opened last any more");
+  });
+});
+
 // opensHeld presses the agent's row with the next answer about the agents held
 // back, and gives what the opened agent says until it comes.
 async function opensHeld(page: Page, made: AgentCore): Promise<string> {
