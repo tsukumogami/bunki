@@ -2087,7 +2087,7 @@ test("nothing under the conversation scrolls by itself, the message field gives 
   const main = ".layout:has(> .setup-band) > .main:has(.conversation)";
   for (const [part, property, value] of [
     [both, "grid-template-rows", "44px minmax(3.5rem, auto) minmax(min-content, 1fr)"],
-    [`${both} > .setup-band`, "overflow-y", "auto"],
+    [".layout:has(.conversation) > .setup-band", "overflow-y", "auto"],
     [`${both} > .tasks`, "contain", "size"],
     [`${both} > .pane`, "contain", "size"],
     [main, "max-height", "calc(100vh - 44px - 3.5rem - var(--s-2))"],

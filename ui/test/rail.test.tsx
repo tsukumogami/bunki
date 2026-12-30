@@ -1836,7 +1836,8 @@ test("the rail's Tree and Flat switch has the page's focus ring, outside the but
       .filter((s) => new RegExp(`\\.(${around.join("|")})(?![-\\w])[^ >~+]*$`).test(s) && !s.includes("::"))
       .flatMap((s) => r.declarations.filter((d) => /^(overflow(-[xy])?|clip-path|clip|contain|mask)$/.test(d.property)).map((d) => `${s} ${d.property}: ${d.value}`)),
   );
-  assert.deepEqual(cuts, [".tasks overflow: visible"]);
+  // Only the size is contained while the setup band shows, which cuts nothing off.
+  assert.deepEqual(cuts, [".tasks overflow: visible", ".layout:has(> .setup-band):has(.conversation) > .tasks contain: size"]);
   // The list's part of the window is a .column too, which scrolls, so the rule
   // that lets it show what sticks out comes later.
   const at = (selector: string, property: string) => RAIL_RULES.findIndex((r) => r.selectors.includes(selector) && r.declarations.some((d) => d.property === property));

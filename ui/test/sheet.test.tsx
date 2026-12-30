@@ -123,7 +123,7 @@ test("a scrollbar that takes room has no track, which would cover the sheet's co
   // What lies under the conversation would take the colour from it, so it has the window's.
   const talk = [".conversation", ".conversation-column", ".conversation-column .markdown pre", ".conversation-column .table-scroll", ".conversation-column .question-preview", ".conversation-column textarea"];
   const pane = [".pane-body"];
-  const band = [".layout:has(> .setup-band):has(.conversation) > .setup-band"];
+  const band = [".layout:has(.conversation) > .setup-band"];
   assert.deepEqual(others, [".layout", ".rail-scroll", ".task-list .rail-scroll", ...talk, ".conversation-foot", ...band, ...pane]);
   assert.deepEqual([of(".conversation-foot")["scrollbar-width"], of(".conversation-foot")["scrollbar-color"]], [undefined, of(".layout")["scrollbar-color"]]);
   assert.equal(of(".rail-scroll")["scrollbar-color"], "var(--rail-line) transparent");
@@ -150,7 +150,7 @@ test("no other rule gives a region of the window an edge, corners, a shadow or a
   assert.deepEqual(found.sort(), [
     ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`, `${LOW}${s} border-bottom-width`]),
     // Over a conversation the setup band scrolls when the window is too low for both.
-    ".layout:has(> .setup-band):has(.conversation) > .setup-band overflow-y",
+    ".layout:has(.conversation) > .setup-band overflow-y",
     ".column overflow-y",
     ".main:focus outline",
     // A conversation's own parts scroll, and the sheet still cuts them off at its corners.

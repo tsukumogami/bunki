@@ -2788,7 +2788,7 @@ code,
   grid-template-rows: 44px minmax(3.5rem, auto) minmax(min-content, 1fr);
 }
 
-.layout:has(> .setup-band):has(.conversation) > .setup-band {
+.layout:has(.conversation) > .setup-band {
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--rail-line) transparent;
