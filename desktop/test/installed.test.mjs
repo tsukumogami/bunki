@@ -77,6 +77,7 @@
 // is there again after a quit; and the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
 // controls work, every edge and a corner resize, and the close control quits.
+// Dragged in as far as it goes, the window stops at the app's smallest size.
 //
 // Then a task's permission requests, raised as the harness raises them (the
 // exact command from the plugin's hooks.json, run through sh -c against the
