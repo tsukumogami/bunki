@@ -4199,7 +4199,8 @@ code,
   overflow-wrap: anywhere;
 }
 
-.agent-view button {
+.agent-view button,
+.agent-view a {
   scroll-margin-top: 48px;
 }
 

@@ -76,8 +76,9 @@ function askedBy(starter: AgentRow["starter"], session: string): string | undefi
 // useRow is what the list last said of the opened agent. Its name and its
 // starter stay when it leaves the list or the list can't be read, also while the
 // pane shows another tab, but its state doesn't. The state is undefined while the
-// list is being read: that isn't yet to say it can't be told.
-function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentState | undefined; starter: AgentRow["starter"] } {
+// list is being read: that isn't yet to say it can't be told. left says that the list
+// was read and doesn't have the agent, since the core cuts a long one.
+function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentState | undefined; starter: AgentRow["starter"]; left: boolean } {
   const { id } = opened;
   const row = useMemo(() => (read.kind === "list" ? orderAgents(read.agents).find((r) => r.agent.id === id) : undefined), [read, id]);
   if (row !== undefined) {
@@ -88,6 +89,7 @@ function useRow(read: AgentsRead, opened: Opened): { name: string; state: AgentS
     name: opened.name ?? id,
     state: row !== undefined ? agentState(row.agent) : read.kind === "reading" ? undefined : "unknown",
     starter: opened.starter ?? { kind: "unknown" },
+    left: row === undefined && (read.kind === "list" || read.kind === "none"),
   };
 }
 
@@ -123,7 +125,7 @@ export function AgentView({
 }) {
   const { id } = opened;
   const { items, first, earlier, earlierState, trouble } = useSyncExternalStore(talk.watch, talk.get, talk.get);
-  const { name, state, starter } = useRow(read, opened);
+  const { name, state, starter, left } = useRow(read, opened);
   const box = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const column = useRef<HTMLElement | null>(null);
@@ -155,6 +157,8 @@ export function AgentView({
     last = troubleWords(trouble, items !== null, read, id);
   } else if (items === null) {
     last = READING;
+  } else if (left) {
+    last = NOT_LISTED;
   }
   return (
     <div className="agent-view" ref={box}>

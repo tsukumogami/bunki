@@ -1253,14 +1253,18 @@ Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with t
 way back, the whole name and the state, stays at the top of whatever scrolls it.
 Under it stands what the agent was asked at its start and by whom, then its
 conversation, drawn by the main conversation's own `Items`, and a last line that says
-where to write, since an agent takes no messages. What the agent runs now says so in
-its row, so there's no `WorkingLine`. Hiding what the session ran hides it here too. Going back
+where to write, since an agent takes no messages. There's no `WorkingLine`, as in the
+design: the row of the call at work says "Running" and the last line "Still working.", so
+it would say the same a third time. Hiding what the session ran hides it here too. Going back
 gives the focus to the row that was pressed, puts the list where it was, and scrolls
 it only as far as that row needs to be seen.
 
 While the list is being read the view shows no state: that isn't yet to say it can't
 be told. The name and the starter stay from what the page last knew, also after
-another tab was shown (`Opened` in `ui/src/agentsShown.ts`).
+another tab was shown (`Opened` in `ui/src/agentsShown.ts`). The core lists at most 200
+agents and leaves out those not at work first, but still gives their conversations. So an
+opened agent can leave the list and stay readable: its state is then "Can't tell", and
+the last line says that it's no longer in the list.
 
 `AgentTalk` (`ui/src/agentTalk.ts`) reads the conversation from
 `GET /api/tasks/{id}/agents/{agent}/conversation`, one second and a half from one
@@ -1300,7 +1304,9 @@ that was being read, also when more was written or read in front meanwhile. It k
 the item at the upper edge and how far down that item the edge is, in `Opened`. In a
 pane of another width that's a share of the item's height, so there the line is close
 and not exact. When the item is gone, or the person was at the end, the agent shows its
-end. A press on another agent, or on the same one again, starts at the end too. The
+end. A press on another agent starts at the end too, and so does one on the same agent's
+row while the pane shows another tab. While the agent itself shows, a press on its row
+only moves the focus. The
 runs of calls the person unfolded are unfolded again (`useUnfolded`), since the line can
 be in one of them. The session's own conversation stays while its session is open,
 so nothing keeps that for it.

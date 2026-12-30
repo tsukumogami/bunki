@@ -122,6 +122,21 @@ test("a record is said to be gone only when the core says so, and a failed read 
   assert.equal(last(drawn), GONE);
 });
 
+test("an agent that left the list says so, also while its conversation can still be read", () => {
+  const LEFT = "This agent is no longer in this session's list.";
+  for (const read of [list(agent("b")), { kind: "none" } as const]) {
+    const drawn = view(read);
+    assert.match(plain(drawn), /Two of them are safe\./);
+    assert.equal(last(drawn), LEFT);
+  }
+  // A list that couldn't be read, or isn't yet, says nothing about who is in it.
+  for (const read of [{ kind: "unreadable" }, { kind: "reading" }] as const) {
+    assert.notEqual(last(view(read)), LEFT);
+  }
+  // What's wrong with its own record comes first.
+  assert.equal(last(view(list(agent("b")), talk({ trouble: "unreadable" }))), "bunki couldn't read this agent's conversation.");
+});
+
 test("a lost connection shows no state, and says so", () => {
   const drawn = view(list(agent("a", { state: "working" })), talk(), { lost: true });
   assert.doesNotMatch(drawn, /agent-state/);
