@@ -17,7 +17,7 @@ import { WAIT_CYCLE_MS } from "../src/waits";
 import { NEWEST_MESSAGES, RECORD_GONE, WAITING_ON_YOU } from "../src/Conversation";
 import { SHOW_LESS } from "../src/CutText";
 import { SHOW_ALL } from "../src/OpenAsk";
-import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut } from "./column";
+import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut, type Rect } from "./column";
 import { elements, FakeElement, FakeEvent, type FakeNode, installDom } from "./dom";
 import { dots } from "./menu";
 import { withNeeds } from "./needsfake";
@@ -2165,13 +2165,10 @@ for (const [what, size, low, asked, end] of [
   ["a whole text that fits shows with the end of the conversation on a low window too, not with the end of the message box", 400, true, false, true],
   ["a whole text taller than the column shows from its start, with the button to the newest messages", 1038, false, false, false],
   ["a whole text whose start a question under it would push out of view at the end stays in view", 400, false, true, false],
-  ["a whole text with a question under it ends over the strip on a low window", 700, true, true, false],
-  ["a whole text as high as the room there is shows with the end of the conversation", "the room", false, false, true],
 ] as const) {
   test(`${what}, once all of it is asked for`, async (t) => {
-    let high = size === "the room" ? 0 : size;
     const heights: Heights = (el) =>
-      el.hasClass("whole-text") ? high : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el);
+      el.hasClass("whole-text") ? size : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el);
     await withPage(t, { items: items(20), ...(asked ? { question } : {}) }, async (page) => {
       page.layout.low = low;
       const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
@@ -2184,16 +2181,9 @@ for (const [what, size, low, asked, end] of [
       page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "a long reason" };
       await page.type("and the docs");
       await page.submit();
-      if (size === "the room") {
-        const room = page.layout.rect(page.column());
-        high = room.bottom - room.top - AFTER;
-      }
       await page.fire(page.all().find((e) => e.localName === "button" && e.textContent === SHOW_ALL)!, "click");
       const whole = page.layout.rect(page.shown("whole-text"));
       const { top } = page.layout.rect(low ? page.whole() : page.column());
-      if (size === "the room") {
-        assert.equal(whole.top, top, "its start is at the upper edge");
-      }
       const edge = low ? page.layout.view - STRIP : page.layout.rect(page.column()).bottom;
       if (end) {
         assert.ok(whole.top >= top, "its start is in view");
@@ -2201,8 +2191,7 @@ for (const [what, size, low, asked, end] of [
         assert.ok(page.newest() === undefined, "no button lies over it");
       } else if (asked) {
         assert.ok(whole.top >= top && whole.bottom <= edge, "all of it is in view");
-        const rest = low ? page.layout.rect(page.column()).bottom - edge : page.fromEnd();
-        assert.ok(whole.top - rest < top, "at the end its start would be out of view");
+        assert.ok(whole.top - page.fromEnd() < top, "at the end its start would be out of view");
         assert.equal(page.newest()?.textContent, "Waiting on you");
       } else {
         assert.equal(whole.top, top, "its start is at the upper edge");
@@ -2211,6 +2200,50 @@ for (const [what, size, low, asked, end] of [
     }, VIEW, heights);
   });
 }
+
+// showAll sends a message that's refused and asks for all of the reason. Whole texts are
+// as high as high says then, and the end of the conversation has its room.
+async function showAll(t: TestContext, high: (page: Page) => number, start: Partial<ConversationDoc>, low: boolean, body: (page: Page, whole: Rect) => Promise<void>): Promise<void> {
+  let size = 0;
+  const heights: Heights = (el) => (el.hasClass("whole-text") ? size : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el));
+  await withPage(t, { items: items(20), ...start }, async (page) => {
+    page.layout.low = low;
+    // The layout takes this away again with the rest.
+    const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+    Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+      },
+    });
+    page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "a long reason" };
+    await page.type("and the docs");
+    await page.submit();
+    size = high(page);
+    await page.fire(page.all().find((e) => e.localName === "button" && e.textContent === SHOW_ALL)!, "click");
+    await body(page, page.layout.rect(page.shown("whole-text")));
+  }, VIEW, heights);
+}
+
+test("a whole text exactly as high as the room there is shows from its start with the end of the conversation under it", async (t) => {
+  const room = (page: Page) => page.layout.rect(page.column());
+  await showAll(t, (page) => room(page).bottom - room(page).top - AFTER, {}, false, async (page, whole) => {
+    assert.equal(whole.top, room(page).top, "its start is at the upper edge");
+    assert.equal(whole.bottom, room(page).bottom - AFTER, "and the conversation's end at the lower one");
+    assert.ok(page.newest() === undefined, "no button lies over it");
+  });
+});
+
+test("on a low window a whole text with a question under it ends over the strip with the button to the newest end", async (t) => {
+  await showAll(t, () => 700, { question }, true, async (page, whole) => {
+    const strip = page.layout.view - STRIP;
+    assert.equal(whole.bottom, strip, "its last line is right over the strip");
+    assert.ok(whole.top >= page.layout.rect(page.whole()).top, "its start is in view");
+    const rest = page.layout.rect(page.column()).bottom - strip;
+    assert.ok(whole.top - rest < page.layout.rect(page.whole()).top, "at the end of the conversation it wouldn't be");
+    assert.equal(page.newest()?.textContent, "Waiting on you");
+  });
+});
 
 // A browser keeps scrollTop inside what the column holds as soon as something is
 // measured, and tells of it with a scroll. So a text measured without the row for
