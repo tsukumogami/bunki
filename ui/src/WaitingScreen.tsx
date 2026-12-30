@@ -1,6 +1,7 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
+import type { Answering } from "./answering";
 import type { Fetch } from "./api";
-import type { AskStates } from "./askStates";
+import type { AllAsks } from "./askStates";
 import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, BAND_HEADING } from "./Band";
 import { useCardOrder } from "./cardOrder";
 import { Icon } from "./Icon";
@@ -71,9 +72,11 @@ export function WaitingWords({ band, waiting, className }: { band: NeedsBand; wa
 interface Props {
   rail: Rail;
   // trees are what waits on the person as drawn (useShownTrees), and asks what
-  // they did to each question. App keeps both, so they outlive this screen.
+  // they did to each question. App keeps both, so they outlive this screen, and
+  // answering with them, which looks at the questions and sends the answers.
   trees: readonly BandTree[];
-  asks: AskStates;
+  asks: AllAsks;
+  answering: Answering;
   onSelect: (id: string) => void;
   fetchFn?: Fetch | undefined;
   tick?: number | undefined;
@@ -89,12 +92,17 @@ interface Props {
 // the person, with every question and permission request of its own, answerable
 // here where it is in the conversation. During the first reads it shows what's
 // been read so far, and its first lines say whose questions are still to come.
-export function WaitingScreen({ rail, trees, asks, onSelect, fetchFn, tick, onRefused, onAnswered, now }: Props) {
+export function WaitingScreen({ rail, trees, asks, answering, onSelect, fetchFn, tick, onRefused, onAnswered, now }: Props) {
   const { arranged, band, waits, waiting } = rail;
   const { lost } = arranged;
   const workspaces = new Set([...arranged.placed.values()].map((p) => p.workspace)).size > 1;
   const inPlace = useInPlace(trees, { fetchFn, tick, lost, onRefused, onAnswered });
   const screen = useRef<HTMLElement | null>(null);
+  const { leave } = asks;
+  const { see, left } = answering;
+  useEffect(() => leave, [leave]);
+  useEffect(() => left, [left]);
+  useEffect(() => see(trees), [see, trees, lost]);
   const at = now ?? Date.now();
   const cards = useCardOrder(cardsOf(trees), { conversations: inPlace.conversations, asks, lost, reading: band.state === "reading" || band.state === "some_reading", now: at, screen });
   return (
@@ -104,6 +112,7 @@ export function WaitingScreen({ rail, trees, asks, onSelect, fetchFn, tick, onRe
       <WaitingCards
         cards={cards}
         asks={asks}
+        answering={answering}
         waits={waits}
         lost={lost}
         workspaces={workspaces}

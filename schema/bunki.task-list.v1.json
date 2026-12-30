@@ -367,6 +367,9 @@
                   "dialog"
                 ],
                 "type": "string"
+              },
+              "tool": {
+                "type": "string"
               }
             },
             "required": [

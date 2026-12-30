@@ -377,7 +377,8 @@ Space. Control with K, or Command with K on a Mac, goes to the search over the l
 and brings the list back first if it's folded. The same with B folds the list and brings it back.
 Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
 card beside a session is put away first, then the menu under the workspace's name, then a list laid
-over the page, then the menu in a conversation's header is closed, then a search is emptied, or a
+over the page, then the menu in a conversation's header is closed or an answer that waits to be confirmed is taken
+back, then a search is emptied, or a
 pane in the conversation's place gives it back. While bunki asks whether to remove a session, Escape keeps the session, Tab keeps to
 the two answers and the two keys do nothing. While the session is being removed, Escape still puts
 away a card beside a session, the workspace's menu, or a list or a pane laid over the page, but it doesn't close the
@@ -398,6 +399,8 @@ question, empty a search or go back to the summary.
 - test: `ui/test/keys.test.tsx` "in a prompt that has to be answered first, neither key does anything" 1f024d4a3285
 - test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" 7f747bc44c50
 - test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed" bf4bedde8ca8
+- test: `ui/test/answerask.test.tsx` "with the workspace's menu open over a confirmation, one Escape closes the menu and the next takes the answer back" eb1963c6ff6f
+- test: `ui/test/answerask.test.tsx` "with the list laid over a confirmation, one Escape puts the list away and the next takes the answer back" 4dceea977323
 
 ### use-the-macos-menu
 
@@ -623,8 +626,13 @@ that is, in short in the card beside its line in the list and under its conversa
 full at the end of the conversation. That list scrolls with the messages and stands over a question or
 a permission request, which it never moves. A question it asked another session shows that session's
 name, or "another session" when that one isn't in the list, and never reads Waiting on you; when
-nothing says whom a question is for, it says so.
+nothing says whom a question is for, it says so. For a session that asks permission, the card and
+Overview say what for, such as to run a command, when bunki has the request and words for its tool,
+and otherwise that it asks for permission.
 
+- test: `ui/test/waitingcount.test.tsx` "the row's card, Overview and the Waiting screen say what a permission is for, and follow the next request" 853d0763d683
+- test: `core/internal/api/watched_test.go` "TestAWaitNamesTheToolAlone" 564be5b20583
+- test: `ui/test/elsewhere.test.tsx` "once the person's question in an item is settled, the other session it names is all the page says" 4904bf947e30
 - test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
 - test: `ui/test/elsewhere.test.tsx` "the conversation's list names the session a question waits on" f869f9441ffc
 - test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6
@@ -743,8 +751,8 @@ When some sessions'
 questions can't be read, are still being read or may be out of date, or the list of sessions may
 lack some, the number has a plus after it, and its name and the screens say why. So it does when
 a session that asked something can't be sent a message: that one isn't counted, and still shows. On
-the screen the count opens, the sessions whose request is answered right there come first, then the
-rest, and the longest wait is on top in both. That order is settled within a second of the first
+the screen the count opens, the sessions with a permission request come first, then those with a question
+that has a button for every answer, then the rest, and in each the longest wait is on top. That order is settled within a second of the first
 cards, and not once the person has begun to use it. Then what's there keeps its place while it's
 open, and new things come last. An answer given in one place is settled in the others. A session that only finished its turn isn't
 counted and has no card.
@@ -758,6 +766,9 @@ counted and has no card.
 - test: `ui/test/waitingcount.test.tsx` "on the open Waiting screen entries keep their order, one that's settled goes, and a new one comes last" c28614e10e2b
 - test: `ui/test/cardorder.test.tsx` "the cards that can be answered on the screen come first, then the rest, in both the longest wait first across every top session" 1221517e4200
 - test: `ui/test/cardorder.test.tsx` "a new card goes to the end of the open screen, whatever it is, and opening the screen again sorts anew" ff9b2b23c719
+- test: `ui/test/cardorder.test.tsx` "permission requests come first, then questions with a button for every answer, then the rest, in each the longest wait first" 05157354ca83
+- test: `ui/test/cardorder.test.tsx` "a question whose buttons come or go once the order is settled moves no card, and has its new place when the screen is opened again" a983bfc2eb8e
+- test: `ui/test/answerask.test.tsx` "a question that turned out to take no answer in bunki stands after those that do once the screen is opened again, and not before" cffd726e39a0
 - test: `ui/test/cardorder.test.tsx` "a read that hangs doesn't hold up the order: it's settled a second after the opening, a request without a time last in its part, and a late answer moves nothing" 2a29baa2a195
 - test: `ui/test/cardorder.test.tsx` "once the person has ${what}, nothing moves until the screen is opened again" fea7db56a729
 - test: `ui/test/cardorder.test.tsx` "after that move a press on any of a card's buttons does nothing for 700 ms, and then it counts" 8b72b84a7eea
@@ -778,14 +789,14 @@ counted and has no card.
 
 Read what a session asks of a person: its question at a glance, and what it needs on resting the
 pointer on it. Press it for what it needs, the background, the whole question, however long, the answers it offers and what each one means, a
-command to copy, what waits on the answer, and where to answer, since the window can't yet. When the
+command to copy, what waits on the answer, and what to type to answer it in the session instead. When the
 details can't be read or shown, an open one couldn't be checked again, or copying fails, the window
 says so. A press meant for something else, landing just as the question appears or moves, neither
 opens nor closes it and copies nothing.
 
 - test: `ui/test/openask.test.tsx` "a closed ask is its question alone, on the button that opens it" 1f625cff0890
 - test: `ui/test/openask.test.tsx` "a closed ask is the same whatever the read of the details came to, and the open one says why it has none" 0050888e4142
-- test: `ui/test/openask.test.tsx` "an open ask shows the whole of it, and where to answer, with no control that answers" efd6c0e9afaa
+- test: `ui/test/openask.test.tsx` "an open ask shows the whole of it, and where to answer, with no control that answers when no option has a key" c72c9a54b51e
 - test: `ui/test/openask.test.tsx` "text shows as its characters, and a shortened one shows whole after Show all" 5c41bdfb1918
 - test: `ui/test/openask.test.tsx` "a double-click on Copy copies the command as it's shown, and does nothing else" b3a26387658f
 - test: `ui/test/openask.test.tsx` "an open ask a read couldn't check stays with its text and says so, until a read has it again" cd77de13df14
@@ -795,6 +806,77 @@ opens nor closes it and copies nothing.
 - test: `ui/test/waitingscreen.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" ad6879084870
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" fbbe15874245
 - test: `ui/test/openask.test.tsx` "a press within 700 ms of an ask's buttons moving does nothing, and one after that works" adcfeafeef5b
+
+### answer-a-need
+
+Answer what a session asks from the Waiting screen: press one of the options under the question,
+then send that answer or cancel, with Escape too. Before it's sent the window shows the option's own
+reason, and scrolls just far enough to show it. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
+another question closes the first, and a question that changed or went meanwhile takes no answer.
+The window then says what came of it: that it's answered, that it wasn't recorded and why, or that
+it can't tell. It gives the machine to answer on or the command to run when it knows them, or
+koto's usual command, said to be that, and a second try where one may help and the question hasn't
+changed. That stays until the person presses Dismiss or answers again, and it's there again when they come back from another workspace. Leaving
+the screen drops only an answer that wasn't sent yet and the plain word that one was recorded. When it
+can't tell, the options come back once the question was read again and is still open. An answered
+question that left koto's list and is opened again waits on the person as before. Only a question that waits on the person takes an answer, not one that's
+settled or waits on another session. No button takes a press in the moment it appears or moves. A
+rule that an option sets for later is said before it's sent. An option that needs the person's own
+words, and a question the window can't take an answer to, say to answer in the session.
+When bunki couldn't find out yet whether it can take one, it looks again by itself, and the options
+come without leaving the screen.
+
+- test: `ui/test/answerask.test.tsx` "the options stand under the closed question; one press picks, a second sends it once, and the card says it's answered" 0ccf5fc603c4
+- test: `ui/test/answerask.test.tsx` "the second click of a double-click sends nothing" 51c56273387d
+- test: `ui/test/answerask.test.tsx` "an answer that couldn't be recorded can be tried again, by a new press" 8b36af0a8711
+- test: `ui/test/answerask.test.tsx` "a session on another machine gets the machine's name, no second try, and nothing that looks answered" 813aea147cf7
+- test: `ui/test/answerask.test.tsx` "a command to run is shown whole with a Copy button, and stays while the person is elsewhere" ea47d63bf7f9
+- test: `ui/test/answerask.test.tsx` "Open the session stands in the row under a result when its card holds one question, and at the end of a card with two" bb8fbbd5f02b
+- test: `ui/test/answerask.test.tsx` "no buttons without a yes from the look, or without a key; the open question says where to answer" 4bdfa55b34fc
+- test: `ui/test/answerask.test.tsx` "an option that needs the person's own words says where to give it, beside the ones with a button" b4848ad4b255
+- test: `ui/test/answerask.test.tsx` "a rule that goes with an option is said before it's sent" 9f94f17bf349
+- test: `ui/test/answerask.test.tsx` "every end of a press has its own sentence, true with a machine or a command and without one" 70278211b3e4
+- test: `ui/test/answerask.test.tsx` "only bunki-core's own word says that nothing was sent: every other end of a press is not known" a2b8bf36872d
+- test: `ui/test/answerask.test.tsx` "once the question is no longer in the list, its card offers no answer: not the options, not Send, not Try again" 8a5ca61bde8d
+- test: `ui/test/answerask.test.tsx` "picking an answer puts the focus on Cancel, and Cancel or Escape puts it back on that answer; sending keeps it in the place" 4fa60e42ef8f
+- test: `ui/test/answerask.test.tsx` "leaving the Waiting screen drops an answer that wasn't sent and the plain word that one was recorded, and keeps everything else" 492b072f4cdc
+- test: `ui/test/answerask.test.tsx` "a second answer that isn't sent after all leaves what was said of the first" dfedb56f26e8
+- test: `ui/test/answerask.test.tsx` "Try again goes once the question reads otherwise, its details or the option's own rule included" d2cf0941dda1
+- test: `ui/test/answerask.test.tsx` "a second answer that's turned down leaves what was said of the first, and one that settles the question doesn't" 0394b2cf382e
+- test: `ui/test/answerask.test.tsx` "a refusal whose reason the page doesn't know reads as not recorded, with what to do next, and never as answered" e6cda7eb4cf6
+- test: `ui/test/answerask.test.tsx` "the button under a refusal: another answer beside a second try, any answer when nothing says what would help, and else Dismiss" f295955ea9b6
+- test: `ui/test/answerask.test.tsx` "Try again goes when details arrive that the person hadn't seen" f6df577fd155
+- test: `ui/test/answerask.test.tsx` "a card keeps its gold edge while an answer to a question that left the list is on its way, and after it neither the edge nor the waiting word" 0714b74c4dcc
+- test: `ui/test/answerask.test.tsx` "what comes of an answer is there when the person comes back to the screen, or to the workspace, whether it came before they left or meanwhile" a1c34b41e827
+- test: `ui/test/answerask.test.tsx` "back in a workspace while its answer is on its way, the card says so and takes no other" 1260bf8f9fb2
+- test: `ui/test/answerask.test.tsx` "back in a workspace whose questions aren't read yet, nothing says that the question is no longer in the list" 8652425a27be
+- test: `ui/test/answerask.test.tsx` "a screen reader hears what comes of an answer: the same status line is there, empty, before the press" eab52d6ce381
+- test: `ui/test/answerask.test.tsx` "a card whose question stands for the session's own stop keeps Open the session" 4027f78f0856
+- test: `ui/test/answerask.test.tsx` "a look that got no word isn't a no: nothing says the question can't be answered here, and it's looked at again when the person comes back" ff2e01fa5ca4
+- test: `ui/test/answeragain.test.tsx` "with koto too slow at first, the buttons come by themselves: no reload, and the person stays on the screen" 40203b2a60cb
+- test: `ui/test/answeragain.test.tsx` "while a question's details are still read, nothing says that it can't be answered here" 8959d5451b5f
+- test: `ui/test/answerscroll.test.tsx` "a confirmation that would open below the screen's edge is scrolled into view, just far enough to show it whole" 97c71ed8a708
+- test: `ui/test/answerscroll.test.tsx` "a confirmation that's in view when it opens scrolls nothing" 6d509611957b
+- test: `ui/test/answerscroll.test.tsx` "a confirmation taller than the screen shows its start, from below the edge and from above it" 07e5085a5252
+- test: `ui/test/answerscroll.test.tsx` "after that scroll no button takes a press for 700 ms, not the confirmation's nor another question's" e7a998de46c2
+- test: `ui/test/answerscroll.test.tsx` "only the opening scrolls: not a later read, nor Cancel" 9f1f18072d84
+- test: `ui/test/answerscroll.test.tsx` "the screen jumps and doesn't glide, whatever the person set about motion" 6ba20b303ca7
+- test: `ui/test/answerask.test.tsx` "while bunki-core can't be reached nothing can be sent, and what came of an answer can still be put away" a2d9cc122fbc
+- test: `ui/test/answerask.test.tsx` "the confirmation has the option's own reason, whole, between the question and the buttons, and nothing for an option without one" 1900fda79b1e
+- test: `ui/test/answerask.test.tsx` "Escape takes the confirmation back and sends nothing, and the Waiting screen stays" 4e5beae4283d
+- test: `ui/test/answerask.test.tsx` "one confirmation is open at a time: choosing on another question closes the first and sends nothing" 053b30b1fe60
+- test: `ui/test/answerask.test.tsx` "a question that changed while its answer waited to be confirmed takes none, and the card says why" 8ae4faa22794
+- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known the options come back only once the question was read again and is still open" e4c63f3b8acd
+- test: `ui/test/answerask.test.tsx` "after an upload that's owed the person chooses an answer afresh, with the usual command there when koto's isn't" a3eb6e240e7e
+- test: `ui/test/answerask.test.tsx` "only a question that waits on the person takes an answer: one the list names as settled or for another session has no buttons, nor keeps those it had" 18086d14362b
+- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known a list that names the question as settled, or for another session, ends the reading, and the card doesn't say it's answered" 72680fd531dc
+- test: `ui/test/answerask.test.tsx` "no button under a question takes a press within 700 ms of appearing or moving, and each takes one after that" dd301072c0e9
+- test: `ui/test/answerask.test.tsx` "a confirmation that's withdrawn while it holds the focus leaves the focus on the place, and takes it from nowhere else" 7b0f561e054f
+- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known the question is read until the list lacks it too, and through the session that lists it by then" a5a3ab6feaa1
+- test: `ui/test/answerask.test.tsx` "a look that's turned down for the page's credential says so to the page, and the question gets no buttons" e96bc3ce51c6
+- test: `ui/test/answerask.test.tsx` "a press that's turned down for the page's credential leaves the card as it was before, and says so to the page" 1d497a293c53
+- test: `ui/test/answerask.test.tsx` "an answered question that koto opens again waits on the person again, and until the list has lacked it once it stays answered" fb5c41c4bf28
+- test: `ui/test/answerask.test.tsx` "an answered question isn't off the list while another session's questions haven't been read" 97e8a3ec3593
 
 ### see-which-need-blocks
 

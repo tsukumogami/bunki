@@ -483,7 +483,7 @@ func TestFeedSchema(t *testing.T) {
 			StaleWorkspaces: []store.StaleWorkspace{{Root: "/ws", Since: at, Reason: "r"}},
 			HeldElsewhere:   []store.HeldSession{{ID: "z", Name: "z", Held: held, HeldBeside: held}}, HeldUnreadable: true, RequestsInTerminal: true, OwnUnread: true},
 		store.SessionKey("x"): store.Session{ID: "x", Name: "x", Created: &created, Agent: "claude", WorkspaceRoot: "/ws", CurrentName: "c",
-			DispatchRole: pagedata.DispatchRoles[0], Mark: pagedata.MarkYourTurn, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}, DialogNeeds: []string{need},
+			DispatchRole: pagedata.DispatchRoles[0], Mark: pagedata.MarkYourTurn, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true, Tool: "Bash"}, DialogNeeds: []string{need},
 			CanMessage: true, MessageReason: "r", MessageSentence: "s", Held: held, HeldBeside: held, Parent: "y",
 			WaitAnswer: &wait, ModeAnswer: &pagedata.ModeDoc{Status: pagedata.ModeInteractive},
 			Card: &pagedata.Card{ID: "c", Tool: "Bash", Text: text, Shortened: true, FullText: "xx", TouchesBunki: true, RaisedAt: at},

@@ -211,10 +211,13 @@ var DispatchRoles = []string{DispatchRoleDirector, DispatchRoleManager, Dispatch
 
 // Wait is what a Waiting task waits on: the kind of wait, and whether
 // bunki-core holds the session's permission request, so the page shows its
-// card rather than a hand-off notice.
+// card rather than a hand-off notice. Tool is the name of the tool that request
+// is for, and nothing else of the request; it's empty when bunki-core holds none,
+// and when what it holds is a question of a session it runs itself.
 type Wait struct {
 	Kind string `json:"kind"`
 	Card bool   `json:"card"`
+	Tool string `json:"tool,omitempty"`
 }
 
 // The kinds of wait. A permission request reads "permission prompt" in the
@@ -1032,7 +1035,8 @@ const (
 
 // NeedAnswer says whether bunki can hand koto a person's answer to one need.
 // Buttons is all it says: why not isn't told, since the reason would be about
-// the asking session's settings.
+// the asking session's settings. A look that couldn't find out has no document: it
+// answers 503.
 type NeedAnswer struct {
 	Schema  string `json:"schema"`
 	Buttons bool   `json:"buttons"`

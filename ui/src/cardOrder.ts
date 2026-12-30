@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { AskStates } from "./askStates";
 import { itemKey } from "./Band";
+import { noMore } from "./answerWords";
+import { optionsOf } from "./OpenAsk";
 import type { Conversation } from "./types";
 import type { WaitingCard } from "./waitingCount";
 import { waitOf } from "./inPlace";
@@ -30,19 +32,34 @@ export function waitedFor({ session, items }: WaitingCard, conversations: Conver
   return known.length === 0 ? NaN : Math.max(...known);
 }
 
-// answeredHere says a card holds a permission request, which is answered on
-// the screen itself, as the list says it before any conversation is read.
-function answeredHere({ items }: WaitingCard): boolean {
+// hasRequest says a card holds a permission request that's answered on the
+// screen itself, as the list says it before any conversation is read.
+function hasRequest({ items }: WaitingCard): boolean {
   return items.some(({ item }) => waitOf(item)?.task.wait?.card === true);
 }
 
-// sorted puts the cards answered on the screen first, then the others, and in
-// both parts the longest wait first. A wait that isn't known goes to the end of
+// hasButtons says a card holds a question with a button for every answer, by the
+// keys the list gives them. It doesn't wait for bunki-core's look at the question,
+// but counts what's known: a look that said no, or a press that showed that bunki
+// can't take an answer to it.
+function hasButtons({ items }: WaitingCard, asks: AskStates): boolean {
+  return items.some(({ item }) => {
+    if (item.kind !== "need" || item.gone === true) {
+      return false;
+    }
+    const { look, answer } = asks.of(item.need.identity);
+    const options = optionsOf(item.need);
+    return look !== "no" && !(answer?.step === "done" && noMore(answer.pressed)) && options.length > 0 && options.every((o) => o.key !== undefined);
+  });
+}
+
+// sorted puts the cards with a permission request first, then those with a question
+// that has its buttons, then the others, and in each part the longest wait first. A wait that isn't known goes to the end of
 // its part, and equal ones stay as they were.
-function sorted(cards: readonly WaitingCard[], conversations: Conversations, now: number): WaitingCard[] {
+function sorted(cards: readonly WaitingCard[], conversations: Conversations, asks: AskStates, now: number): WaitingCard[] {
   const keyed = cards.map((card) => {
     const waited = waitedFor(card, conversations, now);
-    return { card, part: answeredHere(card) ? 0 : 1, waited: Number.isNaN(waited) ? -Infinity : waited };
+    return { card, part: hasRequest(card) ? 0 : hasButtons(card, asks) ? 1 : 2, waited: Number.isNaN(waited) ? -Infinity : waited };
   });
   keyed.sort((a, b) => a.part - b.part || (a.waited === b.waited ? 0 : b.waited - a.waited));
   return keyed.map((k) => k.card);
@@ -84,9 +101,9 @@ export function useCardOrder(cards: readonly WaitingCard[], { conversations, ask
   const [late, setLate] = useState(false);
   const touched = useRef(false);
   const bySession = new Map(cards.map((c) => [idOf(c), c]));
-  const inTurn = sorted(cards, conversations, now);
+  const inTurn = sorted(cards, conversations, asks, now);
   let sessions = inOrder(kept.current.sessions, inTurn.map(idOf));
-  const requests = inTurn.filter(answeredHere).map(idOf);
+  const requests = inTurn.filter(hasRequest).map(idOf);
   let unsettled = kept.current.unsettled ?? (cards.length === 0 ? undefined : reading ? "all" : requests);
   const open = cards.flatMap((c) => c.items.flatMap(({ item }) => (item.kind === "need" && asks.of(item.need.identity).open ? [item.need.identity] : [])));
   const openBefore = kept.current.open ?? new Set(open);

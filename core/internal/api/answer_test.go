@@ -282,7 +282,9 @@ func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 			}
 			koto := &answerKoto{raiser: "flow", listing: `{"sessions":[` + c.listing(top, other, below) + `]}`, listErr: c.listErr}
 			r := newAnswerRig(t, koto, map[string]string{"top": top, "other": other})
-			if got := r.buttons(); got != c.want {
+			if c.listErr != nil {
+				r.wantNoWord()
+			} else if got := r.buttons(); got != c.want {
 				t.Fatalf("buttons %v, want %v", got, c.want)
 			}
 			if len(koto.listed) != 1 || koto.listed[0] != top {
@@ -339,7 +341,7 @@ func TestAnAskerWithNoNameHasNoInstance(t *testing.T) {
 		t.Fatal("the question isn't found")
 	}
 	a.raiser = kotorun.SessionName{}
-	if folder := r.srv.askersInstance(context.Background(), a); folder != "" || len(koto.listed) != 0 {
+	if folder, _ := r.srv.askersInstance(context.Background(), a); folder != "" || len(koto.listed) != 0 {
 		t.Fatalf("an asker with no name is in %q, and koto listed %q; want neither", folder, koto.listed)
 	}
 }
@@ -367,7 +369,8 @@ func TestSettingsThatWentAwaySendNothing(t *testing.T) {
 }
 
 // The read before a press decides, whatever the list the page drew from said. The
-// look reads the question the same way, so none of these has buttons.
+// look reads the question the same way, so none of these has buttons, and the one
+// that couldn't be read gets no word.
 func TestNothingIsSentUnlessTheQuestionIsOpen(t *testing.T) {
 	for _, c := range []struct {
 		name, history string
@@ -390,7 +393,9 @@ func TestNothingIsSentUnlessTheQuestionIsOpen(t *testing.T) {
 			if r.koto.sentCount() != 0 {
 				t.Error("an answer was sent")
 			}
-			if r.buttons() {
+			if c.history == "" {
+				r.wantNoWord()
+			} else if r.buttons() {
 				t.Error("the question has buttons")
 			}
 		})
