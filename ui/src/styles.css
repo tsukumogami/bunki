@@ -35,10 +35,13 @@
 
 /* What else is chosen around the sheet (the list's own entries, the icon bar's,
  * Tree or Flat and the pane's tab) turns a little further than a selected row
- * while it's pressed. Waiting on you turns as a row does: its grey number
- * wouldn't be readable on the other fill in dark. */
+ * while it's pressed. */
 .tasks .current {
   --hover: var(--rail-selected-hover);
+  --press: var(--rail-current-press);
+}
+
+.tasks .rail-waiting.selected {
   --press: var(--rail-current-press);
 }
 
@@ -4673,6 +4676,13 @@ code,
 
 :root .rail-new:enabled:hover {
   border-color: var(--accent);
+}
+
+/* The grey number of Waiting on you, in the list and in the icon bar, turns to
+ * ink while the chosen entry is pressed, to stay readable on that fill. */
+:root .rail-waiting.selected:enabled:active .rail-count:not(.someone),
+:root .icon-item.current:enabled:active .rail-count:not(.someone) {
+  color: var(--rail-ink);
 }
 
 /* The name and the question of a card on the Waiting screen read as its words,

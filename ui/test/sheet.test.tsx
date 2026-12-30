@@ -205,6 +205,7 @@ test("the pane's words have the conversation's size at its largest, an agent's h
 
 test("what is chosen around the sheet turns further than a selected row while pressed", () => {
   assert.equal(of(".tasks .selected")["--press"], "var(--rail-selected-press)");
+  assert.equal(of(".tasks .rail-waiting.selected")["--press"], "var(--rail-current-press)");
   for (const selector of [".tasks .current", ".rail-view-part.chosen", ".pane.beside .current"]) {
     const { "--hover": hover, "--press": press } = of(selector);
     assert.deepEqual([hover, press], ["var(--rail-selected-hover)", "var(--rail-current-press)"], selector);

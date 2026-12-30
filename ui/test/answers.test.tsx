@@ -121,7 +121,7 @@ function token(on: Sheet, e: El, value: string, state: State | null): string {
 function fill(on: Sheet, e: El, state: State | null): string {
   for (let p: El | null = e; p !== null; p = p.parent) {
     const value = on.style(p, state).get("background");
-    if (value !== undefined && value !== "none") {
+    if (value !== undefined && value !== "none" && value !== "inherit") {
       return token(on, p, value, state);
     }
   }
@@ -152,6 +152,11 @@ function goesWithFill(e: El, property: string, from: string | undefined, to: str
     (property === "border-color" && has(new Set(["rail-new"])) && from === undefined && to === "var(--accent)") ||
     (property === "color" && has(new Set(["remove-danger"])) && from === "var(--on-danger)" && to === "var(--on-danger-press)")
   );
+}
+// The grey number of Waiting on you, chosen, turns to ink while that's pressed.
+function numbered(e: El, part: El, property: string, from: string | undefined, to: string | undefined): boolean {
+  const chosen = (e.classes.has("rail-waiting") && e.classes.has("selected")) || (e.classes.has("icon-item") && e.classes.has("current"));
+  return chosen && part.classes.has("rail-count") && !part.classes.has("someone") && property === "color" && from === "var(--rail-ink-2)" && to === "var(--rail-ink)";
 }
 // A tree node's toggle appears under the pointer, and its arrow is then larger,
 // in the middle of its button and in full ink, which takes no room either.
@@ -207,7 +212,7 @@ function problems(on: Sheet, e: El): string[] {
         const stuck = e.classes.has("selected") && part.classes.has("state-word") && part.classes.has("mark-stuck");
         const may = stuck && STUCK_MAY_CHANGE.has(property) ? STUCK_MAY_CHANGE : isCovered(part) ? COVERED_MAY_CHANGE : mayChange;
         const [from, to] = [rest.get(property), now.get(property)];
-        const allowed = may.has(property) || inked(part, property, from, to) || (part === e && goesWithFill(e, property, from, to));
+        const allowed = may.has(property) || inked(part, property, from, to) || (part === e && goesWithFill(e, property, from, to)) || (state.pressed && numbered(e, part, property, from, to));
         if (from !== to && (isOff(e) || !allowed)) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
@@ -403,6 +408,7 @@ test("one rule paints the pointer's look and one the press, a grey icon and New 
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
     ":root .rail-fold:enabled:hover, :root .icon-item:enabled:hover, :root .pane-button[aria-pressed=\"false\"]:enabled:hover { color: var(--rail-ink); }",
     ":root .rail-new:enabled:hover { border-color: var(--accent); }",
+    ":root .rail-waiting.selected:enabled:active .rail-count:not(.someone), :root .icon-item.current:enabled:active .rail-count:not(.someone) { color: var(--rail-ink); }",
     ":root .waiting-card-heading:enabled:hover, :root .waiting-card-heading:enabled:active, :root .waiting-card .ask-toggle:enabled:hover, :root .waiting-card .ask-toggle:enabled:active, :root .answered-card .ask-toggle:enabled:hover, :root .answered-card .ask-toggle:enabled:active { background: none; }",
     ":root .remove-danger:enabled:active { color: var(--on-danger-press); }",
     ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
@@ -559,6 +565,24 @@ test("the selected row keeps fills of its own under the pointer and while presse
   }
   assert.deepEqual([...wrong], []);
   assert.deepEqual([...seen].sort(), ["flat", "rail-waiting selected", "task selected", "tree"]);
+});
+
+test("the grey number of Waiting on you turns to ink while the chosen entry is pressed, in the list and in the icon bar, and the gold one keeps its own", () => {
+  const number = (someone: boolean) => <span className={someone ? "rail-count someone" : "rail-count"}>1</span>;
+  for (const [kind, entry] of [
+    ["the list", (n: ReactElement) => <button className="rail-waiting selected">{n}</button>],
+    ["the icon bar", (n: ReactElement) => <button className="icon-item current">{n}</button>],
+  ] as const) {
+    const inks = (someone: boolean) => {
+      const e = controls(drawn(entry(number(someone)), "rail"))[0]!;
+      const n = all(e).find((c) => c.classes.has("rail-count"))!;
+      assert.deepEqual(problems(sheet, e), [], kind);
+      assert.equal(fill(sheet, e, { on: e, pressed: true }), "--rail-current-press", kind);
+      return [null, { on: e, pressed: false }, { on: e, pressed: true }].map((state) => sheet.style(n, state).get("color"));
+    };
+    assert.deepEqual(inks(false), ["var(--rail-ink-2)", "var(--rail-ink-2)", "var(--rail-ink)"], kind);
+    assert.deepEqual(new Set(inks(true)), new Set(["var(--on-waiting-fill)"]), kind);
+  }
 });
 
 test("a control with a look missing, one that never answers, and a look that changes more than the fill are each reported", () => {
