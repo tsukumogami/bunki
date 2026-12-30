@@ -57,6 +57,8 @@
     { "file": "src/styles.css", "selector": ".waiting-item", "property": "margin-top", "value": "6px" },
     { "file": "src/styles.css", "selector": ".waiting-open", "property": "padding", "value": "5px 14px" },
     { "file": "src/styles.css", "selector": ".waiting-open", "property": "border-radius", "value": "9px" },
+    { "file": "src/styles.css", "selector": ".menu-badge", "property": "padding", "value": "1px 6px" },
+    { "file": "src/styles.css", "selector": ".rail-count", "property": "padding", "value": "0 5px" },
     { "file": "src/styles.css", "selector": ".task", "property": "padding", "value": "0 7px" },
     { "file": "src/styles.css", "selector": ".task.closed", "property": "padding-right", "value": "11px" },
     { "file": "src/styles.css", "selector": ".row-card", "property": "padding", "value": "10px var(--s-3)" },

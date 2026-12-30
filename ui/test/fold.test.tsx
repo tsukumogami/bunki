@@ -476,4 +476,9 @@ test("the stylesheet: the fold button is 64 by 34, and an icon with its word 52 
   // The hidden attribute hides the folded list unless a rule gives it a display.
   assert.equal(value(".rail-list", "display"), undefined);
   assert.deepEqual([value(".menu-badge.replies", "background"), value(".menu-badge.replies", "color")], ["var(--accent)", "var(--on-accent)"]);
+  // Both counts are one shape, 18 pixels high with 6 at the sides: the replies' by
+  // its padding, and the other's by a clear edge of 1 and the rest in its padding.
+  const shape = (selector: string) => ["box-sizing", "min-width", "border", "padding", "line-height"].map((property) => value(selector, property));
+  assert.deepEqual(shape(".menu-badge"), ["border-box", "20px", undefined, "1px 6px", "var(--lh-bar)"]);
+  assert.deepEqual(shape(".rail-count"), ["border-box", "20px", "1px solid transparent", "0 5px", "var(--lh-bar)"]);
 });

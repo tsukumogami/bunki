@@ -622,7 +622,7 @@ code,
 .menu-badge {
   box-sizing: border-box;
   min-width: 20px;
-  padding: 0 var(--s-1);
+  padding: 1px 6px;
   border-radius: var(--r-3);
   font-size: var(--t-bar);
   font-weight: 700;
@@ -2966,7 +2966,7 @@ code,
   flex: none;
   box-sizing: border-box;
   min-width: 20px;
-  padding: 0 var(--s-1);
+  padding: 0 5px;
   border: 1px solid transparent;
   border-radius: var(--r-3);
   color: var(--rail-ink-2);
