@@ -253,6 +253,398 @@ func TestAgentsStates(t *testing.T) {
 	}
 }
 
+// named is the small file of an agent started under a name, as a member of a team.
+// It has the name, which isn't the agent's id, and no call.
+func named(id string) map[string]any {
+	return map[string]any{"agentType": id, "description": "job of " + id, "name": "name-of-" + id, "teamName": "a team"}
+}
+
+// spawn is the result of call use, which started agent id under a name.
+func spawn(n float64, id, use string) map[string]any {
+	l := launch(n, id, false)
+	l["toolUseResult"] = map[string]any{"agentId": id, "name": "name-of-" + id, "status": "teammate_spawned"}
+	l["message"] = map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": use, "content": "ok"}}}
+	return l
+}
+
+func (h *agentsHome) wantCall(id, use string) {
+	h.t.Helper()
+	want := ""
+	if use != "" {
+		want = callID(use, "")
+	}
+	h.settled()
+	for _, live := range []bool{true, false} {
+		doc := h.list(live)
+		i := slices.IndexFunc(doc.Agents, func(a pagedata.AgentFact) bool { return a.ID == id })
+		if i < 0 {
+			h.t.Errorf("agent %s isn't in %+v", id, doc)
+		} else if got := doc.Agents[i].Call; got != want {
+			h.t.Errorf("agent %s is listed with the call %q, want %q (%s)", id, got, want, use)
+		}
+	}
+}
+
+// An agent started under a name has a small file that names no call. The result of
+// the call names the agent.
+func TestAgentsNamedAreListedWithTheirCall(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.agent("two", 1, 9, named("two"))
+	h.agent("bare", 1, 9, nil)
+	h.agent("quiet", 1, 9, named("quiet"))
+	h.agent("sent", 1, 9, nil)
+	h.agent("waited", 1, 9, nil)
+	h.add(h.record, spawn(1, "one", "toolu_1"), spawn(1.1, "two", "toolu_2"), spawn(1.2, "bare", "toolu_3"),
+		launch(1.3, "sent", false), launch(10, "waited", true))
+	h.wantCall("sent", "toolu_sent")
+	h.wantCall("waited", "toolu_waited")
+	h.wantCall("one", "toolu_1")
+	h.wantCall("two", "toolu_2")
+	h.wantCall("bare", "toolu_3")
+	h.wantCall("quiet", "")
+	h.want(true, map[string]string{"one": "working", "two": "working", "bare": "working", "quiet": "working", "sent": "working", "waited": "finished"})
+	h.want(false, map[string]string{"one": "unknown", "two": "unknown", "bare": "unknown", "quiet": "unknown", "sent": "unknown", "waited": "finished"})
+}
+
+func TestAgentsSmallFileDecidesTheCall(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, with(named("one"), "toolUseId", "toolu_own"))
+	h.add(h.record, spawn(1, "one", "toolu_other"))
+	h.wantCall("one", "toolu_own")
+	h.small("one", named("one"))
+	h.wantCall("one", "toolu_other")
+}
+
+// The first call that named an agent started it, in whichever order they're read.
+func TestAgentsFirstCallStartedIt(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("top", 1, 9, aboutAgent("top"))
+	h.agent("inner", 2, 9, with(named("inner"), "parentAgentId", "top"))
+	h.agent("one", 1, 9, named("one"))
+	fromTop := spawn(2, "inner", "toolu_first")
+	fromTop["agentId"], fromTop["isSidechain"] = "top", true
+	h.add(h.record, spawn(1, "one", "toolu_1"), spawn(5, "one", "toolu_2"), spawn(6, "inner", "toolu_later"))
+	h.add(filepath.Join(h.dir, "agent-top.jsonl"), fromTop)
+	h.wantCall("one", "toolu_1")
+	h.wantCall("inner", "toolu_first")
+	h.add(h.record, spawn(7, "one", "toolu_3"))
+	h.wantCall("one", "toolu_1")
+}
+
+// A result can come before the agent's record, and be read again when another
+// file takes the place of the session's.
+func TestAgentsCallReadBeforeTheAgent(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("other", 1, 9, aboutAgent("other"))
+	h.add(h.record, spawn(1, "one", "toolu_1"))
+	before := h.list(true)
+	if got := listedIDs(before); !slices.Equal(got, []string{"other"}) {
+		t.Fatalf("listed %v, want only the agent with a record", got)
+	}
+	if a := before.Agents[0]; a.Call != callID("toolu_other", "") || a.State != "working" {
+		t.Errorf("a result naming an agent with no record made the other one %+v", a)
+	}
+	h.agent("one", 1, 9, named("one"))
+	h.wantCall("one", "toolu_1")
+
+	raw, err := os.ReadFile(h.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.record+".new", raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(h.record+".new", h.record); err != nil {
+		t.Fatal(err)
+	}
+	h.wantCall("one", "toolu_1")
+	h.want(true, map[string]string{"one": "working", "other": "working"})
+}
+
+// A line that isn't the session's own, or has the results of two calls, names no
+// agent's call.
+func TestAgentsCallOnlyFromItsOwnResult(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	foreign, inside, both, typed := spawn(1, "one", "toolu_1"), spawn(1, "one", "toolu_2"), spawn(1, "one", "toolu_3"), spawn(1, "one", "toolu_4")
+	foreign["sessionId"] = "another"
+	inside["isSidechain"] = true
+	content := both["message"].(map[string]any)["content"].([]any)
+	both["message"] = map[string]any{"content": append(content, map[string]any{"type": "tool_result", "tool_use_id": "toolu_5", "content": "ok"})}
+	typed["message"] = map[string]any{"content": []any{map[string]any{"type": "text", "tool_use_id": "toolu_4"}}}
+	h.add(h.record, foreign, inside, both, typed)
+	h.wantCall("one", "")
+}
+
+// answered is a line of agent id's record: an answer's text, which stopped for reason
+// stop.
+func answered(id string, n float64, stop string) map[string]any {
+	return agentLine(id, "assistant", n, map[string]any{"message": map[string]any{
+		"stop_reason": stop, "content": []any{map[string]any{"type": "text", "text": "Done."}}}})
+}
+
+func (h *agentsHome) own(id string, lines ...map[string]any) {
+	h.t.Helper()
+	h.add(filepath.Join(h.dir, "agent-"+id+".jsonl"), lines...)
+}
+
+// step checks how agent id stands, and when it ended, for the reader that has read
+// all along and for a new one.
+func (h *agentsHome) step(what, id, state, ended string) {
+	h.t.Helper()
+	for _, r := range []*Agents{h.r, NewAgents(h.r.src)} {
+		var got pagedata.AgentFact
+		for doc := r.List(context.Background(), h.task, true); ; doc = r.List(context.Background(), h.task, true) {
+			if doc.Status != pagedata.AgentsReading {
+				for _, a := range doc.Agents {
+					if a.ID == id {
+						got = a
+					}
+				}
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if got.State != state || got.EndedAt != ended {
+			h.t.Errorf("%s: %s is %q and ended at %q, want %q at %q", what, id, got.State, got.EndedAt, state, ended)
+		}
+	}
+}
+
+// An agent started under a name works on after its call ended. The last line of its
+// own record says when its turn ended, and that it goes on.
+func TestAgentsNamedRestsAndWorksAgain(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.add(h.record, spawn(1, "one", "toolu_1"))
+	h.step("after its call", "one", "working", "")
+	h.own("one", answered("one", 20, "end_turn"))
+	h.step("at rest", "one", "finished", at(20))
+	h.wantCall("one", "toolu_1")
+
+	// The harness's words behind the answer are no talk.
+	h.own("one", agentLine("one", "attachment", 20.5, map[string]any{"attachment": map[string]any{"type": "hook_success"}}),
+		agentLine("one", "system", 28, map[string]any{"subtype": "compact_boundary"}))
+	h.step("after a hook", "one", "finished", at(20))
+
+	h.own("one", agentLine("one", "user", 100, nil))
+	h.step("given more", "one", "working", "")
+	h.own("one", answered("one", 101, "tool_use"))
+	h.step("at work again", "one", "working", "")
+	h.own("one", answered("one", 110, "end_turn"))
+	h.step("at rest again", "one", "finished", at(110))
+	h.want(false, map[string]string{"one": "finished"})
+	h.own("one", agentLine("one", "user", 120, nil))
+	h.want(false, map[string]string{"one": "unknown"})
+}
+
+// The next line puts it back to work at the next read, however soon it was written.
+// There's no time of grace as with a notice.
+func TestAgentsNamedWorksAgainAtOnce(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	for n := 20.0; n < 23; n++ {
+		h.own("one", answered("one", n, "end_turn"))
+		h.step("at rest", "one", "finished", at(n))
+		h.own("one", agentLine("one", "user", n+0.002, nil))
+		h.step("a moment later", "one", "working", "")
+	}
+}
+
+// Only an end that's known counts. With any other last line the agent is working.
+func TestAgentsNamedSaysHowItEnded(t *testing.T) {
+	said := func(typ, stop string, more map[string]any, blocks ...any) map[string]any {
+		l := agentLine("one", typ, 20, map[string]any{"message": map[string]any{"stop_reason": stop, "content": blocks}})
+		for k, v := range more {
+			l[k] = v
+		}
+		return l
+	}
+	text := func(s string) any { return map[string]any{"type": "text", "text": s} }
+	thinking := map[string]any{"type": "thinking", "thinking": "Hm."}
+	failed := map[string]any{"isApiErrorMessage": true}
+	for _, c := range []struct {
+		what string
+		last map[string]any
+		want string
+	}{
+		{"an answer", said("assistant", "end_turn", nil, text("Done.")), "finished"},
+		{"thinking and an answer", said("assistant", "end_turn", nil, thinking, text("Done.")), "finished"},
+		{"an answer whose text is still to come", said("assistant", "end_turn", nil, thinking), "working"},
+		{"an answer that isn't text to its end", said("assistant", "end_turn", nil, text("Done."), thinking), "working"},
+		{"an answer that ends in a block nobody knows", said("assistant", "end_turn", nil, map[string]any{"type": "a_new_one", "text": "Done."}), "working"},
+		{"an answer with nothing in it", said("assistant", "end_turn", nil), "working"},
+		{"a tool's use", said("assistant", "tool_use", nil, text("Let me look.")), "working"},
+		{"a pause", said("assistant", "pause_turn", nil, text("Wait.")), "working"},
+		{"a refusal", said("assistant", "refusal", nil, text("No.")), "working"},
+		{"an answer that's too long", said("assistant", "max_tokens", nil, text("And")), "working"},
+		{"a stop at a sequence", said("assistant", "stop_sequence", nil, text("Done.")), "working"},
+		{"a reason nobody knows", said("assistant", "a_new_one", nil, text("Done.")), "working"},
+		{"no reason", said("assistant", "", nil, text("Done.")), "working"},
+		{"an error", said("assistant", "stop_sequence", failed, text("API Error")), "failed"},
+		{"an error with another reason", said("assistant", "refusal", failed, text("API Error")), "working"},
+		{"an error that calls itself an answer", said("assistant", "end_turn", failed, text("API Error")), "working"},
+		{"an interruption", said("user", "", nil, text("[Request interrupted by user]")), "stopped"},
+		{"an interrupted tool", said("user", "", nil, text("[Request interrupted by user for tool use]")), "stopped"},
+		{"a text that quotes an interruption", said("user", "", nil, text("[Request interrupted by user] is what it said")), "working"},
+		{"an interruption with a space after it", said("user", "", nil, text("[Request interrupted by user] ")), "working"},
+		{"an interruption beside another text", said("user", "", nil, text("Look:"), text("[Request interrupted by user]")), "working"},
+		{"an answer that quotes an interruption", said("assistant", "tool_use", nil, text("[Request interrupted by user]")), "working"},
+		{"a user's line with an answer's reason", said("user", "end_turn", nil, text("Go on.")), "working"},
+		{"a user's line marked as an error", said("user", "stop_sequence", failed, text("Go on.")), "working"},
+	} {
+		h := newAgentsHome(t)
+		h.agent("one", 1, 9, named("one"))
+		h.own("one", c.last)
+		ended := at(20)
+		if c.want == "working" {
+			ended = ""
+		}
+		h.step(c.what, "one", c.want, ended)
+	}
+}
+
+func TestAgentsNamedWithATornLine(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	path := filepath.Join(h.dir, "agent-one.jsonl")
+	line := jsonLine(t, answered("one", 20, "end_turn"))
+	appendTo(t, path, []byte(line[:len(line)-9]))
+	h.step("half a line", "one", "working", "")
+	appendTo(t, path, []byte(line[len(line)-9:]))
+	h.step("the whole line", "one", "finished", at(20))
+}
+
+// The newest end decides, whichever way it was told.
+func TestAgentsNamedWithANotice(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", answered("one", 20, "end_turn"))
+	h.add(h.record, queuedNotice(18, "one", "killed"))
+	h.step("a turn's end after a notice", "one", "finished", at(20))
+	h.add(h.record, queuedNotice(30, "one", "stopped"))
+	h.step("a notice after a turn's end", "one", "stopped", at(30))
+	h.own("one", answered("one", 30.002, "tool_use"))
+	h.step("a line a moment after the notice", "one", "working", "")
+
+	h.agent("two", 1, 9, with(named("two"), "toolUseId", "toolu_own"))
+	h.add(h.record, queuedNotice(30, "two", "stopped"))
+	h.own("two", answered("two", 30.002, "tool_use"))
+	h.step("the same with a call in the small file", "two", "working", "")
+}
+
+// The name alone says that an agent was started under one, whatever else is in its
+// small file. A last line that ended its turn then comes before the marks there, and
+// with any other the marks count. The page is never told the name.
+func TestAgentsNamedByTheirSmallFile(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("name", 1, 9, map[string]any{"name": "a name"})
+	h.agent("call", 1, 9, with(named("call"), "toolUseId", "toolu_own"))
+	h.agent("byhand", 1, 9, with(named("byhand"), "stoppedByUser", true))
+	h.agent("marked", 1, 9, with(named("marked"), "finished", true))
+	h.agent("cut", 1, 9, with(named("cut"), "stoppedByUser", true))
+	h.agent("bare", 1, 9, nil)
+	for _, id := range []string{"name", "call", "byhand", "bare"} {
+		h.own(id, answered(id, 20, "end_turn"))
+	}
+	h.own("marked", with(answered("marked", 20, "stop_sequence"), "isApiErrorMessage", true))
+	h.want(true, map[string]string{"name": "finished", "call": "finished", "byhand": "finished", "marked": "failed", "cut": "stopped", "bare": "working"})
+	h.step("a turn's end beside the mark", "byhand", "finished", at(20))
+	for _, a := range h.list(true).Agents {
+		name, kind := "job of "+a.ID, a.ID
+		if a.ID == "name" || a.ID == "bare" {
+			name, kind = a.ID, ""
+		}
+		if a.Name != name || a.Kind != kind {
+			t.Errorf("agent %s is told as %q, a %q, want %q, a %q", a.ID, a.Name, a.Kind, name, kind)
+		}
+	}
+}
+
+// An agent started under a name keeps no end from before once its record has grown
+// and can't be read.
+func TestAgentsNamedWithAnUnreadableRecord(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", answered("one", 20, "end_turn"))
+	h.step("at rest", "one", "finished", at(20))
+	h.own("one", agentLine("one", "user", 30, nil))
+	if err := os.Chmod(filepath.Join(h.dir, "agent-one.jsonl"), 0); err != nil {
+		t.Fatal(err)
+	}
+	h.step("it went on and can't be read", "one", "working", "")
+}
+
+// A line can have the results of two calls. One that came as an error started no
+// agent that's known.
+func TestAgentsRefusedBesideAnotherResult(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, aboutAgent("one"))
+	h.add(h.record, sessionLine("user", 10, map[string]any{"toolUseResult": "Error", "message": map[string]any{"content": []any{
+		map[string]any{"type": "tool_result", "tool_use_id": "toolu_other", "content": "ok"},
+		map[string]any{"type": "tool_result", "tool_use_id": "toolu_one", "content": "no", "is_error": true},
+	}}}))
+	h.want(true, map[string]string{"one": "unknown"})
+}
+
+// The harness's message that an agent rests isn't read, nor is a text that looks like
+// it. So it can't end an agent that's at work by its own record, and it isn't needed
+// to end one: it can come late or never.
+func TestAgentsNamedAreEndedByTheirOwnRecordAlone(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", answered("one", 20, "tool_use"))
+	text := "Another session sent a message:\n<teammate-message teammate_id=\"name-of-one\" color=\"blue\">\n" +
+		`{"type":"idle_notification","from":"name-of-one","timestamp":"` + at(20.1) + `","idleReason":"available"}` + "\n</teammate-message>"
+	message := func() map[string]any {
+		return sessionLine("user", 21, map[string]any{"message": map[string]any{"content": text}})
+	}
+	h.add(h.record, message(), with(message(), "origin", map[string]any{"kind": "human"}), with(message(), "toolUseResult", map[string]any{"stdout": text}))
+	h.step("after the messages", "one", "working", "")
+	h.own("one", answered("one", 22, "end_turn"))
+	h.step("its turn's end", "one", "finished", at(22))
+}
+
+// Each agent goes by its own record, also when two have one name or another agent
+// started it. One with no name gets a notice, and ends with that.
+func TestAgentsNamedAreToldApart(t *testing.T) {
+	h := newAgentsHome(t)
+	for _, id := range []string{"done", "busy"} {
+		h.agent(id, 1, 9, with(named(id), "name", "same"))
+	}
+	h.agent("top", 1, 9, aboutAgent("top"))
+	h.agent("inner", 2, 9, with(named("inner"), "parentAgentId", "top"))
+	for _, id := range []string{"done", "top", "inner"} {
+		h.own(id, answered(id, 20, "end_turn"))
+	}
+	h.want(true, map[string]string{"done": "finished", "busy": "working", "top": "working", "inner": "finished"})
+}
+
+// While a long record is read in the background, neither the call nor a state is
+// told from what was read so far.
+func TestAgentsNamedWhileReading(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", answered("one", 20, "end_turn"))
+	filler := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 1<<20)}})
+	h.add(h.record, spawn(1, "one", "toolu_1"), filler, filler, filler, filler, filler)
+	h.r.place <- struct{}{} // another session's read
+	h.list(true)
+	m := h.r.marksOf(mustResolve(t, h.record))
+	m.ends.calls["one"] = agentCall{use: "toolu_half"}
+	if a := h.list(true).Agents[0]; a.Call != "" || a.State != "" {
+		t.Errorf("while it reads it's listed as %+v", a)
+	}
+	delete(m.ends.calls, "one")
+	<-h.r.place
+	h.step("after the read", "one", "finished", at(20))
+	h.wantCall("one", "toolu_1")
+}
+
 func TestAgentsOddSmallFile(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("one", 1, 9, map[string]any{"description": strings.Repeat("\u00e9", 201), "parentAgentId": "../one"})
@@ -480,6 +872,31 @@ func TestAgentsReadAFileThatCameBack(t *testing.T) {
 	if a := h.list(true).Agents[0]; a.Name != "job of one" || a.At != at(1) || a.State != "working" {
 		t.Errorf("once they can be read it is %+v", a)
 	}
+}
+
+// The first call that names an agent may stand in the record of the one that started
+// it. While that can't be read, a later one isn't told as its call. That hides neither
+// the end in the agent's own record nor the call of an agent the session started.
+func TestAgentsCallWithoutTheStartersRecord(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	h := newAgentsHome(t)
+	h.agent("top", 1, 9, aboutAgent("top"))
+	h.agent("one", 2, 9, with(named("one"), "parentAgentId", "top"))
+	h.agent("two", 1, 9, named("two"))
+	h.agent("told", 2, 9, with(with(named("told"), "parentAgentId", "top"), "toolUseId", "toolu_own"))
+	h.own("one", answered("one", 20, "end_turn"))
+	h.add(h.record, spawn(5, "one", "toolu_later"), spawn(1, "two", "toolu_two"))
+	h.wantCall("one", "toolu_later")
+	if err := os.Chmod(filepath.Join(h.dir, "agent-top.jsonl"), 0); err != nil {
+		t.Fatal(err)
+	}
+	h.r = NewAgents(h.r.src)
+	h.wantCall("one", "")
+	h.wantCall("two", "toolu_two")
+	h.wantCall("told", "toolu_own")
+	h.step("with its starter's record unreadable", "one", "finished", at(20))
 }
 
 func TestAgentsOneUnreadableFile(t *testing.T) {
