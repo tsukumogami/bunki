@@ -273,6 +273,7 @@ func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
 		"s.invalid/account-0123":             {"on s.invalid": true, "in account-0123": true, "desk": false},
 		"//s.invalid/x":                      {"on s.invalid": true, "desk": false},
 		"https://h.invalid/?t=made%2Dup%2Dt": {"with made-up-t": true, "desk": false},
+		"https://h.invalid/?t=%4Dade-up-t":   {"with made-up-t": true},
 		// Addresses that url.Parse refuses.
 		"https://u:made%2Dup%2Dpass@h.invalid:port/": {"with made-up-pass": true, "desk": false},
 		"https://me:pw%@h.invalid/account-0123":      {"with pw%": true, "me": true, "on h.invalid": true, "in account-0123": true, "desk": false},
