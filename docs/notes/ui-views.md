@@ -1026,8 +1026,9 @@ button, and is 32 pixels high, which the strip on a low window has room for. It 
 the start of a card the person hasn't seen yet. It says that at the end too, when a
 request came above a question whose buttons kept their place. In a column too low for both, it
 doesn't show once a waiting card stands in the upper half, whose words it would
-cover. A column the browser itself scrolled back, since what it holds got shorter,
-counts as neither.
+cover. A column the browser itself scrolled back, since what it holds got shorter
+or the message box under it got lower, counts as neither, also when a message arrives in
+the same frame. A low window misses that last case.
 While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from

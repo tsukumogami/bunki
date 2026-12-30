@@ -537,7 +537,17 @@ export function useReadingPlace(
     // The browser itself scrolls back a column that got too short. That isn't
     // the person's doing: it neither takes them to the end nor away from it, and
     // from is where it left them.
-    const from = was === null ? 0 : Math.min(was.scrollTop, now.most);
+    let from = was === null ? 0 : Math.min(was.scrollTop, now.most);
+    // It also does so when the message box gets lower and the column higher. What came
+    // in the same frame is in now.most already, so back is where the end was without it.
+    // On a low window the box scrolls too, and nothing here changes.
+    if (was !== null && !now.low) {
+      const grown = now.bottom - now.top - (was.bottom - was.top);
+      const back = Math.max(0, was.most - grown);
+      if (grown >= 1 && was.scrollTop > back && Math.abs(now.scrollTop - back) <= 1) {
+        from = now.scrollTop;
+      }
+    }
     const cut = was !== null && from < was.scrollTop - 1;
     // However little the person scrolls up, it stands. What's under a pixel can
     // be the browser's rounding where the column's size changed, or at the end:
