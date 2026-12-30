@@ -2057,10 +2057,11 @@ test("nothing under the conversation scrolls by itself, the message field gives 
       assert.equal(valueOf(part, property, null), undefined, `${part} ${property}`);
     }
   }
-  // What's in the way of Send leaving the window: the conversation keeps 4rem and no
-  // more, the part and the box in it get lower, the notices don't, and the field does,
-  // down to one line. This reads the styles; that Send can be reached was measured in
-  // Chrome.
+  // What keeps Send in the window: the conversation keeps 4rem and no more, the part and
+  // the box in it get lower, the notices don't, and the field does, down to one line. Over
+  // it the setup band gives way (below). In the app's smallest window, 720x680, that's
+  // enough for four setup items with every notice at once. This reads the styles; where
+  // Send stands was measured in Chrome.
   for (const [part, property, value] of [
     [".conversation-top", "flex", "none"],
     [".conversation-view", "min-height", "4rem"],
@@ -2078,6 +2079,24 @@ test("nothing under the conversation scrolls by itself, the message field gives 
   assert.equal(valueOf(".conversation-foot", "flex", LOW_WINDOW), "none", "it keeps its height, as the conversation scrolls to its end");
   assert.equal(valueOf(".main:has(.conversation) > .conversation", "overflow-y", LOW_WINDOW), "auto");
   assert.equal(valueOf(".main:has(.conversation)", "overflow-y", null), "hidden");
+  // The setup band over a conversation keeps its whole height while there's room: its row
+  // has no other limit than what the main area needs, and its least height. The list and
+  // the pane beside them would raise the main area's row, and its most leaves the band's
+  // least.
+  const both = ".layout:has(> .setup-band):has(.conversation)";
+  const main = ".layout:has(> .setup-band) > .main:has(.conversation)";
+  for (const [part, property, value] of [
+    [both, "grid-template-rows", "44px minmax(3.5rem, auto) minmax(min-content, 1fr)"],
+    [`${both} > .setup-band`, "overflow-y", "auto"],
+    [`${both} > .tasks`, "contain", "size"],
+    [`${both} > .pane`, "contain", "size"],
+    [main, "max-height", "calc(100vh - 44px - 3.5rem - var(--s-2))"],
+    [`${main} > .conversation`, "flex-basis", "auto"],
+    [".setup-band", "max-height", undefined],
+    [".setup-band", "overflow-y", undefined],
+  ] as const) {
+    assert.equal(valueOf(part, property, null), value, `${part} ${property}`);
+  }
 });
 
 for (const low of [false, true]) {

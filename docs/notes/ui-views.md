@@ -997,7 +997,13 @@ it goes, a card partly in view can move by a line for someone scrolled up. The m
 shows. A notice of a start over it is cut to three lines, and takes at most 40 percent of the main
 area: only in a window too low for those does it scroll. The lines and the box take the height they need, and nothing in them scrolls
 but the message field. When the window is too low for that, the column keeps 4rem and
-the field gives up lines, down to one (`.message-field`), so Send stays in the window. A
+the field gives up lines, down to one (`.message-field`). The setup band over the main area gives way
+before that, and scrolls: its row in `.layout` gets what the main area doesn't need, and at least
+3.5rem, one item's room. With room for both it has its whole height and doesn't scroll. So Send
+stays in the window from the app's smallest size up (`MIN_SIZE` in
+`desktop/src/shared/windows.ts`), with four setup items and every notice at once. In a page
+zoomed in or a browser's window below that, but not low yet, all of them together can put Send
+under the edge, and the wheel doesn't bring it. A
 conversation shorter than the column stands at its lower end, over the box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after

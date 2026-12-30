@@ -2776,6 +2776,31 @@ code,
   color: var(--ink);
 }
 
+/* Over a conversation the band gives way when the window is too low for both, and
+ * scrolls then: the main area's row is never lower than what stands around the
+ * messages, down to the message box, until the band is at its least height, the
+ * room of one item. The list and the pane beside them don't count for the rows. */
+.layout:has(> .setup-band):has(.conversation) {
+  grid-template-rows: 44px minmax(3.5rem, auto) minmax(min-content, 1fr);
+}
+
+.layout:has(> .setup-band):has(.conversation) > .setup-band {
+  overflow-y: auto;
+}
+
+.layout:has(> .setup-band):has(.conversation) > .tasks,
+.layout:has(> .setup-band):has(.conversation) > .pane {
+  contain: size;
+}
+
+.layout:has(> .setup-band) > .main:has(.conversation) {
+  max-height: calc(100vh - 44px - 3.5rem - var(--s-2));
+}
+
+.layout:has(> .setup-band) > .main:has(.conversation) > .conversation {
+  flex-basis: auto;
+}
+
 .setup-items {
   display: grid;
   gap: var(--s-3);

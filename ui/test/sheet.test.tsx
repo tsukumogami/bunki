@@ -147,6 +147,8 @@ test("no other rule gives a region of the window an edge, corners, a shadow or a
   );
   assert.deepEqual(found.sort(), [
     ...[".main", ".tasks.over"].flatMap((s) => [`${LOW}${s} border-bottom-left-radius`, `${LOW}${s} border-bottom-right-radius`, `${LOW}${s} border-bottom-width`]),
+    // Over a conversation the setup band scrolls when the window is too low for both.
+    ".layout:has(> .setup-band):has(.conversation) > .setup-band overflow-y",
     ".column overflow-y",
     ".main:focus outline",
     // A conversation's own parts scroll, and the sheet still cuts them off at its corners.
