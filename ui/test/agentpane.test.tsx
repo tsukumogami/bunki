@@ -26,6 +26,8 @@ class AgentCore extends Core {
   slow: Map<string, () => void> | undefined;
   // mute leaves the reads of an agent's conversation without an answer.
   mute = false;
+  // unreadable answers every read of a session's agents with an error.
+  unreadable = false;
   readonly all: Fetch = async (input, init) => {
     const list = /^\/api\/tasks\/([^/]+)\/agents$/.exec(input)?.[1];
     const talk = /^\/api\/tasks\/([^/]+)\/agents\/([^/?]+)\/conversation/.exec(input);
@@ -40,6 +42,9 @@ class AgentCore extends Core {
       const { slow } = this;
       if (slow !== undefined) {
         await new Promise<void>((go) => slow.set(list, go));
+      }
+      if (this.unreadable) {
+        return new Response("{}", { status: 500 });
       }
       const agents = this.agents.get(list) ?? [];
       return reply({ schema: "bunki.agents/v1", task: { id: list, name: list }, status: agents.length === 0 ? "none" : "read", agents });
@@ -100,7 +105,7 @@ test("the pane has Agents left of Steps, and shows the session's agents", async 
 
 test("the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation", async () => {
   const made = core();
-  // The call of an agent in the background is done at once, so its own end isn't the agent's.
+  // The call has ended while its agent works on, as for one that was given more.
   Reflect.set(made, "items", [{ id: "b", kind: "burst", calls: 2, tools: ["Agent", "Bash"], list: [call("c1", "done"), call("c2", "done", "command")] }]);
   await withAgents(1600, made, async (page) => {
     const row = agentRow(page);
@@ -242,7 +247,7 @@ test("an end shows on the row at the next read, and after the connection is lost
     made.gone = true;
     await tick(POLL_MS);
     await page.send(page.root, new FakeEvent("noop"));
-    assert.equal(agentRow(page).textContent, "check the readers Can't tell how it ended");
+    assert.equal(agentRow(page).textContent, "check the readers Can't tell");
     assert.equal(shape(agentRow(page)), "mark compact mark-unknown");
     assert.equal(byClass(page.root, "agents-note")[0]?.textContent, "The connection is lost, so the agents can't be read.");
   });
@@ -262,12 +267,133 @@ test("once the connection is lost no agent is left Working while its list is sti
     await tick(1000);
     await page.send(page.root, new FakeEvent("noop"));
     assert.ok(made.slow.size > 0, "a read is on its way");
-    assert.equal(agentRow(page).textContent, "check the readers Can't tell how it ended");
+    assert.equal(agentRow(page).textContent, "check the readers Can't tell");
     assert.equal(shape(agentRow(page)), "mark compact mark-unknown");
     assert.equal(byClass(view(), "agent-state").length, 0);
     assert.equal(one(view(), "agent-last").textContent, "The connection is lost, so this agent can't be read.");
     await page.click(back(page));
     assert.equal(one(page.root, "agents-note").textContent, "The connection is lost, so the agents can't be read.");
+  });
+});
+
+// endedCall has a session whose first call ended so, with its agent's state apart from it.
+function endedCall(state: CallFact["state"], agent: AgentState): AgentCore {
+  const made = core(agent);
+  Reflect.set(made, "items", [{ id: "b", kind: "burst", calls: 1, tools: ["Agent"], list: [call("c1", state)] }]);
+  return made;
+}
+
+// loses are the ways a page can come to know an agent's state no longer.
+const loses: [string, (made: AgentCore) => void][] = [
+  ["the connection", (made) => (made.gone = true)],
+  ["the list", (made) => (made.unreadable = true)],
+  ["its place in the list", (made) => made.agents.set("one", [{ id: "a2", name: "look for tests", call: "elsewhere", state: "finished" }])],
+];
+
+// losesIt gives the row's words and shape after each way to lose the agent's state.
+async function losesIt(t: TestContext, ended: CallFact["state"], agent: AgentState, before: string, after: string, drawn: string): Promise<void> {
+  const tick = clock(t, "setInterval");
+  for (const [what, lose] of loses) {
+    const made = endedCall(ended, agent);
+    await withAgents(1600, made, async (page) => {
+      assert.equal(agentRow(page).textContent, `check the readers ${before}`);
+      lose(made);
+      await tick(Math.max(POLL_MS, AGENTS_POLL_MS));
+      await page.send(page.root, new FakeEvent("noop"));
+      assert.equal(agentRow(page).textContent, `check the readers ${after}`, `a ${ended} call, without ${what}`);
+      assert.equal(shape(agentRow(page)), `mark compact ${drawn}`, `a ${ended} call, without ${what}`);
+    });
+  }
+  t.mock.timers.reset();
+}
+
+test("an agent that works again after its call ended is Can't tell when the connection or the list goes", async (t) => {
+  for (const ended of ["done", "failed", "stopped"] as const) {
+    await losesIt(t, ended, "working", "Working", "Can't tell", "mark-unknown");
+  }
+});
+
+test("an end that was read stays on the row when the connection or the list goes, whatever its call says", async (t) => {
+  await losesIt(t, "done", "finished", "Finished", "Finished", "agent-finished");
+  await losesIt(t, "done", "failed", "Failed", "Failed", "agent-failed");
+  await losesIt(t, "background", "stopped", "Stopped", "Stopped", "mark-not-running");
+});
+
+test("a done call whose agent was never read says Can't tell while the list can't be read, and other ends keep their word", async () => {
+  for (const [ended, word, drawn] of [["done", "Can't tell", "mark-unknown"], ["failed", "Failed", "agent-failed"], ["running", "Working", "mark-working"], ["denied", "Refused", "mark-not-running"], ["stopped", "Didn't finish", "mark-not-running"]] as const) {
+    const made = endedCall(ended, "working");
+    made.unreadable = true;
+    await withAgents(1600, made, async (page) => {
+      assert.equal(agentRow(page).textContent, `call c1 ${word}`);
+      assert.equal(shape(agentRow(page)), `mark compact ${drawn}`);
+    });
+  }
+});
+
+test("a done call says nothing while the first list is on its way, and Can't tell if the connection goes meanwhile", async (t) => {
+  const tick = clock(t, "setInterval");
+  for (const lost of [false, true]) {
+    const made = endedCall("done", "finished");
+    made.slow = new Map();
+    await withAgents(1600, made, async (page) => {
+      assert.ok((made.slow?.size ?? 0) > 0, "a read is on its way");
+      assert.equal(agentRow(page).textContent.trim(), "call c1", "no word");
+      assert.equal(shape(agentRow(page)), "mark compact", "no tick");
+      if (lost) {
+        made.gone = true;
+        await tick(POLL_MS);
+        await page.send(page.root, new FakeEvent("noop"));
+        assert.equal(agentRow(page).textContent, "call c1 Can't tell");
+        return;
+      }
+      await act(async () => made.slow?.get("one")?.());
+      await page.send(page.root, new FakeEvent("noop"));
+      assert.equal(agentRow(page).textContent, "check the readers Finished");
+      assert.equal(shape(agentRow(page)), "mark compact agent-finished");
+    });
+  }
+});
+
+test("a call still running whose agent was never read says Can't tell once the connection is lost", async (t) => {
+  const tick = clock(t, "setInterval");
+  const made = endedCall("running", "working");
+  made.unreadable = true;
+  await withAgents(1600, made, async (page) => {
+    assert.equal(agentRow(page).textContent, "call c1 Working");
+    made.gone = true;
+    await tick(POLL_MS);
+    await page.send(page.root, new FakeEvent("noop"));
+    assert.equal(agentRow(page).textContent, "call c1 Can't tell");
+    assert.equal(shape(agentRow(page)), "mark compact mark-unknown");
+  });
+});
+
+test("a done call keeps its own word when the list was read and has no single agent for it", async () => {
+  const made = endedCall("done", "working");
+  for (const agents of [[], [{ id: "a1", name: "first", state: "working" }]] as AgentFact[][]) {
+    made.agents.set("one", agents);
+    await withAgents(1600, made, async (page) => {
+      assert.equal(agentRow(page).textContent, "call c1 Finished");
+      assert.equal(shape(agentRow(page)), "mark compact agent-finished");
+    });
+  }
+});
+
+test("an agent that ends goes below the ones at work at the next read", async (t) => {
+  const tick = clock(t, "setInterval");
+  const made = core();
+  const two = (late: AgentState): AgentFact[] => [
+    { id: "a1", name: "early", call: "c1", state: "working", at: "2026-12-01T10:00:00Z" },
+    { id: "a2", name: "late", call: "c9", state: late, at: "2026-12-01T10:05:00Z" },
+  ];
+  made.agents.set("one", two("working"));
+  await withAgents(1600, made, async (page) => {
+    const listed = () => byClass(page.root, "agent-row").map((e) => one(e, "agent-name").textContent);
+    assert.deepEqual(listed(), ["late", "early"], "the one started last comes first");
+    made.agents.set("one", two("finished"));
+    await tick(AGENTS_POLL_MS);
+    await page.send(page.root, new FakeEvent("noop"));
+    assert.deepEqual(listed(), ["early", "late"]);
   });
 });
 
@@ -413,6 +539,32 @@ test("an agent's row has the list read only while it's scrolled into view", asyn
     await look(agentRow(page), false);
     assert.equal(await asked(), 0, "scrolled away");
   });
+});
+
+test("a done call's row that comes back into view says nothing of an agent last seen at work until the list is read again, and keeps an end", async (t) => {
+  const look = watchView(t);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-01T10:00:00Z") });
+  for (const [agent, before, meanwhile, drawn] of [["working", "Working", "", ""], ["finished", "Finished", "Finished", "agent-finished"]] as const) {
+    const made = endedCall("done", agent);
+    await withAgents(1600, made, async (page) => {
+      await page.click(tab(page, "Steps"));
+      await look(agentRow(page), true);
+      await page.send(page.root, new FakeEvent("noop"));
+      assert.equal(agentRow(page).textContent, `check the readers ${before}`);
+      await look(agentRow(page), false);
+      await act(async () => t.mock.timers.tick(3 * AGENTS_POLL_MS));
+      made.slow = new Map();
+      await look(agentRow(page), true);
+      assert.ok(made.slow.size > 0, "a read is on its way");
+      assert.equal(agentRow(page).textContent.trim(), `check the readers ${meanwhile}`.trim());
+      assert.equal(shape(agentRow(page)), `mark compact ${drawn}`.trim());
+      const { slow } = made;
+      made.slow = undefined;
+      await act(async () => slow.get("one")?.());
+      await page.send(page.root, new FakeEvent("noop"));
+      assert.equal(agentRow(page).textContent, `check the readers ${before}`);
+    });
+  }
 });
 
 test("rows under the pane that covers the conversation have nothing read", async (t) => {

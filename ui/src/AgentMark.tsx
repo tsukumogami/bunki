@@ -34,8 +34,16 @@ const failed = (
 );
 
 // AgentMark draws the shape alone, hidden from assistive technology: whoever
-// draws it says the word (agentWord) beside it.
-export function AgentMark({ state }: { state: AgentState }) {
+// draws it says the word (agentWord) beside it. Without a state it only keeps the
+// shape's room.
+export function AgentMark({ state }: { state: AgentState | undefined }) {
+  if (state === undefined) {
+    return (
+      <span className="mark compact">
+        <svg className="mark-shape" width="14" height="14" aria-hidden="true" focusable="false" />
+      </span>
+    );
+  }
   if (state !== "finished" && state !== "failed") {
     return <Mark task={{ mark: sessionMarks[state] }} compact wordless />;
   }

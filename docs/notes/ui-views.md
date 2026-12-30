@@ -1326,8 +1326,8 @@ runs before it takes the pane off the page. When the pane was opened over the
 conversation, the focus goes back to what the person pressed for that (`opener`)
 instead, if it's still there, and after Escape it does so from anywhere: the focus
 may be on the title bar's button or further on by then. `onPaneButton` is the title
-bar button's alone, since it folds an open pane too: a row that opens the pane needs a
-way that only opens it and sets `opener` the same. A list laid over the
+bar button's, and folds an open pane too, so a row that opens the pane calls it only
+while the pane is folded, with its own element for `opener`. A list laid over the
 pane takes the focus from it to the fold button. Escape puts away a laid-over list
 first and then the covering pane, but in a search field with a word in it that word
 goes first. A change of what the main area shows ends the covering too.
@@ -1441,7 +1441,8 @@ Under it stands what the agent was asked at its start and by whom, then its
 conversation, drawn by the main conversation's own `Items`, and a last line, which says
 where to write while the agent is in the list, since an agent takes no messages. There's no `WorkingLine`, as in the
 design: the row of the call at work says "Running" and the last line "Still working.", so
-it would say the same a third time. Hiding what the session ran hides it here too. Going back
+it would mostly say the same a third time. How long the call has run isn't shown then.
+Hiding what the session ran hides it here too. Going back
 gives the focus to the row that was pressed, puts the list where it was, and scrolls
 it only as far as that row needs to be seen.
 
@@ -1505,9 +1506,17 @@ same box (`ui/src/Asked.tsx`), and never looks like the person's own message.
 
 The row of a call that started an agent (`AgentRowView` in `ui/src/Rows.tsx`) finds
 the agent by the call's id, with `useAgentOfCall` (`ui/src/agentOfCall.ts`). It then
-has the agent's name, mark and state, and a press opens the agent in the pane. Until
-the agent is found, when two agents name one call, and while the list can't be read,
-the state is what the call alone tells. After a lost connection it's never Working.
+has the agent's name, mark and state, and a press opens the agent in the pane.
+
+"Finished" comes from the agent's own state wherever that can be had, since a call's
+end isn't always its agent's: one that was given more works on after it. When the
+connection is lost or the list can't be read, an end that was read stays on the row,
+and an agent last seen at work is "Can't tell". A row whose agent was never found has
+what its call alone tells, but for a call that's done: "Can't tell" while the list
+can't be read or the connection is lost, and neither word nor shape while the first
+list is on its way. It has none either while the list is read again for an agent last
+seen at work. A list that was read but has no single agent for a call keeps the call's
+own "Finished", because the record doesn't always name the call.
 
 The row has the agents read only while it's in view (`ui/src/inView.ts`) and the pane
 doesn't cover the conversation. It draws itself alone, and only when its own agent
