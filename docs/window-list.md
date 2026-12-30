@@ -556,7 +556,7 @@ hides or covers what had the focus, the button gets it.
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
 - test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
-- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" ec9d6d67eda9
+- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" c2b1f8a66e40
 - test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
