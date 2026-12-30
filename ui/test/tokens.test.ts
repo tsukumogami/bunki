@@ -34,7 +34,7 @@ function has(pair: ContrastPair): boolean {
 }
 
 test("the design's token blocks are read in full", () => {
-  assert.equal(design.dark.size, 64);
+  assert.equal(design.dark.size, 65);
   assert.equal(design.light.get("--canvas")?.value, "#F1F3F7");
   assert.equal(design.dark.get("--canvas")?.value, "#0C1222");
   assert.equal(design.light.get("--knock")?.value, "var(--surface)");
@@ -75,7 +75,7 @@ test("a colour the design doesn't have fails the comparison", () => {
 
 test("contrast.json holds every pair of the design's contrast table", () => {
   const pairs = designPairs();
-  assert.equal(pairs.length, 125);
+  assert.equal(pairs.length, 126);
   for (const pair of pairs) {
     assert.ok(has(pair), `contrast.json lacks the design's ${pair.kind} pair ${pair.fg} on ${pair.bg}`);
   }
@@ -96,7 +96,7 @@ test("contrast.json holds each mark colour on every surface it shows on", () => 
 
 test("contrast.json holds the focus outline on the rail and on each main surface", () => {
   const main = ["--canvas", "--surface", "--sunken", "--sheet", "--sheet-sunken"];
-  const rail = ["--rail", "--rail-hover", "--rail-press", "--rail-selected", "--rail-selected-hover", "--rail-selected-press"];
+  const rail = ["--rail", "--rail-hover", "--rail-press", "--rail-selected", "--rail-selected-hover", "--rail-selected-press", "--rail-current-press"];
   for (const bg of [...main, ...rail]) {
     assert.ok(has({ fg: "--accent", bg, kind: "mark" }), `contrast.json lacks the focus pair --accent on ${bg}`);
   }

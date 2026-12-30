@@ -9,13 +9,22 @@ const ASKED = "Asked";
 
 // AskedBox holds what an agent was asked, as it was written. It never looks like
 // something the person wrote. by stands over the text; without it only the text
-// shows, and without text only by.
+// shows, and without text only by. The small words lie in a line as high as the
+// text's.
 export function AskedBox({ by, text, note }: { by?: string | undefined; text?: string | undefined; note?: string | undefined }) {
   return (
     <div className="asked">
-      {by !== undefined && <p className="asked-by">{by}</p>}
+      {by !== undefined && (
+        <p>
+          <span className="asked-by">{by}</span>
+        </p>
+      )}
       {text !== undefined && <p className="asked-text">{text}</p>}
-      {note !== undefined && <p className="asked-by">{note}</p>}
+      {note !== undefined && (
+        <p>
+          <span className="asked-by">{note}</span>
+        </p>
+      )}
     </div>
   );
 }

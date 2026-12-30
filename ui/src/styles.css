@@ -33,9 +33,13 @@
   --press: var(--rail-selected-press);
 }
 
+/* What else is chosen around the sheet (the list's own entries, the icon bar's,
+ * Tree or Flat and the pane's tab) turns a little further than a selected row
+ * while it's pressed. Waiting on you turns as a row does: its grey number
+ * wouldn't be readable on the other fill in dark. */
 .tasks .current {
   --hover: var(--rail-selected-hover);
-  --press: var(--rail-selected-press);
+  --press: var(--rail-current-press);
 }
 
 /* It keeps its fill under the pointer: its edge answers there. */
@@ -52,7 +56,7 @@
 
 .rail-view-part.chosen {
   --hover: var(--rail-selected-hover);
-  --press: var(--rail-selected-press);
+  --press: var(--rail-current-press);
 }
 
 /*
@@ -92,7 +96,7 @@
 
 .pane.beside .current {
   --hover: var(--rail-selected-hover);
-  --press: var(--rail-selected-press);
+  --press: var(--rail-current-press);
 }
 
 /* A held message's button keeps the main surfaces' white fill on the rail. */
@@ -4311,6 +4315,7 @@ code,
 /* Where the tabs leave it too little room, the way back has its words in two lines. */
 .pane-back {
   flex: 0 1 auto;
+  margin-left: 2px;
   padding: 5px 14px;
   border-radius: 9px;
   font-weight: 600;
@@ -4626,8 +4631,8 @@ code,
 /*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill changes, so nothing moves or resizes. The ink
- * of the header's grey dots and of a row for what a session ran goes with it,
- * and three looks further down. What takes no fill is there too. Other controls
+ * of the header's grey dots, of the pane's tabs and of a row for what a session
+ * ran goes with it, and three looks further down. What takes no fill is there too. Other controls
  * with a rule of their own, such as Tree and Flat in the list, have it beside
  * their other styles.
  * A press comes after the pointer, since both hold during one. A button
@@ -4639,7 +4644,8 @@ code,
   background: var(--hover);
 }
 
-:root .head-button:enabled:hover {
+:root .head-button:enabled:hover,
+:root .pane-tab:enabled:hover {
   color: var(--ink);
 }
 
@@ -4771,10 +4777,7 @@ code,
   white-space: nowrap;
 }
 
-.agent-finished .mark-shape {
-  color: var(--ink-2);
-}
-
+.agent-finished .mark-shape,
 .agent-failed .mark-shape {
   color: var(--off);
 }
@@ -4834,7 +4837,7 @@ code,
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
+  margin: 2px 0 10px;
   background: var(--surface);
 }
 
@@ -4864,10 +4867,24 @@ code,
   line-height: inherit;
 }
 
+/* Its state is as high as a line of its name. */
+.agent-head .agent-state {
+  line-height: inherit;
+}
+
+/* At its largest the pane has a conversation's size for what's read in it. */
+.pane.over .agent-row,
+.pane.over .agent-head,
+.pane.over .asked,
+.pane.over .output-title {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
 .asked {
   margin-bottom: var(--s-3);
   padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--line);
+  border: 1px solid var(--rail-line);
   border-radius: 10px;
 }
 

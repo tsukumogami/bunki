@@ -55,6 +55,7 @@
   --rail-press: #CCD5E7;
   --rail-selected-hover: #F1F2F3;
   --rail-selected-press: #DEE0E3;
+  --rail-current-press: #DEE0E3;
   --accent-hover: #22418F;
   --accent-press: #1A3476;
   --on-danger: #FFFFFF;
@@ -161,6 +162,7 @@
     --rail-press: #121B38;
     --rail-selected-hover: #364576;
     --rail-selected-press: #424F7E;
+    --rail-current-press: #455381;
     --accent-hover: #B4C8FF;
     --accent-press: #86A3EE;
     --on-danger: #2A0906;

@@ -191,6 +191,26 @@ test("what lies on the sheet takes its grounds from it, and each pair of a main 
   assert.deepEqual(lacking, []);
 });
 
+test("the pane's words have the conversation's size at its largest, an agent's head and who asked it have whole lines, and a mark that says finished is grey", () => {
+  const size = (selector: string) => [of(selector)["font-size"], of(selector)["line-height"]];
+  for (const selector of [".pane.over .agent-row", ".pane.over .agent-head", ".pane.over .asked", ".pane.over .output-title"]) {
+    assert.deepEqual(size(selector), ["var(--t-talk)", "var(--lh-talk)"], selector);
+  }
+  assert.equal(of(".agent-head")["margin"], "2px 0 10px");
+  assert.equal(of(".agent-head .agent-state")["line-height"], "inherit");
+  assert.equal(of(".asked-by")["display"], undefined, "who asked is no longer in a line of the text's height");
+  assert.equal(of(".asked")["border"], "1px solid var(--rail-line)");
+  assert.equal(of(".agent-finished .mark-shape")["color"], "var(--off)");
+});
+
+test("what is chosen around the sheet turns further than a selected row while pressed", () => {
+  assert.equal(of(".tasks .selected")["--press"], "var(--rail-selected-press)");
+  for (const selector of [".tasks .current", ".rail-view-part.chosen", ".pane.beside .current"]) {
+    const { "--hover": hover, "--press": press } = of(selector);
+    assert.deepEqual([hover, press], ["var(--rail-selected-hover)", "var(--rail-current-press)"], selector);
+  }
+});
+
 test("the Output tab's texts wrap in their box, and what is left out of one is seen", () => {
   const text = of(".output-text");
   assert.equal(text["white-space"], "pre-wrap");

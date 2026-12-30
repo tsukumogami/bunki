@@ -125,6 +125,8 @@
     { "fg": "--rail-idle", "bg": "--rail-selected-press", "kind": "mark" },
     { "fg": "--rail-off", "bg": "--rail-selected-press", "kind": "mark" },
     { "fg": "--rail-danger", "bg": "--rail-selected-press", "kind": "mark" },
+    { "fg": "--rail-ink", "bg": "--rail-current-press", "kind": "text" },
+    { "fg": "--accent", "bg": "--rail-current-press", "kind": "mark" },
     { "fg": "--rail-waiting", "bg": "--rail-hover", "kind": "text" },
     { "fg": "--rail-waiting", "bg": "--rail-press", "kind": "text" },
     { "fg": "--rail-waiting", "bg": "--rail-selected-hover", "kind": "text" },
