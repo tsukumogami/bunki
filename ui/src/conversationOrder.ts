@@ -186,12 +186,12 @@ interface Seen {
   scrollHeight: number;
   top: number;
   bottom: number;
-  // boxes are the items, then a notice's whole text and the list of what the
-  // session waits for, then the cards. under is how high those two are, 0
-  // without them, and text the whole text's element.
+  // boxes are the items, then the notices' whole texts and the list of what the
+  // session waits for, then the cards. under is how high the texts and the list
+  // are, 0 without them, and texts are the whole texts' elements.
   boxes: Box[];
   under: number;
-  text: Element | undefined;
+  texts: Element[];
   card: Box | undefined;
   reached: number;
   cards: Element[];
@@ -250,10 +250,13 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
   const shown = Array.from(cards?.querySelectorAll("section") ?? [])
     .map((el) => box(el, el))
     .filter((b) => b.bottom > b.top);
-  const beside = Array.from(cards?.parentNode?.childNodes ?? []) as Element[];
-  const text = beside.find((el) => el.className === "whole-text");
+  // A whole text stands beside the cards, or with the message box's (TextPlace).
+  const beside = (Array.from(cards?.parentNode?.childNodes ?? []) as Element[]).flatMap((el) =>
+    el.className === "conversation-texts" ? (Array.from(el.childNodes) as Element[]) : [el],
+  );
+  const texts = beside.filter((el) => el.className === "whole-text");
   const list = beside.find((el) => el.className.includes("conversation-wait-items"));
-  const between = [text, list].flatMap((el) => (el === undefined ? [] : [box(el, el)]));
+  const between = [...texts, ...(list === undefined ? [] : [list])].map((el) => box(el, el));
   const card = shown.find((b) => b.bottom > top && b.top < bottom && !leftOver(b.key as Element));
   return {
     low,
@@ -269,7 +272,7 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
     bottom,
     boxes: [...items, ...waiting, ...between, ...shown],
     under: between.reduce((sum, b) => sum + b.bottom - b.top, 0),
-    text,
+    texts,
     card,
     reached: card === undefined ? 0 : reach(card.key as Element),
     cards: shown.map((b) => b.key as Element),
@@ -288,6 +291,11 @@ function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
 // OwnPlace is the element after the conversation's last item, where the message box
 // draws the person's message that waits. It's null until the column is there.
 export const OwnPlace = createContext<HTMLElement | null>(null);
+
+// TextPlace is where all of a notice's text goes that the message box shows three
+// lines of: at is the element in the column, null until that's there, and show
+// scrolls to what stands in it.
+export const TextPlace = createContext<{ at: HTMLElement | null; show: (el: HTMLElement) => void }>({ at: null, show: () => {} });
 
 // Left is told when a message leaves the box, delivered or held, so the view
 // goes to the end, where it shows.
@@ -499,7 +507,7 @@ export function useReadingPlace(
       // into its place rather than keeping its own, which would show what stood
       // far above.
       const [first, next] = read;
-      const away = first !== undefined && first.key === was.text && now.text === undefined;
+      const away = first !== undefined && was.texts.some((el) => el === first.key) && !now.texts.some((el) => el === first.key);
       if (away && next !== undefined) {
         next.top = Math.max(first.top, was.top);
       }

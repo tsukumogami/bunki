@@ -1,7 +1,9 @@
 // A made-up layout of a conversation, for tests under the DOM in dom.ts,
 // which lays nothing out: the header, the lines under it (.conversation-top), the
-// column that scrolls and the message box under it. The box takes the height of what's in it, and the
-// column what's left, as the page's styles have it. On a low window all but
+// column that scrolls and the message box under it. The box takes the height of what's
+// in it, and the column what's left. In a browser the message field gives up lines when
+// that leaves the column less than 4rem; here nothing gets lower than its height, so a
+// test in such a window gives the field the height it has there. On a low window all but
 // the header scroll as one, each as tall as what's in it, but for a short conversation,
 // whose column takes up the room that's left.
 import { elements, FakeElement } from "./dom";

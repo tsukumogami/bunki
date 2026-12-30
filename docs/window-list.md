@@ -1035,7 +1035,11 @@ does nothing for 700 ms, so a double-click on a session doesn't send the draft i
 holds when the arrow comes later than the session. Enter and Space on the arrow send at once. In the
 field Enter sends too, and Shift with Enter starts a new line. An Enter that belongs to a text being
 put together by an input method or a dead key, or that repeats while it's held down, sends nothing.
+Three lines of a long notice over the field show, and Show all puts all of it into the conversation until
+Show less. Several notices at once share one such text, the newest first.
 
+- test: `ui/test/boxplace.test.tsx` "all of a notice's text shows in the conversation, with the view and the focus, and goes again${low ? ", also on a low window" : ""}" 8279ffef9d64
+- test: `ui/test/boxplace.test.tsx` "several notices share one text of three lines, why nothing can be sent first and then the newest" 74c5737dacd9
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c
@@ -1086,7 +1090,9 @@ was sent.
 - test: `ui/test/boxplace.test.tsx` "the waiting message ${name} stands after the newest item, and coming, being sent and going it moves neither the box, nor the card, nor the line being read" ca6bba8b3c5a
 - test: `ui/test/misclick.test.tsx` "${name} takes no press for ${SETTLED} ms after the waiting message comes" 01cf491d3b41
 - test: `ui/test/misclick.test.tsx` "${name} takes no press for ${SETTLED} ms after it moves, nor one begun before that" bf6610845003
-- test: `ui/test/misclick.test.tsx` "a press where ${name} just was reaches nothing as the waiting message becomes an ordinary one" fa6dcef81dbd
+- test: `ui/test/misclick.test.tsx` "a press where ${name} just was reaches nothing as the waiting message becomes an ordinary one" f7a236c7a20f
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on ${name} opens no link that came there, and one 900 ms later does" d312a99f1b39
+- test: `ui/test/settle.test.tsx` "a link opens at once where the person scrolled Withdraw away" bcc9a80b4101
 - test: `ui/test/misclick.test.tsx` "Withdraw takes no press for ${SETTLED} ms after another message takes the place of the one it was for" e45fecbd9263
 - test: `ui/test/misclick.test.tsx` "a card that moves as the waiting message goes takes no press until it has settled" 91f067150197
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" a8a09e7ee57c

@@ -1721,25 +1721,89 @@ test("the buttons under a waiting message stand 16 pixels apart in every window"
   assert.match(readFileSync("src/tokens.css", "utf8"), /--s-4: 16px;/);
 });
 
-test("the message box takes at most 50 percent of a conversation and a notice over it 40, each scrolling to its end, the box gives way when the rest needs the room, and on a low window only the conversation scrolls", () => {
-  for (const [part, most] of [
-    [".conversation-foot", "50%"],
-    [".main:has(.conversation) > .notice", "40%"],
-    [".main:has(.conversation) > .remove-notice", "40%"],
-  ] as const) {
-    assert.equal(valueOf(part, "max-height", null), most, part);
+test("nothing under the conversation scrolls by itself, the message field gives up lines when the rest needs the room, a notice over the conversation takes at most 40 percent, and on a low window only the conversation scrolls", () => {
+  for (const part of [".main:has(.conversation) > .notice", ".main:has(.conversation) > .remove-notice"]) {
+    assert.equal(valueOf(part, "max-height", null), "40%", part);
     assert.equal(valueOf(part, "overflow-y", null), "auto", part);
   }
-  // The lines over the messages don't give way, so the box's part does, down to
-  // nothing if it must: it scrolls. With "none" Send would stand under the window's
-  // edge. This reads the styles; that Send can be reached was measured in Chrome.
-  assert.equal(valueOf(".conversation-top", "flex", null), "none");
-  assert.equal(valueOf(".conversation-foot", "flex", null), "0 1 auto");
-  assert.equal(valueOf(".conversation-foot", "min-height", null), undefined);
-  for (const part of [".conversation-column", ".conversation-foot"]) {
-    assert.equal(valueOf(part, "max-height", LOW_WINDOW), "none", part);
-    assert.equal(valueOf(part, "overflow-y", LOW_WINDOW), "visible", part);
+  for (const part of [".conversation-foot", ".message-box", ".message-box > .message-notes"]) {
+    for (const property of ["max-height", "overflow", "overflow-y"]) {
+      assert.equal(valueOf(part, property, null), undefined, `${part} ${property}`);
+    }
   }
+  // What's in the way of Send leaving the window: the conversation keeps 4rem and no
+  // more, the part and the box in it get lower, the notices don't, and the field does,
+  // down to one line. This reads the styles; that Send can be reached was measured in
+  // Chrome.
+  for (const [part, property, value] of [
+    [".conversation-top", "flex", "none"],
+    [".conversation-view", "min-height", "4rem"],
+    [".conversation-foot", "flex", "0 1 auto"],
+    [".conversation-foot", "min-height", "0"],
+    [".message-box", "min-height", "0"],
+    [".message-box > *", "flex", "none"],
+    [".message-box > .message-field", "flex", "0 1 auto"],
+    [".message-box > .message-field", "min-height", "46px"],
+  ] as const) {
+    assert.equal(valueOf(part, property, null), value, `${part} ${property}`);
+  }
+  assert.equal(valueOf(".conversation-column", "max-height", LOW_WINDOW), "none");
+  assert.equal(valueOf(".conversation-column", "overflow-y", LOW_WINDOW), "visible");
+  assert.equal(valueOf(".conversation-foot", "flex", LOW_WINDOW), "none", "it keeps its height, as the conversation scrolls to its end");
   assert.equal(valueOf(".main:has(.conversation) > .conversation", "overflow-y", LOW_WINDOW), "auto");
   assert.equal(valueOf(".main:has(.conversation)", "overflow-y", null), "hidden");
+});
+
+for (const low of [false, true]) {
+  test(`all of a notice's text shows in the conversation, with the view and the focus, and goes again${low ? ", also on a low window" : ""}`, async (t) => {
+    const heights: Heights = (el) => (el.hasClass("whole-text") ? 1038 : heightOf(el));
+    await withPage(t, { items: items(20) }, async (page) => {
+      page.layout.low = low;
+      const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+      Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+        configurable: true,
+        get(this: FakeElement) {
+          return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+        },
+      });
+      const focused: FakeElement[] = [];
+      const own = FakeElement.prototype.focus;
+      t.after(() => (FakeElement.prototype.focus = own));
+      FakeElement.prototype.focus = function (this: FakeElement) {
+        focused.push(this);
+      };
+      const button = (label: string) => page.all().find((e) => e.localName === "button" && e.textContent === label) as FakeElement;
+      page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "a long reason" };
+      await page.type("and the docs");
+      await page.submit();
+      await page.fire(button(SHOW_ALL), "click");
+      const whole = page.shown("whole-text");
+      assert.equal(whole.textContent, "a long reason");
+      assert.ok((whole.parentNode as FakeElement).hasClass("conversation-texts"), "it stands in the conversation");
+      assert.ok(focused.at(-1) === whole, "it gets the focus");
+      const { top } = page.layout.rect(low ? page.shown("conversation") : page.column());
+      assert.equal(page.top(whole), top, "its start is at the upper edge");
+      await page.poll({ items: items(23) });
+      assert.equal(page.top(whole), top, "it stays as messages arrive");
+      await page.fire(button(SHOW_LESS), "click");
+      assert.ok(page.shown("whole-text") === undefined);
+      assert.equal(page.fromEnd(), 0, "the end shows again");
+    }, VIEW, heights);
+  });
+}
+
+test("several notices share one text of three lines, why nothing can be sent first and then the newest", async (t) => {
+  await withPage(t, { items: items(1) }, async (page) => {
+    const notes = () => page.shown("message-notes").childNodes as FakeElement[];
+    page.answer = { result: "refused", reason: "x", sentence: "It may have arrived.", detail: "exit status 1", may_have_arrived: true };
+    await page.type("and the docs");
+    await page.submit();
+    assert.deepEqual(notes().map((e) => e.childNodes.map((c) => c.textContent)), [["It may have arrived.", "exit status 1"]]);
+    page.answer = { result: "refused", reason: "x", sentence: "The session is busy.", detail: "" };
+    await page.submit();
+    assert.equal(notes().length, 1);
+    assert.equal(notes()[0]!.getAttribute("role"), "alert");
+    const cut = page.shown("cut-text");
+    assert.equal(cut.textContent, "The session is busy.\n\nIt may have arrived.\nexit status 1");
+  });
 });

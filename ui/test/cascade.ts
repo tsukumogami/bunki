@@ -263,10 +263,10 @@ const LOW_RULES: Record<string, Record<string, string>> = {
     // The conversation scrolls as one, and what gets the focus stops above the strip.
     ".main:has(.conversation) > .conversation": "overflow-y: auto; scroll-padding-bottom: 2.5rem",
     // So its parts stand at their full height, with nothing cut off.
-    ".conversation-column, .conversation-foot": "max-height: none; overflow-y: visible",
+    ".conversation-column": "max-height: none; overflow-y: visible; display: flex; flex-direction: column",
+    ".conversation-foot": "flex: none",
     // The messages take up the empty room, and never less than they need.
     ".conversation-view": "flex: 1 0 auto; min-height: 0",
-    ".conversation-column": "display: flex; flex-direction: column",
     ".conversation-flow": "flex: 1 0 auto; min-height: 0",
     // Empty room after Send, which holds no words.
     ".conversation-foot::after": 'flex: none; height: 2.5rem; content: ""',

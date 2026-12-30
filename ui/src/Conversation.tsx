@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AgentText } from "./markdown";
 import { InColumn, SETTLE_MS } from "./cardPlace";
-import { Left, OwnPlace, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
+import { Left, OwnPlace, TextPlace, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { ConversationHeader, HeaderLines, WaitItems } from "./ConversationHeader";
 import { MessageTools } from "./MessageTools";
 import { MoreMenu } from "./MoreMenu";
@@ -172,6 +172,7 @@ export function Conversation({
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
   const [own, setOwn] = useState<HTMLElement | null>(null);
+  const [texts, setTexts] = useState<HTMLElement | null>(null);
   const { button, low, lid, toNewest, left, show, view } = useReadingPlace(column, cards);
   // The person has to see what came of a removal, wherever they've scrolled to.
   // This stands after useReadingPlace so that it runs after its hold.
@@ -189,6 +190,7 @@ export function Conversation({
       reasonBox.current.focus({ preventScroll: true });
     }
   }, [reasonShown, reasonBox, show]);
+  const textPlace = useMemo(() => ({ at: texts, show }), [texts, show]);
   useScrollingKeys(scroller, column);
   const id = useId();
   const nameId = `${id}title`;
@@ -234,6 +236,7 @@ export function Conversation({
               {/* The message box draws the message that waits here, after the
                   last item. */}
               <div className="conversation-own" ref={setOwn} />
+              <div className="conversation-texts" ref={setTexts} />
               {reason.whole}
               <WaitItems lineId={lineId} wait={wait} />
               <div className="conversation-cards" ref={cards}>
@@ -245,7 +248,9 @@ export function Conversation({
         </div>
         <div className="conversation-foot">
           <OwnPlace value={own}>
-            <Left value={left}>{footer}</Left>
+            <TextPlace value={textPlace}>
+              <Left value={left}>{footer}</Left>
+            </TextPlace>
           </OwnPlace>
         </div>
         {low && newest}

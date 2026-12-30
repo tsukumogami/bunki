@@ -1,7 +1,8 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { sendHeldNow, sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
-import { Left, OwnPlace } from "./conversationOrder";
+import { Left, OwnPlace, TextPlace } from "./conversationOrder";
+import { useCutText } from "./CutText";
 import { Icon } from "./Icon";
 import { modifier } from "./keys";
 import { settles } from "./settle";
@@ -45,6 +46,7 @@ export function besides(earlier: readonly Notice[], next: Notice): Notice[] {
 // Why a message that should have gone at once is held.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
 export const HELD_WAITS = "The session is waiting on you, so bunki is holding this message and sends it when the turn ends.";
+const NOT_SENT = "bunki didn't send this message.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
 // REQUEST_DECLINED is the sent notice's sentence when the message declined
@@ -419,7 +421,6 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
   }
-  const why = notice?.kind === "held" ? notice : null;
   const now = isBlocked ? undefined : sendsNow(turn, waits, waitsId);
   const sendingHeld = held !== undefined && (held.state === "sending" || (asked?.id === held.id && (asked.until === undefined || asked.until === held)));
   const bubble =
@@ -444,18 +445,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     >
       {place !== null && createPortal(bubble, place)}
       <div className="message-notes">
-        <div>
-          {why !== null && <NoticeView notice={why} />}
-          {warnings.map((w, i) => (
-            <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
-          ))}
-          {notice !== null && why === null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
-          {isBlocked && (
-            <p className="notice refused" role="alert">
-              {blocked}
-            </p>
-          )}
-        </div>
+        <Notices notices={notice === null ? warnings : [...warnings, notice]} blocked={blocked} />
       </div>
       <div
         className="message-field"
@@ -607,28 +597,89 @@ function WithdrawButton({ id, withdrawing, onWithdraw, onFocusLost }: { id: stri
   );
 }
 
-// NoticeView shows a notice. niwa's detail and the sent text are text
-// children, which React escapes. shown is a sentence the box already shows
+// Cut is a text of any length in a notice: three lines of it, and a button that
+// shows all of it in the conversation, with the view and the focus. of and words are
+// useCutText's.
+function Cut({ text, of, words = false }: { text: string; of: string; words?: boolean }) {
+  const { short, whole, shown, box } = useCutText(text, of, words);
+  const { at, show } = useContext(TextPlace);
+  useLayoutEffect(() => {
+    if (shown && box.current !== null) {
+      show(box.current);
+      box.current.focus({ preventScroll: true });
+    }
+  }, [shown, box, show]);
+  return (
+    <>
+      {short}
+      {at !== null && createPortal(whole, at)}
+    </>
+  );
+}
+
+// NOTICES, NIWA_SAID and SENT name a notice's whole texts to a screen reader.
+const NOTICES = "What bunki says about your messages";
+const NIWA_SAID = "What niwa said";
+const SENT = "What was sent";
+
+// declinedWords is a line for each call niwa declined.
+const declinedWords = (declined: readonly Declined[]) =>
+  declined.map((d) => `niwa declined a call to ${d.tool}${d.label === "" ? "" : ` (${d.label})`}`).join("\n");
+
+// wordsOf is all a notice says, as one text. shown is a sentence the box already shows
 // over the field: a refusal that names the session gone is followed by a
 // list read that marks it so, with the same sentence, and the notice then
 // keeps only niwa's detail, so the sentence shows once.
-export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: string | null }) {
+function wordsOf(notice: Notice, shown: string | null): string {
+  switch (notice.kind) {
+    case "sent":
+      return [`Sent: ${notice.text}`, notice.requestDeclined === true ? REQUEST_DECLINED : "", declinedWords(notice.declined)].filter((s) => s !== "").join("\n");
+    case "held":
+      return notice.waits ? HELD_WAITS : HELD_BUSY;
+    case "refused":
+      return [notice.sentence === shown ? "" : notice.sentence, notice.detail].filter((s) => s !== "").join("\n");
+    case "unreadable":
+      return notice.sentence;
+    case "not-sent":
+      return NOT_SENT;
+    case "withdraw-failed":
+      return WITHDRAW_FAILED;
+  }
+}
+
+// Notices shows what there is to say over the field, the oldest of notices first.
+// Several at once would push the arrow out of a low window, since nothing scrolls
+// here: they share one text, cut to three lines, with why nothing can be sent first
+// and then the newest.
+function Notices({ notices, blocked }: { notices: readonly Notice[]; blocked: string | null }) {
+  const said = notices.filter((n) => wordsOf(n, blocked) !== "");
+  const [first] = said;
+  if (first !== undefined && said.length + (blocked === null ? 0 : 1) > 1) {
+    const all = [...(blocked === null ? [] : [blocked]), ...said.map((n) => wordsOf(n, blocked)).reverse()];
+    return (
+      <div className={blocked !== null || said.some((n) => n.kind === "refused") ? "notice refused" : "notice"} role="alert">
+        <Cut text={all.join("\n\n")} of={NOTICES} words />
+      </div>
+    );
+  }
+  if (blocked !== null) {
+    return (
+      <p className="notice refused" role="alert">
+        {blocked}
+      </p>
+    );
+  }
+  return first === undefined ? null : <NoticeView notice={first} />;
+}
+
+// NoticeView shows a notice. niwa's detail and the sent text are text
+// children, which React escapes.
+export function NoticeView({ notice }: { notice: Notice }) {
   switch (notice.kind) {
     case "sent":
       return (
         <div className="notice sent" role="status">
-          <p>Sent: {notice.text}</p>
-          {notice.requestDeclined === true && <p className="request-declined">{REQUEST_DECLINED}</p>}
-          {notice.declined.length > 0 && (
-            <ul className="declined">
-              {notice.declined.map((d, i) => (
-                <li key={i}>
-                  niwa declined a call to {d.tool}
-                  {d.label !== "" && <> ({d.label})</>}
-                </li>
-              ))}
-            </ul>
-          )}
+          <Cut text={wordsOf(notice, null)} of={SENT} words />
         </div>
       );
     case "held":
@@ -638,13 +689,10 @@ export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: s
         </p>
       );
     case "refused":
-      if (notice.sentence === shown && notice.detail === "") {
-        return null;
-      }
       return (
         <div className="notice refused" role="alert">
-          {notice.sentence !== shown && <p>{notice.sentence}</p>}
-          {notice.detail !== "" && <p className="detail">{notice.detail}</p>}
+          <p>{notice.sentence}</p>
+          {notice.detail !== "" && <Cut text={notice.detail} of={NIWA_SAID} />}
         </div>
       );
     case "unreadable":
@@ -656,7 +704,7 @@ export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: s
     case "not-sent":
       return (
         <p className="notice" role="alert">
-          bunki didn't send this message.
+          {NOT_SENT}
         </p>
       );
     case "withdraw-failed":

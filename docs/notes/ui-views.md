@@ -167,8 +167,12 @@ pointer.
 
 A row, a toggle, an entry of Overview or a workspace's line (`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
-press there may be meant for that one. Only buttons count, no link or text field, and
-none under the list laid over a narrow window (`inert`), and not a message's Copy either.
+press there may be meant for that one. Only buttons count, no link or text field, but for
+one case: a link takes no click by pointer where a button under a waiting message stood
+until less than 700 ms before, since a double-click on "Withdraw" or "Decline and send"
+would open a link in the message that moves there. A key opens it, and so does a click
+where the person scrolled the button away. A button under the list
+laid over a narrow window (`inert`) doesn't count, and a message's Copy doesn't either.
 Anywhere else it takes a press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
 button needs no `settles`. Any button that isn't in `AT_ONCE`, like the three dots, waits
@@ -779,12 +783,11 @@ waits is drawn (`.conversation-own`), the whole reason of a refusal while it's s
 list of what the session waits for (`WaitItems`), then the permission card, the question card
 or the hand-off notice. A card is always last, and stays where it is on the screen when
 what stands between the messages and it comes, changes or goes. The main region never scrolls while a conversation
-shows: the box takes at most 50 percent of the conversation's height,
-and a notice of a start over it 40 percent of the main area, and each scrolls when it
-needs more. The lines take the height they need. In a window too low for the longest of
-them the column keeps 4rem, and the box's part gives way and scrolls by itself, so Send
-can be reached (`.conversation-foot`). A conversation shorter than the column stands at its lower end, over the
-box.
+shows: a notice of a start over it takes at most 40 percent of the main area, and scrolls when it
+needs more. The lines and the box take the height they need, and nothing in them scrolls
+but the message field. When the window is too low for that, the column keeps 4rem and
+the field gives up lines, down to one (`.message-field`), so Send stays in the window. A
+conversation shorter than the column stands at its lower end, over the box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
 every commit and whenever the column or what it holds changes size. A
@@ -837,7 +840,13 @@ In a narrow window a card's two buttons stand one over the other, the first on t
 that they don't stick out and scroll the column sideways.
 The message box is one field with the arrow that sends inside it. The warnings and what
 came of the last send stand over it (`.message-notes`), so the
-box grows upward and the field and the arrow keep their places. Nothing stands under the
+box grows upward and the field and the arrow keep their places. What can get long in a
+notice, niwa's explanation, the text that was sent and the calls niwa declined, is cut to
+three lines with "Show all" (`useCutText`), which puts all of it into the conversation,
+in `.conversation-texts` after the message that waits (`TextPlace`), with the view and
+the focus. Several notices at once would push the arrow out of a low window. They share one such
+text, with why nothing can be sent first and then the newest (`Notices` in
+`MessageBox.tsx`). Nothing stands under the
 field, in any state. Enter sends and Shift with Enter starts a new line; an Enter that
 belongs to an input method or a dead key, or repeats while held down, sends nothing.
 While the session is Working or Waiting on you Enter and the arrow hold the message for the

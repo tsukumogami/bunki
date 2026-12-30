@@ -1106,19 +1106,15 @@ code,
   margin: 0 auto;
 }
 
-/* What stands over the field scrolls when it has too little room, so the
- * field and Send stay in reach. The part gives way as well: in a window too low
- * for the longest lines over the messages it gets lower and scrolls by itself, or
- * Send would be under the window's edge with nothing to scroll. On a low window it
- * scrolls with the rest and keeps its height. */
+/* Nothing scrolls in here. A notice's text is cut to three lines, and all of it
+ * shows in the conversation. With too little room the field gives up lines. */
 .conversation-foot {
   position: relative;
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  max-height: 50%;
+  min-height: 0;
   box-sizing: border-box;
-  overflow-y: auto;
 }
 
 /* The room at the sides also keeps the focus ring of what stands at a part's
@@ -1176,10 +1172,15 @@ code,
     scroll-padding-bottom: 2.5rem;
   }
 
-  .conversation-column,
-  .conversation-foot {
+  .conversation-column {
     max-height: none;
     overflow-y: visible;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .conversation-foot {
+    flex: none;
   }
 
   /* A short conversation still fills the window, with the box at the lower edge,
@@ -1187,11 +1188,6 @@ code,
   .conversation-view {
     flex: 1 0 auto;
     min-height: 0;
-  }
-
-  .conversation-column {
-    display: flex;
-    flex-direction: column;
   }
 
   .conversation-flow {
@@ -1585,25 +1581,13 @@ code,
   flex: none;
 }
 
-/* When it's too tall it shows its end, where the latest notice stands. A
- * reversed column opens there and stays there. */
 .message-box > .message-notes {
-  position: relative;
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column-reverse;
-  min-height: 3rem;
-  margin-bottom: var(--s-2);
-  overflow-y: auto;
-}
-
-.message-notes > div {
   display: grid;
-  flex: none;
   gap: var(--s-2);
+  margin-bottom: var(--s-2);
 }
 
-.message-box > .message-notes:has(> div:empty) {
+.message-box > .message-notes:empty {
   display: none;
 }
 
@@ -3464,6 +3448,8 @@ code,
  * and whole in the conversation's column. */
 .cut-text {
   display: -webkit-box;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
