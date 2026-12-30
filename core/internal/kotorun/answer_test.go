@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotostore"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 )
 
 // testSettings are the store settings of a made-up session, read from a file
@@ -87,6 +91,46 @@ func TestAnswerNeedPassesTheFilesSettingsAndNothingOfBunkis(t *testing.T) {
 	}, "\n")
 	// The two are compared, not printed: a host's own settings can be credentials.
 	if string(res.Stdout) != want {
+		t.Error("koto got other settings than the file's own")
+	}
+}
+
+// ownEnv has this package's test binary run an answer from the environment
+// TestAnswerNeedKeepsItsOwnEnvironmentToItself gave it.
+const ownEnv = "BUNKI_TEST_OWN_ENVIRONMENT"
+
+// bunki-core's own environment can hold a store's settings, when it was started
+// from inside a session, and an entry with no "=" in it. Neither reaches koto,
+// and neither is printed.
+func TestAnswerNeedKeepsItsOwnEnvironmentToItself(t *testing.T) {
+	const loose, own = "made-up-loose-entry", "made-up-own-secret"
+	if os.Getenv(ownEnv) == "" {
+		again := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+		// os/exec passes an entry without a "=" on as it is.
+		again.Env = append(os.Environ(), ownEnv+"=1", loose, "KOTO_SESSION_CLOUD_SECRET_KEY="+own)
+		// What it printed isn't repeated: it can hold the rest of the environment.
+		if out, err := again.CombinedOutput(); err != nil || string(out) != "PASS\n" {
+			t.Errorf("the run ended with %v and %d bytes of output, want none but that it passed", err, len(out))
+		}
+		return
+	}
+	held := func(env []string, s string) bool {
+		return slices.ContainsFunc(env, func(kv string) bool { return strings.Contains(kv, s) })
+	}
+	all := syscall.Environ()
+	if !held(all, loose) || !held(all, own) {
+		t.Fatal("the environment doesn't hold the two made-up entries")
+	}
+	for name, env := range map[string][]string{"niwa's": niwarun.Env(all, []string{"/opt/bin"}), "koto's": Env(all, []string{"/opt/bin"})} {
+		if held(env, loose) || held(env, own) {
+			t.Errorf("%s environment holds a made-up entry of bunki-core's own", name)
+		}
+	}
+	res, _, err := answer(context.Background(), t, "env\n", "Yes")
+	if err != nil || res.ExitCode != 0 {
+		t.Fatal("koto's stand-in didn't run")
+	}
+	if out := string(res.Stdout); !strings.Contains(out, "made-up-secret") || strings.Contains(out, loose) || strings.Contains(out, own) {
 		t.Error("koto got other settings than the file's own")
 	}
 }
