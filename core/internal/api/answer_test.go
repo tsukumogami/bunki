@@ -256,6 +256,22 @@ func TestAnotherSessionsQuestionIsAnsweredWithItsOwnSettings(t *testing.T) {
 	}
 }
 
+// A session id that niwa wouldn't take names no session, even when a listed one has it: its
+// question gets no buttons, and a press on it sends nothing.
+func TestAnAskerWithAMalformedIDIsNotAnswered(t *testing.T) {
+	top, other := instanceWith(t, madeUpSettings), instanceWith(t, madeUpSettings)
+	for _, id := range []string{"a..b", "~a", "-a"} {
+		r := newAnswerRig(t, &answerKoto{raiser: "anchor-" + id}, map[string]string{"top": top, id: other})
+		if r.buttons() {
+			t.Errorf("%s: a question of a session with a malformed id has buttons", id)
+		}
+		rec := r.press()
+		if r.koto.sentCount() != 0 {
+			t.Errorf("%s: the press got %d %s and koto got %q, want nothing sent", id, rec.Code, rec.Body, r.koto.sent)
+		}
+	}
+}
+
 // The usual asker is a workflow in a worktree below the instance's folder.
 func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 	for _, c := range []struct {
