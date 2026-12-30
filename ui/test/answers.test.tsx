@@ -319,16 +319,18 @@ test("every button, row and link on every view changes its fill under the pointe
     assert.deepEqual(problems(sheet, cut), []);
     assert.deepEqual(problems(readSheet(`${css}\n:root ${own} .mark-knock {\n fill: var(--line);\n}`, "plant.css"), cut), ["under the pointer, a mark's knocked-out part isn't the fill under it", "pressed, a mark's knocked-out part isn't the fill under it"]);
   }
-  // No view above keeps a card for what came of an answer, so its question is drawn.
-  const kept = controls(
-    drawn(
-      <div className="answered-card">
-        <button className="ask-toggle" />
-      </div>,
-    ),
-  )[0]!;
-  assert.deepEqual(problems(sheet, kept), []);
-  assert.deepEqual(problems(readSheet(`${css}\n:root .answered-card .ask-toggle:enabled:hover {\n background: var(--hover);\n}`, "plant.css"), kept), ["under the pointer, it takes a fill", "pressed, it takes a fill"]);
+  // No view above keeps a card for what came of an answer, so its heading and question are drawn.
+  for (const kind of ["waiting-card-heading", "ask-toggle"]) {
+    const kept = controls(
+      drawn(
+        <div className="answered-card">
+          <button className={kind} />
+        </div>,
+      ),
+    )[0]!;
+    assert.deepEqual(problems(sheet, kept), []);
+    assert.deepEqual(problems(readSheet(`${css}\n:root .answered-card .${kind}:enabled:hover {\n background: var(--hover);\n}`, "plant.css"), kept), ["under the pointer, it takes a fill", "pressed, it takes a fill"], kind);
+  }
 });
 
 test("the rail's, the main area's, the filled and the removing button's looks are each their own pair", () => {
