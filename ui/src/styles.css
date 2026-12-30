@@ -3123,6 +3123,11 @@ code,
   gap: var(--s-3);
 }
 
+/* What it should do is the form's main part, with more room under it. */
+.new-task-form:not(.make-form) > .new-task-field:first-child {
+  margin-bottom: 5px;
+}
+
 .make-form {
   margin-top: var(--s-4);
 }
@@ -3145,6 +3150,21 @@ code,
   box-sizing: border-box;
   padding: 7px 10px;
   border-radius: var(--r-6);
+}
+
+/* The browser gives a select no line height, so its height is said here. */
+.new-task-field select {
+  height: 36px;
+}
+
+/* The browser would fade it while a start is asked for, and not the boxes. */
+.new-task-field select:disabled {
+  opacity: 1;
+}
+
+.new-task-field textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
 }
 
 .new-task button {
@@ -3207,17 +3227,37 @@ code,
   margin-top: var(--s-2);
 }
 
-/* In the form the gaps between its parts are the grid's. */
-.new-task-form .notice,
-.new-task-form .notice p {
+/*
+ * Messages stand 12 pixels apart, and the lines of one message 6. One right
+ * under the title stands where the line there would. In the form the gaps
+ * between its parts are the grid's.
+ */
+.new-task .notice,
+.new-task .notice p {
   margin: 0;
+}
+
+.new-task > .notice ~ .notice,
+.new-task > .notice ~ .new-task-more,
+.new-task > .new-task-form ~ .notice {
+  margin-top: var(--s-3);
+}
+
+.new-task .notice * ~ p,
+.new-task .notice * ~ .github-fix,
+.new-task .notice * ~ .make-repos {
+  margin-top: 6px;
 }
 
 .new-task-form .not-finished,
 .github-notice {
   display: grid;
-  gap: var(--s-1);
   justify-items: start;
+}
+
+/* A button under a message's lines. */
+.new-task .not-finished button {
+  margin-top: 10px;
 }
 
 .new-task .detail {
@@ -3226,8 +3266,10 @@ code,
 }
 
 .unreadable-records {
+  display: grid;
+  gap: var(--s-3);
   list-style: none;
-  margin: var(--s-4) 0;
+  margin: var(--s-3) 0 0;
   padding: 0;
 }
 
@@ -3251,11 +3293,11 @@ code,
 
 .make-trust input {
   margin: 0;
-  padding: 0;
 }
 
+/* It goes with its box, so it takes back the gap the form puts between parts. */
 .make-trust-help {
-  margin: 0;
+  margin: calc(-1 * var(--s-3)) 0 0;
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
@@ -3293,6 +3335,72 @@ code,
 
 .make-state {
   color: var(--ink-2);
+}
+
+/*
+ * A workspace that isn't finished. What the page says about it, its
+ * repositories and its buttons stand 12 pixels apart, and what belongs to one
+ * repository is one message: its lines 6 apart, and Retry 10 under them, or
+ * beside the name when there are none.
+ */
+.make-view > .notice,
+.record-view .make-repos,
+.make-dismiss {
+  margin: var(--s-3) 0 0;
+}
+
+.make-view > .notice ~ .make-steps,
+.record-view > button {
+  margin-top: var(--s-3);
+}
+
+.make-dismiss p {
+  margin: 0;
+}
+
+.make-repo .make-retry {
+  margin-top: 0;
+}
+
+/*
+ * The room between the state's word and a Retry beside it, not one under lines
+ * of its own. It's the word's, so a Retry that wraps isn't indented.
+ */
+.make-repo:has(.make-retry) > .make-state {
+  margin-right: var(--s-2);
+}
+
+.make-repo:has(.make-retry):has(> p) > .make-state {
+  margin-right: 0;
+}
+
+.make-dismiss button,
+.make-repo p ~ .make-retry {
+  margin-top: 10px;
+}
+
+.new-task .make-repo > p {
+  margin: 6px 0 0;
+}
+
+.new-task .make-repo > .notice {
+  margin-top: var(--s-3);
+}
+
+/* One with more than its first line stands apart from those beside it. */
+.make-repo:has(p),
+.make-repo:has(button) {
+  margin: var(--s-3) 0;
+}
+
+.make-repo:has(p):last-child,
+.make-repo:has(button):last-child {
+  margin-bottom: 0;
+}
+
+/* In a message the list is one of its lines, and has the room of one. */
+.notice .make-repo:has(p):first-child {
+  margin-top: 0;
 }
 
 /*
@@ -3392,8 +3500,15 @@ code,
   white-space: nowrap;
 }
 
-.chooser-make {
+.chooser .notice {
+  margin: 0 0 var(--s-3);
+}
+
+.chooser-list ~ .chooser-make {
   margin-top: var(--s-3);
+}
+
+.chooser-make {
   padding: 5px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-2);
@@ -4039,6 +4154,101 @@ code,
 .press-cover {
   position: fixed;
   z-index: 7;
+}
+
+/*
+ * A question's choices and the tick boxes for making a workspace: the page's
+ * colours in the browser's size and place, so nothing around one moves. Under
+ * the pointer and while pressed, the edge and the fill both change. The mark is
+ * a box in the control's own ink. Under forced colours the browser draws its own.
+ */
+.question-option input,
+.make-trust input {
+  position: relative;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  appearance: none;
+}
+
+.question-option input[type="radio"] {
+  border-radius: var(--r-5);
+}
+
+/* Nothing draws this box until a chosen one gives it its content. */
+.question-option input::before,
+.make-trust input::before {
+  position: absolute;
+  inset: 0;
+}
+
+.question-option input:checked::before,
+.make-trust input:checked::before {
+  background: currentColor;
+  clip-path: polygon(15% 50%, 28% 37%, 42% 52%, 73% 19%, 86% 32%, 42% 78%);
+  content: "";
+}
+
+.question-option input[type="radio"]:checked::before {
+  inset: 3px;
+  border-radius: var(--r-1);
+  clip-path: none;
+}
+
+.question-option input:enabled:hover,
+.make-trust input:enabled:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.question-option input:enabled:active,
+.make-trust input:enabled:active {
+  border-color: var(--accent);
+  background: var(--press);
+}
+
+.question-option input:checked,
+.make-trust input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.question-option input:checked:enabled:hover,
+.make-trust input:checked:enabled:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+.question-option input:checked:enabled:active,
+.make-trust input:checked:enabled:active {
+  border-color: var(--accent-press);
+  background: var(--accent-press);
+}
+
+.question-option input:disabled,
+.make-trust input:disabled {
+  background: var(--sunken);
+}
+
+.question-option input:checked:disabled,
+.make-trust input:checked:disabled {
+  border-color: var(--ink-3);
+  background: var(--ink-3);
+  color: var(--surface);
+}
+
+@media (forced-colors: active) {
+  .question-option input,
+  .make-trust input {
+    appearance: auto;
+  }
+
+  .question-option input:checked::before,
+  .make-trust input:checked::before {
+    content: none;
+  }
 }
 
 /*
