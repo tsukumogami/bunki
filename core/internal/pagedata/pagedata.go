@@ -212,7 +212,8 @@ var DispatchRoles = []string{DispatchRoleDirector, DispatchRoleManager, Dispatch
 // Wait is what a Waiting task waits on: the kind of wait, and whether
 // bunki-core holds the session's permission request, so the page shows its
 // card rather than a hand-off notice. Tool is the name of the tool that request
-// is for, and nothing else of the request; it's empty when bunki-core holds none.
+// is for, and nothing else of the request; it's empty when bunki-core holds none,
+// and when what it holds is a question of a session it runs itself.
 type Wait struct {
 	Kind string `json:"kind"`
 	Card bool   `json:"card"`

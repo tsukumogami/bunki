@@ -601,34 +601,44 @@ export function goesOnSentence(open: readonly WaitItem[], ctx: WaitContext): str
   return after === undefined ? undefined : cutLine(`Goes on by itself ${after}.`);
 }
 
-// stillOn is an unmet need item with only the questions it's still on. It may
-// name several, some of them answered: when the wait read lists any of them as
-// open, those are the ones it's on, and else all it names. koto lists the open
-// questions of the session's run that were raised with a kind, so one it leaves
-// out is closed, whatever an older needs answer says of it, or was raised without
-// a kind and may be open. The count doesn't depend on this: a question the needs
-// answer has as the person's stays counted at the session that raised it.
-function stillOn(item: WaitItem, doc: WaitDoc): WaitItem {
-  if (item.kind !== "need" || !unmet(item)) {
-    return item;
+// answered says that koto's wait has a question of the person's as closed while an
+// older needs answer still has it. Beside a wait koto lists every open question of
+// the session's run that was raised with a kind, and only those have choices. Of
+// a question without choices, or one for somebody else, the list says nothing.
+function answered(id: string, doc: WaitDoc, needs: NeedsByTop | undefined): boolean {
+  const asked = needText(id, needs);
+  return asked !== undefined && asked.choices.length > 0 && doc.needs !== undefined && !doc.needs.some((n) => n.identity === id);
+}
+
+// withoutAnswered is a wait answer whose unmet need items don't name the person's
+// answered questions beside others they're still on. An item that names nothing
+// else keeps them until the needs answer says they're settled. The count doesn't
+// go by this: a question stays counted as long as the needs answer has it.
+function withoutAnswered(doc: WaitDoc, needs: NeedsByTop | undefined): WaitDoc {
+  if (doc.wait === null || doc.wait === undefined) {
+    return doc;
   }
-  const open = (item.needs ?? []).filter((id) => doc.needs?.some((n) => n.identity === id));
-  return open.length > 0 ? { ...item, needs: open } : item;
+  const items = doc.wait.items.map((item) => {
+    const left = item.needs?.filter((id) => !answered(id, doc, needs)) ?? [];
+    return item.kind === "need" && unmet(item) && left.length > 0 ? { ...item, needs: left } : item;
+  });
+  return { ...doc, wait: { ...doc.wait, items } };
 }
 
-// withStillOn is a wait answer whose need items name only what they're still on.
-function withStillOn(doc: WaitDoc): WaitDoc {
-  return doc.wait === null || doc.wait === undefined ? doc : { ...doc, wait: { ...doc.wait, items: doc.wait.items.map((i) => stillOn(i, doc)) } };
-}
-
-// neededBy is koto's identity for each question a wait is still on (stillOn).
+// neededBy is koto's identity for each question a wait is still on. An item may
+// name several, some of them answered: when the wait read lists any of them as
+// open, those are the ones it's on, and else all it names.
 export function neededBy(given: WaitRead | undefined): string[] {
   const read = given?.state === "failed" ? given.last : given;
   if (read?.state !== "read") {
     return [];
   }
-  const { doc } = read;
-  return (doc.wait?.items ?? []).filter((i) => i.kind === "need" && unmet(i)).flatMap((i) => stillOn(i, doc).needs ?? []);
+  const { wait, needs } = read.doc;
+  return (wait?.items ?? []).filter((i) => i.kind === "need" && unmet(i)).flatMap((i) => {
+    const named = i.needs ?? [];
+    const open = named.filter((id) => needs?.some((n) => n.identity === id));
+    return open.length > 0 ? open : named;
+  });
 }
 
 // itemWords are one item's words, as its line reads when it leads.
@@ -838,7 +848,7 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
   if (read.state !== "read") {
     return { kind: "cant_tell", line: CANT_TELL };
   }
-  const doc = withStillOn(read.doc);
+  const doc = withoutAnswered(read.doc, ctx.needs);
   switch (doc.status) {
     case "update_koto":
       return { kind: "cant_tell", line: CANT_TELL_UPDATE };

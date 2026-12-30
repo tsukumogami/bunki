@@ -65,8 +65,9 @@ permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says, and `tool` is the name of the tool the
 request is for. Nothing else of the request goes into the mark: its command, paths and
 arguments are in the card alone. When the next request is held between the marks and the
-cards of one look, the marks are worked out again (`Changed` in `Server.own`), so the feed
-never names one request's tool beside another's card.
+cards of one look, the marks are worked out again (`Changed` in `Server.own`, at most
+`maxGathers` times a look), so the feed doesn't name one request's tool beside another's
+card.
 
 ## Two ways in, and looks that overlap
 

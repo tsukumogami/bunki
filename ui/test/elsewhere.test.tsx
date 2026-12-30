@@ -47,6 +47,11 @@ function mine(identity: string, text: string, by = "asker"): Need {
   return { identity, need_kind: "ask", text, shortened: false, notify_text: text, choices: [], age_seconds: 60, raised_by: { name: `anchor-${by}`, task_id: by } };
 }
 
+// typed is a question raised with a kind, the only ones that have choices.
+function typed(need: Need): Need {
+  return { ...need, choices: [{ label: "Green", label_shortened: false, meaning: "", meaning_shortened: false }] };
+}
+
 function answer(id: string, over: Partial<Needs> = {}): NeedsResult {
   return { ok: true, value: { schema: "bunki.needs/v1", task_id: id, status: "ok", needs: [], unread: false, ...over } };
 }
@@ -247,15 +252,16 @@ test("one item with a question to the person and one to another session is the p
 });
 
 test("once the person's question in an item is settled, the other session it names is all the page says", () => {
-  const both = { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour", "reader")] };
+  const both = { ...elsewhere(toKeeper), needs: [typed(mine(COLOUR, "Pick a colour", "reader"))] };
   const settled = { ...elsewhere(toKeeper), settled: [COLOUR] };
-  // What koto's wait lists as open: both, or only the one for port-keeper.
-  for (const open of [[COLOUR, PORT], [PORT]]) {
+  // What koto's wait lists as open. It has the question for port-keeper only when
+  // that one was the person's first and was handed on.
+  for (const open of [[COLOUR], [COLOUR, PORT], [], [PORT]]) {
     for (const state of ["armed", "no signal"] as const) {
       const why = `${state}, ${open.length} listed as open`;
       const before = drawn([asks(COLOUR, PORT)], both, state, false, "port-keeper", false, open);
       assert.deepEqual(before.rail.waiting.ids, ["reader"], `${why}: the one that asked is counted`);
-      if (open.length === 2) {
+      if (open.includes(COLOUR)) {
         assert.deepEqual(before.header, state === "armed" ? [] : ["Waiting on you: Ask Pick a colour"], `${why}: an armed one has its line alone`);
         assert.equal(before.wait.line, state === "armed" ? "Waiting on your answer to read-logs" : "Waiting on you: Ask Pick a colour, but nothing will wake it", why);
       } else {
@@ -265,7 +271,8 @@ test("once the person's question in an item is settled, the other session it nam
         assert.ok(before.row.startsWith(state === "armed" ? "Goes on by itself when port-keeper answers. " : "Waiting on port-keeper, but nothing will wake it. "), before.row);
       }
 
-      const after = drawn([asks(COLOUR, PORT)], settled, state, false, "port-keeper", false, [PORT]);
+      // The needs answer is the newer one: the wait may still list the person's as open.
+      const after = drawn([asks(COLOUR, PORT)], settled, state, false, "port-keeper", false, open);
       assert.equal(after.wait.line, state === "armed" ? "Waiting on port-keeper" : "Waiting on port-keeper, but nothing will wake it", why);
       assert.ok(after.row.startsWith(state === "armed" ? "Goes on by itself when port-keeper answers. " : "Waiting on port-keeper, but nothing will wake it. "), after.row);
       assert.deepEqual(after.header, ["Waiting on port-keeper"], why);
@@ -276,15 +283,28 @@ test("once the person's question in an item is settled, the other session it nam
 });
 
 test("a person's question koto's wait doesn't list is still counted at the session that raised it", () => {
-  // koto lists only questions raised with a kind, so this one can still be open.
-  for (const state of ["armed", "no signal"] as const) {
-    const page = drawn([asks(COLOUR, PORT)], { ...elsewhere(toKeeper), needs: [mine(COLOUR, "Pick a colour")] }, state, false, "port-keeper", false, [PORT]);
-    assert.deepEqual(page.rail.waiting.ids, ["asker"], state);
-    assert.equal(page.wait.mark, "waiting", state);
-    assert.equal(page.wait.line, "Waiting on you: Ask Pick a colour", state);
-    assert.match(page.row, /^Asks you a question\./, state);
-    assert.deepEqual(page.header, ["Waiting on port-keeper"], state);
+  // koto lists only questions raised with a kind, so one without choices can still be
+  // open. One with choices is answered, and counts until the needs answer says so.
+  const colour = mine(COLOUR, "Pick a colour");
+  for (const [asked, items] of [[colour, ["Waiting on you: Ask Pick a colour"]], [typed(colour), ["Waiting on port-keeper"]]] as const) {
+    for (const state of ["armed", "no signal"] as const) {
+      for (const open of [[], [PORT]]) {
+        const why = `${state}, ${asked.choices.length} choices, ${open.length} listed as open`;
+        const page = drawn([asks(COLOUR, PORT)], { ...elsewhere(toKeeper), needs: [asked] }, state, false, "port-keeper", false, open);
+        assert.deepEqual(page.rail.waiting.ids, ["asker"], why);
+        assert.equal(page.wait.mark, "waiting", why);
+        assert.equal(page.wait.line, "Waiting on you: Ask Pick a colour", why);
+        assert.match(page.row, /^Asks you a question\./, why);
+        assert.deepEqual(page.header, items, why);
+      }
+    }
   }
+});
+
+test("the person's answered question alone in an item keeps its words until the needs answer drops it", () => {
+  const page = drawn([asks(COLOUR)], { needs: [typed(mine(COLOUR, "Pick a colour"))] });
+  assert.deepEqual(page.header, ["Waiting on you: Ask Pick a colour"]);
+  assert.deepEqual(page.rail.waiting.ids, ["asker"]);
 });
 
 test("a question to another session leads one nobody can say the addressee of", () => {

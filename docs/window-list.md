@@ -568,7 +568,7 @@ and otherwise that it asks for permission.
 
 - test: `ui/test/waitingcount.test.tsx` "the row's card, Overview and the Waiting screen say what a permission is for, and follow the next request" 853d0763d683
 - test: `core/internal/api/watched_test.go` "TestAWaitNamesTheToolAlone" 564be5b20583
-- test: `ui/test/elsewhere.test.tsx` "once the person's question in an item is settled, the other session it names is all the page says" 66efbf3c2f23
+- test: `ui/test/elsewhere.test.tsx` "once the person's question in an item is settled, the other session it names is all the page says" 4904bf947e30
 - test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
 - test: `ui/test/elsewhere.test.tsx` "the conversation's list names the session a question waits on" f869f9441ffc
 - test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6

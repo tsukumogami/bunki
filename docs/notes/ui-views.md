@@ -99,12 +99,14 @@ waits on nobody, so it leads no line, and the conversation's list has it as "Que
 (done)". Neither list is ever counted, drawn as a card or sent as a notification.
 A partial answer that names a kept question in either takes it out of the
 person's (`merged` in `ui/src/needsPoll.ts`); one it merely leaves out stays.
-An item can name several questions. While koto's wait lists any of them as open, the
-words come from those alone (`stillOn` in `ui/src/waits.ts`). koto lists the open
-questions of the session's run that were raised with a `need_kind`, so another is
-closed, even if an older needs answer still has it, or was raised without one and may be
-open. A question the needs answer has as the person's is counted either way, at the
-session that raised it, and that session's line reads Waiting on you.
+An item can name several questions, and keeps naming them all until each is closed.
+Beside a wait koto lists every open question of the session's run that was raised with a
+`need_kind`. Only those have choices, and they go to a person. So one the needs answer
+has as the person's, with choices, that koto's list lacks is answered, and the words
+come from the item's other questions (`withoutAnswered` in `ui/src/waits.ts`). The list
+says nothing of a question to another session or of one without choices, so neither is
+left out for being missing from it. The count goes by the needs answer alone: such a
+question stays counted at the session that raised it until that answer drops it.
 
 What couldn't be read puts a plus after the number, "2+", or "0+" with nobody
 found, and a sentence for each reason goes in the button's name and hover text,

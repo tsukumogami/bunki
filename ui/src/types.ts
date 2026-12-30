@@ -16,7 +16,8 @@ export type WaitKind = "permission" | "question" | "dialog";
 
 // Wait is what a Waiting task waits on; card is true while bunki holds the
 // session's permission request, so the conversation shows its card. tool is the
-// name of the tool that request is for, absent when bunki holds none.
+// name of the tool that request is for, absent when bunki holds none and when what
+// it holds is a question of a session it runs itself.
 export interface Wait {
   kind: WaitKind;
   card: boolean;
