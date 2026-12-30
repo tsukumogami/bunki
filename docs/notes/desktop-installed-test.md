@@ -13,7 +13,10 @@ tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
 opens the session list with one bunki-core; with Claude Code signed out, where
 the band shows and a start still goes through, until "Check again" on the band
-clears it; with a stand-in `gh` first on the launch
+clears it; in the smallest window with a conversation open, where four missing tools,
+and then the four longest items, put into the page's own read of the workspaces, make
+the band scroll and leave Send whole, while one item, or four in a window with room,
+don't; with a stand-in `gh` first on the launch
 PATH that exits 1, where picking a kind that opens a pull request shows the
 GitHub notice and Start still starts it, and then exits 0, where the next
 start shows none; and through the failure cases (the

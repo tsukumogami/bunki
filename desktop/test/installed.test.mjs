@@ -132,7 +132,8 @@ import { chromium } from "playwright-core";
 // core.ts uses only erasable TypeScript, so Node runs it as npm test does.
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
 // So does toolcheck.ts, which has the sentences the app writes on the setup line.
-import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
+import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE, toSetupLine } from "../src/shared/toolcheck.ts";
+import { MIN_SIZE } from "../src/shared/windows.ts";
 import { answerWithTree, DEEP_NAMES, deepRows, mustShow } from "./deepnames.mjs";
 import { pressUntilClosed } from "./pressclose.mjs";
 import { waitOrReport, watchListReads, windowReport } from "./windowreport.mjs";
@@ -858,6 +859,82 @@ test("Check again on the band says when it found the same answer, and clears the
   const answer = JSON.parse(await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" }));
   assert.equal(answer.result, "started", JSON.stringify(answer));
   assert.equal(pgrep("bunki-core"), cores, "bunki-core was restarted");
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The page's own tests lay nothing out. The items are the app's own words for each
+// set, put into the answer the page reads, since with those tools really gone there
+// would be no session to open.
+test("in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll", async (t) => {
+  const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  setSignIn(tools, 1);
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const cdp = await win.context().newCDPSession(win);
+  const size = (width, height) => cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await size(MIN_SIZE.width, MIN_SIZE.height);
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await pressWhenStill(task);
+  await win.locator(".main .conversation .message-send").waitFor({ state: "visible", timeout: 10_000 });
+  const band = win.locator(".setup-band");
+  const items = band.locator(".setup-item");
+  await band.locator("button.setup-check").waitFor({ state: "visible", timeout: 10_000 });
+
+  const stands = () =>
+    win.evaluate(() => {
+      const send = document.querySelector(".message-send").getBoundingClientRect();
+      const main = document.querySelector(".main").getBoundingClientRect();
+      const over = document.querySelector(".setup-band");
+      const hit = document.elementFromPoint(send.x + send.width / 2, send.y + send.height / 2);
+      return {
+        whole: send.bottom <= main.bottom && main.bottom <= window.innerHeight && hit !== null && hit.closest(".message-send") !== null,
+        hidden: over.scrollHeight - over.clientHeight,
+        send: send.bottom,
+        main: main.bottom,
+        band: over.getBoundingClientRect().height,
+      };
+    });
+  const check = async (what, scrolls) => {
+    const at = await stands();
+    assert.ok(at.whole, `${what}: Send isn't whole in the window: ${JSON.stringify(at)}`);
+    assert.equal(at.hidden > 1, scrolls, `${what}: the band ${scrolls ? "doesn't scroll" : "scrolls"}: ${JSON.stringify(at)}`);
+  };
+  assert.equal(await items.count(), 1);
+  await check("one item in the smallest window", false);
+
+  const tools4 = (names, problem) => names.map((name) => ({ name, problem, minimum: "0.99.0" }));
+  const sets = [
+    ["four missing tools", { tools: tools4(["niwa", "koto", "shirabe", "claude"], "missing") }],
+    ["the four longest items", { tools: tools4(["koto", "shirabe"], "too-old"), plugin: { problem: "unreadable" }, signIn: "missing" }],
+  ];
+  await win.evaluate(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const path = new URL(typeof input === "string" ? input : (input.url ?? String(input)), window.location.href).pathname;
+      const answer = await real(input, init);
+      if (!answer.ok || path !== "/api/workspaces" || (init?.method ?? "GET") !== "GET") {
+        return answer;
+      }
+      const doc = { ...(await answer.json()), setup: window.setupStandIn };
+      return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+  });
+  for (const [what, report] of sets) {
+    const setup = JSON.parse(toSetupLine(report)).items;
+    assert.equal(setup.length, 4, what);
+    await size(MIN_SIZE.width, MIN_SIZE.height);
+    await win.evaluate((made) => {
+      window.setupStandIn = made;
+    }, setup);
+    await band.locator("button.setup-check").click();
+    await items.filter({ hasText: setup[0].sentence }).waitFor({ state: "visible", timeout: 15_000 });
+    await band.locator(".setup-checked").waitFor({ state: "attached", timeout: 15_000 });
+    assert.equal(await items.count(), 4, what);
+    await check(`${what} in the smallest window`, true);
+    await size(1280, 1000);
+    await check(`${what} in a window with room`, false);
+  }
   await closeAndCheckGone(t, app, exited);
 });
 
