@@ -604,7 +604,8 @@ export function goesOnSentence(open: readonly WaitItem[], ctx: WaitContext): str
 // answered says that koto's wait has a question of the person's as closed while an
 // older needs answer still has it. Beside a wait koto lists every open question of
 // the session's run that was raised with a kind, and only those have choices. Of
-// a question without choices, or one for somebody else, the list says nothing.
+// a question without choices, or one put straight to another session, the list
+// says nothing.
 function answered(id: string, doc: WaitDoc, needs: NeedsByTop | undefined): boolean {
   const asked = needText(id, needs);
   return asked !== undefined && asked.choices.length > 0 && doc.needs !== undefined && !doc.needs.some((n) => n.identity === id);
@@ -625,9 +626,10 @@ function withoutAnswered(doc: WaitDoc, needs: NeedsByTop | undefined): WaitDoc {
   return { ...doc, wait: { ...doc.wait, items } };
 }
 
-// neededBy is koto's identity for each question a wait is still on. An item may
-// name several, some of them answered: when the wait read lists any of them as
-// open, those are the ones it's on, and else all it names.
+// neededBy is koto's identity for the questions that say whose answer a wait needs.
+// An item may name several, some of them answered: when the wait read lists any of
+// them as open, it's those, and else all it names. An open one raised without a
+// kind is never listed, so beside a listed one it's left out here.
 export function neededBy(given: WaitRead | undefined): string[] {
   const read = given?.state === "failed" ? given.last : given;
   if (read?.state !== "read") {

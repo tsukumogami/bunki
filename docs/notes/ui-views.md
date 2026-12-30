@@ -104,7 +104,7 @@ Beside a wait koto lists every open question of the session's run that was raise
 `need_kind`. Only those have choices, and they go to a person. So one the needs answer
 has as the person's, with choices, that koto's list lacks is answered, and the words
 come from the item's other questions (`withoutAnswered` in `ui/src/waits.ts`). The list
-says nothing of a question to another session or of one without choices, so neither is
+says nothing of a question put straight to another session or of one without choices, so neither is
 left out for being missing from it. The count goes by the needs answer alone: such a
 question stays counted at the session that raised it until that answer drops it.
 
