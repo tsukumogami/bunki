@@ -69,6 +69,10 @@ export const NOUNS_TOO: readonly Verb[] = [
 // well: "Ran the import tests" is, and "Installed the dependencies" isn't.
 const TRUE_IF_FAILED = new Set(["Check", "Run", "Look", "Wait", "Compare", "Try", "Inspect", "Test", "Watch", "Search"]);
 
+// CLAIMS finds a failed command's description where one of those would still say that
+// it worked: "Checked out the branch", "Checked in the change", "Tested that it builds".
+const CLAIMS = /^(?:Check (?:out|in|off)|[A-Z][a-z]+ that)\b/;
+
 const SMALL = new Set("the a an all every each both its this that these those whether what which how where one two three".split(" "));
 
 const plain = new Map(VERBS.map((verb) => [verb[0], verb]));
@@ -95,7 +99,7 @@ const GOES_ON = /[.:&|?!\u2026]\s+\S|\s(?:-{1,3}|[\u2013/+]|[-=]+>)\s|\s[([]|[\u
 export function turned(about: string, to: "past" | "failed" | "now"): string {
   const [, word = "", rest = ""] = /^([A-Z][a-z]+) (\S.*)$/s.exec(about) ?? [];
   const verb = plain.get(word) ?? (SMALL.has(/^\S+/.exec(rest)?.[0] ?? "") ? nounsToo.get(word) : undefined);
-  if (to === "failed" && !TRUE_IF_FAILED.has(word)) {
+  if (to === "failed" && (!TRUE_IF_FAILED.has(word) || CLAIMS.test(about))) {
     return about;
   }
   if (verb === undefined || GOES_ON.test(rest) || [...rest.matchAll(NEXT)].some(([, next = ""]) => mayBeVerb(next))) {

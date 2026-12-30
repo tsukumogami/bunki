@@ -179,6 +179,17 @@ test("a command that failed never says that it worked", () => {
   assert.equal(row("Install the dependencies", "failed"), "Install the dependencies");
   assert.equal(row("Make sure the page builds", "failed"), "Make sure the page builds");
   assert.equal(row("Check the log and list the files", "failed"), "Check the log and list the files");
+  for (const [about, past] of [
+    ["Check out the release branch", "Checked out the release branch"],
+    ["Check in the change", "Checked in the change"],
+    ["Check off the last step", "Checked off the last step"],
+    ["Check that the page builds", "Checked that the page builds"],
+    ["Test that the page builds", "Tested that the page builds"]
+  ] as const) {
+    assert.equal(row(about, "failed"), about);
+    assert.equal(row(about, "done"), past);
+  }
+  assert.equal(row("Check outdated packages", "failed"), "Checked outdated packages");
 });
 
 test("an agent's description and another tool's stay as written", () => {

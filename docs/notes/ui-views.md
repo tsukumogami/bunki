@@ -748,10 +748,11 @@ notice when it comes (`show` in `useReadingPlace`, below). Between them a column
 (`.conversation-column`, a Tab stop named by the session's name, so the keys that
 scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
-draws itself (`.conversation-own`), the whole reason of a refusal while it's shown, the
-list of what the session waits for (`WaitItems`), then the permission card, the question card
+draws itself (`.conversation-own`), the line for what the session does now (`WorkingLine`),
+the whole reason of a refusal while it's shown, the list of what the session waits for (`WaitItems`), then the permission card, the question card
 or the hand-off notice. A card is always last, and stays where it is on the screen when
-what stands between the messages and it comes, changes or goes. The main region never scrolls while a conversation
+the reason or the list comes, changes or goes. The working line isn't counted in that yet: when
+it goes, a card partly in view can move by a line for someone scrolled up. The main region never scrolls while a conversation
 shows: the box takes at most 50 percent of the conversation's height,
 and a notice of a start over it 40 percent of the main area, and each scrolls when it
 needs more. The lines take the height they need. In a window too low for the longest of
@@ -999,7 +1000,7 @@ word of a command's: "Run the import tests" says "Ran" in the row once the comma
 finished or failed, and "Running" in the working line. `ui/src/commandVerbs.ts` lists
 the verbs with both forms, and says when one stays as written. A failed command's
 description also stays when the past would say that it worked, as in "Installed the
-dependencies". The working line also
+dependencies" or "Checked out the branch". The working line also
 turns the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
 and it can't tell a description that reads the same ("Ran tests") from those.
 An agent at work says "Working" and one that ended well "Finished", where another call
