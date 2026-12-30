@@ -3785,7 +3785,7 @@ test("windows come back at their own size and place, on the screen, and maximize
     const how = await Promise.race([run.exited, sleep(5_000).then(() => "timeout")]);
     assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
   };
-  // The narrower window folds its list, so the rows are there and not seen.
+  // A list may be folded in the narrower window, its rows there and not seen.
   const ready = async (run) => {
     for (const root of roots) {
       await (await pageOn(run.app, root)).locator(".task-list li button.task").first().waitFor({ state: "attached", timeout: 10_000 });
