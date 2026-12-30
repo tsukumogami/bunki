@@ -32,9 +32,8 @@ export interface Draft {
 export interface OnItsWay {
   text: string;
   warnings: readonly Notice[];
-  // waits says it was sent to wait for the turn's end. bunki keeps that one itself and
-  // answers in a moment, so no line says it's being sent.
-  waits: boolean;
+  // late says the answer takes so long that a line shows the text meanwhile.
+  late: boolean;
 }
 
 // HeldWarning is a warning and the held text it's about, as it was sent.

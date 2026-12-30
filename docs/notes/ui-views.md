@@ -1218,11 +1218,15 @@ session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
 its own. A draft is the text, the text of a send still unanswered (`onItsWay`),
 and the warnings that belong to the text, such as why bunki handed it back.
 
-The box is empty from the press on. "Sending: " and the text stand over the field, where
-"Sent: " and the text do afterwards. A message sent to wait for the turn's end gets no such
-line (`waits` in `OnItsWay`): bunki-core keeps it without asking niwa and answers within a
-frame or two, and a line that comes and goes that fast can leave the conversation off its
-end. Whatever the box holds from then on is new, also
+The box is empty from the press on, and the focus goes from the arrow to the field. While
+the arrow is off it lets a press through to the place under it, so the second press of a
+double click leaves the focus there too. When no answer has come half a second after the
+press (`LINE_AFTER_MS`), "Sending: " and the text stand over the field until it does, where
+"Sent: " and the text do afterwards. Before that the text is in neither place, on purpose:
+most answers come within a few frames, and a line that comes and goes that fast moves the
+conversation twice and can leave it off its end. The draft keeps the text from the press
+on, and a screen reader hears "Sending" from then on. That holds for every kind of send,
+since the session can turn busy, or stop being busy, after the page last read it. Whatever the box holds from then on is new, also
 the same words again. So no comparison of texts decides what's in the box: a message
 that was delivered or held changes nothing there (`answered` in `MessageBox.tsx`). Any
 other answer, a refused credential too, puts the sent text in front of what was typed

@@ -146,6 +146,10 @@ export function withText(current: string, text: string): string {
   return current.trim() === "" ? text : `${current}\n\n${text}`;
 }
 
+// Most answers come within a moment, and a line that comes and goes that fast only
+// moves the conversation. So it says what's being sent once a send takes this long.
+const LINE_AFTER_MS = 500;
+
 // inFront puts text before what was typed since a send's press, a blank line
 // between, or alone into an empty box.
 function inFront(d: Draft, text: string): Pick<Draft, "text" | "ahead"> {
@@ -163,8 +167,8 @@ export function handedBack(d: Draft, text: string): Partial<Draft> {
 // pressed is the draft as its text goes out: the box is empty and takes the next
 // text. A warning that the message may have arrived holds for this try too, so
 // it goes with the text until that's delivered.
-function pressed(d: Draft, mode: SendMode): Partial<Draft> {
-  return { text: "", sending: true, onItsWay: { text: d.text, warnings: d.warnings.filter(mayHaveArrived), waits: mode === "hold" }, warnings: [] };
+function pressed(d: Draft): Partial<Draft> {
+  return { text: "", sending: true, onItsWay: { text: d.text, warnings: d.warnings.filter(mayHaveArrived), late: false }, warnings: [] };
 }
 
 // answered is the draft once its send has answered r. A message that was
@@ -353,12 +357,16 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     const sent = now.text;
-    drafts.change(taskId, (d) => pressed(d, mode));
+    drafts.change(taskId, (d) => pressed(d));
     setNotice(null);
     // The arrow is off from here on. Focus on it would be lost, so it goes to the field.
     if (field.current?.contains(document.activeElement) === true) {
       toField();
     }
+    // Not bound to the box: the line is due too when the session is opened again.
+    const late = setTimeout(() => {
+      drafts.change(taskId, (d) => (d.onItsWay === undefined ? {} : { onItsWay: { ...d.onItsWay, late: true } }));
+    }, LINE_AFTER_MS);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
     const next = afterSend(sent, r, mode);
     const left = r.result === "delivered" || r.result === "held";
@@ -366,6 +374,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       // The send isn't over before its text is back, so nothing else goes meanwhile.
       await drafts.whenComposed(taskId, "failed");
     }
+    clearTimeout(late);
     drafts.change(taskId, (d) => answered(d, r, next?.notice ?? null));
     if (next === null) {
       onRefused?.();
@@ -402,6 +411,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     },
     [drafts, taskId],
   );
+
+  // besideText is a press in the box beside its text and buttons. The whole box looks
+  // like the field, so the press goes to it.
+  const besideText = (e: MouseEvent<HTMLElement>) => {
+    if (e.target === e.currentTarget) {
+      e.preventDefault();
+      toField();
+    }
+  };
 
   // onKeyDown sends by Enter. One that ends an input method's composition, or
   // that a dead key waits for, belongs to the text; so does Enter with Shift or
@@ -514,6 +532,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   }, [drafts, taskId, text]);
 
+  // During a send the box is empty, but its line still has something to say.
   if (gone && text === "" && !sending) {
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
@@ -535,7 +554,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     ...(onItsWay?.warnings ?? []),
     ...warnings,
     ...(notice === null ? [] : [notice]),
-    ...(onItsWay === undefined || onItsWay.waits ? [] : [{ kind: "sending", text: onItsWay.text } as const]),
+    ...(onItsWay === undefined || !onItsWay.late ? [] : [{ kind: "sending", text: onItsWay.text } as const]),
   ];
   // Everything that comes and goes stands over the field, so the field and the
   // arrow keep their places as it does.
@@ -554,13 +573,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       <div
         className="message-field"
         ref={field}
-        onMouseDown={(e) => {
-          // The whole box looks like the field, so a press beside the text goes to it.
-          if (e.target === e.currentTarget) {
-            e.preventDefault();
-            e.currentTarget.querySelectorAll("textarea")[0]?.focus();
-          }
-        }}
+        onMouseDown={besideText}
       >
         <textarea
           id="message-text"
@@ -594,24 +607,26 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           rows={1}
         />
         {!isBlocked && (
-          <button
-            type="submit"
-            className="message-send"
-            title={arrowSays(turn)}
-            aria-label="Send"
-            disabled={!canSend(text, sending, lost)}
-            data-sending={sending ? "true" : undefined}
-            onClick={(e: MouseEvent) => {
-              // Without a modifier the form's own submit sends.
-              if (e.metaKey || e.ctrlKey) {
-                e.preventDefault();
-                void send(sendMode(turn, true));
-              }
-            }}
-            {...settles(`arrow:${taskId}`)}
-          >
-            <Icon name="send" />
-          </button>
+          // While the arrow is off, a press and the pointer reach this place under it.
+          <span className="message-send-place" title={arrowSays(turn)} onMouseDown={besideText}>
+            <button
+              type="submit"
+              className="message-send"
+              title={arrowSays(turn)}
+              aria-label="Send"
+              disabled={!canSend(text, sending, lost)}
+              onClick={(e: MouseEvent) => {
+                // Without a modifier the form's own submit sends.
+                if (e.metaKey || e.ctrlKey) {
+                  e.preventDefault();
+                  void send(sendMode(turn, true));
+                }
+              }}
+              {...settles(`arrow:${taskId}`)}
+            >
+              <Icon name="send" />
+            </button>
+          </span>
         )}
       </div>
       <div className="only-heard" role="status">
@@ -808,7 +823,7 @@ export function NoticeView({ notice }: { notice: Notice }) {
     case "sending":
       // No role: a screen reader hears "Sending" from the line under the field.
       return (
-        <div className="notice" key="sending">
+        <div className="notice">
           <Cut text={wordsOf(notice, null)} of={BEING_SENT} words />
         </div>
       );
