@@ -282,9 +282,11 @@ values. These things it doesn't hold, and the person who reads a change has to:
 
   What runs before the settings are read isn't covered: finding the asking session in
   the list, and working out how a folder is spelled. A line there can't print them, and
-  many of its branches are taken by none of these tests. Nor is what no answer runs,
-  such as `hostproc.Env`, which works when bunki-core starts. A
-  line sent to the system's log isn't found, by these tests or by `readonlycheck`.
+  many of its branches are taken by none of these tests. Nor is what no answer runs.
+  One of those has bunki-core's whole environment in hand, `hostproc.Env`, which makes
+  the environment of bunki's own sessions, and `TestEnvPrintsNothing` there takes each
+  of its branches and wants no output. The bunki-core that ships opens no such sessions
+  yet, and what carries that environment on from `Env` wasn't measured. A line sent to the system's log isn't found, by these tests or by `readonlycheck`.
 
   The `Result` `run`
   returns keeps the values behind `HoldsSetting`, which tells its caller only yes or
