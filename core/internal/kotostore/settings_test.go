@@ -212,6 +212,11 @@ func TestNoFileAndBadFile(t *testing.T) {
 	if _, err := Read(filepath.Join(t.TempDir(), "gone")); !errors.Is(err, ErrMissing) {
 		t.Errorf("no folder: %v", err)
 	}
+	if os.Geteuid() != 0 { // root opens it all the same
+		if _, err := Read(instance(t, fileOf(t, madeUp), 0)); !errors.Is(err, ErrMissing) {
+			t.Errorf("a file that can't be opened: %v, want ErrMissing", err)
+		}
+	}
 	for _, bad := range []string{"", "[]", `{"env": "made-up-secret"}`, `{"env": {"a": `} {
 		_, err := Read(instance(t, []byte(bad), 0o600))
 		if !errors.Is(err, ErrUnreadable) {
@@ -224,6 +229,47 @@ func TestNoFileAndBadFile(t *testing.T) {
 	big := append(fileOf(t, madeUp), make([]byte, maxFile)...)
 	if _, err := Read(instance(t, big, 0o600)); !errors.Is(err, ErrUnreadable) {
 		t.Errorf("a file over the limit: %v, want ErrUnreadable", err)
+	}
+}
+
+// The four methods that print a Settings give the fixed words and nothing else,
+// whatever store it holds and however fmt is asked. The digest of settings.go holds
+// them too, but somebody can renew that.
+func TestPrintsAsFixedWords(t *testing.T) {
+	const words = "store settings"
+	settings := map[string]Settings{"none": {}}
+	for name, env := range map[string]map[string]string{"cloud": madeUp, "local": {nameBackend: backendLocal}} {
+		s, err := Read(instance(t, fileOf(t, env), 0o600))
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings[name] = s
+	}
+	for name, s := range settings {
+		if s.String() != words {
+			t.Errorf("%s: String gives something else than the fixed words", name)
+		}
+		if s.GoString() != words {
+			t.Errorf("%s: GoString gives something else than the fixed words", name)
+		}
+		for _, flags := range []string{"", "+", "-", "#", " ", "0", "+#", "40", ".3", "8.3"} {
+			for verb := 'A'; verb <= 'z'; verb++ {
+				// fmt answers %T, %p and %w itself, and the signs between Z and a are no verbs.
+				if verb > 'Z' && verb < 'a' || strings.ContainsRune("Tpw", verb) {
+					continue
+				}
+				if form := "%" + flags + string(verb); fmt.Sprintf(form, s) != words {
+					t.Errorf("%s: Format gives something else than the fixed words for %s", name, form)
+				}
+			}
+		}
+		direct, err := s.MarshalJSON()
+		if err != nil || string(direct) != `"`+words+`"` {
+			t.Errorf("%s: MarshalJSON gives something else than the fixed words, quoted", name)
+		}
+		if b, err := json.Marshal(s); err != nil || string(b) != `"`+words+`"` {
+			t.Errorf("%s: a Settings in an answer is something else than the fixed words, quoted", name)
+		}
 	}
 }
 
@@ -256,7 +302,8 @@ func TestValuesNeverPrint(t *testing.T) {
 		}
 		out = append(out, string(b))
 	}
-	out = append(out, fmt.Errorf("wrapped: %v", s).Error())
+	// fmt asks Format for every form, so nothing above calls the last two.
+	out = append(out, fmt.Errorf("wrapped: %v", s).Error(), s.String(), s.GoString())
 	for _, bad := range [][]byte{
 		fileOf(t, with(map[string]string{nameRegion: "-"})),
 		append(fileOf(t, madeUp), "made-up-secret"...),
