@@ -256,6 +256,20 @@ func TestAnotherSessionsQuestionIsAnsweredWithItsOwnSettings(t *testing.T) {
 	}
 }
 
+// A session id that niwa wouldn't take names no session, even when a listed one has it: its
+// question gets no buttons, and a press on it sends nothing. The list of sessions takes this id;
+// one with ".." or "~" is never listed, so it would prove nothing here.
+func TestAnAskerWithAMalformedIDIsNotAnswered(t *testing.T) {
+	top, other := instanceWith(t, madeUpSettings), instanceWith(t, madeUpSettings)
+	r := newAnswerRig(t, &answerKoto{raiser: "anchor--a"}, map[string]string{"top": top, "-a": other})
+	if r.buttons() {
+		t.Error("a question of a session with a malformed id has buttons")
+	}
+	if got := r.pressed(); got.Reason != pagedata.AnswerSettings || r.koto.sentCount() != 0 {
+		t.Errorf("the press got %+v and koto got %q, want settings and nothing sent", got, r.koto.sent)
+	}
+}
+
 // The usual asker is a workflow in a worktree below the instance's folder.
 func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 	for _, c := range []struct {
@@ -269,16 +283,22 @@ func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 		{"in the folder itself", func(top, _, _ string) string { return row("flow", top) }, nil, true},
 		{"in another listed instance", func(_, other, _ string) string { return row("flow", other) }, nil, true},
 		{"in no listed instance", func(_, _, _ string) string { return row("flow", "/") }, nil, false},
+		{"in a folder whose name only starts the same", func(top, _, _ string) string { return row("flow", top+"-2") }, nil, false},
 		{"in a folder that's gone", func(top, _, _ string) string { return row("flow", top+"/gone") }, nil, false},
 		{"twice", func(top, _, below string) string { return row("flow", below) + "," + row("flow", top) }, nil, false},
 		{"by a name that only starts the same", func(_, _, below string) string { return row("flow2", below) }, nil, false},
+		// Nobody knows then where the session runs, so the press says that it couldn't check
+		// and may be made again. It isn't "settings": those weren't looked at, and the page
+		// takes that word as final.
 		{"a listing that failed", func(_, _, below string) string { return row("flow", below) }, errors.New("stopped"), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			top, other := instanceWith(t, madeUpSettings), instanceWith(t, madeUpSettings)
 			below := filepath.Join(top, ".niwa", "worktrees", "repo-1")
-			if err := os.MkdirAll(below, 0o700); err != nil {
-				t.Fatal(err)
+			for _, dir := range []string{below, top + "-2"} {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
 			}
 			koto := &answerKoto{raiser: "flow", listing: `{"sessions":[` + c.listing(top, other, below) + `]}`, listErr: c.listErr}
 			r := newAnswerRig(t, koto, map[string]string{"top": top, "other": other})
@@ -291,8 +311,12 @@ func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 				t.Fatalf("koto listed %q, want the tree's own instance once", koto.listed)
 			}
 			if !c.want {
-				if got := r.pressed(); got.Reason != pagedata.AnswerSettings || koto.sentCount() != 0 {
-					t.Fatalf("a press = %+v with %d answers sent, want none sent", got, koto.sentCount())
+				reason, again := pagedata.AnswerSettings, false
+				if c.listErr != nil {
+					reason, again = pagedata.AnswerNotChecked, true
+				}
+				if got := r.pressed(); got.Reason != reason || got.TryAgain != again || koto.sentCount() != 0 {
+					t.Fatalf("a press = %+v with %d answers sent, want %s, a second try %v and none sent", got, koto.sentCount(), reason, again)
 				}
 			}
 		})
@@ -301,16 +325,23 @@ func TestAWorkflowsQuestionIsAnsweredFromItsInstance(t *testing.T) {
 
 func row(id, dir string) string { return fmt.Sprintf(`{"id":%q,"execution_dir":%q}`, id, dir) }
 
-// A folder inside two listed instances says nothing about whose settings to use.
+// A folder inside two listed instances says nothing about whose settings to use, though each
+// has its own and whichever is listed first.
 func TestAWorkflowInsideTwoInstancesHasNoButtons(t *testing.T) {
 	outer := instanceWith(t, madeUpSettings)
 	inner := filepath.Join(outer, "inner")
-	if err := os.Mkdir(inner, 0o700); err != nil {
+	if err := os.Rename(instanceWith(t, madeUpSettings), inner); err != nil {
 		t.Fatal(err)
 	}
-	koto := &answerKoto{raiser: "flow", listing: `{"sessions":[` + row("flow", inner) + `]}`}
-	if newAnswerRig(t, koto, map[string]string{"top": outer, "other": inner}).buttons() {
-		t.Fatal("a workflow inside two instances has buttons")
+	for _, folders := range []map[string]string{{"top": outer, "other": inner}, {"top": inner, "other": outer}} {
+		koto := &answerKoto{raiser: "flow", listing: `{"sessions":[` + row("flow", inner) + `]}`}
+		r := newAnswerRig(t, koto, folders)
+		if r.buttons() {
+			t.Errorf("%v: a workflow inside two instances has buttons", folders)
+		}
+		if got := r.pressed(); got.Reason != pagedata.AnswerSettings || koto.sentCount() != 0 {
+			t.Errorf("%v: a press = %+v with %d answers sent, want none sent", folders, got, koto.sentCount())
+		}
 	}
 }
 

@@ -1061,8 +1061,8 @@ var AnswerResults = []string{AnswerRecorded, AnswerNotRecorded, AnswerAnswered, 
 
 // Why an answer wasn't recorded.
 const (
-	// AnswerNotChecked: bunki couldn't read whether the need is still open, so
-	// it sent nothing.
+	// AnswerNotChecked: bunki couldn't read whether the need is still open, or
+	// where the asking session runs, so it sent nothing.
 	AnswerNotChecked = "not_checked"
 	// AnswerUpdateKoto: this koto would take the answer without checking that
 	// the asking session runs here, so nothing was sent.

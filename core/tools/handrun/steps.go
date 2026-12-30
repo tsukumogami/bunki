@@ -364,8 +364,9 @@ func (h *hand) runAs(ctx context.Context) fault {
 
 // ready brings the session to the person's turn, whatever an earlier step
 // left: it lets go of every command asked for so far, denies a request that
-// still stands and declines a question. The message that declines it has to
-// reach the session once and no more, which is counted here, at the person's
+// still stands and ends a question with a message. That one goes through niwa, not
+// bunki: it stands for the person answering in the terminal, where bunki declines
+// nothing. It has to reach the session once and no more, which is counted here, at the person's
 // turn, and again in countNext. Each step that sends starts here but
 // hold, whose message has to be held behind a command that is still running.
 func (h *hand) ready(ctx context.Context) fault {
@@ -402,11 +403,7 @@ func (h *hand) ready(ctx context.Context) fault {
 			// make up for this one if it's lost.
 			h.tooMany(doc.Items)
 			h.next.sent++
-			f := h.send(ctx, next, decline)
-			if f == messageRefused {
-				h.next.refused++
-			}
-			return false, f
+			return false, h.endQuestion(ctx)
 		}
 		if declined && arrivals(doc.Items, next) <= before {
 			return false, "" // its own turn hasn't shown yet
@@ -599,8 +596,8 @@ func (h *hand) turn(ctx context.Context, text string, before int, late fault, lo
 // same thing. The question is asked for in the first prompt and nowhere else,
 // since a hook on the machine can refuse the question tool in a turn that a
 // delivered message starts. So nothing is sent here, and it's tried once. A
-// question that opens later is declined by the next step that calls ready. How
-// often the message that declines one arrived is part of this step's result:
+// question that opens later is ended by the next step that calls ready. How
+// often the message that ends one arrived is part of this step's result:
 // countNext adds it once the steps are over.
 func (h *hand) question(ctx context.Context) fault {
 	const (
@@ -866,7 +863,7 @@ func (h *hand) decline(ctx context.Context) fault {
 	if f != "" {
 		return f
 	}
-	if f := h.send(ctx, text, decline); f != "" {
+	if f := h.declineWith(ctx, card.ID, text); f != "" {
 		return f
 	}
 	if f := h.until(ctx, h.lim.reply, "bunki still shows the declined request", func() (bool, fault) {

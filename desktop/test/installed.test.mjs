@@ -1111,7 +1111,7 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   await pressWhenStill(task);
   const box = win.locator("form.message-box");
   await box.locator("textarea#message-text").fill("Wrap up and push.");
-  await box.getByRole("button", { name: "Send" }).click();
+  await pressWhenStill(box.getByRole("button", { name: "Send", exact: true }));
   const retask = () => niwaCalls(layout).find((c) => c.args[0] === "retask");
   assert.ok(await waitFor(() => retask() !== undefined, 10_000), "the send ran no retask");
   const heldDir = join(coreDataDir(home), "held");
@@ -1783,7 +1783,8 @@ function raiseCall(t, dataDir, dir, session, tool, toolInput) {
 // STILL_MS is how long a permission card, a row or an entry has to have stayed
 // in place before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which a
 // card drops clicks after it appears or moves, and a row or an entry after it
-// moves or appears where another button just was, and a margin. Raise it with that.
+// moves or appears where another button just was, and a Copy after either, and the
+// message box's arrow after it appears, and a margin. Raise it with that.
 const STILL_MS = 700 + 200;
 
 /**
@@ -1934,18 +1935,22 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   await lines.filter({ hasText: "Denied a command: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
-  // Decline and send: niwa retasks without --interrupt, the card goes
+  // Decline and send: the arrow holds the message, which stands at the
+  // conversation's end with the button. niwa retasks without --interrupt, the card goes
   // within 5 seconds, the box says the request was declined, the
   // conversation gains a declined line and the hook exits 0 with no output.
   processRecord(layout, "waiting", "permission prompt");
   hook = raiseRequest(t, dataDir, work, layout.SessionID, "make release");
   await card.waitFor({ state: "visible", timeout: 10_000 });
   const box = win.locator("form.message-box");
-  await box.getByLabel("Decline and send").check();
   const message = "Skip the release; tag it tomorrow.";
   await box.locator("textarea#message-text").fill(message);
+  await box.getByRole("button", { name: "Send", exact: true }).click();
+  const held = win.locator(".conversation-own .held");
+  await held.locator(".text", { hasText: message }).waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(niwaCalls(layout).filter((c) => c.args[0] === "retask").length, 0, "the message went before anything was declined");
+  await pressWhenStill(held.getByRole("button", { name: "Decline and send" }));
   const sentAt = Date.now();
-  await box.getByRole("button", { name: "Send" }).click();
   await card.waitFor({ state: "detached", timeout: 5_000 }).catch(async (err) => {
     throw new Error(
       `${err.message}\nthe message box read: ${await box.innerText()}\nniwa ran: ${JSON.stringify(niwaCalls(layout).map((c) => c.args))}`,
@@ -1953,10 +1958,9 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   });
   t.diagnostic(`the card went ${Date.now() - sentAt} ms after Decline and send`);
   assert.ok(Date.now() - sentAt <= 5_000, "the card stayed more than 5 seconds after Decline and send");
-  await box.locator(".request-declined", { hasText: "The permission request was declined by this message." }).waitFor({
-    state: "visible",
-    timeout: 5_000,
-  });
+  const declined = box.locator(".sent .cut-text", { hasText: "The permission request was declined by this message." });
+  await declined.waitFor({ state: "visible", timeout: 5_000 });
+  assert.ok(await declined.evaluate((el) => el.scrollHeight <= el.clientHeight), "the notice is cut, so the sentence may not show");
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
   await lines.filter({ hasText: "Request to run a command declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
@@ -2317,7 +2321,7 @@ test("a task waiting on a question shows the hand-off notice, and Copy puts exac
   assert.equal(await win.locator(".permission-card").count(), 0, "a question shows a card");
   const want = `claude attach ${layout.SessionID.slice(0, 8)}`;
   assert.equal((await notice.locator("code").innerText()).trim(), want);
-  await notice.getByRole("button", { name: "Copy" }).click();
+  await pressWhenStill(notice.getByRole("button", { name: "Copy" }));
   await notice.locator(".notice", { hasText: "Copied." }).waitFor({ state: "visible", timeout: 5_000 });
 
   // The window may not read the clipboard (every permission is denied), so

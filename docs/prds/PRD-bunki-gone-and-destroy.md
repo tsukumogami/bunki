@@ -34,8 +34,7 @@ in one list: bunki draws a session whose Claude Code job is gone exactly like
 a stopped, resumable one and offers both a message box, so the person learns
 it's gone only when niwa refuses a send; and removing a finished session
 takes niwa in a terminal, so gone and finished sessions crowd the ones still
-in use. The Problem Statement below states both, with the measure from one
-busy workspace.
+in use. The Problem Statement below states both.
 
 The outcome it set: gone sessions carry a mark and word of their own in the
 rail, the band, the home view and the header, with no message box and a
@@ -66,7 +65,7 @@ session, whether its Claude Code job still exists (`exists`: `yes`, `no` or
 `unknown`), and says `no` only when the job has been removed, by `claude rm`
 or by a reap. Those rows stay listed on purpose, sometimes for a long while: a
 reap keeps the record while the instance holds unpushed work, or while the
-workspace's on-reap command hasn't yet run. On one busy workspace, 17 listed
+workspace's on-reap command hasn't yet run. On one busy workspace, many listed
 sessions were gone this way.
 
 bunki reads that answer only to know that niwa answered, so a gone session

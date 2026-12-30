@@ -5,11 +5,12 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
+import { TALK_POLL_MS } from "../src/agentTalk";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { COPY_FAILED } from "../src/HandOffNotice";
 import { ASK_REMOVE } from "../src/MoreMenu";
-import type { Need, TaskEntry } from "../src/types";
+import type { Card, Held, Need, TaskEntry } from "../src/types";
 import type { WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { chooseIn, dots, menuItem } from "./menu";
@@ -17,6 +18,7 @@ import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
+Reflect.set(dom.document, "oninput", null);
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
@@ -39,6 +41,13 @@ for (const how of ["addEventListener", "removeEventListener"] as const) {
     }
   });
 }
+
+// VIEW is the window's height, and copied what was put on its clipboard.
+const VIEW = 900;
+Reflect.set(dom.window, "innerHeight", VIEW);
+const copied: string[] = [];
+const noClipboard = globalThis.navigator;
+const clipboard = { writeText: async (text: string) => void copied.push(text) };
 
 const WS = "/work/ws";
 const ROW = 30;
@@ -81,6 +90,11 @@ class Page {
   // asks says that session one asks a question of its own and one for another
   // session, and has a command to copy.
   asks = false;
+  // stands says that session one waits on a question in its terminal, so its
+  // conversation has the notice with a command to copy.
+  stands = false;
+  // permission is the request session one waits on.
+  permission: Card | undefined;
   // said is what session one's conversation holds.
   said: { id: string; kind: string; text: string }[] = [];
   // refusal is what a removal is answered.
@@ -99,6 +113,18 @@ class Page {
   beside = false;
   // width is a row's.
   width = 304;
+  // spoken lays the messages' Copy buttons where Overview's entries were, each a
+  // row lower.
+  spoken = false;
+  // arrow is where the message box's arrow is, undefined for nowhere, and posts
+  // holds the messages it sent.
+  arrow: number | undefined;
+  posts: string[] = [];
+  // atOnce is where the waiting message's button is that sends it at once,
+  // undefined for nowhere.
+  atOnce: number | undefined;
+  // across is from where to where it goes in the line, undefined for the whole width.
+  across: readonly [number, number] | undefined;
   // head lays the three dots of a conversation's header over the first entry's
   // place.
   head = false;
@@ -112,9 +138,20 @@ class Page {
     readonly root: FakeElement,
   ) {}
 
-  readonly fetch: Fetch = async (input) => {
+  readonly fetch: Fetch = async (input, init) => {
     // An answer never comes in the same task as the press that asked for it.
     await new Promise((resolve) => setTimeout(resolve, 5));
+    if (init?.method === "POST" && input.endsWith("/messages")) {
+      this.posts.push((JSON.parse(String(init.body)) as { text: string }).text);
+      return reply({ result: "delivered", declined: [] });
+    }
+    if (init?.method === "DELETE" && input.endsWith("/held?message=h1")) {
+      return reply({ text: WAITING.text });
+    }
+    if (init?.method === "POST" && input.endsWith("/held/h1/send")) {
+      this.posts.push((JSON.parse(String(init.body)) as { mode: string }).mode);
+      return reply({ result: "held", reason: "waiting", declined: [] });
+    }
     if (input === "/api/tasks") {
       await this.listed;
       const problems = this.unread ? [{ subject: "niwa", error: "the list can't be read" }] : [];
@@ -133,7 +170,7 @@ class Page {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...((this.asks || this.stands) && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}), ...(this.permission !== undefined && m[1] === "one" ? { card: this.permission } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -144,6 +181,14 @@ class Page {
 
   rows(): FakeElement[] {
     return this.find((e) => e.localName === "button" && e.hasClass("task"));
+  }
+
+  copies(): FakeElement[] {
+    return this.find((e) => e.hasClass("message-copy"));
+  }
+
+  column(): FakeElement | undefined {
+    return this.find((e) => e.hasClass("conversation-column"))[0];
   }
 
   list(): FakeElement {
@@ -162,13 +207,30 @@ class Page {
   // Overview's, or what lies where an entry comes: a workspace to choose, or a
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
+    if (this.arrow !== undefined && el.hasClass("message-send")) {
+      return { top: this.arrow, bottom: this.arrow + ROW, left: this.main, right: 800 };
+    }
+    if (this.atOnce !== undefined && el.getAttribute("data-settles")?.startsWith("held:")) {
+      const [left, right] = this.across ?? [this.main, 800];
+      return { top: this.atOnce, bottom: this.atOnce + ROW, left, right };
+    }
+    if (this.atOnce !== undefined && el.getAttribute("data-settles")?.startsWith("withdraw:")) {
+      const top = this.atOnce - (this.column()?.scrollTop ?? 0);
+      return { top, bottom: top + ROW, left: 800, right: 900 };
+    }
+    if (this.spoken && el.hasClass("message-copy")) {
+      const top = TOP + (this.copies() as unknown[]).indexOf(el) * ROW - (this.column()?.scrollTop ?? 0);
+      return { top, bottom: top + ROW, left: this.main, right: 800 };
+    }
     if (this.makes && el.hasClass("chooser-make")) {
       // Below the workspaces, so where the first one comes while there are none.
       const top = TOP + this.find((e) => e.hasClass("chooser-choice")).length * ROW;
       return { top, bottom: top + ROW, left: 400, right: 800 };
     }
     // Each kind on the card has a place of its own, so none moves as others come.
-    const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
+    // The hand-off notice's Copy has the place of its kind whether it's guarded or not.
+    const kinds = ["card:", "need:", "copy:", "open:"];
+    const onCard = (el.parentNode as FakeElement | null)?.hasClass("attach") ? kinds.indexOf("copy:") : kinds.findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
     const entry = onCard >= 0 ? onCard : (this.find((e) => e.hasClass(kind)) as unknown[]).indexOf(el);
     if (entry >= 0) {
@@ -227,13 +289,71 @@ class Page {
     await this.send(el, ["pointerdown", "pointerup", "click"], { clientX: (left + right) / 2, clientY: top + ROW / 2 });
   }
 
+  // pressRunning clicks while the clock runs, so that what the click takes away
+  // is gone for a moment by the page's next look, as in a browser.
+  async pressRunning(el: FakeElement): Promise<void> {
+    this.tick = 0.001;
+    await this.press(el, "a click");
+    this.tick = 0;
+  }
+
   async strike(el: FakeElement, key: "Enter" | " "): Promise<void> {
     await this.send(el, key === "Enter" ? ["keydown", "click", "keyup"] : ["keydown", "keyup", "click"], { key });
   }
 
+  // sendsNow is the waiting message's button that sends it at once.
+  sendsNow(): FakeElement {
+    const found = this.find((e) => e.getAttribute("data-settles")?.startsWith("held:") === true)[0];
+    assert.ok(found, "a message waits");
+    return found;
+  }
+
+  sender(): FakeElement {
+    const found = this.find((e) => e.hasClass("message-send"))[0];
+    assert.ok(found, "the box has its arrow");
+    return found;
+  }
+
+  field(): FakeElement {
+    const found = this.find((e) => e.localName === "textarea")[0];
+    assert.ok(found, "the box has its field");
+    return found;
+  }
+
+  text(): unknown {
+    return Reflect.get(this.field(), "value") ?? "";
+  }
+
+  async type(text: string): Promise<void> {
+    Reflect.set(this.field(), "value", text);
+    await this.send(this.field(), ["input"]);
+  }
+
+  // pressArrow presses the arrow, and sends the form if the press got through,
+  // as a browser does. It says whether the pointer's press was held back.
+  async pressArrow(how: Strike): Promise<{ down: boolean }> {
+    const el = this.sender();
+    const { top, left, right } = this.rect(el);
+    const where = { timeStamp: this.now, clientX: (left + right) / 2, clientY: top + ROW / 2 };
+    const types = { "a click": ["pointerdown", "mousedown", "pointerup", "mouseup", "click"], Enter: ["keydown", "click", "keyup"], Space: ["keydown", "keyup", "click"] }[how];
+    const events = types.map((type) => new FakeEvent(type, how === "a click" ? where : { timeStamp: this.now, key: how === "Enter" ? "Enter" : " " }));
+    await act(async () => {
+      for (const event of events) {
+        el.dispatchEvent(event);
+        if (event.type === "click" && !event.defaultPrevented) {
+          this.find((e) => e.hasClass("message-box"))[0]?.dispatchEvent(new FakeEvent("submit"));
+        }
+      }
+    });
+    await settle();
+    return { down: events.some((e) => e.type === "mousedown" && e.defaultPrevented) };
+  }
+
   // refresh is the page's own read on its timer.
-  async refresh(): Promise<void> {
+  // before runs as that read is due.
+  async refresh(before: () => Promise<void> = async () => {}): Promise<void> {
     this.now += POLL_MS;
+    await before();
     await act(async () => {
       this.t.mock.timers.tick(POLL_MS);
     });
@@ -295,6 +415,7 @@ async function withPage(t: TestContext, body: (page: Page) => Promise<void>, bef
     });
     container.remove();
     delete proto.getBoundingClientRect;
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: noClipboard });
     t.mock.timers.reset();
     t.mock.restoreAll();
   }
@@ -1247,28 +1368,615 @@ test("a window resized moves its rows too", async (t) => {
   });
 });
 
-test("a message's Copy isn't measured, however many messages there are", async (t) => {
+// says gives session one this many messages, and their Copy buttons a place.
+const says = (count: number) => (page: Page) => {
+  page.spoken = true;
+  page.said = Array.from({ length: count }, (_, i) => ({ id: `m${i}`, kind: "message", text: `Message ${i}.` }));
+  copied.length = 0;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard } });
+};
+
+test("the second click of a double-click on an entry copies no message that came under it", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const at = { clientX: 600, clientY: TOP + ROW / 2 };
+      await page.send(page.entry("one"), ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one");
+      const copy = page.copies()[0] as FakeElement;
+      assert.equal(page.rect(copy).top, TOP, "a Copy came where the entry was");
+      page.now += 180;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, [], "the second click");
+      page.now += SETTLED;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, ["Message 0."]);
+    },
+    says(3),
+  );
+});
+
+test("the second click of a double-click on an entry doesn't copy the command of a notice that came under it", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      const entry = page.entry("one");
+      const { top } = page.rect(entry);
+      const at = { clientX: 600, clientY: top + ROW / 2 };
+      await page.send(entry, ["pointerdown", "pointerup", "click"], at);
+      assert.equal(page.opened(), "one");
+      const copy = page.find((e) => e.localName === "button" && (e.parentNode as FakeElement).hasClass("attach"))[0] as FakeElement;
+      assert.ok(copy, "the conversation has the notice");
+      assert.equal(page.rect(copy).top, top, "its Copy came where the entry was");
+      page.now += 180;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, [], "the second click");
+      page.now += SETTLED;
+      await page.send(copy, ["pointerdown", "pointerup", "click"], at);
+      assert.deepEqual(copied, ["claude attach one"]);
+    },
+    (page) => {
+      says(0)(page);
+      page.stands = true;
+      // The third entry is the one that lies where the notice's Copy comes.
+      page.tasks = [task("two", 3), task("three", 2), task("one", 1)].map((one) => ({ ...one, mark: "waiting", wait: { kind: "question", card: false } }));
+    },
+  );
+});
+
+for (const how of STRIKES) {
+  test(`a message's Copy that moved by itself takes ${how} only after ${SETTLED} ms`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await page.press(page.row("one"), "a click");
+        page.now += SETTLED;
+        page.main = 500;
+        await act(async () => void resizes.dispatchEvent(new Event("resize")));
+        page.now += SETTLED - 1;
+        await page.press(page.copies()[1] as FakeElement, how);
+        assert.deepEqual(copied, []);
+        page.now += 1;
+        await page.press(page.copies()[1] as FakeElement, how);
+        assert.deepEqual(copied, ["Message 1."]);
+      },
+      says(3),
+    );
+  });
+}
+
+for (const [who, wheel, when] of [["the person", true, "at once"], ["the page", false, `only after ${SETTLED} ms`]] as const) {
+  test(`a message's Copy that ${who} scrolled into view takes a press ${when}`, async (t) => {
+    await withPage(
+      t,
+      async (page) => {
+        await page.press(page.row("one"), "a click");
+        page.now += 5000;
+        const last = page.copies()[99] as FakeElement;
+        const column = page.column() as FakeElement;
+        assert.ok(page.rect(last).top > VIEW, "it's below the window's edge");
+        if (wheel) {
+          await page.send(column, ["wheel"]);
+        }
+        column.scrollTop = 90 * ROW;
+        await page.send(column, ["scroll"]);
+        await page.press(last, "a click");
+        assert.deepEqual(copied, wheel ? ["Message 99."] : []);
+      },
+      says(100),
+    );
+  });
+}
+
+test(`the Copy of a message that comes just after the person scrolled takes a press only after ${SETTLED} ms`, async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      await page.press(page.row("one"), "a click");
+      const column = page.column() as FakeElement;
+      page.said = [...page.said, { id: "m3", kind: "message", text: "Message 3." }];
+      await page.refresh(() => page.send(column, ["wheel", "scroll"]));
+      const last = page.copies()[3] as FakeElement;
+      assert.ok(last, "the message came");
+      await page.press(last, "a click");
+      assert.deepEqual(copied, []);
+      page.now += SETTLED;
+      await page.press(last, "a click");
+      assert.deepEqual(copied, ["Message 3."]);
+    },
+    says(3),
+  );
+});
+
+const DRAFT = "Half a thou";
+
+// drafted leaves a draft in session one, whose arrow comes where its entry in
+// Overview is, and goes back to Overview.
+async function drafted(page: Page): Promise<void> {
+  page.arrow = page.rect(page.entry("one")).top;
+  await page.press(page.row("one"), "a click");
+  await page.type(DRAFT);
+  await page.send(page.find((e) => e.hasClass("menu-item"))[0] as FakeElement, ["click"]);
+  assert.equal(page.opened(), undefined, "Overview shows");
+  page.now += 5000;
+}
+
+test("the second click of a double-click on an entry doesn't send the draft in the box that came under it", async (t) => {
+  await withPage(t, async (page) => {
+    await drafted(page);
+    await page.press(page.entry("one"), "a click");
+    assert.equal(page.opened(), "one");
+    assert.equal(page.text(), DRAFT, "the draft is in the box");
+    const before = JSON.stringify([page.sender().className, page.sender().getAttribute("disabled")]);
+    page.now += 180;
+    const { down } = await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [], "the second click");
+    assert.equal(down, true, "the press takes no focus");
+    assert.equal(page.text(), DRAFT, "the draft stays");
+    page.now += SETTLED - 181;
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [], "a click 699 ms after");
+    page.now += 1;
+    assert.equal(JSON.stringify([page.sender().className, page.sender().getAttribute("disabled")]), before, "the arrow looks the same");
+    assert.deepEqual(await page.pressArrow("a click"), { down: false });
+    assert.deepEqual(page.posts, [DRAFT]);
+  });
+});
+
+const BESIDE: Record<string, (page: Page) => Promise<void>> = {
+  "stays there": async () => {},
+  "then comes under it": async (page) => {
+    page.arrow = (page.arrow ?? 0) - 24;
+    await act(async () => void resizes.dispatchEvent(new Event("resize")));
+  },
+};
+
+for (const [what, change] of Object.entries(BESIDE)) {
+  test(`the second click of a double-click on an entry doesn't send the draft when the arrow comes just beside the pointer and ${what}`, async (t) => {
+    await withPage(t, async (page) => {
+      await drafted(page);
+      const entry = page.entry("one");
+      page.arrow = page.rect(entry).top + ROW / 2 + 10;
+      await page.pressRunning(entry);
+      page.now += 100;
+      await change(page);
+      page.now += 80;
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, []);
+      page.now += SETTLED;
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, [DRAFT]);
+    });
+  });
+}
+
+test("the arrow takes a click at once in a session opened from the list, away from the pointer", async (t) => {
+  await withPage(t, async (page) => {
+    await drafted(page);
+    await page.pressRunning(page.row("one"));
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [DRAFT]);
+  });
+});
+
+const PERMISSION: Card = { id: "r1", tool: "Bash", text: "make", raised_at: "2026-11-30T10:29:00Z", shortened: false, touches_bunki: false };
+const WAITING: Held = { id: "h1", state: "waiting", text: "and the docs", declined: [], created: "2026-11-30T10:30:00Z" };
+
+for (const [name, mark, mode] of [["Decline and send", "waiting", "decline"], ["Interrupt and send now", "working", "interrupt"]] as const) {
+  test(`the second click of a double-click on an entry doesn't press ${name}, which came under it`, async (t) => {
+    await withPage(t, async (page) => {
+      page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
+      page.permission = mark === "waiting" ? PERMISSION : undefined;
+      await page.refresh();
+      page.now += 5000;
+      page.atOnce = page.rect(page.entry("one")).top;
+      await page.press(page.entry("one"), "a click");
+      assert.equal(page.opened(), "one");
+      assert.equal(page.sendsNow().textContent, name);
+      page.now += 180;
+      await page.press(page.sendsNow(), "a click");
+      assert.deepEqual(page.posts, [], "the second click");
+      page.now += SETTLED - 180;
+      await page.press(page.sendsNow(), "a click");
+      assert.deepEqual(page.posts, [mode]);
+    });
+  });
+}
+
+// linked opens session one, whose message has a link, with a message that waits, and
+// gives what a click on the link at the button called name does. It says whether the
+// link opens.
+async function linked(page: Page, name: string): Promise<{ button: FakeElement; follow(types?: string[]): Promise<boolean> }> {
+  const mark = name === "Interrupt and send now" ? "working" : "waiting";
+  page.said = [{ id: "m0", kind: "message", text: "See [the docs](https://example.com/docs)." }];
+  page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
+  page.permission = mark === "waiting" ? PERMISSION : undefined;
+  page.atOnce = 600;
+  await page.refresh();
+  await page.press(page.row("one"), "a click");
+  page.now += 5000;
+  const button = page.find((e) => e.localName === "button" && e.textContent === name)[0];
+  assert.ok(button, name);
+  const { top, left, right } = page.rect(button);
+  return {
+    button,
+    async follow(types = ["pointerdown", "pointerup", "click"]) {
+      const link = page.find((e) => e.localName === "a")[0];
+      assert.ok(link, "the link");
+      const events = types.map((type) => new FakeEvent(type, { timeStamp: page.now, ...(type.startsWith("key") ? { key: "Enter" } : { clientX: (left + right) / 2, clientY: top + ROW / 2 }) }));
+      await act(async () => {
+        for (const event of events) {
+          link.dispatchEvent(event);
+        }
+      });
+      return !events.some((event) => event.defaultPrevented);
+    },
+  };
+}
+
+for (const name of ["Decline and send", "Interrupt and send now", "Withdraw"]) {
+  test(`the second click of a double-click on ${name} opens no link that came there, and one 900 ms later does`, async (t) => {
+    await withPage(t, async (page) => {
+      const { button, follow } = await linked(page, name);
+      if (name === "Withdraw") {
+        page.tasks = page.tasks.map(({ held: _, ...one }) => one);
+      }
+      await page.press(button, "a click");
+      await settle();
+      assert.ok(!page.find((e) => e.localName === "button").includes(button), "the button is gone");
+      page.now += 180;
+      assert.equal(await follow(), false, "the second click");
+      assert.equal(await follow(["keydown", "click", "keyup"]), true, "Enter on the link");
+      assert.equal(await follow(["click"]), true, "a screen reader's click");
+      page.now += SETTLED - 181;
+      assert.equal(await follow(), false, "just before the time is over");
+      page.now += 201;
+      assert.equal(await follow(), true, "900 ms after the first click");
+    });
+  });
+}
+
+test("a link opens at once where the person scrolled Withdraw away", async (t) => {
+  await withPage(t, async (page) => {
+    const { button, follow } = await linked(page, "Withdraw");
+    const before = page.rect(button).top;
+    const column = page.column() as FakeElement;
+    await page.send(column, ["wheel"]);
+    column.scrollTop = ROW * 2;
+    await page.send(column, ["scroll"]);
+    assert.equal(page.rect(button).top, before - ROW * 2);
+    page.now += 180;
+    assert.equal(await follow(), true);
+  });
+});
+
+// The button is laid out by hand: ACROSS is from where to where Chrome drew it, first
+// as "Interrupt and send now" and then as "Decline and send", in a window this wide.
+const ACROSS = [
+  [1200, [876, 1024], [912, 1024]],
+  [480, [230, 378], [266, 378]],
+] as const;
+
+for (const [wide, working, waiting] of ACROSS) {
+  test(`${wide} wide, a click meant for Interrupt and send now declines nothing within ${SETTLED} ms of the button saying Decline and send`, async (t) => {
+    await withPage(t, async (page) => {
+      const to = async (mark: "working" | "waiting", across: readonly [number, number]) => {
+        page.across = across;
+        page.permission = mark === "waiting" ? PERMISSION : undefined;
+        page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, mark, held: WAITING } : one));
+        await page.refresh();
+      };
+      page.atOnce = 600;
+      await to("working", working);
+      await page.press(page.row("one"), "a click");
+      page.now += 5000;
+      assert.equal(page.sendsNow().textContent, "Interrupt and send now");
+      await to("waiting", waiting);
+      assert.equal(page.sendsNow().textContent, "Decline and send");
+      for (const wait of [0, 180, SETTLED - 181]) {
+        page.now += wait;
+        await page.press(page.sendsNow(), "a click");
+        assert.deepEqual(page.posts, []);
+      }
+      page.now += 1;
+      await page.press(page.sendsNow(), "a click");
+      assert.deepEqual(page.posts, ["decline"]);
+    });
+  });
+}
+
+// A request that's read while the list still marks the session as working turns the one
+// button into the other in one update.
+for (const [wide, working, waiting] of ACROSS) {
+  test(`${wide} wide, a click where Interrupt and send now turns into Decline and send in one update does nothing, and one 900 ms later declines`, async (t) => {
+    await withPage(t, async (page) => {
+      page.atOnce = 600;
+      page.across = working;
+      page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, held: WAITING } : one));
+      await page.refresh();
+      await page.press(page.row("one"), "a click");
+      page.now += 5000;
+      const at = { clientX: (working[0] + working[1]) / 2, clientY: page.atOnce + ROW / 2 };
+      const click = () => page.send(page.sendsNow(), ["pointerdown", "pointerup", "click"], at);
+
+      // Each look of the guard's asks where the buttons are, so drawn has what it saw.
+      const drawn: (string | null)[] = [];
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        const now = page.find((e) => e.getAttribute("data-settles")?.startsWith("held:") === true).map((e) => e.textContent).join() || null;
+        if (drawn.at(-1) !== now) {
+          drawn.push(now);
+        }
+        return rect(el);
+      };
+      await page.refresh();
+      page.across = waiting;
+      page.permission = PERMISSION;
+      // The clock runs here, as in a browser. If it stood still, the guard would take the
+      // old button to have gone at its latest look, and drop the click for that alone.
+      page.tick = 0.001;
+      await page.refresh();
+      page.tick = 0;
+      assert.deepEqual(drawn, ["Interrupt and send now", "Decline and send"], "nothing is drawn in between");
+      const { left, right } = page.rect(page.sendsNow());
+      assert.ok(left < at.clientX && at.clientX < right, "the pointer is on the new button");
+
+      await click();
+      assert.deepEqual(page.posts, [], "right after the change");
+      page.now += 900;
+      await click();
+      assert.deepEqual(page.posts, ["decline"], "900 ms later");
+    });
+  });
+}
+
+for (const how of ["Enter", "Space"] as const) {
+  test(`the arrow takes ${how} at once in a session just opened`, async (t) => {
+    await withPage(t, async (page) => {
+      await drafted(page);
+      await page.press(page.entry("one"), "a click");
+      await page.pressArrow(how);
+      assert.deepEqual(page.posts, [DRAFT]);
+    });
+  });
+}
+
+const STAYS: Record<string, (page: Page) => Promise<void>> = {
+  "typing": (page) => page.type("Now a whole thought"),
+  "text that makes the box grow and moves the arrow": async (page) => {
+    page.arrow = (page.arrow ?? 0) + 2 * ROW;
+    await page.type("One.\nTwo.\nThree.");
+    // Typing alone changes nothing the guard watches; anything else soon does.
+    await act(async () => void resizes.dispatchEvent(new Event("resize")));
+  },
+  "the session's turn ending": async (page) => {
+    page.tasks = page.tasks.map((one) => ({ ...one, mark: "your_turn" }));
+    await page.refresh();
+  },
+};
+
+for (const [what, change] of Object.entries(STAYS)) {
+  test(`the arrow takes a click right after ${what}`, async (t) => {
+    await withPage(t, async (page) => {
+      await drafted(page);
+      await page.press(page.entry("one"), "a click");
+      page.now += SETTLED;
+      await change(page);
+      const text = page.text();
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, [text]);
+    });
+  });
+}
+
+test("only the Copy buttons in view are measured, however many messages there are", async (t) => {
   await withPage(
     t,
     async (page) => {
       await page.clickAt(TOP + ROW / 2);
       assert.equal(page.opened(), "one");
-      const copies = page.find((e) => e.localName === "button" && e.textContent === "Copy");
-      assert.equal(copies.length, 3, "every message has its Copy");
-      const measured = new Set<unknown>();
+      const column = page.column() as FakeElement;
+      assert.equal(page.copies().length, 300, "every message has its Copy");
+      column.scrollTop = 150 * ROW;
+      let measured = 0;
       const rect = page.rect.bind(page);
       page.rect = (el) => {
-        measured.add(el);
+        measured += el.hasClass("message-copy") ? 1 : 0;
         return rect(el);
       };
-      await page.send(page.list(), ["scroll"]);
-      assert.ok(measured.has(page.row("one")), "the guard looked");
-      assert.equal(copies.filter((copy) => measured.has(copy)).length, 0);
+      await page.send(column, ["scroll"]);
+      assert.ok(measured >= VIEW / ROW, "those in view are");
+      // Halving the 300 finds the first in view, and one past the edge ends the walk.
+      assert.ok(measured <= VIEW / ROW + Math.ceil(Math.log2(300)) + 1, `${measured} were measured`);
     },
-    (page) => {
-      page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
-    },
+    says(300),
   );
+});
+
+// Beside is session one's conversation and an agent's beside it, each with Copy
+// buttons a row lower than the last, and with some of them scrolled over the
+// window's top.
+interface Beside {
+  said: number;
+  above: number;
+  told: number;
+  over: number;
+}
+
+class TwoColumns {
+  // told is what the agent's conversation holds.
+  told: { id: string; kind: string; text: string }[] = [];
+  constructor(
+    readonly page: Page,
+    private readonly at: Beside,
+  ) {
+    says(at.said)(page);
+    this.tell(at.told);
+    const { fetch } = page;
+    const both: Fetch = async (input, init) => {
+      if (input === "/api/tasks/one/agents") {
+        return reply({ schema: "bunki.agents/v1", task: { id: "one", name: "one" }, status: "read", agents: [{ id: "a1", name: "check the readers", call: "c1", state: "working" }] });
+      }
+      if (input.startsWith("/api/tasks/one/agents/a1/conversation")) {
+        return reply({ schema: "bunki.agent/v1", task: { id: "one", name: "one" }, agent: "a1", status: "ok", start: "0", end: "1", earlier: false, items: this.told });
+      }
+      return fetch(input, init);
+    };
+    Reflect.set(page, "fetch", both);
+    const rect = page.rect.bind(page);
+    // The agents' one row is where the agent's first Copy in view comes.
+    page.rect = (el) => (el.hasClass("agent-row") ? this.place(0, 900, 1200) : el.hasClass("message-copy") ? this.copyRect(el) : rect(el));
+  }
+
+  tell(count: number): void {
+    this.told = Array.from({ length: count }, (_, i) => ({ id: `t${i}`, kind: "message", text: `Told ${i}.` }));
+  }
+
+  private place(top: number, left: number, right: number) {
+    return { top, bottom: top + ROW, left, right };
+  }
+
+  private copyRect(el: FakeElement) {
+    const inAgent = el.closest(".pane-body") !== null;
+    const at = ((inAgent ? this.agents() : this.conversations()) as unknown[]).indexOf(el);
+    return inAgent ? this.place((at - this.at.over) * ROW, 900, 1200) : this.place(at * ROW - (this.page.column()?.scrollTop ?? 0), 400, 800);
+  }
+
+  agents(): FakeElement[] {
+    return this.page.copies().filter((e) => e.closest(".pane-body") !== null);
+  }
+
+  conversations(): FakeElement[] {
+    return this.page.copies().filter((e) => e.closest(".pane-body") === null);
+  }
+
+  inView(copies: FakeElement[]): FakeElement[] {
+    return copies.filter((e) => this.page.rect(e).bottom > 0 && this.page.rect(e).top < VIEW);
+  }
+
+  // ready opens session one and scrolls its conversation, and gives the agent's row.
+  async ready(): Promise<FakeElement> {
+    const { page, at } = this;
+    await page.clickAt(TOP + ROW / 2);
+    assert.equal(page.opened(), "one");
+    const column = page.column() as FakeElement;
+    column.scrollTop = at.above * ROW;
+    await page.send(column, ["scroll"]);
+    page.now += 5000;
+    const row = page.find((e) => e.hasClass("agent-row"))[0];
+    assert.ok(row, "the pane lists the agent");
+    return row;
+  }
+}
+
+async function withAgent(t: TestContext, at: Beside, body: (columns: TwoColumns) => Promise<void>): Promise<void> {
+  let columns: TwoColumns | undefined;
+  Reflect.set(window, "innerWidth", 1600);
+  try {
+    await withPage(
+      t,
+      () => body(columns as TwoColumns),
+      (page) => {
+        columns = new TwoColumns(page, at);
+      },
+    );
+  } finally {
+    Reflect.deleteProperty(window, "innerWidth");
+  }
+}
+
+const DOUBLE: Record<string, Beside> = {
+  "the conversation scrolled further": { said: 300, above: 150, told: 60, over: 0 },
+  "the agent scrolled further": { said: 60, above: 3, told: 40, over: 12 },
+};
+
+for (const [how, at] of Object.entries(DOUBLE)) {
+  test(`the second click of a double-click on an agent's row copies none of its messages, with ${how}`, async (t) => {
+    await withAgent(t, at, async (columns) => {
+      const { page } = columns;
+      const row = await columns.ready();
+      const { top } = page.rect(row);
+      await page.press(row, "a click");
+      const copy = columns.agents()[at.over] as FakeElement;
+      assert.equal(page.rect(copy).top, top, "a Copy came where the row was");
+      await page.press(copy, "a click");
+      assert.deepEqual(copied, []);
+      page.now += SETTLED;
+      await page.press(copy, "a click");
+      assert.deepEqual(copied, [`Told ${at.over}.`]);
+    });
+  });
+}
+
+// Each has new messages come below, which move nothing. more brings them.
+const UNMOVED: Record<string, { at: Beside; more: (columns: TwoColumns) => Promise<void>; copy: (columns: TwoColumns) => FakeElement | undefined; text: string }> = {
+  "in the conversation, with the agent scrolled further": {
+    at: { said: 14, above: 3, told: 15, over: 12 },
+    more: async ({ page }) => {
+      page.said = [...page.said, { id: "m14", kind: "message", text: "Message 14." }, { id: "m15", kind: "message", text: "Message 15." }];
+      await page.refresh();
+    },
+    copy: (columns) => columns.conversations()[5],
+    text: "Message 5.",
+  },
+  "in the agent, with the conversation scrolled further": {
+    at: { said: 50, above: 15, told: 49, over: 12 },
+    more: async (columns) => {
+      columns.tell(51);
+      await act(async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, TALK_POLL_MS));
+      });
+      await settle();
+    },
+    copy: (columns) => columns.agents()[14],
+    text: "Told 14.",
+  },
+};
+
+for (const [where, { at, more, copy, text }] of Object.entries(UNMOVED)) {
+  test(`a Copy that didn't move takes a click right after new messages, ${where}`, async (t) => {
+    await withAgent(t, at, async (columns) => {
+      const { page } = columns;
+      await page.press(await columns.ready(), "a click");
+      page.now += 5000;
+      const before = page.copies().length;
+      const button = copy(columns) as FakeElement;
+      const { top } = page.rect(button);
+      assert.ok(top > 0 && top < VIEW, "it's in view");
+      await more(columns);
+      assert.equal(page.copies().length, before + 2, "two more messages came");
+      assert.ok(copy(columns) === button && page.rect(button).top === top, "and moved nothing");
+      await page.press(button, "a click");
+      assert.deepEqual(copied, [text]);
+    });
+  });
+}
+
+test("only the Copy buttons in view are measured with an agent beside the conversation, and each has a name of its own", async (t) => {
+  await withAgent(t, { said: 300, above: 150, told: 200, over: 100 }, async (columns) => {
+    const { page } = columns;
+    await page.press(await columns.ready(), "a click");
+    const names = page.copies().map((e) => e.getAttribute("data-settles"));
+    assert.equal(names.length, 500);
+    assert.equal(new Set(names).size, 500, "no two share a name");
+    const measured = new Map<FakeElement, number>();
+    const rect = page.rect;
+    page.rect = (el) => {
+      if (el.hasClass("message-copy")) {
+        measured.set(el, (measured.get(el) ?? 0) + 1);
+      }
+      return rect(el);
+    };
+    await page.send(page.column() as FakeElement, ["scroll"]);
+    page.rect = rect;
+    for (const copies of [columns.conversations(), columns.agents()]) {
+      const seen = columns.inView(copies);
+      assert.ok(seen.length > 0 && seen.every((e) => measured.has(e)), "those in view are");
+      const times = copies.reduce((sum, e) => sum + (measured.get(e) ?? 0), 0);
+      // Halving finds each column's first in view, and one past the edge ends its walk.
+      assert.ok(times <= seen.length + Math.ceil(Math.log2(copies.length)) + 1, `${times} of ${copies.length} were measured`);
+    }
+  });
 });
 
 // Views stands in for the browser's IntersectionObserver over a window HEIGHT

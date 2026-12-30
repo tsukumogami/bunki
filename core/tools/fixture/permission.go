@@ -607,11 +607,45 @@ func (c Client) Send(id, text, mode string) (SendResult, error) {
 	return res, err
 }
 
+// DeclineAndSend leaves text for task id and then sends it, declining the request or
+// the question named, as the page does with "Decline and send" under the message.
+func (c Client) DeclineAndSend(id, text, request string) (SendResult, error) {
+	res, err := c.Send(id, text, "hold")
+	if err != nil || res.Result != "held" {
+		return res, err
+	}
+	ts, err := c.tasks()
+	if err != nil {
+		return SendResult{}, err
+	}
+	for _, t := range ts {
+		if t.ID != id || t.Held == nil || t.Held.Text != text {
+			continue
+		}
+		body, err := json.Marshal(map[string]string{"mode": "decline", "request": request})
+		if err != nil {
+			return SendResult{}, err
+		}
+		err = c.Do("POST", "api/tasks/"+id+"/held/"+t.Held.ID+"/send", string(body), &res)
+		return res, err
+	}
+	return SendResult{}, fmt.Errorf("the message left for %s isn't in the list", id)
+}
+
+// clearHeld takes the notice of a delivered message off task id, as the page does.
+func (c Client) clearHeld(id string) error {
+	var cleared struct {
+		Text string `json:"text"`
+	}
+	return c.Do("DELETE", "api/tasks/"+id+"/held", "", &cleared)
+}
+
 // declinedByMessage holds a request, then sends ScriptDecline with
 // "Decline and send": niwa delivers it, which ends the session's prompt, so
 // the answer says the request was declined, the card is gone on the next
 // read and the hook exits 0 with no output. bunki-core runs retask without
-// --interrupt for it, which checkScriptCalls holds to.
+// --interrupt for it, which checkScriptCalls holds to. The script then clears
+// the delivered notice.
 func declinedByMessage(l Layout, c Client, id string, logf func(format string, args ...any)) error {
 	if err := SetPermissionPrompt(l); err != nil {
 		return err
@@ -627,7 +661,7 @@ func declinedByMessage(l Layout, c Client, id string, logf func(format string, a
 	if card.Text != CardOf(DeclinedCommand) {
 		return fmt.Errorf("the card reads %+v, want %q", card, DeclinedCommand)
 	}
-	res, err := c.Send(id, ScriptDecline, "decline")
+	res, err := c.DeclineAndSend(id, ScriptDecline, card.ID)
 	if err != nil {
 		return err
 	}
@@ -645,6 +679,9 @@ func declinedByMessage(l Layout, c Client, id string, logf func(format string, a
 		return fmt.Errorf("the declined request's hook printed %q, want nothing", out)
 	}
 	logf("Decline and send on the card for %q: delivered, the card gone at once and its hook exited 0 with no output", DeclinedCommand)
+	if err := c.clearHeld(id); err != nil {
+		return err
+	}
 	// The session acts on the message: its prompt is gone.
 	return SetIdle(l)
 }
@@ -735,10 +772,7 @@ func heldBehindCard(l Layout, c Client, id string, logf func(format string, args
 		time.Sleep(250 * time.Millisecond)
 	}
 	logf("after Allow once and the turn's end, the message held behind the card was delivered %s later", time.Since(answered).Round(100*time.Millisecond))
-	var cleared struct {
-		Text string `json:"text"`
-	}
-	return c.Do("DELETE", "api/tasks/"+id+"/held", "", &cleared)
+	return c.clearHeld(id)
 }
 
 // ScriptLine is the part of a permission line in the conversation the

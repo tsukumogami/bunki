@@ -257,8 +257,10 @@ After any other end bunki reads the question again before it says anything
 
 - `not_recorded`, with a `reason`. `try_again` comes only with `unreachable`,
   `timeout` and `throttled`, while the question is still open, and with
-  `not_checked`, when the read before the press failed. Nobody knows then whether
-  the question is open, but nothing was sent and the next press reads it first.
+  `not_checked`, when a read before the answer failed: that of the question, or
+  koto's listing, which says where the asking session runs. Nothing was sent, and the
+  next press reads both first. A listing that failed isn't `settings`, which the page
+  takes as final.
   - `update_koto` and `passed_on`: the read before the press found an older koto, or
     a question that waits on somebody else now. Nothing was sent.
   - `settings`: the asking session's instance, or its store settings, can't be used

@@ -31,7 +31,8 @@ const (
 	// agentNameLength is the most characters of an agent's name.
 	agentNameLength = 200
 	// worksOn is how long after its end an agent's record may still grow
-	// without the agent counting as at work again.
+	// without the agent counting as at work again. One started under a name has
+	// no such time (state).
 	worksOn = 5 * time.Second
 )
 
@@ -44,7 +45,8 @@ var timeCaps = fsread.Caps{MaxBytes: 16 << 20, MaxLine: fsread.RecordCaps.MaxLin
 
 // Agents lists the agents that sessions started, from the harness's files: a
 // record for each, a small file beside it, and the marks of its end in the
-// record of whoever started it (docs/notes/core-sessions.md). It reads when it's
+// record of whoever started it, or in its own when it was started under a name
+// (docs/notes/core-sessions.md). It reads when it's
 // asked and looks at nothing otherwise.
 type Agents struct {
 	src Source
@@ -61,8 +63,8 @@ func NewAgents(src Source) *Agents {
 	return &Agents{src: src, place: make(chan struct{}, 1), kept: map[string]*agentMarks{}}
 }
 
-// agentMarks is what's kept of one session: when its agents started and ended and
-// what their small files say, never a text of a record's.
+// agentMarks is what's kept of one session: when its agents started and ended,
+// the ids of their calls and what their small files say, never a text of a record's.
 type agentMarks struct {
 	used uint64 // guarded by Agents.mu
 
@@ -85,8 +87,17 @@ type agentEnds struct {
 	ends map[string]map[[sha256.Size]byte]notices
 	// refused has the ids of the calls whose result came as an error.
 	refused map[string]bool
+	// calls are the calls whose result names an agent, by the agent's id.
+	calls map[string]agentCall
 	// launched is set when the session's record names an agent it started.
 	launched bool
+}
+
+// agentCall is the first call whose result named an agent. use is the harness's id
+// of it.
+type agentCall struct {
+	at  time.Time
+	use string
 }
 
 type agentEnd struct {
@@ -128,19 +139,24 @@ type smallFile struct {
 // fields are what the small file beside an agent's record says.
 type fields struct {
 	Description string `json:"description"`
-	AgentType   string `json:"agentType"`
-	Parent      string `json:"parentAgentId"`
-	Call        string `json:"toolUseId"`
-	Finished    bool   `json:"finished"`
-	Stopped     bool   `json:"stoppedByUser"`
+	// Name is there when the agent was started under one, and then its own record
+	// says how it ended. The page isn't told it.
+	Name      string `json:"name"`
+	AgentType string `json:"agentType"`
+	Parent    string `json:"parentAgentId"`
+	Call      string `json:"toolUseId"`
+	Finished  bool   `json:"finished"`
+	Stopped   bool   `json:"stoppedByUser"`
 }
 
 // times are when an agent's record starts, as the page is told it, and when its
-// last line is from.
+// last line is from. turned is how that line ended the agent's turn: finished,
+// failed, stopped, or "" when it didn't (turnEnd).
 type times struct {
-	info  fs.FileInfo
-	began string
-	last  time.Time
+	info   fs.FileInfo
+	began  string
+	last   time.Time
+	turned string
 }
 
 func newAgentEnds() *agentEnds {
@@ -148,6 +164,7 @@ func newAgentEnds() *agentEnds {
 		read:    map[string]readTo{},
 		ends:    map[string]map[[sha256.Size]byte]notices{},
 		refused: map[string]bool{},
+		calls:   map[string]agentCall{},
 	}
 }
 
@@ -347,7 +364,8 @@ func (m *agentMarks) lookAt(dir string, ids []string) {
 		if info, err := fsread.Lstat(path); err == nil {
 			kept := m.times[id]
 			if !sameLook(kept.info, info) {
-				kept.info, kept.last = info, lastLineTime(path)
+				kept.info = info
+				kept.last, kept.turned = lastLine(path)
 				if kept.began == "" {
 					kept.began = firstLineTime(path)
 				}
@@ -375,13 +393,48 @@ func timedLine(raw []byte) (time.Time, bool) {
 	return at, err == nil
 }
 
-func lastLineTime(path string) (at time.Time) {
+func lastLine(path string) (at time.Time, turned string) {
 	_ = fsread.LinesBack(path, timeCaps, -1, func(raw []byte, _ int64) bool {
 		var ok bool
-		at, ok = timedLine(raw)
+		if at, ok = timedLine(raw); ok {
+			turned = turnEnd(raw)
+		}
 		return !ok
 	}, nil)
-	return at
+	return at, turned
+}
+
+// turnEnd is how line raw, the last of its record, ended the agent's turn. An agent
+// at work must not be told as done, so only the ends that are known count, and any
+// other line gives "". An answer can be written as several lines, each with its
+// stop_reason, and the text is in the last of them. The harness's words for a turn
+// that was broken off have to be the whole text, unlike in harnessTags.
+func turnEnd(raw []byte) string {
+	var l struct {
+		Type    string `json:"type"`
+		Error   bool   `json:"isApiErrorMessage"`
+		Message struct {
+			Stop    string          `json:"stop_reason"`
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &l) != nil || json.Unmarshal(l.Message.Content, &blocks) != nil || len(blocks) == 0 {
+		return ""
+	}
+	last := blocks[len(blocks)-1]
+	switch {
+	case l.Type == "user" && len(blocks) == 1 && (last.Text == "[Request interrupted by user]" || last.Text == "[Request interrupted by user for tool use]"):
+		return pagedata.AgentStopped
+	case l.Type == "assistant" && l.Error && l.Message.Stop == "stop_sequence":
+		return pagedata.AgentFailed
+	case l.Type == "assistant" && !l.Error && l.Message.Stop == "end_turn" && last.Type == "text":
+		return pagedata.AgentFinished
+	}
+	return ""
 }
 
 func firstLineTime(path string) string {
@@ -608,14 +661,22 @@ func (e *agentEnds) takeNotice(l endLine, at time.Time) {
 	}
 }
 
-// takeResult keeps what the result of a call says of the agent it started: the
-// end of one the call waited for. One that says only that the agent was started
-// says nothing of its end.
+// takeResult keeps what the result of a call says of the agent it started: which
+// call that was, and the end of one the call waited for. One that says only that
+// the agent was started says nothing of its end.
 func (e *agentEnds) takeResult(l endLine, at time.Time, starter string) {
 	var r struct {
 		Agent  string `json:"agentId"`
 		Status string `json:"status"`
 		Async  bool   `json:"isAsync"`
+	}
+	var blocks []struct {
+		Type  string `json:"type"`
+		Use   string `json:"tool_use_id"`
+		Error bool   `json:"is_error"`
+	}
+	if firstByte(l.Message.Content) != '[' || json.Unmarshal(l.Message.Content, &blocks) != nil {
+		blocks = nil
 	}
 	if json.Unmarshal(l.Result, &r) == nil && r.Agent != "" {
 		if starter == "" {
@@ -624,20 +685,24 @@ func (e *agentEnds) takeResult(l endLine, at time.Time, starter string) {
 		if r.Status == "completed" && !r.Async && plainID(r.Agent) {
 			e.add(r.Agent, sha256.Sum256([]byte(l.Timestamp)), agentEnd{at, pagedata.AgentFinished}, false)
 		}
-		return
-	}
-	var blocks []struct {
-		Type  string `json:"type"`
-		Use   string `json:"tool_use_id"`
-		Error bool   `json:"is_error"`
-	}
-	if firstByte(l.Message.Content) != '[' || json.Unmarshal(l.Message.Content, &blocks) != nil {
+		// With more than one result on the line, it doesn't say whose agent it is.
+		if len(blocks) == 1 && blocks[0].Type == "tool_result" && blocks[0].Use != "" {
+			e.addCall(r.Agent, agentCall{at, blocks[0].Use})
+		}
 		return
 	}
 	for _, b := range blocks {
 		if b.Type == "tool_result" && b.Error && b.Use != "" {
 			e.refused[b.Use] = true
 		}
+	}
+}
+
+// addCall keeps the call that named agent id first: that one started it, and a
+// later one gave it more to do. The records can be read in any order.
+func (e *agentEnds) addCall(id string, call agentCall) {
+	if had, ok := e.calls[id]; !ok || call.at.Before(had.at) {
+		e.calls[id] = call
 	}
 }
 
@@ -674,14 +739,20 @@ func (e *agentEnds) newest(id string) (agentEnd, bool) {
 	return last, last.state != ""
 }
 
-// facts are what the page is told of each agent, in no order yet.
+// facts are what the page is told of each agent, in no order yet. The small file
+// says which call started an agent. That of one started under a name doesn't, and
+// then the call's result does.
 func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.AgentFact {
 	out := make([]pagedata.AgentFact, 0, len(ids))
 	for _, id := range ids {
 		f := m.small[id].fields
-		call := ""
-		if f.Call != "" {
-			call = callID(f.Call, "")
+		use, call := f.Call, ""
+		// The record of its starter may hold an earlier call.
+		if use == "" && !m.reading && !m.ends.read[f.Parent].bad {
+			use = m.ends.calls[id].use
+		}
+		if use != "" {
+			call = callID(use, "")
 		}
 		fact := pagedata.AgentFact{
 			ID: id, Name: shorten(strings.TrimSpace(f.Description), agentNameLength), Kind: shorten(strings.TrimSpace(f.AgentType), agentNameLength),
@@ -698,17 +769,27 @@ func (m *agentMarks) facts(dir string, ids []string, live bool) []pagedata.Agent
 	return out
 }
 
-// state is how agent id stands, and when it ended. Its newest end decides. The
+// state is how agent id stands, and when it ended. Its newest end decides. One that
+// was started under a name gets no notice, so for it a last line that ended its turn
+// is an end too, and any later line puts it back to work, however soon it comes. The
 // small file's mark says only that it finished, also of one that failed, so it
-// counts when no end was read. When its starter's record can't be read, that may
-// hold its end, so it isn't said to be working.
+// counts when no end was read. When its starter's record can't be read, that may hold
+// its end, so it isn't said to be working.
 func (m *agentMarks) state(id string, f fields, live bool) (state, ended string) {
 	atWork := pagedata.AgentUnknown
 	if live && !m.ends.read[f.Parent].bad {
 		atWork = pagedata.AgentWorking
 	}
-	if end, ok := m.ends.newest(id); ok {
-		if m.times[id].last.Sub(end.at) > worksOn {
+	end, ok := m.ends.newest(id)
+	if own := m.times[id]; f.Name != "" && own.turned != "" && own.last.After(end.at) {
+		return own.turned, stamp(own.last)
+	}
+	if ok {
+		grace := worksOn
+		if f.Name != "" {
+			grace = 0
+		}
+		if m.times[id].last.Sub(end.at) > grace {
 			return atWork, ""
 		}
 		return end.state, stamp(end.at)

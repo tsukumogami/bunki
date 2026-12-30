@@ -592,11 +592,16 @@ func TestPromptness(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		request := ""
 		waitFor(t, "card shown before Decline and send", time.Now(), cardLimit, func() bool {
 			c := card()
-			return c != nil && c.Text == fixture.CardOf("make deploy")
+			if c == nil || c.Text != fixture.CardOf("make deploy") {
+				return false
+			}
+			request = c.ID
+			return true
 		})
-		got := s.message(t, cred, id, "promptness: skip the deploy", "decline")
+		got := s.decline(t, cred, id, "promptness: skip the deploy", request)
 		answered := time.Now()
 		if got["result"] != "delivered" || got["request_declined"] != true {
 			t.Fatalf("Decline and send answered %v, want delivered with the request declined", got)

@@ -865,7 +865,10 @@ func TestSendToAGoneSessionIsRefused(t *testing.T) {
 			}
 		})
 	}
-	for _, c := range []struct{ mark, mode string }{{pagedata.MarkNotRunning, "now"}, {pagedata.MarkWaiting, "decline"}} {
+	for _, c := range []struct {
+		mark, mode, result string
+		calls              int
+	}{{pagedata.MarkNotRunning, "now", "delivered", 1}, {pagedata.MarkWaiting, "decline", "held", 0}} {
 		t.Run(c.mark+" "+c.mode, func(t *testing.T) {
 			srv, m, _ := newServer(t, c.mark)
 			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"`+c.mode+`"}`, acting)
@@ -873,8 +876,8 @@ func TestSendToAGoneSessionIsRefused(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Result != "delivered" || len(m.calls) != 1 {
-				t.Fatalf("answer %s, retask calls %q; want one delivered retask", rec.Body.String(), m.calls)
+			if got.Result != c.result || len(m.calls) != c.calls {
+				t.Fatalf("answer %s, retask calls %q; want %s with %d", rec.Body.String(), m.calls, c.result, c.calls)
 			}
 		})
 	}

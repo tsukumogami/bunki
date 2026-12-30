@@ -59,10 +59,12 @@ during, or one it finds still running when it starts, shows as cut off.
 ### Sending a message
 
 A message goes to a session through `niwa retask`. While a session is Working
-you choose between interrupting it and holding the message until its turn ends,
-the default. A send that finds the session still working is held too, and so is
+the message is held until its turn ends, unless you send it with Command (Control
+elsewhere than on a Mac), which interrupts the session. A held message can still
+be sent at once, or taken back. A send that finds the session still working is held too, and so is
 one that finds it waiting on you: only "Decline and send" declines what it waits
-on. bunki
+on. While it waits in its terminal, a message waits for the turn's end; it can't be sent
+by declining from here. bunki
 keeps one held message per session, survives its own restart with it, and
 delivers it once the turn ends. While niwa says that the session is busy or
 that another niwa command has it, bunki keeps the message and tries again. It
@@ -169,8 +171,8 @@ command it asked about, as before.
 
 bunki-core can also list the agents a session started, with how each stands. It
 reads that only when it's asked: which files the harness keeps for the session's
-agents, the small file about each, and what says how they ended in the session's
-record and in those of the agents that started others. Asked for one agent of that
+agents, the small file about each, and what says which call started them and how they ended in the session's
+record, in those of the agents that started others and at the end of each agent's own. Asked for one agent of that
 list, it reads the agent's record and answers with its conversation as it does for a
 session's: what the agent was asked, what it wrote, and the same few facts about each
 call. bunki's own page asks for the list while the pane's Agents tab or an agent's

@@ -56,8 +56,9 @@ test("nothing but the sheet has its ground, its edge or its shadow, but for the 
   for (const name of ["--sheet", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far", "--sheet-sunken", "--sheet-hover", "--sheet-press"]) {
     assert.deepEqual([...new Set(users(name))], [".sheet", ...(menu.includes(name) ? [".workspace-menu"] : []), ...(others[name] ?? [])], name);
   }
-  // The one ground that lies on the sheet is under what was sent to a session.
-  assert.deepEqual(users("--sheet-bubble"), [".prompt > .text"]);
+  // The one ground that lies on the sheet is under what was sent to a session, or
+  // waits to be.
+  assert.deepEqual(users("--sheet-bubble"), [".prompt > .text", ".conversation-own > .held > .text"]);
   assert.deepEqual(
     ["border", "border-radius", "background", "box-shadow", "padding"].filter((p) => of(".main .new-task")[p] !== undefined),
     [],

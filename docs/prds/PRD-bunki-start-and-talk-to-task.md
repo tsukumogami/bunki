@@ -688,11 +688,11 @@ follow-up result. Where bunki can't tell, the mark is Unknown, never
 Working (R11). Which harness surface bunki reads is the design's to settle,
 within R29.
 
-**Evidence:** In 18,662 recorded turns on a working machine, the harness's
+**Evidence:** In recorded turns on a working machine, the harness's
 turn-end line never appeared mid-turn, but it is absent after interrupts,
 stops and crashes, and a session waiting on a permission prompt looks like a
-running tool call in the record. Three of four sessions the harness called
-busy had already written a turn end, with subagents still running, and
+running tool call in the record. Some sessions the harness called busy had
+already written a turn end, with subagents still running, and
 niwa's follow-up refuses exactly those as busy.
 
 **Alternatives considered:**
@@ -700,9 +700,9 @@ niwa's follow-up refuses exactly those as busy.
   page couldn't mark Your turn at all, and the first user story fails.
 - Waiting for niwa to add turn state to its listing: needs an unreleased
   niwa.
-- Marks from the harness record's last reply alone: about one turn in 300
-  carries on after a reply that looks final, and permission waits would read
-  as working.
+- Marks from the harness record's last reply alone: roughly one turn in a few
+  hundred carries on after a reply that looks final, and permission waits would
+  read as working.
 
 **Consequences:** The marks depend on harness surfaces that aren't a
 documented contract, so a harness update can turn marks Unknown until bunki

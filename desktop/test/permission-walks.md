@@ -21,8 +21,8 @@ C1 to C5 are the release walks' P1 to P5, and their clauses are:
   5). P3c: a task started before the restart gets its next request as a
   card (C3's last step).
 - P4a: Decline and send closes the card within 5 seconds (C4 step 2).
-  P4b: Send when the turn ends keeps the card and holds the message (C4
-  steps 4 and 5).
+  P4b: the arrow keeps the card and holds the message (C4 steps 4
+  and 5).
 - P5a: a toolkit question shows Waiting on you and a notice (C5 step 2).
   P5b: while it's open, no card, raw JSON or "answered or ended" line
   shows (C5 step 2). P5c: answering there clears the notice within 10
@@ -261,9 +261,9 @@ Deny only promises that the session hears no and carries on in the same turn. Wh
 ### C4. With a card open, sending a message closes it as declined, or keeps it open
 
 1. Start a task with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/five`.
-2. With its card showing, in the message box choose `Decline and send`, type `Don't run that. Instead reply with the word skipped.` and click Send. Expected: within 5 seconds the card goes; the box says `The permission request was declined by this message.`; the conversation shows `Request to run a command declined by your message: touch /tmp/bunki-walk/five`; the task replies `skipped`; `ls /tmp/bunki-walk` doesn't list `five`.
+2. With its card showing, type `Don't run that. Instead reply with the word skipped.` in the message box, click the arrow, and click `Decline and send` under the message at the conversation's end. Expected: within 5 seconds the card goes; the box says `The permission request was declined by this message.`; the conversation shows `Request to run a command declined by your message: touch /tmp/bunki-walk/five`; the task replies `skipped`; `ls /tmp/bunki-walk` doesn't list `five`.
 3. Start another task with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/six`.
-4. With its card showing, leave `Send when the turn ends` chosen, type `Now say finished.` and click Send. Expected: the card stays; the message shows as waiting to be sent.
+4. With its card showing, type `Now say finished.` and click the arrow in the message box. Expected: the card stays; the message shows at the conversation's end, over the card, with `Goes when this turn ends`.
 5. Click Allow once on the card. Expected: `six` is created, the turn ends, and then the held message is delivered and the task replies `finished`.
 
 ### C5. A toolkit question is marked and gets a notice, not a card; answering it there clears the notice

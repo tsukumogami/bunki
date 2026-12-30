@@ -16,6 +16,21 @@ const dom = installDom();
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
+// The guard sums what's scrolled around a question through this, which the fake DOM leaves out.
+Object.defineProperty(FakeElement.prototype, "parentElement", {
+  configurable: true,
+  get(this: FakeElement) {
+    return this.parentNode instanceof FakeElement ? this.parentNode : null;
+  },
+});
+
+// The fake DOM ignores focus(); the guard asks where it is, so these tests follow it.
+let focusAt: FakeElement = dom.document.body;
+Object.defineProperty(dom.document, "activeElement", { get: () => (dom.document.contains(focusAt) ? focusAt : dom.document.body), set: (el: FakeElement) => (focusAt = el) });
+FakeElement.prototype.focus = function (this: FakeElement) {
+  focusAt = this;
+};
+
 const WS = "/work/ws";
 // The screen shows what's between these two lines of the window.
 const TOP = 100;
@@ -188,22 +203,95 @@ test("a confirmation taller than the screen shows its start, from below the edge
   }
 });
 
-test("after that scroll no button takes a press for 700 ms, not the confirmation's nor another question's", async () => {
-  for (const [name, then] of [["Send the answer", 1], ["Approve q2", 0]] as const) {
-    await onScreen(BOTTOM - TOP - 2 * ROW, 120, async ({ root, screen, sent }) => {
-      const from = performance.now();
-      await click(button(root, "Approve q1"), from + SETTLE_MS + 1);
-      const to = performance.now();
-      assert.ok(screen.scrollTop > 0);
-      await click(button(root, name), from + SETTLE_MS - 1);
-      assert.equal(sent.length, 0, `${name}, just moved`);
-      assert.equal(button(root, "Approve q2") !== undefined, true, `${name}, just moved`);
-      assert.equal(button(root, "Cancel") !== undefined, true);
-      await click(button(root, name), to + SETTLE_MS + 1);
-      assert.equal(sent.length, then, `${name}, at rest`);
-      assert.equal(button(root, "Approve q2") !== undefined, then === 1, `${name}, at rest`);
-    });
+// later moves the page's clock on by ms for as long as body runs, so that all there is on the
+// page has been at rest for that long, however slow the machine is.
+async function later(ms: number, body: () => Promise<void>): Promise<void> {
+  const real = performance.now;
+  performance.now = () => real.call(performance) + ms;
+  try {
+    await body();
+  } finally {
+    performance.now = real;
   }
+}
+
+// LONG is well past the time a button takes no press after it moved.
+const LONG = 10 * SETTLE_MS;
+
+// tap presses el and lets it go, as a mouse does: the press comes first, and then the click.
+async function tap(el: FakeElement | undefined, at: number): Promise<void> {
+  assert.ok(el);
+  await act(async () => {
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      el.dispatchEvent(new FakeEvent(type, { timeStamp: at, pointerId: 1 }));
+    }
+  });
+  await settle();
+}
+
+const covers = (el: FakeElement | undefined, y: number) => {
+  const { top, bottom } = (el as unknown as Element).getBoundingClientRect();
+  return top <= y && y < bottom;
+};
+
+test("the second click of a double click on an option near the screen's edge sends nothing, though the scroll brings Send the answer under the pointer", async () => {
+  await onScreen(BOTTOM - TOP - 2 * ROW, 120, async ({ root, screen, sent }) => {
+    await later(LONG, async () => {
+      const y = BOTTOM - ROW + 10;
+      assert.ok(covers(button(root, "Approve q1"), y));
+      const at = performance.now();
+      await tap(button(root, "Approve q1"), at);
+      assert.ok(screen.scrollTop > 0);
+      assert.ok(covers(button(root, "Send the answer"), y), "the pointer hasn't moved, and it's on Send the answer now");
+      // The gap between the two clicks is the person's own, and doesn't grow with the machine's time.
+      for (const after of [150, SETTLE_MS - 1]) {
+        await tap(button(root, "Send the answer"), at + after);
+        assert.deepEqual(sent, [], `${after} ms after the first click`);
+        assert.ok(button(root, "Cancel") !== undefined, "the person is still asked");
+      }
+      await tap(button(root, "Send the answer"), performance.now() + SETTLE_MS);
+      assert.equal(sent.length, 1);
+    });
+  });
+});
+
+test("after that scroll another question's button takes no press either until it's at rest", async () => {
+  await onScreen(BOTTOM - TOP - 2 * ROW, 120, async ({ root, screen, sent }) => {
+    await later(LONG, async () => {
+      const at = performance.now();
+      await tap(button(root, "Approve q1"), at);
+      assert.ok(screen.scrollTop > 0);
+      for (const after of [150, SETTLE_MS - 1]) {
+        await tap(button(root, "Approve q2"), at + after);
+        assert.ok(button(root, "Approve q2") !== undefined, `just moved, ${after} ms after the click`);
+      }
+      await tap(button(root, "Approve q2"), performance.now() + SETTLE_MS);
+      assert.equal(button(root, "Approve q2"), undefined, "at rest");
+      assert.equal(sent.length, 0);
+    });
+  });
+});
+
+test("Send the answer takes no press just after the page scrolled with no wheel turned, though the focus is elsewhere", async () => {
+  await onScreen(100, 120, async ({ root, screen, sent }) => {
+    await click(button(root, "Approve q1"));
+    await later(LONG, async () => {
+      // The person moved the focus out of the question, as with Tab. With it still on Cancel, a
+      // guard that heeds a scroll only while the focus is in the question would pass.
+      await act(async () => (byClass(root, "rail-waiting")[0] as FakeElement).focus());
+      const card = byClass(root, "ask")[0] as FakeElement;
+      assert.ok(dom.document.activeElement === byClass(root, "rail-waiting")[0]);
+      assert.ok(card.contains(button(root, "Send the answer") as FakeElement));
+      assert.ok(!card.contains(dom.document.activeElement));
+      // No wheel turned, so nothing says that the person saw it move.
+      const at = performance.now();
+      screen.scrollTop += 40;
+      await tap(button(root, "Send the answer"), at);
+      assert.deepEqual(sent, []);
+      await tap(button(root, "Send the answer"), performance.now() + SETTLE_MS);
+      assert.equal(sent.length, 1);
+    });
+  });
 });
 
 test("only the opening scrolls: not a later read, nor Cancel", async () => {
