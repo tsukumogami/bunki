@@ -886,7 +886,7 @@ a person wrote stays as they typed it.
 See what a session ran, where in the conversation and how each call stands, or hide those rows
 again, from the window or with Ctrl+O. A conversation opens with them in view.
 
-- test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 8260a679282a
+- test: `ui/test/tools.test.tsx` "what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout" 2e18763b6f98
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 3e86b890ebaa
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "what's hidden in one session's conversation shows in the next one opened" a7e8cfe1c250

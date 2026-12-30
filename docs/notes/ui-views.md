@@ -1019,7 +1019,8 @@ that can't be read again, or comes with other edges, shows "Can't tell how it en
 those calls until a later read says more. It's also read on while bunki-core can't tell what
 became of a call the page saw running (`awaited`), since a prompt that came in between makes it
 say so and the result can still follow. After twelve such reads in a row the page gives up
-(`UNSURE_READS`), as some calls never get a result. A call sent to the background from an earlier part
+(`UNSURE_READS`), as some calls never get a result; a later one shows once the conversation
+is opened again. A call sent to the background from an earlier part
 says so for good: bunki-core looks for no notice of its end past the part's own.
 
 When the record of an open conversation goes, its messages and rows stay with
@@ -1034,10 +1035,13 @@ pixels, which lies between two tokens.
 Opening or closing a run's earlier rows leaves the button where it is (`folding` in
 `useReadingPlace`). At the end of the conversation that stops the view from following the
 end, until it's there again. A conversation shorter than its column stands at the lower
-edge, so for as long the room over it stays too, as the flow's padding (`roomOver`).
+edge, so for as long the room over it stays too, as the flow's padding (`roomOver`). Once
+the view is at the end that room is given up, and closing the rows then lets the button
+down with the lower edge.
 
-One thing waits for rows that can be opened: a run that grows moves its oldest shown row
-behind the button, also when that row has the keyboard's focus or is the open one.
+Two things wait for rows that can be opened. A run that grows moves its oldest shown row
+behind the button, also when that row has the keyboard's focus or is the open one. And
+hiding what a session ran takes the open row off the page, and folds the earlier rows again.
 
 ### The conversation's new header
 

@@ -156,6 +156,16 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
   assert.match(html, /<li data-item="p2" class="prompt"><p class="message-by">Sent to the session<\/p>/);
 });
 
+test("a run without its calls says how many there were", () => {
+  const doc: ConversationDoc = {
+    schema: "bunki.conversation/v1",
+    task: { id: "t", name: "t" },
+    status: "ok",
+    items: [{ id: "b", kind: "burst", calls: 3, tools: ["Bash"] }],
+  };
+  assert.match(renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />), /3 earlier calls aren&#x27;t shown/);
+});
+
 test("closings and tool names from the record are rendered as text", () => {
   const doc: ConversationDoc = {
     ...conversation,

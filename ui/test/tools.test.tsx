@@ -7,7 +7,8 @@ import { act, type ReactElement } from "react";
 import { Conversation, isToolsShortcut, TOOLS_SHORTCUT } from "../src/Conversation";
 import { HandOffNotice } from "../src/HandOffNotice";
 import { PermissionCard } from "../src/PermissionCard";
-import type { Card, Conversation as ConversationDoc } from "../src/types";
+import { QuestionSlot } from "../src/QuestionCard";
+import type { Card, Conversation as ConversationDoc, Question } from "../src/types";
 import { ran } from "./calls";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -86,14 +87,21 @@ function bursts(root: FakeElement): string[] {
   );
 }
 
-for (const [what, waiting] of [
-  ["a permission card", <PermissionCard key="c" taskId="t" card={card} fetchFn={neverFetch} onAnswered={() => {}} />],
-  ["a hand-off notice", <HandOffNotice key="n" notice={{ kind: "question", attach: "claude attach abc" }} />],
+const question: Question = {
+  id: "q1",
+  raised_at: "2026-12-01T10:00:00Z",
+  questions: [{ header: "Branch", text: "Which branch?", multiple: false, options: [] }],
+};
+
+for (const [what, cls, waiting] of [
+  ["a permission card", "permission-card", <PermissionCard key="c" taskId="t" card={card} fetchFn={neverFetch} onAnswered={() => {}} />],
+  ["a hand-off notice", "hand-off", <HandOffNotice key="n" notice={{ kind: "question", attach: "claude attach abc" }} />],
+  ["a question", "question-card", <QuestionSlot key="q" question={question} onAnswer={() => new Promise(() => {})} />],
 ] as const) {
   test(`what a session ran shows at first and Ctrl+O hides and shows it, with ${what} in view throughout`, async () => {
     const view = (id: string) => <Conversation key={id} name="s" mark="waiting" conversation={doc} state="shown" card={waiting} />;
     await mounted(view("a"), async (root, redraw) => {
-      const waitShown = () => byClass(root, what === "a permission card" ? "permission-card" : "hand-off").length === 1;
+      const waitShown = () => byClass(root, cls).length === 1;
       assert.deepEqual(bursts(root), RAN, "in view at open");
       assert.ok(waitShown(), `${what} shows beside what the session ran`);
       assert.equal(control(root).textContent, "Hide what it ran (Ctrl+O)");

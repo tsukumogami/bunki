@@ -70,23 +70,27 @@ const SMALL = new Set("the a an all every each both its this that these those wh
 const plain = new Map(VERBS.map((verb) => [verb[0], verb]));
 const nounsToo = new Map(NOUNS_TOO.map((verb) => [verb[0], verb]));
 
-// NEXT finds what comes after a comma, a semicolon or a joining word. In lower
-// case and none of SMALL, it may be a second verb, which would be left behind:
-// "Checked the log and list the files". A capital mostly begins a name, as in "the
-// log and README.md", so it holds nothing up.
-const NEXT = /(?:[,;]\s*|\b(?:and|then|or|but)\s+)(\p{Ll}[\p{L}'-]*)/gu;
+// NEXT finds what comes after a comma, a semicolon or a joining word.
+const NEXT = /(?:[,;]\s*|\b(?:and|then|or|but)\s+)(\p{L}[\p{L}'-]*)/gu;
 
-// GOES_ON finds a full stop, a colon or a "&" with a space and more words after it:
-// a second sentence or command, whatever it begins with. A stop within a word, as in
-// a file's name, isn't one.
-const GOES_ON = /[.:&]\s+\S/;
+// mayBeVerb says that a word NEXT found may be a second verb, which would be left
+// behind: "Checked the log and list the files". One in lower case may, unless it's
+// one of SMALL. A capital mostly begins a name, as in "the log and README.md", so
+// there only a listed verb does.
+const mayBeVerb = (word: string) => (/^\p{Ll}/u.test(word) ? !SMALL.has(word) : plain.has(word) || nounsToo.has(word));
+
+// GOES_ON finds a second sentence or command, whatever it begins with: more words
+// after a stop, a colon, a "&" or a bar with a space, after a dash, an arrow or a
+// slash between spaces, in brackets, or on a new line. A stop within a word, as in a
+// file's name, isn't one.
+const GOES_ON = /[.:&|?!]\s+\S|\s(?:[-\u2013\u2014/]\s|[-=]>\s|\()|\n/;
 
 // turned gives a command's description with its first word in the past, or as
 // what goes on now.
 export function turned(about: string, to: "past" | "now"): string {
   const [, word = "", rest = ""] = /^([A-Z][a-z]+) (\S.*)$/s.exec(about) ?? [];
   const verb = plain.get(word) ?? (SMALL.has(/^\S+/.exec(rest)?.[0] ?? "") ? nounsToo.get(word) : undefined);
-  if (verb === undefined || GOES_ON.test(rest) || [...rest.matchAll(NEXT)].some(([, next = ""]) => !SMALL.has(next))) {
+  if (verb === undefined || GOES_ON.test(rest) || [...rest.matchAll(NEXT)].some(([, next = ""]) => mayBeVerb(next))) {
     return about;
   }
   return `${verb[to === "past" ? 1 : 2]} ${rest}`;
