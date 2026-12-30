@@ -986,8 +986,8 @@ What isn't known, and what follows:
   queued twice counts. Whether that happens isn't known.
 - An agent whose own record can't be read can't be told to have gone back to work
   after its end: it keeps the end that was read. One started under a name has no end
-  once its record has changed and can't be read, and reads working while its session
-  does.
+  when its record can't be read for the first time or since it changed, and reads
+  working while its session does.
 - With no notice, `finished` or `stoppedByUser` also hides that an agent was given
   more and works again.
 - With no agents' folder at all, a session whose only launch still waits for its

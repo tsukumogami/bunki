@@ -473,6 +473,7 @@ func TestAgentsNamedSaysHowItEnded(t *testing.T) {
 		{"thinking and an answer", said("assistant", "end_turn", nil, thinking, text("Done.")), "finished"},
 		{"an answer whose text is still to come", said("assistant", "end_turn", nil, thinking), "working"},
 		{"an answer that isn't text to its end", said("assistant", "end_turn", nil, text("Done."), thinking), "working"},
+		{"an answer that ends in a block nobody knows", said("assistant", "end_turn", nil, map[string]any{"type": "a_new_one", "text": "Done."}), "working"},
 		{"an answer with nothing in it", said("assistant", "end_turn", nil), "working"},
 		{"a tool's use", said("assistant", "tool_use", nil, text("Let me look.")), "working"},
 		{"a pause", said("assistant", "pause_turn", nil, text("Wait.")), "working"},
@@ -487,6 +488,7 @@ func TestAgentsNamedSaysHowItEnded(t *testing.T) {
 		{"an interruption", said("user", "", nil, text("[Request interrupted by user]")), "stopped"},
 		{"an interrupted tool", said("user", "", nil, text("[Request interrupted by user for tool use]")), "stopped"},
 		{"a text that quotes an interruption", said("user", "", nil, text("[Request interrupted by user] is what it said")), "working"},
+		{"an interruption with a space after it", said("user", "", nil, text("[Request interrupted by user] ")), "working"},
 		{"an interruption beside another text", said("user", "", nil, text("Look:"), text("[Request interrupted by user]")), "working"},
 		{"an answer that quotes an interruption", said("assistant", "tool_use", nil, text("[Request interrupted by user]")), "working"},
 		{"a user's line with an answer's reason", said("user", "end_turn", nil, text("Go on.")), "working"},
@@ -525,23 +527,39 @@ func TestAgentsNamedWithANotice(t *testing.T) {
 	h.step("a notice after a turn's end", "one", "stopped", at(30))
 	h.own("one", answered("one", 30.002, "tool_use"))
 	h.step("a line a moment after the notice", "one", "working", "")
+
+	h.agent("two", 1, 9, with(named("two"), "toolUseId", "toolu_own"))
+	h.add(h.record, queuedNotice(30, "two", "stopped"))
+	h.own("two", answered("two", 30.002, "tool_use"))
+	h.step("the same with a call in the small file", "two", "working", "")
 }
 
 // The name alone says that an agent was started under one, whatever else is in its
-// small file. A last line that ended its turn then comes before the marks there.
+// small file. A last line that ended its turn then comes before the marks there, and
+// with any other the marks count. The page is never told the name.
 func TestAgentsNamedByTheirSmallFile(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("name", 1, 9, map[string]any{"name": "a name"})
 	h.agent("call", 1, 9, with(named("call"), "toolUseId", "toolu_own"))
 	h.agent("byhand", 1, 9, with(named("byhand"), "stoppedByUser", true))
 	h.agent("marked", 1, 9, with(named("marked"), "finished", true))
+	h.agent("cut", 1, 9, with(named("cut"), "stoppedByUser", true))
 	h.agent("bare", 1, 9, nil)
 	for _, id := range []string{"name", "call", "byhand", "bare"} {
 		h.own(id, answered(id, 20, "end_turn"))
 	}
 	h.own("marked", with(answered("marked", 20, "stop_sequence"), "isApiErrorMessage", true))
-	h.want(true, map[string]string{"name": "finished", "call": "finished", "byhand": "finished", "marked": "failed", "bare": "working"})
+	h.want(true, map[string]string{"name": "finished", "call": "finished", "byhand": "finished", "marked": "failed", "cut": "stopped", "bare": "working"})
 	h.step("a turn's end beside the mark", "byhand", "finished", at(20))
+	for _, a := range h.list(true).Agents {
+		name, kind := "job of "+a.ID, a.ID
+		if a.ID == "name" || a.ID == "bare" {
+			name, kind = a.ID, ""
+		}
+		if a.Name != name || a.Kind != kind {
+			t.Errorf("agent %s is told as %q, a %q, want %q, a %q", a.ID, a.Name, a.Kind, name, kind)
+		}
+	}
 }
 
 // An agent started under a name keeps no end from before once its record has grown
@@ -867,6 +885,7 @@ func TestAgentsCallWithoutTheStartersRecord(t *testing.T) {
 	h.agent("top", 1, 9, aboutAgent("top"))
 	h.agent("one", 2, 9, with(named("one"), "parentAgentId", "top"))
 	h.agent("two", 1, 9, named("two"))
+	h.agent("told", 2, 9, with(with(named("told"), "parentAgentId", "top"), "toolUseId", "toolu_own"))
 	h.own("one", answered("one", 20, "end_turn"))
 	h.add(h.record, spawn(5, "one", "toolu_later"), spawn(1, "two", "toolu_two"))
 	h.wantCall("one", "toolu_later")
@@ -876,6 +895,7 @@ func TestAgentsCallWithoutTheStartersRecord(t *testing.T) {
 	h.r = NewAgents(h.r.src)
 	h.wantCall("one", "")
 	h.wantCall("two", "toolu_two")
+	h.wantCall("told", "toolu_own")
 	h.step("with its starter's record unreadable", "one", "finished", at(20))
 }
 
