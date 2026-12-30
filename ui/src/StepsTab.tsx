@@ -10,7 +10,7 @@ export const NO_STEPS = "No workflow is running in this session.";
 export const STEPS_LOST = "The connection is lost, so the steps can't be read.";
 
 interface Props {
-  // steps is where the session's workflows stand, none before the first read.
+  // steps is where the session's workflows stand, undefined before the first read.
   steps: StepLineState | undefined;
   // lost says the page has lost its connection to bunki-core.
   lost: boolean;
@@ -102,7 +102,7 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
     }
   });
   useLayoutEffect(() => {
-    const pane = row.current?.closest(".pane-body");
+    const [pane, box] = [row.current?.closest(".pane-body"), tip.current];
     if (!told || pane === null || pane === undefined) {
       return;
     }
@@ -114,6 +114,9 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
     return () => {
       pane.removeEventListener("scroll", again);
       sizes?.disconnect();
+      if (box !== null) {
+        box.className = OVER_LIST;
+      }
     };
   }, [told]);
   const words = stepWords(state);
@@ -136,7 +139,7 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
           {timeWords(at, now, timeZone)}
         </time>
       )}
-      <span className="head-tip step-tip" ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
+      <span className={OVER_LIST} ref={tip} role="tooltip" id={`${id}raw`} hidden={!told}>
         {state}
         {at !== undefined && <span className="step-full">{fullWords(at, timeZone)}</span>}
       </span>
@@ -144,22 +147,38 @@ function Row({ state, at, current, rows }: { state: string; at: string | undefin
   );
 }
 
+// The classes of words that stand over the list, and of those that stand in their
+// row. React only ever sets the first, so it leaves the second where put wrote it.
+const OVER_LIST = "head-tip step-tip";
+const IN_ROW = `${OVER_LIST} in-row`;
+
 // put places a row's words over it where the pane (SidePane's .pane-body, which
 // scrolls) has room there, else under it, and where neither side has room over the
-// row itself, inside what the pane shows, but for words higher than all of that,
-// which stand out below.
-// The pane would cut off what stands out of its top, and scroll for what stands
-// out below. The page's CSP takes no style attribute, so it's set here.
+// row itself, inside what the pane shows. The pane would cut off what stands out of
+// its top, and scroll for what stands out below. Words higher than all the pane shows
+// take their place in the row, so the list scrolls past them, and keep it until they go.
+//
+// Where scrollbars take room, words that stand out below bring one, and the rows
+// under it wrap differently. So they're measured again once they've moved.
+// The page's CSP takes no style attribute, so the place is set here.
 function put(row: HTMLElement | null, tip: HTMLElement | null): void {
   const pane = row?.closest(".pane-body");
   if (row === null || tip === null || pane === null || pane === undefined || typeof row.getBoundingClientRect !== "function") {
     return;
   }
-  const [at, room, { height }] = [row.getBoundingClientRect(), pane.getBoundingClientRect(), tip.getBoundingClientRect()];
-  const [over, under] = [at.top - room.top, room.bottom - at.bottom];
-  const top = over >= height ? at.top - height : under >= height ? at.bottom : over > under ? room.top : Math.max(room.top, room.bottom - height);
-  const to = `${top - at.top}px`;
-  if (tip.style.top !== to) {
+  for (let turn = 0; turn < 2 && tip.className !== IN_ROW; turn++) {
+    const [at, room, { height }] = [row.getBoundingClientRect(), pane.getBoundingClientRect(), tip.getBoundingClientRect()];
+    if (height > room.height) {
+      tip.style.top = "";
+      tip.className = IN_ROW;
+      return;
+    }
+    const [over, under] = [at.top - room.top, room.bottom - at.bottom];
+    const top = over >= height ? at.top - height : under >= height ? at.bottom : over > under ? room.top : room.bottom - height;
+    const to = `${top - at.top}px`;
+    if (tip.style.top === to) {
+      return;
+    }
     tip.style.top = to;
   }
 }

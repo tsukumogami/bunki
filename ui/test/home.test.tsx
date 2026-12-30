@@ -1596,6 +1596,7 @@ test("Tab goes from the wordmark through the rail's button, the count, the searc
     assert.equal(byClass(main(root), "overview-entry").length, 3);
     await click(row(root, "turn"));
     check("a conversation");
+    assert.equal(one(byClass(root, "agents"), "the agents' list").getAttribute("tabindex"), "-1", "it can take the focus");
     await click(button(rail(root), NEW_SESSION));
     check("the form");
     // Hidden, the form's fields are no Tab stop.

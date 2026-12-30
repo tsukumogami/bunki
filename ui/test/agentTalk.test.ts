@@ -173,6 +173,8 @@ test("the first ask is looked for once when the first window starts later", asyn
   assert.equal(page.talk.get().earlier, true);
   await page.clock.advance(TALK_POLL_MS);
   assert.deepEqual(page.open(), ["?from=50"]);
+  await page.answer({ from: "50" }, doc(50, 90, [say("y")]));
+  assert.deepEqual(page.open(), [], "it isn't looked for again");
 });
 
 test("a first ask further back is said to be, until Earlier messages reaches it", async () => {
@@ -182,7 +184,9 @@ test("a first ask further back is said to be, until Earlier messages reaches it"
   assert.deepEqual(page.talk.get().first, { kind: "further" });
   page.talk.loadEarlier();
   assert.equal(page.talk.get().earlierState, "loading");
+  const asked = page.asked.length;
   page.talk.loadEarlier();
+  assert.equal(page.asked.length, asked, "a second press while it loads asks nothing");
   await page.answer({ before: "900" }, doc(0, 900, [ask("first"), say("x")]));
   assert.deepEqual(page.open(), [], "a second press while it loads asks nothing");
   assert.deepEqual(page.ids(), ["x", "y"]);
@@ -215,6 +219,9 @@ test("Earlier messages takes the place of the look for the first ask, and the co
   assert.deepEqual(page.open(), ["?from=50", "?before=50"]);
   await page.answer({ before: "50" }, doc(20, 50, [say("x")]));
   assert.deepEqual(page.open(), ["?from=50", "?before=20&limit=500"], "then it looks on from there");
+  page.talk.loadEarlier();
+  await page.answer({ from: "50" }, doc(50, 90, [say("y")]));
+  assert.deepEqual(page.open(), ["?before=20"], "a poll's answer doesn't end it");
 });
 
 test("Earlier messages that can't be read say so and can be asked again", async () => {
@@ -236,7 +243,11 @@ test("Earlier messages ended by a hidden window can be pressed again", async () 
   await page.answer({}, doc(50, 90, [say("y")]));
   page.talk.loadEarlier();
   page.show(false);
+  await flush();
   assert.equal(page.talk.get().earlierState, "idle");
+  page.show(true);
+  page.talk.loadEarlier();
+  assert.deepEqual(page.open(), ["?from=50", "?before=50"]);
 });
 
 test("a record that was replaced takes the place of everything held", async () => {
@@ -248,6 +259,14 @@ test("a record that was replaced takes the place of everything held", async () =
   await page.answer({ from: "0" }, doc(3, 8, [ask("other"), say("new")]));
   assert.deepEqual(page.ids(), ["other", "new"]);
   assert.deepEqual(page.talk.get().first, { kind: "reading" }, "it's looked for again");
+
+  const pressed = new Page();
+  await pressed.answer({}, doc(50, 90, [say("y")]));
+  await pressed.clock.advance(TALK_POLL_MS);
+  pressed.talk.loadEarlier();
+  await pressed.answer({ from: "50" }, doc(3, 8, [say("new")]));
+  assert.equal(pressed.talk.get().earlierState, "idle");
+  assert.deepEqual(pressed.open(), ["?before=3&limit=500"], "what was read of the former record is ended");
 });
 
 test("a stale window before the start does so too", async () => {
@@ -256,6 +275,11 @@ test("a stale window before the start does so too", async () => {
   page.talk.loadEarlier();
   await page.answer({ before: "50" }, doc(3, 8, [say("new")]));
   assert.deepEqual(page.ids(), ["new"]);
+
+  const looking = new Page();
+  await looking.answer({}, doc(50, 90, [say("y")]));
+  await looking.answer({ before: "50", limit: 500 }, doc(0, 8, [ask("other")]));
+  assert.deepEqual(looking.talk.get().first, { kind: "reading" }, "the look takes no other record's first ask");
 });
 
 test("each read that brings nothing says why, and keeps what was read", async () => {
@@ -286,6 +310,11 @@ test("busy answers are asked again soon, and count as a failed read only after t
   }
   await page.answer({}, "busy", 503);
   assert.equal(page.talk.get().trouble, "unreadable");
+  await page.clock.advance(TALK_POLL_MS);
+  await page.answer({}, doc(0, 10, [ask("first")]));
+  await page.clock.advance(TALK_POLL_MS);
+  await page.answer({ from: "0" }, "busy", 503);
+  assert.equal(page.talk.get().trouble, null, "they're counted anew after an answer");
 });
 
 test("a refused read tells the page and asks no more", async () => {
@@ -294,6 +323,12 @@ test("a refused read tells the page and asks no more", async () => {
   assert.equal(page.refused, 1);
   await page.clock.advance(5 * TALK_POLL_MS);
   assert.equal(page.asked.length, 1);
+
+  const pressed = new Page();
+  await pressed.answer({}, doc(50, 90, [say("y")]));
+  pressed.talk.loadEarlier();
+  await pressed.answer({ before: "50" }, { error: "credential-refused", reason: "credential-refused" }, 403);
+  assert.equal(pressed.refused, 1, "Earlier messages too");
 });
 
 test("the held window can be read again at once, one read at a time, and the answer says what came", async () => {
@@ -327,7 +362,9 @@ test("reading again says that it didn't work when nothing is read, when it's cut
   const page = new Page();
   await page.answer({}, doc(0, 10, [say("b")]));
   page.show(false);
-  assert.deepEqual(await page.talk.again(), no);
+  const unseen = page.talk.again();
+  assert.deepEqual(page.open(), [], "nothing is asked while the window is hidden");
+  assert.deepEqual(await unseen, no);
   page.show(true);
   const cut = page.talk.again();
   page.stop();
@@ -335,8 +372,12 @@ test("reading again says that it didn't work when nothing is read, when it's cut
   assert.deepEqual(await page.talk.again(), no);
   page.stop = page.talk.watch(() => {});
   const refused = page.talk.again();
-  await page.answer({ from: "0" }, {}, 403);
+  await page.answer({ from: "0" }, { error: "credential-refused", reason: "credential-refused" }, 403);
   assert.deepEqual(await refused, no);
+  assert.equal(page.refused, 1);
+  const after = page.talk.again();
+  assert.deepEqual(page.open(), [], "nothing is asked once refused");
+  assert.deepEqual(await after, no);
   assert.deepEqual(page.open(), []);
 });
 
@@ -387,4 +428,9 @@ test("one agent's conversation is held at most, and another agent or session end
   talks.keepTo("two", "b");
   assert.deepEqual([...reading], []);
   assert.deepEqual(made, ["a", "b"]);
+  const again = talks.of("one", "a");
+  assert.ok(again !== a, "one that has ended is made anew");
+  again.watch(() => {});
+  talks.keepTo("one", undefined);
+  assert.deepEqual([...reading], [], "none is opened");
 });

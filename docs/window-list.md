@@ -228,6 +228,7 @@ the list has been read.
 - test: `ui/test/workspacereads.test.tsx` "an entry takes a press at once in a menu the person has just opened, by pointer or by key" 2e6b25eb3a2c
 - test: `ui/test/workspacereads.test.tsx` "a double-click on the name opens no window and changes no workspace" 396b5187561b
 - test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it goes back from the enlarged pane" d645648d3ce3
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu alone, with the conversation expanded and under a list laid over it" a9c3e1adc7ed
 - test: `ui/test/workspacereads.test.tsx` "a list that comes late to an open menu takes no press where it puts the entries, for a moment" cb5212a9eef7
 - test: `ui/test/workspacereads.test.tsx` "a workspace that's gone, and an empty list, are said once and stand through the reads" 44ae2813160c
 - test: `ui/test/workspacemenu.test.tsx` "the menu has the workspaces with the window's own marked, a line, New window and All workspaces, in that order" 32b7f7167a79
@@ -388,7 +389,7 @@ question, empty a search or go back to the summary.
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" eb6d105ec2e6
 - test: `ui/test/moremenu.test.tsx` "the arrows, Home and End move in the menu and round its ends" bae54e44159c
 - test: `ui/test/moremenu.test.tsx` "Escape closes only the menu, and it and Tab give the focus back to the dots" eab69ba1fc8d
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 417f4e357395
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area" 440a51746e38
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" 42646e1dab9f
 - test: `ui/test/remove.test.tsx` "Esc closes the question, sends nothing and stays on the session" 7f133ad22fe3
 - test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
@@ -559,7 +560,7 @@ hides or covers what had the focus, the button gets it.
 - test: `ui/test/fold.test.tsx` "a press on the bar just after the list folded by itself does nothing, nor one on a row just after it came back" d21b46cd1c53
 - test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 344d6b209144
 - test: `ui/test/overlist.test.tsx` "focus in what the list is laid over goes to the fold button, and stays there once the list is put away" 072c3e0f75dc
-- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" ec9d6d67eda9
+- test: `ui/test/overviewfind.test.tsx` "a workspace whose list isn't folded gives the focus to the main area, also after a resize that folded nothing" c2b1f8a66e40
 - test: `ui/test/overviewfind.test.tsx` "when the list comes while the focus is in Overview's field, the fold button gets it, and an entry keeps it" ff289fa5e8bb
 
 ### set-the-list-width
@@ -1128,9 +1129,9 @@ seconds. When the agents can't be read, or the connection is lost, the window sa
 is left as working.
 
 - test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 53d4730587fa
-- test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" 01305894054b
-- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 319732f1a670
-- test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 963beb3f56e2
+- test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" d2294d1c7493
+- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 2f4419604f1e
+- test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 7a16dafe7d83
 
 ### read-an-agent
 
@@ -1142,7 +1143,7 @@ line says where to write.
 - test: `ui/test/agentview.test.tsx` "opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was" b386442e57b7
 - test: `ui/test/agentview.test.tsx` "an agent that shows again stands at the line that was being read, also once it has written more" 650fa3328d37
 - test: `ui/test/agentview.test.tsx` "Asked by names the session or the agent that started it, and only what's known" 6838034b0c64
-- test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 3f487a054c64
+- test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 1dc56afd3890
 - test: `ui/test/agentview.test.tsx` "a record is said to be gone only when the core says so, and a failed read says it couldn't be read" e65ebe535dcd
 
 ### open-an-agent-from-the-conversation
@@ -1151,10 +1152,10 @@ In the conversation, see an agent's name and state on the row of the call that s
 the row to open the agent beside the conversation. In a window with no room for that, the agent
 covers the conversation, and going back leads to the same row.
 
-- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" 0f78421392d0
+- test: `ui/test/agentpane.test.tsx` "the row of a call that started an agent has the agent's name and state, and its press opens it beside the conversation" ec41237e6593
 - test: `ui/test/agentpane.test.tsx` "without room the agent covers the conversation, and going back gives the focus to its row" 929cf05d71dc
-- test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" c631a0808f0e
-- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens none and claims no more than its call" 2e72f41045a3
+- test: `ui/test/agentpane.test.tsx` "an agent opened over the conversation keeps its name, state and starter while the list is read again" fb2135d88da1
+- test: `ui/test/agentpane.test.tsx` "a row that can't be matched to an agent opens none and claims no more than its call" bf9e9226c36f
 
 ### show-the-pane
 
@@ -1173,18 +1174,34 @@ gets narrower, then folds, before the list does, and comes back with the room.
 - test: `ui/test/sidepane.test.tsx` "a step's name as koto has it and its full time show by pointer and by key" 1148c4a4565c
 - test: `ui/test/sidepane.test.tsx` "none, unreadable and a lost connection are each said in a sentence, and nothing is said before the first read" 8379e9b33105
 
+### expand-the-conversation
+
+Give the conversation all the room there is: a button in its header folds the list and the pane,
+and what waits on the person stays in sight in the icon bar. Pressed again, it brings back what was
+there before, and its name says what that is: the list, the pane, or both. A list the person had
+folded before stays folded. With both folded by hand it leads back too. Opening the pane ends it. In
+a window too narrow for the list the button isn't there.
+
+- test: `ui/test/pane.test.tsx` "the button in the conversation's header expands it: the pane and the list fold, and a second press brings both back" 57bc76d03b88
+- test: `ui/test/pane.test.tsx` "a list the person folded before expanding stays folded: only the pane comes back, and the tip says so" e4f2638fe936
+- test: `ui/test/pane.test.tsx` "a pane opened while the conversation is expanded ends that, and the way back from the next press is the pane alone" 721e2e2b88e1
+- test: `ui/test/pane.test.tsx` "with the list and the pane folded by hand the header's button leads back, and after a new start to the list" b50b916950b6
+- test: `ui/test/pane.test.tsx` "where the list has no room the header has no such button, and its focus goes to the conversation" bc86016f8d56
+
 ### read-the-pane-large
 
 Give the pane the conversation's place, to read it large, and go back. A pane opened in a window
 with no room for it beside the conversation takes that place too, until there's room. The way back
-is its button, Escape, the title bar's button, or picking a session. What was typed in the
-conversation is still there, and the session goes on counting the person as there.
+is its button, Escape, the title bar's button, or picking a session. After Escape the keyboard's
+focus is on what opened it there. What was typed in the conversation is still there, and the
+session goes on counting the person as there.
 
 - test: `ui/test/pane.test.tsx` "opened without room the pane covers the conversation until it's left, and is beside it once there's room" 7bd7c2c3843d
 - test: `ui/test/pane.test.tsx` "the pane enlarged stays so at every width, and its button leads back beside the conversation" e592e847838b
 - test: `ui/test/pane.test.tsx` "the conversation under the pane can't be reached, keeps what's typed in it, and is the same one afterwards" 3ffc1024ae54
 - test: `ui/test/pane.test.tsx` "the person counts as present while the pane covers the conversation" 1c81671dbb21
 - test: `ui/test/pane.test.tsx` "Escape puts away a list, then goes back from the pane, then leaves the conversation" 4c62fe652772
+- test: `ui/test/pane.test.tsx` "Escape gives the focus back to what opened the covering pane, wherever it went since" 8dc4d1d9b855
 - test: `ui/test/pane.test.tsx` "where the pane was, the conversation takes no press for 700 ms, and all of it none when the pane went by itself" 4352683af275
 
 ### set-the-pane-width
@@ -1198,7 +1215,7 @@ it shows are the same at the next start, for each workspace.
 - test: `ui/test/pane.test.tsx` "a remembered tab that isn't there falls back to Steps, and stays remembered" a144cbf52dc8
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" ffdba0655c77
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" ba0d1aea2218
 
 ### told-why-nothing-shows
 

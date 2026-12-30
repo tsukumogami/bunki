@@ -1322,7 +1322,12 @@ that the pane lies over it.
 
 Focus that was in a pane that went, or in a conversation the pane now covers, goes to
 the title bar's button. `SidePane` says so from a layout effect's cleanup, which React
-runs before it takes the pane off the page. A list laid over the
+runs before it takes the pane off the page. When the pane was opened over the
+conversation, the focus goes back to what the person pressed for that (`opener`)
+instead, if it's still there, and after Escape it does so from anywhere: the focus
+may be on the title bar's button or further on by then. `onPaneButton` is the title
+bar button's alone, since it folds an open pane too: a row that opens the pane needs a
+way that only opens it and sets `opener` the same. A list laid over the
 pane takes the focus from it to the fold button. Escape puts away a laid-over list
 first and then the covering pane, but in a search field with a word in it that word
 goes first. A change of what the main area shows ends the covering too.
@@ -1348,6 +1353,19 @@ brings the pane back there too.
 
 Both edges show one line, drawn by one rule, under the pointer and through a drag.
 
+`ExpandButton` in the conversation's header folds the list and the pane, and brings
+back what was there. "Expanded" isn't kept anywhere: it's the list and the pane both
+folded, however that came about, so the button can't disagree with what's on the
+screen. `expandOf` in `paneShape.ts` gives its name and what a press does. `Frame.tsx`
+remembers the last arrangement that wasn't the widest, one for the whole window and not
+stored: a conversation shown with its list or its pane in another workspace replaces it,
+and a restart forgets it. So a list the person had folded before stays folded on the way back.
+Without such an arrangement, or when it would change nothing at this width, the list
+comes back. A pane that's chosen open but has no room stays chosen open through that
+press. The button isn't there where the window has no room for the list, and focus
+that was on it goes to the main area then. It reads what it needs from `ExpandContext`,
+so the header it stands in passes nothing on.
+
 Beside the conversation the pane is part of the panel and has its colours. In the
 conversation's place it's the sheet, with the text at a conversation's size, so a
 rule for the sheet's place or its corners names `.pane.over` beside `.main`.
@@ -1361,9 +1379,12 @@ words by `stepWords`, with koto's own name and the full time (`fullWords` in
 by key. That box opens over its row, and under it where the scrolled pane would cut it
 off at its top. Where neither side has room, it lies over the row, wholly inside what the
 pane shows. `put` measures its place as it comes, at each new drawing, and as the pane
-scrolls or gets another size. Two rare cases are left: a box higher than all the pane
-shows stands out below it, and where scrollbars take up room a box can stand a line too
-high after the list changes, until the next drawing or scroll. A workflow without
+scrolls or gets another size. A box higher than all the pane shows takes its place in the row
+instead, under the step, so the list scrolls past it and its end can be read. It keeps
+that place until it goes, even if it would fit by then, since in the row it's wider and
+so less high. Where scrollbars take up room a box that stands out below brings one, and
+the rows wrap differently beside it, so `put` measures a second time once the box has
+moved. A workflow without
 `history` says "The step history can't be read." over the one step that's known, its
 state now, which has no time then.
 `core-koto-reads.md` says when the core leaves the history out. No workflow, a failed
@@ -1513,7 +1534,8 @@ with a small cross in it, in the same grey. `ui/test/agents.test.ts` and
 ### An agent opened
 
 Pressing a row puts `ui/src/AgentView.tsx` in the list's place. Its head, with the
-way back, the whole name and the state, stays at the top of whatever scrolls it.
+way back, the name and the state, stays at the top of whatever scrolls it. A name too
+long for the pane is cut with dots, and its tooltip has it whole.
 Under it stands what the agent was asked at its start and by whom, then its
 conversation, drawn by the main conversation's own `Items`, and a last line, which says
 where to write while the agent is in the list, since an agent takes no messages. There's no `WorkingLine`, as in the

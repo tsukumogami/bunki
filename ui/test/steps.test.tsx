@@ -152,6 +152,7 @@ async function selected(fake: { fetch: Fetch }, body: (conversation: FakeElement
       button.dispatchEvent(new FakeEvent("click"));
     });
     await settle();
+    assert.ok(!byClass(container, "pane-body")[0]?.textContent.includes(NO_STEPS), "the Agents tab says it too");
     await toSteps(container);
     const main = elements(container).find((e) => e.localName === "main");
     assert.ok(main !== undefined, container.textContent);

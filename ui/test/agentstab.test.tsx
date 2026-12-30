@@ -9,7 +9,7 @@ import { AgentReads, type AgentsRead } from "../src/agents";
 import { agentsPath, type Fetch } from "../src/api";
 import { AgentsHere } from "../src/agentsHere";
 import { AgentsShown } from "../src/agentsShown";
-import type { AgentFact } from "../src/types";
+import type { AgentFact, AgentState } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -30,8 +30,10 @@ test("each row says its agent's name, its state's word and who started it", () =
     list([
       agent("Read the notes", { state: "working" }),
       agent("Check the links", { parent: "Read the notes", state: "failed" }),
-      agent("Look for tests", { parent: "elsewhere", state: "stopped" }),
+      agent("L9", { name: "Look for tests", parent: "elsewhere", state: "stopped" }),
       { id: "agent-7", name: "agent-7", state: "unknown" },
+      // A state this page doesn't know yet is no end.
+      { id: "agent-8", name: "agent-8", state: "paused" as AgentState },
     ]),
   );
   assert.deepEqual(heard(drawn), [
@@ -39,6 +41,7 @@ test("each row says its agent's name, its state's word and who started it", () =
     "Check the links Failed, started by Read the notes",
     "Look for tests Stopped, started by an agent that isn't in this list",
     "agent-7 Can't tell",
+    "agent-8 Can't tell",
   ]);
   assert.deepEqual(sentence(drawn), []);
 });
@@ -107,7 +110,7 @@ function draw(t: TestContext) {
     pane.remove();
   });
   const opened: string[] = [];
-  const show = (read: AgentsRead, lost = false) => act(() => root.render(<AgentsList read={read} session="fix-report" lost={lost} onOpen={(id) => opened.push(id)} />));
+  const show = (read: AgentsRead, lost = false) => act(() => root.render(<AgentsList read={read} session="fix-report" lost={lost} onOpen={(id, name) => opened.push(`${id} ${name}`)} />));
   const row = (name: string) => elements(pane).find((e) => e.localName === "button" && e.textContent.startsWith(name)) as FakeElement;
   const box = () => elements(pane).find((e) => e.hasClass("agents")) as FakeElement;
   return { pane, show, row, box, opened };
@@ -115,11 +118,12 @@ function draw(t: TestContext) {
 
 test("a press on a row opens its agent", (t) => {
   const { show, row, opened } = draw(t);
-  show(list([agent("a"), agent("b")]));
+  show(list([agent("a"), agent("b", { name: "Look" })]));
+  assert.equal(row("Look").getAttribute("tabindex"), null, "Tab reaches it");
   act(() => {
-    row("b").dispatchEvent(new FakeEvent("click"));
+    row("Look").dispatchEvent(new FakeEvent("click"));
   });
-  assert.deepEqual(opened, ["b"]);
+  assert.deepEqual(opened, ["b Look"]);
 });
 
 test("the focus never stays on a row that's gone, and comes back to it with the list", (t) => {
@@ -148,6 +152,12 @@ test("the focus never stays on a row that's gone, and comes back to it with the 
   act(() => other.focus());
   show(both);
   assert.ok(on(other));
+  act(() => row("b").focus());
+  act(() => other.focus());
+  show(list([agent("a")]));
+  assert.ok(on(other), "a row they had left goes");
+  show(both);
+  assert.ok(on(other), "and is back");
 });
 
 test("a row that goes while the whole window has lost the focus still hands it on", (t) => {
@@ -161,6 +171,18 @@ test("a row that goes while the whole window has lost the focus still hands it o
   });
   show(list([agent("a")]));
   assert.ok(dom.document.activeElement === box());
+
+  // Back in the window, the person goes on before the next row goes.
+  const other = dom.document.createElement("button");
+  dom.document.body.appendChild(other);
+  t.after(() => other.remove());
+  act(() => row("a").focus());
+  act(() => {
+    row("a").dispatchEvent(new FakeEvent("focusout"));
+  });
+  act(() => other.focus());
+  show(list([agent("b")]));
+  assert.ok(dom.document.activeElement === other);
 });
 
 test("the scroll place comes back with the list", (t) => {
@@ -213,13 +235,14 @@ test("the tab draws the session shown, and never another one's answer", async (t
         </AgentsHere>,
       ),
     );
+  show("three");
   show("one");
   assert.equal(pane.textContent, "Reading this session's agents.");
   await answer("one", "a");
   assert.equal(pane.textContent, "a Finished, started by one");
   show("two");
   assert.equal(pane.textContent, "Reading this session's agents.");
-  await answer("one", "late");
+  await answer("three", "late");
   assert.equal(pane.textContent, "Reading this session's agents.");
   await answer("two", "b");
   assert.equal(pane.textContent, "b Finished, started by two");
