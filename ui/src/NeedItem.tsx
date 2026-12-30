@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import type { OnAnswer } from "./AskAnswer";
 import type { AskStates } from "./askStates";
 import { markWord, StopMark, stopWord, type StopValue, type WaitMarkValue } from "./Mark";
 import { NEEDED, neededText, OpenAsk } from "./OpenAsk";
@@ -36,6 +38,12 @@ interface Props {
   lost: boolean;
   // states holds what the person did to each ask, by its identity.
   states: AskStates;
+  // onAnswer sends the person's answer. gone says the need is no longer in the
+  // list and is drawn for what came of its answer.
+  onAnswer?: OnAnswer | undefined;
+  gone?: boolean | undefined;
+  // beside is a button of the card's for the row under an answer's result.
+  beside?: ReactNode;
   // stop is the need's stop mark (needsBand): its session is stopped on it,
   // isn't, or none when its raiser's read can't tell.
   stop: StopValue | "none";
@@ -63,8 +71,8 @@ interface Props {
 // listed, and the age since it was raised, as koto counted it when the needs
 // were read. That line is the one control that selects a session, the raiser;
 // under the raiser's own name (named) only an age is left of it, as plain text.
-// The ask's own controls only open it, show its text and copy a line. Nothing
-// in an item settles a need.
+// The ask's own controls open it, show its text, copy a line and, when onAnswer is
+// given and bunki can hand an answer over, answer it.
 //
 // Closed, the ask shows its question alone. What's needed, the need's kind and
 // whether its raiser is stopped on it are the button's hover text and
@@ -76,7 +84,7 @@ interface Props {
 // and its question, and Tab stops on it, so a screen reader moving through
 // the Waiting screen hears what the need is and whether its
 // raiser is stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, named, target, onSelect, now, className }: Props) {
+export function NeedItem({ need, unchecked, lost, states, onAnswer, gone, beside, stop, raiser, wait, named, target, onSelect, now, className }: Props) {
   const waited = waitedWords(need.age_seconds);
   const age = waited !== undefined && <WaitedAge waited={waited} className="need-age" title={dayWords(now - need.age_seconds * 1000, now)} />;
   const kind = kindWord(need.need_kind);
@@ -92,6 +100,10 @@ export function NeedItem({ need, unchecked, lost, states, stop, raiser, wait, na
         unchecked={unchecked}
         state={states.of(need.identity)}
         onState={states.change}
+        onAnswer={onAnswer}
+        gone={gone}
+        beside={beside}
+        off={lost}
         hint={hint}
         about={
           <p className="need-kind">

@@ -378,24 +378,43 @@ func quotedCommand(message, raiser string, res kotorun.Result) string {
 	return ""
 }
 
+// listedSession is the part of a session in koto's listing the rules read.
+type listedSession struct {
+	ID     *string `json:"id"`
+	Folder *string `json:"execution_dir"`
+}
+
+// listed are the sessions in koto's listing, each with a name, and whether the
+// listing is in shape. One that isn't has none.
+func listed(listing []byte) ([]listedSession, bool) {
+	var l struct {
+		Sessions *[]listedSession `json:"sessions"`
+	}
+	if json.Unmarshal(listing, &l) != nil || l.Sessions == nil {
+		return nil, false
+	}
+	for _, r := range *l.Sessions {
+		if r.ID == nil {
+			return nil, false
+		}
+	}
+	return *l.Sessions, true
+}
+
+// ListingRead reports whether koto's listing of an instance's sessions is in
+// shape. RanIn names no folder from one that isn't, and that isn't koto's word.
+func ListingRead(listing []byte) bool {
+	_, ok := listed(listing)
+	return ok
+}
+
 // RanIn is the folder the session with this name runs in, from koto's listing of
 // an instance's sessions, or empty when the listing isn't in shape or doesn't
 // name it exactly once.
 func RanIn(listing []byte, name string) string {
-	var l struct {
-		Sessions *[]struct {
-			ID     *string `json:"id"`
-			Folder *string `json:"execution_dir"`
-		} `json:"sessions"`
-	}
-	if json.Unmarshal(listing, &l) != nil || l.Sessions == nil {
-		return ""
-	}
+	rows, _ := listed(listing)
 	folder, seen := "", false
-	for _, r := range *l.Sessions {
-		if r.ID == nil {
-			return ""
-		}
+	for _, r := range rows {
 		if *r.ID != name {
 			continue
 		}

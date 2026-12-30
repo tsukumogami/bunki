@@ -72,6 +72,13 @@ test("the permission card and the question card take the design's gold top edge,
   same(".permission-card .actions .permission-allow", allow, ["background", "color", "border-color"]);
 });
 
+test("the buttons that answer a question and the box of a command to run take the design's buttons and command box", () => {
+  same(".ask-options button", designRule(".b"), ["border", "border-radius", "padding", "background", "color", "font-weight"]);
+  same(".ask-options .primary", designRule(".b.allow"), ["background", "color", "border-color"]);
+  same(".ask-run code", designRule(".card .cmd"), ["background", "border", "border-radius", "padding"]);
+  assert.equal(ours(".answered-card").get("padding"), ours(".waiting-card").get("padding"), "nothing moves as a card stops waiting");
+});
+
 test("a question's words are text like the messages, in their shaded block, and only a choice's preview is in the code font", () => {
   const face = (selector: string) => ["font-family", "font-size", "line-height"].map((p) => ours(selector).get(p));
   const small = [undefined, "var(--t-word)", "var(--lh-word)"];

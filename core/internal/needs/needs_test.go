@@ -398,6 +398,8 @@ func TestRaiserMapsToAListedTaskByAnchorOnly(t *testing.T) {
 		{"xanchor-" + child, ""},
 		{child, ""},
 		{"anchor-", ""},
+		// A rest that can't be a session id.
+		{"anchor-a b", ""},
 		// A display name.
 		{"t-child", ""},
 		// A session id two listed tasks share.

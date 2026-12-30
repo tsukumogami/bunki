@@ -431,7 +431,10 @@ export type NeedsByTop = ReadonlyMap<string, TreeRead>;
 // was (the raiser's harness read in the tree, or its read by name), so
 // notifyBatch carries the band's own read and never works the source out
 // again.
-export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead };
+export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead; gone?: true };
+
+// gone, on a need, says that it's no longer in the list and is drawn only for what
+// came of the person's answer to it (useShownTrees). The band itself has none.
 
 // BandRead is the answer a need's stop was told from: when it arrived (the
 // page's clock, in milliseconds), its source, and whether a wait in effect
@@ -519,12 +522,13 @@ function troublesOf(read: TreeRead | undefined): ReadTrouble[] {
 // said of that workspace only, and choosing that the window has yet to choose
 // one; App sets both. troubles are the top sessions whose needs weren't read
 // whole, with an item or without, each with why: a tree without an item is in
-// no other list here, and the count can't say nobody waits while there's one.
+// no other list here, and the count can't say nobody waits while there's one. named is
+// what a partial answer names as settled or as waiting on somebody else, where it does.
 export interface NeedsBand {
   inWorkspace?: boolean;
   choosing?: boolean;
   trees: BandTree[];
-  troubles: { top: Placed; trouble: ReadTrouble }[];
+  troubles: { top: Placed; trouble: ReadTrouble; named?: string[] }[];
   count: number;
   state: BandState;
   listShort: boolean;
@@ -543,6 +547,21 @@ export function whileChoosing(band: NeedsBand): NeedsBand {
 function bandOf(trees: BandTree[], troubles: NeedsBand["troubles"], state: BandState, listShort: boolean): NeedsBand {
   const count = trees.reduce((n, t) => n + t.items.length, 0);
   return { trees, troubles, count, state, listShort, counted: state !== "reading" && count > 0, empty: state === "read" && !listShort && count === 0 };
+}
+
+// withoutAnswered is band without the needs settled holds, which a press answered
+// or found closed: koto's list may hold one for a few seconds more (offList). A wait that
+// was merged with one stands on its own again.
+export function withoutAnswered(band: NeedsBand, settled: ReadonlySet<string>): NeedsBand {
+  const isSettled = (i: BandItem) => i.kind === "need" && settled.has(i.need.identity);
+  if (!band.trees.some((t) => t.items.some(isSettled))) {
+    return band;
+  }
+  const trees = band.trees.flatMap((tree) => {
+    const items = tree.items.flatMap((i): BandItem[] => (i.kind === "wait" || !isSettled(i) ? [i] : i.wait === undefined ? [] : [{ kind: "wait", entry: i.wait }]));
+    return items.length === 0 ? [] : [{ ...tree, items }];
+  });
+  return { ...band, ...bandOf(trees, band.troubles, band.state, band.listShort) };
 }
 
 // Tree is a top session and every session drawn below it, top first, in
@@ -585,6 +604,20 @@ export function needsTops(arranged: Arranged): string[] {
     return [];
   }
   return treesOf(arranged).map((t) => t.top.id);
+}
+
+// offList are the asks of settled that have left koto's list, so that one it lists later is
+// open again. It's none while a tree has no answer yet, since any may hold the ask. After a
+// failed or partial read the poller keeps the asks it had, so they count as listed. A tree
+// whose reads have only failed holds nothing up: it may go on so, and a question that shows a
+// moment too long does less harm than one that never shows.
+export function offList(arranged: Arranged, needs: NeedsByTop, settled: ReadonlySet<string>): string[] {
+  const reads = needsTops(arranged).map((id) => needs.get(id));
+  if (settled.size === 0 || arranged.lost || !arranged.settled || reads.some((r) => r === undefined || r.state === "reading")) {
+    return [];
+  }
+  const listed = new Set(reads.flatMap((r) => (r?.state === "ok" ? r.needs.map((n) => n.identity) : [])));
+  return [...settled].filter((identity) => !listed.has(identity));
 }
 
 // OwnedTree is a tree with the needs drawn under it: the open needs of its
@@ -712,7 +745,8 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     if (read === undefined) {
       reading = true;
     }
-    troubles.push(...troublesOf(read).map((trouble) => ({ top: place(tree.top), trouble })));
+    const named = read?.state === "ok" ? [...(read.settled ?? []), ...(read.elsewhere ?? []).map((q) => q.identity)] : [];
+    troubles.push(...troublesOf(read).map((trouble) => ({ top: place(tree.top), trouble, ...(trouble === "unread" && named.length > 0 ? { named } : {}) })));
     const open = tree.needs;
     const mergedWith = new Map<string, TaskEntry>();
     const waits: BandItem[] = [];
