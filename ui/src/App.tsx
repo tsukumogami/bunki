@@ -18,6 +18,7 @@ import { useAskStates, useShownTrees } from "./askStates";
 import { Chooser, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
+import { awaitedIn, goesOn, isLost, joined, keepItems, nextConversation, samePart, type Part } from "./conversationParts";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
 import { FIND, FindField, useFind } from "./FindField";
@@ -43,7 +44,7 @@ import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { StepsTab } from "./StepsTab";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
-import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
+import type { Conversation as ConversationDoc, SetupItem, Workspaces } from "./types";
 import { hear, NOTHING_HEARD, standing } from "./unread";
 import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
 import { waitingItem, WaitingScreen } from "./WaitingScreen";
@@ -148,31 +149,13 @@ interface Selection {
   generation: number;
 }
 
-// Older is what Earlier messages loaded for the selected session: the items
-// of the windows before the latest one, oldest first, the earliest window's
-// start, and whether the record holds lines before it.
-interface Older {
-  items: Item[];
-  start: string;
-  earlier: boolean;
-}
-
 // Held is where the selected session's conversation stands as the reads see
 // it, under the generation it belongs to: the latest window's start, which
-// each poll reads from, and the older windows.
+// each poll reads from, and the older windows, the earliest first.
 interface Held {
   generation: number;
   start: string | undefined;
-  older: Older | null;
-}
-
-// joined is the conversation the page shows: the older windows' items, then
-// the latest window's, which polls keep up to date.
-function joined(conversation: ConversationDoc | null, older: Older | null): ConversationDoc | null {
-  if (conversation === null || older === null || conversation.status !== "ok") {
-    return conversation;
-  }
-  return { ...conversation, items: [...older.items, ...conversation.items], earlier: older.earlier };
+  parts: Part[];
 }
 
 // unasked is a conversation without what its session waited on.
@@ -215,10 +198,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
   // The conversation is read a window at a time: the latest window, which
   // each poll reads again from its start so new items append, and the
-  // windows Earlier messages loads before it (older).
-  const [older, setOlder] = useState<Older | null>(null);
+  // windows Earlier messages loads before it (parts).
+  const [parts, setParts] = useState<Part[]>([]);
   const [earlierState, setEarlierState] = useState<EarlierState>("idle");
-  const held = useRef<Held>({ generation: 0, start: undefined, older: null });
+  const held = useRef<Held>({ generation: 0, start: undefined, parts: [] });
+  // readingParts is the generation whose older windows are being read again.
+  const readingParts = useRef<number | undefined>(undefined);
   // startedNotice is the start the main area still says "Started." for: the
   // form hides the moment niwa answers, so its own notice would go unread.
   // It holds the session the start opened ("" when the answer named none)
@@ -244,8 +229,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // A failed list read means the connection is lost: every mark shows as
   // Can't tell and nothing is started or sent until a list read answers. A
   // failed conversation read alone says "bunki isn't responding.".
+  // conversationFailed is "busy" when the core only said it's busy, which leaves
+  // a call at work as it was, and "failed" for any other read without a
+  // conversation, a second busy answer in a row included: then no call reads as
+  // running.
   const [listFailed, setListFailed] = useState(false);
-  const [conversationFailed, setConversationFailed] = useState(false);
+  const [conversationFailed, setConversationFailed] = useState<false | "busy" | "failed">(false);
   // steps is the selected task's workflow step, undefined until a read answers.
   const [steps, setSteps] = useState<StepLineState | undefined>(undefined);
   // listFailedNow is listFailed as the step read sees it when its answer
@@ -510,18 +499,72 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     }
   }, [fetchFn, onRefused]);
 
-  // keepOlder sets the older windows, as the reads and the page see them.
-  const keepOlder = useCallback((generation: number, next: Older | null) => {
-    held.current = { ...held.current, generation, older: next };
-    setOlder(next);
+  // keepParts sets the older windows, as the reads and the page see them.
+  const keepParts = useCallback((generation: number, next: Part[]) => {
+    held.current = { ...held.current, generation, parts: next };
+    setParts(next);
   }, []);
 
   // forget drops the windows the page held for the session it leaves.
   const forget = useCallback((generation: number) => {
-    held.current = { generation, start: undefined, older: null };
-    setOlder(null);
+    held.current = { generation, start: undefined, parts: [] };
+    setParts([]);
     setEarlierState("idle");
   }, []);
+
+  // readParts reads each older window that holds a call at work again, since
+  // the call's end shows in the window it began in. It reads one after another, as
+  // bunki-core takes two conversation reads at once from all its windows together,
+  // and not while an earlier round is still under way, so no older answer comes
+  // after a newer one. A window read again keeps
+  // its edges. When one can't be read, or comes with other edges, its calls
+  // can't be told to run any more, until a later read says more. One busy answer
+  // leaves it as it was, a second in a row doesn't.
+  const readParts = useCallback(
+    async (id: string, generation: number) => {
+      if (readingParts.current === generation) {
+        return;
+      }
+      readingParts.current = generation;
+      // read answers whether the round goes on.
+      const read = async (part: Part): Promise<boolean> => {
+        const r = await getConversation(fetchFn, id, { before: part.end });
+        const all = held.current.generation === generation ? held.current.parts : [];
+        const at = samePart(all, part);
+        const now = all[at];
+        // The page may have dropped the window meanwhile, or loaded it anew.
+        if (now === undefined || !goesOn(now)) {
+          return true;
+        }
+        if (!r.ok && r.reason === "refused") {
+          onRefused?.();
+          return false;
+        }
+        const same = r.ok && r.value.status === "ok" && r.value.start === part.start && r.value.end === part.end;
+        const next = same
+          ? { ...now, items: keepItems(now.items, r.value.items), ...awaitedIn(r.value.items, now), busy: false, untold: false }
+          : !r.ok && r.reason === "busy"
+            ? { ...now, busy: true, untold: now.untold || now.busy }
+            : { ...now, busy: false, untold: true };
+        if (next.items !== now.items || next.untold !== now.untold || next.busy !== now.busy || next.unsure !== now.unsure) {
+          keepParts(generation, all.map((p, i) => (i === at ? next : p)));
+        }
+        return true;
+      };
+      try {
+        for (const part of held.current.parts.filter(goesOn)) {
+          if (held.current.generation !== generation || !(await read(part))) {
+            break;
+          }
+        }
+      } finally {
+        if (readingParts.current === generation) {
+          readingParts.current = undefined;
+        }
+      }
+    },
+    [fetchFn, onRefused, keepParts],
+  );
 
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
@@ -531,15 +574,18 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         return;
       }
       if (r.ok) {
-        if (from !== undefined && r.value.start !== from) {
+        if (from !== undefined && !isLost(r.value) && r.value.start !== from) {
           // The core couldn't read from the window's start (the record was
           // replaced or cut) and answered its latest window: that replaces
           // what the page holds.
-          keepOlder(generation, null);
+          keepParts(generation, []);
           setEarlierState("idle");
         }
-        held.current = { ...held.current, generation, start: r.value.status === "ok" ? r.value.start : undefined };
-        setConversation(r.value);
+        // A lost record's answer has no start. The old one stays, so a record that
+        // comes back is read on from there and joins the parts still held.
+        held.current = { ...held.current, generation, start: isLost(r.value) ? from : r.value.start };
+        setConversation((was) => nextConversation(was, r.value));
+        void readParts(id, generation);
         setConversationState("shown");
         const count = r.value.items.length;
         setStartedNotice((n) => {
@@ -561,10 +607,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         setConversationState("gone");
         setConversationFailed(false);
       } else {
-        setConversationFailed(true);
+        // One busy answer loses nothing. A second in a row may, as may one after
+        // a read that failed.
+        const { reason } = r;
+        setConversationFailed((was) => (was === false ? reason : "failed"));
       }
     },
-    [fetchFn, onRefused, keepOlder],
+    [fetchFn, onRefused, keepParts, readParts],
   );
 
   // loadEarlier reads the window before the earliest one the page holds and
@@ -577,14 +626,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     if (id === null || held.current.generation !== generation) {
       return;
     }
-    const before = held.current.older?.start ?? held.current.start;
+    const before = held.current.parts[0]?.start ?? held.current.start;
     if (before === undefined) {
       return;
     }
     setEarlierState("loading");
     const r = await getConversation(fetchFn, id, { before });
     const now = held.current;
-    if (selection.current.generation !== generation || now.generation !== generation || (now.older?.start ?? now.start) !== before) {
+    if (selection.current.generation !== generation || now.generation !== generation || (now.parts[0]?.start ?? now.start) !== before) {
       return;
     }
     if (!r.ok) {
@@ -600,13 +649,14 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     }
     setEarlierState("idle");
     if (r.value.end === before && r.value.start !== undefined) {
-      keepOlder(generation, { items: [...r.value.items, ...(now.older?.items ?? [])], start: r.value.start, earlier: r.value.earlier === true });
+      const { items, start } = r.value;
+      keepParts(generation, [{ items, start, end: before, earlier: r.value.earlier === true, ...awaitedIn(items), busy: false, untold: false }, ...now.parts]);
       return;
     }
-    keepOlder(generation, null);
+    keepParts(generation, []);
     held.current = { ...held.current, start: r.value.start };
-    setConversation(r.value);
-  }, [fetchFn, onRefused, keepOlder]);
+    setConversation((was) => nextConversation(was, r.value));
+  }, [fetchFn, onRefused, keepParts]);
 
   // loadSteps reads the selected task's step. listRead, when given, ends
   // once the same poll's list read has: the list read itself, or the whole
@@ -1090,7 +1140,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
     { name: "find", label: FIND, short: "Find", tip: FIND, onSelect: findSession, disabled: choosing, barOnly: true },
   ];
 
-  const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
+  const shownConversation = useMemo(() => joined(conversation, parts), [conversation, parts]);
   const question = conversation?.question;
   const asking = question !== undefined && answerable(question);
   // askedIn is the open session once it has asked a question here. The slot
@@ -1185,7 +1235,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         <TaskList
           list={list}
           selected={selected}
-          failed={conversationFailed && !workspaceUnread}
+          failed={conversationFailed !== false && !workspaceUnread}
           lost={lost}
           onSelect={(id) => {
             // The open session's row, in a list laid over its conversation,
@@ -1237,6 +1287,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           scroller={region}
           removal={removal}
           presenceFailed={presenceFailed}
+          unheard={conversationFailed === "failed"}
           card={
             carded ? (
               <>

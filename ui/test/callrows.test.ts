@@ -15,7 +15,7 @@ function says(calls: CallFact[], live = true): string[] {
 }
 
 test("a call alone says what it did and how it ended", () => {
-  assert.deepEqual(says([call("command", "Run the import tests", "failed")]), ["Run the import tests | Failed"]);
+  assert.deepEqual(says([call("command", "Run the import tests", "failed")]), ["Ran the import tests | Failed"]);
   assert.deepEqual(says([call("command", "Ran npm")]), ["Ran npm"]);
   assert.deepEqual(says([call("command", "Drop the table", "denied")]), ["Drop the table | Refused"]);
   assert.deepEqual(says([call("command", "Run the import tests", "stopped")]), ["Run the import tests | Didn't finish"]);
@@ -103,7 +103,7 @@ test("the calls at work leave out the background", () => {
   assert.ok(found[0] === at);
 });
 
-test("the last line turns bunki-core's own words, and leaves a person's or an agent's as written", () => {
+test("the last line turns bunki-core's own words and a command's first verb, and leaves the rest as written", () => {
   const now = (c: CallFact) => {
     const { text, file } = nowWords(c);
     return file === undefined ? text : `${text} [${file}]`;
@@ -116,7 +116,7 @@ test("the last line turns bunki-core's own words, and leaves a person's or an ag
   assert.equal(now(call("agent", "Used Agent")), "Using Agent");
   assert.equal(now(read("reader/rows.go")), "Reading [reader/rows.go]");
   assert.equal(now(change("reader/rows.go")), "Changing [reader/rows.go]");
-  assert.equal(now(call("command", "Run the import tests")), "Run the import tests");
+  assert.equal(now(call("command", "Run the import tests")), "Running the import tests");
   assert.equal(now(call("command", "Ran the import tests again")), "Ran the import tests again");
   assert.equal(now(call("command", "Used Grep to find it")), "Used Grep to find it");
   assert.equal(now(call("agent", "Used readers")), "Used readers");

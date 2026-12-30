@@ -1,9 +1,8 @@
 import { useLayoutEffect } from "react";
 
 // How often each part of the page was drawn, to check that a change redraws
-// what it changed and nothing else. It's off unless the window's localStorage
-// has REDRAWS_KEY set to "1" as the page loads, and works in a release build
-// like in any other.
+// what it changed and nothing else. It's off until countRedraws is called with
+// REDRAWS_KEY set to "1" in the window's localStorage. Only tests call it so far.
 
 export const REDRAWS_KEY = "bunki.redraws";
 
@@ -19,8 +18,8 @@ let counts: Map<string, Map<string, number>> | null = null;
 
 // countRedraws switches the count on when the window asks for it, and then
 // has window.bunkiRedraws() give the counts so far. Without that, or with
-// storage that throws, it defines nothing. The page calls it once, before its
-// first draw.
+// storage that throws, it defines nothing. It has to be called before the first
+// draw.
 export function countRedraws(window: CountingWindow): void {
   counts = null;
   try {
