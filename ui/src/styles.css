@@ -3361,6 +3361,18 @@ code,
   margin-top: 0;
 }
 
+/*
+ * The room between the state's word and a Retry beside it, not one under lines
+ * of its own. It's the word's, so a Retry that wraps isn't indented.
+ */
+.make-repo:has(.make-retry) > .make-state {
+  margin-right: var(--s-2);
+}
+
+.make-repo:has(.make-retry):has(> p) > .make-state {
+  margin-right: 0;
+}
+
 .make-dismiss button,
 .make-repo p ~ .make-retry {
   margin-top: 10px;

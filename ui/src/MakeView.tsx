@@ -85,13 +85,18 @@ export function canRetryRepo(r: MakeRepo): boolean {
   return r.state === "failed" || r.state === "not-tried" || r.state === "unknown";
 }
 
+// repoStateWord is a repository's state as the page says it.
+export function repoStateWord(state: MakeRepo["state"]): string {
+  return state === "not-tried" ? "not tried" : state;
+}
+
 // RepoState shows one repository's state and, when it failed, bunki's
 // sentence for niwa's reason and niwa's detail, all as text.
 function RepoState({ repo }: { repo: MakeRepo }) {
   const sentence = repo.state === "failed" ? cloneSentence(repo) : "";
   return (
     <>
-      <span className="make-repo-name">{repo.name}</span> <span className="make-state">{repo.state}</span>
+      <span className="make-repo-name">{repo.name}</span> <span className="make-state">{repoStateWord(repo.state)}</span>
       {sentence !== "" && <p className="make-sentence">{sentence}</p>}
       {repo.detail !== "" && <p className="detail">{repo.detail}</p>}
     </>
