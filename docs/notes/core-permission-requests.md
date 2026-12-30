@@ -79,6 +79,11 @@ permission to use" and the tool's name made readable, "create event (calendar)" 
 the first kind. For the second it shows under the readable one on hover and with the
 focus, and a screen reader hears both, since a readable name alone could hide which
 tool it is.
+Where the card isn't, on the card beside a row, on Overview and on the Waiting screen until
+the conversation is read, `asksPermission` in the same file gives the sentence from the same
+words: "Asks permission to run a command." A tool without words gets "Asks for permission."
+there and its name isn't shown, as does a prompt that stands only in the session's
+terminal, whose tool bunki doesn't know.
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`, with labelled lines for whether it runs in the

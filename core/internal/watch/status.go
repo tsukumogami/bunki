@@ -50,8 +50,9 @@ type Own struct {
 	RequestsInTerminal bool
 	OwnUnread          bool
 
-	// Changed is set when a request came or went after the marks it was asked
-	// with were worked out, so that they don't fit the cards.
+	// Changed is set when a request came, went or gave way to one for another
+	// tool after the marks it was asked with were worked out, so that they don't
+	// fit the cards.
 	Changed bool
 }
 

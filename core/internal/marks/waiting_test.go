@@ -138,6 +138,42 @@ func TestHeldRequestMarksWaiting(t *testing.T) {
 	})
 }
 
+// The mark of a held request has the name of its tool, and nothing else of the
+// request. The request is asked for once a look for each session, as it was
+// before the mark had the name, so taking the name shows the card no sooner. A
+// permission prompt bunki holds no request for names no tool.
+func TestHeldRequestNamesItsTool(t *testing.T) {
+	h := newHarness(t)
+	h.write(t, "811.json", `{"sessionId":"held","status":"busy"}`)
+	h.write(t, "812.json", `{"sessionId":"terminal","status":"waiting","waitingFor":"permission prompt"}`)
+	card := &pagedata.Card{ID: "r1", Tool: "Bash", Text: "frobnicate --plover /made/up/heron", FullText: "frobnicate --plover /made/up/heron again"}
+	asked := map[string]int{}
+	m := h.marker()
+	m.SetHeld(func(id string) *pagedata.Card {
+		asked[id]++
+		if id == "t1" {
+			return card
+		}
+		return nil
+	})
+	look := func() []Mark { return m.Read([]tasks.Task{listed("t1", "held"), listed("t2", "terminal")}) }
+
+	got := look()
+	if want := (pagedata.Wait{Kind: pagedata.WaitPermission, Card: true, Tool: "Bash"}); got[0].Wait == nil || *got[0].Wait != want {
+		t.Errorf("held: wait %+v, want %+v", got[0].Wait, want)
+	}
+	if want := (pagedata.Wait{Kind: pagedata.WaitPermission}); got[1].Wait == nil || *got[1].Wait != want {
+		t.Errorf("in the terminal: wait %+v, want %+v", got[1].Wait, want)
+	}
+	if asked["t1"] != 1 || asked["t2"] != 1 {
+		t.Errorf("one look asked for the requests %v times, want once for each session", asked)
+	}
+	card = &pagedata.Card{ID: "r2", Tool: "Edit"}
+	if got := look()[0].Wait; got == nil || got.Tool != "Edit" {
+		t.Errorf("the next request: wait %+v, want the tool Edit", got)
+	}
+}
+
 func TestNoticeFor(t *testing.T) {
 	waiting := func(kind string, card bool) Mark {
 		return Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: kind, Card: card}}
