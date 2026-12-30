@@ -517,6 +517,43 @@ test("a question asked in a dialog shows once, with the dialog's notice under it
   });
 });
 
+test("the row's card, Overview and the Waiting screen say what a permission is for, and follow the next request", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const core = new FakeCore();
+  const long = `mcp__harbor__${"moor_".repeat(60)}boat`;
+  const holds = (tool?: string) => [task("asks", { mark: "waiting", wait: { kind: "permission", card: tool !== undefined, ...(tool === undefined ? {} : { tool }) } })];
+  const cases: [string, string | undefined, string][] = [
+    ["a command", "Bash", "Asks permission to run a command."],
+    ["another tool's request in its place", "Edit", "Asks permission to change a file."],
+    ["a tool without words", "mcp__calendar__create_event", "Asks for permission."],
+    ["one with a long name", long, "Asks for permission."],
+    ["a prompt in the session's terminal alone", undefined, "Asks for permission."],
+  ];
+  core.tasks = holds("Bash");
+  await mounted(<App fetchFn={core.fetch} />, async (root) => {
+    await openOverview(root);
+    for (const [why, tool, sentence] of cases) {
+      core.tasks = holds(tool);
+      await tick(t);
+      const row = byClass(root, "task").find((r) => text(r, "task-name")[0] === "asks");
+      assert.ok(row?.getAttribute("aria-description")?.startsWith(`${sentence} `), `${why}: ${row?.getAttribute("aria-description")}`);
+      assert.deepEqual(text(root, "overview-line"), [sentence], why);
+      if (tool !== undefined && sentence === "Asks for permission.") {
+        for (const e of elements(root)) {
+          for (const said of [e.textContent, e.getAttribute("title"), e.getAttribute("aria-label"), e.getAttribute("aria-description")]) {
+            assert.doesNotMatch(said ?? "", /create.event|moor/, `${why}: its name isn't shown`);
+          }
+        }
+      }
+    }
+  });
+  for (const [why, tool, sentence] of cases) {
+    await mounted(<WaitingScreen rail={railOf(doc(...holds(tool)))} onSelect={noop} now={NOW} />, async (root) => {
+      assert.deepEqual(text(root, "home-wait"), [sentence], why);
+    });
+  }
+});
+
 test("what a harness wait asks stands on its card only while nothing else there says it", async () => {
   const wait = (kind: "permission" | "question") => ({ mark: "waiting", wait: { kind, card: false } }) as const;
   const cardOf = async (over: Partial<TaskEntry>, needs: Need[]) => {

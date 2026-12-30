@@ -15,7 +15,7 @@ import { PermissionCard } from "../src/PermissionCard";
 import { REMOVE_UNKNOWN, RemoveNotice } from "../src/RemoveQuestion";
 import { PRESENCE_FAILED } from "../src/presence";
 import { DAY_CHECK_MS } from "../src/times";
-import { askWords } from "../src/toolWords";
+import { ASKS_PERMISSION, asksPermission, askWords } from "../src/toolWords";
 import type { Conversation as ConversationDoc, Item } from "../src/types";
 import type { SessionWait } from "../src/waits";
 import { ran } from "./calls";
@@ -412,6 +412,17 @@ test("a permission request says in words what the session wants to do", () => {
   assert.equal(words("mcp____"), "Asks permission to use mcp", "a name that isn't whole still shows");
   assert.equal(words("__"), "Asks permission to use __");
   assert.equal(words("constructor"), "Asks permission to use constructor");
+});
+
+test("away from the card, a permission request has the card's words for a tool they know, and names no other", () => {
+  assert.equal(asksPermission("Bash"), "Asks permission to run a command.");
+  for (const tool of ["Bash", "PowerShell", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Grep", "Glob", "WebFetch", "WebSearch"]) {
+    assert.equal(asksPermission(tool), askWords(tool).words.replace(/:$/, "."), tool);
+  }
+  assert.equal(ASKS_PERMISSION, "Asks for permission.");
+  for (const tool of [undefined, "", "TodoList", "bash", "constructor", "mcp__calendar__create_event", `mcp__${"harbor_".repeat(60)}_open`]) {
+    assert.equal(asksPermission(tool), ASKS_PERMISSION, tool);
+  }
 });
 
 test("the tool's own name is at hand: on hover for every tool, and for one bunki names itself with the keyboard and in what's heard", () => {
