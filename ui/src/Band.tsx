@@ -1,7 +1,7 @@
 import type { BandItem } from "./lineage";
 import { markWord } from "./Mark";
 import type { TaskEntry } from "./types";
-import { holdSentences } from "./waits";
+import { holdSentence } from "./waits";
 
 // The words for what waits on the person, on the Waiting screen.
 export const BAND_HEADING = "Waiting on you";
@@ -17,8 +17,7 @@ export const BAND_CHOOSE = "Choose a workspace to see what's waiting on you.";
 // waitSentence says what a harness wait asks, as the session's row and Overview
 // do; a Waiting on you session whose kind isn't known reads as its mark does.
 export function waitSentence(task: TaskEntry): string {
-  const kind = task.wait?.kind;
-  return kind !== undefined && Object.hasOwn(holdSentences, kind) ? (holdSentences[kind] as string) : markWord(task);
+  return holdSentence(task.wait) ?? markWord(task);
 }
 
 // itemKey names an item among its tree's.

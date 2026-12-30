@@ -15,7 +15,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { removeSession, type Fetch } from "../src/api";
-import { App } from "../src/App";
+import { App, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { ASK_REMOVE, MORE } from "../src/MoreMenu";
 import { KEEP, REMOVE_SESSION, REMOVE_TEXT, REMOVE_TITLE, REMOVE_UNKNOWN, REMOVING } from "../src/RemoveQuestion";
@@ -644,16 +644,20 @@ for (const [reason, times] of [
   });
 }
 
-test("a removal isn't offered while the connection is lost", async () => {
+test("a removal isn't offered while the connection is lost", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const core = new Core(task());
   await opened(core, async (container) => {
+    const poll = async () => {
+      await act(async () => t.mock.timers.tick(POLL_MS));
+      await settle();
+    };
     assert.equal(await offered(container), "offered");
     core.listFails = true;
-    const refresh = elements(container).find((e) => e.localName === "button" && e.hasClass("refresh"));
-    await click(refresh);
+    await poll();
     assert.equal(await offered(container), "none", container.textContent);
     core.listFails = false;
-    await click(refresh);
+    await poll();
     assert.equal(await offered(container), "offered", "back once the list answers");
   });
 });

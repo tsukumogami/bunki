@@ -10,7 +10,7 @@ import { withNeeds } from "./needsfake";
 import { arrange, lineageRoots, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
 import { TREE_UNREADABLE } from "../src/SessionTree";
 import type { Lineage, LineageLink, TaskEntry, TaskList as TaskListDoc } from "../src/types";
-import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { elements, FakeElement, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -113,7 +113,6 @@ interface Page {
   // waiting is what waits as drawn: the count over the list, null when it shows
   // no number, and the names Overview has under Waiting on you, in order.
   waiting(): { count: string | null; names: string[] };
-  refresh(): Promise<void>;
   tick(ms: number): Promise<void>;
 }
 
@@ -199,14 +198,6 @@ async function withPage(
         }
       }
       return { count: counts.length === 0 ? null : (counts[0] as FakeElement).textContent, names };
-    },
-    async refresh() {
-      const found = elements(container).filter((e) => e.localName === "button" && e.textContent === "Refresh");
-      assert.equal(found.length, 1, "one refresh control");
-      await act(async () => {
-        (found[0] as FakeElement).dispatchEvent(new FakeEvent("click"));
-      });
-      await settle();
     },
     async tick(ms) {
       await act(async () => {
@@ -327,7 +318,7 @@ test("a dispatched task is drawn inside the item of the task that dispatched it"
     core.tasks = [...core.tasks, task("t-x", "xi", OTHER), task("t-y", "psi", OTHER)];
     core.lineage.set(OTHER, ok(OTHER, link("t-y", "t-x")));
     core.hold(lineagePath(OTHER));
-    await page.refresh();
+    await page.tick(POLL_MS);
     assert.deepEqual(page.shape(), ["alpha[beta]", "gamma", "xi", "psi"]);
     assert.equal(core.asked(lineagePath(OTHER)), 1, "a newly listed root is asked at once");
     core.release(lineagePath(OTHER));
@@ -346,10 +337,7 @@ test("each tick asks for lineage once per listed workspace root, never twice at 
       [lineagePath(OTHER), lineagePath(WS), lineagePath("/work/solo")].sort(),
       "the first load asks once for each listed root",
     );
-    let before = core.calls.length;
-    await page.refresh();
-    assert.deepEqual(core.callsSince(before), ["/api/tasks"], "the Refresh control reads only the list");
-
+    let before: number;
     // The root with a single task is asked like the others.
     const everyRoot = ["/api/tasks", lineagePath(OTHER), lineagePath(WS), lineagePath("/work/solo")].sort();
     for (let i = 0; i < 3; i++) {
@@ -479,13 +467,13 @@ test("a link whose child or parent the page doesn't list isn't drawn", async (t)
     // The parent leaves the list the page holds while the link is still
     // served: its child is a top-level row at once.
     core.tasks = [task("t-b", "beta"), task("t-c", "gamma")];
-    await page.refresh();
+    await page.tick(POLL_MS);
     assert.deepEqual(page.shape(), ["beta", "gamma"]);
 
     // A task the lineage already names shows up in the list: it's drawn
     // under its parent with the links the page holds.
     core.tasks = [...core.tasks, task("t-late", "late")];
-    await page.refresh();
+    await page.tick(POLL_MS);
     assert.deepEqual(page.shape(), ["beta", "gamma[late]"]);
   });
 });

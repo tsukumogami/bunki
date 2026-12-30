@@ -5,6 +5,7 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { AGENTS_POLL_MS } from "../src/agents";
+import { POLL_MS } from "../src/App";
 import { useAgentsHere, type Here } from "../src/agentsHere";
 import type { Fetch } from "../src/api";
 import { countRedraws, type Redraws } from "../src/redraws";
@@ -77,8 +78,8 @@ const agentRow = (page: Page) => rows(page)[0] as FakeElement;
 const inPane = (page: Page) => byClass(page.root, "pane")[0];
 const tab = (page: Page, name: string) => byClass(page.root, "pane-tab").find((e) => e.textContent === name) as FakeElement;
 const back = (page: Page) => elements(page.root).find((e) => e.getAttribute("aria-label") === "All agents") as FakeElement;
-const clock = (t: TestContext) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+const clock = (t: TestContext, ...more: "setInterval"[]) => {
+  t.mock.timers.enable({ apis: ["setTimeout", ...more] });
   return (ms: number) => act(async () => t.mock.timers.tick(ms));
 };
 
@@ -133,6 +134,28 @@ test("without room the agent covers the conversation, and going back gives the f
   }
 });
 
+test("Escape closes the title bar's menu alone, and an agent opened under it stays open", async () => {
+  for (const width of [900, 1600]) {
+    await withAgents(width, core(), async (page) => {
+      await page.click(agentRow(page));
+      const look = () => [byClass(page.root, "workspace-menu").length, inPane(page)?.hasClass("over"), byClass(page.root, "agent-view").length, page.view];
+      const over = width === 900;
+      const name = one(page.root, "topbar-workspace");
+      await page.click(name);
+      assert.deepEqual(look(), [1, over, 1, "conversation"]);
+      await page.send(name, new FakeEvent("keydown", { key: "Escape" }));
+      assert.deepEqual(look(), [0, over, 1, "conversation"], "the menu alone closes");
+      await page.send(name, new FakeEvent("keydown", { key: "Escape", repeat: true }));
+      assert.deepEqual(look(), [0, over, 1, "conversation"], "held down it does nothing more");
+      if (over) {
+        await page.send(name, new FakeEvent("keyup", { key: "Escape" }));
+        await page.send(name, new FakeEvent("keydown", { key: "Escape" }));
+        assert.ok(inPane(page) === undefined, "the next press goes back from the pane");
+      }
+    });
+  }
+});
+
 test("another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened", async () => {
   const made = core();
   made.agents.set("two", [{ id: "b1", name: "of the other", call: "c9", state: "finished" }]);
@@ -152,7 +175,7 @@ test("another session shows nothing of the former's agents, also when an answer 
 });
 
 test("an end shows on the row at the next read, and after the connection is lost no agent is left Working", async (t) => {
-  const tick = clock(t);
+  const tick = clock(t, "setInterval");
   const made = core();
   await withAgents(1600, made, async (page) => {
     made.agents.set("one", [{ id: "a1", name: "check the readers", call: "c1", state: "failed" }]);
@@ -164,7 +187,8 @@ test("an end shows on the row at the next read, and after the connection is lost
     await page.send(page.root, new FakeEvent("noop"));
     assert.equal(agentRow(page).textContent, "check the readers Working");
     made.gone = true;
-    await page.click(one(page.root, "refresh"));
+    await tick(POLL_MS);
+    await page.send(page.root, new FakeEvent("noop"));
     assert.ok(!agentRow(page).textContent.includes("Working"), agentRow(page).textContent);
     assert.equal(byClass(page.root, "agents-note")[0]?.textContent, "The connection is lost, so the agents can't be read.");
   });

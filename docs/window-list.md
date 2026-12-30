@@ -164,36 +164,91 @@ leads to, and a window saved under the link opens on it.
 
 ### open-the-workspaces
 
-Open the list of workspaces from any screen: by the workspace's name in the title bar, which says
-the whole name and its folder on resting the pointer on it, or by Workspaces in the list's menu and
-in the bar of icons. The list is read again each time. A window without a workspace shows it by
-itself. If the list couldn't be read, the screen says so, and Refresh reads it again.
+Open the list of workspaces from any screen: by All workspaces in the menu under the workspace's
+name in the title bar, or by Workspaces in the list's menu and in the bar of icons. The name says
+the whole of itself and its folder on resting the pointer on it. A window without a workspace shows
+the list by itself. The list is read as it opens and again every few seconds while it shows, so a
+workspace made elsewhere comes by itself, also in the choice of the new-session form. If it couldn't
+be read, or lacks the window's own workspace, it's read again every few seconds on any screen until
+it's right. Coming back to the window reads it once, so a workspace renamed in a terminal has its new
+name in the title bar. When the window's last session leaves the list, it's read once too, so a window
+whose workspace has gone says so by itself; one that had no sessions says so on coming back to it, or
+once the menu, the form or this screen opens. A page that's hidden, or has had no input and no focus
+for five minutes, stops reading and starts again at once when a person is back.
 
-- test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Refresh reads them again" da7d7dbbe2ba
-- test: `ui/test/workspaces.test.tsx` "the title bar's workspace is a button with an arrow that leads to the workspaces, its name whole in its tooltip" 63eb4a9fb78e
+- test: `ui/test/workspacereads.test.tsx` "a window says without a press that niwa no longer lists its workspace, once the sessions have left the list" 891c9491a013
+- test: `ui/test/workspacereads.test.tsx` "the last session of a workspace that's still listed has the workspaces read once, and nothing on the screen changes" 90234bd7cb8a
+- test: `ui/test/workspacereads.test.tsx` "an empty list that came with a problem doesn't have the workspaces read, and the first good one after it does" e2eff47f0a08
+- test: `ui/test/workspacereads.test.tsx` "when the read after the last session fails, the page tries again by itself" 2239508d505f
+- test: `ui/test/workspacereads.test.tsx` "a hidden window whose sessions have gone reads the workspaces only once it's in sight, and once" e52e755dc00c
+- test: `ui/test/workspacereads.test.tsx` "a read that was out when the last session went is followed by another" 1a0d3afd0e90
+- test: `ui/test/workspacereads.test.tsx` "a window that changes to a workspace with no sessions reads nothing for that" e802a8afcfbf
+- test: `ui/test/workspacereads.test.tsx` "sessions that come back while the window is hidden leave no read owed" f62747c55f12
+- test: `ui/test/workspacereads.test.tsx` "the read made for a workspace that can be read again waits while the window is hidden, and rests as any other once it failed" b5137be5da3d
+- test: `ui/test/workspacereads.test.tsx` "a workspace that can't be read once more, and then can, has the workspaces read again each time" 611abd6809ca
+- test: `ui/test/workspacereads.test.tsx` "the read made for a workspace that can be read again leaves the open form too when it finds niwa not ready" 0931cba64da7
+- test: `ui/test/window.test.tsx` "a window whose workspace has gone says to choose another only while niwa lists one" 83c0ae5e8964
+- test: `ui/test/workspacereads.test.tsx` "the open form reads the workspaces every few seconds, and at once as it opens after a while, and one made elsewhere can be chosen" 6ad19bb24303
+- test: `ui/test/workspacereads.test.tsx` "a read nobody asked for that finds niwa not ready leaves the open form as it is, and is made again" 86a649736477
+- test: `ui/test/workspacereads.test.tsx` "after a read that brought no list the workspaces are read every few seconds on any screen, until one does" b91883bfe613
+- test: `ui/test/workspacereads.test.tsx` "a window with no workspace whose first read failed shows the workspaces by itself" e5b4748891aa
+- test: `ui/test/workspacereads.test.tsx` "while niwa doesn't list the window's workspace they're read on any screen, and the window is right by itself once it's back" 1532404adbca
+- test: `ui/test/workspacereads.test.tsx` "coming back to the window reads the workspaces once, unless they were read just now, and a rename shows" 9b9cff392300
+- test: `ui/test/workspacereads.test.tsx` "a window with nothing wrong reads no workspaces in ten minutes, whatever is pressed in it" be24446e9e47
+- test: `ui/test/workspacereads.test.tsx` "a hidden window reads no workspaces, whatever is wrong or open" 996c8cc564ec
+- test: `ui/test/workspaces.test.tsx` "${kind} says that the workspaces couldn't be read, and Workspaces reads them again at once" 751333c5ee8a
+- test: `ui/test/workspacereads.test.tsx` "one read is out at a time, whatever is opened meanwhile" bc782fb0090d
+- test: `ui/test/workspacereads.test.tsx` "a read that ends while the page is hidden starts no other, until the page is in sight" 4519f83dea63
+- test: `ui/test/workspacereads.test.tsx` "the open form reads no more often while its workspace is missing" 8773e7e18a9c
+- test: `ui/test/workspacereads.test.tsx` "the reads go on after the clock was set back" c60601ff02f5
+- test: `ui/test/workspacereads.test.tsx` "after a failed read the menu and the screen say the page tries again by itself, and it does" 438045dedb11
+- test: `ui/test/workspacereads.test.tsx` "the Workspaces screen reads them every few seconds, and a workspace made elsewhere comes by itself" 34c1d2f4eb28
+- test: `ui/test/workspacereads.test.tsx` "the reads go on in a window that's in sight without the focus" ed5dd919aa80
+- test: `ui/test/workspacereads.test.tsx` "the reads stop while the page is hidden, and start again at once when it's in sight" 4a8f808fe06e
+- test: `ui/test/workspacereads.test.tsx` "the reads stop five minutes after the last input or focus, and start again at once with either" 96e3e4bd9a24
+- test: `ui/test/workspaces.test.tsx` "the title bar's workspace is a button with an arrow that opens a menu, its name whole in its tooltip, and the menu leads to the screen" 5a66cdd614b5
 - test: `ui/test/workspaces.test.tsx` "the list's menu and the icon bar have Workspaces right after Overview, marked while the screen shows" 0d10e75812a1
-- test: `ui/test/workspaces.test.tsx` "the screen reads the workspaces again as it's opened, and says while it has read none yet" 0b8c88abc664
+- test: `ui/test/workspaces.test.tsx` "the screen reads the workspaces again as it's opened, and says while it has read none yet" 2529d1de619b
 
 ### change-the-workspace
 
-Change the window to another workspace, and see which one it shows. Two workspaces with one name
+Change the window to another workspace, in the menu under the workspace's name or on the Workspaces
+screen, and see which one it shows. The menu closes on Escape, on a press elsewhere and when the
+window loses the focus, and the arrow keys move in it. Two workspaces with one name
 show their folders, and every one says its folder on resting the pointer on it. Choosing the one the
-window shows goes to the summary of its sessions. The window stays where it is on the screen. What
+window shows only closes the menu; on the screen it goes to the summary of its sessions. The window stays where it is on the screen. What
 was being written, to a session or for a new one, is still there on coming back to its workspace,
 and none of it is sent or moved; a message niwa refused meanwhile says so then. Nothing of one
-workspace shows under another's name, however late its answer comes. From the same list a new
+workspace shows under another's name, however late its answer comes. From the screen a new
 workspace can be made once the list has been read or the read has failed, unless something bunki
 needs is missing: the way there opens the new-session form, with its button for that in sight where
 the list has been read.
 
-- test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" ba1b0eb30842
-- test: `ui/test/workspaces.test.tsx` "a line's tooltip and its name for a screen reader hold the folder, which shows only where two workspaces have one name" 8e9ffcdafef7
-- test: `ui/test/workspaces.test.tsx` "a press on another workspace's line shows that workspace, and one on the window's own leads to Overview" f82c7a271265
-- test: `ui/test/workspaces.test.tsx` "Make a workspace leads from the screen to its form, and isn't there while a setup item is failing" 7c52839fae96
+- test: `ui/test/workspacereads.test.tsx` "choosing the window's own workspace in the menu only closes it" 7f2484591c8f
+- test: `ui/test/workspacereads.test.tsx` "an entry takes a press at once in a menu the person has just opened, by pointer or by key" 2e6b25eb3a2c
+- test: `ui/test/workspacereads.test.tsx` "a double-click on the name opens no window and changes no workspace" 396b5187561b
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it goes back from the enlarged pane" d645648d3ce3
+- test: `ui/test/workspacereads.test.tsx` "a list that comes late to an open menu takes no press where it puts the entries, for a moment" cb5212a9eef7
+- test: `ui/test/workspacereads.test.tsx` "a workspace that's gone, and an empty list, are said once and stand through the reads" 44ae2813160c
+- test: `ui/test/workspacemenu.test.tsx` "the menu has the workspaces with the window's own marked, a line, New window and All workspaces, in that order" 32b7f7167a79
+- test: `ui/test/workspacemenu.test.tsx` "an entry closes the menu, does its one thing and leaves the focus on the name" fc3d716342cd
+- test: `ui/test/workspacemenu.test.tsx` "two workspaces with one name show their folders, and no other does" 1a20f1822190
+- test: `ui/test/workspacemenu.test.tsx` "with no list the menu says so, and New window and All workspaces still work" 99927c4ef701
+- test: `ui/test/workspacemenu.test.tsx` "an arrow key opens the menu at the end it names, also while the button takes no click" cfcbfe889407
+- test: `ui/test/workspacemenu.test.tsx` "the keys move over every entry, and Escape closes the menu alone" cb5137155058
+- test: `ui/test/workspacemenu.test.tsx` "the menu closes when the window loses the focus, and follows it only while it's open" 9ca983a9108c
+- test: `ui/test/workspacemenu.test.tsx` "a screen reader hears why the menu has no workspaces as it opens, and nothing more once it has them" fedb3e93ab1d
+- test: `ui/test/workspacemenu.test.tsx` "the menu ends inside the window at every width, with and without room for the window's controls" 7e49194fcf79
+- test: `ui/test/workspacereads.test.tsx` "the menu reads the workspaces as it opens and every few seconds while it's open, and nothing does once it's closed" 3c75be072a1a
+- test: `ui/test/workspacereads.test.tsx` "an entry a new list has just moved takes no press for a moment" ed0778e0cfa5
+- test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" 0dcfce12a6eb
+- test: `ui/test/workspaces.test.tsx` "a line's tooltip and its name for a screen reader hold the folder, which shows only where two workspaces have one name" 2f8769a45fef
+- test: `ui/test/workspaces.test.tsx` "a press on another workspace's line shows that workspace, and one on the window's own leads to Overview" fd911cbd463d
+- test: `ui/test/workspaces.test.tsx` "Make a workspace leads from the screen to its form, and isn't there while a setup item is failing" b5514ba186ca
 - test: `ui/test/workspaces.test.tsx` "each visit by the screen's Make a workspace opens More options, also after the person closed it, and keeps what was written" 51842b3b3e80
 - test: `ui/test/workspaces.test.tsx` "the screen's Make a workspace brings the form's into view, and a second click right after it presses nothing there" 73ead7eed6cf
 - test: `ui/test/workspaces.test.tsx` "Make a workspace isn't on the screen while the first list is being read, and is once it's read or the read has failed" b2043d6f2286
-- test: `ui/test/workspaces.test.tsx` "Make a workspace comes once a core that never answers has had its time" d76310c79785
+- test: `ui/test/workspaces.test.tsx` "Make a workspace comes once a core that never answers has had its time" 9b9f166c1848
 - test: `ui/test/workspaces.test.tsx` "a message being written stays in its session through a change of workspace, and is neither sent nor moved" 34f66e3efa40
 - test: `ui/test/workspaces.test.tsx` "a send refused after the workspace changed keeps its text, and says why once its session is opened again" 05b5ad5b81c4
 - test: `ui/test/workspaces.test.tsx` "the new-session form keeps what's written in it for each workspace apart" 4739e305a395
@@ -202,19 +257,22 @@ the list has been read.
 - test: `ui/test/workspaces.test.tsx` "a removal that ends after the workspace changed leaves the session opened since where it is" e5ddc7a3972f
 - test: `ui/test/workspaces.test.tsx` "a conversation that answers after the change isn't shown" 0bed45adcaf9
 - test: `ui/test/workspaces.test.tsx` "neither a list asked for before the change nor a lost connection shows one workspace's sessions under another's name" 7b2b0c337f78
-- test: `ui/test/workspaces.test.tsx` "by keyboard the change leaves the focus in the main area, and a way that stays keeps it" f777534a7b8d
+- test: `ui/test/workspaces.test.tsx` "by keyboard the change leaves the focus in the main area, and a way that stays keeps it" ed9581271d00
 - test: `desktop/test/windows.test.mjs` "a window that had a workspace, listed or not, stays where it is when another is picked in it, and that one's kept place stands until the window is moved" 035539dbf7c6
 
 ### several-windows
 
-Open more windows with New window, an icon in the title bar that says its words on resting the
-pointer on it, each on a workspace of its own and naming it. After quitting with several
-open, the ones showing a workspace come back at the next start, up to 20.
+Open more windows with New window, in the menu under the workspace's name in the title bar, each on
+a workspace of its own and naming it. A window opened that way asks which workspace to show, and
+marks the one shown in the window it came from. A window with no workspace has no name, and so no
+menu. After quitting with several open, the ones showing a workspace come back at the next start, up
+to 20.
 
-- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 14aeef04a16d
+- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 72e9e675d88a
 - test: `desktop/test/windows.test.mjs` "a record keeps each open root once and at most 20" bdee60afdc3d
-- test: `ui/test/window.test.tsx` "New window asks for another window on the chooser" 99f892e7a774
-- test: `ui/test/workspaces.test.tsx` "Refresh and New window are icons in that order, each with its word as tooltip and name" 13d1561f9d10
+- test: `ui/test/window.test.tsx` "New window asks for another window on the chooser" 673d27415465
+- test: `ui/test/window.test.tsx` "the window New window opens marks the workspace of the window it came from, and doesn't say that it shows it" 7e3c0533e89a
+- test: `ui/test/window.test.tsx` "an opener left in the storage counts for a short time, once, and only on the chooser" 3752a56a33b1
 - test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
 
 ### move-and-size-window
@@ -242,7 +300,7 @@ has been picked once.
 - test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" aa4f1265a695
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
 - test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
-- test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" ab2452fc5b06
+- test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 1a129b5785fe
 - test: `desktop/test/installed.test.mjs` "a window saved under a link opens at its size and place, and the record keeps them for the folder from then on" f2ce157bed4e
 - test: `desktop/test/windows.test.mjs` "a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile" 51c790927937
 - test: `desktop/test/windows.test.mjs` "a window that had a workspace, listed or not, stays where it is when another is picked in it, and that one's kept place stands until the window is moved" 035539dbf7c6
@@ -309,7 +367,7 @@ card of the Waiting screen takes one a moment after it arrives or moves.
 - test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting though a press of the pointer elsewhere moves it again" 4af96fa1a465
 - test: `ui/test/settle.test.tsx` "a row that moved by itself goes on waiting through a key that changes the page but doesn't move it" c187b8fa68a5
 - test: `ui/test/settle.test.tsx` "what the person's own press moves is ready at once" 8c9172532333
-- test: `ui/test/workspaces.test.tsx` "a line that has just moved takes no press for a moment, by click, Enter or Space, and one a list first shows does" 21d8f1b5ae29
+- test: `ui/test/workspaces.test.tsx` "a line that has just moved takes no press for a moment, by click, Enter or Space, and one a list first shows does" afc016dae193
 - test: `ui/test/waitingcount.test.tsx` "every button that opens a session, on the Waiting screen and Overview, is under the guard for what moves, by a name of its own" 3fd41663c090
 
 ### get-around-by-keyboard
@@ -318,11 +376,11 @@ Reach every control with Tab, always seeing which one has the focus, and use it 
 Space. Control with K, or Command with K on a Mac, goes to the search over the list from anywhere,
 and brings the list back first if it's folded. The same with B folds the list and brings it back.
 Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
-card beside a session, or a list laid over the page, is put away first, then the menu in a
-conversation's header is closed, then a search is emptied, or a pane in the conversation's place
-gives it back. While bunki asks whether to remove a session, Escape keeps the session, Tab keeps to
+card beside a session is put away first, then the menu under the workspace's name, then a list laid
+over the page, then the menu in a conversation's header is closed, then a search is emptied, or a
+pane in the conversation's place gives it back. While bunki asks whether to remove a session, Escape keeps the session, Tab keeps to
 the two answers and the two keys do nothing. While the session is being removed, Escape still puts
-away a card beside a session or a list or a pane laid over the page, but it doesn't close the
+away a card beside a session, the workspace's menu, or a list or a pane laid over the page, but it doesn't close the
 question, empty a search or go back to the summary.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" e32a076853b0
@@ -339,6 +397,7 @@ question, empty a search or go back to the summary.
 - test: `ui/test/keys.test.tsx` "Escape does one thing at a time too in a window that began with no workspace" de606a753b88
 - test: `ui/test/keys.test.tsx` "in a prompt that has to be answered first, neither key does anything" 1f024d4a3285
 - test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" 7f747bc44c50
+- test: `ui/test/pane.test.tsx` "Escape closes the title bar's menu before it answers the question whether to remove the session, and while the session is being removed" bf4bedde8ca8
 
 ### use-the-macos-menu
 
@@ -380,7 +439,7 @@ rest, a session with no role among these whatever it started.
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `ui/test/rail.test.tsx` "the tree groups sessions by workspace and nests each under the session that dispatched it" 40851fdc9616
 - test: `ui/test/rail.test.tsx` "the tree's top level is directors, managers with no director, workers, then every Not running session in the same order" 8a04df93dfa2
-- test: `ui/test/lineage.test.tsx` "a dispatched task is drawn inside the item of the task that dispatched it" 6099e13d3435
+- test: `ui/test/lineage.test.tsx` "a dispatched task is drawn inside the item of the task that dispatched it" 6b13917b869e
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
 ### switch-to-flat-list
@@ -486,10 +545,10 @@ hides or covers what had the focus, the button gets it.
 - test: `ui/test/boxplace.test.tsx` "scrolled up with a long message cut by the upper edge, another width leaves the first item whose start shows where it is" 67e453d66d76
 - test: `ui/test/boxplace.test.tsx` "scrolled up in a message that fills the view, another width leaves the line at the upper edge there" 3fb091687de2
 - test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 5e61f764cc51
-- test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" 1f705fe637b4
-- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 0bf27c093b08
+- test: `ui/test/fold.test.tsx` "the bar says how many sessions wait on the person, in the open list's number, colour and words" f465277e9159
+- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 55884aec695d
 - test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" da2bb51699a4
-- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" 220c44deb375
+- test: `ui/test/overlist.test.tsx` "the list goes when something else changes what it lies over, and with a press on the title bar" ac0c85794eba
 - test: `ui/test/overlist.test.tsx` "${what} puts the list away, and only the spot that was pressed takes no press for 700 ms" ccd1de65d375
 - test: `ui/test/overlist.test.tsx` "a list put away by a key, or by what stays where it was, leaves nothing over the main area" 7f2e4654caa8
 - test: `ui/test/overlist.test.tsx` "a list that goes by itself leaves the layer over the whole main area for 700 ms" cb951b847e0f
@@ -535,7 +594,7 @@ the line, at once. The line keeps its height when what the session waits for cha
 - test: `ui/test/rowcard.test.tsx` "a Stuck session's sentences say what the person can do, and a session that replied says how long ago" 32335b6848ab
 - test: `ui/test/rowcard.test.tsx` "the card stands beside its row, and inside the window at every width from 480 up" 544b6d589373
 - test: `ui/test/rowcard.test.tsx` "the card stays inside the window it's in: with the list laid over at 480, and when the window gets lower" 57c848c8a4dd
-- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 8bd603427a95
+- test: `ui/test/rowcard.test.tsx` "the card has the shape, the word and the time of its session's wait, and with the connection lost what its row says" 218ad09ea37e
 - test: `ui/test/rowcard.test.tsx` "Escape closes a card the pointer opened too, and only that" 1d4184f3a638
 - test: `ui/test/rowcard.test.tsx` "any press closes the card, and one elsewhere does what it's for" e36a75f0acf4
 - test: `ui/test/rowcard.test.tsx` "for 700 ms after a card went from under the pointer, its place takes no press, and other places do" 8f3c37dfe607
@@ -564,8 +623,13 @@ that is, in short in the card beside its line in the list and under its conversa
 full at the end of the conversation. That list scrolls with the messages and stands over a question or
 a permission request, which it never moves. A question it asked another session shows that session's
 name, or "another session" when that one isn't in the list, and never reads Waiting on you; when
-nothing says whom a question is for, it says so.
+nothing says whom a question is for, it says so. For a session that asks permission, the card and
+Overview say what for, such as to run a command, when bunki has the request and words for its tool,
+and otherwise that it asks for permission.
 
+- test: `ui/test/waitingcount.test.tsx` "the row's card, Overview and the Waiting screen say what a permission is for, and follow the next request" 853d0763d683
+- test: `core/internal/api/watched_test.go` "TestAWaitNamesTheToolAlone" 564be5b20583
+- test: `ui/test/elsewhere.test.tsx` "once the person's question in an item is settled, the other session it names is all the page says" 4904bf947e30
 - test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
 - test: `ui/test/elsewhere.test.tsx` "the conversation's list names the session a question waits on" f869f9441ffc
 - test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6
@@ -767,7 +831,7 @@ When the system refuses notifications, the window says they're off.
 - test: `desktop/test/notify.test.mjs` "while a bunki window has the focus the group counts as notified and nothing shows" d0d9d3f21542
 - test: `ui/test/bridge.test.tsx` "the list says notifications are off once a refusal turns them off, and a page opened later asks" 726f971cfd55
 - test: `ui/test/bridge.test.tsx` "at the end of each wait cycle the page sends a snapshot of the band it drew, never before" 977e9c2ba304
-- test: `ui/test/bridge.test.tsx` "the page sends the unfiltered ids after each task list whose ids changed, and only then" 3f0c0b1809ae
+- test: `ui/test/bridge.test.tsx` "the page sends the unfiltered ids after each task list whose ids changed, and only then" 054061c33450
 - test: `desktop/test/bridge.test.mjs` "the page's batches and listings go on their channels as they are" 0c6d778d2abb
 - test: `desktop/test/notify.test.mjs` "a refusal turns notifications off once, until the app restarts" c7cbfcd95d63
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" 6024b27ce892
@@ -965,7 +1029,7 @@ is left as working.
 
 - test: `ui/test/agentpane.test.tsx` "the pane has Agents left of Steps, and shows the session's agents" 531279d33d4d
 - test: `ui/test/agentstab.test.tsx` "each row says its agent's name, its state's word and who started it" 01305894054b
-- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 9c91c1515a3f
+- test: `ui/test/agentpane.test.tsx` "an end shows on the row at the next read, and after the connection is lost no agent is left Working" 319732f1a670
 - test: `ui/test/agentpane.test.tsx` "another session shows nothing of the former's agents, also when an answer comes late, and each keeps what was opened" 963beb3f56e2
 
 ### read-an-agent
@@ -1030,11 +1094,11 @@ where the conversation has 400. Its width, whether it's open and the tab
 it shows are the same at the next start, for each workspace.
 
 - test: `ui/test/pane.test.tsx` "the pane's edge follows the arrow keys from 320 to where the conversation has 400" f3ed5a58d4eb
-- test: `ui/test/pane.test.tsx` "the tab last picked comes back at the next start, for each workspace, and the first one shows until then" f3f0f5d9b3a9
+- test: `ui/test/pane.test.tsx` "the tab last picked comes back at the next start, for each workspace, and the first one shows until then" 8ac854b02e18
 - test: `ui/test/pane.test.tsx` "a remembered tab that isn't there falls back to Steps, and stays remembered" a144cbf52dc8
 - test: `ui/test/pane.test.tsx` "a drag of the pane's edge moves it as it goes and is written once at its end" 5de6f329954e
 - test: `ui/test/pane.test.tsx` "the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other" d759db3a47d2
-- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" 7b69e1542b43
+- test: `ui/test/pane.test.tsx` "a window that changes its workspace takes that one's pane, and leaves nothing of the enlarged one behind" ffdba0655c77
 
 ### told-why-nothing-shows
 
@@ -1054,16 +1118,16 @@ at that place that something is left out.
 ### stay-up-to-date
 
 Leave the window open and new sessions, messages and states show by themselves within seconds,
-without moving what's being read. Refresh, an icon in the title bar, reads them at once. After the window has taken a new
+without moving what's being read. There's no button for it. After the window has taken a new
 sign-in, a late refusal of the old one closes no session and loses no half-written request.
 
 - test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" 3e7c12d0bd97
-- test: `ui/test/refresh.test.tsx` "the Refresh control fetches the list and the selected conversation at once" 7388036e2ada
+- test: `ui/test/workspaces.test.tsx` "the title bar has the wordmark and the workspace's name, and no other button" bcf22203d41f
 - test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8740db132cd9
 - test: `ui/test/changes.test.tsx` "a session that isn't open reads Waiting on you in its row and the count soon after it asks" e10b2acb6e0f
 - test: `core/cmd/bunki-core/promptness_test.go` "TestPromptness" 2d277dcb0d9b
-- test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 4b86ea351991
-- test: `ui/test/window.test.tsx` "a ${what} refused with the old credential after the page took the new one changes nothing" f7b70db3b1b9
+- test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 221eaee313fc
+- test: `ui/test/window.test.tsx` "a ${what} refused with the old credential after the page took the new one changes nothing" b21488afef3d
 
 ### told-when-out-of-date
 
@@ -1227,6 +1291,7 @@ of `docs/window-hand-run.md` says how that went at the last hand run.
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the question" 46e865075678
 - test: `ui/test/settle.test.tsx` "the second click of a double-click on an entry opens neither the header's menu nor its question, and a click of its own does" 1a7a0fba2407
 - test: `ui/test/settle.test.tsx` "${key === " " ? "Space" : key} opens a session and then the header's menu with no wait" 9826f9e9cea6
+- test: `ui/test/settle.test.tsx` "an arrow key opens the header's menu while the three dots still take no click, and leaves nothing for the next one" 1b8171aa6e4d
 - test: `ui/test/remove.test.tsx` "Esc while the session is being removed neither closes the card nor goes home, and another session still opens from the list" f41286728ef8
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" 293b2693923e
@@ -1485,7 +1550,7 @@ window.
 
 - test: `ui/test/window.test.tsx` "a start into another workspace opens the session in that workspace's window, with the Started notice" f376bcd52cca
 - test: `ui/test/window.test.tsx` "a window that opens for a start in its workspace opens the session, with the Started notice" 70e7e545597e
-- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 14aeef04a16d
+- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 72e9e675d88a
 
 ### make-a-workspace
 
