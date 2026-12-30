@@ -72,8 +72,9 @@ func (s *Server) findNeed(w http.ResponseWriter, r *http.Request) (askedNeed, bo
 // finds the asking session's instance and, in it, the settings koto needs, and
 // whether koto says that the need waits on the owner and is one that checks where
 // an answer belongs. The settings are dropped at once, and the page keeps only the
-// yes or no. A press looks again. When a read of koto's failed, nobody knows, and
-// that's no no: it answers 503, so that the page asks again.
+// yes or no. A press looks again. Only what koto did say makes a no. A koto that
+// couldn't be started, was stopped or gave an answer that can't be read said nothing:
+// the look then answers 503, so that the page asks again.
 func (s *Server) lookAnswer(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.findNeed(w, r)
 	if !ok {
@@ -193,7 +194,7 @@ func (s *Server) endAnswer(identity string) {
 // answerSettings are the store settings of the session that raised a need, from
 // its own instance, and that instance's folder with every link followed. ok is
 // false when the instance can't be told for sure or its settings can't be used, and
-// read when that's only because koto's listing failed.
+// read when that's only because koto's listing couldn't be read.
 func (s *Server) answerSettings(ctx context.Context, a askedNeed) (settings kotostore.Settings, dir kotorun.Dir, ok, read bool) {
 	folder, read := s.askersInstance(ctx, a)
 	dir, err := kotorun.NewDir(folder)
@@ -209,7 +210,7 @@ func (s *Server) answerSettings(ctx context.Context, a askedNeed) (settings koto
 // niwa lists is known by the session id in its anchor's name. Any other is a
 // workflow, which koto's listing of the instance of the tree's own session has to
 // name once, in a folder inside one listed instance only. read is false when that
-// listing failed, so that another one may tell.
+// listing couldn't be read, so that another one may tell.
 func (s *Server) askersInstance(ctx context.Context, a askedNeed) (folder string, read bool) {
 	name := a.raiser.Arg()
 	if name == "" {
@@ -231,7 +232,7 @@ func (s *Server) askersInstance(ctx context.Context, a askedNeed) (folder string
 		return "", true
 	}
 	res, err := s.answers.List(ctx, dir)
-	if err != nil || res.ExitCode != 0 {
+	if err != nil || res.ExitCode != 0 || !needs.ListingRead(res.Stdout) {
 		return "", false
 	}
 	ran := resolved(needs.RanIn(res.Stdout, name))

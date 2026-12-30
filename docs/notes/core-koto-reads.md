@@ -224,9 +224,10 @@ look says no. It then reads the question (`koto decisions history`, on the local
 store), and says yes only if a press could send its answer now. Two looks run at
 once at most (`AnswerLookSlots`).
 
-A look that couldn't find out says neither. When the listing or the read of the
-question failed or was stopped at its limit, or the question's history isn't in
-shape, it answers 503 with `busy, try again` and no word of why. The page keeps a no
+A look that couldn't find out says neither. Only what koto did say makes a no. When
+koto couldn't be started, failed or was stopped at its limit, for the listing or for
+the question's history, or gave one that isn't in shape, the look answers 503 with
+`busy, try again` and no word of why. The page keeps a no
 until the person leaves the workspace or loads the page again, so one slow moment of
 koto's mustn't become one. An instance that can't be told for sure from a listing
 that koto did give stays a no, and so do settings that can't be used.

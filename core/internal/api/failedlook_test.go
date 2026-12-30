@@ -42,6 +42,9 @@ func TestAWorkflowsFailedLookIsNotANo(t *testing.T) {
 	for name, fail := range map[string]func(r *answerRig){
 		"a listing that failed":     func(r *answerRig) { r.koto.listErr = errors.New("stopped") },
 		"a listing koto refused":    func(r *answerRig) { r.srv.SetAnswers(refusedList{r.koto}) },
+		"a listing out of shape":    func(r *answerRig) { r.koto.listing = `{}` },
+		"a listing cut short":       func(r *answerRig) { r.koto.listing = listing[:len(listing)-2] },
+		"a listing with no name":    func(r *answerRig) { r.koto.listing = `{"sessions":[{}]}` },
 		"a question not read":       func(r *answerRig) { r.koto.histories = []string{""} },
 		"a history out of shape":    func(r *answerRig) { r.koto.histories = []string{"{}"} },
 		"a history of another need": func(r *answerRig) { r.koto.histories = []string{strings.ReplaceAll(openNow, "IDENTITY", "other/1")} },
@@ -50,7 +53,7 @@ func TestAWorkflowsFailedLookIsNotANo(t *testing.T) {
 			r := newAnswerRig(t, &answerKoto{raiser: "flow", listing: listing}, map[string]string{"top": top})
 			fail(r)
 			r.wantNoWord()
-			r.koto.listErr, r.koto.histories = nil, []string{openNow}
+			r.koto.listErr, r.koto.listing, r.koto.histories = nil, listing, []string{openNow}
 			r.srv.SetAnswers(r.koto)
 			if !r.buttons() {
 				t.Error("the look after it says no")
@@ -69,6 +72,7 @@ func TestAWorkflowsLookSaysARealNo(t *testing.T) {
 		{"not in the listing", top, row("flow2", top), openNow},
 		{"twice in the listing", top, in + "," + in, openNow},
 		{"in no listed instance", top, row("flow", "/"), openNow},
+		{"in the listing with no folder", top, `{"id":"flow"}`, openNow},
 		{"no settings", realFolder(t), "", openNow},
 		{"answered", top, in, answeredNo},
 		{"withdrawn", top, in, withdrawn},
@@ -84,6 +88,24 @@ func TestAWorkflowsLookSaysARealNo(t *testing.T) {
 				t.Error("the look says yes")
 			}
 		})
+	}
+}
+
+// No koto at all, or one that can't be started, says nothing either: neither for the
+// listing a workflow's question needs nor for the read of a session's own.
+func TestAWorkflowsLookWithNoKotoIsNotANo(t *testing.T) {
+	none, bad := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bad, "koto"), []byte("#!/no/such/interpreter\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, dir := range map[string]string{"no koto": none, "a koto that can't be started": bad} {
+		for asker, raiser := range map[string]string{"a workflow": "flow", "a session": "anchor-top"} {
+			t.Run(name+", asked by "+asker, func(t *testing.T) {
+				r := newAnswerRig(t, &answerKoto{raiser: raiser}, map[string]string{"top": instanceWith(t, madeUpSettings)})
+				r.srv.SetAnswers(kotorun.Runner{SearchPath: []string{dir}})
+				r.wantNoWord()
+			})
+		}
 	}
 }
 
