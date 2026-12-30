@@ -36,6 +36,10 @@ test("each reason has its sentence, and one the page doesn't know a plain one", 
   assert.deepEqual(said, [undefined, SENTENCES.noResult, SENTENCES.recordGone, SENTENCES.notInRecord, SENTENCES.unreadable]);
   assert.equal(statusSentence("a_later_word", "done", true), SENTENCES.unknown);
   assert.equal(statusSentence("record_gone", "done", true, true), SENTENCES.agentRecordGone, "an agent's record isn't the session's");
+  assert.equal(statusSentence("no_result", "done", true, true), SENTENCES.agentNoResult);
+  assert.equal(statusSentence("no_result", "background", true, true), SENTENCES.agentBackground);
+  assert.equal(statusSentence("not_in_record", "done", true, true), SENTENCES.agentNotInRecord);
+  assert.equal(statusSentence("no_result", "running", true, true), SENTENCES.running);
   assert.equal(statusSentence("no_result", "running", true), SENTENCES.running);
   assert.equal(statusSentence("no_result", "running", false), SENTENCES.noResult, "a session that isn't at work runs nothing");
   assert.equal(statusSentence("no_result", "background", true), SENTENCES.background);
@@ -117,13 +121,16 @@ test("the sentences say what they should", () => {
     arrived: "The output is shown.",
     running: "Still running. The output shows here when it ends.",
     background: "It went on in the background, and its output isn't in the session's record.",
+    agentBackground: "It went on in the background, and its output isn't in the agent's record.",
     noResult: "No output is in the session's record.",
+    agentNoResult: "No output is in the agent's record.",
     empty: "It gave no output.",
     recordGone: "This session's record is no longer on this computer, so the output can't be shown.",
     agentRecordGone: "This agent's record is no longer on this computer, so the output can't be shown.",
     notListed: "This session is no longer listed, so the output can't be shown.",
     agentNotListed: "This agent or its session is no longer listed, so the output can't be shown.",
     notInRecord: "This output is no longer in the session's record.",
+    agentNotInRecord: "This output is no longer in the agent's record.",
     restGone: "The rest of this output is no longer on this computer.",
     unreadable: "bunki couldn't read this output.",
     unknown: "bunki can't show this output.",

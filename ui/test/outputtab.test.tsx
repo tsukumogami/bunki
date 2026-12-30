@@ -429,6 +429,27 @@ test("a session or an agent that bunki-core no longer has is said to be no longe
   });
 });
 
+test("an agent's call is said to have no output in the agent's record, and a session's in the session's", async () => {
+  const cases: [string, OutputCall["state"], string, string][] = [
+    ["no_result", "done", "No output is in the session's record.", "No output is in the agent's record."],
+    ["no_result", "background", "It went on in the background, and its output isn't in the session's record.", "It went on in the background, and its output isn't in the agent's record."],
+    ["not_in_record", "done", "This output is no longer in the session's record.", "This output is no longer in the agent's record."],
+  ];
+  for (const [word, state, own, agents] of cases) {
+    for (const [agent, sentence] of [[undefined, own], ["a1", agents]] as const) {
+      const core = new Core();
+      const open = row({ agent, calls: [call("c1", { state })] });
+      await withView(tab(core, { open, refresh: () => Promise.resolve(true) }), async (view) => {
+        await core.answer(0, without("c1", word));
+        if (word === "not_in_record") {
+          await core.answer(1, without("c1", word));
+        }
+        assert.equal(status(view), sentence);
+      });
+    }
+  }
+});
+
 test("a read that failed can be tried again, and other reasons can't", async () => {
   for (const failed of [without("c1", "unreadable"), { ok: false, reason: "lost" } as CallAnswer]) {
     const core = new Core();
@@ -465,7 +486,7 @@ test("a call bunki-core doesn't know yet is asked for again once its conversatio
     assert.deepEqual(core.asked.map((a) => a.agent), ["a1", "a1"]);
     assert.equal(status(view), SENTENCES.reading);
     await core.answer(1, without("c1", "not_in_record"));
-    assert.equal(status(view), SENTENCES.notInRecord, "the record lost it since its part was read");
+    assert.equal(status(view), SENTENCES.agentNotInRecord, "the record lost it since its part was read");
     assert.equal(view.has(TRY_AGAIN), false);
     assert.deepEqual(refreshed, ["c1"], "once, not over and over");
   });

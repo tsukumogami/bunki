@@ -184,7 +184,7 @@ test("an agent's call that left its record says so, and one that may be further 
       core.earlier = earlier;
       core.talks["a1"] = [{ id: "x9", kind: "message", text: "Something else." }];
       await press(page, rowIn(inside(page), "Ran the reader's tests"));
-      assert.ok(inside(page).textContent.includes(earlier ? SENTENCES.unreadable : SENTENCES.notInRecord), inside(page).textContent);
+      assert.ok(inside(page).textContent.includes(earlier ? SENTENCES.unreadable : SENTENCES.agentNotInRecord), inside(page).textContent);
       assert.equal(inside(page).textContent.includes(TRY_AGAIN), earlier);
       assert.ok(inside(page).textContent.includes("Ran the reader's tests"), "it keeps its words");
     });
@@ -213,7 +213,7 @@ test("a call of an agent that isn't at work isn't said to run", async () => {
   core.running.add("slow");
   await opened(core, async (page) => {
     await press(page, rowIn(inside(page), "Ran the slow tests"));
-    assert.ok(inside(page).textContent.includes(SENTENCES.noResult), inside(page).textContent);
+    assert.ok(inside(page).textContent.includes(SENTENCES.agentNoResult), inside(page).textContent);
   });
 });
 
@@ -443,7 +443,7 @@ test("back on a session, nothing untrue is said of an agent's running call befor
       hold = true;
       await page.click(page.row("two"));
       assert.ok(kept > 0, `${held} was asked for`);
-      for (const words of [SENTENCES.running, SENTENCES.noResult, SENTENCES.reading]) {
+      for (const words of [SENTENCES.running, SENTENCES.agentNoResult, SENTENCES.reading]) {
         assert.equal(inside(page).textContent.includes(words), words === SENTENCES.reading, `${held}: ${inside(page).textContent}`);
       }
       // One that ended since shows its result, whatever hasn't come.
@@ -465,7 +465,7 @@ test("an agent's call isn't said to run once the agent ended or left the list, w
       core.agents = state === undefined ? core.agents.slice(1) : [{ ...(core.agents[0] as AgentFact), state }];
       await page.click(page.row("one"));
       await page.click(page.row("two"));
-      assert.ok(inside(page).textContent.includes(SENTENCES.noResult), `${state}: ${inside(page).textContent}`);
+      assert.ok(inside(page).textContent.includes(SENTENCES.agentNoResult), `${state}: ${inside(page).textContent}`);
     });
   }
   // The first agent of the list is at work, and the call is the second one's.
@@ -476,7 +476,7 @@ test("an agent's call isn't said to run once the agent ended or left the list, w
     await toList(page);
     await press(page, byClass(page.root, "agent-row")[1] as FakeElement);
     await press(page, rowIn(inside(page), "Ran the slow tests"));
-    assert.ok(inside(page).textContent.includes(SENTENCES.noResult), inside(page).textContent);
+    assert.ok(inside(page).textContent.includes(SENTENCES.agentNoResult), inside(page).textContent);
   });
 });
 
@@ -716,7 +716,7 @@ test("an agent's older call shows again once bunki-core forgot it, however far b
     // Read back to the start without it, the call has left the record.
     core.record = core.record.map((item) => (item.id === "n1" ? { id: "n1", kind: "message", text: "Line n1." } : item));
     await away(page, core);
-    says(page, SENTENCES.notInRecord);
+    says(page, SENTENCES.agentNotInRecord);
   });
 });
 
@@ -956,7 +956,7 @@ test("an agent's running call that newer items pushed off the page shows its res
       core.most = 2;
       core.record = [...core.record, ...["m1", "m2", "m3"].map((id): Item => ({ id, kind: "message", text: `Line ${id}.` }))];
       await pass();
-      says(page, SENTENCES.noResult);
+      says(page, SENTENCES.agentNoResult);
       core.running.delete("slow");
       if (forgotten) {
         core.known.clear();
@@ -1242,7 +1242,7 @@ test("an agent that left the list while another works has no call said to run", 
     await press(page, rowIn(inside(page), "Ran the slow tests"));
     core.agents = [{ id: "a2", name: "look for tests", call: "elsewhere", state: "working" }];
     await pass(t, page, 12);
-    says(page, SENTENCES.noResult);
+    says(page, SENTENCES.agentNoResult);
     saysNot(page, SENTENCES.running);
   });
 });
@@ -1262,7 +1262,7 @@ test("an agent's call goes by its own agent while another is the opened one", as
       await press(page, byClass(page.root, "agent-row").find((e) => e.textContent.includes("look for tests")) as FakeElement);
       await page.click(tab(page, "Output"));
       says(page, "Ran the slow tests");
-      says(page, mine === "working" ? SENTENCES.running : SENTENCES.noResult);
+      says(page, mine === "working" ? SENTENCES.running : SENTENCES.agentNoResult);
     });
   }
 });
@@ -1361,7 +1361,7 @@ test("a running call off the page shows its result also when its agent ends with
     core.most = 2;
     core.record = [...core.record, ...["m1", "m2", "m3"].map((id): Item => ({ id, kind: "message", text: `Line ${id}.` }))];
     await passes(t, 4);
-    says(page, SENTENCES.noResult);
+    says(page, SENTENCES.agentNoResult);
     armed = true;
     await passes(t, 20);
     assert.ok(ended, "the agent has ended");
@@ -1430,7 +1430,7 @@ test("a record found empty by the search has lost the call", async () => {
   await opened(core, async (page) => {
     await openOlder(page);
     await away(page, core);
-    says(page, SENTENCES.notInRecord);
+    says(page, SENTENCES.agentNotInRecord);
   });
 });
 

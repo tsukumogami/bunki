@@ -30,8 +30,8 @@ export interface CallResult {
   rest_gone: boolean;
 }
 
-// CallText is the bunki.call/v1 document. status is one of CALL_STATUSES, or a
-// later bunki-core's word this page doesn't know.
+// CallText is the bunki.call/v1 document. status is one of CALL_STATUSES, a later
+// bunki-core's word this page doesn't know, or NOT_LISTED, which the page sets itself.
 export interface CallText {
   schema: "bunki.call/v1";
   session: string;
@@ -77,13 +77,16 @@ export const SENTENCES = {
   arrived: "The output is shown.",
   running: "Still running. The output shows here when it ends.",
   background: "It went on in the background, and its output isn't in the session's record.",
+  agentBackground: "It went on in the background, and its output isn't in the agent's record.",
   noResult: "No output is in the session's record.",
+  agentNoResult: "No output is in the agent's record.",
   empty: "It gave no output.",
   recordGone: "This session's record is no longer on this computer, so the output can't be shown.",
   agentRecordGone: "This agent's record is no longer on this computer, so the output can't be shown.",
   notListed: "This session is no longer listed, so the output can't be shown.",
   agentNotListed: "This agent or its session is no longer listed, so the output can't be shown.",
   notInRecord: "This output is no longer in the session's record.",
+  agentNotInRecord: "This output is no longer in the agent's record.",
   restGone: "The rest of this output is no longer on this computer.",
   unreadable: "bunki couldn't read this output.",
   unknown: "bunki can't show this output.",
@@ -94,7 +97,7 @@ export const SENTENCES = {
 // statusSentence says why there's no result to show, or undefined for an answer
 // that has one. live says the session is at work and the page hears from it:
 // without that, a call with no result can't be said to run. ofAgent says that the call is
-// an agent's.
+// an agent's, whose record is another one than the session's.
 export function statusSentence(status: string, state: CallFact["state"], live: boolean, ofAgent = false): string | undefined {
   switch (status) {
     case "ok":
@@ -103,13 +106,16 @@ export function statusSentence(status: string, state: CallFact["state"], live: b
       if (state === "running" && live) {
         return SENTENCES.running;
       }
-      return state === "background" ? SENTENCES.background : SENTENCES.noResult;
+      if (state === "background") {
+        return ofAgent ? SENTENCES.agentBackground : SENTENCES.background;
+      }
+      return ofAgent ? SENTENCES.agentNoResult : SENTENCES.noResult;
     case "record_gone":
       return ofAgent ? SENTENCES.agentRecordGone : SENTENCES.recordGone;
     case NOT_LISTED:
       return ofAgent ? SENTENCES.agentNotListed : SENTENCES.notListed;
     case "not_in_record":
-      return SENTENCES.notInRecord;
+      return ofAgent ? SENTENCES.agentNotInRecord : SENTENCES.notInRecord;
     case "unreadable":
       return SENTENCES.unreadable;
     default:

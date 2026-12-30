@@ -188,7 +188,8 @@ none of it, logs none and writes none to a file. When the record is gone or can'
 be read, the answer says so. bunki's own page asks for a
 call that a person opened, in the conversation or in an agent's, for as long as the Output
 tab shows it: again while it runs, as it ends, and once the connection is back. It drops
-the text once the tab shows something else or goes.
+the text once the tab shows something else or goes. For an older call of an agent's, it can
+have the whole of that agent's record read back, part by part from its end.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
