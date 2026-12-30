@@ -1,11 +1,13 @@
-// The heading of a card on the Waiting screen after an answer: the session's name alone
+// A card on the Waiting screen after an answer. Its heading is the session's name alone
 // once nothing in the card waits, with the session's state only where the question is still
-// open and the card says that it waits on the person.
+// open and the card says that it waits on the person. And the second try of an answer that
+// bunki-core couldn't check.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { SETTLE_MS } from "../src/cardPlace";
 import type { Need, TaskEntry } from "../src/types";
 import { WAITING_ON_YOU } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -51,7 +53,8 @@ interface Page {
   root: FakeElement;
   // needs is what koto's list holds, and down says that bunki-core can't be reached.
   core: { needs: Need[]; down: boolean; press: () => Response };
-  click: (name: string) => Promise<void>;
+  // click presses a button at a time, now unless it's given, and more than once in a row.
+  click: (name: string, at?: number, times?: number) => Promise<void>;
   // read runs the page's next reads, which it otherwise makes some seconds later.
   read: () => Promise<void>;
 }
@@ -104,10 +107,12 @@ async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: P
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
-  const send = async (el: FakeElement | undefined, what: string) => {
+  const send = async (el: FakeElement | undefined, what: string, at?: number, times = 1) => {
     assert.ok(el, `${what} is there`);
     await act(async () => {
-      el.dispatchEvent(new FakeEvent("click", {}));
+      for (let i = 0; i < times; i++) {
+        el.dispatchEvent(new FakeEvent("click", at === undefined ? {} : { timeStamp: at }));
+      }
     });
     await settle();
   };
@@ -118,7 +123,7 @@ async function onWaiting(lead: Partial<TaskEntry>, needs: Need[], body: (page: P
     await body({
       root: container,
       core,
-      click: (name) => send(elements(container).find((e) => e.localName === "button" && (e.getAttribute("aria-label") ?? e.textContent) === name), name),
+      click: (name, at, times) => send(elements(container).find((e) => e.localName === "button" && (e.getAttribute("aria-label") ?? e.textContent) === name), name, at, times),
       read: async () => {
         // A round starts the list's read, then what follows from it.
         for (let i = 0; i < 3; i++) {
@@ -272,4 +277,35 @@ test("a card with two questions keeps its mark and word while one of them waits,
     await answer(page, () => reply(200, ANSWERED));
     assert.deepEqual(headed(page.root), NAME_ALONE);
   });
+});
+
+test("Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it", async () => {
+  // Both clicks before the page draws, and a second click that lands on the button that the
+  // reply to the first one brings back.
+  for (const both of [true, false]) {
+    await onWaiting({}, [need("q1")], async (page) => {
+      let sent = 0;
+      const notChecked = () => (sent++, reply(200, { ...ANSWERED, result: "not_recorded", reason: "not_checked", try_again: true }));
+      await answer(page, notChecked);
+      const words = 'Your answer "Approve" wasn\'t sent. bunki can\'t send it just now.';
+      const shown = () => (byClass(page.root, "ask-answer")[0]?.textContent ?? "").replace(/Open the session$/, "");
+      assert.equal(shown(), `${words}Try againChoose another answer`);
+      assert.equal(sent, 1, "the page sends nothing again by itself");
+      if (both) {
+        page.core.press = () => (sent++, reply(200, ANSWERED));
+        await page.click("Try again", undefined, 2);
+        assert.equal(sent, 2, "a double click sends once");
+        assert.match(shown(), /^You answered "Approve"\./);
+        return;
+      }
+      await page.click("Try again");
+      assert.equal(sent, 2);
+      await page.click("Try again", performance.now() + 10);
+      assert.equal(sent, 2, "the second click sends nothing");
+      page.core.press = () => (sent++, reply(200, ANSWERED));
+      await page.click("Try again", performance.now() + SETTLE_MS + 10);
+      assert.equal(sent, 3, "a new press does");
+      assert.match(shown(), /^You answered "Approve"\./);
+    });
+  }
 });

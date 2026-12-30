@@ -71,7 +71,8 @@ function toRun(command: string | undefined, lead: string, usual: string | undefi
 export const notSentGone = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. The question is no longer in the list.`;
 export const notSentChanged = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. The question changed before you sent it.`;
 // notSentNow is for the time bunki-core offers no key for the answer, as while it reads the
-// question's details again.
+// question's details again, and for a press before which it couldn't read the question, or
+// where the session that asked runs.
 export const notSentNow = (label: ShownText) => `Your answer ${quoted(label)} wasn't sent. bunki can't send it just now.`;
 
 // settledBy says whether what came of a press shows that the question is no
@@ -120,7 +121,7 @@ export function saidOf(p: Pressed, label: ShownText, { identity, open, reread, o
   }
   switch (p.reason) {
     case "not_checked":
-      return { lines: [`${yours} wasn't sent. bunki couldn't check that the question is still open.`] };
+      return { lines: [notSentNow(label)] };
     case "update_koto":
       return { lines: ["Nothing was sent. Answering here needs a newer koto.", IN_SESSION] };
     case "passed_on":

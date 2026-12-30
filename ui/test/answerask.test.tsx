@@ -274,7 +274,7 @@ test("every end of a press has its own sentence, true with a machine or a comman
     [{ result: "not_sent", why: "gone" }, /^Nothing was sent\./],
     [{ result: "not_sent", why: "turned_down" }, /^Nothing was sent\./],
     [{ result: "not_sent", why: "pressing" }, /already being sent, so this one wasn't\.$/],
-    [not("not_checked", { tryAgain: true }), /^Your answer "Approve" wasn't sent\..*couldn't check/],
+    [not("not_checked", { tryAgain: true }), /^Your answer "Approve" wasn't sent\. bunki can't send it just now\.$/],
     [not("update_koto"), /^Nothing was sent\..*newer koto/],
     [not("passed_on"), /^Nothing was sent\..*someone else/],
     [not("settings"), /^Nothing was sent\..*settings/],
