@@ -389,6 +389,18 @@ test("a card with two questions keeps its mark and word while one of them waits,
     await answer(page, () => reply(200, ANSWERED));
     assert.ok(headed(page.root)[1].includes(WAITING_ON_YOU));
     assert.equal(headed(page.root)[2], 1);
+    // The other one stays on the card without the connection only while it's open.
+    await page.click("Question q2?");
+    page.core.down = true;
+    await page.read();
+    assert.match(said(page.root), /^You answered "Approve"\./);
+    assert.ok(buttonsOf(page.root).includes("Question q2?"), "the other question is still there");
+    assert.match(headed(page.root)[1], /^lead/, "and Can't tell doesn't stand over the answer");
+    assert.equal(headed(page.root)[2], 0);
+    page.core.down = false;
+    await page.read();
+    assert.ok(headed(page.root)[1].includes(WAITING_ON_YOU));
+    await page.click("Question q2?");
     await answer(page, () => reply(200, ANSWERED));
     assert.deepEqual(headed(page.root), NAME_ALONE);
   });
