@@ -4131,3 +4131,33 @@ test("the window has no system title bar: the top bar drags and maximizes it, it
   assert.notEqual(how, "timeout", "the close control didn't quit the app within 5 seconds");
   assert.ok(await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", Math.max(0, closedAt + 5_000 - Date.now())), "a bunki process outlived the close control");
 });
+
+// Under MIN_SIZE Send can leave the window (docs/notes/ui-views.md). This is held on
+// the window itself, as a person drags it: the cases that lay out the smallest window
+// set the page's size, which the window's own least size doesn't stop.
+test("the window can't be dragged smaller than the app's smallest size, either way", async (t) => {
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { app, proc, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const id = appWindow(proc.pid);
+  xdo("windowsize", id, MIN_SIZE.width + 300, MIN_SIZE.height + 160);
+  xdo("windowmove", id, 200, 50);
+  await sleep(800);
+  const was = contentBox(id);
+  assert.ok(was.w > MIN_SIZE.width && was.h > MIN_SIZE.height, `the window has no room to shrink: ${was.w}x${was.h}`);
+
+  // The bottom-right corner, held just inside the page's edge or just outside it, as in
+  // the case above, and dragged to 250 pixels short of the smallest size each way.
+  for (const inset of [2, -4]) {
+    const corner = { x: was.x + was.w - 1 - inset, y: was.y + was.h - 1 - inset };
+    await xdrag(corner, { x: was.x + MIN_SIZE.width - 250, y: was.y + MIN_SIZE.height - 250 });
+    if (!sameBox(contentBox(id), was)) {
+      break;
+    }
+  }
+  const now = contentBox(id);
+  assert.ok(now.w < was.w && now.h < was.h, `dragging the corner in didn't make the window smaller: ${now.w}x${now.h}`);
+  assert.deepEqual({ width: now.w, height: now.h }, MIN_SIZE);
+  await closeAndCheckGone(t, app, exited);
+});
