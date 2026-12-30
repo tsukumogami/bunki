@@ -4,7 +4,7 @@ import { PRESENCE_FAILED } from "./presence";
 import type { StepLineState } from "./StepLine";
 import { latestRun, stepWords } from "./stepWords";
 import type { Mark as MarkValue } from "./types";
-import { STALE_TITLE, type SessionWait } from "./waits";
+import { lineSaysAll, STALE_TITLE, type SessionWait } from "./waits";
 
 interface HeaderProps {
   name: string;
@@ -87,7 +87,8 @@ export function ConversationHeader({ name, nameId, lineId, mark, cantTell = fals
 
 interface LinesProps {
   lineId: string;
-  // wait gives its one line. Its items stand in the conversation (WaitItems).
+  // wait gives its one line. Its items stand in the conversation (WaitItems),
+  // unless the line says all there is: then when it was recorded follows it.
   wait?: SessionWait | undefined;
   // presenceFailed says bunki-core's last answer for this session said it
   // couldn't take the lease that tells koto the person is here.
@@ -111,9 +112,12 @@ export function HeaderLines({ lineId, wait, presenceFailed = false, unlisted = f
       {hasLines && (
         <div className="head-lines">
           {wait?.line !== undefined && (
-            <p className={stale ? "conversation-wait stale" : "conversation-wait"} id={lineId} title={stale ? STALE_TITLE : undefined}>
-              {wait.line}
-            </p>
+            <div className="conversation-wait-line">
+              <p className={stale ? "conversation-wait stale" : "conversation-wait"} id={lineId} title={stale ? STALE_TITLE : undefined}>
+                {wait.line}
+              </p>
+              {lineSaysAll(wait) && wait.recorded !== undefined && <p className={stale ? "conversation-wait-recorded stale" : "conversation-wait-recorded"}>{wait.recorded}</p>}
+            </div>
           )}
           {notice}
           {presenceFailed && (
@@ -131,9 +135,10 @@ export function HeaderLines({ lineId, wait, presenceFailed = false, unlisted = f
 
 // WaitItems is every item of the session's wait and when it was recorded. It
 // stands in the conversation after the last message, over what waits on the
-// person, and the wait's line under the header names it.
+// person, and the wait's line under the header names it. When that line says all
+// of it, there's no list.
 export function WaitItems({ lineId, wait }: { lineId: string; wait: SessionWait | undefined }) {
-  if (wait?.items === undefined) {
+  if (wait?.items === undefined || lineSaysAll(wait)) {
     return null;
   }
   return (

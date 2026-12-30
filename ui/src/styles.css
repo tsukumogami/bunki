@@ -818,6 +818,7 @@ code,
 /* A wait drawn from the read before one that failed keeps its place and
  * size, set in italics. */
 .conversation-wait.stale,
+.conversation-wait-recorded.stale,
 .conversation-wait-items.stale {
   font-style: italic;
 }
@@ -1236,7 +1237,15 @@ code,
 }
 
 /* What the session waits for, under the header, and after the last message every
- * item of its wait and when it was recorded. */
+ * item of its wait and when it was recorded. For one thing alone, when it was
+ * recorded stands after the line, or below it where there's no room. */
+.conversation-wait-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s-2);
+}
+
 .conversation-wait {
   color: var(--ink-2);
 }

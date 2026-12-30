@@ -5,13 +5,15 @@
 // moves a row or changes the count over the list: identical answers draw the same rail, and one answer turned
 // unreadable keeps every row and the count where they were.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { Conversation } from "../src/Conversation";
 import type { NeedsByTop } from "../src/lineage";
 import { TaskList } from "../src/TaskList";
 import type { Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, WaitItem } from "../src/types";
-import { CANT_TELL, CANT_TELL_UPDATE, sessionWaits, type SessionWaits, type WaitRead, type WaitsBySession } from "../src/waits";
+import { CANT_TELL, CANT_TELL_UPDATE, sessionWaits, STALE_TITLE, type ModeRead, type SessionWaits, type WaitRead, type WaitsBySession } from "../src/waits";
 import { WaitingCount } from "../src/WaitingScreen";
 import { answered } from "./answered";
 import { railFor } from "./railfor";
@@ -170,6 +172,91 @@ test("the header is named by the session's name, its mark word and its line, and
   const items = [...lines.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
   assert.deepEqual(items, ["Waiting on checks: build", "Waiting on: deploy-done (done)", "Recorded 5 min"]);
   assert.match(lines, /<li class="conversation-wait-recorded">Recorded 5 min<\/li>/);
+});
+
+// said is what a conversation says of checker's wait: the line under its header,
+// what follows that line, and the list after the messages.
+interface Said {
+  html: string;
+  line: string | undefined;
+  after: string | undefined;
+  listed: string[];
+}
+
+function said(read: WaitRead, mode?: "not_interactive"): Said {
+  const modes = new Map<string, ModeRead>(mode === undefined ? [] : [["checker", { state: "read", doc: { status: mode } }]]);
+  const wait = sessionWaits(list.tasks, new Map([["checker", read]]), { needs, names: new Map(), now: NOW, timeZone: "UTC" }, modes).get("checker");
+  const html = renderToStaticMarkup(<Conversation name="checker" mark="your_turn" wait={wait} conversation={null} state="loading" />);
+  const under = /<div class="conversation-wait-line">(.*?)<\/div>/.exec(html)?.[1] ?? "";
+  return {
+    html,
+    line: text(/<p class="conversation-wait(?: stale)?"[^>]*>([^<]*)<\/p>/.exec(under)?.[1]),
+    after: /<p class="conversation-wait-recorded(?: stale)?">([^<]*)<\/p>$/.exec(under)?.[1],
+    listed: [...html.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => text(m[1]) ?? ""),
+  };
+}
+
+const times = (html: string, words: string) => html.split(words).length - 1;
+
+test("a wait for one thing alone is said once, under the header, with when it was recorded after it", () => {
+  const { html, line, after, listed } = said(armed([CHECKS]));
+  assert.equal(line, "Waiting on checks: build");
+  assert.equal(after, "Recorded 5 min");
+  assert.deepEqual(listed, []);
+  assert.doesNotMatch(html, /conversation-wait-items/, "there's no list");
+  // A screen reader hears each once: neither is anywhere else, nor hidden from
+  // it, and the header's name, which is the line's element, leaves the time out.
+  assert.equal(times(html, "Waiting on checks: build"), 1);
+  assert.equal(times(html, "Recorded"), 1);
+  assert.doesNotMatch(/<div class="conversation-wait-line">.*?<\/div>/.exec(html)?.[0] ?? "", /aria-|role=/);
+  const named = (/aria-labelledby="([^"]*)"/.exec(html)?.[1] ?? "").split(" ").at(-1) ?? "";
+  assert.ok(html.includes(`<p class="conversation-wait" id="${named}">Waiting on checks: build</p><p class="conversation-wait-recorded">`));
+});
+
+test("a wait whose line doesn't say all of it keeps its list, with when it was recorded at the list's end alone", () => {
+  const event: WaitItem = { kind: "event", event: "deploy-done", met: false };
+  const long: WaitItem = { kind: "checks", checks: ["a check with a long name ".repeat(8).trim()], met: false };
+  const noSignal = { armed: false, reason: "no-signal" } as const;
+  const cases: [string, Said, string, string[]][] = [
+    ["two things", said(armed([CHECKS, event])), "Waiting on checks: build +1 more", ["Waiting on checks: build", "Waiting on: deploy-done"]],
+    ["one open and one done", said(armed([CHECKS, { ...event, met: true }])), "Waiting on checks: build", ["Waiting on checks: build", "Waiting on: deploy-done (done)"]],
+    ["a longer line", said(armed([CHECKS], noSignal), "not_interactive"), "Waiting on checks: build, but nothing will wake it", ["Waiting on checks: build"]],
+    ["one thing that's done", said(armed([{ ...CHECKS, met: true }], { armed: false, reason: "all-met" }), "not_interactive"), "Its wait is over, but nothing woke it", ["Waiting on checks: build (done)"]],
+  ];
+  for (const [why, { html, line, after, listed }, words, items] of cases) {
+    assert.equal(line, words, why);
+    assert.equal(after, undefined, why);
+    assert.deepEqual(listed, [...items, "Recorded 5 min"], why);
+    assert.equal(times(html, "Recorded"), 1, why);
+  }
+  // A line cut shorter than the item, so that its ending still fits.
+  const cut = said(armed([long], noSignal), "not_interactive");
+  assert.match(cut.line ?? "", /\.\.\., but nothing will wake it$/);
+  assert.equal(cut.after, undefined);
+  assert.equal(cut.listed.length, 2);
+  assert.ok((cut.listed[0] ?? "").startsWith("Waiting on checks: a check") && cut.listed[0] !== cut.line);
+});
+
+test("a wait for one thing that could no longer be read looks stale, and so does when it was recorded", () => {
+  const { html, line, after, listed } = said({ state: "failed", last: armed([CHECKS]) as Exclude<WaitRead, { state: "failed" }> });
+  assert.deepEqual([line, after, listed], ["Waiting on checks: build", "Recorded 5 min", []]);
+  assert.match(html, new RegExp(`<p class="conversation-wait stale"[^>]* title="${STALE_TITLE}">`));
+  assert.match(html, /<p class="conversation-wait-recorded stale">/);
+});
+
+test("when a wait was recorded stands after its line in the quieter ink, and below it where there's no room", () => {
+  const styles = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css") as CssNode[];
+  const value = (selector: string, property: string) =>
+    styles.flatMap((n) => (n.type === "rule" && n.media === null && n.selectors.includes(selector) ? n.declarations : [])).filter((d) => d.property === property).at(-1)?.value;
+  assert.equal(value(".conversation-wait-line", "display"), "flex");
+  assert.equal(value(".conversation-wait-line", "flex-wrap"), "wrap");
+  assert.equal(value(".conversation-wait-line", "align-items"), "baseline");
+  assert.equal(value(".conversation-wait-line", "gap"), "0 var(--s-2)");
+  assert.equal(value(".conversation-wait", "color"), "var(--ink-2)");
+  assert.equal(value(".conversation-wait-recorded", "color"), "var(--ink-3)");
+  for (const part of [".conversation-wait.stale", ".conversation-wait-recorded.stale", ".conversation-wait-items.stale"]) {
+    assert.equal(value(part, "font-style"), "italic", part);
+  }
 });
 
 test("a header with no wait line is named by its name and mark word alone", () => {

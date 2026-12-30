@@ -799,7 +799,9 @@ scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
 draws itself (`.conversation-own`), the line for what the session does now (`WorkingLine`),
 the whole reason of a refusal while it's shown, the list of what the session waits for (`WaitItems`), then the permission card, the question card
-or the hand-off notice. A card is always last, and stays where it is on the screen when
+or the hand-off notice. A wait for one thing whose line under the header has that thing's very
+words has no list (`lineSaysAll` in `ui/src/waits.ts`): when it was recorded stands after the line,
+or below it where there's no room. A card is always last, and stays where it is on the screen when
 the reason or the list comes, changes or goes. The working line isn't counted in that yet: when
 it goes, a card partly in view can move by a line for someone scrolled up. The main region never scrolls while a conversation
 shows: the box takes at most 50 percent of the conversation's height,

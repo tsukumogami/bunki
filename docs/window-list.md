@@ -623,7 +623,8 @@ the line, at once. The line keeps its height when what the session waits for cha
 When a stopped session waits for something, such as checks, another session or a time, read what
 that is, in short in the card beside its line in the list and under its conversation's header, and in
 full at the end of the conversation. That list scrolls with the messages and stands over a question or
-a permission request, which it never moves. A question it asked another session shows that session's
+a permission request, which it never moves. When the line under the header says all of the wait, there's
+no list, and when the wait was recorded stands after that line. A question it asked another session shows that session's
 name, or "another session" when that one isn't in the list, and never reads Waiting on you; when
 nothing says whom a question is for, it says so. For a session that asks permission, the card and
 Overview say what for, such as to run a command, when bunki has the request and words for its tool,
@@ -633,13 +634,16 @@ and otherwise that it asks for permission.
 - test: `core/internal/api/watched_test.go` "TestAWaitNamesTheToolAlone" 564be5b20583
 - test: `ui/test/elsewhere.test.tsx` "once the person's question in an item is settled, the other session it names is all the page says" 4904bf947e30
 - test: `ui/test/elsewhere.test.tsx` "the row of a session armed on a question to another session names that session" 03b76bd51a18
-- test: `ui/test/elsewhere.test.tsx` "the conversation's list names the session a question waits on" f869f9441ffc
+- test: `ui/test/elsewhere.test.tsx` "the conversation's list names the session a question waits on" 21951ac0306f
 - test: `ui/test/elsewhere.test.tsx` "the row of a session that stopped with nothing armed names the session its question waits on" 0beebf3810a6
 - test: `ui/test/elsewhere.test.tsx` "a question to another session never reads Waiting on you, in any state, and is never counted" 289e5e63e53c
 - test: `ui/test/elsewhere.test.tsx` "a question no answer says the addressee of can't be told, and never reads Waiting on you" 819b656d136f
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1
 - test: `ui/test/waitlines.test.tsx` "a rail row says its wait in its description, not on the row, with the wait's mark" db76a50f4308
 - test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and the whole wait is listed after the messages, right before the cards" 125a3fc6e3a9
+- test: `ui/test/waitlines.test.tsx` "a wait for one thing alone is said once, under the header, with when it was recorded after it" 43139526353e
+- test: `ui/test/waitlines.test.tsx` "a wait whose line doesn't say all of it keeps its list, with when it was recorded at the list's end alone" 1f1ea6bd2607
+- test: `ui/test/conversationheader.test.tsx` "once a question is answered neither its line nor when it was recorded is left under the header" 8b5f42689403
 - test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} ${comes ? "that arrives" : "there as the session opens"} stands where it would without a list of ten things over it" 25a990fef2aa
 - test: `ui/test/boxplace.test.tsx` "${at.size}: ${name} stays where it is as the list over it comes, grows and goes${up > 0 ? ", also for a person who scrolled up" : ""}" b21b1844e27a
 - test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 1d0cdc05e848

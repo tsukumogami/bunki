@@ -88,8 +88,8 @@ function waitOf(items: WaitItem[], state: State, open: readonly string[]): Exclu
 interface Drawn {
   wait: SessionWait;
   rail: Rail;
-  // row is the row's description, which its card shows with shorter times, header the list at the conversation's end, overview
-  // the session's entry on Overview.
+  // row is the row's description, which its card shows with shorter times, header the list at the conversation's end, or, for a
+  // wait whose one thing is said under the header alone, that line, overview the session's entry on Overview.
   row: string;
   header: string[];
   overview: string;
@@ -117,14 +117,17 @@ function drawn(items: WaitItem[], over: Partial<Needs>, state: State = "armed", 
   const button = [...rows.matchAll(/<button[^>]*class="task[ "].*?<\/button>/g)].map((m) => m[0]).find((b) => b.includes("write-guide"));
   const said = / aria-description="([^"]*)"/.exec(button ?? "")?.[1];
   assert.ok(said !== undefined, "the row has a description");
-  const header = /<ul class="conversation-wait-items[^"]*"[^>]*>.*?<\/ul>/.exec(head)?.[0] ?? "";
+  const listed = /<ul class="conversation-wait-items[^"]*"[^>]*>.*?<\/ul>/.exec(head)?.[0];
+  // When it was recorded follows the line only where the line says all of the wait.
+  const alone = /<p class="conversation-wait(?: stale)?"[^>]*>([^<]*)<\/p><p class="conversation-wait-recorded/.exec(head)?.[1];
+  assert.ok(listed === undefined || alone === undefined, "the wait is said in one place");
   const entry = [...home.matchAll(/<button[^>]*class="[^"]*overview-entry[^"]*"[^>]*>.*?<\/button>/g)].map((m) => plain(m[0])).find((t) => t.includes("write-guide"));
   assert.ok(entry !== undefined, "Overview has an entry");
   return {
     wait,
     rail,
     row: plain(said),
-    header: [...header.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => plain(m[1] ?? "")).slice(0, -1),
+    header: alone !== undefined ? [plain(alone)] : [...(listed ?? "").matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => plain(m[1] ?? "")).slice(0, -1),
     overview: entry,
     all: [rows, head, home].map((h) => plain(h.replace(/ (?:title|aria-label|aria-description)="([^"]*)"/g, ">$1<i "))).join(" "),
   };
@@ -149,6 +152,8 @@ test("the row of a session armed on a question to another session names that ses
 
 test("the conversation's list names the session a question waits on", () => {
   assert.deepEqual(drawn([asks(PORT)], elsewhere(toKeeper)).header, ["Waiting on port-keeper"]);
+  const checks: WaitItem = { kind: "checks", checks: ["build"], met: false };
+  assert.deepEqual([...drawn([asks(PORT), checks], elsewhere(toKeeper)).header].sort(), ["Waiting on checks: build", "Waiting on port-keeper"], "beside something else too");
 });
 
 test("the row of a session that stopped with nothing armed names the session its question waits on", () => {

@@ -34,8 +34,8 @@ interface Props {
   gone?: string | undefined;
   // wait is what the session's wait says (waits.ts): the mark it draws in
   // place of the harness mark, the line under the header, and after the last
-  // message every item of the wait with when it was recorded. None draws the
-  // harness mark alone.
+  // message every item of the wait with when it was recorded, unless the line
+  // says all of it. None draws the harness mark alone.
   wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
