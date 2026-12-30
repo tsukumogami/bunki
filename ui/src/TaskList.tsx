@@ -121,8 +121,8 @@ interface Props {
 // per workspace, or as one flat run when the person chose that. What the
 // sessions wait for isn't in it, only that they wait: the count of those is in
 // the menu above it, and the Waiting screen has the rest. onSelect
-// is called on every click of a row, the selected session's included, so the
-// caller can tell a second click from a first.
+// is called on every click of a row, the selected session's included, which
+// puts the list away where it lies over the page.
 export function TaskList({
   list,
   selected,

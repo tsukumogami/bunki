@@ -99,8 +99,9 @@ the browser and shows the table: text pairs need 4.5:1 (WCAG AA), marks
 With no session selected the middle of the window shows the home view: what
 waits on the person first, where a permission request can be answered in
 place, then each running manager with its workflow step and the marks of the
-sessions under it. Esc, clicking the selected row again, or clicking the
-wordmark clears the selection and returns there, and bunki opens on it.
+sessions under it. Esc or clicking the wordmark clears the selection and
+returns there, and bunki opens on it. Clicking the selected row again
+leaves its session open.
 
 ## What the design assumes that bunki doesn't have yet
 

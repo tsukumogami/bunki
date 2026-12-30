@@ -371,7 +371,7 @@ test("the title bar drags the window, but not while the list lies over the main 
 
 test("picking a session puts the list away and the focus on the main area, also when it's the open one", async () => {
   await withPage({ width: 600 }, async (page) => {
-    for (const again of [false, true]) {
+    for (const again of [false, true, true]) {
       await open(page);
       page.row("one").focus();
       await page.click(page.row("one"));

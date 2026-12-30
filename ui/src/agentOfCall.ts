@@ -30,8 +30,6 @@ export interface CallsAgent {
   // lost says the page doesn't hear from bunki-core, so nothing is known to be
   // at work, by the agent or by its call.
   lost: boolean;
-  // shown says that the pane shows the agent now.
-  shown: boolean;
   open: () => void;
 }
 
@@ -93,8 +91,6 @@ export function useAgentOfCall(call: string): CallsAgent {
   };
   const stand = useSyncExternalStore(subscribe, getStand, getStand);
 
-  const shows = () => agent !== undefined && here?.shown.shows(session, agent.id) === true;
-  const shown = useSyncExternalStore(here?.shown.watch ?? (() => nothing), shows, shows);
   const lost = here?.lost === true;
   return {
     row: setEl,
@@ -102,7 +98,6 @@ export function useAgentOfCall(call: string): CallsAgent {
     state: agent && (lost || now === undefined ? lastState(agent, reading && !lost) : agentState(now)),
     list: here === null ? "read" : lost ? "unreadable" : reading && agent ? "reading" : stand,
     lost,
-    shown,
     open: () => {
       if (agent !== undefined) {
         here?.shown.open(session, agent.id, agent.name);

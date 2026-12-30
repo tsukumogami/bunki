@@ -1207,8 +1207,9 @@ moved it off the card. While bunki-core can't tell, the focus isn't moved, since
 the card then holds a note to read. `ui/test/permission.test.tsx` covers it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
-button named "bunki, home"), Esc pressed outside a field, and a second click
-on the selected session each go home, to Overview. Esc closes one thing at a time: a
+button named "bunki, home") and Esc pressed outside a field each go home, to
+Overview, as its row in the list does. A press on the selected session's own row, or
+Enter on it, leaves its conversation as it is. Esc closes one thing at a time: a
 list laid over the page or a pane in the conversation's place first, then the header's
 menu or the question before a removal, and only then does it go home. That list and that
 pane close the menu as they come, since the menu would lie under them (`ui/src/covered.ts`). Leaving a session keeps what was typed
@@ -1555,7 +1556,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   conversation. What the pane draws gets it from there, through `output.opens`. A call that
   started an agent the page can't match opens the list of agents and no output.
 - An agent's row is open the same way, with the agent's id beside it. One row is open at a
-  time, the session's or an agent's, and only where it belongs is it marked. `AgentsOutput`
+  time, the session's or an agent's, and only where it belongs is it marked. In the
+  session's conversation the mark has a rule of its own, below. `AgentsOutput`
   has the agent's conversation read (`AgentTalk`) for as long as the call shows, takes the
   row's words and states from it, and reads it again with `again`. A call that isn't in it
   is gone from the record only when nothing earlier is left out before it. A reader made
@@ -1773,7 +1775,21 @@ changes. What the row and the tab share comes through the context `AgentsHere`
 (`ui/src/agentsHere.ts`), not through the views between them. `AgentsShown`
 (`ui/src/agentsShown.ts`) holds which agent is opened in each session, so another
 session shows what was last opened there, and a press doesn't draw the conversation
-again. The row is marked while the pane shows its agent.
+again.
+
+In a session's conversation at most one row is marked: the one opened last, an agent's
+or an output's, whichever tab the pane shows. An agent opened from the tab's own list
+counts too, and an agent's row keeps the mark while the pane shows that list. A file
+picked from a row's list in the Output tab counts as that row, or as its agent when the
+row is an agent's; the way back to the list opens nothing. After a press in the
+session's conversation on an agent's call that no agent can be found for, which opens the
+list of agents, no row is marked. Nor is one while the pane is folded, and the mark comes
+back with the pane. `AgentsShown` holds that apart from what the pane shows, so neither
+the opened agent nor the opened output is let go for it. A row asks for its own mark
+(`ui/src/rowMark.ts`), so only the rows whose mark changes are drawn again, and folding
+the pane draws no item of the conversation. An agent's conversation in the pane isn't
+part of this: its open row stays marked, since the way back from the call's text finds
+the row by that mark.
 
 A row opens the pane through `OpenPane` (`ui/src/paneContext.ts`), which `Frame.tsx`
 gives: it shows the tab named, and opens a folded pane as the title bar's button
