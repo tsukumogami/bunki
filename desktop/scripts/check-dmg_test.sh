@@ -5,8 +5,9 @@
 # next code queued for it (one code per line in <state>/<subcommand>.codes,
 # or df.codes), or 0 once the queue is empty. Exit 16 is what hdiutil returns
 # for a busy image. A failing stand-in says why on stderr. The stand-in's info
-# prints <state>/info.1, then info.2 and so on, and the last one from then on;
-# with none it prints a line that isn't hdiutil's.
+# prints <state>/info.1, then info.2 and so on, and the last one from then on,
+# with the last attach's mount point where they say @mount@; with none it prints
+# a line that isn't hdiutil's.
 #
 # Usage: check-dmg_test.sh
 set -euo pipefail
@@ -32,7 +33,8 @@ if [ "$code" -ne 0 ]; then
 elif [ "$sub" = info ]; then
   said=("$FAKE_HDIUTIL_STATE"/info.[0-9])
   if [ -e "${said[0]}" ]; then
-    cat "${said[0]}"
+    mount=$(cat "$FAKE_HDIUTIL_STATE/mount" 2> /dev/null || true)
+    sed "s|@mount@|$mount|" "${said[0]}"
     if [ "${#said[@]}" -gt 1 ]; then
       rm "${said[0]}"
     fi
@@ -41,6 +43,11 @@ elif [ "$sub" = info ]; then
   fi
 elif [ "$sub" = detach ]; then
   echo '"disk4" ejected.'
+elif [ "$sub" = attach ]; then
+  while [ "$#" -gt 1 ]; do
+    if [ "$1" = -mountpoint ]; then echo "$2" > "$FAKE_HDIUTIL_STATE/mount"; fi
+    shift
+  done
 fi
 exit "$code"
 EOF
@@ -252,6 +259,21 @@ queue detach 16 16
 says 1 "${ours[@]}" /some/mount
 FORCE=yes expect_detach "a forced detach of an image that stays mounted" 0 "-force /some/mount" "-force /some/mount" "-force /some/mount"
 
+# The same for one listed at its resolved path: still mounted there, though not
+# at the place as it was given.
+reset detach-still-mounted-resolved
+queue detach 16
+says 1 "${ours[@]}" "$(cd "$work/resolved" && pwd -P)"
+AT=$work/link FORCE=yes expect_detach "a forced detach of an image that stays mounted at its resolved path" 0 "-force $work/link" "-force $work/link"
+
+# A detach that names a device is run again as it is: nothing is mounted at
+# that place, so no image is noted.
+reset detach-device
+queue detach 16
+says 1 "${ours[@]}" /some/mount
+says 2 "${ours[@]}" ""
+AT=/dev/disk4 expect_detach "a detach that names a device" 0 /dev/disk4 /dev/disk4
+
 # The last try allowed was busy, and took the image off.
 reset detach-gone-at-last
 queue detach 16 16
@@ -313,6 +335,13 @@ says 2 "${ours[@]}" ""
 says 3 /some/other.dmg disk4 /other/mount
 expect_detach "a detach whose disk another image got between two tries" 1 /some/mount /dev/disk4 /some/mount
 
+# Our image is listed on another disk after the first try, so it isn't gone.
+reset detach-other-disk
+queue detach 16 1
+says 1 "${ours[@]}" /some/mount
+says 2 /some/image.dmg disk7 ""
+expect_detach "a detach whose image is on another disk now" 1 /some/mount /some/mount
+
 # With no image attached at all, hdiutil info prints these two lines and no
 # number of images. After the last try that means the image is gone. Before the
 # first one it means that no image is known, so a failure stays one.
@@ -326,6 +355,12 @@ if ! grep -q "doesn't list /some/image.dmg any more" "$work/err"; then
   fail "a detach that took off the only image didn't say so"
   cat "$work/err" >&2
 fi
+# An older macOS gives the two numbers with dots.
+reset detach-gone-dotted
+queue detach 16 1
+says 1 "${ours[@]}" /some/mount
+printf 'framework       : 624.40.26\ndriver          : 13.0\n' > "$FAKE_HDIUTIL_STATE/info.2"
+expect_detach "a detach that took off the only image on an older macOS" 0 /some/mount /some/mount
 reset detach-none-at-first
 queue detach 16 1
 echo "$none" > "$FAKE_HDIUTIL_STATE/info.1"
@@ -334,6 +369,8 @@ expect_detach "a detach with no image attached at the start" 1 /some/mount /some
 # Output that is only nearly that one can't be read, so it doesn't mean that
 # the image is gone.
 near=('driver          : 704' 'framework       : 704' $'framework       : 704\ndriv' $'fram\ndriver          : 704' "$none"$'\nimage-path      : /some/other.dmg' "$none"$'\n/dev/disk9\t\t' "$none"$'\nimages          : ' "$none"$'\nimag')
+# A value that isn't a number.
+near+=($'framework       : 704\ndriver          : ' $'framework       : \ndriver          : 704' $'framework       : 704\ndriver          : unknown' $'framework       : 70x\ndriver          : 704' $'framework       : 704.\ndriver          : 704')
 # Cut off inside the path of the last image, or of one before it.
 near+=("$none"$'\nimages          : 1\nimage-path      : /some/ima')
 near+=("$none"$'\nimages          : 2\nimage-path      : /some/ima\nimage-path      : /System/a.dmg\n/dev/disk3\t\t')
@@ -372,6 +409,191 @@ for how in fails nothing fewer; do
     fewer) IMAGES=9 says 3 ;;
   esac
   expect_detach "a detach after which hdiutil info $how" 1 /some/mount /some/mount
+done
+
+# expect_image detaches an image by its path, IMAGE or that of ours, with
+# -force, and wants this exit code and forced detaches of these disks alone.
+expect_image() {
+  local what=$1 want=$2 code=0 calls=""
+  shift 2
+  if [ "$#" -gt 0 ]; then
+    calls=$(printf 'detach -force /dev/%s\n' "$@")
+  fi
+  "$scripts/hdiutil-retry.sh" detach-image -force "${IMAGE:-${ours[0]}}" > /dev/null 2> "$work/err" || code=$?
+  if [ "$code" -ne "$want" ] || [ "$(grep '^detach' "$FAKE_HDIUTIL_STATE/calls" || true)" != "$calls" ]; then
+    fail "$what: exit $code instead of $want, or other forced detaches than of: $*"
+    cat "$FAKE_HDIUTIL_STATE/calls" "$work/err" >&2
+  fi
+  if [ "$want" -ne 0 ] && grep -q 'any more\|nothing to detach' "$work/err"; then
+    fail "$what: it failed, but stderr says that the image is gone"
+    cat "$work/err" >&2
+  fi
+}
+
+# An image named by its path is detached by the disk it has right before each
+# try. Another image that got the number in between isn't, and ours is found on
+# the disk it has by then.
+reset image-disk-taken
+queue detach 16
+says 1 "${ours[@]}" /some/mount
+says 2 /some/other.dmg disk4 /other/mount
+expect_image "a detach by image whose disk another image got" 0 disk4
+reset image-disk-moved
+queue detach 16
+says 1 "${ours[@]}" /some/mount
+says 2 /some/other.dmg disk4 /other/mount "${ours[0]}" disk9 ""
+expect_image "a detach by image whose image moved to another disk" 0 disk4 disk9
+reset image-disk-taken-at-last
+queue detach 16
+says 1 "${ours[@]}" /some/mount
+says 2 /some/other.dmg disk4 /other/mount
+HDIUTIL_RETRY_ATTEMPTS=1 expect_image "a detach by image whose last busy try took it off" 0 disk4
+
+# Without -force it's a plain detach.
+reset image-plain
+says 1 "${ours[@]}" /some/mount
+"$scripts/hdiutil-retry.sh" detach-image "${ours[0]}" > /dev/null 2> "$work/err" || fail "a detach by image without -force failed"
+if [ "$(grep '^detach' "$FAKE_HDIUTIL_STATE/calls")" != "detach /dev/disk4" ]; then
+  fail "a detach by image without -force called: $(cat "$FAKE_HDIUTIL_STATE/calls")"
+fi
+
+# One that stays attached is a failure, busy or not.
+reset image-busy
+queue detach 16 16 16
+says 1 "${ours[@]}" /some/mount
+HDIUTIL_RETRY_ATTEMPTS=3 expect_image "a detach by image busy on every try" 16 disk4 disk4 disk4
+reset image-stays
+queue detach 1
+says 1 "${ours[@]}" /some/mount
+expect_image "a detach by image that failed" 1 disk4
+
+# An image that a complete hdiutil info doesn't list leaves nothing to detach.
+reset image-not-listed
+says 1 "${other[@]}" /other/mount
+expect_image "a detach by image of one that isn't attached" 0
+reset image-none-attached
+echo "$none" > "$FAKE_HDIUTIL_STATE/info.1"
+expect_image "a detach by image with none attached" 0
+
+# When hdiutil info fails, prints nothing or lists fewer images than it says
+# there are, nothing more is detached, and it's a failure: at the first look,
+# between two tries and after the last one.
+for how in fails nothing fewer; do
+  for look in 1 2 3; do
+    reset "image-info-$how-$look"
+    queue detach 16 16
+    says 1 "${ours[@]}" /some/mount
+    says 2 "${ours[@]}" /some/mount
+    says 3
+    case $how in
+      fails)
+        case $look in
+          1) queue info 5 ;;
+          2) queue info 0 5 ;;
+          3) queue info 0 0 5 ;;
+        esac
+        ;;
+      nothing) : > "$FAKE_HDIUTIL_STATE/info.$look" ;;
+      fewer) IMAGES=9 says "$look" ;;
+    esac
+    what="a detach by image when look $look at hdiutil info $how"
+    case $look in
+      1) expect_image "$what" 1 ;;
+      2) expect_image "$what" 1 disk4 ;;
+      3) HDIUTIL_RETRY_ATTEMPTS=2 expect_image "$what" 16 disk4 disk4 ;;
+    esac
+    if [ "$look" -lt 3 ] && ! grep -q "hdiutil info can't be read" "$work/err"; then
+      fail "$what: stderr doesn't say that hdiutil info can't be read"
+    fi
+  done
+done
+
+# Paths that are easy to take apart: with spaces, with a colon, and two of which
+# one is the beginning of the other, whichever is listed first.
+for image in '/some/my new image.dmg' '/some/image-path : 2.dmg' /some/image /some/image.dmg.old; do
+  reset "path-mount-${image##*/}"
+  queue detach 16
+  says 1 "${ours[@]}" /other/mount "$image" disk7 /some/mount
+  says 2 "${ours[@]}" /other/mount "$image" disk7 ""
+  expect_detach "a detach of $image beside ${ours[0]}" 0 /some/mount /dev/disk7
+  reset "path-gone-${image##*/}"
+  queue detach 16 1
+  says 1 "${ours[@]}" /other/mount "$image" disk7 /some/mount
+  says 2 "${ours[@]}" /other/mount
+  expect_detach "a detach that took off $image beside ${ours[0]}" 0 /some/mount /some/mount
+  reset "path-image-${image##*/}"
+  says 1 "${ours[@]}" /other/mount "$image" disk7 /some/mount
+  IMAGE=$image expect_image "a detach by image of $image beside ${ours[0]}" 0 disk7
+  reset "path-list-${image##*/}"
+  says 1 "$image" disk7 /some/mount "${ours[@]}" ""
+  if [ "$("$scripts/hdiutil-retry.sh" list-images)" != "$(printf '%s\n' /System/a.dmg "$image" "${ours[0]}")" ]; then
+    fail "list-images doesn't list $image and ${ours[0]}, each once"
+  fi
+done
+
+# list-images prints nothing when none is attached, and fails when hdiutil info
+# can't be read. A busy one is tried again.
+reset list-none
+echo "$none" > "$FAKE_HDIUTIL_STATE/info.1"
+queue info 16
+out=$("$scripts/hdiutil-retry.sh" list-images 2> "$work/err") || fail "list-images failed with no image attached"
+if [ -n "$out" ]; then fail "list-images with no image attached printed: $out"; fi
+for how in fails nothing fewer; do
+  reset "list-$how"
+  says 1 "${ours[@]}" /some/mount
+  case $how in
+    fails) queue info 5 ;;
+    nothing) : > "$FAKE_HDIUTIL_STATE/info.1" ;;
+    fewer) IMAGES=9 says 1 "${ours[@]}" /some/mount ;;
+  esac
+  if out=$("$scripts/hdiutil-retry.sh" list-images 2> "$work/err") || [ -n "$out" ]; then
+    fail "list-images passed or printed images when hdiutil info $how: $out"
+  fi
+done
+
+# A form without its image, or with more than that, is refused before hdiutil
+# runs.
+for arguments in detach-image "detach-image -force" "detach-image a.dmg b.dmg" "list-images a.dmg"; do
+  reset "refused-$arguments"
+  code=0
+  # shellcheck disable=SC2086 # each word is an argument
+  "$scripts/hdiutil-retry.sh" $arguments > /dev/null 2> "$work/err" || code=$?
+  if [ "$code" -ne 2 ] || [ "$(calls)" -ne 0 ]; then
+    fail "'$arguments' exited $code after $(calls) calls, not 2 after none"
+  fi
+done
+
+# check-dmg.sh when every try of the first detach is busy after the image was
+# unmounted: the forced one finds nothing at the mount point, and the last one
+# reaches the image's disk by its path, given here relative to the folder. When
+# another image has that disk by then, it's left alone, and when hdiutil info
+# can't be read, the image counts as still attached.
+listed="$(cd "$work" && pwd -P)/fake.dmg"
+for then in ours taken unreadable; do
+  reset "unmounted-$then"
+  queue detach 16 16 1 0
+  says 1 "$listed" disk4 @mount@
+  # The looks before the last detach: before the second try and after it, what
+  # the failure shows, before the forced one, and what that failure shows.
+  for look in 2 3 4 5 6 7; do says "$look" "$listed" disk4 ""; done
+  case $then in
+    taken) says 7 "${other[0]}" disk4 /other/mount ;;
+    unreadable) : > "$FAKE_HDIUTIL_STATE/info.7" ;;
+  esac
+  (cd "$work" && HDIUTIL_RETRY_ATTEMPTS=2 "$scripts/check-dmg.sh" fake.dmg arm64 0000000) > /dev/null 2> "$work/err" || true
+  mount=$(cat "$FAKE_HDIUTIL_STATE/mount")
+  want=("detach $mount" "detach /dev/disk4" "detach -force $mount")
+  if [ "$then" = ours ]; then want+=("detach -force /dev/disk4"); fi
+  if [ "$(grep '^detach' "$FAKE_HDIUTIL_STATE/calls")" != "$(printf '%s\n' "${want[@]}")" ]; then
+    fail "check-dmg.sh on an image that is only unmounted ($then) made other detach calls than: ${want[*]}"
+    cat "$FAKE_HDIUTIL_STATE/calls" "$work/err" >&2
+  fi
+  still=$(grep -c 'still attached' "$work/err" || true)
+  if [ "$then" = unreadable ] && [ "$still" -eq 0 ]; then
+    fail "check-dmg.sh doesn't say that the image is still attached when hdiutil info can't be read"
+  elif [ "$then" != unreadable ] && [ "$still" -ne 0 ]; then
+    fail "check-dmg.sh says that the image is still attached ($then)"
+  fi
 done
 
 # A caller reading hdiutil's output gets that alone, also after a busy try.
