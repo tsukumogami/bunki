@@ -559,8 +559,8 @@ async function escape(): Promise<void> {
   });
 }
 
-// timersDone waits for the timers without a pause that are set by now: those of one length run
-// in the order they were set.
+// timersDone waits for the timers without a pause that are set by now. Node gives those a pause
+// of 1 ms, and timers of one length run in the order they were set.
 async function timersDone(): Promise<void> {
   await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 1)));
   await settle();
@@ -1033,28 +1033,35 @@ test("a look to come is called off with the workspace, and the pauses start over
 });
 
 // holdingPolls runs body with the regular read of the list held back: next lets it come once,
-// as an interval does, and moves the page's clock on by its pause.
+// as an interval does, and moves the page's clock on by its pause. One that the page has called
+// off doesn't come.
 async function holdingPolls(body: (next: () => Promise<void>) => Promise<void>): Promise<void> {
   let on = 0;
   const { now } = performance;
-  const { setInterval: every } = globalThis;
-  const polls: (() => void)[] = [];
+  const { setInterval: every, clearInterval: clear } = globalThis;
+  const polls = new Map<unknown, () => void>();
   performance.now = () => now.call(performance) + on;
   globalThis.setInterval = ((run: () => void, ms?: number) => {
-    if (ms === POLL_MS) {
-      polls.push(run);
+    if (ms !== POLL_MS) {
+      return every(run, ms);
     }
-    return every(ms === POLL_MS ? () => {} : run, ms);
+    const timer = every(() => {}, ms);
+    polls.set(timer, run);
+    return timer;
   }) as typeof setInterval;
+  globalThis.clearInterval = ((timer: ReturnType<typeof setInterval> | undefined) => {
+    polls.delete(timer);
+    clear(timer);
+  }) as typeof clearInterval;
   try {
     await body(async () => {
       on += POLL_MS;
-      await act(async () => polls.forEach((run) => run()));
+      await act(async () => [...polls.values()].forEach((run) => run()));
       await settle();
     });
   } finally {
     performance.now = now;
-    globalThis.setInterval = every;
+    Object.assign(globalThis, { setInterval: every, clearInterval: clear });
   }
 }
 

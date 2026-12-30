@@ -244,9 +244,11 @@ test("the second click of a double click on an option near the screen's edge sen
       assert.ok(screen.scrollTop > 0);
       assert.ok(covers(button(root, "Send the answer"), y), "the pointer hasn't moved, and it's on Send the answer now");
       // The gap between the two clicks is the person's own, and doesn't grow with the machine's time.
-      await tap(button(root, "Send the answer"), at + 150);
-      assert.deepEqual(sent, []);
-      assert.ok(button(root, "Cancel") !== undefined, "the person is still asked");
+      for (const after of [150, SETTLE_MS - 1]) {
+        await tap(button(root, "Send the answer"), at + after);
+        assert.deepEqual(sent, [], `${after} ms after the first click`);
+        assert.ok(button(root, "Cancel") !== undefined, "the person is still asked");
+      }
       await tap(button(root, "Send the answer"), performance.now() + SETTLE_MS);
       assert.equal(sent.length, 1);
     });
@@ -274,7 +276,8 @@ test("Send the answer takes no press just after the page scrolled with no wheel 
   await onScreen(100, 120, async ({ root, screen, sent }) => {
     await click(button(root, "Approve q1"));
     await later(LONG, async () => {
-      // The person moved the focus out of the question, as with Tab.
+      // The person moved the focus out of the question, as with Tab. With the focus still on
+      // Cancel the guard would notice the scroll in a second way.
       await act(async () => (byClass(root, "rail-waiting")[0] as FakeElement).focus());
       const card = byClass(root, "ask")[0] as FakeElement;
       assert.ok(dom.document.activeElement === byClass(root, "rail-waiting")[0]);
