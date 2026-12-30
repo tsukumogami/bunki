@@ -90,9 +90,13 @@ export function useAnswering(states: AskStates, options: Options): Answering {
 
   // reread reads a question again after a press of which nothing is known, until a
   // read says whether it's still open. One that isn't leaves the list by itself, and is
-  // read again if it comes back (see). The list's own reads can't tell: one that finds
-  // nothing new changes nothing. reading are those with a read under way or to come, and
-  // over says that the page has gone, so nothing is read again.
+  // read again if it comes back (see). Until the list lacks it too the reading goes on,
+  // since it may be back before the list notices. The list's own reads can't tell: one that
+  // finds nothing new changes nothing. listed has each question on the screen and the top
+  // session that lists it now, which may not be the one the press went through. reading are
+  // those with a read under way or to come, and over says that the page has gone, so
+  // nothing is read again.
+  const listed = useRef(new Map<string, string>());
   const reading = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const over = useRef(false);
@@ -104,7 +108,8 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       all.forEach((t) => clearTimeout(t));
     };
   }, []);
-  const reread = useCallback(async (top: string, identity: string): Promise<void> => {
+  const reread = useCallback(async (through: string, identity: string): Promise<void> => {
+    const top = listed.current.get(identity) ?? through;
     reading.current.add(identity);
     const again = () => {
       if (over.current) {
@@ -129,10 +134,10 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       // The read was quicker than the draw of what came of the press.
       again();
     } else if (answer?.step === "done" && answer.pressed.result === "not_known") {
-      const stands = r?.ok === true ? standing(r.value, identity) : "unknown";
+      const stands = r?.ok === true ? standing(r.value, identity) : r?.reason === "gone" ? "gone" : "unknown";
       if (stands === "open") {
         latest.current.states.change(identity, { answer: { ...answer, reread: true } });
-      } else if (stands === "unknown") {
+      } else if (stands === "unknown" || listed.current.has(identity)) {
         again();
       }
     }
@@ -160,6 +165,7 @@ export function useAnswering(states: AskStates, options: Options): Answering {
       }
       // The screen's effects run before App's, so the workspace may be new here first.
       anew(latest.current.root);
+      listed.current = new Map(trees.flatMap((tree) => tree.items.flatMap((i): [string, string][] => (i.kind === "need" && i.gone !== true ? [[i.need.identity, tree.top.task.id]] : []))));
       for (const tree of trees) {
         for (const item of tree.items) {
           if (item.kind !== "need" || item.gone === true) {
@@ -183,6 +189,7 @@ export function useAnswering(states: AskStates, options: Options): Answering {
 
   const left = useCallback(() => {
     const l = looks.current;
+    listed.current = new Map();
     for (const identity of l.unanswered) {
       l.asked.delete(identity);
     }

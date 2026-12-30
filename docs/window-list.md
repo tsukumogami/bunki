@@ -770,7 +770,7 @@ words, and a question the window can't take an answer to, say to answer in the s
 - test: `ui/test/answerask.test.tsx` "back in a workspace while its answer is on its way, the card says so and takes no other" 1260bf8f9fb2
 - test: `ui/test/answerask.test.tsx` "back in a workspace whose questions aren't read yet, nothing says that the question is no longer in the list" 8652425a27be
 - test: `ui/test/answerask.test.tsx` "a screen reader hears what comes of an answer: the same status line is there, empty, before the press" eab52d6ce381
-- test: `ui/test/answerask.test.tsx` "a card whose question stands for the session's own stop keeps Open the session" ca25d6dfbf6a
+- test: `ui/test/answerask.test.tsx` "a card whose question stands for the session's own stop keeps Open the session" 4027f78f0856
 - test: `ui/test/answerask.test.tsx` "a look that got no word isn't a no: nothing says the question can't be answered here, and it's looked at again when the person comes back" ff2e01fa5ca4
 - test: `ui/test/answerask.test.tsx` "while bunki-core can't be reached nothing can be sent, and what came of an answer can still be put away" a2d9cc122fbc
 - test: `ui/test/answerask.test.tsx` "the confirmation has the option's own reason, whole, between the question and the buttons, and nothing for an option without one" 1900fda79b1e
@@ -780,8 +780,12 @@ words, and a question the window can't take an answer to, say to answer in the s
 - test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known the options come back only once the question was read again and is still open" e4c63f3b8acd
 - test: `ui/test/answerask.test.tsx` "after an upload that's owed the person chooses an answer afresh, with the usual command there when koto's isn't" a3eb6e240e7e
 - test: `ui/test/answerask.test.tsx` "only a question that waits on the person takes an answer: one the list names as settled or for another session has no buttons, nor keeps those it had" 18086d14362b
-- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known a list that names the question as settled, or for another session, ends the reading, and the card doesn't say it's answered" e69386de15f9
+- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known a list that names the question as settled, or for another session, ends the reading, and the card doesn't say it's answered" 72680fd531dc
 - test: `ui/test/answerask.test.tsx` "no button under a question takes a press within 700 ms of appearing or moving, and each takes one after that" dd301072c0e9
+- test: `ui/test/answerask.test.tsx` "a confirmation that's withdrawn while it holds the focus leaves the focus on the place, and takes it from nowhere else" 7b0f561e054f
+- test: `ui/test/answerask.test.tsx` "after an answer of which nothing is known the question is read until the list lacks it too, and through the session that lists it by then" a5a3ab6feaa1
+- test: `ui/test/answerask.test.tsx` "a look that's turned down for the page's credential says so to the page, and the question gets no buttons" e96bc3ce51c6
+- test: `ui/test/answerask.test.tsx` "a press that's turned down for the page's credential leaves the card as it was before, and says so to the page" 1d497a293c53
 
 ### see-which-need-blocks
 

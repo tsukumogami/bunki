@@ -20,9 +20,12 @@ import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
-// The fake DOM ignores focus(); these tests follow it.
+// The fake DOM ignores focus(); these tests follow it. As in a browser, an element that's
+// taken out of the page leaves the focus on the body.
+let focusAt: FakeElement = dom.document.body;
+Object.defineProperty(dom.document, "activeElement", { get: () => (dom.document.contains(focusAt) ? focusAt : dom.document.body), set: (el: FakeElement) => (focusAt = el) });
 FakeElement.prototype.focus = function (this: FakeElement) {
-  dom.document.activeElement = this;
+  focusAt = this;
 };
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
@@ -630,9 +633,10 @@ test("after an answer of which nothing is known a list that names the question a
       onWaiting(core, async (root) => {
         await press(root, "Approve");
         await press(root, "Send the answer");
-        // A first read quicker than the draw is made once more, whatever it said.
-        await act(async () => held.splice(0).forEach((run) => run()));
-        await settle();
+        // A first read quicker than the draw is made once more, whatever it said, and
+        // one quicker than the list too.
+        await round(held);
+        await round(held);
         assert.equal(held.filter((run) => String(run).includes("reread(")).length, again, JSON.stringify(named));
         assert.equal(place(root), again === 1 ? `${said}bunki is reading the question again.` : `${said}The question is no longer in the list. The session that asked can say what stands.Dismiss`);
       }),
@@ -1112,6 +1116,12 @@ test("a card whose question stands for the session's own stop keeps Open the ses
       assert.match(place(root), /^ApproveSend back$/);
       assert.equal(byClass(root, "waiting-card").length, 1);
       assert.equal(button(root, "Open the session lead") !== undefined, stopped);
+      // The answer settles the question, not the stop: the session still waits on the person.
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      assert.equal(byClass(root, "waiting-card").length, stopped ? 1 : 0);
+      assert.equal(byClass(root, "answered-card").length, stopped ? 0 : 1);
+      assert.equal(byClass(root, "rail-count")[0]?.textContent, stopped ? "1" : undefined);
     });
   }
 });
@@ -1318,4 +1328,150 @@ test("a question that turned out to take no answer in bunki stands after those t
       assert.deepEqual(names(root), ["second", "lead"], `${what}: opened again`);
     });
   }
+});
+
+test("a confirmation that's withdrawn while it holds the focus leaves the focus on the place, and takes it from nowhere else", async () => {
+  for (const elsewhere of [false, true]) {
+    for (const now of [[], [need("lead/q1", { text: "Another question?" })], [need("lead/q1", { choices: [] })]]) {
+      const core = new FakeCore();
+      await holdingTimers((held) =>
+        onWaiting(core, async (root) => {
+          await press(root, "Approve");
+          assert.ok(dom.document.activeElement === button(root, "Cancel"));
+          const other = byClass(root, "rail-waiting")[0] as FakeElement;
+          if (elsewhere) {
+            other.focus();
+          }
+          core.needs = now;
+          await round(held);
+          assert.match(place(root), /wasn't sent/);
+          assert.ok(dom.document.activeElement === (elsewhere ? other : byClass(root, "ask-answer")[0]));
+        }),
+      );
+    }
+  }
+});
+
+// Probe draws nothing but how lead/q1 stands, with the answering hook over trees a test sets.
+function probing(fetchFn: Fetch, onRefused?: () => void, looked?: (look: string | undefined) => void) {
+  const listing = (top: string): BandTree[] => [{ top: { task: task(top) }, items: [{ kind: "need", need: need("lead/q1") }] }] as unknown as BandTree[];
+  const at: { list: (top: string | undefined) => void; send: (key: string, text: string) => void } = { list: () => {}, send: () => {} };
+  function Probe() {
+    const [trees, setTrees] = useState(() => listing("lead"));
+    at.list = (top) => setTrees(top === undefined ? [] : listing(top));
+    const states = useAskStates(WS);
+    const { see, send } = useAnswering(states, { fetchFn, lost: false, root: WS, onRefused });
+    at.send = (key, text) => send("lead", "lead/q1", key, { text, shortened: false });
+    useEffect(() => see(trees), [see, trees]);
+    const { answer, look } = states.of("lead/q1");
+    looked?.(look);
+    return <p>{answer === undefined ? "none" : [answer.step, answer.label.text, answer.step === "done" && answer.reread === true ? "reread" : ""].join(" ").trim()}</p>;
+  }
+  return { at, ui: <Probe /> };
+}
+
+test("after an answer of which nothing is known the question is read until the list lacks it too, and through the session that lists it by then", async () => {
+  const reads: string[] = [];
+  let open: string | undefined;
+  const fetchFn: Fetch = async (input, init) => {
+    if (init?.method === "POST") {
+      return reply(500, {});
+    }
+    if (input.endsWith("/answer")) {
+      return reply(200, LOOKED);
+    }
+    const top = input.split("/")[3] as string;
+    reads.push(top);
+    // The session lead has left the list, and only second is there.
+    return top === "lead" ? reply(404, {}) : reply(200, { schema: "bunki.needs/v1", task_id: top, status: "ok", needs: open === top ? [need("lead/q1")] : [], unread: false });
+  };
+  const { at, ui } = probing(fetchFn);
+  await holdingTimers((held) =>
+    drawn(ui, async (root) => {
+      await act(async () => at.send("approve", "Approve"));
+      await settle();
+      await round(held);
+      reads.length = 0;
+      await round(held);
+      assert.deepEqual(reads, ["lead"], "the list still has it there, so it's read on");
+      await act(async () => at.list("second"));
+      await settle();
+      await round(held);
+      assert.deepEqual(reads, ["lead", "second"], "read where the list has it now");
+      assert.equal(root.textContent, "done Approve", "missing for a moment");
+      open = "second";
+      await round(held);
+      assert.equal(root.textContent, "done Approve reread");
+      await round(held);
+      assert.equal(reads.length, 3, "and not again after that");
+    }),
+  );
+  reads.length = 0;
+  const gone = probing(fetchFn);
+  await holdingTimers((held) =>
+    drawn(gone.ui, async (root) => {
+      await act(async () => gone.at.send("approve", "Approve"));
+      await settle();
+      await round(held);
+      await act(async () => gone.at.list(undefined));
+      await settle();
+      await round(held);
+      const { length } = reads;
+      await round(held);
+      await round(held);
+      assert.equal(reads.length, length, "a session that's gone isn't asked for ever");
+      assert.equal(root.textContent, "done Approve");
+    }),
+  );
+});
+
+test("a look that's turned down for the page's credential says so to the page, and the question gets no buttons", async () => {
+  let refused = 0;
+  const seen: (string | undefined)[] = [];
+  const { ui } = probing(async () => reply(403, { reason: "credential-refused" }), () => refused++, (look) => seen.push(look));
+  await drawn(ui, async () => {
+    assert.equal(refused, 1);
+    assert.ok(seen.every((look) => look !== "yes"));
+  });
+});
+
+test("a press that's turned down for the page's credential leaves the card as it was before, and says so to the page", async () => {
+  let status = 403;
+  let refused = 0;
+  const fetchFn: Fetch = async (input, init) =>
+    init?.method === "POST"
+      ? reply(status, { reason: "credential-refused" })
+      : input.endsWith("/answer")
+        ? reply(200, LOOKED)
+        : reply(200, { schema: "bunki.needs/v1", task_id: "lead", status: "ok", needs: [need("lead/q1")], unread: false });
+  const { at, ui } = probing(fetchFn, () => refused++);
+  await holdingTimers((held) =>
+    drawn(ui, async (root) => {
+      await act(async () => at.send("approve", "Approve"));
+      await settle();
+      assert.equal(root.textContent, "none");
+      assert.equal(refused, 1);
+      status = 500;
+      await act(async () => at.send("approve", "Approve"));
+      await settle();
+      await round(held);
+      assert.equal(root.textContent, "done Approve reread");
+      assert.equal(refused, 1);
+    }),
+  );
+  const core = new FakeCore();
+  core.press = () => reply(500, {});
+  await holdingTimers((held) =>
+    onWaiting(core, async (root) => {
+      await press(root, "Approve");
+      await press(root, "Send the answer");
+      await round(held);
+      const said = place(root);
+      assert.ok(said.endsWith(AGAIN), said);
+      core.press = () => reply(403, { reason: "credential-refused" });
+      await press(root, "Send back");
+      await press(root, "Send the answer");
+      assert.equal(place(root), said, "what was said of the first answer is back");
+    }),
+  );
 });

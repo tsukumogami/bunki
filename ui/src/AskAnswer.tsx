@@ -129,10 +129,17 @@ export function AskAnswer({ identity, options, asked, state, onState, onAnswer, 
     }
   };
   useEscape(confirms, cancel);
+  // A confirmation that's withdrawn, not by a press, takes Cancel and the focus with it.
+  const confirmed = useRef(false);
   useLayoutEffect(() => {
     const next = focusNext.current;
     focusNext.current = undefined;
+    const withdrawn = confirmed.current && stopped !== undefined;
+    confirmed.current = confirms;
     if (next === undefined) {
+      if (withdrawn && document.activeElement === document.body) {
+        box.current?.focus({ preventScroll: true });
+      }
       return;
     }
     const at = "cancel" in next ? cancelButton.current : [...(box.current?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("data-key") === next.option);

@@ -365,7 +365,10 @@ names both, and Dismiss goes back to the first. Gone from the list, the place sa
 session. A partial answer that names it under `settled` or `elsewhere` says it's gone too
 (`standing`), and neither list ever makes the page say that it's answered: a withdrawn
 question is settled as well. One that comes back to the list is read again. The list's own
-reads can't serve for that, since one that finds nothing new changes nothing.
+reads can't serve for that, since one that finds nothing new changes nothing. Each read goes
+through the session that lists the question at that moment, and the reading ends as gone only
+once the screen's list lacks the question too (`listed`): it may be back before the list
+noticed, or listed by another session.
 
 What came of a press is kept in the window's memory alone: after a reload a command to
 run is gone. It's kept by workspace (`useAskStates`). In another workspace nothing of it shows,
@@ -418,10 +421,11 @@ its way. A card that holds nothing else has a plain top edge in place of the gol
 A press takes its own button away. Picking an option puts the focus on Cancel, so an Enter
 that's still down sends nothing, and Cancel or Escape puts it back on that option. After any
 other press the place takes the focus itself; when it goes too, the question does, or the main
-area once the card has gone. All its buttons are behind the ask's guard, so a double-click on
-an option doesn't send it. While the connection is lost they're disabled, but for Cancel and
-Dismiss. `ui/test/answerask.test.tsx` covers this section, with a `focus()` of its own, since
-the fake DOM's does nothing.
+area once the card has gone. A confirmation that's withdrawn, because the question changed, left
+the list or lost its key, leaves the focus on the place too. All its buttons are behind the
+ask's guard, so a double-click on an option doesn't send it. While the connection is lost
+they're disabled, but for Cancel and Dismiss. `ui/test/answerask.test.tsx` covers this section,
+with a `focus()` of its own, since the fake DOM's does nothing.
 
 ## The fold
 
