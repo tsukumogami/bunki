@@ -1003,3 +1003,69 @@ test("where the pane has no room the way back from the agents leads to the call 
     same(page.focused, rowIn(one(page.root, "main"), "Look around"), "the focus is on the row");
   });
 });
+
+// writes puts the person in the message box, in the middle of a sentence.
+const writes = async (page: Page): Promise<FakeElement> => {
+  const box = elements(page.root).find((e) => e.getAttribute("id") === "message-text");
+  assert.ok(box !== undefined, "the message box is there");
+  Reflect.set(box, "value", "half a sentence");
+  await page.send(box, new FakeEvent("input"));
+  box.focus();
+  return box;
+};
+
+test("a person who writes in the message box stays there while an agent's call ends and as the tab changes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new AgentCalls();
+  core.talks["a1"] = [SLOW];
+  core.running.add("slow");
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the slow tests"));
+    same(page.focused, back(page), "the press itself moves the focus");
+    const box = await writes(page);
+    core.talks["a1"] = [burst("x2", fact("slow", "command", "Ran the slow tests"))];
+    core.running.clear();
+    for (let i = 0; i < 6; i++) {
+      await act(async () => t.mock.timers.tick(1000));
+      await page.poll();
+    }
+    assert.ok(inside(page).textContent.includes("slow gave xylophone"), inside(page).textContent);
+    same(page.focused, box, "the call's end took the focus");
+    // Pressed without the focus, as a browser that gives buttons none has it.
+    for (const name of ["Agents", "Output", "Steps", "Output"]) {
+      await page.click(tab(page, name));
+      assert.equal(current(page), name);
+      same(page.focused, box, `${name} took the focus`);
+    }
+  });
+});
+
+test("a session come back to with an agent's call open takes no focus, whatever was pressed before", async () => {
+  await opened(new AgentCalls(), async (page) => {
+    await press(page, rowIn(inside(page), "Ran the reader's tests"));
+    await page.click(page.row("one"));
+    await press(page, rowIn(one(page.root, "main"), "Ran the session's tests"));
+    await press(page, page.row("two"));
+    assert.ok(inside(page).textContent.includes("k1 gave xylophone"), inside(page).textContent);
+    assert.ok(page.focused !== back(page), "the way back took the focus");
+  });
+});
+
+test("reading isn't said for good of a running call whose agent can't be read any more", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const core = new AgentCalls();
+  core.talks["a1"] = [SLOW];
+  core.running.add("slow");
+  const plain = core.fetch;
+  let fails = false;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => (fails && input.includes("/agents/a1/conversation") ? new Response("{}", { status: 500 }) : plain(input, init)));
+  await opened(core, async (page) => {
+    await press(page, rowIn(inside(page), "Ran the slow tests"));
+    await page.click(page.row("one"));
+    fails = true;
+    await page.click(page.row("two"));
+    await act(async () => t.mock.timers.tick(1000));
+    assert.ok(!inside(page).textContent.includes(SENTENCES.reading), inside(page).textContent);
+    assert.ok(!inside(page).textContent.includes(SENTENCES.running), inside(page).textContent);
+  });
+});

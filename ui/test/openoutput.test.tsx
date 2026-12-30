@@ -715,3 +715,123 @@ test("a running call whose row left the page shows its result once it's there", 
     assert.ok(text(page).includes("run gave xylophone"), text(page));
   });
 });
+
+// writes puts the person in the message box, in the middle of a sentence.
+const writes = async (page: Page): Promise<FakeElement> => {
+  const box = elements(page.root).find((e) => e.getAttribute("id") === "message-text");
+  assert.ok(box !== undefined, "the message box is there");
+  Reflect.set(box, "value", "half a sentence");
+  await page.send(box, new FakeEvent("input"));
+  box.focus();
+  return box;
+};
+const TWO_RUN = FILES.map((f) => ({ ...f, state: "running" as const }));
+
+test("whatever comes back or goes in the tab, a person who writes in the message box stays there", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const cases: [string, (core: Records) => void, string, (core: Records, page: Page) => Promise<void>, string][] = [
+    ["the call ends", (core) => (core.record = [burst("b1", RUNNING)]), "Ran the slow tests", async (core, page) => {
+      core.record = [burst("b1", { ...RUNNING, state: "done" })];
+      await page.poll();
+      await act(async () => t.mock.timers.tick(RUNNING_MS));
+    }, "run gave xylophone"],
+    ["the connection goes", () => {}, "Ran the import tests", async (core, page) => {
+      core.gone = true;
+      await page.poll();
+    }, SENTENCES.lost],
+    ["the row's list becomes other rows", (core) => (core.record = [burst("b1", ...TWO_RUN)]), "2 files", async (core, page) => {
+      core.record = [burst("b1", ...FILES)];
+      await page.poll();
+    }, "src/b.ts"],
+  ];
+  for (const [what, before, words, change, after] of cases) {
+    const core = new Records();
+    marks(core, "working");
+    before(core);
+    await opened(core, async (page) => {
+      await press(page, row(page, words));
+      const box = await writes(page);
+      await change(core, page);
+      assert.ok(text(page).includes(after), `${what}: ${text(page)}`);
+      same(page.focused, box, `${what}: the focus left the message box`);
+      assert.equal(Reflect.get(box, "value"), "half a sentence", what);
+    });
+  }
+});
+
+test("a call's answer that comes while a person writes takes no focus, nor does the button it takes away", async () => {
+  const core = new Records();
+  const plain = core.fetch;
+  let answer: (() => void) | undefined;
+  let fails = true;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => {
+    if (!input.includes("/calls/")) {
+      return plain(input, init);
+    }
+    if (fails) {
+      return new Response("{}", { status: 500 });
+    }
+    await new Promise<void>((resolve) => (answer = resolve));
+    return plain(input, init);
+  });
+  await opened(core, async (page) => {
+    await press(page, row(page, "Ran the import tests"));
+    const again = elements(page.root).find((e) => e.textContent === TRY_AGAIN && e.localName === "button");
+    assert.ok(again !== undefined, text(page));
+    fails = false;
+    // Pressed without the focus, as a browser that gives buttons none has it.
+    const box = await writes(page);
+    await page.click(again);
+    same(page.focused, box, "the button that went took the focus along");
+    await act(async () => answer?.());
+    assert.ok(text(page).includes("new gave xylophone"), text(page));
+    same(page.focused, box, "the answer took the focus");
+  });
+});
+
+test("the list still says how a call ended before the conversation has come", async () => {
+  const core = new Records();
+  marks(core, "working");
+  core.record = [burst("b1", { ...(FILES[0] as CallFact), state: "failed" }, { ...(FILES[1] as CallFact), state: "running" })];
+  const plain = core.fetch;
+  let hold = false;
+  Reflect.set(core, "fetch", async (input: string, init?: RequestInit) => (hold && input.includes("/two/conversation") ? new Promise<Response>(() => {}) : plain(input, init)));
+  await opened(core, async (page) => {
+    await press(page, row(page, "2 files"));
+    await page.click(page.row("one"));
+    hold = true;
+    await page.click(page.row("two"));
+    assert.deepEqual(byClass(page.root, "output-call").map((e) => e.textContent), ["src/a.tsFailed", "src/b.ts"]);
+  });
+});
+
+test("with the connection lost, the list leaves no call as running", async () => {
+  const core = new Records();
+  marks(core, "working");
+  core.record = [burst("b1", ...TWO_RUN)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "2 files"));
+    const names = () => byClass(page.root, "output-call").map((e) => e.textContent);
+    assert.deepEqual(names(), ["src/a.tsRunning", "src/b.tsRunning"]);
+    core.gone = true;
+    await page.poll();
+    assert.ok(names().every((n) => !n.includes("Running")), names().join());
+    assert.equal(names().length, 2);
+  });
+});
+
+test("a call picked from a row that left the page leads back to all of the row's calls", async () => {
+  const core = new Records();
+  const three = [...FILES, fact("r2", "read", "Read src/c.ts", { files: ["src/c.ts"], file_count: 1 })];
+  core.record = [says("m0", "One."), burst("b1", ...three)];
+  await opened(core, async (page) => {
+    await press(page, row(page, "Read 3 files"));
+    core.record = [says("m0", "One."), burst("b9", NEW)];
+    await page.poll();
+    const names = () => byClass(page.root, "output-call").map((e) => e.textContent);
+    await press(page, byClass(page.root, "output-call")[2] as FakeElement);
+    assert.ok(text(page).includes("r2 gave xylophone"), text(page));
+    await press(page, byClass(one(page.root, "output-title"), "head-button")[0] as FakeElement);
+    assert.deepEqual(names(), ["src/a.ts", "src/b.ts", "src/c.ts"]);
+  });
+});
