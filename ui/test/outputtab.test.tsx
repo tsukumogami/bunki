@@ -198,6 +198,23 @@ test("a running call is asked for until it has a result, one read at a time", as
   });
 });
 
+test("a running call isn't asked for beside the read that follows a lost connection", async (t) => {
+  const pass = clock(t);
+  const core = new Core();
+  const open = row({ calls: [call("c1", { state: "running" })] });
+  await withView(tab(core, { open }), async (view) => {
+    await core.answer(0, without("c1", "no_result"));
+    await view.draw(tab(core, { open, connected: false }));
+    await view.draw(tab(core, { open }));
+    assert.equal(core.asked.length, 2);
+    await pass(10 * RUNNING_MS);
+    assert.equal(core.asked.length, 2, "not while the read is under way");
+    await core.answer(1, without("c1", "no_result"));
+    await pass(RUNNING_MS);
+    assert.equal(core.asked.length, 3, "and again after it");
+  });
+});
+
 test("a running call whose record goes says so at once", async (t) => {
   const pass = clock(t);
   const core = new Core();

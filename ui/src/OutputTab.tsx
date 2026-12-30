@@ -191,7 +191,6 @@ function CallView({ session, agent, call, live, unsure, connected, read, refresh
   useEffect(() => {
     if (!connected) {
       search.current = true;
-      setAnswered(undefined);
       setBehind(true);
       return;
     }
