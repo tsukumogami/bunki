@@ -1595,7 +1595,9 @@ what its call alone tells, but for a call that's done: "Can't tell" while the li
 can't be read or the connection is lost, and neither word nor shape while the first
 list is on its way. It has none either while the list is read again for an agent last
 seen at work. A list that was read but has no single agent for a call keeps the call's
-own "Finished", because the record doesn't always name the call.
+own "Finished". That's so when the agent has no record, when the call's result shares
+its line with another's, or when the record of the agent that made the call can't be
+read.
 
 The row has the agents read only while it's in view (`ui/src/inView.ts`) and the pane
 doesn't cover the conversation. It draws itself alone, and only when its own agent
