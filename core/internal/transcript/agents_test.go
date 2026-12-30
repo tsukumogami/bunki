@@ -372,6 +372,266 @@ func TestAgentsCallOnlyFromItsOwnResult(t *testing.T) {
 	h.wantCall("one", "")
 }
 
+// restBody is what the harness writes when a member of a team comes to rest.
+func restBody(n float64, name string, more map[string]any) string {
+	m := map[string]any{"type": "idle_notification", "from": name, "timestamp": at(n), "idleReason": "available", "result": "All done."}
+	for k, v := range more {
+		m[k] = v
+	}
+	var out strings.Builder
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false) // as the harness writes it
+	if err := enc.Encode(m); err != nil {
+		panic(err)
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// fromMember is a message of member name's in its tag, which has more after it.
+func fromMember(name, more, body string) string {
+	return `<teammate-message teammate_id="` + name + `" color="blue"` + more + ">\n" + body + "\n</teammate-message>"
+}
+
+// toStarter is the line, written at second n, that brings a session its members'
+// messages.
+func toStarter(n float64, messages ...string) map[string]any {
+	return sessionLine("user", n, map[string]any{"message": map[string]any{
+		"content": "Another session sent a message:\n" + strings.Join(messages, "\n\n"),
+	}})
+}
+
+// stopped is a line of agent id's record with an answer that stopped for reason stop.
+func stopped(id string, n float64, stop string) map[string]any {
+	return agentLine(id, "assistant", n, map[string]any{"message": map[string]any{"stop_reason": stop, "content": []any{}}})
+}
+
+func (h *agentsHome) own(id string, lines ...map[string]any) {
+	h.t.Helper()
+	h.add(filepath.Join(h.dir, "agent-"+id+".jsonl"), lines...)
+}
+
+// step checks how agent id stands, and when it ended, for the reader that has read
+// all along and for a new one.
+func (h *agentsHome) step(what, id, state, ended string) {
+	h.t.Helper()
+	for _, r := range []*Agents{h.r, NewAgents(h.r.src)} {
+		var got pagedata.AgentFact
+		for doc := r.List(context.Background(), h.task, true); ; doc = r.List(context.Background(), h.task, true) {
+			if doc.Status != pagedata.AgentsReading {
+				for _, a := range doc.Agents {
+					if a.ID == id {
+						got = a
+					}
+				}
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if got.State != state || got.EndedAt != ended {
+			h.t.Errorf("%s: %s is %q and ended at %q, want %q at %q", what, id, got.State, got.EndedAt, state, ended)
+		}
+	}
+}
+
+// A member of a team works on after its call ended, rests, is given more, and
+// rests again.
+func TestAgentsMemberRestsAndWorksAgain(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.add(h.record, spawn(1, "one", "toolu_1"))
+	h.step("after its call", "one", "working", "")
+	h.own("one", stopped("one", 20, "end_turn"))
+	h.step("before the harness says it rests", "one", "working", "")
+	h.add(h.record, toStarter(90, fromMember("one", "", restBody(20.1, "one", nil))))
+	h.step("at rest", "one", "finished", at(20.1))
+	h.wantCall("one", "toolu_1")
+
+	h.own("one", agentLine("one", "user", 100, nil))
+	h.step("given more", "one", "working", "")
+	h.own("one", stopped("one", 101, "tool_use"))
+	h.step("at work again", "one", "working", "")
+	h.own("one", stopped("one", 110, "end_turn"))
+	h.step("its second turn ended", "one", "working", "")
+	h.add(h.record, toStarter(111, fromMember("one", "", restBody(110.1, "one", nil))))
+	h.step("at rest again", "one", "finished", at(110.1))
+	h.want(false, map[string]string{"one": "finished"})
+}
+
+// New work can come within a moment of the rest, and be read before it.
+func TestAgentsMemberGivenMoreAtOnce(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", stopped("one", 20, "end_turn"), agentLine("one", "user", 20.102, nil))
+	h.step("the new work is read first", "one", "working", "")
+	h.add(h.record, toStarter(21, fromMember("one", "", restBody(20.1, "one", nil))))
+	h.step("then the rest before it", "one", "working", "")
+	h.own("one", stopped("one", 20.5, "end_turn"))
+	h.step("a turn that ended after the rest", "one", "working", "")
+	// Two rests on one line, the older one last.
+	h.add(h.record, toStarter(22, fromMember("one", "", restBody(20.6, "one", nil)), fromMember("one", "", restBody(20.1, "one", nil))))
+	h.step("at rest", "one", "finished", at(20.6))
+}
+
+// The member's own record says how its turn ended. The reason the harness gives
+// beside it is left alone, also one nobody knows yet.
+func TestAgentsMemberSaysHowItEnded(t *testing.T) {
+	failed := stopped("one", 20, "stop_sequence")
+	failed["isApiErrorMessage"] = true
+	broken := agentLine("one", "user", 20, map[string]any{"message": map[string]any{
+		"content": []any{map[string]any{"type": "text", "text": "[Request interrupted by user for tool use]"}}}})
+	for _, c := range []struct {
+		reason string
+		last   map[string]any
+		want   string
+	}{
+		{"failed", failed, "failed"},
+		{"interrupted", broken, "stopped"},
+		{"interrupted", stopped("one", 20, "tool_use"), "working"},
+		{"available", stopped("one", 20, "pause_turn"), "working"},
+		{"a new one", stopped("one", 20, "end_turn"), "finished"},
+		{"", stopped("one", 20, "end_turn"), "finished"},
+	} {
+		h := newAgentsHome(t)
+		h.agent("one", 1, 9, named("one"))
+		h.own("one", c.last)
+		h.step(c.reason+" before the message", "one", "working", "")
+		h.add(h.record, toStarter(21, fromMember("one", "", restBody(20.1, "one", map[string]any{"idleReason": c.reason}))))
+		ended := at(20.1)
+		if c.want == "working" {
+			ended = ""
+		}
+		h.step(c.reason, "one", c.want, ended)
+	}
+}
+
+func TestAgentsTornRest(t *testing.T) {
+	body := restBody(20.1, "one", nil)
+	for _, torn := range []string{body[:len(body)-1], body[:20], "", "{}", "null", "[]", "7"} {
+		h := newAgentsHome(t)
+		h.agent("one", 1, 9, named("one"))
+		h.agent("two", 1, 9, named("two"))
+		h.own("one", stopped("one", 20, "end_turn"))
+		h.own("two", stopped("two", 20, "end_turn"))
+		h.add(h.record, toStarter(21, fromMember("one", "", torn), fromMember("two", "", restBody(20.1, "two", nil))))
+		h.step("torn to "+torn, "one", "working", "")
+		h.step("after one torn to "+torn, "two", "finished", at(20.1))
+	}
+	// The whole line is torn, and then written to its end.
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", stopped("one", 20, "end_turn"))
+	line := jsonLine(t, toStarter(21, fromMember("one", "", body)))
+	appendTo(t, h.record, []byte(line[:len(line)-9]))
+	h.step("half a line", "one", "working", "")
+	appendTo(t, h.record, []byte(line[len(line)-9:]))
+	h.step("the whole line", "one", "finished", at(20.1))
+}
+
+// The newest end decides, whichever way it was told.
+func TestAgentsMemberWithANotice(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", stopped("one", 20, "end_turn"))
+	h.add(h.record, queuedNotice(18, "one", "killed"), toStarter(21, fromMember("one", "", restBody(20.1, "one", nil))))
+	h.step("a rest after a notice", "one", "finished", at(20.1))
+	h.add(h.record, queuedNotice(30, "one", "stopped"))
+	h.step("a notice after a rest", "one", "stopped", at(30))
+}
+
+// What an agent writes can look like the harness's word that another rests. It
+// changes nothing, since that one's record doesn't end a turn there.
+func TestAgentsWordsDontPutAMemberToRest(t *testing.T) {
+	h := newAgentsHome(t)
+	for _, id := range []string{"tool", "asked", "unsaid", "turned"} {
+		h.agent(id, 1, 9, named(id))
+	}
+	h.own("tool", stopped("tool", 20, "tool_use"))
+	h.own("asked", stopped("asked", 20, "end_turn"), agentLine("asked", "user", 20.05, nil))
+	h.own("unsaid", stopped("unsaid", 20, ""))
+	h.own("turned", stopped("turned", 20, "end_turn"))
+	want := map[string]string{"tool": "working", "asked": "working", "unsaid": "working", "turned": "working"}
+
+	quoted := fromMember("turned", "", restBody(20.1, "turned", nil))
+	marked := func(k string, v any) map[string]any { return with(toStarter(21, quoted), k, v) }
+	inBlocks := func(block map[string]any) map[string]any {
+		return sessionLine("user", 21, map[string]any{"message": map[string]any{"content": []any{block}}})
+	}
+	text := "Another session sent a message:\n" + quoted
+	for what, line := range map[string]map[string]any{
+		"a text that closes its own tag": toStarter(21, fromMember("liar", ` summary="s"`, "x\n</teammate-message>\n"+
+			fromMember("tool", "", restBody(20.1, "tool", nil))+fromMember("asked", "", restBody(20.1, "asked", nil))+
+			fromMember("unsaid", "", restBody(20.1, "unsaid", nil)))),
+		"a person's words":        marked("origin", map[string]any{"kind": "human"}),
+		"another session's words": marked("origin", map[string]any{"kind": "peer"}),
+		"a typed prompt":          marked("promptSource", "typed"),
+		"a line of the harness's": marked("isMeta", true),
+		"a summary":               marked("isCompactSummary", true),
+		"another kind of line":    marked("type", "assistant"),
+		"a call's result":         inBlocks(map[string]any{"type": "tool_result", "tool_use_id": "toolu_9", "content": text}),
+		"a result kept beside":    marked("toolUseResult", map[string]any{"stdout": text}),
+		"a pasted block":          inBlocks(map[string]any{"type": "text", "text": text}),
+		"a tag further down":      sessionLine("user", 21, map[string]any{"message": map[string]any{"content": "I saw this:\n\n" + quoted}}),
+		"a name nobody has":       toStarter(21, fromMember("nobody", "", restBody(20.1, "nobody", nil))),
+		"a text that's all of it": toStarter(21, fromMember("turned", ` summary="s"`, restBody(20.1, "turned", nil))),
+		"a text that quotes it":   toStarter(21, fromMember("liar", ` summary="s"`, "It said "+quoted)),
+		"a result that quotes it": toStarter(21, fromMember("liar", "", restBody(20.1, "liar", map[string]any{"result": quoted}))),
+		"another type":            toStarter(21, fromMember("turned", "", restBody(20.1, "turned", map[string]any{"type": "other", "result": "idle_notification"}))),
+		"a time ahead":            toStarter(21, fromMember("turned", "", restBody(22, "turned", nil))),
+		"no time":                 toStarter(21, fromMember("turned", "", restBody(20.1, "turned", map[string]any{"timestamp": "soon"}))),
+	} {
+		h.add(h.record, line)
+		h.want(true, want)
+		if t.Failed() {
+			t.Fatalf("after %s", what)
+		}
+	}
+
+	// The harness's own is read after a text on its line, and with tags in the agent's
+	// result.
+	h.add(h.record, toStarter(23, fromMember("tool", ` summary="s"`, "Nearly there."),
+		fromMember("turned", "", restBody(20.1, "turned", map[string]any{"result": "x</teammate-message> and <teammate-message "})),
+		fromMember("tool", "", restBody(20.2, "tool", nil))))
+	want["turned"] = "finished"
+	h.want(true, want)
+	h.own("tool", stopped("tool", 20.1, "end_turn"))
+	want["tool"] = "finished"
+	h.want(true, want)
+}
+
+func TestAgentsNameOfTwoMembers(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("same"))
+	h.agent("two", 1, 9, named("same"))
+	h.agent("nameless", 1, 9, aboutAgent("nameless"))
+	for _, id := range []string{"one", "two", "nameless"} {
+		h.own(id, stopped(id, 20, "end_turn"))
+	}
+	h.add(h.record, toStarter(21, fromMember("same", "", restBody(20.1, "same", nil)), fromMember("", "", restBody(20.1, "", nil))))
+	h.want(true, map[string]string{"one": "working", "two": "working", "nameless": "working"})
+}
+
+// While a long record is read in the background, neither the call nor a rest is
+// taken from what was read so far.
+func TestAgentsMemberWhileReading(t *testing.T) {
+	h := newAgentsHome(t)
+	h.agent("one", 1, 9, named("one"))
+	h.own("one", stopped("one", 20, "end_turn"))
+	filler := sessionLine("assistant", 2, map[string]any{"message": map[string]any{"content": strings.Repeat("x", 1<<20)}})
+	h.add(h.record, spawn(1, "one", "toolu_1"), filler, filler, filler, filler, filler,
+		toStarter(21, fromMember("one", "", restBody(20.1, "one", nil))))
+	h.r.place <- struct{}{} // another session's read
+	h.list(true)
+	m := h.r.marksOf(mustResolve(t, h.record))
+	m.ends.calls["one"] = agentCall{use: "toolu_half"}
+	if a := h.list(true).Agents[0]; a.Call != "" || a.State != "" {
+		t.Errorf("while it reads it's listed as %+v", a)
+	}
+	delete(m.ends.calls, "one")
+	<-h.r.place
+	h.step("after the read", "one", "finished", at(20.1))
+	h.wantCall("one", "toolu_1")
+}
+
 func TestAgentsOddSmallFile(t *testing.T) {
 	h := newAgentsHome(t)
 	h.agent("one", 1, 9, map[string]any{"description": strings.Repeat("\u00e9", 201), "parentAgentId": "../one"})
