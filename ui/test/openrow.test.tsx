@@ -169,3 +169,20 @@ test("where there's no room the pane covers the conversation, which knows it, an
   same(page.focused, opens, "the focus isn't back where it came from");
   assert.equal(opens.textContent, "in view");
 });
+
+test("Escape gives the focus back to what was pressed, from the title bar's button and from further on", async (t) => {
+  windowOf(t, 480);
+  const page = await draw(t, <Framed />);
+  const opens = one(page.root, "opens");
+  const button = one(page.root, "pane-button");
+  for (const at of [button, page.fold]) {
+    opens.focus();
+    await page.click(opens);
+    assert.ok(pane(page)?.hasClass("over"));
+    same(page.focused, button, "the focus is in the conversation under the pane");
+    at.focus();
+    await page.send(at, new FakeEvent("keydown", { key: "Escape" }));
+    assert.ok(pane(page) === undefined);
+    same(page.focused, opens, "the focus isn't back where it came from");
+  }
+});

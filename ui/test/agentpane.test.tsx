@@ -134,6 +134,42 @@ test("without room the agent covers the conversation, and going back gives the f
   }
 });
 
+// expander is the button that gives the conversation all the room, and names what
+// it brings back once it has done so.
+const expander = (page: Page) => elements(one(page.root, "main")).find((e) => /^(Expand|Bring back) /.test(e.getAttribute("aria-label") ?? "")) as FakeElement;
+const says = (page: Page) => expander(page).getAttribute("aria-label");
+
+test("from the expanded conversation an agent's row brings the pane beside it, and what goes back from there is the expanded conversation", async () => {
+  await withAgents(1280, core(), async (page) => {
+    await page.click(expander(page));
+    assert.ok(inPane(page) === undefined, "the expanded conversation has the pane beside it");
+    agentRow(page).focus();
+    await page.click(agentRow(page));
+    assert.ok(inPane(page)?.hasClass("beside"));
+    assert.ok(one(page.root, "agent-view").textContent.includes("Said by a1."));
+    same(page.focused, back(page), "the focus goes to the agent");
+    assert.equal(says(page), "Expand the conversation");
+    await page.click(expander(page));
+    assert.ok(inPane(page) === undefined);
+    assert.equal(says(page), "Bring back the pane");
+  });
+});
+
+test("from the expanded conversation without room for the pane, an agent's row has it cover the conversation, and Escape goes back to the row", async () => {
+  await withAgents(712, core(), async (page) => {
+    await page.click(expander(page));
+    const before = says(page);
+    agentRow(page).focus();
+    await page.click(agentRow(page));
+    assert.ok(inPane(page)?.hasClass("over"));
+    assert.ok(one(page.root, "agent-view").textContent.includes("Said by a1."));
+    await page.send(back(page), new FakeEvent("keydown", { key: "Escape" }));
+    assert.ok(inPane(page) === undefined);
+    same(page.focused, agentRow(page), "the focus isn't back on the row");
+    assert.equal(says(page), before, "the conversation isn't expanded as before");
+  });
+});
+
 test("Escape closes the title bar's menu alone, and an agent opened under it stays open", async () => {
   for (const width of [900, 1600]) {
     await withAgents(width, core(), async (page) => {
