@@ -959,7 +959,7 @@ a window too narrow for the list the button isn't there.
 - test: `ui/test/pane.test.tsx` "a list the person folded before expanding stays folded: only the pane comes back, and the tip says so" e4f2638fe936
 - test: `ui/test/pane.test.tsx` "a pane opened while the conversation is expanded ends that, and the way back from the next press is the pane alone" 721e2e2b88e1
 - test: `ui/test/pane.test.tsx` "with the list and the pane folded by hand the header's button leads back, and after a new start to the list" b50b916950b6
-- test: `ui/test/pane.test.tsx` "where the list has no room the header has no such button, and its focus goes to the conversation" 71cbf798b26c
+- test: `ui/test/pane.test.tsx` "where the list has no room the header has no such button, and its focus goes to the conversation" bc86016f8d56
 
 ### read-the-pane-large
 

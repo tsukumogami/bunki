@@ -701,10 +701,34 @@ test("where the list has no room the header has no such button, and its focus go
     wide(page).focus();
     await page.resize(711);
     assert.ok(wide(page) === undefined, "the button is there");
-    same(page.focused, main(page), "the focus stayed on the button that's gone");
+    same(page.focused, main(page), "the focus of the button that's gone went elsewhere");
     await page.resize(1280);
     assert.deepEqual([page.left, look(page), says(page)], ["bar", "folded", "Bring back the list and the pane"], "it's no longer expanded");
   });
+  for (const width of [712, 1280]) {
+    await withSession(width, async (page) => {
+      assert.equal(page.left, "list");
+      wide(page).focus();
+      await page.resize(711);
+      assert.ok(wide(page) === undefined, "the button is there");
+      same(page.focused, main(page), `from ${width} with the list showing, the focus went elsewhere`);
+    });
+  }
+});
+
+test("a control in the conversation that has the focus keeps it as the expand button goes", async () => {
+  for (const expanded of [false, true]) {
+    await withSession(1280, async (page) => {
+      if (expanded) {
+        await page.click(wide(page));
+      }
+      const menu = dots(page.root) as FakeElement;
+      menu.focus();
+      await page.resize(711);
+      assert.ok(wide(page) === undefined, "the button is there");
+      same(page.focused, menu, "the focus left the three dots");
+    });
+  }
 });
 
 test("the pane and its width come back at the next start, and neither the list's choice nor the pane's writes over the other", async () => {

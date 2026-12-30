@@ -18,27 +18,32 @@ export const ExpandContext = createContext<Expanding | null>(null);
 // what it had beside it. It's one element both ways, so it keeps the focus.
 export function ExpandButton() {
   const at = useContext(ExpandContext);
+  if (at === null || at.expand === undefined) {
+    return null;
+  }
+  return <ButtonThere expand={at.expand} onPress={at.onPress} onFocusGone={at.onFocusGone} />;
+}
+
+// ButtonThere is the button while there's room for it. It's a component of its own
+// because it has to go as a whole: React runs its cleanup before it takes the button
+// off the page then. In a component that stays and draws nothing the cleanup comes
+// after that, when the browser has given the focus to the body.
+function ButtonThere({ expand, onPress, onFocusGone }: Omit<Expanding, "expand"> & { expand: Expand }) {
   const button = useRef<HTMLButtonElement>(null);
-  const focusGone = useRef(at?.onFocusGone);
+  const focusGone = useRef(onFocusGone);
   useLayoutEffect(() => {
-    focusGone.current = at?.onFocusGone;
+    focusGone.current = onFocusGone;
   });
-  const expand = at?.expand;
-  const there = expand !== undefined;
-  // React cleans up here before it takes the button off the page.
   useLayoutEffect(() => {
     const el = button.current;
     return () => {
       if (el !== null && document.activeElement === el) {
-        focusGone.current?.();
+        focusGone.current();
       }
     };
-  }, [there]);
-  if (at === null || expand === undefined) {
-    return null;
-  }
+  }, []);
   return (
-    <button type="button" className="head-button" ref={button} aria-label={expand.name} title={expand.name} onClick={() => at.onPress(expand)} onKeyDown={once}>
+    <button type="button" className="head-button" ref={button} aria-label={expand.name} title={expand.name} onClick={() => onPress(expand)} onKeyDown={once}>
       <Icon name={expand.back ? "shrink" : "enlarge"} />
     </button>
   );
