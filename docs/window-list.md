@@ -815,7 +815,9 @@ then send that answer or cancel, with Escape too. Before it's sent the window sh
 reason, and scrolls just far enough to show it. Nothing is sent by the first press, and a double-click doesn't send either. Choosing on
 another question closes the first, and a question that changed or went meanwhile takes no answer.
 The window then says what came of it: that it's answered, that it wasn't recorded and why, or that
-it can't tell. It gives the machine to answer on or the command to run when it knows them, or
+it can't tell. Under an answer that was recorded, on the asking session's own card with no other
+question open, it also says to write to that session if it has stopped, while the session takes
+messages and is stuck or in a state bunki can't tell. The window gives the machine to answer on or the command to run when it knows them, or
 koto's usual command, said to be that, and a second try where one may help and the question hasn't
 changed. That stays until the person presses Dismiss or answers again, and it's there again when they come back from another workspace. Leaving
 the screen drops only an answer that wasn't sent yet and the plain word that one was recorded. When it
@@ -898,6 +900,15 @@ while the connection is lost, it's left out there too.
 - test: `ui/test/answeredcard.test.tsx` "a card with two questions keeps its mark and word while one of them waits, and has the name alone once both are answered" 652f2df45124
 - test: `ui/test/answeredcard.test.tsx` "Try again after a press that bunki-core couldn't check sends the answer once, and so does a double click on it" 0f6e0c5b6984
 - test: `ui/test/answeredcard.test.tsx` "an answer withdrawn before it was sent counts as one: its card isn't headed Can't tell while the connection is lost" d261e1c1131d
+- test: `ui/test/writetoit.test.tsx` "a recorded answer is followed by what to do if the session that asked has stopped, uploaded or not, before and after the list lets the question go" c5f4474ab2a0
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't under an answer that wasn't recorded, or of which bunki can't tell" 1587dd0af3e1
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes once the list shows the session working, and comes back when it stops again" 6aa4d0f683d0
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there once the session says that it's done for now, will resume by itself, isn't running or hasn't stopped" 2b9c43e6117e
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session can't be written to: it's gone, off the list, or takes no message" 2f9d9eb9ccde
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session isn't there while the session is stopped on something in its conversation" fdee5660b8df
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session waits until nothing else is open on the card, and is there once for two answers" 7d5b365a018e
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session is on a child session's own card, and not under its parent's" 0544783e233d
+- test: `ui/test/writetoit.test.tsx` "the sentence about a stopped session goes while the connection is lost, when no message gets through, and is back after that" f722e287d075
 - test: `core/internal/api/failedpress_test.go` "TestAPressWithNoListingSendsNothingAndTheNextSendsOnce" 4308958deac2
 
 ### see-which-need-blocks
