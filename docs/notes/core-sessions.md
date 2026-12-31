@@ -187,11 +187,11 @@ After six of niwa's refusals bunki can't tell whether the message arrived
 `wake-unconfirmed`, `woke-with-drift` and `session-unplaced`. niwa gives them
 once it has tried to wake the session with the message. The answer to a send, and
 a held message in the list, then carry `may_have_arrived`, and the sessions are
-listed again as after a delivery, since the session may be running. That listing
-begins at the watch loop's next tick, whether or not the page asks for anything
-(`watch.Loop.Sent`). A held message handed back
-as `unreadable` carries it too. A text handed back with one of these reasons,
-or with `unreadable`, keeps that reason when a later refusal's text joins it.
+listed again as after a delivery, since the session may be running
+(`watch.Loop.Sent`). That doesn't wait for the page to ask. A held message handed
+back as `unreadable` carries it too. A text handed back with one of these
+reasons, or with `unreadable`, keeps that reason when a later refusal's text
+joins it.
 niwa gives `stop-failed`, `settle-timeout` and `stray-session` before it hands
 the message over, so their sentences say it wasn't sent.
 
@@ -201,8 +201,10 @@ next start. The conversation shows nothing then, so the sentence says that the
 message may still arrive.
 
 After `session-unplaced` (tsukumogami/niwa#2253) two sessions may be working on
-the message, and the new listing is what shows the second one. niwa printed the
-word in no release yet when bunki learned it.
+the message. The new listing shows the second one only if niwa has a session
+record of it, and a session that started beside the woken one may have none.
+niwa's detail, shown under the sentence, is then where a person finds it named.
+niwa printed the word in no release yet when bunki learned it.
 
 niwa's detail for the three copy words tells a person to remove, stop or wake a
 session, which can be the one the message went to (tsukumogami/niwa#1929), so
