@@ -157,7 +157,7 @@ func readInterest(w http.ResponseWriter, r *http.Request) (in store.Interest, ok
 	bad := body.Windows == nil || len(body.Windows) > maxWindows
 	for _, b := range body.Windows {
 		bad = bad || b.Silent < 0 || b.Start != nil && *b.Start < 0
-		in.Windows = append(in.Windows, store.Window(b))
+		in.Windows = append(in.Windows, store.Window{Workspace: b.Workspace, Open: b.Open, Start: b.Start, Record: b.Record, Silent: b.Silent})
 	}
 	if bad {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": reasonBadRequest})
@@ -320,11 +320,13 @@ func (s *Server) show(id string, f *feed, in store.Interest) {
 
 // settled is in with each workspace named by its folder, which is how the store
 // and the watch loop name it: a window may have it by the link niwa was given. One
-// niwa hasn't listed yet stays as the page spelled it.
+// niwa hasn't listed yet stays as the page spelled it. The page's own name goes
+// along, so that the feed says which folder it was settled to.
 func (s *Server) settled(in store.Interest) store.Interest {
 	out := store.Interest{Windows: slices.Clone(in.Windows)}
 	for i := range out.Windows {
-		out.Windows[i].Workspace = s.settledRoot(out.Windows[i].Workspace)
+		w := &out.Windows[i]
+		w.Named, w.Workspace = w.Workspace, s.settledRoot(w.Workspace)
 	}
 	return out
 }
