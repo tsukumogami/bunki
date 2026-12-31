@@ -105,7 +105,7 @@
 // minimize, close or drag a window through the window manager. The app reads
 // the login shell from the user's passwd entry, so the shell variables only arrive
 // when that shell is bash, zsh or sh, as on CI.
-import { test } from "node:test";
+import { test as everyTest } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
@@ -138,6 +138,56 @@ import { MIN_SIZE } from "../src/shared/windows.ts";
 import { answerWithTree, DEEP_NAMES, deepRows, mustShow } from "./deepnames.mjs";
 import { pressUntilClosed } from "./pressclose.mjs";
 import { waitOrReport, watchListReads, windowReport } from "./windowreport.mjs";
+
+// TRIAL, not for main: only the test named here runs, five times as it is and
+// five times with each fault planted. The faulty runs are meant to fail.
+const TRIED = "in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll";
+const TRIAL_CASES = [
+  { what: "no fault", when: null, how: null },
+  { what: "something laid over Send, box empty", when: "box empty", how: "cover" },
+  { what: "Send pushed out of the window, box empty", when: "box empty", how: "push" },
+  { what: "something laid over Send, text in the box", when: "text in the box", how: "cover" },
+];
+let trialCase = TRIAL_CASES[0];
+const test = (name, body) => {
+  if (name !== TRIED) {
+    return;
+  }
+  for (const c of TRIAL_CASES) {
+    for (let run = 1; run <= 5; run++) {
+      everyTest(`TRIAL ${c.what}, run ${run} of 5`, (t) => {
+        trialCase = c;
+        return body(t);
+      });
+    }
+  }
+};
+
+/** Plants the running case's fault when its moment has come, and says so once it's in place. */
+async function plantFault(t, win, when) {
+  if (trialCase.when !== when) {
+    return;
+  }
+  const seen = await win.evaluate((how) => {
+    const send = document.querySelector(".message-send");
+    const at = send.getBoundingClientRect();
+    if (how === "push") {
+      send.style.transition = "none";
+      send.style.transform = `translateY(${window.innerHeight}px)`;
+      const top = send.getBoundingClientRect().top;
+      return { inPlace: top >= window.innerHeight, top, window: window.innerHeight };
+    }
+    const cover = document.createElement("div");
+    Object.assign(cover.style, { position: "fixed", zIndex: "99", left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` });
+    document.body.append(cover);
+    const hit = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+    return { inPlace: hit === cover, top: at.top, window: window.innerHeight };
+  }, trialCase.how);
+  if (!seen.inPlace) {
+    throw new Error(`TRIAL: the fault isn't in place: ${JSON.stringify(seen)}`);
+  }
+  t.diagnostic(`TRIAL: planted, ${trialCase.what}: ${JSON.stringify(seen)}`);
+}
 
 /** The start limit as the stopped-core page says it. */
 const startLimit = `${START_TIMEOUT_MS / 1000} seconds`;
@@ -908,6 +958,7 @@ test("in the smallest window the setup band gives way to an open conversation an
     }
   };
   assert.equal(await items.count(), 1);
+  await plantFault(t, win, "box empty");
   await check("one item in the smallest window", false);
 
   const tools4 = (names, problem) => names.map((name) => ({ name, problem, minimum: "0.99.0" }));
@@ -947,6 +998,7 @@ test("in the smallest window the setup band gives way to an open conversation an
   await size(MIN_SIZE.width, MIN_SIZE.height);
   await win.locator("form.message-box textarea#message-text").fill("Wrap up and push.");
   await win.locator(".main .conversation .message-send:not([disabled])").waitFor({ state: "visible", timeout: 5_000 });
+  await plantFault(t, win, "text in the box");
   const on = await stands();
   assert.ok(on.arrow, `text in the box in the smallest window: Send itself isn't what lies at its place: ${JSON.stringify(on)}`);
   assert.ok(on.whole, `text in the box in the smallest window: Send isn't whole in the window: ${JSON.stringify(on)}`);
