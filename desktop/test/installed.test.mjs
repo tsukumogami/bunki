@@ -890,7 +890,9 @@ test("in the smallest window the setup band gives way to an open conversation an
       const over = document.querySelector(".setup-band");
       const hit = document.elementFromPoint(send.x + send.width / 2, send.y + send.height / 2);
       return {
-        whole: send.bottom <= main.bottom && main.bottom <= window.innerHeight && hit !== null && hit.closest(".message-send") !== null,
+        // With the box empty the arrow is off and lets the pointer through to its holder.
+        whole: send.bottom <= main.bottom && main.bottom <= window.innerHeight && hit !== null && hit.closest(".message-send-place") !== null,
+        arrow: hit !== null && hit.closest(".message-send") !== null,
         hidden: over.scrollHeight - over.clientHeight,
         send: send.bottom,
         main: main.bottom,
@@ -940,6 +942,14 @@ test("in the smallest window the setup band gives way to an open conversation an
     await size(1280, 1000);
     await check(`${what} in a window with room`, false);
   }
+
+  // With text in the box the arrow is on, and has to be what lies there itself.
+  await size(MIN_SIZE.width, MIN_SIZE.height);
+  await win.locator("form.message-box textarea#message-text").fill("Wrap up and push.");
+  await win.locator(".main .conversation .message-send:not([disabled])").waitFor({ state: "visible", timeout: 5_000 });
+  const on = await stands();
+  assert.ok(on.arrow, `text in the box in the smallest window: Send itself isn't what lies at its place: ${JSON.stringify(on)}`);
+  assert.ok(on.whole, `text in the box in the smallest window: Send isn't whole in the window: ${JSON.stringify(on)}`);
   await closeAndCheckGone(t, app, exited);
 });
 

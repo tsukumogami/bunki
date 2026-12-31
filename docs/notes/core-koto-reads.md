@@ -439,6 +439,15 @@ unreadable. No
 file in it is opened and it isn't listed, and koto's name for a session is part
 of a path only in koto's own form (`waits.Answer.Session`).
 
+- The answers for a stop that's held are kept back and go into one commit with its
+  mark, or, past 1.5 seconds, into one after it
+  ([core-marks.md](core-marks.md#a-stop-is-shown-whole)). A session the wait names
+  counts as stopped from the look that finds it, held or not, so its stop has no wait
+  read twice.
+- While a new stop is held, and for 3 seconds after it was found (`stopping`), a
+  change to its status record or job state is no sign: the harness goes on writing
+  both as a turn ends, and koto reads neither. The stop sets off one read of its wait.
+  A change that also gives the session another mark is a sign even then.
 - A read that a sign finds under way is let go of and run again, and its answer
   never counts, however late it comes. After two in a row the next one stands
   and another follows it, or a log that moves each second would keep a slow koto
@@ -500,11 +509,14 @@ of a path only in koto's own form (`waits.Answer.Session`).
   at most (`maxFilling`), so a round of retries leaves slots for the routes and
   for a new stop. What a session is owed as a person opens it goes before both.
   Retries come last, in the order they fell due, so each gets its turn however
-  many there are. The rest goes newest stop first, but any read that has waited 10
-  seconds (`turnAfter`) goes before all others, the longest wait first, and one let
-  go of for a sign goes on waiting from when it first did. Otherwise
-  a few sessions whose logs move every second would keep a slow koto to themselves.
-  A read given up on keeps its slot until koto is gone.
+  many there are. The first wait of a new stop, and all a held one still waits for,
+  goes before every other read (`urgent` in `stops.go`). The rest goes newest stop
+  first, but any read that has waited 10 seconds (`turnAfter`) goes before all but
+  those, the longest wait first, and one let go of for a sign goes on waiting from
+  when it first did. Otherwise a few sessions whose logs move every second would keep
+  a slow koto to themselves.
+  A read given up on keeps its slot until koto is gone. A mode's read keeps it until
+  the transcript is read for the newest prompt as well.
 - What a window showed is kept 30 seconds after it left (`lingers`), so a reload
   asks nothing. Meanwhile signs are noted and no read is run.
 
@@ -554,7 +566,8 @@ trees there are.
   reads for 20 trees and 1,000 sessions too (R19). After a read of 3 seconds or
   more koto rests 8 seconds before it reads that tree again, so a need raised
   meanwhile waits for the read under way, the rest and the next read.
-- A session that stops brings the next read of its tree forward, to the front of
+- A session that stops brings the next read of its tree forward, as its mark shows and
+  not while the stop is held, to the front of
   the queue, and adds none: `needTree.credit` holds a tree to one read more than
   it had cycles, and the cycle after a read that came early goes without. When
   reads take so long that every cycle is the longest, 7 seconds, no cycle goes
@@ -616,8 +629,9 @@ trees there are.
 - A raiser is read by koto's name for it, by the rule the page has (`byName`, and
   `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
   Can't tell or Session gone, nor when it's stopped in the same tree and its own
-  wait is of that very koto session. One that was read already keeps its answer
-  while it's Can't tell. It's read again when its koto log moves, when a need
+  wait is of that very koto session. While its stop is held the rule goes by what its
+  entry still says ([A stop is shown whole](core-marks.md#a-stop-is-shown-whole)). One
+  that was read already keeps its answer while it's Can't tell. It's read again when its koto log moves, when a need
   that names it changes, and when a session its answer names stops, starts or ends
   or a time in it comes. It fails and is tried again as a stop is, and takes only
   the slots that reads which fill in may take, after the stops. A koto too old to

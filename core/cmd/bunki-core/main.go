@@ -589,6 +589,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		Mark:       marker.MarkRecords,
 		LastLine:   conv.LastTurnLine,
 		DialogTags: conv.DialogTags,
+		LastPrompt: conv.LastPrompt,
 	})
 	// The marker asks the server, not the request table, for a held request:
 	// the table is only made after this, if at all, and the server knows it by

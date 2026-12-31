@@ -171,8 +171,13 @@ up while a later one finishes: one that started before the newest taken never
 counts, and a late permission wait starts the count again unless it started
 before the last reading that counted. A wait that's still held up when the
 second miss comes can't: the card closes, though that wait started between the
-two. One reading out of `waiting`
-marks the request ended in the session, and an answer to it is then
+two. That's left as it is on purpose. When the second miss comes, nothing says that
+an older look still out holds a wait, so keeping the card would mean waiting for
+every such look, and one that hangs would keep a card up whose request has ended.
+It takes a miss, a look held up with the wait in it, and another miss from a look
+that began later and finished first. The request itself isn't lost: its hook's
+connection closes unanswered and it stands in the terminal. One reading out of
+`waiting` marks the request ended in the session, and an answer to it is then
 refused as ended, with nothing written to the hook and no line. A permission
 wait that starts the count again clears the mark too, so a card that stays on
 the page takes an answer (bunki#333). The record doesn't say which request
@@ -236,9 +241,9 @@ that has ended while a stray record can't be read has its request go with its
 hook's connection.
 
 Two readings were meant to be a page's refresh apart, 5 seconds. The watch loop
-looks once a second, and two of its looks could close a request that's still
-open, when its record is out of `waiting` for a moment. So the
-loop picks which readings it hands on (`handOn` in
+looks once a second, and up to four times while a stop waits to be settled. Two of
+its looks could close a request that's still open, when its record is out of
+`waiting` for a moment. So the loop picks which readings it hands on (`handOn` in
 `core/internal/watch/status.go`): a permission wait at once, and one without it
 only after 5 seconds of looks that all lacked it (`lullLasts`, which goes with
 the page's `POLL_MS`). The 5 seconds start again at each wait and with each new

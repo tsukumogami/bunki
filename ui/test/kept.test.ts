@@ -82,6 +82,21 @@ test("a handed-back message is in the draft before bunki-core is asked to take i
   assert.deepEqual(there, { text: "typed\n\nhanded back", sending: false, warnings: [WARNING], heldWarnings: [] });
 });
 
+test("a message handed back during a send goes in front of what was typed since the press", () => {
+  const kept = new Kept();
+  kept.changeDraft("a", () => ({ text: "typed", sending: true }));
+  kept.takeBack("a", handedBack("m1", "handed back"), () => {});
+  assert.equal(kept.draft("a").text, "handed back\n\ntyped");
+});
+
+test("two messages handed back during a send stand in the order they came, in front of what was typed", () => {
+  const kept = new Kept();
+  kept.changeDraft("a", () => ({ text: "typed", sending: true, onItsWay: { text: "sent", warnings: [], late: false } }));
+  kept.takeBack("a", handedBack("m1", "first"), () => {});
+  kept.takeBack("a", handedBack("m2", "second"), () => {});
+  assert.equal(kept.draft("a").text, "first\n\nsecond\n\ntyped");
+});
+
 test("a handed-back message brings the warnings held about its text, after the draft's own", () => {
   const kept = new Kept();
   const arrived = { kind: "refused", sentence: "It may have arrived.", detail: "", mayHaveArrived: true } as const;

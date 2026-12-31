@@ -6,11 +6,12 @@ import { useCutText } from "./CutText";
 import { Icon } from "./Icon";
 import { modifier } from "./keys";
 import { settles } from "./settle";
-import { Drafts, warningsWith } from "./drafts";
+import { Drafts, warningsWith, type Draft, type PutIn } from "./drafts";
 import type { Held, Item, Mark } from "./types";
 
-// Notice is what the box shows about the last send.
+// Notice is what the box shows about a send, on its way or answered.
 export type Notice =
+  | { kind: "sending"; text: string }
   | { kind: "sent"; text: string; declined: Declined[]; requestDeclined?: boolean }
   // A message that should have gone at once and is held instead: waits says
   // the session waits on the person, rather than works.
@@ -109,8 +110,9 @@ export function sendMode(turn: Turn, atOnce: boolean): SendMode {
 }
 
 // afterSend is the box's text and notice once a send of text in mode has
-// answered. A delivery or a held message clears the box; every other answer
-// keeps the text, so nothing typed is lost. A message held as the
+// answered, when nothing was typed since the press. A delivery or a held message
+// leaves it empty; every other answer brings the text back (answered), so
+// nothing typed is lost. A message held as the
 // arrow said it would be needs no notice. A refused credential returns null: the page then
 // asks for the link instead.
 export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice | null } | null {
@@ -136,12 +138,100 @@ export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): 
 }
 
 // withText puts text taken back from a held message into the box, after
-// what the box already holds.
+// what the box already holds. That's for when no send is under way (handedBack).
 export function withText(current: string, text: string): string {
   if (text === "") {
     return current;
   }
   return current.trim() === "" ? text : `${current}\n\n${text}`;
+}
+
+// Most answers come within a moment, and a line that comes and goes that fast only
+// moves the conversation. So it says what's being sent once a send takes this long.
+const LINE_AFTER_MS = 500;
+
+// inFront puts text before what was typed since a send's press, a blank line
+// between, or alone into an empty box.
+function inFront(d: Draft, text: string): Partial<Draft> {
+  if (text === "") {
+    return {};
+  }
+  const joined = d.text.trim() === "" ? text : `${text}\n\n${d.text}`;
+  return { text: joined, putIn: { at: 0, length: joined.length - d.text.length } };
+}
+
+// handedBack is the box's text with that of a held message that came back. During a
+// send it goes in front of what was typed since the press, since the text being
+// sent may still come back before both, and after the messages that came back during
+// the same send. Once the person has changed those, their end can't be told from the
+// typed words, and it goes in front of them all.
+export function handedBack(d: Draft, text: string): Partial<Draft> {
+  if (!d.sending) {
+    return { text: withText(d.text, text) };
+  }
+  if (text === "") {
+    return {};
+  }
+  const back = d.onItsWay?.back;
+  const unchanged = back !== undefined && (d.text === back || d.text.startsWith(`${back}\n\n`));
+  const now = unchanged ? `${back}\n\n${text}` : text;
+  const typed = unchanged ? d.text.slice(back.length) : "";
+  return {
+    // A caret at the box's end stays at its end, also with nothing typed.
+    ...(unchanged ? { text: now + typed, putIn: { at: back.length + (typed === "" ? 0 : 2), length: text.length + 2 } } : inFront(d, text)),
+    ...(d.onItsWay === undefined ? {} : { onItsWay: { ...d.onItsWay, back: now } }),
+  };
+}
+
+// Caret is the field's caret or selection and where its text was scrolled to: top from
+// its beginning, under from its end. moved says the page put a text in before the caret,
+// so its words moved down.
+interface Caret {
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement["selectionDirection"];
+  top: number;
+  under: number;
+  moved: boolean;
+}
+
+// afterPut is the caret once the page has put a text in. What was before that place
+// stays, what was from there on moves. Of a selection on both sides only the later part
+// is kept, so that the next key can't take away the text that just came.
+function afterPut(c: Caret, put: PutIn): Caret {
+  if (c.start < put.at && c.end <= put.at) {
+    return c;
+  }
+  return { ...c, start: Math.max(c.start, put.at) + put.length, end: c.end + put.length, moved: true };
+}
+
+// pressed is the draft as its text goes out: the box is empty and takes the next
+// text. A warning that the message may have arrived holds for this try too, so
+// it goes with the text until that's delivered.
+function pressed(d: Draft): Partial<Draft> {
+  return { text: "", sending: true, onItsWay: { text: d.text, warnings: d.warnings.filter(mayHaveArrived), late: false }, warnings: [] };
+}
+
+// answered is the draft once its send has answered r. A message that was
+// delivered or held leaves the box as it is. Every other one comes back in front
+// of what was typed since, with its earlier warnings first and why last.
+function answered(d: Draft, r: SendResult, why: Notice | null): Partial<Draft> {
+  const out = d.onItsWay ?? { text: "", warnings: [] };
+  const over = { sending: false, onItsWay: undefined };
+  switch (r.result) {
+    case "delivered":
+      return over;
+    case "held":
+      return { ...over, heldWarnings: [...d.heldWarnings, ...out.warnings.map((w) => ({ text: out.text, warning: w }))] };
+    default:
+      // Only its own earlier warning makes way for the same sentence: one that came
+      // with other text meanwhile is about that.
+      return {
+        ...over,
+        ...inFront(d, out.text),
+        warnings: why === null ? [...out.warnings, ...d.warnings] : [...besides(out.warnings, why), ...d.warnings, why],
+      };
+  }
 }
 
 // steady keeps the field's height while the browser edits its text. Putting one
@@ -166,13 +256,6 @@ function steady(field: HTMLTextAreaElement | null): (() => void) | undefined {
     field.removeEventListener("beforeinput", hold);
     field.removeEventListener("input", free);
   };
-}
-
-// withoutSent is what the box keeps of its text once sent has left it, when
-// more was put after it during the send, as withText does.
-function withoutSent(current: string, sent: string): string {
-  const before = `${sent}\n\n`;
-  return current.startsWith(before) ? current.slice(before.length) : current;
 }
 
 // heldKey names one state of one held message, so the box handles a
@@ -211,7 +294,8 @@ interface Props {
   // message's Withdraw still works.
   blocked?: string | null | undefined;
   // gone says the session was removed; blocked is then its sentence, which
-  // stands alone unless the box holds a text, which stays to be copied.
+  // stands alone unless the box holds a text, which stays to be copied, or a send
+  // is still unanswered.
   gone?: boolean | undefined;
   // waits is what an open card waits for the person to answer.
   waits?: "question" | "permission" | undefined;
@@ -234,7 +318,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const [own] = useState(() => new Drafts());
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
-  const { text, sending, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
+  const { text, sending, onItsWay, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
   const [withdrawing, setWithdrawing] = useState(false);
   // asked is the held message the person had sent at once. until is what the
   // list said of it when the answer came: until the next list the message shows as
@@ -280,10 +364,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         setNotice(turnedDown.current.has(held.id) ? { ...sent, requestDeclined: true } : sent);
       } else if (r.ok) {
         const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
+        await drafts.whenComposed(taskId);
         drafts.change(taskId, (d) => {
           const { its, rest } = warningsWith(d.heldWarnings, r.text);
           return {
-            text: withText(d.text, r.text),
+            ...handedBack(d, r.text),
             warnings: [...d.warnings, ...besides(its, why), why],
             heldWarnings: rest,
           };
@@ -308,41 +393,37 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const leftBox = useContext(Left);
 
   const send = async (mode: SendMode) => {
-    if (!canSend(text, sending, lost, isBlocked)) {
+    // Read here, since a second Enter can come before the first is drawn.
+    const current = drafts.get(taskId);
+    if (!canSend(current.text, current.sending, lost, isBlocked)) {
       return;
     }
-    const sent = text;
-    // A warning that the message may have arrived holds for this try too, so
-    // it stays with the text, in the box or held, until that's delivered.
-    const stay = warnings.filter(mayHaveArrived);
-    drafts.change(taskId, () => ({ sending: true, warnings: stay }));
+    const sent = current.text;
+    drafts.change(taskId, (d) => pressed(d));
     setNotice(null);
+    // The arrow is off from here on. Focus on it would be lost, so it goes to the field.
+    if (field.current?.contains(document.activeElement) === true) {
+      toField();
+    }
+    // Not bound to the box: the line is due too when the session is opened again.
+    const late = setTimeout(() => {
+      drafts.change(taskId, (d) => (d.onItsWay === undefined ? {} : { onItsWay: { ...d.onItsWay, late: true } }));
+    }, LINE_AFTER_MS);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
     const next = afterSend(sent, r, mode);
+    const left = r.result === "delivered" || r.result === "held";
+    if (!left) {
+      // The send isn't over before its text is back, so nothing else goes meanwhile.
+      await drafts.whenComposed(taskId, "failed");
+    }
+    clearTimeout(late);
+    drafts.change(taskId, (d) => answered(d, r, next?.notice ?? null));
     if (next === null) {
-      drafts.change(taskId, () => ({ sending: false }));
       onRefused?.();
       return;
     }
-    // A delivery clears only what was sent; text typed, or taken back, while
-    // it ran stays.
-    const left = r.result === "delivered" || r.result === "held";
-    // A failed send's notice is a warning only while there's text to warn about.
-    const warning = !left && drafts.get(taskId).text.trim() !== "" ? next.notice : null;
-    // Of the warnings only those that went through this send make way for the
-    // same sentence: one that came with other text meanwhile is about that.
-    drafts.change(taskId, (d) => ({
-      sending: false,
-      text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
-      warnings: warning !== null
-        ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, warning)), warning]
-        : d.warnings.filter((w) => !stay.includes(w)),
-      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay.map((w) => ({ text: sent, warning: w }))] : d.heldWarnings,
-    }));
-    if (warning === null) {
-      setNotice(next.notice);
-    }
     if (left) {
+      setNotice(next.notice);
       leftBox();
     }
     if (r.result === "held" || (r.result === "delivered" && r.requestDeclined === true)) {
@@ -353,6 +434,43 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // dead says the last key typed was a dead key, an accent that waits for its
   // letter. Not every system reports that as composing.
   const dead = useRef(false);
+  // composition says an input method is composing in the field.
+  const composition = useRef(false);
+  // letGo says a letter is done, a moment later: the browser can still have to put
+  // it into the field.
+  const letGo = () => {
+    setTimeout(() => {
+      if (!dead.current && !composition.current) {
+        drafts.composed(taskId);
+      }
+    }, 0);
+  };
+  // The box can be empty during a send, while the line that says "Sending" and the
+  // text is still wanted.
+  const onlyGone = gone && text === "" && !sending;
+  // A field that goes gets no word that its letter is done, so the texts that wait for
+  // it go into the draft now: as the box goes, and as onlyGone takes the field away.
+  // Otherwise they'd wait until the person typed in this session's box again. A refused
+  // one can wait only as the box goes, since a send keeps the field. The app draws a
+  // new box for each session. The two marks are cleared with it: they say what the
+  // field is in the middle of.
+  useEffect(
+    () => () => {
+      dead.current = false;
+      composition.current = false;
+      drafts.composed(taskId);
+    },
+    [drafts, taskId, onlyGone],
+  );
+
+  // besideText is a press in the box beside its text and buttons. The whole box looks
+  // like the field, so the press goes to it.
+  const besideText = (e: MouseEvent<HTMLElement>) => {
+    if (e.target === e.currentTarget) {
+      e.preventDefault();
+      toField();
+    }
+  };
 
   // onKeyDown sends by Enter. One that ends an input method's composition, or
   // that a dead key waits for, belongs to the text; so does Enter with Shift or
@@ -363,6 +481,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
     const pending = dead.current;
     dead.current = e.key === "Dead";
+    if (dead.current) {
+      drafts.compose(taskId);
+    }
     // 229 is the key code of a key an input method took.
     if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || pending || e.shiftKey || e.altKey) {
       return;
@@ -381,9 +502,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
+      await drafts.whenComposed(taskId);
       drafts.change(taskId, (d) => {
         const { its, rest } = warningsWith(d.heldWarnings, r.text);
-        return { text: withText(d.text, r.text), warnings: [...d.warnings, ...its], heldWarnings: rest };
+        return { ...handedBack(d, r.text), warnings: [...d.warnings, ...its], heldWarnings: rest };
       });
       setNotice(null);
       onChanged?.();
@@ -422,7 +544,52 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const field = useRef<HTMLDivElement | null>(null);
   const toField = () => field.current?.querySelectorAll("textarea")[0]?.focus({ preventScroll: true });
 
-  if (gone && text === "") {
+  // A text the page puts into the field takes the caret to its end. The caret and a
+  // selection stay with the words they were in: they're read as the draft changes,
+  // before the field is drawn again, and put back right after. An empty field
+  // has none to keep.
+  const drawn = useRef(text);
+  const caret = useRef<Caret | null>(null);
+  // puts counts the texts the page put into this box. It's in the arrow's name for the
+  // guard (settle.tsx), so a click that began before such a text came, or too soon
+  // after it for the person to have read it, doesn't send it. A ref is enough: each
+  // such text changes the draft's text, which draws the box again.
+  const puts = useRef(0);
+  useLayoutEffect(() => {
+    let seen = drafts.get(taskId).putIn;
+    return drafts.subscribe(() => {
+      const area = field.current?.querySelectorAll("textarea")[0];
+      const d = drafts.get(taskId);
+      const put = d.putIn === seen ? undefined : d.putIn;
+      seen = d.putIn;
+      // What the person types is in the field before it's in the draft.
+      const byPage = area !== undefined && d.text !== area.value && d.text !== "";
+      if (byPage) {
+        puts.current++;
+      }
+      if (!byPage || drawn.current.trim() === "") {
+        caret.current = null;
+        return;
+      }
+      // Two texts can come in before the field is drawn again, so the second goes on
+      // from where the first left the caret.
+      const { selectionStart: start, selectionEnd: end, selectionDirection: direction, scrollTop: top } = area;
+      const was = caret.current ?? { start, end, direction, top, under: area.scrollHeight - top, moved: false };
+      caret.current = put === undefined ? was : afterPut(was, put);
+    });
+  }, [drafts, taskId]);
+  useLayoutEffect(() => {
+    drawn.current = text;
+    const area = field.current?.querySelectorAll("textarea")[0];
+    const putBack = caret.current;
+    caret.current = null;
+    if (area !== undefined && putBack !== null) {
+      area.setSelectionRange(putBack.start, putBack.end, putBack.direction);
+      area.scrollTop = putBack.moved ? area.scrollHeight - putBack.under : putBack.top;
+    }
+  }, [drafts, taskId, text]);
+
+  if (onlyGone) {
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
   }
@@ -438,6 +605,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         onFocusLost={toField}
       />
     );
+  // A text on its way is the newest there is to say, after its own warnings.
+  const notices = [
+    ...(onItsWay?.warnings ?? []),
+    ...warnings,
+    ...(notice === null ? [] : [notice]),
+    ...(onItsWay === undefined || !onItsWay.late ? [] : [{ kind: "sending", text: onItsWay.text } as const]),
+  ];
   // Everything that comes and goes stands over the field, so the field and the
   // arrow keep their places as it does.
   return (
@@ -450,18 +624,12 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     >
       {place !== null && createPortal(bubble, place)}
       <div className="message-notes">
-        <Notices notices={notice === null ? warnings : [...warnings, notice]} blocked={blocked} />
+        <Notices notices={notices} blocked={blocked} />
       </div>
       <div
         className="message-field"
         ref={field}
-        onMouseDown={(e) => {
-          // The whole box looks like the field, so a press beside the text goes to it.
-          if (e.target === e.currentTarget) {
-            e.preventDefault();
-            e.currentTarget.querySelectorAll("textarea")[0]?.focus();
-          }
-        }}
+        onMouseDown={besideText}
       >
         <textarea
           id="message-text"
@@ -477,29 +645,44 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
           }}
           onKeyDown={onKeyDown}
+          onKeyUp={letGo}
+          onCompositionStart={() => {
+            composition.current = true;
+            drafts.compose(taskId);
+          }}
+          onCompositionEnd={() => {
+            composition.current = false;
+            // A dead key's letter is in, or was given up.
+            dead.current = false;
+            letGo();
+          }}
           onBlur={() => {
             dead.current = false;
+            letGo();
           }}
           rows={1}
         />
         {!isBlocked && (
-          <button
-            type="submit"
-            className="message-send"
-            title={arrowSays(turn)}
-            aria-label="Send"
-            disabled={!canSend(text, sending, lost)}
-            onClick={(e: MouseEvent) => {
-              // Without a modifier the form's own submit sends.
-              if (e.metaKey || e.ctrlKey) {
-                e.preventDefault();
-                void send(sendMode(turn, true));
-              }
-            }}
-            {...settles(`arrow:${taskId}`)}
-          >
-            <Icon name="send" />
-          </button>
+          // While the arrow is off, a press and the pointer reach this place under it.
+          <span className="message-send-place" title={arrowSays(turn)} onMouseDown={besideText}>
+            <button
+              type="submit"
+              className="message-send"
+              title={arrowSays(turn)}
+              aria-label="Send"
+              disabled={!canSend(text, sending, lost)}
+              onClick={(e: MouseEvent) => {
+                // Without a modifier the form's own submit sends.
+                if (e.metaKey || e.ctrlKey) {
+                  e.preventDefault();
+                  void send(sendMode(turn, true));
+                }
+              }}
+              {...settles(`arrow:${taskId}:${puts.current}`)}
+            >
+              <Icon name="send" />
+            </button>
+          </span>
         )}
       </div>
       <div className="only-heard" role="status">
@@ -623,10 +806,11 @@ export function Cut({ text, of, words = false, instead }: { text: string; of: st
   );
 }
 
-// NOTICES, NIWA_SAID and SENT name a notice's whole texts to a screen reader.
+// NOTICES, NIWA_SAID, SENT and BEING_SENT name a notice's whole texts to a screen reader.
 const NOTICES = "What bunki says about your messages";
 const NIWA_SAID = "What niwa said";
 const SENT = "What was sent";
+const BEING_SENT = "What is being sent";
 
 // declinedWords is a line for each call niwa declined.
 const declinedWords = (declined: readonly Declined[]) =>
@@ -638,6 +822,8 @@ const declinedWords = (declined: readonly Declined[]) =>
 // keeps only niwa's detail, so the sentence shows once.
 function wordsOf(notice: Notice, shown: string | null): string {
   switch (notice.kind) {
+    case "sending":
+      return `Sending: ${notice.text}`;
     case "sent":
       // What became of the request comes first: the text can fill the three lines alone.
       return [notice.requestDeclined === true ? REQUEST_DECLINED : "", `Sent: ${notice.text}`, declinedWords(notice.declined)].filter((s) => s !== "").join("\n");
@@ -690,6 +876,15 @@ function Notices({ notices, blocked }: { notices: readonly Notice[]; blocked: st
 // children, which React escapes.
 export function NoticeView({ notice }: { notice: Notice }) {
   switch (notice.kind) {
+    case "sending":
+      // No role: a screen reader hears "Sending" from the line under the field. That
+      // holds while this notice stands alone. Beside a warning it's part of that
+      // one's alert (Notices), and the text can be read out with it.
+      return (
+        <div className="notice">
+          <Cut text={wordsOf(notice, null)} of={BEING_SENT} words />
+        </div>
+      );
     case "sent":
       return (
         <div className="notice sent" role="status">
