@@ -1884,6 +1884,36 @@ the tests switch the count on: nothing in the page calls `countRedraws` yet. Onc
 a window whose `localStorage` has `bunki.redraws` set to `1` as the page loads counts, and
 `window.bunkiRedraws()` gives the counts by part and id.
 
+## The hub that reads the feed, not in use yet
+
+`ui/src/feed/hub.ts` reads the feed that `core-guards.md` describes, for the store
+above. One hub reads one feed for all of bunki's windows and hands each the entries
+it shows. Nothing runs it yet, and nothing the page loads imports it. It's made to run
+in a worker the windows share: a page that's busy drawing a long conversation could be
+too late to read, lose the feed and read everything again. `requests.ts` alone knows the
+two routes and their refusals.
+
+- A broken feed is asked for again at once, then after 1, 2, 4 and 5 seconds. A
+  window is told it's lost 10 seconds after the break, or 15 after the last word
+  when that's sooner, and never when the feed is back by then.
+- Anything that arrives counts as a word from the feed, a part of a line too.
+  After 12 seconds of nothing the feed counts as broken.
+- Each window is asked every 5 seconds whether it's there. One that doesn't answer is
+  named to bunki-core as silent, and dropped 30 seconds after its last answer.
+- A window can name its workspace by a link, and the entries name the folder. The hub
+  compares by the feed's `folders`, and by the window's own name only until the feed has
+  said that one's folder. It passes each window the folder of its own workspace. A whole
+  line has it when it's known, another line when it's new, so a window keeps the last one
+  it was given until a whole line comes without.
+- When a line can't be read, the windows' consoles get the name of the error alone: its
+  message can quote the line.
+- A window that already shows entries when it comes to a hub, or comes back to one, says
+  so with `keeps`. It's sent nothing until the feed has brought what it shows, or for 2
+  seconds after bunki-core took the interest, so that its rows don't go and come back.
+
+`ui/test/hub.test.ts` runs the hub against `ui/test/standinfeed.ts`, which follows the
+core's `reader.go`: a change there changes the stand-in too.
+
 ## The question card
 
 A question of the session that bunki-core holds

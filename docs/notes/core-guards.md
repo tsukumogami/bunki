@@ -364,8 +364,9 @@ end. What the page says its windows show decides what the watch loop reads
   name the window gave. A whole commit always says them, and one without the field means
   that no window named a workspace. Another commit has them only when they changed,
   together with the entries that come or go for it. They replace the ones sent before.
-  When the last name goes, a commit that isn't whole leaves the field out, so a page
-  can go on holding names no window has. A page looks its workspace up there before it
+  When the last name goes, a commit that isn't whole leaves the field out. A page keeps
+  the names it holds even so: one that comes back with the same folder may not be sent
+  again. A page looks its workspace up there before it
   compares it with an entry's. After it said a new name, the folder isn't known until
   the next commit that has it.
 - `POST /api/refresh` with `{"workspace", "open"}`, `open` optional, answers 204 at
