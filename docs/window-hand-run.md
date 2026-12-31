@@ -2,15 +2,16 @@
 
 Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 
-- date: 2026-12-29T01:43:31Z
-- bunki: 0.16.0
-- bunki commit: b9aacb1d73d4cd69992597482c515d781b94a0ef
-- niwa: 0.74.0
-- koto: 0.64.0
-- shirabe: 0.82.0
+- date: 2026-12-31T12:29:20Z
+- bunki: 0.17.0
+- bunki commit: f2a65ae9664ef85787e16c82993e56b222ed4955
+- niwa: 0.76.1
+- koto: 0.66.0
+- shirabe: 0.85.0
 - claude code: 2.1.358
 - removal: removed
 
+The question left to the terminal was ended by this run itself, with niwa retask and the text NEXT. bunki had no part in that.
 The removal had to wait for a program that was still using the session's instance.
 
 ## Commands
