@@ -1,6 +1,6 @@
 # Packages
 
-Read this before changing how the deb, the tarball, the zips, the disk images or the icon are built or checked. The commands these notes describe, the macOS ones that check an installed app's signature included, are in [CLAUDE.md](../../CLAUDE.md#build-and-test). The cask test's four files are the two macOS zips and the two disk images.
+Read this before changing how the deb, the tarball, the zips, the disk images or the icon are built or checked, or a package pinned under `overrides` in `desktop/package.json`. The commands these notes describe, the macOS ones that check an installed app's signature included, are in [CLAUDE.md](../../CLAUDE.md#build-and-test). The cask test's four files are the two macOS zips and the two disk images.
 
 ## Names, icons and the Linux packages
 
@@ -106,22 +106,23 @@ because its version 12 can't use tar 8.
 A pin reaches only the packages that ask for the major it names, which is why
 `tar` has two. `tar@7` covers app-builder-lib, and `tar@8` covers node-gyp, which
 asks for tar 8 itself. Without the second, only the lock file held node-gyp's
-copy, and raising `tar@7` alone left it at the old version. Change the two
-together, always to the same version.
+copy, and raising `tar@7` alone left it at the old version. Change the pins of one
+package together, always to the same version.
 
 To change a pin, edit `desktop/package.json`, then in `desktop/` run
 `npm install --package-lock-only --ignore-scripts`. Read the lock file's
-difference and `npm ls <package>`: only the pinned package and what it asks for
-may move, and nothing may be called invalid. npm sometimes keeps an old copy, as
-it did with `minimatch`. Then take that entry, and those of the packages under it
-that have to move, out of the lock file and run the command again. Let npm write
-the entries; don't type them in. `npm ci --ignore-scripts` then installs from the
-lock file and checks each package it downloads against its `integrity`.
+difference and `npm ls <package> --package-lock-only`: only the pinned package and
+what it asks for may move, and nothing may be called invalid. npm sometimes keeps
+an old copy, as it did with `minimatch`. Then take that entry, and those of the
+packages under it that have to move, out of the lock file and run the command
+again. Let npm write the entries; don't type them in. `npm ci --ignore-scripts`
+then installs from the lock file and checks each package it downloads against its
+`integrity`.
 
 A pin on an older major can go once no package asks for that major any more, since
 it then replaces nothing. `tar@8` is there only to keep node-gyp on the same copy,
 so it goes together with `tar@7`. While a pin is there, a later version of the
-package needs an edit here.
+package needs an edit in `desktop/package.json`.
 
 ## The Homebrew cask's install test
 
