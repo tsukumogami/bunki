@@ -394,11 +394,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   const send = async (mode: SendMode) => {
     // Read here, since a second Enter can come before the first is drawn.
-    const now = drafts.get(taskId);
-    if (!canSend(now.text, now.sending, lost, isBlocked)) {
+    const current = drafts.get(taskId);
+    if (!canSend(current.text, current.sending, lost, isBlocked)) {
       return;
     }
-    const sent = now.text;
+    const sent = current.text;
     drafts.change(taskId, (d) => pressed(d));
     setNotice(null);
     // The arrow is off from here on. Focus on it would be lost, so it goes to the field.
@@ -445,18 +445,22 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       }
     }, 0);
   };
-  // A box that goes gets no word that its letter is done, so the texts that wait for
-  // it go into the draft now. Otherwise a refused one would wait, and its send count
-  // as unanswered, until the person typed in this session's box again or left it. The
-  // app draws a new box for each session. The two marks are cleared in case
-  // a box is ever given another one: they say what its field is in the middle of.
+  // The box can be empty during a send, while the line that says "Sending" and the
+  // text is still wanted.
+  const onlyGone = gone && text === "" && !sending;
+  // A field that goes gets no word that its letter is done, so the texts that wait for
+  // it go into the draft now: as the box goes, and as onlyGone takes the field away.
+  // Otherwise a refused one would wait, and its send count as unanswered, until the
+  // person typed in this session's box again or left it. The app draws a new box for
+  // each session. The two marks are cleared with it: they say what the field is in the
+  // middle of.
   useEffect(
     () => () => {
       dead.current = false;
       composition.current = false;
       drafts.composed(taskId);
     },
-    [drafts, taskId],
+    [drafts, taskId, onlyGone],
   );
 
   // besideText is a press in the box beside its text and buttons. The whole box looks
@@ -546,6 +550,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // has none to keep.
   const drawn = useRef(text);
   const caret = useRef<Caret | null>(null);
+  // puts counts the texts the page put into this box. It's in the arrow's name for the
+  // guard (settle.tsx), so a click that began before such a text came, or too soon
+  // after it for the person to have read it, doesn't send it.
+  const puts = useRef(0);
   useLayoutEffect(() => {
     let seen = drafts.get(taskId).putIn;
     return drafts.subscribe(() => {
@@ -553,7 +561,12 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       const d = drafts.get(taskId);
       const put = d.putIn === seen ? undefined : d.putIn;
       seen = d.putIn;
-      if (area === undefined || d.text === area.value || d.text === "" || drawn.current.trim() === "") {
+      // What the person types is in the field before it's in the draft.
+      const byPage = area !== undefined && d.text !== area.value && d.text !== "";
+      if (byPage) {
+        puts.current++;
+      }
+      if (!byPage || drawn.current.trim() === "") {
         caret.current = null;
         return;
       }
@@ -567,17 +580,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   useLayoutEffect(() => {
     drawn.current = text;
     const area = field.current?.querySelectorAll("textarea")[0];
-    const kept = caret.current;
+    const putBack = caret.current;
     caret.current = null;
-    if (area !== undefined && kept !== null) {
-      area.setSelectionRange(kept.start, kept.end, kept.direction);
-      area.scrollTop = kept.moved ? area.scrollHeight - kept.under : kept.top;
+    if (area !== undefined && putBack !== null) {
+      area.setSelectionRange(putBack.start, putBack.end, putBack.direction);
+      area.scrollTop = putBack.moved ? area.scrollHeight - putBack.under : putBack.top;
     }
   }, [drafts, taskId, text]);
 
-  // The box can be empty during a send, while the line that says "Sending" and the
-  // text is still wanted.
-  if (gone && text === "" && !sending) {
+  if (onlyGone) {
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
   }
@@ -666,7 +677,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
                   void send(sendMode(turn, true));
                 }
               }}
-              {...settles(`arrow:${taskId}`)}
+              {...settles(`arrow:${taskId}:${puts.current}`)}
             >
               <Icon name="send" />
             </button>

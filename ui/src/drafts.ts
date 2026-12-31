@@ -110,7 +110,10 @@ export class Drafts {
   }
 
   // whenComposed is done once no letter is being composed in the session's box. A
-  // text put into the field before that would break the letter off.
+  // text put into the field before that would break the letter off. Whoever waits puts
+  // its text in right after, with no other wait between, since composed only lets them
+  // go on one after the other. A failed send comes last because its answer ends the
+  // send, and a text handed back after that goes to the end of the box.
   async whenComposed(id: string, what: "others" | "failed" = "others"): Promise<void> {
     for (let waiting = this.composing.get(id); waiting !== undefined; waiting = this.composing.get(id)) {
       const queue = waiting[what];

@@ -1335,7 +1335,10 @@ in the field. What's typed meanwhile stays, and
 Enter and the arrow send nothing before the answer. When a click
 opens the session and the arrow comes where that click was, or just beside it, a click on the arrow
 does nothing for 700 ms, so a double-click on a session doesn't send the draft in its box. The same
-holds when the arrow comes later than the session. Enter and Space on the arrow send at once. In the
+holds when the arrow comes later than the session. After bunki puts a text into the box, one that was
+refused, handed back or withdrawn, a click on the arrow does nothing for 700 ms either, also one
+that began before, so nobody sends a text they haven't seen, and a double-click on the arrow doesn't
+send a refused one twice. Enter and Space on the arrow send at once. In the
 field Enter sends too, and Shift with Enter starts a new line. An Enter that belongs to a text being
 put together by an input method or a dead key, or that repeats while it's held down, sends nothing.
 Three lines of a long notice over the field show, and Show all puts all of it into the conversation until
@@ -1367,11 +1370,16 @@ and last the whole warning that it may have arrived.
 - test: `ui/test/settle.test.tsx` "the arrow takes a click at once in a session opened from the list, away from the pointer" eff2c67d8e77
 - test: `ui/test/settle.test.tsx` "the arrow takes ${how} at once in a session just opened" 7a55432ce0c4
 - test: `ui/test/settle.test.tsx` "the arrow takes a click right after ${what}" c92417053b47
+- test: `ui/test/settle.test.tsx` "a click on the arrow that ends a letter composed with ${how} doesn't send the text that waited for it" 2862089b9ba7
+- test: `ui/test/settle.test.tsx` "a click on the arrow that ends a letter composed with ${how} sends at once when no text waits" ce47f26c6776
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on the arrow doesn't send a text again that was refused in between" 76ae54c7c06c
+- test: `ui/test/settle.test.tsx` "${what} sends a text at once that the page has just put into the box" d5728db50d27
+- test: `ui/test/settle.test.tsx` "typing, emptying the box and sending leave the arrow the one it was for the guard, and a text the page puts in doesn't" f9a8c928c540
 - test: `ui/test/drafts.test.tsx` "at the press the box is empty, and a line comes that says what's being sent, until the answer" 954357bdd408
 - test: `ui/test/drafts.test.tsx` "the line that says what's being sent stands over the field, and so does the one that it was sent" b5af2532be74
 - test: `ui/test/drafts.test.tsx` "Enter twice sends once, and Enter during a send sends nothing and keeps the words" b80620fb615c
 - test: `ui/test/drafts.test.tsx` "a send with the focus on the arrow puts it in the field, once" 18be3edbd15c
-- test: `ui/test/drafts.test.tsx` "a press on the arrow while it's off goes to the field, and its hover text stays" 20b74498f9af
+- test: `ui/test/drafts.test.tsx` "a press on the arrow while it's off goes to the field, and its hover text stays" 7a58b0afd9cd
 
 ### hold-a-message
 
@@ -1538,6 +1546,8 @@ them. A letter being put together by an input method or a dead key is finished f
 - test: `ui/test/drafts.test.tsx` "as a second message is handed back during a send, ${where}" e11a6eae34f9
 - test: `ui/test/drafts.test.tsx` "a second message handed back during a send goes in front of everything once the first was ${what}" 44113b73531f
 - test: `ui/test/drafts.test.tsx` "while a letter is being composed with ${how} the texts that come back wait, and Enter sends nothing" 303f5adee1c0
+- test: `ui/test/drafts.test.tsx` "a key let go while a letter is still being composed with ${how} brings no text into the box" 1a8dda7a0716
+- test: `ui/test/drafts.test.tsx` "a text that waits for a dead key's letter comes back when the session is gone and its empty field with it" f28d7133669b
 
 ### remove-a-session
 

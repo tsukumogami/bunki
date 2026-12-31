@@ -19,6 +19,8 @@ import { withNeeds } from "./needsfake";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
 Reflect.set(dom.document, "oninput", null);
+// React asks for this before it passes a browser's composition events on.
+Reflect.set(dom.window, "CompositionEvent", FakeEvent);
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
@@ -120,6 +122,8 @@ class Page {
   // holds the messages it sent.
   arrow: number | undefined;
   posts: string[] = [];
+  // refuses says that a message sent is refused.
+  refuses = false;
   // atOnce is where the waiting message's button is that sends it at once,
   // undefined for nowhere.
   atOnce: number | undefined;
@@ -145,6 +149,9 @@ class Page {
     await new Promise((resolve) => setTimeout(resolve, 5));
     if (init?.method === "POST" && input.endsWith("/messages")) {
       this.posts.push((JSON.parse(String(init.body)) as { text: string }).text);
+      if (this.refuses) {
+        return reply({ result: "refused", reason: "busy", sentence: "niwa turned this down.", detail: "" });
+      }
       return reply({ result: "delivered", declined: [] });
     }
     if (init?.method === "DELETE" && input.endsWith("/held?message=h1")) {
@@ -354,6 +361,30 @@ class Page {
     });
     await settle();
     return { down: events.some((e) => e.type === "mousedown" && e.defaultPrevented) };
+  }
+
+  // pressArrowFrom presses the arrow from the field, where a letter may be under way:
+  // the press ends the letter with ends and takes the focus. between is what the
+  // person sees before they let go.
+  async pressArrowFrom(ends: string[], between: () => void): Promise<void> {
+    const el = this.sender();
+    const { top, left, right } = this.rect(el);
+    const where = { timeStamp: this.now, clientX: (left + right) / 2, clientY: top + ROW / 2 };
+    await this.send(el, ["pointerdown", "mousedown"], where);
+    await this.send(this.field(), [...ends, "focusout"]);
+    between();
+    this.now += 80;
+    const click = new FakeEvent("click", { ...where, timeStamp: this.now });
+    await act(async () => {
+      for (const type of ["pointerup", "mouseup"]) {
+        el.dispatchEvent(new FakeEvent(type, { ...where, timeStamp: this.now }));
+      }
+      el.dispatchEvent(click);
+      if (!click.defaultPrevented) {
+        this.find((e) => e.hasClass("message-box"))[0]?.dispatchEvent(new FakeEvent("submit"));
+      }
+    });
+    await settle();
   }
 
   // refresh is the page's own read on its timer.
@@ -1839,6 +1870,111 @@ for (const [what, change] of Object.entries(STAYS)) {
     });
   });
 }
+
+// openWithDraft opens session one with its draft, long enough ago that the arrow
+// waits no more for having come.
+async function openWithDraft(page: Page): Promise<void> {
+  await drafted(page);
+  await page.press(page.row("one"), "a click");
+  page.now += SETTLED;
+}
+
+const COMPOSING = {
+  "an input method": [["compositionstart"], {}, ["compositionend"]],
+  "a dead key": [["keydown"], { key: "Dead" }, []],
+} as const;
+
+for (const [how, [starts, init, ends]] of Object.entries(COMPOSING)) {
+  test(`a click on the arrow that ends a letter composed with ${how} doesn't send the text that waited for it`, async (t) => {
+    await withPage(t, async (page) => {
+      await openWithDraft(page);
+      await page.type("grey wren");
+      await page.send(page.field(), [...starts], init);
+      page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, held: { ...WAITING, state: "returned" } } : one));
+      await page.refresh();
+      page.now += 5000;
+      const both = `grey wren\n\n${WAITING.text}`;
+      assert.equal(page.text(), "grey wren", "the text waits for the letter");
+      const put = page.now;
+      await page.pressArrowFrom([...ends], () => assert.equal(page.text(), both, "it's in before the person lets go"));
+      assert.deepEqual(page.posts, []);
+      assert.equal(page.text(), both);
+      page.now = put + SETTLED - 1;
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, [], "a click 699 ms after");
+      page.now = put + SETTLED;
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, [both]);
+    });
+  });
+
+  test(`a click on the arrow that ends a letter composed with ${how} sends at once when no text waits`, async (t) => {
+    await withPage(t, async (page) => {
+      await openWithDraft(page);
+      await page.type("grey wr");
+      await page.send(page.field(), [...starts], init);
+      await page.type("grey wren");
+      await page.pressArrowFrom([...ends], () => assert.equal(page.text(), "grey wren"));
+      assert.deepEqual(page.posts, ["grey wren"]);
+    });
+  });
+}
+
+test("the second click of a double-click on the arrow doesn't send a text again that was refused in between", async (t) => {
+  await withPage(t, async (page) => {
+    page.refuses = true;
+    await openWithDraft(page);
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [DRAFT]);
+    assert.equal(page.text(), DRAFT, "the refused text is back");
+    page.now += 180;
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [DRAFT], "the second click");
+    page.now += SETTLED;
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, [DRAFT, DRAFT]);
+  });
+});
+
+const KEYS: Record<string, (page: Page) => Promise<unknown>> = {
+  "Enter on the arrow": (page) => page.pressArrow("Enter"),
+  "Space on the arrow": (page) => page.pressArrow("Space"),
+  "Enter in the field": (page) => page.send(page.field(), ["keydown"], { key: "Enter" }),
+  "Ctrl and Enter in the field": (page) => page.send(page.field(), ["keydown"], { key: "Enter", ctrlKey: true }),
+};
+
+for (const [what, press] of Object.entries(KEYS)) {
+  test(`${what} sends a text at once that the page has just put into the box`, async (t) => {
+    await withPage(t, async (page) => {
+      page.refuses = true;
+      await openWithDraft(page);
+      await page.pressArrow("a click");
+      assert.equal(page.text(), DRAFT, "the refused text is back");
+      await press(page);
+      assert.deepEqual(page.posts, [DRAFT, DRAFT]);
+    });
+  });
+}
+
+test("typing, emptying the box and sending leave the arrow the one it was for the guard, and a text the page puts in doesn't", async (t) => {
+  await withPage(t, async (page) => {
+    await openWithDraft(page);
+    const name = () => page.sender().getAttribute("data-settles");
+    const first = name();
+    for (const text of ["w", "wr", "wren", "", "wren"]) {
+      await page.type(text);
+      assert.equal(name(), first, `after ${JSON.stringify(text)}`);
+    }
+    await page.pressArrow("a click");
+    assert.deepEqual(page.posts, ["wren"]);
+    assert.equal(name(), first, "after a send");
+    page.refuses = true;
+    await page.type("heron");
+    await page.pressArrow("a click");
+    assert.equal(page.text(), "heron", "the refused text is back");
+    assert.notEqual(name(), first);
+  });
+});
 
 test("only the Copy buttons in view are measured, however many messages there are", async (t) => {
   await withPage(

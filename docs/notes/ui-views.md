@@ -212,7 +212,7 @@ A Copy the person scrolls into view takes a press at once. Copy in the hand-off 
 guarded wherever the notice stands: `HandOffNotice` gives it a name of its own when it's
 given none.
 
-The message box's arrow (`arrow:` and the session's id) is guarded only as it arrives,
+The message box's arrow (`arrow:`, the session's id and a count) is guarded only as it arrives,
 since a session's draft is in the box as soon as the session opens, and the second click
 of a double-click would send it half written. When it moves, as with a window
 that gets another size, it takes a press at once: a send that did nothing would be
@@ -224,6 +224,14 @@ too. So a session opened from the list takes a click on the arrow at once.
 Only a pointer's press waits for the arrow, no key and no screen reader, and one that's dropped
 leaves the draft and the focus as they were. "Earlier messages" has no guard: a stray
 press only brings in earlier messages.
+
+The count in the arrow's name goes up each time the page puts a text into the box
+(`puts` in `MessageBox.tsx`), so the arrow counts as new then and waits 700 ms wherever the
+pointer is. A press that began before is dropped too. It would send words the person hasn't
+seen: a click on the arrow ends a letter that's being composed, and a text that waited for
+the letter goes into the box between the press and its release. The same wait keeps the
+second click of a double-click on the arrow from sending a text again that was refused in
+between. Typing, emptying the box and sending don't change the count.
 
 The three buttons under a waiting message ("Interrupt and send now", "Decline and send",
 "Withdraw") wait whenever they appear or move. Their keys name what they do, the
@@ -1233,7 +1241,8 @@ The box is empty from the press on, and the focus goes from the arrow to the fie
 the arrow is off it lets a press through to the place under it, so the second press of a
 double click leaves the focus there too. So does any press on the arrow while it's off,
 as with an empty box, and any press in the box beside its text and buttons; neither scrolls
-the page to the field. When no answer has come half a second after the
+the page to the field, since both go through `toField`, which every other way of giving the field
+the focus from this box uses too (`preventScroll`). When no answer has come half a second after the
 press (`LINE_AFTER_MS`), "Sending: " and the text stand over the field until it does, where
 "Sent: " and the text do afterwards. Before that the text is in neither place, on purpose:
 most answers come within a few frames, and a line that comes and goes that fast moves the
@@ -1265,7 +1274,7 @@ that text away.
 
 While an input method or a dead key composes a letter, a text that
 comes back waits (`whenComposed` in `drafts.ts`), and the send counts as unanswered until
-it's in.
+it's in. The wait also ends when the field goes, as with a session that's gone while its box is empty.
 
 Emptying the box drops its warnings, and so does
 pressing Send, which the person does having read them: a send that then fails

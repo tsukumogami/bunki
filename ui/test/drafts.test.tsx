@@ -1215,6 +1215,46 @@ for (const [how, start, end] of [
   });
 }
 
+for (const [how, start, letGo] of [
+  ["an input method", new FakeEvent("compositionstart"), new FakeEvent("keyup", { key: "w" })],
+  ["a dead key", new FakeEvent("keydown", { key: "Dead" }), new FakeEvent("keyup", { key: "Dead" })],
+] as const) {
+  test(`a key let go while a letter is still being composed with ${how} brings no text into the box`, async (t) => {
+    const core = new Core();
+    core.sendAnswer = LATER;
+    await withPage(t, core, async (root) => {
+      const answered = await pressedWith(root, core, "heron");
+      await type(root, "wren");
+      await dispatch(box(root), start);
+      await answered();
+      await dispatch(box(root), letGo);
+      await moment();
+      assert.equal(boxText(root), "wren");
+      await dispatch(box(root), new FakeEvent("focusout"));
+      await dispatch(box(root), new FakeEvent("compositionend"));
+      await moment();
+      assert.equal(boxText(root), "heron\n\nwren");
+    });
+  });
+}
+
+test("a text that waits for a dead key's letter comes back when the session is gone and its empty field with it", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    const back = heldUp();
+    core.takeOut = back.until;
+    await handBack(t, core, "kestrel");
+    await dispatch(box(root), new FakeEvent("keydown", { key: "Dead" }));
+    core.marks = { a: "gone" };
+    await poll(t);
+    assert.equal(box(root), undefined, "an empty box of a gone session has no field");
+    await back.answer();
+    assert.equal(boxText(root), "kestrel");
+    assert.equal(warnings(root), 1);
+  });
+});
+
 test("a composition that ends because the person opens another session lets the text back in", async (t) => {
   const core = new Core();
   core.sendAnswer = LATER;
@@ -1298,13 +1338,11 @@ test("a press on the arrow while it's off goes to the field, and its hover text 
     assert.equal(arrow?.hasAttribute("disabled"), true);
     const under = arrow?.parentNode as FakeElement;
     assert.equal(under.getAttribute("title"), "Send");
-    let focused = 0;
-    (box(root) as FakeElement).focus = () => {
-      focused++;
-    };
+    const focused: unknown[] = [];
+    Reflect.set(box(root) ?? {}, "focus", (how: unknown) => focused.push(how));
     const press = new FakeEvent("mousedown");
     await dispatch(under, press);
-    assert.deepEqual([focused, press.defaultPrevented], [1, true]);
+    assert.deepEqual([focused, press.defaultPrevented], [[{ preventScroll: true }], true]);
   });
   const css = readFileSync("src/styles.css", "utf8");
   assert.match(css, /\.message-send:disabled \{\s*pointer-events: none;/);
