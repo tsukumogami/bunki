@@ -1026,8 +1026,18 @@ button, and is 32 pixels high, which the strip on a low window has room for. It 
 the start of a card the person hasn't seen yet. It says that at the end too, when a
 request came above a question whose buttons kept their place. In a column too low for both, it
 doesn't show once a waiting card stands in the upper half, whose words it would
-cover. A column the browser itself scrolled back, since what it holds got shorter,
-counts as neither.
+cover. A column the browser itself scrolled back, since what it holds got shorter
+or the message box under it got lower, counts as neither. For the box that holds when a
+message arrives in the same frame too, but not on a low window. A known limit, with a message
+in that frame or without: a scroll up by the person right after the browser's counts as the
+browser's when it's one or two pixels, and can up to just under four. The first frame of an
+arrow key or a fine step of the wheel can be that short. The view goes on following then, and
+the next movement counts as the person's. A longer scroll is lost only when the column gets
+higher before its scroll event has come. Tried in Chrome, that took a scroll set by script; the
+wheel, an arrow key and Page Up weren't lost. Nothing under 80 percent zoom is measured or
+covered: the roundings can add up to the two pixels at 50 percent. Comparing the last line's
+place with the column's lower edge, with no rounded heights, would end the short scrolls'
+part (bunki#716).
 While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from
