@@ -3,8 +3,7 @@ import type { Line } from "../store";
 
 // What the feed asks of bunki-core and how its answers are read. Everything
 // about the two routes is here, so a change to them changes this file alone.
-// They're in core/internal/api/feed.go, and the design below is the window
-// store's (bunki#300).
+// They're in core/internal/api/feed.go.
 
 // Shown is what one window shows, as core/internal/store's Window says it.
 // start is the place in the record from which the window holds the open
@@ -25,7 +24,7 @@ export interface ShownWindow extends Shown {
   silent?: number;
 }
 
-// MAX_WINDOWS is how many windows one interest may name, by the design.
+// MAX_WINDOWS is how many windows one interest may name, feed.go's maxWindows.
 export const MAX_WINDOWS = 20;
 
 const FEED_PATH = "/api/feed";
@@ -39,14 +38,15 @@ export type Opened = { kind: "feed"; lines: AsyncIterable<Line> } | { kind: "ref
 
 // openFeed asks for a feed of what the windows show. Aborting the signal ends
 // the feed. arrived is called for whatever arrives on it, a part of a line
-// too. The lines end when bunki-core ends the answer, and throw when the
-// connection breaks or a line can't be read.
+// too, and told whether that leaves a line begun and not ended. The lines end
+// when bunki-core ends the answer, and throw when the connection breaks or a
+// line can't be read.
 export async function openFeed(
   fetchFn: Fetch,
   credential: string,
   windows: readonly ShownWindow[],
   signal: AbortSignal,
-  arrived: () => void,
+  arrived: (partial: boolean) => void,
 ): Promise<Opened> {
   try {
     const resp = await ask(fetchFn, credential, "POST", FEED_PATH, windows, signal);
@@ -120,7 +120,7 @@ async function credentialRefused(resp: Response): Promise<boolean> {
 }
 
 // readLines gives each line of a feed's answer as it ends.
-async function* readLines(body: ReadableStream<Uint8Array>, arrived: () => void): AsyncGenerator<Line> {
+async function* readLines(body: ReadableStream<Uint8Array>, arrived: (partial: boolean) => void): AsyncGenerator<Line> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   // parts are the pieces of a line that hasn't ended yet.
@@ -130,8 +130,8 @@ async function* readLines(body: ReadableStream<Uint8Array>, arrived: () => void)
     if (done) {
       return;
     }
-    arrived();
     const [end = "", ...lines] = decoder.decode(value, { stream: true }).split("\n");
+    arrived(lines.at(-1) !== "");
     parts.push(end);
     for (const next of lines) {
       const line = parts.join("");

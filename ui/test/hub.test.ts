@@ -188,6 +188,28 @@ test("a window that comes by a link to a workspace another one shows gets it wit
   assert.deepEqual(link.folders, { "/link": A });
 });
 
+test("a window that leaves its link and comes straight back is told the folder again", async () => {
+  const { core, open } = start();
+  core.leads("/link", A);
+  open(A);
+  const link = open("/link");
+  await settle();
+  let answer = (): void => {};
+  core.atInterest = () => new Promise((resolve) => (answer = resolve));
+  link.show({ workspace: B });
+  await settle();
+  link.show({ workspace: "/link" });
+  await settle();
+  // The first interest brings a whole line, which knows nothing of the link.
+  const lines = link.lines.length;
+  core.atInterest = undefined;
+  answer();
+  await settle();
+  assert.deepEqual(link.lines.slice(lines).map((l) => [l.whole, l.folders]), [[true, undefined], [false, { "/link": A }]]);
+  assert.deepEqual(link.folders, { "/link": A });
+  assert.deepEqual(held(link), inOrder(OF_A));
+});
+
 test("interests go one at a time, and of those that waited only the latest", async () => {
   const { core, open } = start();
   const window = open(A);
@@ -416,7 +438,7 @@ test("a window taken back is told how the feed is by then, whichever way it chan
   }
 });
 
-test("a line that can't be read is a break, and the windows are told what it was", async () => {
+test("a line that can't be read is a break, and the windows are told the kind of error and nothing of the line", async () => {
   const { core, hub } = start();
   const errors: string[] = [];
   hub.join((message) => {
@@ -425,10 +447,9 @@ test("a line that can't be read is a break, and the windows are told what it was
     }
   })({ kind: "hello", credential: "cred", shown: { workspace: A } });
   await settle();
-  core.sayText("{not json}\n");
+  core.sayText("said in confidence\n");
   await settle();
-  assert.equal(errors.length, 1);
-  assert.match(errors[0] ?? "", /SyntaxError/);
+  assert.deepEqual(errors, ["SyntaxError"]);
   assert.equal(core.opens.length, 2);
   assert.equal(core.open, 1);
 });
@@ -554,6 +575,23 @@ test("a window that keeps what it shows waits for a line that comes slowly", asy
   await settle();
   assert.equal(lines().length, 1);
   assert.equal(core.open, 1);
+});
+
+test("a window that keeps what it shows waits for a line that began in the same piece as the last one ended", async () => {
+  const { clock, core, hub, open } = start();
+  open(A);
+  await settle();
+  core.withheld = true;
+  core.quiet = true;
+  const lines = joined(hub, { workspace: B });
+  await settle();
+  const line = JSON.stringify({ kind: "commit", seq: 1, whole: true, put: { "session/b1": session("b1", B) } });
+  core.sayText(`{"kind":"beat"}\n${line.slice(0, 20)}`);
+  await clock.pass(5_000);
+  assert.equal(lines().length, 0, "it was given a line while its own was coming in");
+  core.sayText(`${line.slice(20)}\n`);
+  await settle();
+  assert.deepEqual(lines().map((l) => "session/b1" in (l.put ?? {})), [true]);
 });
 
 test("a window whose conversation never comes gets the rest", async () => {

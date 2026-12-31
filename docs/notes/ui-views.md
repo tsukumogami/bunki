@@ -1853,9 +1853,12 @@ two routes and their refusals.
 - Each window is asked every 5 seconds whether it's there. One that doesn't answer is
   named to bunki-core as silent, and dropped 30 seconds after its last answer.
 - A window can name its workspace by a link, and the entries name the folder. The hub
-  compares by the feed's `folders`, never by the window's own name alone, and passes each
-  window the folder of its own workspace. A line has it when it's whole or when the folder
-  is new, so a window keeps the last one it was given.
+  compares by the feed's `folders`, and by the window's own name only until the feed has
+  said that one's folder. It passes each window the folder of its own workspace. A whole
+  line has it when it's known, another line when it's new, so a window keeps the last one
+  it was given until a whole line comes without.
+- When a line can't be read, the windows' consoles get the name of the error alone: its
+  message can quote the line.
 - A window that already shows entries when it comes to a hub, or comes back to one, says
   so with `keeps`. It's sent nothing until the feed has brought what it shows, or for 2
   seconds after bunki-core took the interest, so that its rows don't go and come back.

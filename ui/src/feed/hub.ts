@@ -135,7 +135,7 @@ interface Feed {
   told: string | undefined;
   telling: boolean;
   tellAt: number;
-  // partial is set while a line has come in part.
+  // partial is set while the last line that began hasn't ended.
   partial: boolean;
   // shows are the windows whose entries it has brought, once whole is set.
   // coming are those of an interest on its way or just taken, whose entries
@@ -191,10 +191,13 @@ export class Hub {
     return (message) => this.said(window, message);
   }
 
-  // failed tells every window's console what went wrong.
+  // failed tells every window's console what kind of error it was. The error's
+  // own message can quote the line that couldn't be read, and so what a session
+  // said, which goes into no log.
   failed(error: unknown): void {
+    const text = error instanceof Error ? error.name : "an error without a name";
     for (const window of this.windows) {
-      window.send({ kind: "error", text: String(error) });
+      window.send({ kind: "error", text });
     }
   }
 
@@ -295,9 +298,9 @@ export class Hub {
   // read takes in a feed's lines until it ends. One that's no longer the
   // hub's feed is left alone.
   private async read(feed: Feed, windows: readonly ShownWindow[]): Promise<void> {
-    const arrived = (): void => {
+    const arrived = (partial: boolean): void => {
       feed.spoke = true;
-      feed.partial = true;
+      feed.partial = partial;
       feed.heard = this.clock.now();
     };
     const opened = await openFeed(this.fetchFn, feed.credential, windows, feed.controller.signal, arrived);
@@ -334,7 +337,6 @@ export class Hub {
   // take takes in a line. It's false when the line can't be, and then nothing
   // has changed and the feed has to be opened again.
   private take(feed: Feed, line: Line): boolean {
-    feed.partial = false;
     if (line.kind === "hello") {
       feed.id = line.feed;
       this.tell();
@@ -451,8 +453,8 @@ export class Hub {
     // a line of its own.
     const folder = this.folders[shown.workspace];
     const settled = folder !== undefined && (whole || folder !== window.folders[shown.workspace]);
-    if (settled) {
-      window.folders = { [shown.workspace]: folder };
+    if (whole || settled) {
+      window.folders = settled ? { [shown.workspace]: folder } : {};
     }
     if (whole || settled || drop.length + Object.keys(put).length + Object.keys(talks).length > 0) {
       const line: Line = { kind: "commit", seq: this.seq, whole, ...(settled && { folders: window.folders }), put, talks, drop };
