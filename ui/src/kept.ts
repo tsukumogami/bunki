@@ -70,7 +70,9 @@ export class Kept {
   // already is left alone, since the feed goes on showing it until bunki-core
   // has forgotten it; it's false then.
   // Still to do before the page uses it: it doesn't wait until a letter being
-  // composed in the box is done, as MessageBox does through Drafts.whenComposed.
+  // composed in the box is done, as MessageBox does through Drafts.whenComposed. And
+  // share keeps the last putIn when the next one is equal, while the box knows a
+  // new text by a new object.
   takeBack(id: string, message: Pick<Held, "id" | "text" | "sentence" | "detail" | "may_have_arrived">, ask: () => void): boolean {
     if (this.takenBack.has(message.id)) {
       return false;

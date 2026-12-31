@@ -1474,9 +1474,10 @@ When a message can't be delivered, read why in the window, with the text still t
 it wasn't sent when more than 128 KiB of text bunki handed back already waits for that session.
 When bunki can't tell whether niwa delivered it, or couldn't read niwa's answer, it says so, and
 whether to look at the conversation or the session list before sending it again. Once a session is
-marked gone, a line saying so replaces its message box, or stands over the field when something was typed there,
-which stays to be copied without the arrow, and a held message that couldn't go to it shows under the session list,
-with why and its text, until it's taken back.
+marked gone, a line saying so replaces its message box, or stands over the field when something was
+typed there or a message is on its way. What was typed stays to be copied, without the arrow. A held
+message that couldn't go to it shows under the session list, with why and its text, until it's taken
+back.
 
 - test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAMessageSentNow" 97b1ecf2ee76
 - test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAHeldMessage" 3c681e9d7baa

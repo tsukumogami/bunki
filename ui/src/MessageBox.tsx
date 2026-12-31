@@ -138,7 +138,7 @@ export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): 
 }
 
 // withText puts text taken back from a held message into the box, after
-// what the box already holds.
+// what the box already holds. That's for when no send is under way (handedBack).
 export function withText(current: string, text: string): string {
   if (text === "") {
     return current;
@@ -448,8 +448,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // A box that goes gets no word that its letter is done, so the texts that wait for
   // it go into the draft now. Otherwise a refused one would wait, and its send count
   // as unanswered, until the person typed in this session's box again or left it. The
-  // app draws a new box for each session. The two marks are cleared for a box that
-  // would be given another one, whose first key they'd hold up.
+  // app draws a new box for each session. The two marks are cleared in case
+  // a box is ever given another one: they say what its field is in the middle of.
   useEffect(
     () => () => {
       dead.current = false;

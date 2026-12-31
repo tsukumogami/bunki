@@ -4,15 +4,17 @@ import type { Notice } from "./MessageBox";
 // something else.
 export interface Draft {
   text: string;
-  // sending says a send hasn't answered yet, so nothing else is sent meanwhile.
+  // sending says a send hasn't answered yet, so the box sends nothing else meanwhile.
   sending: boolean;
   // onItsWay is what that send handed over, from the press until its answer. It
   // isn't in text: the box is empty after the press, and what it holds from then
   // on was typed since, or came back, whatever its words are.
   onItsWay?: OnItsWay | undefined;
-  // putIn is where the page last put a text in, in front of words the box held,
-  // so the box can keep the caret with its words. It's a new object each time, and
-  // stays until the next one.
+  // putIn is where the page last put a text in because of a send: in front of the
+  // typed words or, with none, after the messages handed back before it. The box
+  // moves the caret by it. A text that goes to the end with no send under way leaves
+  // it as it is, and the caret stays. It's a new object each time, by which the box
+  // knows a new text, and stays until the next one.
   putIn?: PutIn | undefined;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person

@@ -1252,13 +1252,17 @@ ones. So the order is the failed text, the handed-back ones as they came, the ty
 the start of the box: when the person has changed or deleted them meanwhile, their end can't
 be told from the typed words any more, and the next one goes in front of everything.
 When a text comes only after the send failed, it goes to the end, as at any other time.
-Nothing else is sent before the answer: Enter and the arrow do nothing and the words stay.
+The box sends nothing else before the answer: Enter and the arrow do nothing and the words stay.
 
 The caret and a selection stay with their words, since the draft says where a text was put
 in and how long it is (`putIn`): what was before that place stays, what was from there on
-moves with its words, and so does the place a long text is scrolled to. A caret at the end
-of the box stays at the end. Of a selection that has the new text come into its middle, only
-the later part stays selected, or the next key would take that text away. While an input method or a dead key composes a letter, a text that
+moves with its words, and so does the place a long text is scrolled to. During a send a
+caret at the end of the box stays at the end. With none under way the text goes after the
+caret's words, sets no `putIn`, and the caret stays where it is. Of a selection that has the
+new text come into its middle, only the later part stays selected, or the next key would take
+that text away.
+
+While an input method or a dead key composes a letter, a text that
 comes back waits (`whenComposed` in `drafts.ts`), and the send counts as unanswered until
 it's in.
 
