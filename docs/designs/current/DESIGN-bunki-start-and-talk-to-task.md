@@ -753,16 +753,17 @@ retask: busy, held-for-person, unknown-target, invalid-record,
 job-entry-gone, instance-gone, transcript-gone, options-drift,
 policy-tightened, concurrency, environment-unusable, build-forks,
 copy-left, copy-started, not-in-workspace, usage, failed), retask's
-copy-kept, which came with niwa v0.71.0, and wake-unconfirmed, woke-with-drift,
-stop-failed, settle-timeout and stray-session as niwa v0.73.0 gives them, to
+copy-kept, which came with niwa v0.71.0, wake-unconfirmed, woke-with-drift,
+stop-failed, settle-timeout and stray-session as niwa v0.73.0 gives them, and
+session-unplaced, which comes with tsukumogami/niwa#2253, to
 one sentence, and any other word to
 "niwa refused this request (reason: `<word>`)." niwa's `detail` is shown
 under the sentence as plain text, except for copy-left, copy-started and
 copy-kept: niwa may have delivered the message, and its detail tells a person
 to remove, stop or wake a session that can be the one the message went to.
-After wake-unconfirmed and woke-with-drift the message may have arrived too,
-and the detail stays. After stop-failed, settle-timeout and stray-session it
-wasn't sent.
+After wake-unconfirmed, woke-with-drift and session-unplaced the message may
+have arrived too, and the detail stays. After stop-failed, settle-timeout and
+stray-session it wasn't sent.
 
 **Held file.** `<data dir>/held/<task id>.json`:
 
