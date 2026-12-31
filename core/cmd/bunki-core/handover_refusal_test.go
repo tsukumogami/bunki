@@ -68,8 +68,9 @@ var handOverRefusals = []struct {
 
 const wakeUnconfirmed = "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first."
 
-// What niwa's session-unplaced refusal holds beside its reason and detail.
-// bunki shows none of it: the advice tells a person to stop a session.
+// The members planned for niwa's session-unplaced refusal beside its reason and
+// detail. bunki reads none of them, and the advice to stop a session must not
+// reach the page.
 const (
 	unplacedAdvice  = "Both may be working on the same task. Look at both in Claude Code now, and stop the one that shouldn't be there."
 	unplacedMembers = `,"session":"11111111-2222-4333-8444-555555555555"` +
@@ -89,7 +90,7 @@ func handOverRefusal(t *testing.T, word, detail string) string {
 }
 
 // withoutAdvice checks that doc, which bunki-core served the page, holds
-// neither niwa's advice nor the members beside it.
+// neither niwa's advice nor its list of the other sessions.
 func withoutAdvice(t *testing.T, name, doc string) {
 	t.Helper()
 	for _, part := range []string{unplacedAdvice, `"advice"`, `"other_sessions"`} {
