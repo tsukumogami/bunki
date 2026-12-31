@@ -139,7 +139,9 @@ var copied = map[string]bool{
 }
 
 // unconfirmed are the other retask reason words niwa gives after it tried to
-// wake the session with the message.
+// wake the session with the message. A new word after which the message may have
+// arrived belongs here too: may_have_arrived, the new listing right after it and
+// the reason kept when returned texts join all go by Unsure.
 var unconfirmed = map[string]bool{
 	"wake-unconfirmed": true,
 	"woke-with-drift":  true,

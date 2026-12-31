@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,8 +23,8 @@ const (
 // arrived says that niwa may have handed the message over. The details are
 // niwa's own, from internal/cli/testdata/retask_flagless in niwa, but for the
 // saved message's, which niwa has no golden file for: that one follows
-// internal/cli/retask.go. session-unplaced's is made up, since niwa printed the
-// word in no release yet when it was added here (tsukumogami/niwa#2253).
+// internal/cli/retask.go. session-unplaced's is the text planned for
+// tsukumogami/niwa#2253, which no niwa release prints yet.
 var handOverRefusals = []struct {
 	name, word, detail, sentence string
 	arrived                      bool
@@ -45,7 +46,7 @@ var handOverRefusals = []struct {
 	},
 	{
 		"session-unplaced", "session-unplaced",
-		"retask woke session 11111111-2222-4333-8444-555555555555 and found session 22222222 beside it, and can't tell which of them took the task." + niwaMayHaveActed,
+		"While retask woke session 11111111-2222-4333-8444-555555555555, session 22222222-2222-4222-8222-222222222222 (short id 22222222) appeared in the same instance, and niwa can't tell whether the wake started it. niwa left it running. Session 11111111-2222-4333-8444-555555555555 is not seen running. The task may have arrived, so don't send it again before you have looked at both.",
 		"niwa couldn't tell which session got your message. It may have arrived, and two sessions may now be working on it. Look at both before sending it again.", true,
 	},
 	{
@@ -67,9 +68,40 @@ var handOverRefusals = []struct {
 
 const wakeUnconfirmed = "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first."
 
+// What niwa's session-unplaced refusal holds beside its reason and detail.
+// bunki shows none of it: the advice tells a person to stop a session.
+const (
+	unplacedAdvice  = "Both may be working on the same task. Look at both in Claude Code now, and stop the one that shouldn't be there."
+	unplacedMembers = `,"session":"11111111-2222-4333-8444-555555555555"` +
+		`,"other_sessions":[{"session_id":"22222222-2222-4222-8222-222222222222","short_id":"22222222"}]` +
+		`,"advice":"` + unplacedAdvice + `"}`
+)
+
+// handOverRefusal is the document niwa prints for a refusal with word and
+// detail, with the further members session-unplaced has.
+func handOverRefusal(t *testing.T, word, detail string) string {
+	t.Helper()
+	doc := copyRefusal(t, word, detail)
+	if word == "session-unplaced" {
+		doc = strings.TrimSuffix(doc, "}") + unplacedMembers
+	}
+	return doc
+}
+
+// withoutAdvice checks that doc, which bunki-core served the page, holds
+// neither niwa's advice nor the members beside it.
+func withoutAdvice(t *testing.T, name, doc string) {
+	t.Helper()
+	for _, part := range []string{unplacedAdvice, `"advice"`, `"other_sessions"`} {
+		if strings.Contains(doc, part) {
+			t.Errorf("%s: the page is served %s: %s", name, part, doc)
+		}
+	}
+}
+
 // A message sent now that niwa refuses around the hand-over is answered with
 // that word's sentence, niwa's detail and whether it may have arrived, and
-// isn't sent again.
+// isn't sent again. niwa's advice reaches neither the answer nor the list.
 func TestHandOverRefusalOfAMessageSentNow(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -79,7 +111,7 @@ func TestHandOverRefusalOfAMessageSentNow(t *testing.T) {
 	cred := s.exchange(t)
 	id := s.taskID(t, cred)
 	for _, c := range handOverRefusals {
-		answerRetask(t, l, copyRefusal(t, c.word, c.detail), 1)
+		answerRetask(t, l, handOverRefusal(t, c.word, c.detail), 1)
 		got := s.message(t, cred, id, "heron", "now")
 		if got["result"] != "refused" || got["reason"] != c.word || got["sentence"] != c.sentence {
 			t.Errorf("%s: the send answered %v, want the sentence %q", c.name, got, c.sentence)
@@ -90,6 +122,16 @@ func TestHandOverRefusalOfAMessageSentNow(t *testing.T) {
 		if arrived, _ := got["may_have_arrived"].(bool); arrived != c.arrived {
 			t.Errorf("%s: may_have_arrived is %v, want %v", c.name, arrived, c.arrived)
 		}
+		answer, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		withoutAdvice(t, c.name, string(answer))
+		status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+		if status != 200 {
+			t.Errorf("%s: the list answered %d", c.name, status)
+		}
+		withoutAdvice(t, c.name, string(body))
 	}
 	if n := len(retasks(t, l)); n != len(handOverRefusals) {
 		t.Errorf("niwa was asked %d times for %d messages", n, len(handOverRefusals))
@@ -97,7 +139,7 @@ func TestHandOverRefusalOfAMessageSentNow(t *testing.T) {
 }
 
 // A held message niwa refuses around the hand-over is handed back with the
-// same, and the loop doesn't send it again.
+// same and without niwa's advice, and the loop doesn't send it again.
 func TestHandOverRefusalOfAHeldMessage(t *testing.T) {
 	layouts := make([]fixture.Layout, len(handOverRefusals))
 	// All the fixtures come first: a start replaces the PATH they build with.
@@ -106,7 +148,7 @@ func TestHandOverRefusalOfAHeldMessage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		answerRetask(t, l, copyRefusal(t, c.word, c.detail), 1)
+		answerRetask(t, l, handOverRefusal(t, c.word, c.detail), 1)
 		layouts[i] = l
 	}
 	// Every message is held before the first is waited for, so the loops'
@@ -131,6 +173,7 @@ func TestHandOverRefusalOfAHeldMessage(t *testing.T) {
 		if arrived := strings.Contains(string(body), `"may_have_arrived":true`); status != 200 || arrived != c.arrived {
 			t.Errorf("%s: the list answered %d and may_have_arrived %v, want %v", c.name, status, arrived, c.arrived)
 		}
+		withoutAdvice(t, c.name, string(body))
 	}
 	// The loop tries a waiting message again 5 seconds after its last try.
 	time.Sleep(7 * time.Second)

@@ -204,7 +204,10 @@ After `session-unplaced` (tsukumogami/niwa#2253) two sessions may be working on
 the message. The new listing shows the second one only if niwa has a session
 record of it, and a session that started beside the woken one may have none.
 niwa's detail, shown under the sentence, is then where a person finds it named.
-niwa printed the word in no release yet when bunki learned it.
+niwa's advice to stop a session is a member of its own, `advice`, which bunki
+doesn't show. bunki goes by the reason word, never by the text, which is in the
+plural when there are two or more other sessions. niwa printed the word in no
+release yet when bunki learned it.
 
 niwa's detail for the three copy words tells a person to remove, stop or wake a
 session, which can be the one the message went to (tsukumogami/niwa#1929), so
