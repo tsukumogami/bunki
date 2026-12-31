@@ -46,7 +46,7 @@ var handOverRefusals = []struct {
 	},
 	{
 		"session-unplaced", "session-unplaced",
-		"While retask woke session 11111111-2222-4333-8444-555555555555, session 22222222-2222-4222-8222-222222222222 (short id 22222222) appeared in the same instance, and niwa can't tell whether the wake started it. niwa left it running. Session 11111111-2222-4333-8444-555555555555 is not seen running. The task may have arrived, so don't send it again before you have looked at both.",
+		"While retask woke session 11111111-2222-4333-8444-555555555555, session 22222222-2222-4222-8222-222222222222 (short id 22222222) appeared in the same instance, and niwa can't tell whether the wake started it. niwa left it running. You'll find it under that short id in Claude Code's own list of sessions; a list made from niwa's records may not show it. Session 11111111-2222-4333-8444-555555555555 is not seen running. The task may have arrived, so don't send it again before you have looked at both.",
 		"niwa couldn't tell which session got your message. It may have arrived, and two sessions may now be working on it. Look at both before sending it again.", true,
 	},
 	{
