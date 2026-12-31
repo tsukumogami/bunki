@@ -267,6 +267,61 @@ func TestARaiserWhoseStopIsHeld(t *testing.T) {
 		c.wantByName("in all", raiser, 2)
 	})
 
+	// A read owed since the raiser's log moved waits while the stop is held. With no
+	// such move there's none, so it's the move that has it read.
+	for _, row := range []struct {
+		name  string
+		moves bool
+		want  int
+	}{
+		{"works again with a read owed", true, 2},
+		{"works again with none owed", false, 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c := start(t, raiser, busyRecord)
+			c.says(2, "s-b", idleRecord)
+			c.goes(time.Second)
+			if row.moves {
+				c.file(logOf(raiser), "another")
+			}
+			c.goes(time.Second)
+			c.wantByName("while the stop is held", raiser, 1)
+			c.wantRaiser("while the stop is held", "d-a", raiser, "1")
+			c.says(2, "s-b", busyRecord)
+			for range 3 * int(time.Second/Tick) {
+				c.goes(Tick)
+				if mark := c.entry("d-b").Mark; mark != pagedata.MarkWorking {
+					t.Fatalf("at work again, b is marked %q", mark)
+				}
+			}
+			c.wantByName("at work again", raiser, row.want)
+			c.wantRaiser("at work again", "d-a", raiser, fmt.Sprint(row.want))
+		})
+	}
+
+	// Once the mark shows without koto's answers, the stop's own wait may still be
+	// the raiser's. The read by name runs when that wait turns out to be another's.
+	t.Run("with a read owed and a koto slower than the mark waits", func(t *testing.T) {
+		c := start(t, "report-check", busyRecord)
+		release := c.koto.hold(waitRead)
+		defer release()
+		c.writes("s-b", asked("s-b", "p1", "Build it.")+says("s-b", "m1", "Built.")+turnEnd("s-b"))
+		c.says(2, "s-b", idleRecord)
+		c.goes(Tick)
+		c.file(logOf(raiser), "another")
+		until(c, pagedata.MarkWorking, func() {
+			c.wantByName("while b says Working", raiser, 1)
+			c.wantRaiser("while b says Working", "d-a", raiser, "1")
+		})
+		c.goes(time.Second)
+		c.wantByName("with the mark alone", raiser, 1)
+		c.wantRaiser("with the mark alone", "d-a", raiser, "none")
+		release()
+		c.goes(time.Second)
+		c.wantByName("with b's own wait there", raiser, 2)
+		c.wantRaiser("with b's own wait there", "d-a", raiser, "2")
+	})
+
 	t.Run("after a question, with no turn-end line", func(t *testing.T) {
 		c := start(t, raiser, questionRecord)
 		c.wantByName("at the question", raiser, 0)
