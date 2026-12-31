@@ -10,8 +10,9 @@ export interface Draft {
   // isn't in text: the box is empty after the press, and what it holds from then
   // on was typed since, or came back, whatever its words are.
   onItsWay?: OnItsWay | undefined;
-  // putIn says where a text was last put in, so the box can keep the caret with its
-  // words. It's a new object each time, and stays until the next one.
+  // putIn says where the page last put a text in during a send, so the box can keep
+  // the caret with its words. It's a new object each time, and stays until the next
+  // one.
   putIn?: PutIn | undefined;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person
