@@ -16,7 +16,8 @@ harness's `settings.json` and the workspace root's `.claude/settings.json` and
 `.claude/settings.local.json`, where niwa writes a workspace config's `[claude]
 plugins`, and from that `plugins` line itself in the root's
 `.niwa/workspace.toml` (an array on one line or several under `[claude]`, read
-in `core/internal/skills/config.go`), since niwa writes the root's settings only
+in `core/internal/skills/config.go`, which skips table headers and keys inside
+multi-line strings), since niwa writes the root's settings only
 when it makes or applies the workspace; a workspace made from the page names
 shirabe only when the make form's skills box asked for it, and where none is
 named the form offers only a plain request and a skill start is refused as

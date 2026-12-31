@@ -53,7 +53,7 @@ func configNames(root string) bool {
 	}
 	table := ""
 	for rest := string(data); rest != ""; {
-		line, after, _ := strings.Cut(rest, "\n")
+		line, after := configLine(rest)
 		line = strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(line, "["):
@@ -68,6 +68,54 @@ func configNames(root string) bool {
 		rest = after
 	}
 	return false
+}
+
+// configLine splits at the first line end outside a string. A table or key
+// in a quoted example belongs to that string, even at the start of a line.
+func configLine(text string) (string, string) {
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '\n':
+			return text[:i], text[i+1:]
+		case '#':
+			_, after, _ := strings.Cut(text[i:], "\n")
+			return text[:i], after
+		case '"', '\'':
+			n := quotedLength(text[i:])
+			if n == 0 {
+				return "", "" // No reliable start for the next line.
+			}
+			i += n - 1
+		}
+	}
+	return text, ""
+}
+
+// quotedLength counts a TOML string including its quotes, or returns zero
+// if it can't find the end. Only double-quoted strings use backslash escapes.
+func quotedLength(text string) int {
+	quotes := text[:1]
+	if strings.HasPrefix(text, "\"\"\"") || strings.HasPrefix(text, "'''") {
+		quotes = text[:3]
+	}
+	for i := len(quotes); i < len(text); i++ {
+		switch {
+		case text[i] == '\\' && text[0] == '"' && i+1 < len(text) && text[i+1] != '\n':
+			i++
+		case text[i] == '\n' && len(quotes) == 1:
+			return 0
+		case strings.HasPrefix(text[i:], quotes):
+			end := i + len(quotes)
+			// One or two quotes may sit just before the closing triple.
+			if len(quotes) == 3 {
+				for end < len(text) && end < i+5 && text[end] == text[0] {
+					end++
+				}
+			}
+			return end
+		}
+	}
+	return 0
 }
 
 // arrayNames reports whether the plugins array text starts with names
