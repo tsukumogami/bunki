@@ -212,7 +212,7 @@ A Copy the person scrolls into view takes a press at once. Copy in the hand-off 
 guarded wherever the notice stands: `HandOffNotice` gives it a name of its own when it's
 given none.
 
-The message box's arrow (`arrow:` and the session's id) is guarded only as it arrives,
+The message box's arrow (`arrow:`, the session's id and a count) is guarded only as it arrives,
 since a session's draft is in the box as soon as the session opens, and the second click
 of a double-click would send it half written. When it moves, as with a window
 that gets another size, it takes a press at once: a send that did nothing would be
@@ -224,6 +224,14 @@ too. So a session opened from the list takes a click on the arrow at once.
 Only a pointer's press waits for the arrow, no key and no screen reader, and one that's dropped
 leaves the draft and the focus as they were. "Earlier messages" has no guard: a stray
 press only brings in earlier messages.
+
+The count in the arrow's name goes up each time the page puts a text into the box
+(`puts` in `MessageBox.tsx`), so the arrow counts as new then and waits 700 ms wherever the
+pointer is. A press that began before is dropped too. It would send words the person hasn't
+seen: a click on the arrow ends a letter that's being composed, and a text that waited for
+the letter goes into the box between the press and its release. The same wait keeps the
+second click of a double-click on the arrow from sending a text again that was refused in
+between. Typing, emptying the box and sending don't change the count.
 
 The three buttons under a waiting message ("Interrupt and send now", "Decline and send",
 "Withdraw") wait whenever they appear or move. Their keys name what they do, the
@@ -1226,16 +1234,56 @@ pane close the menu as they come, since the menu would lie under them (`ui/src/c
 and not sent in its message box until the page is loaded again or its
 credential is refused, as after a bunki-core restart: `App.tsx` holds every
 session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
-its own. A draft is the text, whether its send is still unanswered, and the
-warnings that belong to the text, such as why bunki handed it back. So the text
-comes back with them, and a session opened again during its send doesn't offer
-the text a second time. Emptying the box drops its warnings, and so does
+its own. A draft is the text, the text of a send still unanswered (`onItsWay`),
+and the warnings that belong to the text, such as why bunki handed it back.
+
+The box is empty from the press on, and the focus goes from the arrow to the field. While
+the arrow is off it lets a press through to the place under it, so the second press of a
+double click leaves the focus there too. So does any press on the arrow while it's off,
+as with an empty box, and any press in the box beside its text and buttons; neither scrolls
+the page to the field, since both go through `toField`, which every other way of giving the field
+the focus from this box uses too (`preventScroll`). When no answer has come half a second after the
+press (`LINE_AFTER_MS`), "Sending: " and the text stand over the field until it does, where
+"Sent: " and the text do afterwards. Before that the text is in neither place, on purpose:
+most answers come within a few frames, and a line that comes and goes that fast moves the
+conversation twice and can leave it off its end. The draft keeps the text from the press
+on, and a screen reader hears "Sending" from the press on too. That holds for every kind of
+send, since the session can turn busy, or stop being busy, after the page last read it.
+
+Whatever is typed from the press on is new, also the same words again. So no comparison of
+texts decides what's in the box: a message that was delivered or held changes nothing there
+(`answered` in `MessageBox.tsx`). Any other answer, a refused credential too, puts the sent text in front of what was typed
+since, a blank line between, or alone into an empty box or one that holds only white
+space. A held message handed back during the send goes in front of the typed text as
+well (`handedBack`), and one that comes back later in the same send goes after the earlier
+ones. So the order is the failed text, the handed-back ones as they came, the typed one.
+`onItsWay.back` holds the handed-back ones for that, until the answer. It's compared with
+the start of the box: when the person has changed or deleted them meanwhile, their end can't
+be told from the typed words any more, so the next one goes in front of everything, and `back`
+starts again with it.
+When a text comes only after the send failed, it goes to the end, as at any other time.
+The box sends nothing else before the answer: Enter and the arrow do nothing and the words stay.
+
+The caret and a selection stay with their words, since the draft says where a text was put
+in and how long it is (`putIn`): what was before that place stays, what was from there on
+moves with its words, and so does the place a long text is scrolled to. During a send a
+caret at the end of the box stays at the end. With none under way the text goes after the
+caret's words, sets no `putIn`, and the caret stays where it is. Of a selection that has the
+new text come into its middle, only the later part stays selected, or the next key would take
+that text away.
+
+While an input method or a dead key composes a letter, a text that
+comes back waits (`whenComposed` in `drafts.ts`), and the send counts as unanswered until
+it's in. The wait also ends when the field goes, as with a session that's gone while its box is empty.
+
+Emptying the box drops its warnings, and so does
 pressing Send, which the person does having read them: a send that then fails
 puts its own there. A warning that the message may have arrived is the
 exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
-refusal or handed-back message with `may_have_arrived`. It stays through Send,
-above the next refusal, because that refusal's "wasn't sent" is only about the
-last try. When both say the same sentence, only the last one shows. When the
+refusal or handed-back message with `may_have_arrived`. It goes with
+the text through Send, shows during the whole send, also when the person empties the box
+meanwhile, and its short line stands above the next refusal, because that refusal's "wasn't sent" is only
+about the last try. When both say the same sentence, only the last one shows. When the
 text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
 comes back with it when the person withdraws the message or niwa refuses it.
 bunki-core can keep two messages of a session, and joins returned texts under a
@@ -1245,7 +1293,7 @@ didn't see, only the same text held again brings it back. Emptying the box drops
 only the warnings in the box, not a held text's. Both kinds go, as every draft
 does, when the page is loaded again: a message held before that comes back
 without its warning.
-After emptying the box nothing on the page says so any more, though niwa's
+After emptying the box, unless a send is under way, nothing on the page says so any more, though niwa's
 `wake-unconfirmed` can mean the message still arrives when the session next
 starts. Answers write to the draft of the session they were asked
 for, whichever is open; `ui/test/drafts.test.tsx` covers that. Notices about a

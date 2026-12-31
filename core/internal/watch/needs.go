@@ -181,7 +181,7 @@ func (l *Loop) followNeeds(parents map[string]string) {
 			}
 			has.shown, has.members = shown, tree.Members
 			for _, id := range tree.Members {
-				if s := at[id].Session.SessionID; s != "" && k.states[s] == "stopped" && k.moved[s] > has.moves {
+				if s := at[id].Session.SessionID; s != "" && k.told[s] == "stopped" && k.halted[s] > has.moves {
 					has.stopped = l.now()
 				}
 				if top := was[id]; top != "" && top != tree.Top {

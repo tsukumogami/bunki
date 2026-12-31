@@ -178,8 +178,7 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 		})
 	}
 	t.Run("a configuration file that's a link", testLinkedConfig)
-	t.Run("a session with a mode stops", testStopSigns)
-	t.Run("a session with a mode stops while the look hangs", testStopWhileHung)
+	t.Run("a session leaves a request while the look hangs", testRequestLeftWhileHung)
 	t.Run("a session's process ends", testEndSigns)
 	t.Run("a session's process ends as the folder of the records goes", testEndWithNoFolder)
 	t.Run("two sessions' processes end together", testEndTogether)
@@ -255,53 +254,6 @@ func (c *signing) held(id string) tasks.Session {
 		}
 	}
 	return tasks.Session{}
-}
-
-// A stop runs the listing when niwa holds the session's mode, once, though the
-// mark is unknown for a while before it, as when the record is half written. One
-// of a session with no mode doesn't.
-func testStopSigns(t *testing.T) {
-	c := newSigning(t)
-	c.lists(func(res *tasks.SourceResult) { res.Sessions[0].NiwaMode = "auto" })
-	c.touch(".niwa/sessions")
-	c.passes(5 * time.Second)
-	c.wantRuns("with a mode set", 2, 1)
-
-	c.says(1, "s-a", busyRecord)
-	c.says(2, "s-b", busyRecord)
-	c.passes(time.Minute)
-	c.wantMark("while it works", "d-a", pagedata.MarkWorking)
-	c.wantRuns("while both work", 2, 1)
-
-	c.says(2, "s-b", idleRecord)
-	c.passes(time.Minute)
-	c.wantMark("once it stopped", "d-b", pagedata.MarkYourTurn)
-	c.wantRuns("once the one with no mode stopped", 2, 1)
-
-	used := c.now()
-	c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Activity = tasks.Activity{Known: true, At: &used} })
-	file(t, filepath.Join(c.HarnessHome, "sessions", "1.json"), `{"pid":`, c.now())
-	c.passes(10 * time.Second)
-	c.wantMark("while its record is half written", "d-a", pagedata.MarkUnknown)
-	c.wantRuns("while its record is half written", 2, 1)
-	// A question shows at once, while an idle session goes on as working for a few
-	// seconds, which would show the stop without the mark from before.
-	c.says(1, "s-a", questionRecord)
-	c.passes(5 * time.Second)
-	if at := c.held("d-a").Activity.At; at == nil || !at.Equal(used) {
-		t.Errorf("5 seconds after it stopped, it was last used at %v, want %v", at, used)
-	}
-	c.passes(10 * time.Minute)
-	c.wantRuns("once the one with a mode stopped", 3, 1)
-
-	c.says(1, "s-a", idleRecord)
-	c.passes(time.Minute)
-	c.wantMark("once it's idle", "d-a", pagedata.MarkYourTurn)
-	c.wantRuns("once it went on for a few seconds and stopped", 4, 1)
-	c.says(1, "s-a", questionRecord)
-	c.passes(time.Minute)
-	c.wantMark("once it asks again", "d-a", pagedata.MarkWaiting)
-	c.wantRuns("from one stop to another", 4, 1)
 }
 
 // ends has the processes with these numbers end. The scripted niwa then counts their

@@ -181,21 +181,33 @@ func (m Mode) doc(niwa NiwaFacts, now time.Time) pagedata.ModeDoc {
 // it says no-record. Whatever else could change the answer is written to koto's
 // files.
 func (m Mode) At(niwa NiwaFacts, now time.Time) pagedata.ModeDoc {
-	if m.interactive && (m.because == becauseLease || m.because == becauseActivity) {
-		var until time.Time
-		if !m.active.IsZero() {
-			until = m.active.Add(PersonWindow)
-		}
-		for _, end := range m.leases {
-			if end.After(until) {
-				until = end
-			}
-		}
-		if !until.IsZero() && !now.Before(until) {
-			m.interactive, m.because = !m.recorded, becauseNoRecord
+	return m.at(now).doc(niwa, now)
+}
+
+// ByNiwa reports whether what At says at now rests on niwa's facts.
+func (m Mode) ByNiwa(now time.Time) bool {
+	m = m.at(now)
+	return m.interactive && m.because == becauseNoRecord
+}
+
+// at is m with the leases and the person's use that have ended by now taken out.
+func (m Mode) at(now time.Time) Mode {
+	if !m.interactive || m.because != becauseLease && m.because != becauseActivity {
+		return m
+	}
+	var until time.Time
+	if !m.active.IsZero() {
+		until = m.active.Add(PersonWindow)
+	}
+	for _, end := range m.leases {
+		if end.After(until) {
+			until = end
 		}
 	}
-	return m.doc(niwa, now)
+	if !until.IsZero() && !now.Before(until) {
+		m.interactive, m.because = !m.recorded, becauseNoRecord
+	}
+	return m
 }
 
 // leaseKind is the kind koto gives a lease a program takes, as bunki's is.

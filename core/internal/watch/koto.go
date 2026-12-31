@@ -14,6 +14,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/lineage"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/steps"
@@ -89,12 +90,22 @@ type kotoState struct {
 	// look.
 	said map[string]said
 
-	// states are how each listed session was last found, by the harness's id.
+	// states are how each listed session was last found, by the harness's id, one
+	// whose stop is held as stopped.
 	// moves counts the times one changed, and moved is the count at each
 	// one's last.
 	states map[string]string
 	moves  int
 	moved  map[string]int
+
+	// told are the states the entries show, in which a held stop isn't one yet, and
+	// halted is the count of moves when one last came to be stopped there.
+	told   map[string]string
+	halted map[string]int
+
+	// modes are what koto last answered of each session's mode, by the harness's
+	// id.
+	modes map[string]waits.Mode
 
 	// filling is how many reads of each kind run that no sign asked for.
 	filling [kinds]int
@@ -162,6 +173,11 @@ type stop struct {
 	record said
 	job    job
 
+	// mark is what the last look found it with, a held stop as one at its turn, and
+	// since when the first did.
+	mark  string
+	since time.Time
+
 	wait reading
 
 	// answered is set once answer is there.
@@ -176,6 +192,10 @@ type stop struct {
 	known bool
 	value waits.Mode
 	shown pagedata.ModeDoc
+
+	// prompted is when the session's newest prompt was sent, as of the last read
+	// of a mode niwa has a say in.
+	prompted time.Time
 
 	// What the last look at the session's koto files found: the wait pointer,
 	// the log of the koto session logOf, and the mode on the newest anchor.
@@ -242,7 +262,7 @@ func (l *Loop) SetKoto(k Koto) {
 	defer l.mu.Unlock()
 	l.koto = kotoState{
 		Koto: k, stops: map[string]*stop{},
-		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{},
+		states: map[string]string{}, moved: map[string]int{}, halted: map[string]int{}, modes: map[string]waits.Mode{}, leased: map[string]waits.Mode{},
 		ends: map[string]map[kotorun.Holder]time.Time{}, glances: make(chan struct{}, 4),
 		needs: needsState{placed: map[string][]lineage.Tree{}, trees: map[string]*needTree{}}, raisers: map[raiserOf]*raiser{},
 		steps: map[string]*stepsOf{}, folder: steps.Folder,
@@ -366,11 +386,13 @@ func (l *Loop) follow() {
 		if st, ok := l.statuses[id]; ok && st.session == session {
 			mark = st.mark.Mark
 		}
+		unknown := mark == pagedata.MarkUnknown
+		mark, stopped := l.shownStop(id, mark)
 		before := k.states[session]
 		state := before
-		if mark != pagedata.MarkUnknown {
+		if !unknown {
 			state = mark
-			if waits.Stopped(mark) {
+			if stopped {
 				state = "stopped"
 			}
 		}
@@ -386,13 +408,13 @@ func (l *Loop) follow() {
 		if _, kept := l.shows(t.Entry.WorkspaceRoot, id); !kept {
 			continue
 		}
-		if s := k.stops[id]; mark == pagedata.MarkUnknown && s != nil && s.task.Session.SessionID == session {
+		if s := k.stops[id]; unknown && s != nil && s.task.Session.SessionID == session {
 			// A look that failed says nothing of the session, so what koto
 			// answered stands, until a look that says it works again.
 			stood[id], s.task = true, t
 			continue
 		}
-		if !waits.Stopped(mark) {
+		if !stopped {
 			continue
 		}
 		stood[id] = true
@@ -400,15 +422,15 @@ func (l *Loop) follow() {
 		s := k.stops[id]
 		if s == nil || s.task.Session.SessionID != session {
 			s.end()
-			s = &stop{anchor: 1, record: record, job: j}
+			s = &stop{anchor: 1, record: record, job: j, mark: mark, since: l.now()}
 			s.id, s.named = waits.HarnessOf(t)
-			s.fresh = before != "" && before != state
+			s.fresh = l.held(id) != nil || before != "" && before != state
 			s.wait.due, s.wait.first = true, s.fresh
 			k.stops[id] = s
-		} else if s.record.text != record.text || s.job.there != j.there || string(s.job.data) != string(j.data) {
+		} else if (s.record.text != record.text || s.job.there != j.there || string(s.job.data) != string(j.data)) && !l.stopping(s, mark) {
 			s.wait.sign()
 		}
-		s.task, s.record, s.job = t, record, j
+		s.task, s.record, s.job, s.mark = t, record, j, mark
 		moded := k.Modes != nil && mark == pagedata.MarkYourTurn && s.answered && s.answer.Unarmed()
 		if moded != s.moded {
 			s.mode.drop()
@@ -432,6 +454,14 @@ func (l *Loop) follow() {
 	if len(k.stops)+len(k.raisers) == 0 {
 		clear(k.moved)
 	}
+}
+
+// stopping says whether what the harness writes of s is still the end of the turn
+// it stopped with: it goes on writing the status record and the job state for a
+// moment. koto reads neither, so they give its wait no other answer, and what koto
+// itself writes has signs of its own. The Loop's lock is held.
+func (l *Loop) stopping(s *stop, mark string) bool {
+	return s.fresh && s.mark == mark && (l.held(s.task.Entry.ID) != nil || l.now().Sub(s.since) < marks.IdleSettle)
 }
 
 // end lets go of a stop's reads.
@@ -467,6 +497,10 @@ func (l *Loop) describeKoto(e *store.Session, t tasks.Task) {
 	if s.known {
 		s.shown = s.value.At(niwaFacts(t), l.now())
 	}
+	if l.holds[e.ID] != nil {
+		e.WaitAnswer = nil // Until all of it can be told.
+		return
+	}
 	switch {
 	case !s.moded:
 	case late || s.mode.failed:
@@ -495,6 +529,9 @@ func (l *Loop) kotoLate() bool {
 func (l *Loop) kotoJumped(now time.Time) {
 	k := &l.koto
 	for _, s := range k.stops {
+		if s.since.After(now) {
+			s.since = now
+		}
 		s.wait.jumped(now)
 		s.mode.jumped(now)
 	}
@@ -578,19 +615,25 @@ func (r *reading) moved(answer waits.Answer, k *kotoState, now time.Time) bool {
 // owed is a read that's owed, and what starts it.
 type owed struct {
 	*reading
-	start func()
+	start  func()
+	urgent bool
 }
 
 // startReads starts the reads that are owed for what a window shows, as far as
 // there are slots: the stopped sessions' and then the raisers', each in its own
-// order. One that has waited for turnAfter goes before all of them, the longest
-// wait first, or sessions whose logs keep moving would have every slot of a slow
-// koto. The Loop's lock is held.
+// order. An urgent one goes before all others. After those comes one that has
+// waited for turnAfter, the longest wait first, or sessions whose logs keep moving
+// would have every slot of a slow koto. The Loop's lock is held.
 func (l *Loop) startReads(now time.Time) {
 	order := append(l.owedStops(now), l.owedRaisers(now)...)
 	late := func(r owed) bool { return now.Sub(r.since) >= turnAfter }
 	slices.SortStableFunc(order, func(a, b owed) int {
 		switch {
+		case a.urgent != b.urgent:
+			if a.urgent {
+				return -1
+			}
+			return 1
 		case late(a) && late(b):
 			return a.since.Compare(b.since)
 		case late(a):
@@ -634,10 +677,10 @@ func (l *Loop) owedStops(now time.Time) []owed {
 		shown, _ := l.shows(s.task.Entry.WorkspaceRoot, s.task.Entry.ID)
 		shown = shown && s.named
 		if s.wait.waits(now, shown && !k.tooOld) {
-			order = append(order, of{owed{&s.wait, func() { l.readWait(s) }}, s})
+			order = append(order, of{owed{&s.wait, func() { l.readWait(s) }, l.urgent(s, &s.wait)}, s})
 		}
 		if s.mode.waits(now, shown && s.moded && (s.mode.due || !k.tooOld)) {
-			order = append(order, of{owed{&s.mode, func() { l.readMode(s) }}, s})
+			order = append(order, of{owed{&s.mode, func() { l.readMode(s) }, l.urgent(s, &s.mode)}, s})
 		}
 	}
 	slices.SortFunc(order, func(a, b of) int {
@@ -703,12 +746,25 @@ func (l *Loop) readWait(s *stop) {
 }
 
 func (l *Loop) readMode(s *stop) {
-	koto, id := l.koto.Koto, s.id
+	koto, id, t := l.koto.Koto, s.id, s.task
 	l.startRead(&s.mode, modeRead, koto.ModeSlots, func(ctx context.Context) func() bool {
+		began := l.now()
 		value, ok := waits.RunMode(ctx, koto.Modes, id)
+		var prompted time.Time
+		if ok && t.Session.NiwaMode == niwaAuto && l.Status != nil && l.Status.LastPrompt != nil {
+			var err error
+			if prompted, err = l.Status.LastPrompt(t); err != nil {
+				prompted = began // It may have come at any time until now.
+			}
+		}
 		return func() bool {
 			if ok {
-				s.known, s.value = true, value
+				// The clock may have been set back since the prompt.
+				if now := l.now(); prompted.After(now) {
+					prompted = now
+				}
+				s.known, s.value, s.prompted = true, value, prompted
+				l.koto.modes[id.Arg()] = value
 				l.koto.leaseEnds(id.Arg(), value)
 			}
 			return ok
@@ -763,6 +819,9 @@ func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ct
 				r.due = true
 			}
 			l.publish()
+			if len(l.holds) > 0 && !l.kotoLate() {
+				l.startReads(l.now()) // A held stop's next read doesn't wait for a tick.
+			}
 		}()
 		keep = read(ctx)
 	}()

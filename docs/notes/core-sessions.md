@@ -16,7 +16,8 @@ harness's `settings.json` and the workspace root's `.claude/settings.json` and
 `.claude/settings.local.json`, where niwa writes a workspace config's `[claude]
 plugins`, and from that `plugins` line itself in the root's
 `.niwa/workspace.toml` (an array on one line or several under `[claude]`, read
-in `core/internal/skills/config.go`), since niwa writes the root's settings only
+in `core/internal/skills/config.go`, which skips table headers and keys inside
+multi-line strings), since niwa writes the root's settings only
 when it makes or applies the workspace; a workspace made from the page names
 shirabe only when the make form's skills box asked for it, and where none is
 named the form offers only a plain request and a skill start is refused as
@@ -638,7 +639,9 @@ two in every case the tests of the route's items and permission lines read.
   made anything, so a window that starts in that turn keeps it.
 - A closing message is read once per stop: while the mark is `your_turn` and the
   record's `statusUpdatedAt` is the same, since a whole turn can pass between two
-  looks. When the record had no turn-end line, it's looked at once a second and
+  looks. While the stop is held ([core-marks.md](core-marks.md#a-stop-is-shown-whole))
+  its record is looked at each tick, and read once more when the turn-end line is seen.
+  When the record had no turn-end line, it's looked at once a second and
   read again when it moved. The message is the last turn's own; a turn that ended
   without one has none.
 
@@ -761,8 +764,15 @@ a second the loop looks at:
   came, went or names the session differently: niwa goes by a session's job when it
   says whether the session is there. A session whose last status record goes has one
   run too, whatever its mark was, as an extra look at the point where most sessions
-  change. So does one that stops after working when niwa holds its mode: when a person
-  last used it, which its mode goes by, has no file of its own bunki looks at.
+  change.
+- The turns of a session a window shows, when niwa holds its mode as `auto` and koto's
+  last answer left the mode to niwa's facts, or koto hasn't been asked. When a person
+  last used it, which its mode then goes by, has no file of its own bunki looks at.
+  So the start of a turn, and leaving a permission request, a question or a dialog,
+  have the sessions listed (`signTurn` in `core/internal/watch/stops.go`). A stop
+  whose mode rests on niwa's facts goes by the last listing when that began after
+  both the newest prompt in the conversation record and the last time the session
+  left one of those, and has one run when none did.
 - Whether niwa's answer goes with those files, for a session with no process. One
   niwa counted as there with no job state left ended before the first look at it.
   One niwa couldn't tell of has a job state that can be read by now, or none any
@@ -775,7 +785,7 @@ been idle for a day, but bunki shows those as Can't tell whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. A person's use of a
 session that no look saw working, as when a second question follows the first
-within a second, counts from the next stop on. And a session
+within a second, counts from its next turn on. And a session
 niwa couldn't tell of twice, since its job's folder was still there at the second
 listing, stays Can't tell until the next one that something else runs: bunki looks at
 the job's state file, not at the folder. The same holds when niwa couldn't tell

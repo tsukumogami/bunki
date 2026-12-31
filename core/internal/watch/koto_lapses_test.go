@@ -254,8 +254,8 @@ func TestOneReadForEachLapse(t *testing.T) {
 			c.step(5*time.Second, false)
 			c.takes("/ws")
 			c.step(5*time.Second, false)
-			c.says(1, "s-a", idleRecord) // It counts as stopped 3 seconds later.
-		}, "13s x1, 2m5s x1"},
+			c.says(1, "s-a", idleRecord) // koto is asked while the stop is held.
+		}, "10s x1, 2m5s x1"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			c := newLapsing(t, false)
