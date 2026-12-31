@@ -323,8 +323,9 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // of stays known, since its click comes after that, and a click on a
     // choice's label makes a second one, on the choice. It goes as the card next
     // moves, and a space also at the next press on the card. Enter and an arrow
-    // key click as they go down, so they go as they're let go of.
-    const marks = new Map<string, { held: boolean; early: boolean }>();
+    // key click as they go down, so they go as they're let go of. on is what a
+    // pointer pressed.
+    const marks = new Map<string, { held: boolean; early: boolean; on?: Node }>();
     // typed is the key that a click with a number below zero is taken to come
     // from, a script's click too: whichever came last of a space let go of and
     // of Enter or an arrow key gone down. pointed is the pointer that last
@@ -335,10 +336,15 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // the last one came that wasn't early. Neither is set without arrows.
     let byArrow = false;
     let arrowed = -Infinity;
-    // from is what had the focus before a pointer's press, which moves it. It's
-    // null once a key is pressed on the card, which leaves the focus alone, and
-    // once Tab moves it.
+    // from is what had the focus before a pointer's press, which moves it. Most
+    // keys leave the focus alone, Shift too, and don't change it. It's null once
+    // Tab moves the focus, and once a key is pressed in the answer field, where
+    // the person types.
     let from: HTMLElement | null = null;
+    // pressed says a pointer still held went down on el or on something in it,
+    // so the focus on el is that press's doing. An arrow key on a choice moves it
+    // on to another one, which no pointer pressed.
+    const pressed = (el: Node) => Array.from(marks.values()).some(({ held, on }) => held && on !== undefined && el.contains(on));
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
     // dropped. The focus it brought to the card goes back to the text field it
@@ -356,11 +362,8 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
           marks.delete(by);
         }
       }
-      if (marks.get(pointed)?.held !== true) {
-        return;
-      }
       const on = document.activeElement as HTMLElement | null;
-      if (from === null || on === null || on === from || !place.contains(on)) {
+      if (from === null || on === null || on === from || !place.contains(on) || !pressed(on)) {
         return;
       }
       if (from.localName === "textarea" || from.localName === "input") {
@@ -562,19 +565,30 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         e.preventDefault();
       }
       const by = madeWith(e);
-      from = null;
       if (marks.get(" ")?.held === false) {
         marks.delete(" ");
       }
-      // Typed in a text box, Enter and a space click nothing.
-      const clicks = byArrow || ((by === "Enter" || by === " ") && (e.target as HTMLElement).localName !== "textarea");
       if (e.type === "pointerdown") {
         pointed = by;
         typed = "";
-        from = document.activeElement as HTMLElement | null;
-      } else if (!clicks) {
+        // With another pointer still held on the card, such as a mouse as a
+        // finger comes down, the focus may be where that one brought it.
+        const at = document.activeElement as HTMLElement | null;
+        if (from === null || at === null || !pressed(at)) {
+          from = at;
+        }
+        marks.set(by, { held: true, early, on: e.target as Node });
         return;
-      } else if (by !== " ") {
+      }
+      // Typed in a text box, Enter and a space click nothing.
+      const typing = (e.target as HTMLElement).localName === "textarea";
+      if (typing) {
+        from = null;
+      }
+      if (!byArrow && (typing || (by !== "Enter" && by !== " "))) {
+        return;
+      }
+      if (by !== " ") {
         typed = by;
       }
       marks.set(by, { held: true, early });

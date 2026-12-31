@@ -3791,6 +3791,20 @@ for (const name of ["Send answer", "Dismiss"] as const) {
   });
 }
 
+test("a mouse held in a question's answer field, then a key typed there: the focus stays there as the card moves", async (t) => {
+  withFocus(t);
+  await asked(t, async (page) => {
+    page.now += LATER;
+    dom.document.activeElement = dom.document.createElement("textarea");
+    const field = page.all((e) => e.localName === "textarea" && e.getAttribute("id") !== "message-text", "own answer");
+    await page.send(field, ["pointerdown", "mousedown"], {});
+    field.focus();
+    await page.send(field, ["keydown", "keyup"], { key: "a" });
+    await page.shifted(40);
+    assert.ok(dom.document.activeElement === field);
+  });
+});
+
 test("a mouse held on a question's choice, then an arrow key to the next one: the focus stays there as the card moves", async (t) => {
   withFocus(t);
   await asked(t, async (page, _core, radios) => {
