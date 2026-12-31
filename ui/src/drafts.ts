@@ -41,8 +41,8 @@ export interface OnItsWay {
   back?: string | undefined;
 }
 
-// PutIn is a text the page put into the box: length characters, from the place at
-// of the text the box held before.
+// PutIn is a text the page put into the box: at is its place in the text the box held
+// before, and length is how much longer the box's text got.
 export interface PutIn {
   at: number;
   length: number;

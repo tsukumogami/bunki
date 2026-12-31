@@ -1238,7 +1238,7 @@ for (const [how, start, letGo] of [
   });
 }
 
-test("a text that waits for a dead key's letter comes back when the session is gone and its empty field with it", async (t) => {
+test("a text handed back after a dead key's empty field went with its session comes in at once", async (t) => {
   const core = new Core();
   await withPage(t, core, async (root) => {
     await open(root, "a");
@@ -1250,6 +1250,24 @@ test("a text that waits for a dead key's letter comes back when the session is g
     await poll(t);
     assert.equal(box(root), undefined, "an empty box of a gone session has no field");
     await back.answer();
+    assert.equal(boxText(root), "kestrel");
+    assert.equal(warnings(root), 1);
+  });
+});
+
+test("a text that waits for a dead key's letter comes back when the session is gone and its empty field with it", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    const back = heldUp();
+    core.takeOut = back.until;
+    await handBack(t, core, "kestrel");
+    await dispatch(box(root), new FakeEvent("keydown", { key: "Dead" }));
+    await back.answer();
+    assert.equal(boxText(root), "", "the text waits for the letter");
+    core.marks = { a: "gone" };
+    await poll(t);
+    await moment();
     assert.equal(boxText(root), "kestrel");
     assert.equal(warnings(root), 1);
   });

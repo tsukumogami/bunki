@@ -1924,15 +1924,34 @@ test("the second click of a double-click on the arrow doesn't send a text again 
   await withPage(t, async (page) => {
     page.refuses = true;
     await openWithDraft(page);
-    await page.pressArrow("a click");
-    assert.deepEqual(page.posts, [DRAFT]);
-    assert.equal(page.text(), DRAFT, "the refused text is back");
+    // Each refusal in the same box holds the arrow anew.
+    for (const sent of [[DRAFT], [DRAFT, DRAFT], [DRAFT, DRAFT, DRAFT]]) {
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, sent, "the first click");
+      assert.equal(page.text(), DRAFT, "the refused text is back");
+      page.now += 180;
+      await page.pressArrow("a click");
+      assert.deepEqual(page.posts, sent, "the second click");
+      page.now += SETTLED;
+    }
+  });
+});
+
+test("a click on the arrow right after a waiting message is withdrawn doesn't send its text", async (t) => {
+  await withPage(t, async (page) => {
+    await openWithDraft(page);
+    page.tasks = page.tasks.map((one) => (one.id === "one" ? { ...one, held: WAITING } : one));
+    await page.refresh();
+    page.now += 5000;
+    await page.press(page.find((e) => e.getAttribute("data-settles")?.startsWith("withdraw:") === true)[0] as FakeElement, "a click");
+    const both = `${DRAFT}\n\n${WAITING.text}`;
+    assert.equal(page.text(), both, "the withdrawn text is in");
     page.now += 180;
     await page.pressArrow("a click");
-    assert.deepEqual(page.posts, [DRAFT], "the second click");
+    assert.deepEqual(page.posts, []);
     page.now += SETTLED;
     await page.pressArrow("a click");
-    assert.deepEqual(page.posts, [DRAFT, DRAFT]);
+    assert.deepEqual(page.posts, [both]);
   });
 });
 

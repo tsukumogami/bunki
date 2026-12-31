@@ -450,10 +450,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const onlyGone = gone && text === "" && !sending;
   // A field that goes gets no word that its letter is done, so the texts that wait for
   // it go into the draft now: as the box goes, and as onlyGone takes the field away.
-  // Otherwise a refused one would wait, and its send count as unanswered, until the
-  // person typed in this session's box again or left it. The app draws a new box for
-  // each session. The two marks are cleared with it: they say what the field is in the
-  // middle of.
+  // Otherwise they'd wait until the person typed in this session's box again. A refused
+  // one can wait only as the box goes, since a send keeps the field. The app draws a
+  // new box for each session. The two marks are cleared with it: they say what the
+  // field is in the middle of.
   useEffect(
     () => () => {
       dead.current = false;
@@ -552,7 +552,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const caret = useRef<Caret | null>(null);
   // puts counts the texts the page put into this box. It's in the arrow's name for the
   // guard (settle.tsx), so a click that began before such a text came, or too soon
-  // after it for the person to have read it, doesn't send it.
+  // after it for the person to have read it, doesn't send it. A ref is enough: each
+  // such text changes the draft's text, which draws the box again.
   const puts = useRef(0);
   useLayoutEffect(() => {
     let seen = drafts.get(taskId).putIn;

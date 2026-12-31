@@ -1372,7 +1372,8 @@ and last the whole warning that it may have arrived.
 - test: `ui/test/settle.test.tsx` "the arrow takes a click right after ${what}" c92417053b47
 - test: `ui/test/settle.test.tsx` "a click on the arrow that ends a letter composed with ${how} doesn't send the text that waited for it" 2862089b9ba7
 - test: `ui/test/settle.test.tsx` "a click on the arrow that ends a letter composed with ${how} sends at once when no text waits" ce47f26c6776
-- test: `ui/test/settle.test.tsx` "the second click of a double-click on the arrow doesn't send a text again that was refused in between" 76ae54c7c06c
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on the arrow doesn't send a text again that was refused in between" faff48533c0f
+- test: `ui/test/settle.test.tsx` "a click on the arrow right after a waiting message is withdrawn doesn't send its text" 27f4b3a06b91
 - test: `ui/test/settle.test.tsx` "${what} sends a text at once that the page has just put into the box" d5728db50d27
 - test: `ui/test/settle.test.tsx` "typing, emptying the box and sending leave the arrow the one it was for the guard, and a text the page puts in doesn't" f9a8c928c540
 - test: `ui/test/drafts.test.tsx` "at the press the box is empty, and a line comes that says what's being sent, until the answer" 954357bdd408
@@ -1547,7 +1548,8 @@ them. A letter being put together by an input method or a dead key is finished f
 - test: `ui/test/drafts.test.tsx` "a second message handed back during a send goes in front of everything once the first was ${what}" 44113b73531f
 - test: `ui/test/drafts.test.tsx` "while a letter is being composed with ${how} the texts that come back wait, and Enter sends nothing" 303f5adee1c0
 - test: `ui/test/drafts.test.tsx` "a key let go while a letter is still being composed with ${how} brings no text into the box" 1a8dda7a0716
-- test: `ui/test/drafts.test.tsx` "a text that waits for a dead key's letter comes back when the session is gone and its empty field with it" f28d7133669b
+- test: `ui/test/drafts.test.tsx` "a text handed back after a dead key's empty field went with its session comes in at once" 16a8c31de6c5
+- test: `ui/test/drafts.test.tsx` "a text that waits for a dead key's letter comes back when the session is gone and its empty field with it" 02c7301d1ee3
 
 ### remove-a-session
 
