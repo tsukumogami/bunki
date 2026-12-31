@@ -4509,3 +4509,151 @@ test("a card that moves as the waiting message goes takes no press until it has 
     });
   }
 });
+
+// Shown is what each session waits on, by the ids of its request, of the
+// question it asks in the conversation, and of its open question on the
+// Waiting screen.
+interface Shown {
+  request?: Record<string, string>;
+  question?: string;
+  open?: Record<string, string>;
+}
+
+const REQUEST_BUTTONS = ["Allow once", "Deny"];
+const QUESTION_BUTTONS = ["Send answer", "Dismiss"];
+
+// byKey opens a view with the focus put on a card's button by the person, as
+// with Tab, then shows what comes next. It gives that button, and presses, which
+// strikes a key with the guard's time over and gives the ids of what was answered.
+async function byKey(t: TestContext, view: string, first: Shown, button: string, next: Shown, body: (el: FakeElement, page: Page, presses: (key: string) => Promise<string[]>, was: Point) => Promise<void>): Promise<void> {
+  if (!prepared.has(t)) {
+    prepared.add(t);
+    // Open questions are read on a timeout, the rest on an interval.
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    t.mock.method(performance, "now", () => current?.now ?? 10_000);
+  }
+  const core = new FakeCore();
+  let open: Record<string, string> = {};
+  const show = (now: Shown) => {
+    open = now.open ?? {};
+    // The oldest is topmost on the Waiting screen: r1 of the requests, k1 of the
+    // open questions.
+    const raised = (request: string) => ({ ...card(request, 3), raised_at: `2026-11-30T10:0${request.slice(1)}:00Z` });
+    core.cards = new Map(Object.entries(now.request ?? {}).map(([id, request]) => [id, raised(request)]));
+    core.questions = new Map(now.question === undefined ? [] : [["asks", { ...question(2), id: now.question }]]);
+    core.tasks = ["first", "asks", "last"].map((id, i) => task(id, i + 1, core.cards.has(id) ? PERMISSION : core.questions.has(id) ? ASKS : {}));
+  };
+  show(first);
+  const answered: string[] = [];
+  const choice = (label: string) => ({ label, label_shortened: false, meaning: "confirmed", meaning_shortened: false, key: label }) as const;
+  const needs = (id: string): Need[] =>
+    open[id] === undefined
+      ? []
+      : [{ identity: open[id], need_kind: "ask", text: `Question ${open[id]}?`, shortened: false, notify_text: `Question ${open[id]}?`, choices: [choice("Approve"), choice("Send back")], age_seconds: 600 - 60 * Number(open[id].slice(1)), raised_by: { name: `anchor-${id}`, task_id: id } }];
+  const fetchFn: Fetch = async (input, init) => {
+    if (!input.endsWith("/answer")) {
+      return core.fetch(input, init);
+    }
+    if ((init?.method ?? "GET") === "GET") {
+      return reply(200, { schema: "bunki.need-answer/v1", buttons: true });
+    }
+    answered.push(input.split("/").at(-2) ?? "");
+    return reply(200, { schema: "bunki.need-answered/v1", result: "recorded" });
+  };
+  await withPage(
+    t,
+    core,
+    async (page) => {
+      await page.show(view);
+      page.now += LATER;
+      // With a card above, the second one is meant.
+      const buttonOf = (name: string) => page.find((e) => e.localName === "button" && e.textContent === name)[Object.keys(first.request ?? first.open ?? {}).indexOf("first") === 0 && name !== "Send the answer" ? 1 : 0] as FakeElement;
+      if (button === "Send the answer") {
+        await page.press(buttonOf("Approve"));
+        page.now += LATER;
+      }
+      if (button === "Send answer") {
+        const choices = elements(page.all((e) => e.hasClass("question-card"), "question")).filter((e) => e.localName === "label");
+        await pickAt(page, page.middle(choices[0] as FakeElement, 50));
+        page.now += LATER;
+      }
+      const el = buttonOf(button);
+      const rect = page.layout.rect(el);
+      const was = { x: button === "Deny" || button === "Dismiss" ? ACROSS.Deny : ACROSS["Allow once"], y: (rect.top + rect.bottom) / 2 };
+      el.focus();
+      show(next);
+      await page.refresh();
+      const asking = () => page.find((e) => e.hasClass("ask-toggle")).map((e) => e.textContent);
+      const wanted = Object.values(next.open ?? {}).map((id) => `Question ${id}?`);
+      const stays = first.open?.asks === next.open?.asks;
+      // One that went before its answer was sent stays, to say so.
+      if (!stays && button === "Send the answer") {
+        wanted.unshift(`Question ${first.open?.asks}?`);
+      }
+      const there = () => asking().join() === wanted.join() && (stays || !page.find((e) => e.localName === "button").includes(el));
+      for (let i = 0; i < 12 && !there(); i++) {
+        await page.refresh();
+      }
+      assert.ok(there(), `the open questions there are now: ${asking().join()}`);
+      page.now += LATER;
+      await body(
+        el,
+        page,
+        async (key) => {
+          await strikeFocused(page, key);
+          return [...core.answers.map((a) => a.split(" ")[0] ?? ""), ...answered];
+        },
+        was,
+      );
+    },
+    needs,
+    { fetchFn: withNeeds(fetchFn, needs) },
+  );
+}
+
+for (const [what, view, own, buttons, first, next, over] of [
+  ["a permission request on the Waiting screen, as the card above goes and the next one's button takes its place", "Waiting screen", "r2", REQUEST_BUTTONS, { request: { first: "r1", asks: "r2", last: "r3" } }, { request: { asks: "r2", last: "r3" } }, true],
+  ["an open question on the Waiting screen, as the card above goes", "Waiting screen", "k2", ["Send the answer"], { open: { first: "k1", asks: "k2", last: "k3" } }, { open: { asks: "k2", last: "k3" } }, false],
+  ["a permission request in the conversation, as a question comes", "conversation", "r1", REQUEST_BUTTONS, { request: { asks: "r1" } }, { request: { asks: "r1" }, question: "q1" }, false],
+  ["a question in the conversation, as a permission request comes", "conversation", "q1", QUESTION_BUTTONS, { question: "q1" }, { question: "q1", request: { asks: "r2" } }, false],
+] as const satisfies readonly (readonly [string, string, string, readonly string[], Shown, Shown, boolean])[]) {
+  test(`the focus put on a button of ${what}: a key pressed later answers no other card`, async (t) => {
+    withFocus(t);
+    for (const button of buttons) {
+      for (const key of [" ", "Enter"]) {
+        await byKey(t, view, first, button, next, async (el, page, presses, was) => {
+          if (over) {
+            const there = page.layout.hit(was.x, was.y);
+            assert.ok(there !== el && there.textContent === button, "another card's button is where this one was");
+          }
+          assert.ok(dom.document.activeElement === el, "the focus stays on the button");
+          assert.deepEqual(await presses(key), [own], `${button}, ${key === " " ? "Space" : key}`);
+        });
+      }
+    }
+  });
+}
+
+for (const [what, view, buttons, first, next] of [
+  ["a permission request in the conversation, as the next one takes its place", "conversation", REQUEST_BUTTONS, { request: { asks: "r1" } }, { request: { asks: "r2" } }],
+  ["a permission request in the conversation, as a question takes its place", "conversation", REQUEST_BUTTONS, { request: { asks: "r1" } }, { question: "q1" }],
+  ["a question in the conversation, as the next one takes its place", "conversation", QUESTION_BUTTONS, { question: "q1" }, { question: "q2" }],
+  ["a question in the conversation, as a permission request takes its place", "conversation", QUESTION_BUTTONS, { question: "q1" }, { request: { asks: "r1" } }],
+  ["a permission request on the Waiting screen, as the same session's next one takes its place", "Waiting screen", REQUEST_BUTTONS, { request: { asks: "r1" } }, { request: { asks: "r2" } }],
+  ["a permission request on the Waiting screen, as another session's takes its place", "Waiting screen", REQUEST_BUTTONS, { request: { asks: "r1", last: "r2" } }, { request: { last: "r2" } }],
+  ["an open question on the Waiting screen, as the same session's next one takes its place", "Waiting screen", ["Approve", "Send the answer"], { open: { asks: "k1" } }, { open: { asks: "k2" } }],
+  ["an open question on the Waiting screen, as a permission request takes its place", "Waiting screen", ["Approve", "Send the answer"], { open: { asks: "k1" } }, { request: { asks: "r1" } }],
+] as const satisfies readonly (readonly [string, string, readonly string[], Shown, Shown])[]) {
+  test(`the focus put on a button of ${what}: it isn't on the new card, and a key pressed later answers nothing`, async (t) => {
+    withFocus(t);
+    for (const button of buttons) {
+      for (const key of [" ", "Enter"]) {
+        await byKey(t, view, first, button, next, async (el, page, presses) => {
+          const on = dom.document.activeElement as FakeElement;
+          assert.ok(on !== el && !page.find((e) => e.localName === "button").some((e) => e === on), "the focus is on no button");
+          assert.deepEqual(await presses(key), [], `${button}, ${key === " " ? "Space" : key}`);
+        });
+      }
+    }
+  });
+}
