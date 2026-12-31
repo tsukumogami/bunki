@@ -10,11 +10,12 @@ export interface Draft {
   // isn't in text: the box is empty after the press, and what it holds from then
   // on was typed since, or came back, whatever its words are.
   onItsWay?: OnItsWay | undefined;
-  // putIn is where the page last put a text in because of a send: in front of the
-  // typed words or, with none, after the messages handed back before it. The box
-  // moves the caret by it. A text that goes to the end with no send under way leaves
-  // it as it is, and the caret stays. It's a new object each time, by which the box
-  // knows a new text, and stays until the next one.
+  // putIn is where the page last put a text in because of a send, and the box moves
+  // the caret by it. A failed send's text goes to the start of the box. A message
+  // handed back during a send goes after those handed back before it in the same
+  // send, or to the start when there are none or the person changed them. A text
+  // handed back with no send under way sets no putIn. It's a new object each time,
+  // by which the box knows a new text, and stays until the next one.
   putIn?: PutIn | undefined;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person
