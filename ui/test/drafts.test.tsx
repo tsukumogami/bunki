@@ -958,6 +958,25 @@ test("the focus is in the field from the press on, also after a press on the arr
   });
 });
 
+test("a send leaves the focus where it is when that's outside the box", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    const late = heldUp();
+    core.send = late.until;
+    await open(root, "a");
+    await type(root, "heron");
+    let focused = 0;
+    Reflect.set(box(root) ?? {}, "focus", () => focused++);
+    const elsewhere = elements(root).find((e) => e.hasClass("wordmark"));
+    assert.ok(elsewhere);
+    dom.document.activeElement = elsewhere;
+    await send(root);
+    assert.deepEqual(core.sent, ["a: heron"]);
+    assert.equal(focused, 0);
+    await late.answer();
+  });
+});
+
 // likeAField has the open box's caret go to the end when the page sets its text, as
 // in a browser, and puts it from start to end.
 function likeAField(root: FakeElement, start: number, end: number): FakeElement {
@@ -1329,6 +1348,24 @@ test("a message whose half second ends while another session is open has its lin
     await open(root, "a");
     assert.equal(shows(root, "Sending: heron"), 1);
     await answered();
+  }, undefined, CLOCK);
+});
+
+test("a message that interrupts the session has its line from half a second after the press too", async (t) => {
+  const core = new Core();
+  core.marks = { a: "working" };
+  await withPage(t, core, async (root) => {
+    const late = heldUp();
+    core.send = late.until;
+    await open(root, "a");
+    await type(root, "heron");
+    await dispatch(box(root), new FakeEvent("keydown", { key: "Enter", ctrlKey: true, metaKey: true }));
+    await pass(t, 499);
+    assert.equal(shows(root, "Sending:"), 0);
+    await pass(t, 1);
+    assert.equal(shows(root, "Sending: heron"), 1);
+    await late.answer();
+    assert.equal(shows(root, "Sending:"), 0);
   }, undefined, CLOCK);
 });
 
