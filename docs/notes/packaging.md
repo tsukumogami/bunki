@@ -95,6 +95,33 @@ then installs the
 runner's zip with `install.sh` as on Linux, checking the installed app's
 signature:
 
+## The pinned build packages
+
+`overrides` in `desktop/package.json` pins packages that electron-builder's own
+packages bring in. They still ask for older majors of `tar`, `minimatch` and
+`node-gyp` than bunki builds with, so an entry names the major it replaces
+(`tar@7`) and gives one exact version instead. node-gyp is there because its
+version 12 can't use tar 8.
+
+A pin reaches only the packages that ask for the major it names, which is why
+`tar` has two. `tar@7` covers app-builder-lib, and `tar@8` covers node-gyp, which
+asks for tar 8 itself. Without the second, only the lock file held node-gyp's
+copy, and raising `tar@7` alone left it at the old version. Change the two
+together, always to the same version.
+
+To change a pin, edit `desktop/package.json`, then in `desktop/` run
+`npm install --package-lock-only --ignore-scripts`. Read the lock file's
+difference and `npm ls <package>`: only the pinned package and what it asks for
+may move, and nothing may be called invalid. npm sometimes keeps an old copy, as
+it did with `minimatch`. Then take that entry, and those of the packages under it
+that have to move, out of the lock file and run the command again. Let npm write
+the entries; don't type them in. `npm ci --ignore-scripts` then installs from the
+lock file and checks each package it downloads against its `integrity`.
+
+A pin can go once no package asks for the major it names any more, since it then
+replaces nothing. Until then a later version of the pinned package needs an edit
+here.
+
 ## The Homebrew cask's install test
 
 `test-cask-install.sh` needs Homebrew: it fills the cask from a
