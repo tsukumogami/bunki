@@ -518,7 +518,7 @@ func TestFeedSchema(t *testing.T) {
 	}
 
 	st := store.New()
-	reader := st.Reader(store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: "x"}}})
+	reader := st.Reader(store.Interest{Windows: []store.Window{{Workspace: "/ws", Named: "/link", Open: "x"}}})
 	next := func(what string) store.Line {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -532,7 +532,9 @@ func TestFeedSchema(t *testing.T) {
 		}
 		return line
 	}
-	next("the commit of an empty store")
+	if next("the commit of an empty store").Folders["/link"] != "/ws" {
+		t.Error("the first commit doesn't say which folder the window's workspace was settled to")
+	}
 	st.Commit(full, nil)
 	line := next("a commit of every entry")
 	if len(line.Put) != len(full)-1 || len(line.Talks) != 1 {
@@ -574,6 +576,9 @@ func TestFeedSchema(t *testing.T) {
 		"a commit with another field":   doc{"kind": "commit", "age": 3},
 		"a commit's seq as text":        doc{"kind": "commit", "seq": "3"},
 		"a commit's seq of 0":           doc{"kind": "commit", "seq": 0},
+		"a folder that's empty":         doc{"kind": "commit", "folders": doc{"/link": ""}},
+		"a folder for no workspace":     doc{"kind": "commit", "folders": doc{"": "/ws"}},
+		"a hello with folders":          doc{"kind": "hello", "feed": "f", "folders": doc{"/link": "/ws"}},
 		"a key of no kind":              put("sessions/x", doc{}),
 		"a conversation in put":         put("talk/x", doc{"status": "ok"}),
 		"a lineage of a session":        put("session/x", doc{"status": "read"}),

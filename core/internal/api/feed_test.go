@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -158,13 +159,14 @@ func (f *feeding) until(what string, ok func() bool) {
 
 // told is one line as a window reads it.
 type told struct {
-	Kind  string                     `json:"kind"`
-	Feed  string                     `json:"feed"`
-	Seq   uint64                     `json:"seq"`
-	Whole bool                       `json:"whole"`
-	Put   map[string]json.RawMessage `json:"put"`
-	Talks map[string]store.Tail      `json:"talks"`
-	Drop  []string                   `json:"drop"`
+	Kind    string                     `json:"kind"`
+	Feed    string                     `json:"feed"`
+	Seq     uint64                     `json:"seq"`
+	Whole   bool                       `json:"whole"`
+	Folders map[string]string          `json:"folders"`
+	Put     map[string]json.RawMessage `json:"put"`
+	Talks   map[string]store.Tail      `json:"talks"`
+	Drop    []string                   `json:"drop"`
 }
 
 // stream is a feed as its page reads it.
@@ -716,8 +718,8 @@ func TestFeedSettlesTheWorkspace(t *testing.T) {
 	linked := `[{"workspace":` + strconv.Quote(link) + `}]`
 
 	s := f.feed(`[{"workspace":` + strconv.Quote(link) + `,"silent":5}]`)
-	if line := s.commit("the first commit"); len(line.Put) != 0 {
-		t.Errorf("before niwa listed the workspace came %+v", line)
+	if line := s.commit("the first commit"); len(line.Put) != 0 || line.Folders[link] != link {
+		t.Errorf("before niwa listed the workspace came %+v, want no session and the link as it is", line)
 	}
 	// The page said so 10 seconds ago.
 	kept := srv.feeds.get(s.id)
@@ -731,8 +733,8 @@ func TestFeedSettlesTheWorkspace(t *testing.T) {
 	if line := s.next("the beat"); line.Kind != store.LineBeat {
 		t.Errorf("instead of the beat came %+v", line)
 	}
-	if line := s.commit("the workspace's session"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) {
-		t.Errorf("once niwa listed the workspace came %+v, want x", line)
+	if line := s.commit("the workspace's session"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) || line.Folders[link] != folder {
+		t.Errorf("once niwa listed the workspace came %+v, want x and the link's folder", line)
 	}
 	kept.mu.Lock()
 	if silent := kept.shown.Windows[0].Silent; silent < 15 {
@@ -763,6 +765,51 @@ func TestFeedSettlesTheWorkspace(t *testing.T) {
 
 	if line := f.feed(linked).commit("a new feed's first commit"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) {
 		t.Errorf("a feed opened with the link has %+v, want x", line)
+	}
+}
+
+// A window loaded by a link while niwa gave no list isn't sent on to the folder,
+// so its page has the link alone. Its sessions come under the folder, and the
+// page compares the two as plain text, so the feed says where the link leads.
+func TestAWindowLeftOnALink(t *testing.T) {
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(folder, "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	folders := spelling.New()
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetFolders(folders)
+	f := newFeeding(t, srv, nil)
+	f.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	address := "/?workspace=" + url.QueryEscape(link)
+
+	folders.Read().End() // niwa's first list failed.
+	if code, _ := f.do("GET", address, ""); code != http.StatusOK {
+		t.Fatalf("with no list from niwa the window got %d, want its page under the link", code)
+	}
+	r := folders.Read()
+	r.Listed([]string{link})
+	r.End()
+	f.session("x", folder, "one")
+
+	line := f.feed(`[{"workspace":` + strconv.Quote(link) + `}]`).commit("the first commit")
+	var x store.Session
+	if err := json.Unmarshal(line.Put["session/x"], &x); err != nil {
+		t.Fatalf("the window's session came as %s: %v", line.Put["session/x"], err)
+	}
+	if x.WorkspaceRoot != folder {
+		t.Errorf("the session's workspace is %q, want the folder %q", x.WorkspaceRoot, folder)
+	}
+	if got := line.Folders[link]; got != x.WorkspaceRoot {
+		t.Errorf("the page knows its workspace as %q and its session's as %q, and the feed says the first is %q", link, x.WorkspaceRoot, got)
+	}
+	// Loaded now, it's sent on.
+	if code, _ := f.do("GET", address, ""); code != http.StatusTemporaryRedirect {
+		t.Errorf("once niwa gave its list the window got %d, want 307", code)
 	}
 }
 

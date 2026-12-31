@@ -152,7 +152,9 @@ reads the last message of each session that's done. It follows 32 conversations
 at most, over all windows; one opened beyond those is read once another is closed.
 
 A page asks for both by opening a feed, one answer that goes on for as long as the
-page is open and tells it of each change. bunki-core stops following what a window
+page is open and tells it of each change. It also says which folder the workspace of
+each window is, since a window can have it by a link and the sessions are listed under
+the folder. bunki-core stops following what a window
 showed about 30 seconds after the window went. bunki's own page opens no feed yet:
 it still asks for each thing by the clock, so for now koto is asked when the page
 asks, and none of those records is looked at or read for a window.

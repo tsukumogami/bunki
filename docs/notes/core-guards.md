@@ -360,6 +360,10 @@ end. What the page says its windows show decides what the watch loop reads
   the feed has ended.
 - A window's `workspace`, and a refresh's, may be another spelling of one niwa lists.
   The server settles it (`core-sessions.md`, "One spelling for a workspace's folder").
+- A commit's `folders` give the folder each window's workspace was settled to, by the
+  name the window gave. They're on every whole commit, and on another only when they
+  changed, together with the entries that come or go for it. They replace the ones sent
+  before. A page looks its workspace up there before it compares it with an entry's.
 - `POST /api/refresh` with `{"workspace", "open"}`, `open` optional, answers 204 at
   once. What it finds comes over the feeds.
 - A refused credential is 403 with `credential-refused` before anything else is

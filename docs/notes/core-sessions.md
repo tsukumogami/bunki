@@ -549,7 +549,9 @@ too.
   without waiting for it (`Settler.WorkspaceNow`), so an old spelling gets the
   workspace's sessions over the feed too. The feed keeps what the page said and settles
   it again after each beat: a workspace niwa lists only later is right within 5
-  seconds. The store and the watch loop compare plain text and are given the folder.
+  seconds. The store and the watch loop compare plain text and are given the folder. The
+  sessions name the folder, which the page may never have seen, so the feed also says
+  which folder it settled each window's workspace to (`folders`, `core-guards.md`).
 - A start goes by niwa's list in the same way (`start` in `api/start.go`). When the disk
   is slow at bunki's first look at a link, the page is given the workspace by the link, and
   a form opened then still names it so once the folder is known.

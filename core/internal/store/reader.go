@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -17,6 +18,11 @@ type Window struct {
 	// Workspace is the folder of the workspace it shows, as spelling settles it,
 	// which is how the entries name it too. It's compared as plain text.
 	Workspace string
+
+	// Named is that workspace as the window itself names it, which may be by a
+	// link. The reader is told which folder it was settled to. It's empty when
+	// there's nobody to tell.
+	Named string
 
 	// Open is the id of the session whose conversation is open, or empty.
 	Open string
@@ -55,6 +61,12 @@ type Line struct {
 	// covers, and so replaces all that was sent before it.
 	Whole bool `json:"whole,omitempty"`
 
+	// Folders gives the folder of each workspace the windows show, by the name
+	// the window has for it. The entries name a workspace by that folder. A name
+	// niwa hasn't listed yet leads to itself. They replace the ones sent before,
+	// and a line that isn't whole has them only when they changed.
+	Folders map[string]string `json:"folders,omitempty"`
+
 	// Put are the entries that are new or changed, but for conversations,
 	// which are in Talks. Drop are the keys, in order, that are gone or that
 	// the interest no longer covers.
@@ -86,6 +98,9 @@ type Reader struct {
 	// sent holds, for each entry the reader has been sent and that hasn't
 	// been dropped since, its number then.
 	sent map[Key]uint64
+
+	// folders are the Line.Folders it was last sent.
+	folders map[string]string
 
 	// whole is set when the next line carries everything.
 	whole bool
@@ -169,10 +184,13 @@ func (r *Reader) take() (Line, <-chan struct{}) {
 		}
 		r.sent[k] = e.seq
 	}
-	if !r.whole && len(line.Put)+len(line.Talks)+len(line.Drop) == 0 {
+	if r.whole || !maps.Equal(r.folders, r.covers.folders) {
+		line.Folders = r.covers.folders
+	}
+	if !r.whole && len(line.Folders)+len(line.Put)+len(line.Talks)+len(line.Drop) == 0 {
 		return Line{}, s.news
 	}
-	r.whole = false
+	r.whole, r.folders = false, r.covers.folders
 	return line, nil
 }
 
@@ -195,11 +213,15 @@ type coverage struct {
 	windows    bool
 	workspaces map[string]bool
 	open       map[string]bool
+	folders    map[string]string // Line.Folders, never changed once made
 }
 
 func coverageOf(in Interest) coverage {
-	c := coverage{windows: len(in.Windows) > 0, workspaces: map[string]bool{}, open: map[string]bool{}}
+	c := coverage{windows: len(in.Windows) > 0, workspaces: map[string]bool{}, open: map[string]bool{}, folders: map[string]string{}}
 	for _, w := range in.Windows {
+		if w.Named != "" {
+			c.folders[w.Named] = w.Workspace
+		}
 		if w.Workspace != "" {
 			c.workspaces[w.Workspace] = true
 		}

@@ -30,6 +30,16 @@
           },
           "type": "array"
         },
+        "folders": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^.": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "kind": {
           "const": "commit",
           "type": "string"
