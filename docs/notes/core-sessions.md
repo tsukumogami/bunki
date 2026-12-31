@@ -16,7 +16,8 @@ harness's `settings.json` and the workspace root's `.claude/settings.json` and
 `.claude/settings.local.json`, where niwa writes a workspace config's `[claude]
 plugins`, and from that `plugins` line itself in the root's
 `.niwa/workspace.toml` (an array on one line or several under `[claude]`, read
-in `core/internal/skills/config.go`), since niwa writes the root's settings only
+in `core/internal/skills/config.go`, which skips table headers and keys inside
+multi-line strings), since niwa writes the root's settings only
 when it makes or applies the workspace; a workspace made from the page names
 shirabe only when the make form's skills box asked for it, and where none is
 named the form offers only a plain request and a skill start is refused as
@@ -549,7 +550,9 @@ too.
   without waiting for it (`Settler.WorkspaceNow`), so an old spelling gets the
   workspace's sessions over the feed too. The feed keeps what the page said and settles
   it again after each beat: a workspace niwa lists only later is right within 5
-  seconds. The store and the watch loop compare plain text and are given the folder.
+  seconds. The store and the watch loop compare plain text and are given the folder. The
+  sessions name the folder, which the page may never have seen, so the feed also says
+  which folder it settled each window's workspace to (`folders`, `core-guards.md`).
 - A start goes by niwa's list in the same way (`start` in `api/start.go`). When the disk
   is slow at bunki's first look at a link, the page is given the workspace by the link, and
   a form opened then still names it so once the folder is known.

@@ -43,6 +43,7 @@ export interface Line {
   feed?: string;
   seq?: number;
   whole?: boolean;
+  folders?: Readonly<Record<string, string>>;
   put?: Readonly<Record<string, Entry<Key>>>;
   talks?: Readonly<Record<string, Tail>>;
   drop?: readonly Key[];

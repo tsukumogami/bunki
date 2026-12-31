@@ -1807,11 +1807,13 @@ no session can be started there, and the form says why.
 
 ### choose-how-it-runs
 
-Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills. For
+Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills.
+Quoting an example in the workspace description neither adds skills nor hides them. For
 a skill that ends in a pull request, learn before starting if `gh` is missing or isn't signed in, or
 if bunki can't tell, with what to do about it, and start it anyway if wanted. If pressing Start is
 what finds this, press it again to start.
 
+- test: `core/internal/skills/config_test.go` "TestEnabledReadsTheConfigsPlugins" 7d6c2aeda2fc
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
 - test: `desktop/test/installed.test.mjs` "picking a kind that opens a pull request shows the GitHub notice while gh is signed out, and holds back no start" b41f3baff3ef

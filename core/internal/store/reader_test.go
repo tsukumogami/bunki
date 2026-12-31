@@ -480,6 +480,64 @@ func TestInterestChanges(t *testing.T) {
 	end.matches(t, s, append(base, StepsKey("a"), TalkKey("a"))...)
 }
 
+// The reader is told which folder each window's workspace was settled to: on
+// every whole line, and on another once it changed, with the entries that come or
+// go for it.
+func TestFoldersOfTheWindows(t *testing.T) {
+	named := func(pairs ...string) Interest {
+		var in Interest
+		for i := 0; i < len(pairs); i += 2 {
+			in.Windows = append(in.Windows, Window{Named: pairs[i], Workspace: pairs[i+1]})
+		}
+		return in
+	}
+	s := filled(t)
+	r := s.Reader(named("/link", "/link", "/w", "/w", "", ""))
+	want := func(line Line, whole bool, folders map[string]string) {
+		t.Helper()
+		if line.Whole != whole || !maps.Equal(line.Folders, folders) {
+			t.Errorf("the line is %+v, want whole %t with the folders %v", line, whole, folders)
+		}
+	}
+	want(next(t, r), true, map[string]string{"/link": "/link", "/w": "/w"})
+
+	// Settled to a folder that another window shows already: no entry is new.
+	settled := map[string]string{"/link": "/w", "/w": "/w"}
+	r.SetInterest(named("/link", "/w", "/w", "/w"))
+	line := next(t, r)
+	want(line, false, settled)
+	if len(line.Put)+len(line.Talks)+len(line.Drop) != 0 {
+		t.Errorf("with the folder came %+v", line)
+	}
+	r.SetInterest(named("/link", "/w", "/w", "/w"))
+	quiet(t, r, "the folders are the same")
+	commit(t, s, map[Key]Value{SessionKey("a"): session("a", "/w", "renamed")})
+	want(next(t, r), false, nil)
+
+	// The link leads elsewhere, to entries not sent before.
+	r.SetInterest(named("/link", "/v", "/w", "/w"))
+	line = next(t, r)
+	want(line, true, map[string]string{"/link": "/v", "/w": "/w"})
+	if line.Put[SessionKey("b")] == nil {
+		t.Errorf("the new folder brought %+v", line)
+	}
+
+	r.SetInterest(named("/w", "/w"))
+	line = next(t, r)
+	want(line, false, map[string]string{"/w": "/w"})
+	if !slices.Contains(line.Drop, SessionKey("b")) {
+		t.Errorf("the window that went brought %+v", line)
+	}
+	r.SetInterest(named("", ""))
+	want(next(t, r), false, nil)
+
+	// A whole line after one with folders has none when no window names one.
+	r.SetInterest(named("/w", "/w"))
+	want(next(t, r), true, map[string]string{"/w": "/w"})
+	r.SetInterest(Interest{Windows: []Window{{Open: "b"}}})
+	want(next(t, r), true, nil)
+}
+
 // A session opened before its conversation is read shows nothing new yet. The
 // conversation comes as a commit like any other, from its first item.
 func TestOpenedBeforeItsConversation(t *testing.T) {

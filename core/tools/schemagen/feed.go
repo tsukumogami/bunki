@@ -16,7 +16,7 @@ const feedSchema = "bunki.feed/v1"
 // its kind.
 var lineFields = map[string][]string{
 	store.LineHello:  {"feed"},
-	store.LineCommit: {"seq", "whole", "put", "talks", "drop"},
+	store.LineCommit: {"seq", "whole", "folders", "put", "talks", "drop"},
 	store.LineBeat:   {},
 }
 
@@ -52,12 +52,13 @@ func feedLine() (map[string]any, error) {
 		return nil, err
 	}
 	fields := map[string]any{
-		"feed":  map[string]any{"minLength": 1, "type": "string"},
-		"seq":   map[string]any{"minimum": 1, "type": "integer"},
-		"whole": map[string]any{"type": "boolean"},
-		"put":   keyed(put),
-		"talks": keyed(map[string]any{talkKeys: tail}),
-		"drop":  map[string]any{"items": map[string]any{"pattern": dropKeys, "type": "string"}, "type": "array"},
+		"feed":    map[string]any{"minLength": 1, "type": "string"},
+		"seq":     map[string]any{"minimum": 1, "type": "integer"},
+		"whole":   map[string]any{"type": "boolean"},
+		"folders": keyed(map[string]any{"^.": map[string]any{"minLength": 1, "type": "string"}}),
+		"put":     keyed(put),
+		"talks":   keyed(map[string]any{talkKeys: tail}),
+		"drop":    map[string]any{"items": map[string]any{"pattern": dropKeys, "type": "string"}, "type": "array"},
 	}
 	kinds := []any{}
 	described := []string{"kind"}
