@@ -882,6 +882,9 @@ while the connection is lost, it's left out there too.
 - test: `ui/test/answerscroll.test.tsx` "Send the answer takes no press just after the page scrolled with no wheel turned, though the focus is elsewhere" 05d37d6e3d3b
 - test: `ui/test/answerscroll.test.tsx` "only the opening scrolls: not a later read, nor Cancel" 9f1f18072d84
 - test: `ui/test/answerscroll.test.tsx` "the screen jumps and doesn't glide, whatever the person set about motion" 6ba20b303ca7
+- test: `ui/test/misclick.test.tsx` "a mouse held on an open question's Send the answer, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing" cb5adfa547e8
+- test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: a key pressed later answers no other card" 72c386e2d617
+- test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: it isn't on the new card, and a key pressed later answers nothing" f7b72949ae71
 - test: `ui/test/answerask.test.tsx` "while bunki-core can't be reached nothing can be sent, and what came of an answer can still be put away" a2d9cc122fbc
 - test: `ui/test/answerask.test.tsx` "the confirmation has the option's own reason, whole, between the question and the buttons, and nothing for an option without one" 1900fda79b1e
 - test: `ui/test/answerask.test.tsx` "Escape takes the confirmation back and sends nothing, and the Waiting screen stays" 4e5beae4283d
@@ -1716,6 +1719,8 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it" 4a93760cf365
 - test: `ui/test/misclick.test.tsx` "arrow keys that scroll the page keep choosing what they move to, however soon the next one comes" 0b2033e0e08f
 - test: `ui/test/misclick.test.tsx` "a mouse held on a question's ${name}, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing" 6e365099dd2c
+- test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: a key pressed later answers no other card" 72c386e2d617
+- test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: it isn't on the new card, and a key pressed later answers nothing" f7b72949ae71
 - test: `core/internal/permreq/asked_test.go` "TestQuestionAnswered" 854893d5fa34
 - test: `core/internal/permreq/asked_test.go` "TestQuestionLeftToTheTerminal" 4c3914caae88
 - test: `core/cmd/bunki-core/question_test.go` "TestEndToEndQuestion" b6d2a2627870

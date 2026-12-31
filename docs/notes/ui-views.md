@@ -1168,14 +1168,15 @@ from anywhere else, so that a space or Enter typed next answers nothing. Another
 key or a second pointer pressed on the card meanwhile, such as Shift or a finger,
 changes nothing about that. The card gives back only a focus that a press still
 held brought, so it leaves it alone where the person put it on the button
-themselves before the press, where an arrow key moved it on to another choice,
-and where a key was typed in the question's answer field. A press made by key
-moves no focus. The card remembers for each press whether it was
-too early, and looks up the one a click came from by the click's `pointerId`,
-which is below zero when Enter, a space or a script made it, so whatever else is
-pressed meanwhile doesn't let a held press through. A space is the exception:
-when a click that may have been its own is dropped while it's held, as a
-script's may be, or any press's in an old browser, letting go of it may answer.
+themselves before the press, where an arrow key moved it to another choice or
+back again, and where a key was typed in the question's answer field. For a press
+made by key the card gives no focus back. The card remembers for each press
+whether it was too early, and looks up the one a click came from by the click's
+`pointerId`, which is below zero when Enter, a space or a script made it, so
+whatever else is pressed meanwhile doesn't let a held press through. A space is the
+exception: when a click that may have been its own is dropped while it's held,
+as a script's may be, or any press's in an old browser, letting go of it may
+answer.
 A click that doesn't say where it came from is dropped if any press the card
 still knows of was too early. A press ends when it's let go of, or, if it's a
 mouse's and the page didn't hear the release, when the mouse moves with no button

@@ -338,12 +338,13 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     let arrowed = -Infinity;
     // from is what had the focus before a pointer's press, which moves it. Most
     // keys leave the focus alone, Shift too, and don't change it. It's null once
-    // Tab moves the focus, and once a key is pressed in the answer field, where
-    // the person types.
+    // Tab moves the focus, or an arrow key moves it to another choice, and once a
+    // key is pressed in the answer field, where the person types. An arrow key
+    // that's too early moves nothing, so it doesn't count.
     let from: HTMLElement | null = null;
     // pressed says a pointer still held went down on el or on something in it,
-    // so the focus on el is that press's doing. An arrow key on a choice moves it
-    // on to another one, which no pointer pressed.
+    // so the focus on el is that press's doing. A finger that tapped elsewhere
+    // on the card meanwhile has put the focus where the person wants it.
     const pressed = (el: Node) => Array.from(marks.values()).some(({ held, on }) => held && on !== undefined && el.contains(on));
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
@@ -558,6 +559,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       const early = settling(e) || (e as KeyboardEvent).repeat === true;
       if (byArrow && !early) {
         arrowed = e.timeStamp;
+        from = null;
       } else if (byArrow) {
         // An arrow key moves the focus to the next choice and then clicks it.
         // With the click alone dropped, the focus would be on one choice and

@@ -1779,8 +1779,7 @@ for (const name of BUTTONS) {
       ["the mouse moves with its button still down", (page: Page, at: Point) => page.hover(at, 1)],
       ["another pointer moves with no button down", (page: Page, at: Point) => page.hover(at, 0, 2)],
       // The keys go to the page's body here. A browser sends a key to the
-      // button that has the focus, and there any key says the focus isn't the
-      // press's doing, so a browser may never get to this case.
+      // button that has the focus.
       [
         "Tab with Ctrl, Alt or Meta held",
         async (page: Page) => {
@@ -3800,7 +3799,27 @@ test("a mouse held in a question's answer field, then a key typed there: the foc
     await page.send(field, ["pointerdown", "mousedown"], {});
     field.focus();
     await page.send(field, ["keydown", "keyup"], { key: "a" });
+    const top = page.layout.rect(field).top;
     await page.shifted(40);
+    assert.notEqual(page.layout.rect(field).top, top, "the card moved");
+    assert.ok(dom.document.activeElement === field);
+  });
+});
+
+test("a mouse held on a question's choice, then a finger tapping the answer field: the focus stays there as the card moves", async (t) => {
+  withFocus(t);
+  await asked(t, async (page, _core, radios) => {
+    page.now += LATER;
+    dom.document.activeElement = dom.document.createElement("textarea");
+    const [first] = radios as [FakeElement];
+    const field = page.all((e) => e.localName === "textarea" && e.getAttribute("id") !== "message-text", "own answer");
+    await page.send(first, ["pointerdown", "mousedown"], {});
+    first.focus();
+    await page.send(field, ["pointerdown", "pointerup", "mousedown"], { pointerId: 5 });
+    field.focus();
+    const top = page.layout.rect(field).top;
+    await page.shifted(40);
+    assert.notEqual(page.layout.rect(field).top, top, "the card moved");
     assert.ok(dom.document.activeElement === field);
   });
 });
@@ -3820,6 +3839,45 @@ test("a mouse held on a question's choice, then an arrow key to the next one: th
     await page.shifted(40);
     assert.notEqual(page.layout.rect(second).top, top, "the card moved");
     assert.ok(dom.document.activeElement === second);
+  });
+});
+
+test("a mouse held on a question's choice, then an arrow key to the next one and another back: the focus stays there as the card moves", async (t) => {
+  withFocus(t);
+  await asked(t, async (page, _core, radios) => {
+    page.now += LATER;
+    dom.document.activeElement = dom.document.createElement("textarea");
+    const [first, second] = radios as [FakeElement, FakeElement];
+    await page.send(first, ["pointerdown", "mousedown"], {});
+    first.focus();
+    assert.ok((await page.move("ArrowDown", first, second, 0)) === second, "the arrow key moves on");
+    second.focus();
+    assert.ok((await page.move("ArrowUp", second, first, 0)) === first, "the arrow key moves back");
+    first.focus();
+    const top = page.layout.rect(first).top;
+    page.now += LATER;
+    await page.shifted(40);
+    assert.notEqual(page.layout.rect(first).top, top, "the card moved");
+    assert.ok(dom.document.activeElement === first);
+  });
+});
+
+test("a mouse held on a question's choice, then an arrow key too soon to choose another: the focus goes back as the card moves", async (t) => {
+  withFocus(t);
+  await asked(t, async (page, _core, radios) => {
+    page.now += LATER;
+    await page.shifted(20);
+    page.now += AT_ONCE;
+    const before = dom.document.createElement("textarea");
+    dom.document.activeElement = before;
+    const [first, second] = radios as [FakeElement, FakeElement];
+    await page.send(first, ["pointerdown", "mousedown"], {});
+    first.focus();
+    assert.ok((await page.move("ArrowDown", first, second, 0)) === first, "the arrow key moves nothing");
+    const top = page.layout.rect(first).top;
+    await page.shifted(40);
+    assert.notEqual(page.layout.rect(first).top, top, "the card moved");
+    assert.ok(dom.document.activeElement === before, "the focus is where it was before the press");
   });
 });
 
@@ -4610,6 +4668,31 @@ async function byKey(t: TestContext, view: string, first: Shown, button: string,
     { fetchFn: withNeeds(fetchFn, needs) },
   );
 }
+
+test("a mouse held on an open question's Send the answer, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing", async (t) => {
+  withFocus(t);
+  for (const key of [" ", "Enter"]) {
+    for (const typing of [true, false]) {
+      // The request's card stands above and grows as the window is resized.
+      const shown = { request: { last: "r1" }, open: { asks: "k1" } };
+      await byKey(t, "Waiting screen", shown, "Send the answer", shown, async (el, page, presses, was) => {
+        const before = typing ? dom.document.createElement("textarea") : dom.document.body;
+        dom.document.activeElement = before;
+        const on = await page.down(was);
+        assert.ok(on === el && dom.document.activeElement === el, "the press brings the focus");
+        await page.send(el, ["keydown", "keyup"], { key: "Shift" });
+        const top = page.layout.rect(el).top;
+        await page.resize(1);
+        assert.notEqual(page.layout.rect(el).top, top, "the card moved");
+        const after = dom.document.activeElement;
+        await page.up(el);
+        page.now += LATER;
+        assert.deepEqual(await presses(key), [], `${key === " " ? "Space" : key} pressed later answers the card`);
+        assert.ok(after === before, "the focus is where it was before the press");
+      });
+    }
+  }
+});
 
 for (const [what, view, own, buttons, first, next, over] of [
   ["a permission request on the Waiting screen, as the card above goes and the next one's button takes its place", "Waiting screen", "r2", REQUEST_BUTTONS, { request: { first: "r1", asks: "r2", last: "r3" } }, { request: { asks: "r2", last: "r3" } }, true],
