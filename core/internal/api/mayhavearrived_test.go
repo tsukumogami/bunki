@@ -17,6 +17,7 @@ func TestARefusalThatMayHaveArrivedMakesTheListStale(t *testing.T) {
 		"copy-kept":        2,
 		"wake-unconfirmed": 2,
 		"woke-with-drift":  2,
+		"session-unplaced": 2,
 		"stop-failed":      1,
 		"settle-timeout":   1,
 		"stray-session":    1,

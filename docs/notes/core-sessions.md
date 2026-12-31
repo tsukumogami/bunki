@@ -182,14 +182,16 @@ succeeded. A message held as bunki-core stops joins the one handed back too,
 unless one is waiting or being sent, which it then joins, or the two would pass
 128 KiB, when it's refused.
 
-After five of niwa's refusals bunki can't tell whether the message arrived
+After six of niwa's refusals bunki can't tell whether the message arrived
 (`refusal.Unsure`): `copy-left`, `copy-started`, `copy-kept`,
-`wake-unconfirmed` and `woke-with-drift`. niwa gives them once it has tried to
-wake the session with the message. The answer to a send, and a held message in
-the list, then carry `may_have_arrived`, and the sessions are listed again as
-after a delivery, since the session may be running. A held message handed back
-as `unreadable` carries it too. A text handed back with one of these reasons,
-or with `unreadable`, keeps that reason when a later refusal's text joins it.
+`wake-unconfirmed`, `woke-with-drift` and `session-unplaced`. niwa gives them
+once it has tried to wake the session with the message. The answer to a send, and
+a held message in the list, then carry `may_have_arrived`, and the sessions are
+listed again as after a delivery, since the session may be running
+(`watch.Loop.Sent`). That doesn't wait for the page to ask. A held message handed
+back as `unreadable` carries it too. A text handed back with one of these
+reasons, or with `unreadable`, keeps that reason when a later refusal's text
+joins it.
 niwa gives `stop-failed`, `settle-timeout` and `stray-session` before it hands
 the message over, so their sentences say it wasn't sent.
 
@@ -198,11 +200,24 @@ because it doesn't trust the folder, but saved the message for the session's
 next start. The conversation shows nothing then, so the sentence says that the
 message may still arrive.
 
+With `session-unplaced` (tsukumogami/niwa#2253) niwa says that it found another
+session beside the one it tried to wake, and couldn't confirm that the message
+arrived. The word counts as uncertain when Claude Code refused to start the
+session too: the message is then saved, and sending it again could deliver it
+twice.
+The new listing shows the other session only if niwa has a session record of it,
+and a session that started beside the woken one may have none. niwa's detail,
+shown under the sentence, is then where a person finds it named. niwa's advice to
+stop a session is a member of its own, `advice`, which bunki doesn't show. bunki
+goes by the reason word, never by the detail's text, which niwa plans to word
+differently from case to case. niwa printed the word in no release yet when
+bunki learned it.
+
 niwa's detail for the three copy words tells a person to remove, stop or wake a
 session, which can be the one the message went to (tsukumogami/niwa#1929), so
 `refusal.Detail` leaves it out wherever a retask refusal is shown: `actResult`
 for a message sent now, `heldEntry` for a held one. The file under `held/`
-still holds it. The other two words keep niwa's detail.
+still holds it. The other three words keep niwa's detail.
 
 What bounds the file is `held.Reserve`, which counts a direct send in before
 niwa is asked: at most 1 MiB (`MaxOnTheWay`) per session, and none while more
