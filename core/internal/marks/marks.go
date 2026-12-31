@@ -68,9 +68,12 @@
 // table at the time its record says its status last changed, statusUpdatedAt,
 // so the first read of a cold bunki-core judges an idle process the way a
 // later read does. A record with no usable time, or one later than now,
-// enters at the time the marker first saw it idle. Looks overlap, so the table
-// follows the one that started last: one that started before it reads the
-// table and changes nothing in it.
+// enters at the time the marker first saw it idle. A later time in the record of
+// a process that's in the table moves it on: the session wasn't idle in between,
+// and went idle again before any look. An earlier one never moves it back. Looks
+// overlap, so the table follows the one that started last: one that started
+// before it reads the table and changes nothing in it, though its own answer goes
+// by a later time it read.
 //
 // There are two ways in. Read, ReadWithTags and Marks read the harness's
 // files themselves. MarkRecords takes records its caller has read, opens
@@ -100,8 +103,8 @@ import (
 
 // IdleSettle is how long a process must be seen idle before its task is
 // Your turn without a turn_duration line. An interrupt or a stop never
-// writes that line, and the line normally follows the status by about two
-// seconds.
+// writes that line. How soon after the status it comes otherwise, and on how
+// many turns, isn't established.
 const IdleSettle = 3 * time.Second
 
 // Bounds on one read of the sessions directory.
@@ -231,7 +234,7 @@ type Marker struct {
 	observe    Observe
 
 	mu        sync.Mutex
-	idleSince map[process]time.Time
+	idleSince map[process]idleEntry
 	// newest is when the look that last set idleSince started.
 	newest time.Time
 }
@@ -240,6 +243,15 @@ type Marker struct {
 // record's file name, which carries the process id.
 type process struct {
 	session, file string
+}
+
+// idleEntry is since when a process has been idle. told is the latest
+// statusUpdatedAt a look put in the table, in milliseconds since the epoch, 0
+// for none. The two can differ, as when the record gave no time, or one ahead of
+// the clock.
+type idleEntry struct {
+	since time.Time
+	told  int64
 }
 
 // New returns a Marker reading the harness home a transcript source
@@ -256,7 +268,7 @@ func newMarker(home string, homeErr error, lastLine LastLine, now func() time.Ti
 		homeErr:   homeErr,
 		lastLine:  lastLine,
 		now:       now,
-		idleSince: map[process]time.Time{},
+		idleSince: map[process]idleEntry{},
 	}
 }
 
@@ -704,19 +716,24 @@ func (m *Marker) status(t tasks.Task, r reading, now time.Time, late bool) (Mark
 	}
 
 	p := process{session: t.Session.SessionID, file: rec.file}
-	since, ok := m.idleSince[p]
-	if !ok {
-		since = now
-		if rec.since > 0 {
-			if at := time.UnixMilli(rec.since); at.Before(now) {
-				since = at
-			}
+	was, ok := m.idleSince[p]
+	entry := was
+	// A time already seen says nothing new, not even once the clock has caught up
+	// with one that was ahead of it. So once the clock is set back, a turn no look
+	// saw goes unnoticed here until the records' times are past told.
+	if !ok || rec.since > was.told {
+		entry = idleEntry{since: now, told: rec.since}
+		if at := time.UnixMilli(rec.since); rec.since > 0 && at.Before(now) {
+			entry.since = at
 		}
-		if !late {
-			m.idleSince[p] = since
+		if ok && entry.since.Before(was.since) {
+			entry.since = was.since
 		}
 	}
-	return Mark{}, &since
+	if !late {
+		m.idleSince[p] = entry
+	}
+	return Mark{}, &entry.since
 }
 
 // idleMark is the mark of a session whose process has been idle for idle.

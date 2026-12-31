@@ -37,7 +37,7 @@
   "overrides": {
     "tar@7": "8.1.12",
     "node-gyp@12": "13.2.0",
-    "minimatch@9": "11.0.22",
-    "minimatch@10": "11.0.22"
+    "minimatch@9": "11.0.25",
+    "minimatch@10": "11.0.25"
   }
 }

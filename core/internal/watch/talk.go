@@ -353,10 +353,10 @@ func (l *Loop) commitTalk(t *talk) {
 	l.cfg.Store.Commit(map[store.Key]store.Value{store.TalkKey(t.id): v}, nil)
 }
 
-// lookTalks has the record of every open conversation looked at, and with the
-// slow looks that of every stopped session whose turn may not be written yet.
-// It gives up on reads that are late and starts the ones that are due. The
-// Loop's lock is held.
+// lookTalks has the record of every open conversation looked at, and of every
+// session whose stop is held, and with the slow looks that of every stopped
+// session whose turn may not be written yet. It gives up on reads that are late and
+// starts the ones that are due. The Loop's lock is held.
 func (l *Loop) lookTalks(now time.Time, slow bool) {
 	if l.Talks == nil {
 		return
@@ -384,7 +384,7 @@ func (l *Loop) lookTalks(now time.Time, slow bool) {
 			t.value = &store.Talk{Status: pagedata.StatusUnreadable, Error: noAnswer}
 			l.commitTalk(t)
 		}
-		if (open || slow || slices.Contains(left, t)) && l.wantsLook(t) {
+		if (open || slow || l.holds[t.id] != nil || slices.Contains(left, t)) && l.wantsLook(t) {
 			t.lookedAt = now
 			looks = append(looks, t)
 		}
@@ -827,7 +827,9 @@ func (l *Loop) placeClosings(put map[store.Key]store.Value) {
 		if !ok {
 			continue
 		}
-		if e.Mark != pagedata.MarkYourTurn {
+		// A stop that isn't shown yet has its closing message read already.
+		h := l.held(id)
+		if e.Mark != pagedata.MarkYourTurn && h == nil {
 			if t := l.talks.by[id]; t != nil {
 				t.finish = nil
 			}
@@ -843,7 +845,7 @@ func (l *Loop) placeClosings(put map[store.Key]store.Value) {
 		} else if s.changed == "" {
 			s.changed = changed
 		}
-		if t.finish.got.Closing != nil {
+		if t.finish.got.Closing != nil && e.Mark == pagedata.MarkYourTurn {
 			e.Closing = t.finish.got.Closing
 			put[store.SessionKey(id)] = e
 		}
