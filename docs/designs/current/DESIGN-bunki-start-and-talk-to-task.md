@@ -191,8 +191,8 @@ transcript's last turn-bearing line. The mapping is:
 - `idle`: Your turn when the transcript's last turn-bearing line is a
   `turn_duration` line, or when `marks` has seen the same process `idle`
   for at least 3 seconds (an interrupt or stop never writes
-  `turn_duration`, and the line normally follows the status by about 2
-  seconds); otherwise Working, which covers the moment between the harness
+  `turn_duration`, and how soon the line follows the status in other turns
+  isn't established); otherwise Working, which covers the moment between the harness
   flipping its status and the transcript catching up;
 - an unreadable record, an unknown status, or two live records for one
   session: Unknown.
@@ -201,8 +201,9 @@ This agrees with what delivery will do, since it's the same status retask
 checks, and it tells a permission wait and background work apart from a
 finished turn, which the transcript alone can't. The transcript check reuses
 the conversation reader bunki already has and keeps only the line's subtype,
-never its content. `marks` keeps one small in-memory table (session id to
-the time it first saw that process `idle`), shared by the task list and the
+never its content. `marks` keeps one small in-memory table (for each `idle`
+process, the time it counts from and the latest time its record said the
+status changed; a later one moves the count on), shared by the task list and the
 delivery loop, so a mark is computed the same way whether or not a page is
 polling.
 
