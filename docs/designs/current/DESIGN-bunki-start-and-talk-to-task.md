@@ -201,8 +201,9 @@ This agrees with what delivery will do, since it's the same status retask
 checks, and it tells a permission wait and background work apart from a
 finished turn, which the transcript alone can't. The transcript check reuses
 the conversation reader bunki already has and keeps only the line's subtype,
-never its content. `marks` keeps one small in-memory table (session id to
-the time it first saw that process `idle`), shared by the task list and the
+never its content. `marks` keeps one small in-memory table (for each `idle`
+process, the time it counts from and the latest time its record said the
+status changed; a later one moves the count on), shared by the task list and the
 delivery loop, so a mark is computed the same way whether or not a page is
 polling.
 
