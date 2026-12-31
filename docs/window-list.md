@@ -1671,6 +1671,9 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 2f63ce2f7ae4
 - test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `ui/test/misclick.test.tsx` "the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does" 40d1eae68e3e
+- test: `ui/test/misclick.test.tsx` "a mouse held on ${name} in the ${view}, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing" 4b04d2baa5cc
+- test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: a key pressed later answers no other card" 72c386e2d617
+- test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: it isn't on the new card, and a key pressed later answers nothing" f7b72949ae71
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 777a133d50d9
 - test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 79cb0b7ad914
 
@@ -1712,6 +1715,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/misclick.test.tsx` "a second click on ${name} as the question under the card moves up into its place: the question ${MEANT}" 2cda90ce30c7
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it" 4a93760cf365
 - test: `ui/test/misclick.test.tsx` "arrow keys that scroll the page keep choosing what they move to, however soon the next one comes" 0b2033e0e08f
+- test: `ui/test/misclick.test.tsx` "a mouse held on a question's ${name}, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing" 6e365099dd2c
 - test: `core/internal/permreq/asked_test.go` "TestQuestionAnswered" 854893d5fa34
 - test: `core/internal/permreq/asked_test.go` "TestQuestionLeftToTheTerminal" 4c3914caae88
 - test: `core/cmd/bunki-core/question_test.go` "TestEndToEndQuestion" b6d2a2627870
