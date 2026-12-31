@@ -1884,20 +1884,32 @@ the tests switch the count on: nothing in the page calls `countRedraws` yet. Onc
 a window whose `localStorage` has `bunki.redraws` set to `1` as the page loads counts, and
 `window.bunkiRedraws()` gives the counts by part and id.
 
-## The hub that reads the feed, not in use yet
+## The page's side of the feed, not in use yet
 
-`ui/src/feed/hub.ts` reads the feed that `core-guards.md` describes, for the store
-above. One hub reads one feed for all of bunki's windows and hands each the entries
-it shows. Nothing runs it yet, and nothing the page loads imports it. It's made to run
-in a worker the windows share: a page that's busy drawing a long conversation could be
-too late to read, lose the feed and read everything again. `requests.ts` alone knows the
-two routes and their refusals.
+`ui/src/feed/` reads the feed that `core-guards.md` describes, for the store above.
+Only the tests run it: nothing the page loads imports it.
 
+One hub (`hub.ts`) reads one feed for all of bunki's windows and hands each the entries
+it shows. It's made to run in a worker the windows share (`worker.ts`), and each window
+talks to it through a `Client` (`client.ts`). `requests.ts` alone knows the two routes
+and their refusals.
+
+- The worker reads on while a page is busy, so a long conversation doesn't cost the
+  window its feed. In a browser without shared workers the page runs the hub itself. It
+  can then be too busy to read, lose the feed after 5 seconds and read everything again.
+  Don't move the reading into the page.
+- A window looks for a worker under three names, in the same order as every other
+  window, so windows that lose theirs meet again. A browser gives bunki-core six
+  connections, and three names leave three for requests. A fourth name would take one
+  of those.
+- A conversation comes in tails, and the client puts it together. The store only ever
+  gets a whole one.
+- What a window shows stays while it changes workers.
 - A broken feed is asked for again at once, then after 1, 2, 4 and 5 seconds. A
   window is told it's lost 10 seconds after the break, or 15 after the last word
   when that's sooner, and never when the feed is back by then.
 - Anything that arrives counts as a word from the feed, a part of a line too.
-  After 12 seconds of nothing the feed counts as broken.
+  After 12 seconds of nothing the feed counts as broken, and a worker as gone.
 - Each window is asked every 5 seconds whether it's there. One that doesn't answer is
   named to bunki-core as silent, and dropped 30 seconds after its last answer.
 - A window can name its workspace by a link, and the entries name the folder. The hub
@@ -1905,14 +1917,33 @@ two routes and their refusals.
   said that one's folder. It passes each window the folder of its own workspace. A whole
   line has it when it's known, another line when it's new, so a window keeps the last one
   it was given until a whole line comes without.
-- When a line can't be read, the windows' consoles get the name of the error alone: its
-  message can quote the line.
+- When a line can't be read, or the connection breaks midway, the windows' consoles get
+  the name of the error alone: its message can quote the line.
 - A window that already shows entries when it comes to a hub, or comes back to one, says
   so with `keeps`. It's sent nothing until the feed has brought what it shows, or for 2
   seconds after bunki-core took the interest, so that its rows don't go and come back.
+  A whole line that comes while an interest is on its way counts for it only when its
+  `folders` name all the interest's workspaces: one can come of a link's new folder too.
+- The first whole line of a new feed is held back in the same way, until everything the
+  window had of the sessions still there has come again, or for 2 seconds. Those begin
+  once the list no longer says `waiting`: a bunki-core that has just started has niwa's
+  sessions still to read, and then conversations, steps and raisers. A page that comes
+  back meanwhile waits from its own interest's answer on, since bunki-core reads its
+  conversation again.
+- bunki-core makes a new credential at each start, and refuses the old one. The windows
+  are told `refused` until one of them hands the hub the new one, and then all are
+  connected again. `Start.tsx` draws the page anew for a new credential, so the old
+  page's client has to be closed (`close`), or it stays in the hub as a window.
+- bunki-core knows where a link leads only once it has read niwa's workspaces, which it
+  does at its start and for `GET /api/workspaces`, never for a feed. A feed hears of it
+  after its next beat. Until then a window that came by a link has the list and its open
+  session, and nothing else of its workspace.
 
-`ui/test/hub.test.ts` runs the hub against `ui/test/standinfeed.ts`, which follows the
-core's `reader.go`: a change there changes the stand-in too.
+`scripts/build.mjs` writes the worker as a file of its own, under a name with its hash,
+and puts its address in the page's `bunki-feed-worker` meta element.
+`ui/test/hub.test.ts` and `ui/test/feedclient.test.ts` run both sides against
+`ui/test/standinfeed.ts`, which follows the core's `reader.go`: a change there changes
+the stand-in too.
 
 ## The question card
 

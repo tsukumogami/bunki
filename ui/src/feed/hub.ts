@@ -1,12 +1,12 @@
 import type { Fetch } from "../api";
-import type { Entry, Key, Line, Session, Tail, Talk } from "../store";
+import type { Entry, Key, Line, List, Session, Tail, Talk } from "../store";
 import { MAX_WINDOWS, openFeed, tellInterest, type Shown, type ShownWindow } from "./requests";
 
 // The hub reads bunki-core's feed once for all windows. It keeps the latest
 // value of each entry and passes each commit on to the windows that show one
-// of its keys. It keeps nothing outside memory. It's a plain module, made for a
-// shared worker to run one for every window, and in a browser without shared
-// workers for the page to run its own. Nothing runs one yet.
+// of its keys. It keeps nothing outside memory. It's a plain module: a shared
+// worker (worker.ts) runs one for every window, and in a browser without shared
+// workers a page runs its own (client.ts).
 
 // ToHub is what a window says. A hello comes first, with the page's
 // credential, and keeps when it already shows entries. Anything it says counts
@@ -47,7 +47,7 @@ const GONE_MS = 30_000;
 // SILENCE_MS in which nothing at all arrives means the connection is broken; a
 // beat comes every 5 seconds. Part of a line counts, since a long one can take
 // its time. A feed asked for has OPEN_MS to say its first word.
-const SILENCE_MS = 12_000;
+export const SILENCE_MS = 12_000;
 const OPEN_MS = 5_000;
 
 // RETRY_MS are the waits before each try to open a broken feed again; the last
@@ -58,7 +58,7 @@ const RETRY_MS = [0, 1_000, 2_000, 4_000, 5_000];
 // The windows are told that the connection is lost LOST_MS after it broke, or
 // LOST_SILENT_MS after the last line when that's sooner.
 const LOST_MS = 10_000;
-const LOST_SILENT_MS = 15_000;
+export const LOST_SILENT_MS = 15_000;
 
 // TELL_AGAIN_MS is the wait before an interest that failed is sent again.
 const TELL_AGAIN_MS = 1_000;
@@ -75,16 +75,21 @@ const SETTLE_MS = 2_000;
 const TICK_MS = 1_000;
 const JUMP_MS = 5_000;
 
-// keepTime runs act whenever the next of times is due, for good. When the
-// timer was late or the clock went back it runs jumped in act's place.
-function keepTime(
+// keepTime runs act whenever the next of times is due, until times gives
+// nothing at all. When the timer was late or the clock went back it runs jumped
+// in act's place.
+export function keepTime(
   clock: Clock,
-  times: () => (number | undefined)[],
+  times: () => (number | undefined)[] | undefined,
   act: (now: number) => void,
   jumped: (now: number, back: boolean) => void,
 ): void {
   const from = clock.now();
-  const next = times().filter((time) => time !== undefined);
+  const all = times();
+  if (all === undefined) {
+    return;
+  }
+  const next = all.filter((time) => time !== undefined);
   const due = Math.max(from, Math.min(from + TICK_MS, ...next));
   clock.after(due - from, () => {
     const now = clock.now();
@@ -112,10 +117,14 @@ interface Window {
   sent: Map<Key, Entry<Key>> | undefined;
   // folders are the ones it was last sent.
   folders: Readonly<Record<string, string>>;
-  // keeps is set while it shows entries it has from another hub, or from
-  // before it was dropped. A whole line would take away those it lacks, so the
-  // window gets its first one when the feed has brought what it shows.
+  // keeps is set while it shows entries it has from another hub, from an
+  // earlier feed, or from before it was dropped. A whole line would take away
+  // those it lacks, so the window gets its first one when the feed has brought
+  // what it shows. had are the entries this hub had sent it by then. late is set
+  // when it said it shows what the feed wasn't for: that's still to be read.
   keeps: boolean;
+  had: readonly Key[];
+  late: boolean;
 }
 
 // Feed is one try at a feed, from the request on.
@@ -145,6 +154,11 @@ interface Feed {
   coming: readonly ShownWindow[] | undefined;
   settleAt: number | undefined;
   settled: boolean;
+  // listed is set once niwa's first listing has answered or failed: a bunki-core
+  // that has just started has no sessions before. The windows that kept what an earlier
+  // feed had sent them wait until keptUntil, whatever interests come meanwhile.
+  listed: boolean;
+  keptUntil: number | undefined;
 }
 
 export class Hub {
@@ -187,7 +201,7 @@ export class Hub {
   // join takes in a window, which is sent messages through send, and gives the
   // function that takes what the window says.
   join(send: (message: FromHub) => void): (message: ToHub) => void {
-    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined, folders: {}, keeps: false };
+    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined, folders: {}, keeps: false, had: [], late: false };
     return (message) => this.said(window, message);
   }
 
@@ -217,6 +231,7 @@ export class Hub {
     }
     if (message.kind !== "here") {
       window.shown = message.shown;
+      window.late ||= !within(message.shown, this.feed?.shows ?? []);
       this.windows.delete(window);
     }
     if (window.shown === undefined) {
@@ -290,6 +305,8 @@ export class Hub {
       coming: undefined,
       settleAt: undefined,
       settled: false,
+      listed: false,
+      keptUntil: undefined,
     };
     this.feed = feed;
     void this.read(feed, interest.windows);
@@ -351,15 +368,27 @@ export class Hub {
         return false;
       }
       if (line.whole === true) {
-        // The first one answers what the feed was opened with.
-        if (feed.whole) {
+        // The first one answers what the feed was opened with. A later one
+        // needn't be for the interest on its way: a link that's settled to
+        // another folder brings one too. It names the workspaces of all that
+        // bunki-core had been told of by then.
+        const { folders = {} } = line;
+        if (feed.whole && feed.coming?.every(({ workspace }) => workspace === "" || Object.hasOwn(folders, workspace))) {
           this.arrive(feed);
         }
+      }
+      const listed = !feed.listed && (next.entries.get("list") as List | undefined)?.waiting !== true;
+      if (listed) {
+        feed.listed = true;
+        feed.keptUntil = this.clock.now() + SETTLE_MS;
+      }
+      if (line.whole === true || listed) {
         // While an interest is on its way or has failed, bunki-core may not
         // know it yet, so the wait for its entries starts with its answer.
         feed.settleAt = feed.telling || feed.told === undefined ? undefined : this.clock.now() + SETTLE_MS;
         feed.settled = false;
       }
+      const first = !feed.whole;
       feed.whole = true;
       this.entries = next.entries;
       this.seq = line.seq ?? 0;
@@ -367,6 +396,12 @@ export class Hub {
       this.lostAt = undefined;
       for (const window of this.windows) {
         if (line.whole === true) {
+          // A bunki-core that has just started has niwa's sessions still to
+          // read, and then conversations, steps and raisers. Each window keeps
+          // what it shows until then.
+          if (first) {
+            keep(window, feed.shows);
+          }
           window.sent = undefined;
         }
         this.update(window, next.tails);
@@ -399,17 +434,41 @@ export class Hub {
     }
   }
 
+  // release ends the wait of the windows that kept an earlier feed's entries,
+  // unless a line is still coming in. One the feed wasn't for from its start,
+  // such as a page that came back meanwhile, waits on as after any interest.
+  private release(feed: Feed, now: number): void {
+    if (feed.partial) {
+      feed.keptUntil = now + SETTLE_MS;
+      return;
+    }
+    feed.keptUntil = undefined;
+    for (const window of this.windows) {
+      if (window.had.length > 0 && !window.late) {
+        window.keeps = false;
+        this.update(window);
+      }
+    }
+  }
+
   // brought says whether the feed has brought what a window shows, its open
-  // conversation too, or has nothing more to bring: more windows than
-  // bunki-core takes aren't all named.
-  private brought(shown: Shown): boolean {
-    const { open } = shown;
+  // conversation and all it had too, or has nothing more to bring: more windows
+  // than bunki-core takes aren't all named. What it had of a session that's
+  // gone isn't waited for.
+  private brought(shown: Shown, had: readonly Key[]): boolean {
     const feed = this.feed;
-    if (feed?.whole !== true) {
+    if (feed?.whole !== true || !feed.listed) {
       return false;
     }
     if (within(shown, feed.shows)) {
-      return open === undefined || feed.settled || this.entries?.has(`talk/${open}`) === true;
+      const opened: Key = `session/${shown.open}`;
+      const gone = had.includes(opened) && this.entries?.has(opened) !== true;
+      const still: Shown = gone ? { workspace: shown.workspace } : shown;
+      const waits = had.filter((key) => this.covers(still, key));
+      if (still.open !== undefined) {
+        waits.push(`talk/${still.open}`);
+      }
+      return feed.settled || waits.every((key) => this.entries?.has(key));
     }
     return feed.settled && feed.told === this.interest().name;
   }
@@ -423,10 +482,11 @@ export class Hub {
       return;
     }
     const whole = window.sent === undefined;
-    if (whole && window.keeps && !this.brought(shown)) {
+    if (whole && window.keeps && !this.brought(shown, window.had)) {
       return;
     }
     window.keeps = false;
+    window.had = [];
     const sent = window.sent ?? new Map<Key, Entry<Key>>();
     window.sent = sent;
     const drop = [...sent.keys()].filter((key) => !this.entries?.has(key) || !this.covers(shown, key));
@@ -620,7 +680,7 @@ export class Hub {
 
   // times are when something may be due.
   private times(): (number | undefined)[] {
-    const times = [this.retryAt, this.lostAt, this.askAt, this.feed && silentAt(this.feed), this.feed?.settleAt];
+    const times = [this.retryAt, this.lostAt, this.askAt, this.feed && silentAt(this.feed), this.feed?.settleAt, this.feed?.keptUntil];
     for (const window of this.windows) {
       times.push(window.answered + GONE_MS);
     }
@@ -634,6 +694,9 @@ export class Hub {
     }
     if (this.feed?.settleAt !== undefined && this.feed.settleAt <= now) {
       this.settle(this.feed, now);
+    }
+    if (this.feed?.keptUntil !== undefined && this.feed.keptUntil <= now) {
+      this.release(this.feed, now);
     }
     if (this.lostAt !== undefined && this.lostAt <= now) {
       this.lostAt = undefined;
@@ -680,6 +743,16 @@ export class Hub {
     this.tries = 0;
     this.lostAt = undefined;
     this.open();
+  }
+}
+
+// keep has a window that was sent entries go on showing them until the feed has
+// brought them again.
+function keep(window: Window, shows: readonly Shown[]): void {
+  window.late = window.shown === undefined || !within(window.shown, shows);
+  if (window.sent !== undefined) {
+    window.keeps = true;
+    window.had = [...window.sent.keys()];
   }
 }
 
@@ -735,7 +808,7 @@ function apply(
 
 // join puts a conversation together from what's held and a tail. It gives
 // nothing when the tail keeps more items than are held.
-function join(held: Talk | undefined, tail: Tail): Talk | undefined {
+export function join(held: Talk | undefined, tail: Tail): Talk | undefined {
   const items = held?.items ?? [];
   return tail.keep > items.length ? undefined : { ...tail.head, items: [...items.slice(0, tail.keep), ...tail.items] };
 }
