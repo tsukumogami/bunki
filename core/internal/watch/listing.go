@@ -658,6 +658,8 @@ func (l *Loop) RemovalEnded(id string, how niwarun.Outcome) {
 // was. The Loop's lock is held.
 func (l *Loop) publish() {
 	l.follow()
+	l.letStops()
+	l.tellStops()
 	k := &l.known
 	list := store.List{
 		Sessions:        []string{},
@@ -691,6 +693,7 @@ func (l *Loop) publish() {
 		}
 		l.describe(&entry, t)
 		l.describeKoto(&entry, t)
+		l.describeHeld(&entry)
 		put[store.SessionKey(e.ID)] = entry
 	}
 	l.placeHeld(put, &list)

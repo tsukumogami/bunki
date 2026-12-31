@@ -123,7 +123,7 @@ func TestRenewalsLeaveAFailedReadAlone(t *testing.T) {
 					// The end that koto gave last passes, which starts them over once.
 					want = "5s 10s 30s 1m0s 14.75s 5s 10s 30s 1m0s 5m0s"
 					if before {
-						want = "5s 10s 30s 1m0s 6.5s 5s 10s 30s 1m0s 5m0s"
+						want = "5s 10s 30s 1m0s 10s 5s 10s 30s 1m0s 5m0s"
 					}
 				}
 				if _, rest, _ := strings.Cut(strings.Join(gaps, " "), " "); rest != want {

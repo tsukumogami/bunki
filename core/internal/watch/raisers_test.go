@@ -189,6 +189,152 @@ func TestRaisersByTodaysRule(t *testing.T) {
 	})
 }
 
+// While a raiser's stop is held, who reads its wait goes by the entry a window has,
+// as the page's rule does, and not by the mark that's coming.
+func TestARaiserWhoseStopIsHeld(t *testing.T) {
+	const raiser = "anchor-s-b"
+	start := func(t *testing.T, own, record string) *needing {
+		t.Helper()
+		c := newNeeding(t, "/ws:a", "/ws:b")
+		c.koto.wait["s-b"], c.koto.wait[raiser] = waiting(own), waiting(raiser)
+		c.tell("s-a", asks(need(raiser, 1, "one", 0)))
+		c.file(logOf(raiser), "one")
+		c.working("/ws", "s-a", "s-b")
+		c.says(2, "s-b", record)
+		c.goes(10 * time.Second)
+		return c
+	}
+	// until ticks until b's stop shows, with a check at each tick before that.
+	until := func(c *needing, before string, check func()) {
+		c.t.Helper()
+		for range 10 * int(time.Second/Tick) {
+			c.goes(Tick)
+			switch mark := c.entry("d-b").Mark; mark {
+			case before:
+				check()
+			case pagedata.MarkYourTurn:
+				return
+			default:
+				c.t.Fatalf("while the stop is held, b is marked %q", mark)
+			}
+		}
+		c.t.Fatal("b's stop never showed")
+	}
+
+	t.Run("with a turn-end line and a slow koto", func(t *testing.T) {
+		c := start(t, raiser, busyRecord)
+		c.wantRaiser("at work", "d-a", raiser, "1")
+		release := c.koto.hold(waitRead)
+		defer release()
+		c.writes("s-b", asked("s-b", "p1", "Build it.")+says("s-b", "m1", "Built.")+turnEnd("s-b"))
+		c.says(2, "s-b", idleRecord)
+		checked := 0
+		until(c, pagedata.MarkWorking, func() {
+			checked++
+			c.wantRaiser("while b says Working", "d-a", raiser, "1")
+		})
+		if checked < 3 {
+			t.Errorf("the stop was held for %d ticks, too few to tell", checked)
+		}
+		release()
+		c.goes(time.Second)
+		c.wantRaiser("with b's own wait there", "d-a", raiser, "none")
+		c.wantByName("in all", raiser, 1)
+	})
+
+	t.Run("with no turn-end line", func(t *testing.T) {
+		c := start(t, raiser, busyRecord)
+		c.says(2, "s-b", idleRecord)
+		c.goes(time.Second)
+		c.file(logOf(raiser), "another")
+		until(c, pagedata.MarkWorking, func() {
+			c.wantRaiser("while b says Working", "d-a", raiser, "1")
+			c.wantByName("while b says Working", raiser, 1)
+		})
+		c.goes(2 * time.Second)
+		c.wantRaiser("with b's own wait there", "d-a", raiser, "none")
+		c.wantByName("in all", raiser, 1)
+	})
+
+	t.Run("with a wait of another koto session", func(t *testing.T) {
+		c := start(t, "report-check", busyRecord)
+		c.says(2, "s-b", idleRecord)
+		c.goes(time.Second)
+		c.file(logOf(raiser), "another")
+		until(c, pagedata.MarkWorking, func() {})
+		c.goes(2 * time.Second)
+		c.wantRaiser("once it stopped", "d-a", raiser, "2")
+		c.wantByName("in all", raiser, 2)
+	})
+
+	// A read owed since the raiser's log moved waits while the stop is held. With no
+	// such move there's none, so it's the move that has it read.
+	for _, row := range []struct {
+		name  string
+		moves bool
+		want  int
+	}{
+		{"works again with a read owed", true, 2},
+		{"works again with none owed", false, 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c := start(t, raiser, busyRecord)
+			c.says(2, "s-b", idleRecord)
+			c.goes(time.Second)
+			if row.moves {
+				c.file(logOf(raiser), "another")
+			}
+			c.goes(time.Second)
+			c.wantByName("while the stop is held", raiser, 1)
+			c.wantRaiser("while the stop is held", "d-a", raiser, "1")
+			c.says(2, "s-b", busyRecord)
+			for range 3 * int(time.Second/Tick) {
+				c.goes(Tick)
+				if mark := c.entry("d-b").Mark; mark != pagedata.MarkWorking {
+					t.Fatalf("at work again, b is marked %q", mark)
+				}
+			}
+			c.wantByName("at work again", raiser, row.want)
+			c.wantRaiser("at work again", "d-a", raiser, fmt.Sprint(row.want))
+		})
+	}
+
+	// Once the mark shows without koto's answers, the stop's own wait may still be
+	// the raiser's. The read by name runs when that wait turns out to be another's.
+	t.Run("with a read owed and a koto slower than the mark waits", func(t *testing.T) {
+		c := start(t, "report-check", busyRecord)
+		release := c.koto.hold(waitRead)
+		defer release()
+		c.writes("s-b", asked("s-b", "p1", "Build it.")+says("s-b", "m1", "Built.")+turnEnd("s-b"))
+		c.says(2, "s-b", idleRecord)
+		c.goes(Tick)
+		c.file(logOf(raiser), "another")
+		until(c, pagedata.MarkWorking, func() {
+			c.wantByName("while b says Working", raiser, 1)
+			c.wantRaiser("while b says Working", "d-a", raiser, "1")
+		})
+		c.goes(time.Second)
+		c.wantByName("with the mark alone", raiser, 1)
+		c.wantRaiser("with the mark alone", "d-a", raiser, "none")
+		release()
+		c.goes(time.Second)
+		c.wantByName("with b's own wait there", raiser, 2)
+		c.wantRaiser("with b's own wait there", "d-a", raiser, "2")
+	})
+
+	t.Run("after a question, with no turn-end line", func(t *testing.T) {
+		c := start(t, raiser, questionRecord)
+		c.wantByName("at the question", raiser, 0)
+		c.says(2, "s-b", idleRecord)
+		until(c, pagedata.MarkWaiting, func() {
+			c.wantByName("while b says Waiting", raiser, 0)
+			c.wantRaiser("while b says Waiting", "d-a", raiser, "none")
+		})
+		c.goes(2 * time.Second)
+		c.wantByName("in all", raiser, 0)
+	})
+}
+
 // A need that two trees list has its raiser read once, for the tree that owns it.
 func TestRaiserReadForTheOwningTreeAlone(t *testing.T) {
 	c := newNeeding(t, "/ws:a", "/ws:b", "/ws:c")

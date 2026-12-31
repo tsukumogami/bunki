@@ -261,11 +261,11 @@ func testTwoAnswers(t *testing.T) {
 	}
 }
 
-// A session that stops as bunki takes a request of its own has its listing though
-// the look at the harness's records hangs, and once: the look that comes back finds
-// the stop told of. Until it has hung for 10 seconds nothing is out of date, so
+// A session whose mode turns on what niwa says has its listing as it leaves a
+// request bunki holds, though the look at the harness's records hangs, and once: the
+// look that comes back finds it told of. Until it has hung for 10 seconds nothing is out of date, so
 // that no listing runs for that.
-func testStopWhileHung(t *testing.T) {
+func testRequestLeftWhileHung(t *testing.T) {
 	c := newSigning(t)
 	asks := false
 	own := c.Status.Own
@@ -283,6 +283,7 @@ func testStopWhileHung(t *testing.T) {
 	}
 	c.lists(func(res *tasks.SourceResult) { res.Sessions[0].NiwaMode = "auto" })
 	c.touch(folders[0])
+	asksKoto(t, c.marking).shows(c.root)
 	c.says(1, "s-a", busyRecord)
 	c.passes(time.Minute)
 	c.wantMark("while it works", "d-a", pagedata.MarkWorking)
@@ -298,7 +299,12 @@ func testStopWhileHung(t *testing.T) {
 	c.gathering.Unlock()
 	c.tick()
 	c.until("the request", func() bool { return c.entry("d-a").Mark == pagedata.MarkWaiting })
-	c.stepWith("the harness", 5*time.Second)
+	c.stepWith("the harness", 2*time.Second-Tick) // The next tick is one that works them out.
+	c.wantRuns("while it asks", lists, trees)
+	c.set(func() { asks = false })
+	c.tick()
+	c.until("the request to go", func() bool { return c.entry("d-a").Mark == pagedata.MarkWorking })
+	c.stepWith("the harness", 3*time.Second)
 	c.wantRuns("while the look hangs", lists+1, trees)
 	release()
 	c.settle()
