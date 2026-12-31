@@ -629,8 +629,9 @@ trees there are.
 - A raiser is read by koto's name for it, by the rule the page has (`byName`, and
   `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
   Can't tell or Session gone, nor when it's stopped in the same tree and its own
-  wait is of that very koto session. One that was read already keeps its answer
-  while it's Can't tell. It's read again when its koto log moves, when a need
+  wait is of that very koto session. While its stop is held the rule goes by what its
+  entry still says ([A stop is shown whole](core-marks.md#a-stop-is-shown-whole)). One
+  that was read already keeps its answer while it's Can't tell. It's read again when its koto log moves, when a need
   that names it changes, and when a session its answer names stops, starts or ends
   or a time in it comes. It fails and is tried again as a stop is, and takes only
   the slots that reads which fill in may take, after the stops. A koto too old to

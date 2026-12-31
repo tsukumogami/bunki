@@ -146,6 +146,13 @@ the mark, the wait, the mode and the closing message go into one commit.
 - **What ends a hold.** A session that works again first never shows the stop. One
   that goes idle at a later time starts another. A stop no window shows asks koto
   nothing and waits only to be settled.
+- **After a held request.** Its card goes at once, but the entry's wait stands until
+  the stop shows, with `card` true and the tool's name. Whatever draws a card goes by
+  the entry's `card`, never by `wait.card`.
+- **A session that raised a need.** Whether its wait is read by koto's name for it goes
+  by the mark the entry still has (`byName` in `raisers.go`), so its answer doesn't go
+  before the stop shows. While the stop's own wait may turn out to be the same one,
+  that answer stands and isn't read again.
 - **Late lines.** A turn-end line that comes after 1.5 seconds shows the stop at the
   look that sees it, and with none the 3 seconds do. A reply written later still
   changes the closing message alone, in a commit of its own.

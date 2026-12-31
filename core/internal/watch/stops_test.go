@@ -1040,7 +1040,7 @@ func TestASessionListedTwice(t *testing.T) {
 }
 
 // Once niwa lists another harness session for an entry, a stop held for the one
-// before says nothing of it.
+// before says nothing of it, and its entry doesn't go on saying Working.
 func TestAHeldStopOfAnotherSession(t *testing.T) {
 	c := newHeldStops(t)
 	c.goes(5 * time.Second)
@@ -1049,16 +1049,27 @@ func TestAHeldStopOfAnotherSession(t *testing.T) {
 	l := c.marks().Loop
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	was := l.known.byID["d-a"]
-	if l.held("d-a") == nil {
-		t.Fatal("the stop isn't held")
+	if l.held("d-a") == nil || c.a().Mark != pagedata.MarkWorking {
+		t.Fatalf("the stop isn't held: the entry is marked %q", c.a().Mark)
 	}
-	now := was
-	now.Session.SessionID = "s-new"
-	l.known.byID["d-a"] = now
-	defer func() { l.known.byID["d-a"] = was }()
+	// As a listing taken in just before the next look leaves it.
+	result := l.known.result
+	result.Sessions = append([]tasks.Session(nil), result.Sessions...)
+	for i := range result.Sessions {
+		if result.Sessions[i].SessionID == "s-a" {
+			result.Sessions[i].SessionID = "s-new"
+		}
+	}
+	l.known.set(l.known.within, result)
+	if got := l.known.byID["d-a"].Session.SessionID; got != "s-new" {
+		t.Fatalf("d-a's harness session is %q", got)
+	}
 	if l.held("d-a") != nil {
 		t.Error("the stop is held for the new session")
+	}
+	l.publish()
+	if e := c.a(); e.ID != "d-a" || e.Mark != pagedata.MarkUnknown {
+		t.Errorf("before a look at the new session, the entry %q is marked %q", e.ID, e.Mark)
 	}
 }
 

@@ -43,16 +43,17 @@ type raiser struct {
 	looked bool
 	log    fs.FileInfo
 
-	// unknown is set while its session is listed and marked Unknown. What koto
-	// answered stands then, and no read starts.
-	unknown bool
+	// rests is set while its session is listed and marked Unknown, and once koto
+	// answered also while a held stop's own wait may turn out to be the same one.
+	// What koto answered stands then, and no read starts.
+	rests bool
 }
 
 // sign has r's wait read again. Whatever asks for it, a raiser goes after the
 // stopped sessions, unless it has waited for its turn (startReads). While no read may start, one under way
 // isn't let go of: another follows it once one may.
 func (r *raiser) sign() {
-	if r.unknown {
+	if r.rests {
 		r.wait.due, r.wait.tries, r.wait.next = true, 0, time.Time{}
 		return
 	}
@@ -101,7 +102,7 @@ func (l *Loop) followRaisers() {
 					}
 					stands[of] = true
 					if r != nil {
-						r.unknown = unknown
+						r.rests = unknown || r.answered && l.heldBack(tree, need.RaisedBy)
 					}
 				}
 			}
@@ -124,7 +125,8 @@ func (l *Loop) followRaisers() {
 // koto's name for it. It isn't for a listed session that can't be running, nor for
 // one that's stopped in the same tree while its own wait is, or may yet turn out
 // to be, of that very koto session. The page's raiserSource in ui/src/waits.ts has
-// the same rule. The Loop's lock is held.
+// the same rule, and draws what the entries say, so while a stop is held it goes by
+// the mark and the wait the session's entry still has. The Loop's lock is held.
 func (l *Loop) byName(tree lineage.Tree, by pagedata.NeedRaiser) bool {
 	if by.TaskID == "" {
 		return true
@@ -134,17 +136,39 @@ func (l *Loop) byName(tree lineage.Tree, by pagedata.NeedRaiser) bool {
 	case "", pagedata.MarkNotRunning, pagedata.MarkUnknown, pagedata.MarkGone:
 		return false
 	}
-	s := l.koto.stops[by.TaskID]
-	if s == nil || !waits.Stopped(mark) || !slices.Contains(tree.Members, by.TaskID) {
+	h := l.held(by.TaskID)
+	if h != nil && h.marked {
+		h = nil // The entry has the marker's mark.
+	}
+	if h != nil {
+		mark = h.before.Mark
+	}
+	if !waits.Stopped(mark) || !slices.Contains(tree.Members, by.TaskID) {
 		return true
 	}
-	switch {
-	case !s.named || l.koto.tooOld || s.wait.failed:
-		return true // Its own wait can't be read.
-	case !s.answered:
-		return false
+	if h != nil {
+		own := h.before.WaitAnswer
+		return own != nil && (own.Status != pagedata.WaitOK || own.Session == nil || *own.Session != by.Name)
 	}
-	return s.answer.Status() != pagedata.WaitOK || s.answer.Session() != by.Name
+	return !l.mayCover(l.koto.stops[by.TaskID], by.Name)
+}
+
+// mayCover says whether the own wait of a stop is, or may yet turn out to be, of
+// the koto session called name. The Loop's lock is held.
+func (l *Loop) mayCover(s *stop, name string) bool {
+	if s == nil || !s.named || l.koto.tooOld || s.wait.failed {
+		return false // Its own wait can't be read.
+	}
+	return !s.answered || s.answer.Status() == pagedata.WaitOK && s.answer.Session() == name
+}
+
+// heldBack says whether by's entry still says Working though its stop is held, in
+// the tree that owns its need, and its own wait may be the one its name would give.
+// That wait is read for the stop, and shows with it. The Loop's lock is held.
+func (l *Loop) heldBack(tree lineage.Tree, by pagedata.NeedRaiser) bool {
+	h := l.held(by.TaskID)
+	return h != nil && !h.marked && !waits.Stopped(h.before.Mark) && slices.Contains(tree.Members, by.TaskID) &&
+		l.mayCover(l.koto.stops[by.TaskID], by.Name)
 }
 
 // askRaisers finds the signs that come with time, and says whether a read ran out
@@ -170,7 +194,7 @@ func (l *Loop) owedRaisers(now time.Time) []owed {
 	k := &l.koto
 	var order []*raiser
 	for _, r := range k.raisers {
-		if r.wait.waits(now, k.needs.trees[r.top].shown && !r.tooOld && !r.unknown) {
+		if r.wait.waits(now, k.needs.trees[r.top].shown && !r.tooOld && !r.rests) {
 			order = append(order, r)
 		}
 	}
