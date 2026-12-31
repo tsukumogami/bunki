@@ -101,8 +101,8 @@ for one look pass the same `At`, so the second is no newer than the first.
 ## Marks in the watch loop
 
 `core/internal/watch` marks the listed sessions once a second, with a page open
-or not, and puts the marks in the store (`status.go`). It reads the status
-records itself, each only when it changed, and marks from those with
+or not, and more often while a stop waits to be settled (see below). It puts the
+marks in the store (`status.go`). It reads the status records itself, each only when it changed, and marks from those with
 `MarkRecords`. The page still reads the routes, which read the files at each
 request, so the list's marks are no older than before.
 
@@ -122,10 +122,41 @@ request, so the list's marks are no older than before.
   sessions marked with the loop's lock released. While a look is out, what bunki
   itself knows still changes, beside the marks of the last look that came back.
 - **An older mark** can stand in the store for up to a second when a route's read
-  is newer than the look the loop marks from.
+  is newer than the look the loop marks from. A turn's end can stand back longer
+  there, while its stop is held.
 
 Which of its readings reach the request table is under
 [How a request ends](core-permission-requests.md#how-a-request-ends).
+
+## A stop is shown whole
+
+When a session's turn ends, the loop holds the stop (`hold` in
+`core/internal/watch/stops.go`). The session's entry goes on saying Working, or what
+the session waited on when no look saw it work since (its hand-off notice and koto's
+last answer too, but no card or question to answer), until the marker says it's the
+person's turn, koto has answered or failed, and the closing message is read. Then
+the mark, the wait, the mode and the closing message go into one commit.
+
+- **A limit.** 1.5 seconds (`answerWait`) after a look found the stop, the mark
+  no longer waits for the answers: it's committed as soon as the marker has settled
+  the stop, and the answers follow in one commit once they're all back.
+- **What isn't held.** A permission request, a question and a dialog are committed
+  at the look that finds them, and koto is asked afterwards. So is the mark of a
+  session that was already stopped at bunki-core's first look.
+- **What ends a hold.** A session that works again first never shows the stop. One
+  that goes idle at a later time starts another. A stop no window shows asks koto
+  nothing and waits only to be settled.
+- **Late lines.** A turn-end line that comes after 1.5 seconds shows the stop at the
+  look that sees it, and with none the 3 seconds do. A reply written later still
+  changes the closing message alone, in a commit of its own.
+- **Noticing it.** Between the slow looks, each tick stats the status records of the
+  shown sessions that work, and the job states of those idle with work running
+  (`lookStops`). While a shown stop waits to be settled, each tick takes a whole look.
+- **Who doesn't wait.** The routes, a send and the held-message loop work the mark
+  out afresh and never see a hold.
+
+This makes no claim on how soon an ordinary turn's end shows with a real harness,
+since that rests on the turn-end line's timing.
 
 ## The hand-off notice, and sending to a waiting session
 
