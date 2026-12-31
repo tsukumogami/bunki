@@ -109,7 +109,13 @@ export class StandInCore {
 
   readonly asked: Asked[] = [];
   private readonly entries = new Map<Key, Held>();
+  // links are where the names of workspaces lead, and listed what niwa's last
+  // list of workspaces said of that.
   private readonly links = new Map<string, string>();
+  private listed: ReadonlyMap<string, string> = new Map();
+  // unread are what a bunki-core that has just started has still to read for
+  // the windows.
+  private readonly unread = new Map<Key, Entry<Key>>();
   private readers: Reader[] = [];
   private seq = 0;
   private feeds = 0;
@@ -166,11 +172,45 @@ export class StandInCore {
     return new Response(null, { status: 204 });
   };
 
-  // leads makes a name for a workspace lead to a folder. A feed that's open
-  // hears of it, as when niwa has listed the workspace by the next beat.
+  // leads makes a name for a workspace lead to a folder. bunki-core knows
+  // nothing of it before readWorkspaces.
   leads(name: string, folder: string): void {
     this.links.set(name, folder);
-    this.readers.forEach((reader) => this.setInterest(reader, reader.windows));
+  }
+
+  // readWorkspaces has niwa list the workspaces, which bunki-core does as it
+  // starts and when a page asks for them, never for a feed. A feed that's open
+  // hears of it after its next beat.
+  readWorkspaces(): void {
+    this.listed = new Map(this.links);
+  }
+
+  // restart ends bunki-core and starts another. That one takes only its own
+  // credential, and has conversations, steps and raisers still to read once a
+  // window shows them. A conversation's record has another name then.
+  restart(credential: string): void {
+    this.breakFeeds();
+    this.credential = credential;
+    this.readWorkspaces();
+    for (const [key, { value }] of [...this.entries]) {
+      if (/^(talk|steps|raiser)\//.test(key)) {
+        this.entries.delete(key);
+        const { record } = value as Partial<Talk>;
+        this.unread.set(key, record === undefined ? value : ({ ...value, record: `${record} of ${credential}` } as Entry<Key>));
+      }
+    }
+  }
+
+  // readFor reads what's unread of what a feed's windows show, each in a commit
+  // of its own.
+  private readFor(reader: Reader): void {
+    let wait = 0;
+    for (const [key, value] of [...this.unread]) {
+      if (this.covered(reader.covers, key)) {
+        this.unread.delete(key);
+        this.clock.after((wait += 200), () => this.commit({ [key]: value } as { [K in Key]?: Entry<K> }));
+      }
+    }
   }
 
   // setInterest is Reader.SetInterest: the next line is whole when this newly
@@ -181,10 +221,11 @@ export class StandInCore {
     reader.windows = windows;
     reader.covers = covers;
     this.write(reader);
+    this.readFor(reader);
   }
 
   private coversOf(windows: ShownWindow[]): Covers {
-    const folder = (name: string): string => this.links.get(name) ?? name;
+    const folder = (name: string): string => this.listed.get(name) ?? name;
     const named = windows.map((w) => w.workspace).filter((name) => name !== "");
     return {
       windows: windows.map((w) => ({ ...w, workspace: folder(w.workspace) })),
@@ -201,10 +242,15 @@ export class StandInCore {
         signal?.addEventListener("abort", () => this.end(reader, new Error("aborted")));
         this.say(reader, { kind: "hello", feed: reader.id });
         this.write(reader);
+        this.readFor(reader);
         const beat = (): void => {
           if (reader.open) {
             if (!this.quiet) {
               this.say(reader, { kind: "beat" });
+            }
+            // As settleAgain in core/internal/api's feed.go.
+            if (JSON.stringify(this.coversOf(reader.windows)) !== JSON.stringify(reader.covers)) {
+              this.setInterest(reader, reader.windows);
             }
             this.clock.after(5_000, beat);
           }

@@ -4,9 +4,9 @@ import { MAX_WINDOWS, openFeed, tellInterest, type Shown, type ShownWindow } fro
 
 // The hub reads bunki-core's feed once for all windows. It keeps the latest
 // value of each entry and passes each commit on to the windows that show one
-// of its keys. It keeps nothing outside memory. It's a plain module, made for a
-// shared worker to run one for every window, and in a browser without shared
-// workers for the page to run its own. Nothing runs one yet.
+// of its keys. It keeps nothing outside memory. It's a plain module: a shared
+// worker (worker.ts) runs one for every window, and in a browser without shared
+// workers a page runs its own (client.ts).
 
 // ToHub is what a window says. A hello comes first, with the page's
 // credential, and keeps when it already shows entries. Anything it says counts
@@ -47,7 +47,7 @@ const GONE_MS = 30_000;
 // SILENCE_MS in which nothing at all arrives means the connection is broken; a
 // beat comes every 5 seconds. Part of a line counts, since a long one can take
 // its time. A feed asked for has OPEN_MS to say its first word.
-const SILENCE_MS = 12_000;
+export const SILENCE_MS = 12_000;
 const OPEN_MS = 5_000;
 
 // RETRY_MS are the waits before each try to open a broken feed again; the last
@@ -58,7 +58,7 @@ const RETRY_MS = [0, 1_000, 2_000, 4_000, 5_000];
 // The windows are told that the connection is lost LOST_MS after it broke, or
 // LOST_SILENT_MS after the last line when that's sooner.
 const LOST_MS = 10_000;
-const LOST_SILENT_MS = 15_000;
+export const LOST_SILENT_MS = 15_000;
 
 // TELL_AGAIN_MS is the wait before an interest that failed is sent again.
 const TELL_AGAIN_MS = 1_000;
@@ -75,16 +75,21 @@ const SETTLE_MS = 2_000;
 const TICK_MS = 1_000;
 const JUMP_MS = 5_000;
 
-// keepTime runs act whenever the next of times is due, for good. When the
-// timer was late or the clock went back it runs jumped in act's place.
-function keepTime(
+// keepTime runs act whenever the next of times is due, until times gives
+// nothing at all. When the timer was late or the clock went back it runs jumped
+// in act's place.
+export function keepTime(
   clock: Clock,
-  times: () => (number | undefined)[],
+  times: () => (number | undefined)[] | undefined,
   act: (now: number) => void,
   jumped: (now: number, back: boolean) => void,
 ): void {
   const from = clock.now();
-  const next = times().filter((time) => time !== undefined);
+  const all = times();
+  if (all === undefined) {
+    return;
+  }
+  const next = all.filter((time) => time !== undefined);
   const due = Math.max(from, Math.min(from + TICK_MS, ...next));
   clock.after(due - from, () => {
     const now = clock.now();
@@ -112,10 +117,12 @@ interface Window {
   sent: Map<Key, Entry<Key>> | undefined;
   // folders are the ones it was last sent.
   folders: Readonly<Record<string, string>>;
-  // keeps is set while it shows entries it has from another hub, or from
-  // before it was dropped. A whole line would take away those it lacks, so the
-  // window gets its first one when the feed has brought what it shows.
+  // keeps is set while it shows entries it has from another hub, from an
+  // earlier feed, or from before it was dropped. A whole line would take away
+  // those it lacks, so the window gets its first one when the feed has brought
+  // what it shows. had are the entries this hub had sent it by then.
   keeps: boolean;
+  had: readonly Key[];
 }
 
 // Feed is one try at a feed, from the request on.
@@ -187,7 +194,7 @@ export class Hub {
   // join takes in a window, which is sent messages through send, and gives the
   // function that takes what the window says.
   join(send: (message: FromHub) => void): (message: ToHub) => void {
-    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined, folders: {}, keeps: false };
+    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined, folders: {}, keeps: false, had: [] };
     return (message) => this.said(window, message);
   }
 
@@ -351,8 +358,12 @@ export class Hub {
         return false;
       }
       if (line.whole === true) {
-        // The first one answers what the feed was opened with.
-        if (feed.whole) {
+        // The first one answers what the feed was opened with. A later one
+        // needn't be for the interest on its way: a link that's settled to
+        // another folder brings one too. It names the workspaces of all that
+        // bunki-core had been told of by then.
+        const { folders = {} } = line;
+        if (feed.whole && feed.coming?.every(({ workspace }) => workspace === "" || Object.hasOwn(folders, workspace))) {
           this.arrive(feed);
         }
         // While an interest is on its way or has failed, bunki-core may not
@@ -360,6 +371,7 @@ export class Hub {
         feed.settleAt = feed.telling || feed.told === undefined ? undefined : this.clock.now() + SETTLE_MS;
         feed.settled = false;
       }
+      const first = !feed.whole;
       feed.whole = true;
       this.entries = next.entries;
       this.seq = line.seq ?? 0;
@@ -367,6 +379,11 @@ export class Hub {
       this.lostAt = undefined;
       for (const window of this.windows) {
         if (line.whole === true) {
+          // A bunki-core that has just started has conversations, steps and
+          // raisers still to read. Each window keeps what it shows until then.
+          if (first) {
+            keep(window);
+          }
           window.sent = undefined;
         }
         this.update(window, next.tails);
@@ -400,16 +417,18 @@ export class Hub {
   }
 
   // brought says whether the feed has brought what a window shows, its open
-  // conversation too, or has nothing more to bring: more windows than
-  // bunki-core takes aren't all named.
-  private brought(shown: Shown): boolean {
+  // conversation and all it had too, or has nothing more to bring: more windows
+  // than bunki-core takes aren't all named. What it had of a session that's
+  // gone isn't waited for.
+  private brought(shown: Shown, had: readonly Key[]): boolean {
     const { open } = shown;
     const feed = this.feed;
     if (feed?.whole !== true) {
       return false;
     }
     if (within(shown, feed.shows)) {
-      return open === undefined || feed.settled || this.entries?.has(`talk/${open}`) === true;
+      const waits: Key[] = [...had.filter((key) => this.covers(shown, key)), ...(open === undefined ? [] : [`talk/${open}` as Key])];
+      return feed.settled || waits.every((key) => this.entries?.has(key));
     }
     return feed.settled && feed.told === this.interest().name;
   }
@@ -423,10 +442,11 @@ export class Hub {
       return;
     }
     const whole = window.sent === undefined;
-    if (whole && window.keeps && !this.brought(shown)) {
+    if (whole && window.keeps && !this.brought(shown, window.had)) {
       return;
     }
     window.keeps = false;
+    window.had = [];
     const sent = window.sent ?? new Map<Key, Entry<Key>>();
     window.sent = sent;
     const drop = [...sent.keys()].filter((key) => !this.entries?.has(key) || !this.covers(shown, key));
@@ -683,6 +703,15 @@ export class Hub {
   }
 }
 
+// keep has a window that was sent entries go on showing them until the feed has
+// brought them again.
+function keep(window: Window): void {
+  if (window.sent !== undefined) {
+    window.keeps = true;
+    window.had = [...window.sent.keys()];
+  }
+}
+
 // within says whether windows show all that one does, as far as bunki-core
 // picks entries by it: its workspace and its open session.
 function within(shown: Shown, windows: readonly Shown[]): boolean {
@@ -735,7 +764,7 @@ function apply(
 
 // join puts a conversation together from what's held and a tail. It gives
 // nothing when the tail keeps more items than are held.
-function join(held: Talk | undefined, tail: Tail): Talk | undefined {
+export function join(held: Talk | undefined, tail: Tail): Talk | undefined {
   const items = held?.items ?? [];
   return tail.keep > items.length ? undefined : { ...tail.head, items: [...items.slice(0, tail.keep), ...tail.items] };
 }
