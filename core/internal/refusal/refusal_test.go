@@ -34,7 +34,7 @@ var documented = []struct{ word, sentence string }{
 	{"copy-kept", "niwa reported that it stopped a copy of this session and kept its files, so bunki can't tell whether your message arrived. Look at the conversation before sending it again."},
 	{"wake-unconfirmed", "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first."},
 	{"woke-with-drift", "This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again."},
-	{"session-unplaced", "niwa couldn't tell which session got your message. It may have arrived, and two sessions may now be working on it. Look at both before sending it again."},
+	{"session-unplaced", "niwa found another session beside this one when it woke it with your message, and couldn't confirm that the message arrived. It may have arrived, or it may still arrive when this session next starts. Look at the sessions before sending it again."},
 	{"stop-failed", "niwa couldn't confirm that this session stopped, so it didn't give it your message. The message wasn't sent, and the session may be stopped."},
 	{"settle-timeout", "This session took too long to stop, so niwa didn't give it your message. The message wasn't sent, and the session may be stopped."},
 	{"stray-session", "Another session is using this session's niwa instance, so your message wasn't sent."},

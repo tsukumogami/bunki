@@ -45,12 +45,12 @@ var sentences = map[string]string{
 	"stray-session":  "Another session is using this session's niwa instance, so your message wasn't sent.",
 
 	// niwa retask, once it tried to wake the session with the message, which may
-	// have arrived. wake-unconfirmed also covers a message Claude Code saved for
-	// the session's next start. After session-unplaced a second session may be
-	// running beside this one. Unsure names these three too.
+	// have arrived. niwa gives session-unplaced when it found another session
+	// beside this one. That word and wake-unconfirmed also cover a message Claude
+	// Code saved for the session's next start. Unsure names these three too.
 	"wake-unconfirmed": "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first.",
 	"woke-with-drift":  "This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again.",
-	"session-unplaced": "niwa couldn't tell which session got your message. It may have arrived, and two sessions may now be working on it. Look at both before sending it again.",
+	"session-unplaced": "niwa found another session beside this one when it woke it with your message, and couldn't confirm that the message arrived. It may have arrived, or it may still arrive when this session next starts. Look at the sessions before sending it again.",
 
 	// niwa retask, when niwa took what the wake started for a copy of the
 	// session. Unsure names these three too.
