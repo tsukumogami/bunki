@@ -737,6 +737,20 @@ class Page {
     return el;
   }
 
+  // second is the mouse's second button pressed at a point while its first is
+  // held. The browser says so with a mousedown and no pointerdown.
+  async second(p: Point): Promise<void> {
+    const el = this.layout.hit(p.x, p.y);
+    const event = new FakeEvent("mousedown", { timeStamp: this.now, clientX: p.x, clientY: p.y, buttons: 3 });
+    await act(async () => {
+      el.dispatchEvent(event);
+    });
+    if (!event.defaultPrevented) {
+      dom.document.activeElement = el;
+    }
+    await settle();
+  }
+
   // hover moves a pointer to a point with no button down, or with buttons.
   async hover(p: Point, buttons = 0, pointerId = 1): Promise<void> {
     await this.send(this.layout.hit(p.x, p.y), ["pointermove"], { clientX: p.x, clientY: p.y, buttons, pointerId });
@@ -2185,6 +2199,48 @@ for (const name of BUTTONS) {
         assert.deepEqual(core.answers, []);
         assert.ok(after === field, "the focus is where it was before the press");
       });
+    });
+
+    test(`a mouse held on ${name} in the ${view}, then a finger held beside its buttons: the focus goes back as the card moves, and a space typed later answers nothing`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const field = dom.document.createElement("textarea");
+        dom.document.activeElement = field;
+        const el = page.button(name);
+        const beside = page.all((e) => e.hasClass("permission-card"), "card");
+        await page.down(page.middle(el, ACROSS[name]));
+        await page.send(beside, ["pointerdown"], { pointerId: 5 });
+        await page.resize(1);
+        const after = dom.document.activeElement;
+        await page.send(beside, ["pointercancel"], { pointerId: 5 });
+        await page.up(el);
+        page.now += LATER;
+        await strikeFocused(page, " ");
+        assert.deepEqual(core.answers, []);
+        assert.ok(after === field, "the focus is where it was before the press");
+      });
+    });
+
+    test(`a mouse held on a card's other button in the ${view} and slid to ${name}, where its second button is pressed: the focus goes back as the card moves, and a key pressed later answers nothing`, async (t) => {
+      withFocus(t);
+      const other = name === "Deny" ? "Allow once" : "Deny";
+      for (const key of [" ", "Enter"]) {
+        await settled(t, 15, async (page, core) => {
+          const field = dom.document.createElement("textarea");
+          dom.document.activeElement = field;
+          const el = page.button(name);
+          await page.down(page.middle(page.button(other), ACROSS[other]));
+          await page.second(page.middle(el, ACROSS[name]));
+          assert.ok(dom.document.activeElement === el, "the second button brings the focus");
+          await page.resize(1);
+          const after = dom.document.activeElement;
+          await page.send(dom.document.body, ["pointerup"], {});
+          page.now += LATER;
+          await strikeFocused(page, key);
+          assert.deepEqual(core.answers, [], `${key === " " ? "Space" : key} pressed later answers the card`);
+          assert.ok(after === field, "the focus is where it was before the press");
+        });
+      }
     });
 
     // A script's click comes with no press before it.
@@ -3862,18 +3918,44 @@ test("a mouse held on a question's choice, then an arrow key to the next one and
   });
 });
 
-test("a mouse held on a question's choice, then an arrow key too soon to choose another: the focus goes back as the card moves", async (t) => {
+test("a mouse held on a question's Send answer, then a finger and an arrow key on its choices, then the mouse's second button pressed there: the focus goes back to the choice as the card moves", async (t) => {
+  withFocus(t);
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    dom.document.activeElement = dom.document.createElement("textarea");
+    const [first, second] = radios as [FakeElement, FakeElement];
+    const el = page.button("Send answer");
+    await page.send(el, ["pointerdown", "mousedown"], {});
+    el.focus();
+    await page.send(first, ["pointerdown"], { pointerId: 5 });
+    first.focus();
+    assert.ok((await page.move("ArrowDown", first, second, 0)) === second, "the arrow key moves on");
+    second.focus();
+    const event = new FakeEvent("mousedown", { timeStamp: page.now, buttons: 3 });
+    await act(async () => {
+      el.dispatchEvent(event);
+    });
+    assert.ok(!event.defaultPrevented);
+    el.focus();
+    const top = page.layout.rect(el).top;
+    page.now += LATER;
+    await page.shifted(40);
+    assert.notEqual(page.layout.rect(el).top, top, "the card moved");
+    assert.ok(dom.document.activeElement === second, "the focus is where the arrow key put it");
+    assert.deepEqual(core.answers, []);
+  });
+});
+
+test("a mouse held on a question's choice, then an arrow key that repeats, held since before: the focus goes back as the card moves", async (t) => {
   withFocus(t);
   await asked(t, async (page, _core, radios) => {
     page.now += LATER;
-    await page.shifted(20);
-    page.now += AT_ONCE;
     const before = dom.document.createElement("textarea");
     dom.document.activeElement = before;
     const [first, second] = radios as [FakeElement, FakeElement];
     await page.send(first, ["pointerdown", "mousedown"], {});
     first.focus();
-    assert.ok((await page.move("ArrowDown", first, second, 0)) === first, "the arrow key moves nothing");
+    assert.ok((await page.move("ArrowDown", first, second, 0, true)) === first, "the arrow key moves nothing");
     const top = page.layout.rect(first).top;
     await page.shifted(40);
     assert.notEqual(page.layout.rect(first).top, top, "the card moved");
@@ -4596,9 +4678,9 @@ async function byKey(t: TestContext, view: string, first: Shown, button: string,
     open = now.open ?? {};
     // The oldest is topmost on the Waiting screen: r1 of the requests, k1 of the
     // open questions.
-    const raised = (request: string) => ({ ...card(request, 3), raised_at: `2026-11-30T10:0${request.slice(1)}:00Z` });
+    const raised = (request: string) => ({ ...card(request, 3), text: `echo ${request}\necho 1\necho 2`, raised_at: `2026-11-30T10:0${request.slice(1)}:00Z` });
     core.cards = new Map(Object.entries(now.request ?? {}).map(([id, request]) => [id, raised(request)]));
-    core.questions = new Map(now.question === undefined ? [] : [["asks", { ...question(2), id: now.question }]]);
+    core.questions = new Map(now.question === undefined ? [] : [["asks", { ...question(2), id: now.question, questions: question(2).questions.map((q) => ({ ...q, text: `Which one, ${now.question}?` })) }]]);
     core.tasks = ["first", "asks", "last"].map((id, i) => task(id, i + 1, core.cards.has(id) ? PERMISSION : core.questions.has(id) ? ASKS : {}));
   };
   show(first);
@@ -4643,15 +4725,29 @@ async function byKey(t: TestContext, view: string, first: Shown, button: string,
       await page.refresh();
       const asking = () => page.find((e) => e.hasClass("ask-toggle")).map((e) => e.textContent);
       const wanted = Object.values(next.open ?? {}).map((id) => `Question ${id}?`);
-      const stays = first.open?.asks === next.open?.asks;
+      const own = REQUEST_BUTTONS.includes(button) ? "request" : "open";
+      const stays = QUESTION_BUTTONS.includes(button) ? first.question === next.question : first[own]?.asks === next[own]?.asks;
       // One that went before its answer was sent stays, to say so.
       if (!stays && button === "Send the answer") {
         wanted.unshift(`Question ${first.open?.asks}?`);
       }
-      const there = () => asking().join() === wanted.join() && (stays || !page.find((e) => e.localName === "button").includes(el));
+      // Each card that's to be there now, by the words it alone says, and a
+      // button on it that answers. The one whose answer is being confirmed
+      // shows only the button that sends it.
+      const due = [
+        ...Object.entries(next.request ?? {}).filter(([id]) => id === "asks" || view !== "conversation").map(([, id]) => ["permission-card", `echo ${id}`, "Allow once"] as const),
+        ...(next.question === undefined ? [] : [["question-card", `Which one, ${next.question}?`, "Send answer"] as const]),
+        ...Object.entries(next.open ?? {}).map(([id, asks]) => ["ask", `Question ${asks}?`, stays && id === "asks" ? button : "Approve"] as const),
+      ];
+      const missing = () =>
+        due
+          .filter(([kind, words, answers]) => !page.find((e) => e.hasClass(kind) && e.textContent.includes(words)).some((c) => elements(c).some((e) => e.localName === "button" && e.textContent === answers)))
+          .map(([, words]) => words);
+      const there = () => missing().length === 0 && asking().join() === wanted.join() && page.find((e) => e.localName === "button").includes(el) === stays;
       for (let i = 0; i < 12 && !there(); i++) {
         await page.refresh();
       }
+      assert.deepEqual(missing(), [], "each card that's to come is drawn, with a button that answers");
       assert.ok(there(), `the open questions there are now: ${asking().join()}`);
       page.now += LATER;
       await body(

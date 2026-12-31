@@ -1675,6 +1675,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `ui/test/misclick.test.tsx` "the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does" 40d1eae68e3e
 - test: `ui/test/misclick.test.tsx` "a mouse held on ${name} in the ${view}, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing" 4b04d2baa5cc
+- test: `ui/test/misclick.test.tsx` "a mouse held on a card's other button in the ${view} and slid to ${name}, where its second button is pressed: the focus goes back as the card moves, and a key pressed later answers nothing" 0b2a3ef7386c
 - test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: a key pressed later answers no other card" 72c386e2d617
 - test: `ui/test/misclick.test.tsx` "the focus put on a button of ${what}: it isn't on the new card, and a key pressed later answers nothing" f7b72949ae71
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} sends none of the text in the message box and leaves the request" 777a133d50d9

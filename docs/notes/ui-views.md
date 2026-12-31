@@ -1163,13 +1163,14 @@ It looks for a move when the page's elements change, when the window is resized,
 when the card or anything around it changes size (a font that arrives), once all
 the fonts are there, when the page is scrolled, and as each press begins. A
 press that's under way as the card moves is dropped too: the focus it brought to
-the button goes back to the text field it came from, or to nothing when it came
-from anywhere else, so that a space or Enter typed next answers nothing. Another
-key or a second pointer pressed on the card meanwhile, such as Shift or a finger,
-changes nothing about that. The card gives back only a focus that a press still
-held brought, so it leaves it alone where the person put it on the button
-themselves before the press, where an arrow key moved it to another choice or
-back again, and where a key was typed in the question's answer field. For a press
+the button goes back to the text field or the choice it came from, or to nothing
+when it came from anywhere else, so that a space or Enter typed next answers
+nothing. Shift or another key that moves no focus, a finger, and the mouse's other
+button, pressed on the card meanwhile, change nothing about that. The card gives
+back only a focus that a press still held brought, so it leaves it alone where
+the person put it on the button themselves before the press, where Tab moved it,
+where an arrow key moved it to another choice or back again, and where a key was
+typed in the question's answer field. For a press
 made by key the card gives no focus back. The card remembers for each press
 whether it was too early, and looks up the one a click came from by the click's
 `pointerId`, which is below zero when Enter, a space or a script made it, so

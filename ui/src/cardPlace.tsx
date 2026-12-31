@@ -324,7 +324,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // choice's label makes a second one, on the choice. It goes as the card next
     // moves, and a space also at the next press on the card. Enter and an arrow
     // key click as they go down, so they go as they're let go of. on is what a
-    // pointer pressed.
+    // pointer last pressed.
     const marks = new Map<string, { held: boolean; early: boolean; on?: Node }>();
     // typed is the key that a click with a number below zero is taken to come
     // from, a script's click too: whichever came last of a space let go of and
@@ -346,10 +346,20 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // so the focus on el is that press's doing. A finger that tapped elsewhere
     // on the card meanwhile has put the focus where the person wants it.
     const pressed = (el: Node) => Array.from(marks.values()).some(({ held, on }) => held && on !== undefined && el.contains(on));
+    // remember keeps where the focus is as a press comes that may move it. With
+    // another pointer still held on the card, such as a mouse as a finger comes
+    // down, the focus may be where that one brought it.
+    const remember = () => {
+      const at = document.activeElement as HTMLElement | null;
+      if (from === null || at === null || !pressed(at)) {
+        from = at;
+      }
+    };
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
-    // dropped. The focus it brought to the card goes back to the text field it
-    // was in, or else to nothing, so the next key pressed answers nothing.
+    // dropped. The focus it brought to the card goes back to the text field or
+    // the choice it was in, or else to nothing, so the next key pressed answers
+    // nothing.
     // arrowsToo is false for a scroll that an arrow key on a choice made.
     const settle = (arrowsToo = true) => {
       since = performance.now();
@@ -573,12 +583,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       if (e.type === "pointerdown") {
         pointed = by;
         typed = "";
-        // With another pointer still held on the card, such as a mouse as a
-        // finger comes down, the focus may be where that one brought it.
-        const at = document.activeElement as HTMLElement | null;
-        if (from === null || at === null || !pressed(at)) {
-          from = at;
-        }
+        remember();
         marks.set(by, { held: true, early, on: e.target as Node });
         return;
       }
@@ -621,6 +626,19 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const hold = (e: Event) => {
       if (marks.get(pointed)?.early === true || settling(e)) {
         e.preventDefault();
+        return;
+      }
+      // A mouse's other button pressed while the first is held, maybe slid
+      // elsewhere since, moves the focus too, with no pointerdown of its own. So
+      // whatever is held now counts as having pressed here.
+      const { buttons } = e as MouseEvent;
+      if ((buttons & (buttons - 1)) !== 0) {
+        remember();
+        for (const mark of marks.values()) {
+          if (mark.held && mark.on !== undefined) {
+            mark.on = e.target as Node;
+          }
+        }
       }
     };
     // A click says which pointer made it, and one that a key or a script made
