@@ -116,7 +116,8 @@ export interface Closing {
 }
 
 // Talk is a session's open conversation. The feed leaves out items when there
-// are none; here the list is always there.
+// are none; here the list is always there. A status other than "ok" can stand beside
+// items: those read before the record went or couldn't be read.
 export interface Talk {
   status: ConversationStatus;
   error?: string;
@@ -149,6 +150,19 @@ export interface Needs {
   read_failed?: boolean;
   slow?: boolean;
   needs: Need[];
+  elsewhere?: Elsewhere[];
+  settled?: string[];
+}
+
+export interface Elsewhere {
+  identity: string;
+  waiting_on: Addressee;
+}
+
+export interface Addressee {
+  kind: "session" | "person" | "unknown";
+  name?: string;
+  id?: string;
 }
 
 export interface Need {

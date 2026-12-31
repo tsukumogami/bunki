@@ -323,7 +323,7 @@ export function tokenValue(name, value, file, line) {
   }
   if (name.startsWith("--f-")) {
     const families = splitTop(value, ",").map((f) => f.trim());
-    const ok = families.every((f) => /^"[^"\\]+"$/.test(f) || /^'[^'\\]+'$/.test(f) || /^[a-zA-Z][a-zA-Z0-9-]*$/.test(f));
+    const ok = families.every((f) => /^"[^"\\]+"$/.test(f) || /^'[^'\\]+'$/.test(f) || /^-?[a-zA-Z][a-zA-Z0-9-]*$/.test(f));
     if (ok && GENERIC_FAMILIES.has(families[families.length - 1])) {
       return { kind: "font", value: families.map((f) => f.replace(/^'(.*)'$/, '"$1"')).join(",") };
     }
@@ -598,21 +598,25 @@ const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-mark|-tint
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
 // Gold means "waiting on you" and nothing else: the Waiting on you mark, a
-// need's two stop marks (whether its session is stopped on it), the band, and the permission request's edge. A selector naming a mark
-// must name one of these marks itself (allowed), so the band's class lets
-// no other mark inside it take gold.
+// need's two stop marks (whether its session is stopped on it), the count over the
+// list, and the top edge of what asks: a permission request, a question and a
+// card of the Waiting screen. A selector naming a mark must name one of these marks itself
+// (allowed), so a card's class lets no other mark inside it take gold.
 const GOLD_CLASSES = [
   /^\.mark-asks$/,
   /^\.mark-holding$/,
   /^\.mark-not-holding$/,
-  /^\.band(-[a-z0-9-]+)?$/,
+  /^\.rail-count$/,
+  /^\.waiting-card$/,
+  /^\.question-card$/,
   /^\.permission(-[a-z0-9-]+)?$/,
 ];
-// Danger is for errors and refusals, for the button that removes a session,
-// and among the marks only for the Stuck fault.
+// Danger is for errors and refusals, for the button that removes a session and
+// the menu item that asks first, and among the marks only for the Stuck fault.
 const DANGER_CLASSES = [
   /^\.mark-stuck$/,
   /^\.remove-danger$/,
+  /^\.more-remove$/,
   /^\.problem$/,
   /^\.refused$/,
   /^\.unreadable$/,
@@ -652,8 +656,8 @@ const MARK_PARTS = new Set([".mark-shape", ".mark-word", ".mark-knock", ".mark-g
 
 // allowed says a selector may take a gold or danger token: it holds one of
 // the classes allowed it. A selector that names a mark must name an allowed
-// one, so a gold token on another mark inside the band, say the Will
-// resume mark in a band heading, isn't let through by the band's class.
+// one, so a gold token on another mark inside a card, say the Will resume mark
+// in its heading, isn't let through by the card's class.
 function allowed(selector, classes) {
   const found = selector.match(/\.[a-zA-Z_][a-zA-Z0-9_-]*/g) ?? [];
   const ok = (c) => classes.some((re) => re.test(c));
@@ -716,8 +720,8 @@ export function lintCss(file, source, options) {
           problems.push(`${at} ${name} is not a token of tokens.css`);
         }
         for (const [re, classes, what, where] of [
-          [GOLD, GOLD_CLASSES, "gold", "the Waiting on you mark, a need's stop mark, the band or the permission card's edge"],
-          [DANGER, DANGER_CLASSES, "danger", "an error, a refusal or the button that removes a session"],
+          [GOLD, GOLD_CLASSES, "gold", "the Waiting on you mark, a need's stop mark, the count or the edge of a card that asks"],
+          [DANGER, DANGER_CLASSES, "danger", "an error, a refusal, the button that removes a session or the menu item before it"],
         ]) {
           if (!re.test(name)) {
             continue;
@@ -775,68 +779,79 @@ export function lintSheets(sheets, options) {
 }
 
 // Text no smaller than this, and text of just this size only on the
-// selectors BAR_WORDS lists: the bar's words and badge numbers. There's no
-// bar yet, so the list is empty.
+// selectors BAR_WORDS lists: the bar's words and badge numbers.
 const SMALLEST = 12;
-const BAR_WORDS = [];
+const BAR_WORDS = [".icon-word", ".menu-badge", ".rail-count"];
 
-// The selectors that draw in a bundled typeface: machine values (times,
-// folders, repositories, counts, tool lines and a command's text) in the
+// The selectors that draw in a bundled typeface: machine values
+// (folders, repositories, counts and a command's text) in the
 // code face, and the wordmark in the display face. All other text is the
 // system's typeface.
 export const MACHINE = new Set([
   "code",
-  "time",
-  ".burst",
   ".make-folder",
   ".make-repo-name",
   ".task-folded",
   ".tree-stuck",
   ".tasks .age",
-  ".band-figure",
-  ".home-age",
-  ".home-figure",
   ".permission-card .text",
-  ".question-words",
+  ".question-card .question-preview",
   ".remove-notice .detail",
 ]);
 const DISPLAY = new Set([".wordmark"]);
 
 // The text whose size is fixed: what it is, its size in pixels, the
-// selectors that must set it, and which selectors speak about it at all.
+// selectors that must set it, and which selectors speak about it at all. An
+// entry with whole takes no inherited size from them either: the size around an
+// agent's text isn't the text's own.
+// A selector that reaches an agent's text from another start, such as .pane .agent-view .text, falls under the conversation's entry and is held to 15, which is strict on purpose.
 const FIXED = [
   {
     what: "a session's name in the list",
     size: 14,
-    must: [".task", ".band-entry", ".band-tree-heading", ".turn-entry"],
-    about: /(^|[\s>])[^\s>]*\.(task|band-entry|band-tree-heading|turn-entry|task-name|band-name|band-title)(\.[\w-]+)*$/,
+    must: [".task"],
+    about: /(^|[\s>])[^\s>]*\.(task|task-name)(\.[\w-]+)*$/,
   },
   {
     what: "conversation text",
     size: 15,
     must: [".prompt .text", ".message .text", ".closing .text", ".held .text"],
+    whole: true,
     // Anything inside a message, however it's reached, but for code and
     // headings, which have sizes of their own, buttons and the line above
     // the text.
-    about: /^(?!\.permission-card ).*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|button|\.label)(?![\w-]))/,
+    about: /^(?!\.permission-card |\.agent-view ).*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|button|\.label)(?![\w-]))/,
+  },
+  {
+    // In the conversation's place the pane's selectors begin with .pane.over,
+    // so the entry above holds an agent's text there.
+    what: "an agent's text beside the conversation",
+    size: 14,
+    must: [".agent-view .text"],
+    about: /^\.agent-view .*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|button|\.label)(?![\w-]))/,
+    whole: true,
   },
 ];
+
+// The interface's typeface, as readTokens spells it: each system's own by its
+// name, in this order, then whatever the browser takes for the system's.
+const SYSTEM_STACK = '-apple-system,BlinkMacSystemFont,"Segoe UI",Ubuntu,Cantarell,"Noto Sans",system-ui,sans-serif';
 
 /**
  * Checks the type the sheets ({ file, text }) draw with against the token
  * file's text. Every font-size is a --t- token with its own --lh- line
  * height beside it, or inherit; no text is under 12 pixels, and none is 12
- * but the bar's words; a session's name in the list is 14 and conversation
- * text 15; and a typeface other than the system's is only on machine values
+ * but the bar's words; a session's name in the list is 14, conversation
+ * text 15, and an agent's text beside the conversation 14, which it can't
+ * inherit; and a typeface other than the system's is only on machine values
  * and the wordmark. Returns one line per problem.
  */
 export function lintType(sheets, tokensSource, tokensFile) {
   const problems = [];
   const tokens = readTokens(tokensSource, tokensFile).light;
-  const generic = (stack) => stack.split(",").every((f) => GENERIC_FAMILIES.has(f));
   const ui = tokens.get("--f-ui");
-  if (ui === undefined || !generic(ui.value)) {
-    problems.push(`${tokensFile}:${ui?.line ?? 1}: --f-ui is ${ui?.value ?? "missing"}, not the system's typeface`);
+  if (ui?.value !== SYSTEM_STACK) {
+    problems.push(`${tokensFile}:${ui?.line ?? 1}: --f-ui is ${ui?.value ?? "missing"}, not the systems' typefaces, ${SYSTEM_STACK}`);
   }
   for (const [name, token] of tokens) {
     if (/^--t-/.test(name) && parseFloat(token.value) < SMALLEST) {
@@ -870,6 +885,13 @@ export function lintType(sheets, tokensSource, tokensFile) {
           const allowed = d.value === "var(--f-mono)" ? MACHINE : d.value === "var(--f-display)" ? DISPLAY : new Set();
           for (const s of node.selectors.filter((s) => !allowed.has(s))) {
             problems.push(`${at} draws ${s} in ${d.value}; only machine values (MACHINE in scripts/css.mjs) and the wordmark have a typeface other than the system's`);
+          }
+        }
+        if ((d.property === "font" || d.property === "font-size") && d.value === "inherit") {
+          for (const fixed of FIXED.filter((f) => f.whole)) {
+            for (const s of node.selectors.filter((s) => fixed.about.test(s))) {
+              problems.push(`${at} has ${s} inherit its size; ${fixed.what} is ${fixed.size}px`);
+            }
           }
         }
         if (d.property !== "font-size" || d.value === "inherit") {

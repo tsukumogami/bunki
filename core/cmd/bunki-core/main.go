@@ -601,9 +601,11 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)
 	srv.SetHeld(store)
+	srv.SetAgents(transcript.NewAgents(conv))
 	srv.SetSteps(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetNeeds(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetContents(kotorun.Runner{SearchPath: niwa.SearchPath})
+	srv.SetAnswers(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetWaits(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetModes(kotorun.Runner{SearchPath: niwa.SearchPath})
 	// Without a home directory, the page leaves a new workspace's folder

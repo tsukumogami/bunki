@@ -86,7 +86,7 @@ unreadable workspace doesn't hide the others.
 transcript at `~/.claude/projects/<instance path with every non-alphanumeric
 character replaced by "-">/<session id>.jsonl`. That rule is one-way and lossy (two
 paths can map to one directory name), so the core checks the session id inside the
-file before trusting it. The file is JSON lines of more than twenty line types,
+file before trusting it. The file is JSON lines of many line types,
 almost all bookkeeping. What matters:
 
 - Only `user` and `assistant` lines carry the conversation.
@@ -431,8 +431,8 @@ so if that turn ends with no closing text its "no closing message yet" item is
 named by the cut line's id instead.
 
 A whitelist is the only safe shape for a format that changes underneath the
-reader. The person marker was the one clean test for a prompt in real records (8
-of 61 string user lines in one sampled session were prompts), and the tag
+reader. The person marker was the one clean test for a prompt in real records
+(few string user lines in one sampled session were prompts), and the tag
 fallback covers older records. Re-reading the window on every request keeps the
 core free of caches that could disagree with the file. The latest window reads
 the record's end and its first lines only: about 270 KB of a 22 MB record in

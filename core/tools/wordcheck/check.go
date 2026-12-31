@@ -62,6 +62,15 @@ var WireNames = []WireName{
 	{"niwa.retask/v1", Anywhere},
 	// The harness's tag around a background run's notice in a transcript.
 	{"<task-notification", Anywhere},
+	// How the harness marks the line that holds it, and what it sets beside a
+	// call it sent to the background.
+	{"task-notification", Value},
+	{"backgroundTaskId", Value},
+	{"backgroundTaskId", Field},
+	{"taskId", Value},
+	{"taskId", Field},
+	// The tag around the id of the run a notice is of.
+	{"task-id", Value},
 	// The import path of the package holding the session list's types.
 	{"github.com/tsukumogami/bunki/core/internal/tasks", Anywhere},
 	// The session list's field and the conversation's.

@@ -106,7 +106,7 @@ for (const mark of ["not_running", "working"] as const) {
 }
 
 for (const mark of ["not_running", "unknown"] as const) {
-  test(`a message to a session marked ${mark} goes out at once, with no choice to make, and shows as sent`, async () => {
+  test(`a message to a session marked ${mark} goes out at once, and shows as sent`, async () => {
     const t = task("t-" + mark, mark);
     const core = fakeCore([t]);
     const posts: string[] = [];
@@ -122,11 +122,11 @@ for (const mark of ["not_running", "unknown"] as const) {
       async (container) => {
         const box = elements(container).find((e) => e.localName === "textarea");
         assert.ok(box, container.textContent);
-        assert.ok(!elements(container).some((e) => e.hasClass("send-mode")), "no choice of when to send");
         Reflect.set(box, "value", "heron");
         await act(async () => {
           box.dispatchEvent(new FakeEvent("input"));
         });
+        assert.equal(elements(container).find((e) => e.hasClass("message-send"))?.getAttribute("title"), "Send", "nothing to wait for");
         const form = elements(container).find((e) => e.hasClass("message-box"));
         assert.ok(form);
         await act(async () => {

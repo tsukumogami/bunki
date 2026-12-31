@@ -290,20 +290,16 @@ func TestThePagesReadFromBeforeAJoin(t *testing.T) {
 // ask back. Once the window is back one read is enough.
 func TestAnAskTakenBackAfterTheClockWasSet(t *testing.T) {
 	c, join := newJoining(t)
-	line, backs := false, 0
+	line, lined, backs := false, 0, 0
 	c.Loop.koto.Needs = func(ctx context.Context, a kotorun.Anchor, after int, told func(Read[needs.Answer])) func() bool {
 		if line {
+			lined++
 			return func() bool { backs++; return true }
 		}
 		return c.ask(ctx, a, after, told)
 	}
 	held := c.kotoHeld
-	c.kotoHeld = func() int {
-		if line {
-			return c.Loop.koto.out
-		}
-		return held()
-	}
+	c.kotoHeld = func() int { return held() + lined - backs }
 	c.working("/ws", "s-a", "s-b")
 	c.goes(6 * time.Second)
 	line = true
@@ -314,7 +310,10 @@ func TestAnAskTakenBackAfterTheClockWasSet(t *testing.T) {
 	c.stepWith("koto", time.Second)
 	c.wantNeeds("in line", "d-a", "reading: b's")
 	c.shows()
-	if out := c.Loop.koto.out; backs != 1 || out != 0 {
+	c.Loop.mu.Lock()
+	out := c.Loop.koto.out
+	c.Loop.mu.Unlock()
+	if backs != 1 || out != 0 {
 		t.Fatalf("%d asks were taken back and %d are out, want 1 and none", backs, out)
 	}
 	line = false

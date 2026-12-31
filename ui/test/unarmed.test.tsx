@@ -1,8 +1,8 @@
 // Covers where the Stuck fault and the owner's turn are drawn in the rail:
 // a collapsed tree node counts the Stuck sessions it hides beside its
-// toggle, a mode answer never moves a row or changes the band's count, and
+// toggle, a mode answer never moves a row or changes the count over the list, and
 // the page works its wait lines out against a clock that moves on, so a
-// "today" time and "Recorded Nm" don't go stale.
+// "today" time and "Recorded N min" don't go stale.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
@@ -12,6 +12,7 @@ import { App, WAIT_CLOCK_MS } from "../src/App";
 import type { LineageByRoot } from "../src/lineage";
 import { toggleLabel, stuckLabel } from "../src/SessionTree";
 import { TaskList } from "../src/TaskList";
+import { WaitingCount } from "../src/WaitingScreen";
 import type { TaskEntry, TaskList as TaskListDoc, WaitDoc } from "../src/types";
 import { OWNER_TURN, RECORDED, sessionWaits, timeWords, type ModeRead, type SessionWaits, type WaitRead } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -85,7 +86,13 @@ function shown(m: ReadonlyMap<string, ModeRead> = modes): SessionWaits {
 }
 
 function rail(waits: SessionWaits): ReactElement {
-  return <TaskList list={list} rail={railFor(list, { lineage })} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} />;
+  const from = railFor(list, { lineage });
+  return (
+    <>
+      <WaitingCount waiting={from.waiting} lost={false} current={false} onOpen={() => {}} />
+      <TaskList list={list} rail={from} waits={waits} selected={null} failed={false} onSelect={() => {}} now={NOW} />
+    </>
+  );
 }
 
 async function mounted(ui: ReactElement, body: (root: FakeElement) => Promise<void>): Promise<void> {
@@ -111,9 +118,9 @@ async function click(el: FakeElement): Promise<void> {
   });
 }
 
-// said is what a row's title says.
+// said is what a row's description says.
 function said(row: FakeElement): string {
-  return row.getAttribute("title") ?? "";
+  return row.getAttribute("aria-description") ?? "";
 }
 
 function toggle(root: FakeElement, name: string, open: boolean): FakeElement {
@@ -148,10 +155,9 @@ test("a collapsed node shows a small Stuck mark and the number of Stuck sessions
   assert.equal(stuckLabel(2), "2 stuck sessions hidden below");
 });
 
-test("a Stuck or owner's-turn stop never moves a row or changes the band's count", () => {
+test("a Stuck or owner's-turn stop never moves a row or changes the count over the list", () => {
   const order = (html: string) => [...html.matchAll(/<span class="task-name">([^<]*)<\/span>/g)].map((m) => m[1]);
-  const count = (html: string) => /<span class="band-count">([^<]*)<\/span>/.exec(html)?.[1];
-  const entries = (html: string) => (html.match(/class="band-entry/g) ?? []).length;
+  const count = (html: string) => /<span class="rail-count[^"]*">([^<]*)<\/span>/.exec(html)?.[1];
   const pending = renderToStaticMarkup(rail(shown(new Map())));
   const first = renderToStaticMarkup(rail(shown()));
   assert.ok(first.includes("mark-stuck"), "the Stuck mark is drawn");
@@ -164,12 +170,11 @@ test("a Stuck or owner's-turn stop never moves a row or changes the band's count
   for (const html of [failed, pending]) {
     assert.deepEqual(order(html), order(first));
     assert.equal(count(html), count(first));
-    assert.equal(entries(html), entries(first));
   }
   assert.ok(failed.includes("Can't tell what it waits for") || failed.includes("Can&#x27;t tell what it waits for"), "the failed read reads can't tell");
 });
 
-test("the wait lines are worked out against a clock that moves on: a today time and Recorded Nm change past midnight and past a minute", async (t) => {
+test("the wait lines are worked out against a clock that moves on: a today time and Recorded N min change past midnight and past a minute", async (t) => {
   assert.ok(WAIT_CLOCK_MS <= 30_000, "the clock ticks at least every 30 seconds");
   // 23:59:00 local, with the wait recorded 30 seconds before and waiting
   // until 23:59:50 the same day.
@@ -213,7 +218,7 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await click(rowOf());
     await settle();
     const today = timeWords(at, start);
-    assert.ok(said(rowOf()).includes(today), `before midnight the row's title reads ${today}: ${said(rowOf())}`);
+    assert.ok(said(rowOf()).includes(today), `before midnight the row says ${today}: ${said(rowOf())}`);
     assert.ok(root.textContent.includes(`${RECORDED} now`), `recorded now: ${root.textContent}`);
 
     await act(async () => {
@@ -226,7 +231,8 @@ test("the wait lines are worked out against a clock that moves on: a today time 
     await settle();
     const later = timeWords(at, start + 2 * WAIT_CLOCK_MS);
     assert.notEqual(later, today, "past midnight the time names its day");
-    assert.ok(said(rowOf()).includes(later), `past midnight the row's title reads ${later}: ${said(rowOf())}`);
-    assert.ok(root.textContent.includes(`${RECORDED} 1m`), `recorded a minute ago: ${root.textContent}`);
+    const [day, hour] = [later.slice(0, later.lastIndexOf(" ")), later.slice(later.lastIndexOf(" ") + 1)];
+    assert.ok(said(rowOf()).includes(`on ${day} at ${hour}`), `past midnight the row says ${later}: ${said(rowOf())}`);
+    assert.ok(root.textContent.includes(`${RECORDED} 1 min`), `recorded a minute ago: ${root.textContent}`);
   });
 });

@@ -19,11 +19,13 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { getWorkspaces, readSetup, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { Chooser, MAKE_WORKSPACE } from "../src/Chooser";
-import { NEW_SESSION } from "../src/Home";
+import { NEW_SESSION } from "../src/Overview";
 import { afterStart, NewTask, SETUP_INCOMPLETE, type Form } from "../src/NewTask";
 import type { Bridge } from "../src/notify";
 import { CHECK_AGAIN, CHECK_UNFINISHED, checkedSentence, SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
+import { clock } from "../src/times";
 import type { SetupItem, TaskEntry } from "../src/types";
+import { columnOf, HEIGHTS, layOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -184,7 +186,7 @@ function band(root: FakeElement): FakeElement | undefined {
 }
 
 // newControls are the page's ways to the new-session form: the rail's
-// button and the home view's, both reading "New session".
+// button, and Overview's in a workspace with no session, both reading "New session".
 function newControls(root: FakeElement): FakeElement[] {
   return elements(root).filter((e) => e.localName === "button" && e.textContent === NEW_SESSION);
 }
@@ -223,17 +225,17 @@ test("with a failing item, the setup band shows its sentence and its fix as sele
     assert.deepEqual(fixes.map((e) => `${e.localName}:${e.textContent}`), [`code:${FIX}`]);
     assert.equal(elements(found).filter((e) => e.localName === "button").length, 0, "without the app's bridge the band has no button");
 
-    // The band is a child of the page's grid, after the top bar and before
-    // the rail and the main area, so it's there whichever view shows.
+    // The band is a child of the page's grid, over the main area and outside
+    // what scrolls in it, so it's there whichever view shows.
     const layout = byClass(root, "layout")[0];
     assert.ok(layout);
     const order = (layout.childNodes as unknown[]).filter((n): n is FakeElement => n instanceof FakeElement).map((e) => e.localName);
-    assert.deepEqual(order.slice(0, 4), ["header", "section", "aside", "main"]);
-    assert.equal(found.parentNode, layout);
+    assert.deepEqual(order.slice(0, 4), ["header", "aside", "section", "main"]);
+    assert.ok(found.parentNode === layout, "the band stands somewhere else");
   });
 });
 
-test("the stylesheet lets a setup band fix line be selected, puts the band on a row of its own across the page, and gives it no gold or danger", () => {
+test("the stylesheet lets a setup band fix line be selected, puts the band on a row of its own over the main area, and gives it no gold or danger", () => {
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
   const rules = readStylesheet(readFileSync(STYLES, "utf8"), STYLES).filter((n): n is Rule => n.type === "rule");
@@ -251,11 +253,12 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
     return found;
   };
   assert.equal(value(".setup-fix", "user-select"), "text");
-  // Selection is turned off only on the top bar, which the band isn't in.
+  // Selection is turned off only on the top bar and on the edges of the list and
+  // the pane, which hold no text. The band is in none of them.
   for (const r of rules) {
     for (const d of r.declarations) {
       if (d.property === "user-select" && d.value !== "text") {
-        assert.deepEqual(r.selectors, [".topbar"], `${r.selectors.join(", ")} turns selection off`);
+        assert.ok([".topbar", ".list-edge, .pane-edge"].includes(r.selectors.join(", ")), `${r.selectors.join(", ")} turns selection off`);
       }
     }
   }
@@ -263,7 +266,8 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
   // theirs so they don't move into it while there's no band.
   assert.equal(value(".layout", "grid-template-rows"), "44px auto minmax(0, 1fr)");
   assert.equal(value(".setup-band", "grid-row"), "2");
-  assert.equal(value(".setup-band", "grid-column"), "1 / -1");
+  assert.equal(value(".setup-band", "grid-column"), "2");
+  assert.equal(value(".tasks", "grid-row"), "2 / -1", "the list starts under the top bar, beside the band");
   assert.equal(value(".column", "grid-row"), "3");
   for (const r of rules) {
     if (r.selectors.some((s) => s.includes(".setup-"))) {
@@ -274,16 +278,15 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
   }
 });
 
-test("with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser", async (t) => {
+test("with a failing item, the new-task control and the new-task form aren't in the document, in the rail, Overview or the chooser", async (t) => {
   const core = new FakeCore();
   core.workspaces = workspaces([NO_NIWA]);
   await withPage(t, core, async (root) => {
     assert.ok(band(root));
     assert.equal(newControls(root).length, 0, "no New session button, shown or hidden");
     assert.equal(byClass(root, "rail-new").length, 0);
-    assert.equal(byClass(root, "home-new").length, 0);
     assert.equal(forms(root).length, 0, "no new-session form, shown or hidden");
-    assert.equal(byId(root, "new-task-text"), undefined);
+    assert.ok(byId(root, "new-task-text") === undefined, "the form's field still shows");
     assert.equal(elements(root).filter((e) => e.localName === "form").length, 0);
     assert.ok(!root.textContent.includes(MAKE_WORKSPACE));
     assert.equal(core.count("POST /api/tasks"), 0);
@@ -371,7 +374,7 @@ test("with an unknown item, the setup band shows its sentence and the new-task c
     assert.ok(found, root.textContent);
     assert.equal(byClass(found, "setup-sentence")[0]?.textContent, UNKNOWN_SENTENCE);
     assert.equal(byClass(found, "setup-fix")[0]?.textContent, SIGN_IN_FIX);
-    assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+    assert.equal(newControls(root).length, 1, "the rail's button");
     assert.equal(forms(root).length, 1);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
@@ -386,7 +389,7 @@ test("signed out, the window still offers New session and Make a workspace, and 
   core.start = { result: "refused", reason: "launch-failed", sentence: "Claude Code couldn't start the session." };
   await withPage(t, core, async (root) => {
     assert.equal(byClass(root, "setup-sentence")[0]?.textContent, SIGNED_OUT_SENTENCE);
-    assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+    assert.equal(newControls(root).length, 1, "the rail's button");
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
     assert.ok(text && shown(text), "the form opened");
@@ -414,11 +417,11 @@ for (const [what, setup] of [
     const core = new FakeCore();
     core.workspaces = workspaces(setup);
     await withPage(t, core, async (root) => {
-      assert.equal(band(root), undefined);
+      assert.ok(band(root) === undefined, `the band shows: ${band(root)?.textContent}`);
       assert.equal(byClass(root, "setup-band").length + byClass(root, "setup-fix").length, 0);
-      assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+      assert.equal(newControls(root).length, 1, "the rail's button");
       assert.equal(forms(root).length, 1, "the form is mounted, hidden");
-      await dispatch(byClass(root, "primary")[0], "click");
+      await dispatch(byClass(root, "rail-new")[0], "click");
       const text = byId(root, "new-task-text");
       assert.ok(text && shown(text), "the form opened");
     });
@@ -483,14 +486,14 @@ test("page: a malformed setup draws the setup band for its well-formed items and
     assert.deepEqual(byClass(root, "setup-sentence").map((e) => e.textContent), [UNKNOWN_SENTENCE]);
     assert.deepEqual(byClass(root, "setup-fix").map((e) => e.textContent), [FIX]);
     assert.equal(rows(root).length, 1);
-    assert.equal(newControls(root).length, 2);
+    assert.equal(newControls(root).length, 1);
   });
   const odd = new FakeCore();
   odd.workspaces = workspaces("failing");
   await mounted(<App fetchFn={withNeeds(odd.fetch)} />, async (root) => {
-    assert.equal(band(root), undefined, "a setup that isn't a list reads as empty: no band");
+    assert.ok(band(root) === undefined, `a setup that isn't a list reads as empty, but the band shows: ${band(root)?.textContent}`);
     assert.equal(rows(root).length, 1);
-    assert.equal(newControls(root).length, 2);
+    assert.equal(newControls(root).length, 1);
   });
 });
 
@@ -541,7 +544,7 @@ test("page: after a start refused with setup-incomplete the page reads the works
     core.workspaces = workspaces([NO_NIWA]);
   };
   await withPage(t, core, async (root) => {
-    assert.equal(band(root), undefined);
+    assert.ok(band(root) === undefined, `the band shows: ${band(root)?.textContent}`);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
     await type(text, "fix the login redirect");
@@ -556,10 +559,10 @@ test("page: after a start refused with setup-incomplete the page reads the works
     assert.equal(byClass(found, "setup-fix")[0]?.textContent, FIX);
     assert.equal(newControls(root).length, 0);
     assert.equal(forms(root).length, 0);
-    // The form gave way to the home view, and the list is still there.
+    // The form gave way to Overview, and the list is still there.
     const main = elements(root).find((e) => e.localName === "main");
     assert.ok(main);
-    assert.equal(elements(main).filter((e) => e.localName === "section" && e.hasClass("home")).length, 1);
+    assert.equal(elements(main).filter((e) => e.localName === "section" && e.hasClass("overview")).length, 1);
     assert.equal(rows(root).length, 1);
   });
 });
@@ -617,8 +620,8 @@ test("Check again on the band reads the workspaces again: the band goes, and the
     await act(async () => finish?.());
     await settle();
     assert.equal(core.count("GET /api/workspaces"), reads + 1);
-    assert.equal(band(root), undefined);
-    assert.equal(newControls(root).length, 2);
+    assert.ok(band(root) === undefined, `the band shows: ${band(root)?.textContent}`);
+    assert.equal(newControls(root).length, 1);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
     assert.ok(text && shown(text));
@@ -670,10 +673,10 @@ test("Check again that finds the same answer says so with the time, and a second
     };
     assert.equal(said(), undefined, "nothing is said before a press");
     const first = await press();
-    assert.equal(first, checkedSentence(new Date().toLocaleTimeString(), true));
-    t.mock.timers.setTime(new Date(2026, 10, 30, 10, 0, 7).getTime());
+    assert.equal(first, checkedSentence(clock(Date.now()), true));
+    t.mock.timers.setTime(new Date(2026, 10, 30, 10, 1, 7).getTime());
     const second = await press();
-    assert.equal(second, checkedSentence(new Date().toLocaleTimeString(), true));
+    assert.equal(second, checkedSentence(clock(Date.now()), true));
     assert.notEqual(second, first);
   });
 });
@@ -685,7 +688,7 @@ test("what Check again found stays as said when a later read changes the band", 
   const root = createRoot(container as unknown as Element);
   await act(async () => root.render(<SetupBand items={[SIGNED_OUT]} onCheckAgain={check} />));
   await dispatch(checkButton(container), "click");
-  const same = checkedSentence(new Date().toLocaleTimeString(), true);
+  const same = checkedSentence(clock(Date.now()), true);
   assert.equal(byClass(container, "setup-checked")[0]?.textContent, same);
   await act(async () => root.render(<SetupBand items={[NO_NIWA]} onCheckAgain={check} />));
   assert.equal(byClass(container, "setup-sentence")[0]?.textContent, SENTENCE);
@@ -810,7 +813,7 @@ test("a start answered after a failing item closed the form still opens its sess
 
 // Every way the person leaves the form counts as a pick (bunki#112), these two
 // included.
-test("Esc pressed while a start waits for its answer goes home, and the answer leaves the home view there", async (t) => {
+test("Esc pressed while a start waits for its answer goes home, and the answer leaves Overview there", async (t) => {
   const core = new FakeCore();
   const { fetch, answer } = heldStart(core);
   t.mock.timers.enable({ apis: ["setInterval"] });
@@ -825,7 +828,7 @@ test("Esc pressed while a start waits for its answer goes home, and the answer l
 
     core.tasks = [task("started-1"), ...core.tasks];
     await answer();
-    assert.equal(byClass(root, "home").length, 1, "the home view is still there");
+    assert.equal(byClass(root, "overview").length, 1, "Overview is still there");
     assert.deepEqual(picked(root), []);
     assert.equal(rows(root).length, 2, "the new session is listed");
   });
@@ -867,35 +870,25 @@ test("the Started notice of a start that names no session leaves the item being 
     /^\/api\/tasks\/t-a\/conversation/.test(input)
       ? reply(200, { schema: "bunki.conversation/v1", task: { id: "t-a", name: "t-a" }, status: "ok", items })
       : held.fetch(input, init);
-  // Items are 100 pixels tall from 200 into the region, and a notice over the
-  // conversation pushes them all down by 60, as a browser's layout would.
-  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: () => { top: number; bottom: number } };
-  t.after(() => {
-    delete proto.getBoundingClientRect;
-  });
+  // A notice over the conversation takes 60 pixels of its height.
+  const layout = layOut(HEIGHTS, { over: 60 });
+  t.after(layout.remove);
   t.mock.timers.enable({ apis: ["setInterval"] });
   await mounted(<App fetchFn={withNeeds(fetch)} />, async (root) => {
     const main = byClass(root, "main")[0];
     assert.ok(main);
     const notices = () => main.childNodes.filter((n) => n instanceof FakeElement && n.hasClass("notice")).length;
-    proto.getBoundingClientRect = function (this: FakeElement) {
-      if (this === main) {
-        return { top: 0, bottom: 900 };
-      }
-      const index = (this.parentNode?.childNodes ?? []).filter((n) => n instanceof FakeElement).indexOf(this);
-      const top = 200 + 60 * notices() + 100 * index - main.scrollTop;
-      return { top, bottom: top + 100 };
-    };
     await dispatch(byClass(root, "rail-new")[0], "click");
     await type(byId(root, "new-task-text"), "fix the login redirect");
     await submitForm(root, byId(root, "new-task-text"));
     await dispatch(rows(root)[0], "click");
-    main.scrollTop = 500;
-    await dispatch(main, "scroll");
+    const column = columnOf(root);
+    column.scrollTop = 150;
+    await dispatch(column, "scroll");
     assert.equal(notices(), 0);
 
     await held.answer();
     assert.equal(notices(), 1, "the notice shows over the conversation");
-    assert.equal(main.scrollTop, 560, "scrolled by the notice's height, so the item stays put");
+    assert.equal(column.scrollTop, 210, "scrolled by the notice's height, so the item stays put");
   });
 });

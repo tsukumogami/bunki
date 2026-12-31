@@ -22,7 +22,7 @@ that draws questions has the session's conversation open: a `GET
 without `?from=`, but never one with `?before=`. The page adds `questions=1`
 to every read of the open conversation, the first one and those of a session
 with no record yet included, neither of which has a window to name in `from`
-(bunki#476). The home view and Earlier messages leave it out, so they hold
+(bunki#476). Overview, the Waiting screen and Earlier messages leave it out, so they hold
 none. A question raised before bunki-core has taken in the page's first read
 still goes to the session's terminal. A held one
 shows as the conversation document's `question`, beside the hand-off notice,
@@ -71,6 +71,19 @@ task list always reads niwa, and a count that doesn't move reads no list.
 
 ## The card and its answer
 
+Over the text a sentence says what the session wants to do, the same in the
+conversation and on the Waiting screen (`ui/src/toolWords.ts`): "Asks permission to
+run a command:" and the like for the harness's own tools, and for any other "Asks
+permission to use" and the tool's name made readable, "create event (calendar)" for
+`mcp__calendar__create_event`. The tool's own name is the sentence's hover text for
+the first kind. For the second it shows under the readable one on hover and with the
+focus, and a screen reader hears both, since a readable name alone could hide which
+tool it is.
+Where the card isn't, on the card beside a row, on Overview and on the Waiting screen until
+the conversation is read, `asksPermission` in the same file gives the sentence from the same
+words: "Asks permission to run a command." A tool without words gets "Asks for permission."
+there and its name isn't shown, as does a prompt that stands only in the session's
+terminal, whose tool bunki doesn't know.
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`, with labelled lines for whether it runs in the
@@ -263,7 +276,8 @@ in its task's conversation (item kind `permission`: tool, shortened text,
 `answered`, and time; three more outcomes, `refused` with a `reason`,
 `withdrawn` and `dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)).
 `permissionLine` in `ui/src/Conversation.tsx` has the words for each outcome and
-reason. One added in `pagedata` needs words there and a row in `LINES` in
+reason, and `endedWords` in `ui/src/toolWords.ts` names the tool in them as its card did;
+the tool's own name is the line's title, and its time shows on hover and with the focus. One added in `pagedata` needs words there and a row in `LINES` in
 `ui/test/endedlines.test.tsx`, which fails until it has one; an outcome also joins
 `PermissionOutcome` in `ui/src/types.ts`. The line is placed
 right after the call it was for, which splits the call's burst in two there
@@ -305,7 +319,7 @@ which can be after its call's result and the agent's next message. Once the
 earlier messages are loaded, a line ahead of the window follows the last item
 before it. That's usually its call's group, but the group can end with an equal
 call that isn't its own. So the text of every line ahead of a window starts with
-"(call not identified)", as in "Denied Bash: (call not identified) make". The
+"(call not identified)", as in "Denied a command: (call not identified) make". The
 words come first because the page cuts a long line at its end.
 
 Only a window that starts at a text line, in the middle of a turn, has such
@@ -326,9 +340,17 @@ where it is. `items_with_lines` is `items` with each such line whose call is in
 that part put right after the call, under the id it has ahead of the later window
 and without the mark. The field is left out when no line is added. To use it, a
 page draws that list for the part and hides the line it holds under the same id.
-A line can end after the page loaded the part its call is in, so the page
-reads that part again to get it. A session bunki runs itself never has the list:
+A line can end after the page loaded the part its call is in, so such a page
+has to read that part again to get it. A session bunki runs itself never has the list:
 its lines are placed by time alone, and none is marked.
+
+A group's `list` of calls is split with it. Each piece lists the latest 200 of
+its own calls and has its own `more`, so for a group of more than 200 calls the
+pieces' lists joined can hold calls that the group's own list in `items` leaves
+out. The state of a call can also change after the page loaded its part: one
+that was running there ends later, whoever runs the session. A page that shows
+the states has to read the part again for that. Today's page doesn't show them,
+and it keeps an earlier part as it first read it.
 
 - A line's id is made once, when its request arrives, and never changes.
 - A line that splits a group leaves the group's id to the first piece. A later
@@ -345,7 +367,7 @@ its lines are placed by time alone, and none is marked.
   newest answer, and hides its marked copy of a line only while that answer has
   the line; it doesn't throw the copy away.
 - Take out the added lines and join the pieces they split, and the list is
-  `items`.
+  `items`, but for the `list` and `more` of a group of more than 200 calls.
 
 A line is added only when exactly one call fits it and no other line fits that
 call alone. The part alone can't show that: its calls' results, and equal calls,

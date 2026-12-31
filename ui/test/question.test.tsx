@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { answerQuestion, conversationPath, type Fetch, type QuestionReply, type QuestionResult } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { ANSWER_BELOW, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox";
 import {
   answerable,
   DISMISSED,
@@ -185,6 +184,7 @@ test("a question shows its header, text and every option with its description an
     for (const words of ["Database", "Which database should this use?", "SQLite", "One file, no server", "Postgres", "A server", "docker run postgres", OWN_ANSWER, SESSION_WORDS]) {
       assert.ok(m.text().includes(words), `${words} in ${m.text()}`);
     }
+    assert.ok(m.text().indexOf(SESSION_WORDS) < m.text().indexOf("Which database should this use?"), "whose words they are comes first");
     assert.equal(prop(m.choice("SQLite"), "type"), "radio", "one choice only");
   });
   await mounted(question([targets]), async (m) => {
@@ -257,7 +257,8 @@ test("a preview scrolls in a box of its own that the keyboard reaches, and stays
 test("an open question says it's held only briefly, and one the page can't answer doesn't", async () => {
   assert.ok(/soon/.test(HELD_BRIEFLY) && /back to the session/.test(HELD_BRIEFLY), HELD_BRIEFLY);
   await mounted(question([database]), async (m) => {
-    assert.ok(m.text().includes(HELD_BRIEFLY), m.text());
+    assert.ok(m.text().indexOf(HELD_BRIEFLY) > m.text().indexOf("Send answer"), "after the choices and the buttons");
+    assert.ok(m.text().includes("Send answer"), m.text());
     await m.tick("SQLite");
     await m.click("Send answer");
     assert.ok(!m.text().includes(HELD_BRIEFLY), "not once it was sent");
@@ -347,7 +348,7 @@ test("what came of a reply stays once the question is gone, with the focus on it
       assert.equal(focused, 1, "the focus goes to what came of it");
       await m.render(undefined);
       assert.equal(m.text(), words);
-      assert.equal(m.all().find((e) => e.getAttribute("role") === "status"), said, "the same element, so the focus stays on it");
+      assert.ok(m.all().find((e) => e.getAttribute("role") === "status") === said, "another element, so the focus is lost");
       assert.deepEqual(m.controls(), []);
       await m.render(question([database], { id: "q2" }));
       assert.ok(m.text().includes("Which database") && !m.text().includes(words), m.text());
@@ -454,21 +455,6 @@ test("closing a card the focus is on sends the focus to the main area, not to th
     assert.equal(m.text(), "");
     assert.equal(focused, 1);
   });
-});
-
-test("the message box says where to answer what a card under it waits for, and that Decline and send turns it down", () => {
-  const box = (mark: "waiting" | "working" | "your_turn", waits: "question" | "permission" | undefined, blocked: string | null = null) =>
-    renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} blocked={blocked} />);
-  assert.ok(ANSWER_BELOW.includes("card below"), ANSWER_BELOW);
-  assert.ok(DECLINE_TURNS_DOWN.startsWith("Decline and send "), DECLINE_TURNS_DOWN);
-  assert.ok(box("waiting", "question").includes(`${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}`), box("waiting", "question"));
-  assert.ok(box("waiting", "permission").includes(ANSWER_BELOW) && !box("waiting", "permission").includes(DECLINE_TURNS_DOWN));
-  // Without the Decline and send choice there's nothing to say about it.
-  for (const mark of ["working", "your_turn"] as const) {
-    assert.ok(box(mark, "question").includes(ANSWER_BELOW) && !box(mark, "question").includes(DECLINE_TURNS_DOWN), mark);
-  }
-  assert.ok(!box("waiting", undefined).includes(ANSWER_BELOW));
-  assert.ok(!box("waiting", "question", "It can't take messages.").includes(ANSWER_BELOW));
 });
 
 test("an option goes out by its place, with the id the card showed", async () => {
@@ -858,11 +844,11 @@ class Page {
 
 const notice = { kind: "question" as const, attach: "claude attach abc" };
 
-test("page: the home view shows that a question waits and draws no card, and the conversation draws it", async (t) => {
+test("page: Overview says that a question waits and draws no card, and the conversation draws it", async (t) => {
   await withPage(t, { question: question([database]), notice }, async (page) => {
-    assert.equal(page.cards().length, 0, "none on the home view");
-    assert.ok(page.container.textContent.includes("This session is waiting on a question."), page.container.textContent);
-    assert.ok(!page.calls.some((c) => c.includes("questions=1")), "the home view's reads don't say the card is drawn");
+    assert.equal(page.cards().length, 0, "none on Overview");
+    assert.ok(page.container.textContent.includes("Asks you a question."), page.container.textContent);
+    assert.ok(!page.calls.some((c) => c.includes("questions=1")), "Overview's reads don't say the card is drawn");
     await page.select();
     assert.equal(page.cards().length, 1);
     assert.ok(!page.container.textContent.includes(CANT_ANSWER), "no notice beside a question the page can answer");
@@ -974,16 +960,14 @@ test("page: an answer refused as ended reads the conversation again, and the que
   });
 });
 
-test("page: the card and the notice stand under the message box, which says how to answer only while the page can", async (t) => {
+test("page: the card and the notice stand over the message box", async (t) => {
   await withPage(t, { question: question([database]), notice }, async (page) => {
     await page.select();
     const at = (name: string) => elements(page.container).findIndex((e) => e.hasClass(name));
-    assert.ok(at("message-box") >= 0 && at("message-box") < at("question-card"));
-    assert.ok(page.container.textContent.includes(`${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}`), page.container.textContent);
+    assert.ok(at("question-card") >= 0 && at("question-card") < at("message-box"));
     page.doc = { question: question([database], { answer_in_session: "stood_too_long" }), notice };
     await page.poll();
-    assert.ok(at("message-box") >= 0 && at("message-box") < at("hand-off"));
-    assert.ok(!page.container.textContent.includes(ANSWER_BELOW), page.container.textContent);
+    assert.ok(at("hand-off") >= 0 && at("hand-off") < at("message-box"));
   });
 });
 
@@ -998,8 +982,10 @@ test("page: words typed for a question that ended elsewhere stay until the perso
     page.doc = {};
     await page.poll();
     assert.ok(page.container.textContent.includes("MariaDB, please"), page.container.textContent);
-    assert.ok(!page.container.textContent.includes(ANSWER_BELOW), "nothing is left to answer");
-    await page.select();
+    assert.ok(!elements(page.container).some((e) => e.localName === "button" && e.textContent === "Send answer"), "nothing is left to answer");
+    const wordmark = elements(page.container).find((e) => e.hasClass("wordmark"));
+    assert.ok(wordmark, "the way to Overview");
+    await page.press(wordmark);
     await page.select();
     assert.ok(!page.container.textContent.includes("MariaDB, please"), "gone after leaving and coming back");
   });

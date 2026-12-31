@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -95,9 +97,13 @@ func newTalking(t *testing.T, sessions ...string) *talking {
 	}
 	c.Talks = &Talks{
 		Slots: make(chan struct{}, 2),
-		Read: func(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (doc pagedata.Conversation) {
-			read("talk "+t.Entry.ID, func() { doc = src.Conversation(ctx, t, w) })
-			return doc
+		Read: func(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (doc pagedata.Conversation, places []transcript.CallPlace) {
+			read("talk "+t.Entry.ID, func() {
+				var calls []transcript.Call
+				doc, calls = src.ConversationWithCalls(ctx, t, w)
+				places = transcript.Places(calls)
+			})
+			return doc, places
 		},
 		Lines: func(tasks.Task) string {
 			c.mu.Lock()
@@ -539,6 +545,179 @@ func TestAConversationThatLeftTheList(t *testing.T) {
 	}
 }
 
+// callID is the id a conversation's entry has for its call n.
+func (c *talking) callID(id string, n int) string {
+	c.t.Helper()
+	var ids []string
+	for _, it := range c.talk(id).Items {
+		for _, call := range it.List {
+			ids = append(ids, call.ID)
+		}
+	}
+	if n >= len(ids) {
+		c.t.Fatalf("the conversation of %s has %d calls, want more than %d", id, len(ids), n)
+	}
+	return ids[n]
+}
+
+// wantCall checks whether the place of a call of the session id is known.
+func (c *talking) wantCall(when, id, call string, want bool) {
+	c.t.Helper()
+	if _, place, _ := c.Call(id, "", call); (place.ID == call) != want {
+		c.t.Errorf("%s, the place of the call %s is %+v, want it known: %v", when, call, place, want)
+	}
+}
+
+// An open conversation keeps what it has when its record goes or can't be read,
+// beside what went wrong, and shows a new record's items once there is one.
+func TestAConversationKeepsItsItems(t *testing.T) {
+	path := func(c *talking) string { return transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a") }
+	for name, how := range map[string]struct {
+		spoil  func(*talking) error
+		status string
+	}{
+		"removed": {func(c *talking) error { return os.Remove(path(c)) }, pagedata.StatusNothingRecorded},
+		"a folder in its place": {func(c *talking) error {
+			if err := os.Remove(path(c)); err != nil {
+				return err
+			}
+			return os.Mkdir(path(c), 0o700)
+		}, pagedata.StatusUnreadable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newTalking(t, "/ws:a")
+			c.writes("s-a", asked("s-a", "p1", "Tidy up.")+calls("s-a", "one")+answers("s-a", "one"))
+			c.open("d-a")
+			c.run(time.Second)
+			before, call := c.talk("d-a"), c.callID("d-a", 0)
+
+			if err := how.spoil(c); err != nil {
+				t.Fatal(err)
+			}
+			c.run(2 * time.Second)
+			got := c.talk("d-a")
+			if got.Status != how.status || (got.Error == "") != (how.status == pagedata.StatusNothingRecorded) {
+				t.Errorf("the status is %q (%q), want %q", got.Status, got.Error, how.status)
+			}
+			if !reflect.DeepEqual(got.Items, before.Items) {
+				t.Errorf("the items are %+v, want those before", got.Items)
+			}
+			c.wantCall("with the record gone", "d-a", call, true)
+
+			if err := os.RemoveAll(path(c)); err != nil {
+				t.Fatal(err)
+			}
+			c.writes("s-a", asked("s-a", "p2", "Start over."))
+			c.run(2 * time.Second)
+			c.wantTexts("with a new record", "d-a", "Start over.")
+			if got := c.talk("d-a"); got.Status != pagedata.StatusOK || got.Error != "" {
+				t.Errorf("with a new record, the status is %q (%q)", got.Status, got.Error)
+			}
+		})
+	}
+}
+
+// Items of another harness session aren't kept: they're not this one's.
+func TestItemsOfAnotherHarnessSessionGo(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+calls("s-a", "one"))
+	c.open("d-a")
+	c.run(time.Second)
+	call := c.callID("d-a", 0)
+	c.wantCall("while it's the session's", "d-a", call, true)
+	c.niwa.set(func() {
+		c.niwa.result = listed("/ws:a")
+		c.niwa.result.Sessions[0].SessionID = "s-new"
+	})
+	c.Sent() // Has the sessions listed again.
+	c.run(5 * time.Second)
+	if got := c.talk("d-a"); got.Status != pagedata.StatusNothingRecorded || len(got.Items) != 0 {
+		t.Errorf("for another harness session, the status is %q with %d items", got.Status, len(got.Items))
+	}
+	c.wantCall("for another harness session", "d-a", call, false)
+}
+
+// What was kept of a record that's gone is there for as long as a window has the
+// conversation open, off the list too.
+func TestKeptItemsLastAsLongAsTheWindows(t *testing.T) {
+	c := newTalking(t, "/ws:a", "/ws:b")
+	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+calls("s-a", "one"))
+	c.open("d-a", "d-a")
+	c.run(time.Second)
+	before := c.talk("d-a").Items
+	if err := os.Remove(transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a")); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(when string) {
+		t.Helper()
+		if got := c.talk("d-a"); got.Status == pagedata.StatusOK || len(before) == 0 || !reflect.DeepEqual(got.Items, before) {
+			t.Errorf("%s, the status is %q with the items %+v, want those before", when, got.Status, got.Items)
+		}
+	}
+	c.run(2 * time.Second)
+	kept("with the record gone")
+	c.open("d-a")
+	c.run(lingers + time.Second)
+	kept("with one window of two closed")
+	c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
+	c.Sent()
+	c.run(70 * time.Second)
+	kept("off the list")
+	c.open()
+	c.run(lingers + time.Second)
+	if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
+		t.Error("the entry is there with no window")
+	}
+}
+
+// The places of a conversation's calls are there while a window has it open.
+func TestWhereCallsAreLastsAsLongAsTheWindows(t *testing.T) {
+	c := newTalking(t, "/ws:a", "/ws:b")
+	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+calls("s-a", "one"))
+	c.open("d-a", "d-a")
+	c.run(time.Second)
+	call := c.callID("d-a", 0)
+	task, _, open := c.Call("d-a", "", call)
+	if !open || task.Session.SessionID != "s-a" {
+		t.Errorf("the session is %+v, open %v", task.Session, open)
+	}
+	c.wantCall("with two windows", "d-a", call, true)
+	c.wantCall("for a call nobody made", "d-a", "0123456789abcdef", false)
+
+	// What a page read of an earlier part is noted for its own conversation alone.
+	earlier := []transcript.CallPlace{{ID: "0123456789abcdef"}}
+	c.NoteCalls(task, "", earlier)
+	c.wantCall("once it's noted", "d-a", "0123456789abcdef", true)
+	other := task
+	other.Entry.ID = "d-b"
+	c.NoteCalls(other, "", earlier)
+	// An agent's call is that agent's alone.
+	c.NoteCalls(task, "one", []transcript.CallPlace{{ID: "fedcba9876543210"}})
+	for agent, want := range map[string]bool{"one": true, "two": false, "": false} {
+		if _, place, _ := c.Call("d-a", agent, "fedcba9876543210"); (place.ID != "") != want {
+			t.Errorf("the place of the call of agent one, asked for as %q's, is %+v", agent, place)
+		}
+	}
+	c.wantCall("noted with another conversation's harness session", "d-b", "0123456789abcdef", false)
+
+	c.open("d-a")
+	c.run(lingers + time.Second)
+	c.wantCall("with one window of two closed", "d-a", call, true)
+	c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
+	c.Sent()
+	c.run(70 * time.Second)
+	c.wantCall("off the list", "d-a", call, true)
+	c.open()
+	c.run(lingers + time.Second)
+	c.wantCall("with no window", "d-a", call, false)
+	if _, place, open := c.Call("d-a", "one", "fedcba9876543210"); open || place.ID != "" {
+		t.Errorf("with no window the place of an agent's call is %+v, open %v", place, open)
+	}
+	if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
+		t.Error("the entry is there with no window")
+	}
+}
+
 // asks has one window open id from the place at in the record named record.
 func (c *talking) asks(id, record string, at int64) {
 	c.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: id, Record: record, Start: &at}}})
@@ -670,6 +849,93 @@ func TestAnOlderReadDoesntReplaceANewer(t *testing.T) {
 	// Not even for a moment, until the record is read again.
 	if got := change(t, r); got != nil {
 		t.Errorf("the older reads changed %q", got)
+	}
+}
+
+func calls(session, id string) string {
+	return fmt.Sprintf(`{"type":"assistant","uuid":%q,"sessionId":%q,"timestamp":"2026-01-02T03:04:06Z","message":{"content":[{"type":"tool_use","id":%q,"name":"Bash","input":{}}]}}`+"\n", "l-"+id, session, id)
+}
+
+func answers(session, id string) string {
+	return fmt.Sprintf(`{"type":"user","uuid":%q,"sessionId":%q,"timestamp":"2026-01-02T03:04:07Z","message":{"content":[{"type":"tool_result","tool_use_id":%q,"content":"ok"}]}}`+"\n", "r-"+id, session, id)
+}
+
+// callStates are the states of all the calls a conversation's entry lists.
+func callStates(talk store.Talk) string {
+	var out []string
+	for _, it := range talk.Items {
+		for _, c := range it.List {
+			out = append(out, c.State)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// A call that ended isn't at work again when a read from before its end comes
+// back, and an entry someone still holds keeps what it said. Run with -race.
+func TestACallsEndAmongReads(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	text := asked("s-a", "p1", "Tidy up.") + calls("s-a", "c1") + calls("s-a", "c2")
+	c.writes("s-a", text)
+	c.run(time.Second)
+	c.open("d-a")
+	c.run(time.Second)
+	held := c.talk("d-a")
+	if got := callStates(held); got != "running running" {
+		t.Fatalf("the calls are %q", got)
+	}
+	stop, read := make(chan struct{}), make(chan string, 1)
+	stopped := sync.OnceFunc(func() { close(stop) })
+	t.Cleanup(stopped)
+	go func() {
+		got := callStates(held)
+		for {
+			select {
+			case <-stop:
+				read <- got
+				return
+			default:
+				got = callStates(held)
+			}
+		}
+	}()
+
+	before := c.reads("talk d-a")
+	release := c.holds("talk d-a")
+	text += answers("s-a", "c1")
+	c.writes("s-a", text)
+	c.run(2 * time.Second)
+	c.wantReads("with the older read held up", "talk d-a", before+1)
+	c.Loop.mu.Lock()
+	out := c.talks.by["d-a"].out
+	c.Loop.mu.Unlock()
+	if out != 1 {
+		t.Fatalf("%d reads are out, want the one held up", out)
+	}
+	c.writes("s-a", text+answers("s-a", "c2"))
+	c.run(80 * time.Second)
+	r := c.reader("d-a")
+	for _, when := range []string{"after the newer read", "after the older one"} {
+		if got := callStates(c.talk("d-a")); got != "done done" {
+			t.Errorf("%s, the calls are %q, want both done", when, got)
+		}
+		if release != nil {
+			release()
+			release = nil
+		}
+		c.until("the older read", func() bool {
+			c.Loop.mu.Lock()
+			defer c.Loop.mu.Unlock()
+			return c.talks.by["d-a"].out == 0
+		})
+	}
+	// Not even for a moment, until the record is read again.
+	if got := change(t, r); got != nil {
+		t.Errorf("the older read changed %q", got)
+	}
+	stopped()
+	if got := <-read; got != "running running" {
+		t.Errorf("the entry held from before says %q", got)
 	}
 }
 

@@ -80,6 +80,30 @@ it the test skips and names the variable.
 `TestTaskListSpeed` lists 100 sessions, 50 of them with a made-up session file
 of about 4 KB, and says how many of those files it read.
 
+## A test that writes a program and starts it
+
+Linux refuses to start a file that any process has open for writing, with "text
+file busy". A test closes the script it wrote, but a process that another
+goroutine starts during the write has a copy of the open file until it runs its
+own program. So nothing may start a process while a program is being written:
+no parallel test, and no bunki-core running in the test's own process.
+
+- A session of the test's own is a plain file that `core/tools/fakeclaude`,
+  built in the package's `TestMain`, runs with `--fake-script <file>`. `/bin/sh`
+  runs it in the launch's folder and with its input and output, but it gets none
+  of the launch's flags. A file that isn't there ends it with status 6 and a
+  sentence that says so.
+- A test that isn't parallel itself writes its fake niwa or koto before its first
+  `t.Parallel` subtest runs and before bunki-core starts. That goes for one that
+  takes its place later too: it's written beside the first and only renamed then,
+  as `stageNiwa` and `replaceNiwa` do.
+- Inside a test that calls `t.Parallel` no moment is safe, since any other test
+  may be starting a process. The program it needs is written or built in
+  `TestMain`, and what differs between tests goes in as a plain file, a flag or
+  a variable.
+
+Don't try the start again on that error: it would also hide one from bunki-core.
+
 ## A test that keeps a bunki-core process running
 
 It calls `ownSession` (`core/cmd/bunki-core/session_test.go`) on the command
@@ -119,8 +143,8 @@ answer under another listed task's id and two the guard refuses apply
 nothing) and one allowed, one answered in the session whose card two
 task-list readings close, a second request refused while one is held and a
 third replacing it after one reading out of `waiting`, one declined by a
-message sent with "Decline and send" (a plain retask, the hook exiting 0 with
-no output) and one allowed while a message held behind its card waits past
+message that was held first and then sent by its id with the request's (a plain
+retask, the hook exiting 0 with no output) and one allowed while a message held behind its card waits past
 the held loop's 10-second fallback, delivered once the card is answered and
 the turn has ended, each ending in its line in the conversation, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
 retry that clones it. The sentinel then interrupts the core and fails unless it
@@ -161,7 +185,11 @@ answers the same way from the `content.`-prefixed files, or from
 `content-at/<identity>/`, the identity's slash written as `+`; with no
 `stdout.txt` and no `exit.txt` there it refuses as koto does a need with no
 content, exit 2 and `decision_not_found` (`fixture.SetContentAt`
-writes the second). bunki-core runs that read in the background, so a
+writes the second). A `decisions history` run answers from the
+`history.`-prefixed files and a `decisions answer` run from the `answer.`-prefixed
+ones (`fixture.SetHistory`, `fixture.SetAnswer`); neither changes the other. The
+fixture's instance has a settings file with made-up store settings, whose values
+`fixture.StoreEnv` gives. bunki-core runs the content read in the background, so a
 test that counts koto's other runs, or reads which came first, counts
 `fixture.WithoutContentReads(calls)`, and one that compares a whole needs
 answer compares `fixture.WithoutContents(doc)`. A `wait show` run answers
@@ -176,7 +204,9 @@ answers from the `mode.`-prefixed files, or from `mode-at/<id>/`; the
 fixture's `SetModeInteractive`, `SetModeNotInteractive`, `SetModeFailing`
 and `SetModeAt` write them. The scripted session requires
 its five needs reads, a content read at least, and its wait, raiser and mode
-reads, from `/`, and the needs route tests read `at` to check
+reads, from `/`, and one answer, from the instance's folder, right after a read of
+what stands on the question from `/`. The end-to-end test checks that the answer got
+the instance's store settings and that no other run did. Beside it, the needs route tests read `at` to check
 that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
@@ -190,11 +220,14 @@ and the same without `--interactive`,
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the ten, `session list --steps --execution-dir <folder>`,
+with any shape but the twelve, `session list --steps --execution-dir <folder>`,
 `session list --execution-dir <folder>`, `decisions open --person owner
 --at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
 `decisions content read -- <identity>`, whose identity must be a koto name, a
 slash and 12 digits (`needArg` in `e2e_test.go`),
+`decisions history -- <identity>`, held the same way,
+`decisions answer --program bunki --by person:owner --option=<label> -- <name>
+<digits>`, the one run that may have the store settings and must,
 `wait show --harness-session <id> --format v1` and `session mode get <id>`,
 whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
 `wait show <name> --format v1`, whose name must be in koto's
@@ -412,7 +445,9 @@ The bunki-core it starts, on a free port and never 7471, runs:
   before
 - `niwa retask --json -- <id> <text>`, for `RUN <number>`, `NEXT`, `PING1`,
   `PING2` and `PING4`, each only because this run sent or held that message.
-  `NEXT` declines a question that is still open when a step calls `ready`.
+  `NEXT` is the one of these that doesn't go through bunki, which declines nothing at a
+  question in the terminal: the run gives it to its own niwa itself, to end a question
+  that is still open when a step calls `ready`, and the record says so.
   `PING1` is held, so bunki-core tries it again after niwa answers that the
   session is busy: that's the feature the step is about, not another form of a
   refused command.
@@ -478,8 +513,8 @@ still holds the question for its card at the last look, when the first turn ende
 without a question, when the time ran out with neither a question nor a confirmed
 end, or when the last look read bunki's list and the session wasn't in it, and
 says which. The run goes on after each of these. The next step doesn't send anything;
-the first one after it that does starts with `ready`, which declines a question
-that is open by then with `NEXT`. `turn` decides that a turn has ended, for this
+the first one after it that does starts with `ready`, which ends a question
+that is open by then with `NEXT`, sent with the run's own niwa (`endQuestion`). `turn` decides that a turn has ended, for this
 step and for the messages that are sent once more. It wants two looks in a row
 that find the end, so one first seen at the last look isn't confirmed.
 
@@ -489,13 +524,14 @@ that find the end, so one first seen at the last look isn't confirmed.
 comes late shows too. All ask bunki for up to 500 items (`whole`), since the
 page's 40 can leave out the first turns. What is wrong goes to
 `answer-in-the-terminal`: too many, too few, or a last read that failed or left
-out the start. The step that sent `NEXT` goes on, unless niwa refused it: then
-that step fails and the run ends. `answer-in-the-terminal` fails as well then,
+out the start. The step that sent `NEXT` goes on, unless niwa refused it or gave no
+answer that can be read: then that step fails with niwa's words, `NEXT` isn't sent
+again, and the run ends. `answer-in-the-terminal` fails as well then,
 since `NEXT` never arrived, and so it does when it saw the question and no
 `NEXT` was sent, because the question closed by itself or the run ended first.
 Such a run is repeated. With no question seen and no `NEXT` sent nothing is
 counted. `TestNextArrivesOnce` takes each of these. Two cases it can't tell. With
-two questions declined, a second copy of the first `NEXT` that comes just after
+two questions ended, a second copy of the first `NEXT` that comes just after
 the second is sent looks like the second, should that one be lost. And a second
 copy that comes only after the last read, which follows the reply to `PONG` at
 once, isn't seen. So a test whose stand-in session writes a second copy in that

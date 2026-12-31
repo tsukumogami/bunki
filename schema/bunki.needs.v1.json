@@ -3,6 +3,46 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "elsewhere": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "identity": {
+            "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$",
+            "type": "string"
+          },
+          "waiting_on": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "session",
+                  "person",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "task_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "identity",
+          "waiting_on"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
     "family_unread": {
       "type": "boolean"
     },
@@ -18,6 +58,9 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "key": {
+                  "type": "string"
+                },
                 "label": {
                   "type": "string"
                 },
@@ -34,6 +77,9 @@
                   "type": "string"
                 },
                 "meaning_shortened": {
+                  "type": "boolean"
+                },
+                "own_words": {
                   "type": "boolean"
                 }
               },
@@ -155,6 +201,9 @@
                       ],
                       "type": "object"
                     },
+                    "key": {
+                      "type": "string"
+                    },
                     "label": {
                       "additionalProperties": false,
                       "properties": {
@@ -173,6 +222,9 @@
                         "text"
                       ],
                       "type": "object"
+                    },
+                    "own_words": {
+                      "type": "boolean"
                     },
                     "reason": {
                       "additionalProperties": false,
@@ -342,6 +394,13 @@
     "schema": {
       "const": "bunki.needs/v1",
       "type": "string"
+    },
+    "settled": {
+      "items": {
+        "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$",
+        "type": "string"
+      },
+      "type": "array"
     },
     "status": {
       "enum": [

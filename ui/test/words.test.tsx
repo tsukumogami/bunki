@@ -8,6 +8,8 @@
 //     read, so a sentence shown only after a click, and a component added
 //     later, are covered without a fixture
 //
+// The second check also looks for "refresh", which no control is called.
+//
 // The names that aren't read keep the word: file and component names, class
 // names, ids, the /api/tasks routes, the bunki.task-list/v1 schema, and the
 // new-session box's mode value. One phrase a person reads keeps it too: the
@@ -23,11 +25,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
-import { Home } from "../src/Home";
-import { MessageBox } from "../src/MessageBox";
+import { NoticeView } from "../src/MessageBox";
 import { NewTaskView, PLAIN, StartNoticeView } from "../src/NewTask";
 import { TaskList } from "../src/TaskList";
 import { WAIT_TASK } from "../src/waits";
+import { Overview } from "./homeview";
 import { railFor } from "./railfor";
 import { empty, form, list, noFetch, noop, views, workspaces } from "./views";
 
@@ -87,20 +89,19 @@ test("the views say \"session\" where they name one", () => {
   assert.match(said(<TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />), /Loading sessions\.\.\./);
   assert.match(said(<Conversation name="x" conversation={null} state="gone" />), /This session is no longer listed\./);
   assert.match(said(<Conversation name="x" conversation={null} state="shown" presenceFailed />), /this session may be treated as unattended/);
-  assert.match(said(<MessageBox taskId="x" fetchFn={noFetch} mark="working" />), /The session is working/);
+  assert.match(renderToStaticMarkup(<NoticeView notice={{ kind: "held", waits: false }} />), /The session is still working/);
   assert.match(said(<StartNoticeView notice={{ kind: "started" }} />), /The session shows in the list/);
   const box = said(<NewTaskView workspaces={workspaces("ready")} runAs={[PLAIN]} form={form} starting={false} notice={null} onChange={noop} onSubmit={noop} />);
   assert.equal(box.split("New session").length - 1, 2, "the box's heading and its spoken name");
-  // The home view and the page around it: the counts' place, the button that
-  // opens the form, the line beside it, and the rail's button.
-  assert.match(said(<Home list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />), /No sessions yet\./);
-  const homeView = said(<Home list={list} rail={railFor(list)} onSelect={noop} onNew={noop} />);
-  assert.match(homeView, /New session/);
-  assert.match(homeView, /or pick a session on the left to read its conversation/);
-  // The page before its first read draws the top bar, the rail's button, the
-  // home view's and the form, hidden but in the markup: none says the word.
+  // Overview and the page around it: with no session it says so and offers one.
+  const none = said(<Overview list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />);
+  assert.match(none, /No sessions yet\./);
+  assert.match(none, /New session/);
+  assert.match(said(<Overview list={list} rail={railFor(list)} onSelect={noop} />), /In progress/);
+  // The page before its first read draws the top bar, the rail's button and the
+  // form, hidden but in the markup: none says the word.
   const page = said(<App fetchFn={noFetch} />);
-  assert.equal(page.split("New session").length - 1, 4, "the rail's button, the home view's, the form's heading and its spoken name");
+  assert.equal(page.split("New session").length - 1, 3, "the rail's button, the form's heading and its spoken name");
   assert.match(page, /bunki, home/);
 });
 
@@ -138,7 +139,8 @@ const UNREAD = new Set(["className", "id", "htmlFor", "key"]);
 // word: JSX text and every string that isn't an import path, a type, a class
 // name or id, or a wire name. The mode value "task" is excused as a whole
 // string outside JSX, and the background task line as a whole string.
-export function scan(fileName: string, text: string): string[] {
+// word is the word looked for, "task" unless another is given.
+export function scan(fileName: string, text: string, word = WORD): string[] {
   const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind);
   const found: string[] = [];
@@ -162,7 +164,7 @@ export function scan(fileName: string, text: string): string[] {
   };
   const visit = (node: ts.Node) => {
     if (ts.isJsxText(node)) {
-      if (WORD.test(node.text)) {
+      if (word.test(node.text)) {
         report(node, node.text);
       }
       return;
@@ -179,7 +181,7 @@ export function scan(fileName: string, text: string): string[] {
       const modeValue = node.text === "task" && where === "none";
       // The background task line is excused as the whole string it is.
       const phrase = node.text === WAIT_TASK;
-      if (!skipped && !modeValue && !phrase && WORD.test(rest)) {
+      if (!skipped && !modeValue && !phrase && word.test(rest)) {
         report(node, node.text);
       }
       return;
@@ -205,6 +207,20 @@ test("no source file has \"task\" where a person could read it", () => {
     assert.ok(files.includes(join(src, name)), `${name} wasn't scanned`);
   }
   assert.deepEqual(files.flatMap((f) => scan(f, readFileSync(f, "utf8"))), []);
+});
+
+test("no source file has \"refresh\" where a person could read it, since the window has no control of that name", () => {
+  const files = sourceFiles(src);
+  assert.ok(files.includes(join(src, "Chooser.tsx")), "Chooser.tsx wasn't scanned");
+  assert.deepEqual(files.flatMap((f) => scan(f, readFileSync(f, "utf8"), /refresh/i)), []);
+  const plants: [string, string][] = [
+    ["sentence.ts", `export const NONE = "niwa lists no workspaces yet. Press Refresh.";`],
+    ["text.tsx", `export const A = () => <p>Press Refresh to try again.</p>;`],
+    ["label.tsx", `export const A = () => <button aria-label="Refresh" />;`],
+  ];
+  for (const [name, text] of plants) {
+    assert.notDeepEqual(scan(`planted/${name}`, text, /refresh/i), [], `the ${name} plant wasn't caught`);
+  }
 });
 
 test("the stylesheet puts no \"task\" on the page", () => {

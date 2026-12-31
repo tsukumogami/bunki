@@ -142,9 +142,9 @@ This feature builds that first slice, read-only.
   listing (`niwa sessions --json`) when the installed niwa offers it, which it
   does when that command prints a session list document. When it doesn't (niwa
   v0.45.0 and earlier don't), the core reads niwa's session record files under
-  `<root>/.niwa/sessions/` for each workspace root named at start, and the list
-  region says "Reading niwa's session records directly." On the fallback with no
-  roots named, the list region says niwa's listing isn't available and names the
+  `<root>/.niwa/sessions/` for each workspace root named at start, and the page
+  doesn't say which way it reads. On the fallback with no roots named, the list
+  region says niwa's listing isn't available and names the
   start option for workspace roots. The roots option limits both paths, so with
   the same roots named both produce the same entries.
 - **R10.** When the session list can't be read, the list region shows a message
@@ -286,9 +286,8 @@ home directory holding records.
 - [ ] A session with a display name shows it; one without shows its instance name;
       one without either shows the first 8 characters of its session id. (R6)
 - [ ] With a fake niwa that offers the session listing, the core uses it. With a
-      fake niwa that has no session listing (as v0.45.0), the list region says
-      "Reading niwa's session records directly.", and with the same roots named
-      both produce the same entries. (R9)
+      fake niwa that has no session listing (as v0.45.0), it reads niwa's session
+      records, and with the same roots named both produce the same entries. (R9)
 - [ ] With a fake niwa v0.45.0 and no roots named, the list region names the start
       option for workspace roots and shows no entries. (R9)
 - [ ] With niwa absent from the path, the list region names the niwa command and
@@ -496,7 +495,7 @@ a typed prompt; which of them start a turn?
 notifications, messages from other sessions, reminders, slash command wrappers
 and compaction summaries don't.
 
-**Evidence:** In a sampled finished session, 8 of 61 such entries were a person's
+**Evidence:** In a sampled finished session, few such entries were a person's
 prompts; the rest were notifications, reminders, peer messages and command
 wrappers.
 

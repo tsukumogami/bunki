@@ -30,7 +30,8 @@ function isCapture(options: boolean | { capture?: boolean } | undefined): boolea
 export class FakeEvent {
   target: FakeNode | null = null;
   currentTarget: FakeNode | null = null;
-  readonly bubbles = true;
+  // blur and focus reach the element alone, and those above it only on the way down.
+  readonly bubbles: boolean;
   readonly cancelable = true;
   readonly button = 0;
   // timeStamp is when the input happened, on performance.now()'s clock. An
@@ -40,6 +41,8 @@ export class FakeEvent {
   // Where the pointer was, from the window's top left corner.
   readonly clientX: number;
   readonly clientY: number;
+  // detail counts a pointer's clicks in a row; a click made by a key has 0.
+  readonly detail: number;
   // The pointer that made it, 1 unless given, and the buttons held on it when
   // given. A click that a key made has -1, as in a browser, and any other has
   // none unless given, as in an older one.
@@ -57,6 +60,10 @@ export class FakeEvent {
   readonly altKey: boolean;
   readonly shiftKey: boolean;
   readonly repeat: boolean;
+  // isComposing says an input method is putting a text together, and keyCode is
+  // 229 for a key one took.
+  readonly isComposing: boolean;
+  readonly keyCode: number;
 
   constructor(
     readonly type: string,
@@ -68,16 +75,21 @@ export class FakeEvent {
       altKey?: boolean;
       shiftKey?: boolean;
       repeat?: boolean;
+      isComposing?: boolean;
+      keyCode?: number;
       pointerId?: number;
       buttons?: number;
       timeStamp?: number;
       clientX?: number;
       clientY?: number;
+      detail?: number;
     } = {},
   ) {
+    this.bubbles = type !== "blur" && type !== "focus";
     this.timeStamp = init.timeStamp ?? Number.MAX_SAFE_INTEGER;
     this.clientX = init.clientX ?? 0;
     this.clientY = init.clientY ?? 0;
+    this.detail = init.detail ?? 1;
     this.pointerId = init.pointerId ?? (type !== "click" ? 1 : init.key === undefined ? undefined : -1);
     this.buttons = init.buttons;
     this.key = init.key;
@@ -87,6 +99,8 @@ export class FakeEvent {
     this.altKey = init.altKey ?? false;
     this.shiftKey = init.shiftKey ?? false;
     this.repeat = init.repeat ?? false;
+    this.isComposing = init.isComposing ?? false;
+    this.keyCode = init.keyCode ?? 0;
   }
 
   preventDefault(): void {
@@ -134,6 +148,21 @@ function changed(): void {
   for (const o of FakeMutationObserver.watching) {
     o.changed();
   }
+}
+
+// loseFocus moves the focus to the body when node, about to leave its parent, has
+// it or holds what has it. As in Chrome, the element hears blur and focusout once
+// each, while it's still in its place and the body already has the focus. A test
+// may keep its page outside the document, so that isn't looked at.
+function loseFocus(node: FakeNode): void {
+  const doc = node.ownerDocument;
+  const had = doc?.activeElement;
+  if (!doc || !had || had === doc.body || !node.contains(had)) {
+    return;
+  }
+  doc.activeElement = doc.body;
+  had.dispatchEvent(new FakeEvent("blur"));
+  had.dispatchEvent(new FakeEvent("focusout"));
 }
 
 export class FakeNode {
@@ -185,6 +214,9 @@ export class FakeNode {
 
   set textContent(text: string) {
     for (const c of this.childNodes) {
+      loseFocus(c);
+    }
+    for (const c of this.childNodes) {
       c.parentNode = null;
     }
     this.childNodes = [];
@@ -216,6 +248,9 @@ export class FakeNode {
   }
 
   removeChild<T extends FakeNode>(child: T): T {
+    if (child.parentNode === this) {
+      loseFocus(child);
+    }
     const at = this.childNodes.indexOf(child);
     if (at < 0) {
       throw new Error("removeChild: the node isn't a child of this node");
@@ -262,7 +297,7 @@ export class FakeNode {
         node.fire(event, true);
       }
     }
-    for (const node of path) {
+    for (const node of event.bubbles ? path : [this]) {
       if (!event.stopped) {
         node.fire(event, false);
       }
@@ -326,6 +361,10 @@ export class FakeElement extends FakeNode {
     this.namespaceURI = namespaceURI;
   }
 
+  get firstElementChild(): FakeElement | null {
+    return this.childNodes.find((c) => c instanceof FakeElement) ?? null;
+  }
+
   setAttribute(name: string, value: string): void {
     this.attributes.set(name.toLowerCase(), String(value));
     changed();
@@ -333,6 +372,10 @@ export class FakeElement extends FakeNode {
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name.toLowerCase()) ?? null;
+  }
+
+  getAttributeNames(): string[] {
+    return [...this.attributes.keys()];
   }
 
   hasAttribute(name: string): boolean {
@@ -353,7 +396,9 @@ export class FakeElement extends FakeNode {
   }
 
   hasClass(name: string): boolean {
-    return this.className.split(/\s+/).includes(name);
+    // The layouts ask this many thousand times, mostly of an element without it.
+    const all = this.className;
+    return all.includes(name) && all.split(/\s+/).includes(name);
   }
 
   // closest finds the nearest element, this one included, with the one class the
@@ -369,6 +414,11 @@ export class FakeElement extends FakeNode {
   focus(): void {}
 
   blur(): void {}
+
+  // click is a script's click, which counts no presses.
+  click(): void {
+    this.dispatchEvent(new FakeEvent("click", { detail: 0 }));
+  }
 
   // options is a <select>'s option elements, which React walks to mark the
   // chosen one.

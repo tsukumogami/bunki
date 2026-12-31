@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path"
+	"slices"
 	"time"
 )
 
@@ -26,8 +27,8 @@ type Call struct {
 	Input string
 	// At is when the call was made, and Done when its result came or the
 	// next prompt or unknown command ended its turn; Done is zero while
-	// neither has, and when either came past the window's end, which only
-	// CallsWithLater reads.
+	// neither has. A prompt or unknown command right at the window's end
+	// counts. What came further on doesn't, but in CallsWithLater.
 	At, Done time.Time
 	// Unsure is set when the record doesn't say enough to tell the call
 	// from another of its tool.
@@ -37,8 +38,15 @@ type Call struct {
 	// Burst.
 	Offset int64
 
+	// resultAt is where the line of the call's result starts, for one with a
+	// Burst; 0 while none has been read.
+	resultAt int64
+
 	// use is the call's own id, which its result names.
 	use string
+
+	// facts are what the page is told of the call (Facts).
+	facts facts
 }
 
 // InputDigest is the SHA-256, in hex, of a tool call's whole input, equal for
@@ -87,15 +95,17 @@ func newCall(burst, id string, b block, at string) Call {
 	return c
 }
 
-// results ends the open turn's calls whose results user line l holds, and
-// reports whether it holds any: such a line is never a prompt, so its
-// content, most of a record's bytes, is decoded only here.
+// results gives the calls whose results user line l holds what those say,
+// whichever turn made them, and ends those of the open turn: an earlier turn's
+// calls ended with it. It reports whether l holds any: such a line is never a
+// prompt, so its content, most of a record's bytes, is decoded only here.
 func (r *reader) results(l line) bool {
-	uses, found := resultUses(l)
-	for _, use := range uses {
+	results, found := resultsOf(l)
+	giveResults(r.calls, results, l, r.at)
+	for _, b := range results {
 		// From the end: a result is nearly always a recent call's.
 		for i := len(r.calls) - 1; i >= r.turnCalls; i-- {
-			if r.calls[i].use == use {
+			if b.Use != "" && r.calls[i].use == b.Use {
 				r.calls[i].end(l.Timestamp)
 				break
 			}
@@ -107,26 +117,26 @@ func (r *reader) results(l line) bool {
 // resultUses returns the ids of the calls whose results user line l holds,
 // and whether it holds any result, one that names no call among them.
 func resultUses(l line) (uses []string, found bool) {
-	if firstByte(l.Message.Content) != '[' {
-		return nil, false
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Use  string `json:"tool_use_id"`
-	}
-	if err := json.Unmarshal(l.Message.Content, &blocks); err != nil {
-		return nil, false
-	}
-	for _, b := range blocks {
-		if b.Type != "tool_result" {
-			continue
-		}
-		found = true
+	results, found := resultsOf(l)
+	for _, b := range results {
 		if b.Use != "" {
 			uses = append(uses, b.Use)
 		}
 	}
 	return uses, found
+}
+
+// resultsOf returns the tool results user line l holds, and whether it holds any.
+func resultsOf(l line) ([]resultBlock, bool) {
+	if l.Type != "user" || firstByte(l.Message.Content) != '[' {
+		return nil, false
+	}
+	var blocks []resultBlock
+	if err := json.Unmarshal(l.Message.Content, &blocks); err != nil {
+		return nil, false
+	}
+	blocks = slices.DeleteFunc(blocks, func(b resultBlock) bool { return b.Type != "tool_result" })
+	return blocks, len(blocks) > 0
 }
 
 // endCalls ends every call of the open turn that has no result, at the time
@@ -135,6 +145,7 @@ func (r *reader) endCalls(at string) {
 	for i := r.turnCalls; i < len(r.calls); i++ {
 		r.calls[i].end(at)
 	}
+	overOpen(r.calls[r.turnCalls:])
 	r.turnCalls = len(r.calls)
 }
 

@@ -344,9 +344,11 @@ func TestAnActThatEndsBeforeTheListing(t *testing.T) {
 
 // A message waits for a listing that will fail. A session starts meanwhile, a
 // newer listing has it, and only then does the older one end. The message goes
-// by the newer one.
+// by the newer one. The stage has a request open for that session, which would hold
+// the message, so it's let go of first.
 func TestAnOlderFailedListingDoesntTurnAnActAway(t *testing.T) {
 	s := newUnreadStage(t, "a")
+	delete(s.holder.open, "d-b")
 	s.n.breakReads(true)
 	release := s.n.holdNext(listRead)
 	defer release()

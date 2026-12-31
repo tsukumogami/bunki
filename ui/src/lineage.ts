@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { getLineage, type Fetch } from "./api";
-import type { LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
-import { raiserSource, stopRead, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
+import type { Elsewhere, LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
+import { raiserSource, stopRead, waitNames, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
+import type { Waiting } from "./waitingCount";
 
 // RootLineage is what the page knows of one workspace root's lineage:
 // nothing yet, its links, or that the last read gave none it can trust.
@@ -136,36 +137,6 @@ export function workspaceName(names: WorkspaceNames | undefined, root: string): 
   return last ?? root;
 }
 
-// age says how long ago created was, as the rail shows it: now under a
-// minute, then whole minutes, hours and days. It's empty for a session with
-// no creation time or one the page can't read, and a time ahead of now reads
-// now.
-export function age(created: string | null, now: number): string {
-  const at = created === null ? NaN : Date.parse(created);
-  if (Number.isNaN(at)) {
-    return "";
-  }
-  return ageSeconds((now - at) / 1000);
-}
-
-// ageSeconds is age's form for a span already counted in seconds, such as a
-// need's age_seconds: now under a minute (a negative span included), then
-// whole minutes, hours and days. It's empty for a span that isn't a number.
-export function ageSeconds(seconds: number): string {
-  if (!Number.isFinite(seconds)) {
-    return "";
-  }
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 1) {
-    return "now";
-  }
-  if (minutes < 60) {
-    return `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
 // isHarnessWait says a session is a harness wait, an item of the band: it
 // shows the Waiting on you mark, stopped on something only the person can
 // answer (a permission request, a question, a dialog). A session niwa
@@ -173,13 +144,6 @@ export function ageSeconds(seconds: number): string {
 // Waiting on you.
 function isHarnessWait(task: TaskEntry): boolean {
   return task.mark === "waiting" && task.can_message !== false;
-}
-
-// isTurnEnded says a session is at its turn and can take messages. Being at
-// its turn adds no item; a top session at its turn with no item is listed,
-// uncounted, under "Turn ended".
-function isTurnEnded(task: TaskEntry): boolean {
-  return task.mark === "your_turn" && task.can_message !== false;
 }
 
 // TreeNode is one session in a workspace's tree. level is its true depth,
@@ -442,9 +406,10 @@ export function arrange(
 // with held set is the last good answer, kept because the latest read
 // failed (or said update koto): the tree keeps the place that answer gave
 // it, and the failure is only a note. One held slow is old, and the read
-// after it isn't done. reading is a first read that isn't done.
+// after it isn't done. reading is a first read that isn't done. elsewhere and
+// settled are the document's, only for the words of a wait: nothing counts them.
 export type TreeRead =
-  | { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" | "slow" }
+  | { state: "ok"; needs: Need[]; elsewhere?: Elsewhere[]; settled?: string[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" | "slow" }
   | { state: "reading" }
   | { state: "update_koto" }
   | { state: "failed" };
@@ -466,13 +431,18 @@ export type NeedsByTop = ReadonlyMap<string, TreeRead>;
 // was (the raiser's harness read in the tree, or its read by name), so
 // notifyBatch carries the band's own read and never works the source out
 // again.
-export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead };
+export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead; gone?: true };
+
+// gone, on a need, says that it's no longer in the list and is drawn only for what
+// came of the person's answer to it (useShownTrees). The band itself has none.
 
 // BandRead is the answer a need's stop was told from: when it arrived (the
-// page's clock, in milliseconds) and its source.
+// page's clock, in milliseconds), its source, and whether a wait in effect
+// named the need in it.
 export interface BandRead {
   at: number;
   source: "harness" | "raiser";
+  named: boolean;
 }
 
 // itemTarget is the session selecting an item selects: a wait's own session,
@@ -519,22 +489,46 @@ export function shortFor(problems: readonly Problem[], root: string | null | und
 // done, and some_old, while any tree's answer is held slow; else read.
 export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" | "some_old" | "read";
 
+// ReadTrouble is what the page can't rely on in a top session's needs: the
+// read failed, or needs a newer koto, whether or not an answer before it is
+// still shown; the first answer hasn't come; the answer is old, and the next
+// hasn't come; some of them, or those raised after the session was continued,
+// couldn't be read.
+export type ReadTrouble = "failed" | "update_koto" | "reading" | "slow" | "unread" | "family_unread";
+
+// troublesOf is the trouble with a top session's read: the first that holds in
+// ReadTrouble's order, and family_unread beside any other, since it's about
+// other needs. None for one that was read whole.
+function troublesOf(read: TreeRead | undefined): ReadTrouble[] {
+  if (read === undefined) {
+    return ["reading"];
+  }
+  if (read.state !== "ok") {
+    return [read.state];
+  }
+  const troubles: ReadTrouble[] = read.held !== undefined ? [read.held] : read.unread ? ["unread"] : [];
+  return read.familyUnread ? [...troubles, "family_unread"] : troubles;
+}
+
 // NeedsBand is what waits on the person: the trees with items, newest
-// first; the top sessions at their turn with nothing else, under "Turn ended"; the one count, the number of
+// first; the one count, the number of
 // items; and the read state. listShort says the session list came with a
 // problem that matters to the window (shortFor), so a session that waits may be missing from it, whatever the state
 // of the trees it does hold. counted says the count shows: there's an item.
 // empty says the whole list and every tree were read and there's none, so the
-// band and the home view say nothing waits. With neither, no item was found
+// Waiting screen says nothing waits. With neither, no item was found
 // but something isn't read, and a sentence says that rather than a count of 0.
 // inWorkspace says the window shows one workspace, so that nothing waits is
 // said of that workspace only, and choosing that the window has yet to choose
-// one; App sets both.
+// one; App sets both. troubles are the top sessions whose needs weren't read
+// whole, with an item or without, each with why: a tree without an item is in
+// no other list here, and the count can't say nobody waits while there's one. named is
+// what a partial answer names as settled or as waiting on somebody else, where it does.
 export interface NeedsBand {
   inWorkspace?: boolean;
   choosing?: boolean;
   trees: BandTree[];
-  turnEnded: Placed[];
+  troubles: { top: Placed; trouble: ReadTrouble; named?: string[] }[];
   count: number;
   state: BandState;
   listShort: boolean;
@@ -545,14 +539,29 @@ export interface NeedsBand {
 // whileChoosing is band in a window that has yet to choose a workspace: it
 // holds and counts nothing, whatever the list has.
 export function whileChoosing(band: NeedsBand): NeedsBand {
-  return { ...band, trees: [], turnEnded: [], count: 0, counted: false, empty: false, choosing: true };
+  return { ...band, trees: [], troubles: [], count: 0, counted: false, empty: false, choosing: true };
 }
 
-// bandOf finishes a NeedsBand from its trees, Turn ended entries and reads,
+// bandOf finishes a NeedsBand from its trees and reads,
 // working out the count and what it shows.
-function bandOf(trees: BandTree[], turnEnded: Placed[], state: BandState, listShort: boolean): NeedsBand {
+function bandOf(trees: BandTree[], troubles: NeedsBand["troubles"], state: BandState, listShort: boolean): NeedsBand {
   const count = trees.reduce((n, t) => n + t.items.length, 0);
-  return { trees, turnEnded, count, state, listShort, counted: state !== "reading" && count > 0, empty: state === "read" && !listShort && count === 0 };
+  return { trees, troubles, count, state, listShort, counted: state !== "reading" && count > 0, empty: state === "read" && !listShort && count === 0 };
+}
+
+// withoutAnswered is band without the needs settled holds, which a press answered
+// or found closed: koto's list may hold one for a few seconds more (offList). A wait that
+// was merged with one stands on its own again.
+export function withoutAnswered(band: NeedsBand, settled: ReadonlySet<string>): NeedsBand {
+  const isSettled = (i: BandItem) => i.kind === "need" && settled.has(i.need.identity);
+  if (!band.trees.some((t) => t.items.some(isSettled))) {
+    return band;
+  }
+  const trees = band.trees.flatMap((tree) => {
+    const items = tree.items.flatMap((i): BandItem[] => (i.kind === "wait" || !isSettled(i) ? [i] : i.wait === undefined ? [] : [{ kind: "wait", entry: i.wait }]));
+    return items.length === 0 ? [] : [{ ...tree, items }];
+  });
+  return { ...band, ...bandOf(trees, band.troubles, band.state, band.listShort) };
 }
 
 // Tree is a top session and every session drawn below it, top first, in
@@ -597,6 +606,20 @@ export function needsTops(arranged: Arranged): string[] {
   return treesOf(arranged).map((t) => t.top.id);
 }
 
+// offList are the asks of settled that have left koto's list, so that one it lists later is
+// open again. It's none while a tree has no answer yet, since any may hold the ask. After a
+// failed or partial read the poller keeps the asks it had, so they count as listed. A tree
+// whose reads have only failed holds nothing up: it may go on so, and a question that shows a
+// moment too long does less harm than one that never shows.
+export function offList(arranged: Arranged, needs: NeedsByTop, settled: ReadonlySet<string>): string[] {
+  const reads = needsTops(arranged).map((id) => needs.get(id));
+  if (settled.size === 0 || arranged.lost || !arranged.settled || reads.some((r) => r === undefined || r.state === "reading")) {
+    return [];
+  }
+  const listed = new Set(reads.flatMap((r) => (r?.state === "ok" ? r.needs.map((n) => n.identity) : [])));
+  return [...settled].filter((identity) => !listed.has(identity));
+}
+
 // OwnedTree is a tree with the needs drawn under it: the open needs of its
 // top session's ok read that needOwners gives it, in koto's order, and its
 // members' ids.
@@ -626,13 +649,6 @@ export function ownedNeeds(arranged: Arranged, needs: NeedsByTop): OwnedTree[] {
   });
 }
 
-// TURN_ENDED_KINDS are the top session waits (SessionWait.kind) a top with
-// no item is listed under Turn ended for: its turn is the person's, or the
-// page can't tell what it waits on yet. A top armed on something else
-// (other) or on a need of another tree (need) isn't the person's turn: it
-// shows in the rail only.
-const TURN_ENDED_KINDS: ReadonlySet<string> = new Set(["next", "owner_turn", "unarmed", "cant_tell", "pending"]);
-
 // Placement is each need's group from the last band drawn, keyed by
 // placementKey, so a read that can't tell leaves the need where it was.
 export type Placement = ReadonlyMap<string, Stop>;
@@ -657,15 +673,13 @@ export function placementOf(band: NeedsBand): Placement {
   return out;
 }
 
-// BandInputs are what needsBand reads beyond the rail and the needs: what
-// each session's wait says (for Turn ended), each stopped session's harness
-// read and each raiser read by name (for the stop marks), the placement the
+// BandInputs are what needsBand reads beyond the rail and the needs: each
+// stopped session's harness read and each raiser read by name (for the stop marks), the placement the
 // last band left, the time a raiser answer's age is counted at, and whether
 // the session list may lack a session of the window's (listShort). Each is optional: with
-// none, every top's wait reads pending, every need reads none, unmarked, and
+// none, every need reads none, unmarked, and
 // the list is whole.
 export interface BandInputs {
-  waits?: SessionWaits | undefined;
   reads?: WaitsBySession | undefined;
   raisers?: RaiserAnswers | undefined;
   prior?: Placement | undefined;
@@ -679,8 +693,8 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 
 // needsBand works out what waits on the person from the arranged rail, each
 // session's mark and dialog_needs, each top session's needs read, and the
-// wait reads. It's the one place that decides what the band and the home
-// view show and count.
+// wait reads. It's the one place that decides what the count and the
+// Waiting screen show.
 //
 // Each tree's items are its harness waits, in the rail's order, then its
 // needs: holding, then not_holding, then unmarked, each group oldest
@@ -703,12 +717,9 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 //
 // A tree is in the band when it has an item, and only then: a read that
 // failed, said update koto or left needs unread never puts a tree in the
-// band or takes one out (bunki#178). It ends the count with "incomplete"
+// band or takes one out (bunki#178). It puts a plus after the count
 // and is a note under a tree that is in the band; a failed tree keeps
-// its harness waits, and a held read its last good needs. A top session at
-// its turn whose tree isn't in the band is under "Turn ended" when its
-// wait's kind is one of TURN_ENDED_KINDS; a session at its turn below a
-// listed session is in neither. A top session needs holds no answer for keeps the
+// its harness waits, and a held read its last good needs. A top session needs holds no answer for keeps the
 // band reading.
 //
 // While the connection is lost the band holds nothing and its state is lost,
@@ -724,7 +735,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
   const reads = inputs.reads ?? new Map<string, WaitRead>();
   const now = inputs.now ?? Date.now();
   const shown: BandTree[] = [];
-  const turnEnded: Placed[] = [];
+  const troubles: NeedsBand["troubles"] = [];
   let reading = !arranged.settled;
   let troubled = false;
   let first = false;
@@ -734,6 +745,8 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     if (read === undefined) {
       reading = true;
     }
+    const named = read?.state === "ok" ? [...(read.settled ?? []), ...(read.elsewhere ?? []).map((q) => q.identity)] : [];
+    troubles.push(...troublesOf(read).map((trouble) => ({ top: place(tree.top), trouble, ...(trouble === "unread" && named.length > 0 ? { named } : {}) })));
     const open = tree.needs;
     const mergedWith = new Map<string, TaskEntry>();
     const waits: BandItem[] = [];
@@ -755,7 +768,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
         const group = told.told ? told.stop : (inputs.prior?.get(placementKey(tree.top.id, need.identity)) ?? "none");
         const read: BandRead | undefined =
           told.told && answer?.state === "read" && answer.at !== undefined && (source.kind === "harness" || source.kind === "raiser")
-            ? { at: answer.at, source: source.kind }
+            ? { at: answer.at, source: source.kind, named: waitNames(answer.doc, need.identity) }
             : undefined;
         return { need, i, stop: told.stop, group, read };
       })
@@ -796,12 +809,10 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     // under a tree that has items, never a reason to show one.
     if (items.length > 0) {
       shown.push({ top: place(tree.top), items, failed, updateKoto: failure === "update_koto", unread, familyUnread });
-    } else if (isTurnEnded(tree.top) && TURN_ENDED_KINDS.has(inputs.waits?.get(tree.top.id)?.kind ?? "pending")) {
-      turnEnded.push(place(tree.top));
     }
   }
   const state: BandState = reading ? "reading" : troubled ? "some_unreadable" : first ? "some_reading" : old ? "some_old" : "read";
-  return bandOf(shown, turnEnded, state, listShort);
+  return bandOf(shown, troubles, state, listShort);
 }
 
 // needOwners picks, for each koto identity in the trees' answers, the one
@@ -833,13 +844,14 @@ function needOwners(trees: Tree[], needs: NeedsByTop): Map<string, number> {
   return owners;
 }
 
-// Rail is what the rail and the home view draw from: the arranged rail,
-// what each listed session's wait says, and what waits on the person,
-// worked out once per draw.
+// Rail is what the rail, the Waiting screen and Overview draw from: the arranged rail,
+// what each listed session's wait draws (rowWaits), what waits on the person,
+// and the count of the sessions that do, worked out once per draw.
 export interface Rail {
   arranged: Arranged;
   waits?: SessionWaits | undefined;
   band: NeedsBand;
+  waiting: Waiting;
 }
 
 // railOrder is the rail's order: newest first, a gone session after its

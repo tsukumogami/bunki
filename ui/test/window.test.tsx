@@ -7,14 +7,16 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
-import { App, NEW_WINDOW } from "../src/App";
-import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
+import { App, POLL_MS } from "../src/App";
+import { BAND_EMPTY, BAND_EMPTY_HERE } from "../src/Band";
+import { LIST_MAY_LACK } from "../src/waitingCount";
 import { withNeeds } from "./needsfake";
-import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
+import { CAME_FROM, CHOOSE_ANOTHER, CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES, OPEN_WORKSPACE } from "../src/Chooser";
 import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
-import type { Problem, TaskEntry, Workspaces } from "../src/types";
-import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
+import type { Need, Problem, TaskEntry, Workspaces } from "../src/types";
+import { addressWorkspace, handedTo, handOff, OPENER_FOR_MS, OPENER_KEY, openerIn, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
+import { NEW_WINDOW } from "../src/WorkspaceMenu";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -119,6 +121,12 @@ async function mounted(t: TestContext, ui: ReactElement, body: (root: FakeElemen
   }
 }
 
+// poll is the page's own read every 5 seconds, come round now.
+async function poll(t: TestContext): Promise<void> {
+  await act(async () => t.mock.timers.tick(POLL_MS));
+  await settle();
+}
+
 async function click(el: FakeElement | undefined): Promise<void> {
   assert.ok(el, "the control is there");
   await act(async () => {
@@ -154,22 +162,24 @@ test("a window lists only its own workspace's sessions and names the workspace",
 for (const { what, workspace, subject, short } of [
   { what: "another workspace's folder leaves a window's count whole", workspace: new FakeWorkspace(WS), subject: OTHER, short: false },
   { what: "a folder whose path starts with the window's leaves its count whole", workspace: new FakeWorkspace(WS), subject: `${WS}-old`, short: false },
-  { what: "the window's own workspace ends its count in incomplete", workspace: new FakeWorkspace(WS), subject: WS, short: true },
-  { what: "niwa ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "niwa", short: true },
-  { what: "one session ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "session 1b2c", short: true },
-  { what: "any workspace's folder ends the count in incomplete on a page with no window workspace", workspace: undefined, subject: OTHER, short: true },
+  { what: "the window's own workspace gives its count a plus", workspace: new FakeWorkspace(WS), subject: WS, short: true },
+  { what: "niwa gives a window's count a plus", workspace: new FakeWorkspace(WS), subject: "niwa", short: true },
+  { what: "one session gives a window's count a plus", workspace: new FakeWorkspace(WS), subject: "session 1b2c", short: true },
+  { what: "any workspace's folder gives the count a plus on a page with no window workspace", workspace: undefined, subject: OTHER, short: true },
 ]) {
   test(`a problem with ${what}`, async (t) => {
     const core = new FakeCore();
     core.problems = [{ subject, error: "it can't be read" }];
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
       const working = workspace === undefined ? 2 : 1;
-      const said = ["band-heading", "band-empty", "home-counts", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      const lead = byClass(root, "overview-lead")[0]?.textContent;
+      await click(byClass(root, "rail-waiting")[0]);
+      const said = [byClass(root, "rail-waiting")[0]?.textContent, lead, byClass(root, "home-empty")[0]?.textContent];
       assert.deepEqual(
         said,
         short
-          ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
-          : ["Waiting on you", BAND_EMPTY_HERE, `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
+          ? ["Waiting on you0+", `${working} working, 0+ waiting on you. ${LIST_MAY_LACK}`, LIST_MAY_LACK]
+          : ["Waiting on you", `${working} working, 0 waiting on you.`, BAND_EMPTY_HERE],
       );
       assert.equal(root.textContent.includes(`${subject}: it can't be read`), short, "the list names the problems its count goes by, and no other");
     });
@@ -178,14 +188,15 @@ for (const { what, workspace, subject, short } of [
 
 for (const { what, workspace, heading, empty } of [
   { what: "a window on one workspace says nothing waits in it", workspace: new FakeWorkspace(WS), heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." },
-  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you 1", empty: undefined },
+  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you1", empty: "1 session waits on you." },
 ]) {
   test(`while another workspace's session waits, ${what}`, async (t) => {
     const core = new FakeCore();
     core.tasks = [task("in-ws", WS), { ...task("in-other", OTHER), mark: "waiting", wait: { kind: "question", card: false } }];
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
-      const said = ["band-heading", "band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
-      assert.deepEqual(said, [heading, empty, empty]);
+      await click(byClass(root, "rail-waiting")[0]);
+      const said = ["rail-waiting", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(said, [heading, empty]);
     });
   });
 }
@@ -193,8 +204,8 @@ for (const { what, workspace, heading, empty } of [
 test("a page with no window workspace says nothing waits on the whole computer", async (t) => {
   const core = new FakeCore();
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
-    const said = ["band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
-    assert.deepEqual(said, [BAND_EMPTY, BAND_EMPTY]);
+    await click(byClass(root, "rail-waiting")[0]);
+    assert.equal(byClass(root, "home-empty")[0]?.textContent, BAND_EMPTY);
   });
 });
 
@@ -210,28 +221,28 @@ for (const { what, opened, listed, problems } of [
     core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => listed.includes(w.root)) };
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
       assert.equal(byClass(root, "chooser").length, 1);
-      assert.equal(byClass(root, "home").length, 0);
-      assert.equal(byClass(root, "band")[0]?.textContent, `Waiting on you${BAND_CHOOSE}`);
+      assert.equal(byClass(root, "overview").length, 0);
+      assert.equal(byClass(root, "rail-waiting").length, 0, "there's no Waiting screen to open");
       for (const wrong of [BAND_EMPTY, BAND_EMPTY_HERE, "No sessions yet."]) {
         assert.ok(!root.textContent.includes(wrong), root.textContent);
       }
       await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
-      assert.ok(byClass(root, "band-heading")[0]?.textContent.startsWith("Waiting on you 1"), root.textContent);
+      assert.ok(byClass(root, "rail-waiting")[0]?.textContent.startsWith("Waiting on you1"), root.textContent);
     });
   });
 }
 
-test("another workspace's problem before the window's own doesn't hide it: the count still ends in incomplete", async (t) => {
+test("another workspace's problem before the window's own doesn't hide it: the count still has its plus", async (t) => {
   const core = new FakeCore();
   core.problems = [OTHER, WS].map((subject) => ({ subject, error: "it can't be read" }));
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
-    assert.equal(byClass(root, "band-heading")[0]?.textContent, "Waiting on you · incomplete");
-    assert.equal(byClass(root, "home-counts")[0]?.textContent, "1 working · incomplete");
+    assert.equal(byClass(root, "rail-waiting")[0]?.textContent, "Waiting on you0+");
+    assert.equal(byClass(root, "overview-lead")[0]?.textContent, `1 working, 0+ waiting on you. ${LIST_MAY_LACK}`);
   });
 });
 
 for (const { opened, subject, heading } of [
-  { opened: WS, subject: OTHER, heading: "Waiting on you · incomplete" },
+  { opened: WS, subject: OTHER, heading: "Waiting on you0+" },
   { opened: null, subject: WS, heading: "Waiting on you" },
 ]) {
   test(`a window opened on ${opened ?? "no workspace"} that picks ${OTHER} reads "${heading}" with a problem in ${subject}`, async (t) => {
@@ -242,7 +253,7 @@ for (const { opened, subject, heading } of [
     await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
       await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
       assert.deepEqual(rowNames(root), ["in-other"]);
-      assert.equal(byClass(root, "band-heading")[0]?.textContent, heading);
+      assert.equal(byClass(root, "rail-waiting")[0]?.textContent, heading);
     });
   });
 }
@@ -274,6 +285,22 @@ test("a window whose workspace niwa no longer lists asks again, saying so", asyn
     assert.ok(chooser.textContent.includes(goneSentence(WS)));
     assert.deepEqual(ws.chosen, [], "nothing changes until the person picks");
   });
+});
+
+test("a window whose workspace has gone says to choose another only while niwa lists one", async (t) => {
+  for (const [state, others, says] of [
+    ["ready", READY.workspaces.filter((w) => w.root !== WS), `${goneSentence(WS)} ${CHOOSE_ANOTHER}`],
+    ["none", [], goneSentence(WS)],
+  ] as const) {
+    const core = new FakeCore();
+    core.workspaces = { ...READY, state, workspaces: [...others] };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
+      assert.equal(byClass(root, "chooser-gone")[0]?.textContent, says, state);
+      assert.equal(byClass(root, "chooser-choice").length, others.length, state);
+      assert.equal(byClass(root, "chooser")[0]?.textContent.includes(NO_WORKSPACES), others.length === 0, state);
+    });
+    t.mock.timers.reset();
+  }
 });
 
 test("a workspaces read that can't say keeps the window on its workspace", async (t) => {
@@ -309,8 +336,11 @@ test("New window asks for another window on the chooser", async (t) => {
   const core = new FakeCore();
   const ws = new FakeWorkspace(WS);
   await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
+    assert.equal(button(root, NEW_WINDOW), undefined, "it's in the menu alone");
+    await click(byClass(root, "topbar-workspace")[0]);
     await click(button(root, NEW_WINDOW));
     assert.deepEqual(ws.opened, [null]);
+    assert.equal(byClass(root, "workspace-menu").length, 0);
   });
 });
 
@@ -559,7 +589,7 @@ for (const { what, path } of [
         assert.ok(openedSession(root), "no session is open");
         core.credential = "fresh";
         storage.value = "fresh";
-        await click(button(root, "Refresh"));
+        await poll(t);
         assert.ok(!openedSession(root), "the page kept the old credential");
         assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
 
@@ -579,7 +609,7 @@ for (const { what, path } of [
 
         // A refusal of the credential the page does hold still counts.
         core.credential = "next";
-        await click(button(root, "Refresh"));
+        await poll(t);
         assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
       },
     );
@@ -610,7 +640,7 @@ test("a session opened with the new credential stays open when a read with the o
       await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
       core.credential = "fresh";
       storage.value = "fresh";
-      await click(button(root, "Refresh"));
+      await poll(t);
       assert.ok(!openedSession(root), "the page kept the old credential");
       await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
       const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));
@@ -855,7 +885,7 @@ function openedSession(page: FakeElement): boolean {
 
 // A start from the window a workspace was made in goes to that workspace's
 // window (bunki#134). Until it carried the session there, that window came
-// forward on its home view and neither window said the start had worked.
+// forward on Overview and neither window said the start had worked.
 test("a start into another workspace opens the session in that workspace's window, with the Started notice", async (t) => {
   const core = new StartingCore();
   const browser = new FakeBrowser();
@@ -963,7 +993,51 @@ test("a stored start opens only in its own workspace's window, once, and not whe
   assert.equal(browser.items.get(STARTED_KEY), undefined);
 });
 
-test("a start that named no session opens that workspace's window on its home view, with the Started notice", async (t) => {
+test("the window New window opens marks the workspace of the window it came from, and doesn't say that it shows it", async (t) => {
+  const core = new FakeCore();
+  const browser = new FakeBrowser();
+  await mountedMany(t, async (mount) => {
+    const here = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await click(byClass(here, "topbar-workspace")[0]);
+    await click(button(here, NEW_WINDOW));
+    assert.deepEqual(browser.opened, [windowAddress(browser.origin, null)]);
+    const there = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(null))} />);
+    const lines = () => byClass(there, "chooser-choice").map((e) => [e.getAttribute("title"), byClass(e, "chooser-state")[0]?.textContent, byClass(e, "icon").length, e.getAttribute("aria-current")]);
+    assert.deepEqual(lines(), [
+      [WS, OPEN_WORKSPACE, 1, null],
+      [OTHER, CAME_FROM, 2, null],
+    ]);
+    assert.ok(there.textContent.includes(CHOOSE_HEADING));
+    assert.equal(browser.items.get(OPENER_KEY), undefined, "it's taken out once it's read");
+    const third = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(null))} />);
+    assert.ok(!third.textContent.includes(CAME_FROM), "it marks nothing in a window opened later");
+  });
+});
+
+test("an opener left in the storage counts for a short time, once, and only on the chooser", () => {
+  const now = 1_000_000;
+  const stored = JSON.stringify({ root: WS, at: now });
+  assert.equal(openerIn(stored, now + OPENER_FOR_MS), WS);
+  assert.equal(openerIn(stored, now + OPENER_FOR_MS + 1), null, "older than that");
+  assert.equal(openerIn(stored, now - 1), null, "a time ahead of this window's clock");
+  for (const bad of [null, "", "{", "[]", "null", '"s"', "7", JSON.stringify({ root: "relative", at: now }), JSON.stringify({ root: 7, at: now }), JSON.stringify({ root: WS })]) {
+    assert.equal(openerIn(bad, now), null, String(bad));
+  }
+
+  const browser = new FakeBrowser();
+  const opened = (root: string | null, at = now) => addressWorkspace(browser.window(root), () => at);
+  opened(WS).open(null);
+  assert.equal(opened(OTHER).from, null, "a window with a workspace takes nothing");
+  assert.ok(browser.items.has(OPENER_KEY), "nor removes it");
+  assert.equal(opened(null, now + OPENER_FOR_MS + 1).from, null);
+  assert.ok(!browser.items.has(OPENER_KEY), "an old one is taken out too");
+  opened(WS).open(OTHER);
+  opened(null).open(null);
+  assert.ok(!browser.items.has(OPENER_KEY), "only a window with a workspace that opens the chooser leaves one");
+  assert.equal(opened(null).from, null);
+});
+
+test("a start that named no session opens that workspace's window on Overview, with the Started notice", async (t) => {
   const core = new StartingCore();
   const browser = new FakeBrowser();
   await mountedMany(t, async (mount) => {
@@ -995,4 +1069,33 @@ test("a start in another workspace is still asked a window for when storage refu
   const got: string[] = [];
   ws.started?.(OTHER, (s) => got.push(s))();
   assert.deepEqual(got, []);
+});
+
+test("a question opened in one workspace is closed in the next one the window shows", async (t) => {
+  const core = new FakeCore();
+  const asked: Need = { identity: "q1", need_kind: "ask", text: "Which one?", shortened: false, notify_text: "Which one?", choices: [], age_seconds: 60, raised_by: { name: "anchor-a" } };
+  // Check again has the page read the workspaces once more.
+  const bridge = {
+    observe: () => {},
+    listed: () => {},
+    onSelect: () => () => {},
+    notificationsOff: async () => false,
+    onNotificationsOff: () => () => {},
+    recheck: async () => {},
+    githubSignIn: async () => "signed-in" as const,
+  };
+  core.workspaces = { ...READY, setup: [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] };
+  await mounted(t, <App fetchFn={withNeeds(core.fetch, () => [asked])} workspace={new FakeWorkspace(WS)} bridge={bridge} />, async (root) => {
+    const toggles = () => byClass(root, "ask-toggle").map((e) => e.getAttribute("aria-expanded"));
+    await click(byClass(root, "rail-waiting")[0]);
+    await click(byClass(root, "ask-toggle")[0]);
+    assert.deepEqual(toggles(), ["true"]);
+    // niwa no longer lists the workspace.
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => w.root !== WS) };
+    await click(byClass(root, "setup-check")[0]);
+    await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+    assert.deepEqual(rowNames(root), ["in-other"]);
+    await click(byClass(root, "rail-waiting")[0]);
+    assert.deepEqual(toggles(), ["false"]);
+  });
 });

@@ -65,7 +65,8 @@ from a niwa older than v0.67.0 with nothing declined and no worktree note, which
 still shows niwa's notice that the session's authority changed (v0.58.0 and
 later) and its authority block (v0.58.3 and later)), one line
 per burst of tool calls (two or more where a permission request's line
-stands beside its call), every text
+stands beside its call), with what each call did and how it ended ("What each
+call is told as"), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
@@ -90,7 +91,7 @@ the first prompt, for the session check and the request flag. The answer's
 (bunki-core keeps the reader where the last poll of that window stopped, at
 most 32 windows, and reads on from there; a record that was replaced or got
 shorter is read again from the window's start), and
-its "Earlier messages" control, at the old end of the items, under them,
+its "Earlier messages" control, at the old end of the items, over them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
 place of what it holds. Permission lines go into the window whose time range
@@ -219,6 +220,29 @@ an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
 one, and any other query is 400 rather than a guess.
 
+`POST /api/tasks/{id}/held/{message}/send` sends the waiting message with that id
+before its turn's end (`sendheld.go`). Its `mode` is `interrupt` or `decline`, and
+`request` names the request or question a decline was offered for. A decline that
+names none is held while the session waits, as one that names another is. `Store.BeginMessage` marks the message `sending` in its
+file before niwa has it, so of any number of presses one sends:
+
+| The message | The answer |
+|-------------|------------|
+| isn't this session's, or was delivered, handed back or taken back | 404 |
+| is being sent | 409, `sending` |
+| meets a request, a question or a wait in the terminal that its press wasn't for; an interrupt is for none | `held`, with the reason `waiting`: it waits on, and nothing is declined |
+| meets a `busy` or a `concurrency`, or a bunki-core that's stopping | `held`: it waits on, under the loop's rules |
+| gets any other refusal, or an answer that can't be read | as for a message sent at once, and the message is handed back with the reason |
+
+What's open is read once, after the session's mark, which takes longer to read, and
+only that request is ended as declined. A request that opens after it, while niwa
+starts, can't be told from here.
+
+Text held during that send is kept as during one of the loop's. `Store.end` closes
+only the attempt it's given the id of: an own session's process that ends can have
+the message handed back meanwhile (`HandBackNotGot`), with another one on its way by
+then. No answer and no log line has the text.
+
 The loop first sorts out a message for a session bunki runs itself
 (`Deliverer.RunsItself`): niwa must never get one. It goes by rules of its own, in
 [core-own-sessions.md](core-own-sessions.md#messages-from-the-window).
@@ -302,15 +326,15 @@ bunki's own `removal-running`. When niwa answers, the listing under way is
 cancelled, unless two in a row were, and whoever asks from then on gets a newer
 one. On `removed` the in-memory `can_message: false` entry for the task is dropped; a
 held message for it is left alone and shows under `held_elsewhere` once the
-session isn't listed (with two, one is under `held_beside`). The page asks for it from the conversation header,
-whose "Remove session" button every listed session has, gone ones included,
-and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
-an in-page confirm (a `role="alertdialog"` naming the session as the rail
-does, drawn over the conversation so that opening it moves nothing, but for a
-scroll to its buttons when they're out of view; Cancel and Esc close it, send
-nothing and give the focus back to the button), and confirming posts `{}`
-once through `removeSession` in `ui/src/api.ts`, the dialog reading
-"Removing the session…" and the button disabled until the answer. `removed`
+session isn't listed (with two, one is under `held_beside`). The page asks for it from the menu in the conversation's header,
+whose "Remove session..." every listed session has, gone ones included,
+and none while the connection is lost (`ui/src/MoreMenu.tsx`). It opens
+a question in the page (`ui/src/RemoveQuestion.tsx`, a `role="alertdialog"` naming the
+session as the rail does, drawn over the whole conversation so that opening it moves
+nothing; Keep it and Esc close it, send
+nothing and give the focus back to the menu's button), and confirming posts `{}`
+once through `removeSession` in `ui/src/api.ts`, the question reading
+"Removing the session…" and the menu's item disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
 and niwa's detail under the header and leaves the session as it was;
 `unreadable`, a request that doesn't reach bunki-core or an answer the page
@@ -342,13 +366,109 @@ bunki doesn't know reading `none`): running directors with their trees, then
 managers, then workers and sessions with role `none`, then every session that
 is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
-Siblings, the flat run and the band aren't grouped, and with a niwa that
-leaves the field out the tree is newest first as before. The band and the
-home view hold, saying "Reading needs..." with no count and no entry but an
-ask that was open ([ui-views.md](ui-views.md), "An ask, closed and open"),
-until every listed root's lineage has answered once (`settled` in
-`arrange`) and every top session has had a needs answer, so the first
-count drawn is the one those reads leave.
+Siblings, the flat run and what waits aren't grouped, and with a niwa that
+leaves the field out the tree is newest first as before. The Waiting
+screen and Overview show what has been read so far, and the count has a plus
+([ui-views.md](ui-views.md), "The rail and what waits"), until every listed
+root's lineage has answered once (`settled` in `arrange`) and every top session
+has had a needs answer.
+
+## What each call is told as
+
+A burst's item has a `list` of its calls (`pagedata.CallFact`), the latest 200 in
+order, and `more`, how many came before those. The page draws them as
+rows ([ui-views.md](ui-views.md), "What a session ran"). A burst split by a permission request gives each part its own calls. All of it is in
+`core/internal/transcript/callfacts.go`.
+
+- A call's id is a hash of the harness's own, so it stays the same wherever a read
+  starts. A call with none goes by its line's id.
+- `about` and `files` are all that's told of what a call was given. A command or an
+  agent is named by its own `description`, exactly as written; a command without one
+  by its program's name, and as "a command" when its first word isn't a plain name,
+  since `TOKEN=... npm test` would show the token. No other tool's `description` is
+  read: it can be what the tool sends. A file is named by its path in the session's
+  folder and, anywhere else, by its name alone. The paths are compared as text; no file is looked at.
+  When it isn't clear where a path leads, it counts as outside. An absolute one is
+  clear. Any other is taken from where the session was only when it starts with a
+  letter, a digit, `.`, `_` or `-` and has no colon, so `~/a`, `~name/a`, `$HOME/a`
+  and `C:/a` give the last part alone, and so does every path with a backslash.
+  The cost is that a relative `(group)/a`, `@scope/a` or `[id]/a` in the folder
+  shows only `a`. When the path of the folder the session was in takes more than
+  4,096 bytes in the record, it isn't used, since reading it costs its length for
+  every call, and the file shows its name alone. Space around a path is dropped
+  first. The words are cut at 200 characters and a file's name at 1,024. A command
+  has no files at all, not a count of zero, because nobody knows.
+- Nothing is taken from what a result says but its size. How the call ended comes
+  from the marks beside it.
+- None of it changes with time alone: no age and no growing size, since the store
+  would then send the entry again each second. A late result or notice does change
+  a burst many turns back, though, and the store then sends every item from that
+  one on (`entry.tail`).
+
+| State | What the record says |
+|-------|----------------------|
+| `running` | no result, and no later turn |
+| `background` | the result says it was sent there, and no notice of its end was read |
+| `done`, `failed` | a result without or with `is_error`, or a notice that says `completed` or `failed` |
+| `denied` | an error with a `toolDenialKind` other than `interrupted` and `cancelled`, and none of the marks of `stopped` |
+| `stopped` | an error that says it was interrupted or cancelled, or a notice that says `stopped` or `killed` |
+| `unknown` | a later turn began, or a part of the record that could hold the result couldn't be read; or the harness says it doesn't know |
+
+A result or a notice wins over `unknown` whenever it comes. `Call.Done`, which
+places a permission line, is also set when a turn ends with no result, so the state
+doesn't come from it. A window that ends before another reads up to 4 MiB on
+(`laterCaps`) for the results of its calls. A call with none by then is `unknown`,
+never `running`. It's `running` only when the record itself ends within those 4 MiB
+and no later turn began, as in the latest window. No notice is looked for there, so a
+call in the background stays `background`.
+
+The names come from records written by many versions of the harness, from 2.1.263 to
+2.1.358, some of them hosted by another program. They were looked at by field name
+and fixed mark only.
+
+- Each call has an `id` and each result names it in `tool_use_id`. Every line with a
+  result holds one, and the marks stand beside the message, so they're read only on
+  such a line. `is_error` is often left out for a call that went well.
+- `toolDenialKind` stands on a refused call from 2.1.277 on. It's `user-rejected`,
+  `permission-rule` (a hook's refusal too), `automode-unavailable`,
+  `automode-blocked`, `automode-parsing-error`, `interrupted` or `cancelled`. The
+  last two read `stopped` and the others `denied`. `cancelled` means that Claude Code
+  itself called the call off, before it ran or while it did, and that nobody refused it
+  ([claude-code#86650](https://github.com/anthropics/claude-code/issues/86650) and
+  [#86001](https://github.com/anthropics/claude-code/issues/86001), which also names
+  `automode-parsing-error`, seen in no record yet); a new message or a notice from the
+  background can bring that about. The result's own text then says
+  that the user refused, and bunki doesn't read it.
+  `permissionDecision` stands beside it on some lines, and its `source`
+  tells more: `user_reject` for a person in the terminal, `config` when nobody was
+  there to ask, `hook` for a hook. `config` was seen with every kind but `cancelled`,
+  so it doesn't say which one it was. A hosted session's line can also have
+  `toolDenialUnanswered: "stream-closed"`; what that means isn't known, and it reads
+  `denied` by its `toolDenialKind`.
+- A call that was cut off says so in `toolCallEnded: "stopped_during_run"`,
+  `interruptedBySendNow` or `interruptedByShutdown`, beside `user-rejected` too, so
+  those are read first. `toolCallEnded: "end_unknown"` is the harness not knowing.
+- `toolUseResult` has a `backgroundTaskId` for a command in the background, `isAsync`
+  for an agent and `taskId` for Monitor and Workflow. The tools that keep a list of
+  tasks have a `taskId` too, which says nothing about the background.
+  `persistedOutputSize` is the size of an output the harness kept in a file.
+- A notice is a user line whose `origin.kind` is `task-notification`, or that has no
+  `origin`, as in older records, and starts with `<task-notification`; or it's an
+  `attachment` with that `commandMode`. The call's id and the status come before its
+  `<summary>`, which can be the agent's text and isn't read.
+
+Not known: how a refusal is marked in a session bunki itself runs, whether a person
+refused it on the card or the request's time ran out. No record of one was at hand.
+If the harness leaves no mark, the row reads `failed` beside bunki's own line, which
+says how the request ended. `resultBlock.ending` is the one place to change, and
+never by the words of the result: those can say anything. An older harness, which
+marks no refusal, has the same `failed`.
+
+That has to be settled with a record of such a session before bunki offers sessions it
+runs itself. The sessions niwa runs aren't affected.
+
+`toolCallEnded: "stopped_before_run"` is rare, and was seen beside `cancelled`. It
+isn't read: with no `cancelled` beside it, the call reads by its other marks.
 
 ## One spelling for a workspace's folder
 
@@ -504,6 +624,96 @@ two in every case the tests of the route's items and permission lines read.
   looks. When the record had no turn-end line, it's looked at once a second and
   read again when it moved. The message is the last turn's own; a turn that ended
   without one has none.
+
+- An open conversation whose record goes or can't be read keeps the items it had,
+  with what went wrong in `status` and `error` beside them, until there's a record to
+  read again. They go when the conversation is let go: 30 seconds after its last window
+  closed, or at once when one opens it again in those 30 seconds. A session with another harness session's id starts anew: those items
+  were never its own.
+
+## What one call was given and answered
+
+`GET /api/tasks/{id}/calls/{call}` (`bunki.call/v1`, `core/internal/api/calls.go` and
+`core/internal/transcript/calltext.go`) gives the whole of one call's input and
+result, read from the record at that moment. With `?agent=<id>` the call is that
+agent's. `{call}` is the id the conversation has for it.
+
+- No request can say what to read. The open conversation has a table of where the
+  record has each call (`watch.talk.calls`, one for the session and one for each of
+  its agents a page read), and an id that isn't in it, or in the next one, reads no record. The loop fills
+  it for what it reads, and the two conversation routes for the parts and agents they
+  answered with. It goes when no window has the conversation open any more, 30 seconds
+  after the last, or at once when a window opens the conversation again in those 30
+  seconds. The loop reads at most 32 open conversations and has no table for the others.
+- A page that reads without the feed has a second table (`watch.placed`), of what the
+  two conversation routes found. A conversation is in it for 30 seconds after a route's
+  last read of it or of one of its agents, open on the feed or not, and for no longer
+  than niwa lists it. It has the loop read nothing. It holds at most 32 conversations
+  and 50,000 calls in all, and the conversation read longest ago goes first. One with
+  more calls than that alone keeps the newest of its last read. A read that found no
+  call takes no place, and neither does a late answer of a session niwa doesn't list, or
+  of another harness session than the one it lists. With ids as long as the harness's a
+  call takes about 190 bytes, so the table at most about 9 MiB (`TestWhatPlacesCost`).
+  The bounds count calls and not bytes: longer ids, or many agents with a call or two
+  each, take more.
+- The page reads the conversation it shows every 5 seconds, in a window behind another
+  too, but it waits for the session list's read to end first, and a computer sleeps. So
+  30 seconds can pass between two reads, and an earlier part or an agent is read once. A
+  call asked for later than that is `not_in_record`, or for an agent that's gone a 404.
+  The page then reads the part the call is in again and asks once more
+  (`OutputTab`'s `refresh`).
+- Both tables have the harness's id for the call and two places, never any text.
+- A place can hold something else by the time it's read. The line there has to have
+  the harness's id, and a result has to name it. If it doesn't, the record is searched
+  once from its start, or for a result from its call's line on. So a call is never
+  answered with another one's words. One the harness gave no id goes by its line's
+  `uuid`, and with neither it's `not_in_record`. No result can name a call without an
+  id, so its status stays `no_result`.
+- The harness's home can be a link, and so can `projects/` in it: where they are is the
+  user's own choice. Below `projects/` no link is followed on the way to the record: the
+  answer is `unreadable`, though the conversation route reads a record when a project
+  folder is a link to another folder under it. A link at `tool-results/` in the
+  session's own folder or at a kept file leaves the result with `rest_gone`. So does one
+  at the session's own folder for a call of the session's own. With that folder, the
+  agents' folder or the agent's record a link, an agent's call is `record_gone`, or a 404, as if the agent
+  weren't there.
+- `status` is `ok`, or `no_result` for a call that has none yet, `record_gone`,
+  `not_in_record`, or `unreadable`. The last is also a search that stopped at the
+  limit of one read (256 MiB), a result that could be in a line too long to read, and
+  a read that took 10 seconds. A line before the call that couldn't be read isn't
+  counted: when the call isn't found either, it's `not_in_record`. Such a line can't be
+  the call's own, since a conversation's read has the same limit for a line and gives
+  no call from one it couldn't read.
+- An agent the session hasn't got is a 404, and the answer doesn't repeat its id. When a
+  page had read the call its record was there, so then it's `record_gone`.
+- A result longer than the record takes is in `<session>/tool-results/`, named by
+  `persistedOutputPath` in the line's `toolUseResult`, with its size. Agents' are in
+  the same folder, the session's. Only the last part of that path is used, in the
+  session's own folder, and the file has to be a plain one of that size. If not, the
+  answer has what the record holds and `rest_gone`. What the result's text says of a
+  file is never used: a command can print any path.
+- Beside some results, those of WebFetch and Grep among them, the harness sets no such
+  fields. What the record has then starts with `<persisted-output>`, and the file is
+  named after the call: its harness id and `.txt`. Only that name is looked for, in the
+  same folder, whatever the text says, and no size is compared. If it isn't there, the
+  answer has `rest_gone`, also for a command that only printed that mark. A line with
+  several results goes the same way: its fields don't say whose they are, so they
+  aren't used.
+- The harness's records have `api-request-blob` lines too, which repeat results without
+  the fields. They aren't lines of the conversation, so don't count them.
+- An input is given in parts, `removed` and `added` for each edit in turn, in this order
+  also when the call has them the other way round. In one over
+  256 KiB a part in the middle can be missing, counted in `left_out` of the part
+  before, so a page pairs two neighbours only when that's 0. Two neighbours can also be
+  of two edits, when a call gives one text for each, which the harness's own don't. An
+  input of over 2000 parts is given as its JSON, in one.
+- One such read runs at once, in a place of its own (`callSlot`), so none takes a place
+  from a conversation. It ends at the next line when the page has gone. One that hangs
+  on a disk keeps the place, and those behind it are `unreadable` after 10 seconds. The
+  wait counts in those 10 seconds, so of several long searches asked for at once, as
+  after a large record was replaced, the last can be `unreadable` with nothing wrong.
+- An error's words never leave the read, since a decoder's can quote the record, and
+  neither do a panic's.
 
 ## How often niwa lists sessions
 
@@ -716,7 +926,191 @@ two things only niwa reports: a session with no process record reads `gone` or
 and person activity from it. The
 page's timer also waits, after a list read slower than about 3.3 seconds
 ends, half as long as it took (`listRest` in `ui/src/App.tsx`), so slow
-listings don't run back to back; the Refresh control, a start and a moved
-change count don't wait, and a read that timed out sets no wait. `core/internal/api/pace_test.go` counts the fake niwa's listings
+listings don't run back to back; a start and a moved change count don't wait, and a read that timed out sets no wait. `core/internal/api/pace_test.go` counts the fake niwa's listings
 over the page's requests, `core/internal/watch`'s tests count them over a clock
 of their own, and `ui/test/listrest.test.tsx` covers the timer.
+
+## The agents a session started
+
+`GET /api/tasks/{id}/agents` (`bunki.agents/v1`, `core/internal/api/agents.go`)
+lists them, from `transcript.Agents` in `core/internal/transcript/agents.go`. The
+sessions niwa's lineage lists as started by a session are no agents and never
+in it. The harness doesn't document the files, so what's below was looked up by
+field name in records of harness versions 2.1.266 to 2.1.358 before the code was
+written: the names and the small files across sessions, what the records hold in
+samples of each version.
+
+What the files hold:
+
+- An agent's record is `<session>/subagents/agent-<id>.jsonl` beside the session's
+  own, and its small file `agent-<id>.meta.json`. Ids are letters, digits and
+  dashes. An agent of an agent is in the same folder. A few records have no small
+  file.
+- The small file, always short, has `description`, `agentType`, `toolUseId`
+  (the call that started it) and, for an agent an agent started, `parentAgentId`.
+  It has no time. That of an agent started under a name, as a member of a team,
+  has the `name` and names no call.
+- `finished` in it is there from 2.1.301 on, only ever as `true`. Agents whose
+  notice says `failed` have it too, so with no notice it can hide a failure: the
+  agent is listed as finished. Agents that were killed don't have it.
+  `stoppedByUser` is rare, and was never seen beside it.
+- The notice of an end starts with `<task-notification>` and has `task-id`, the
+  agent's id, and `status`: `completed`, `failed`, `killed` or `stopped`. Its
+  `tool-use-id` can be missing or another call's, so nothing goes by that. It's in
+  the starter's record, or for an agent of an agent in the session's.
+- A notice is on a `queue-operation` line (`operation` `enqueue`, text in
+  `content`), and again where it's delivered: a `user` line whose `origin.kind` is
+  `task-notification`, or an `attachment` line of type `queued_command` whose
+  `commandMode` is. In 2.1.266 to 2.1.281 the attachment has no `origin`. In an
+  agent's record the `user` line is marked `isMeta` and words of the harness stand
+  ahead of the tag. The first copy's time is taken for the end's. The second mostly
+  comes soon after, but can come much later.
+- An agent can end twice in the same words. One text is rarely queued twice: mostly
+  almost at once and with no work between, which is one end, and sometimes well
+  apart with work between. So a text queued again more than 5 seconds after it first
+  was is another end, at that time.
+- The result of the call that started an agent has `toolUseResult.agentId`. With
+  `status` `async_launched`, or `teammate_spawned` for one started under a name, it says
+  nothing of the end. With `completed` the call waited for the agent and its end is
+  there.
+- An agent started under a name has no notice and no `finished`. Each time its turn
+  ends the harness tells the session so, on a `user` line with `idle_notification` in
+  it. That isn't read. The line can come much later, when the session next takes
+  messages, or never, it has no mark that says whose it is, and another agent's text
+  can copy it.
+- An answer that ended its agent's turn has the `stop_reason` `end_turn`. Written as
+  several lines it has that on each, and the text is in the last. One that failed is
+  marked `isApiErrorMessage`, with `stop_sequence`. A turn that was broken off ends
+  with the harness's line `[Request interrupted by user]`, or `[Request interrupted
+  by user for tool use]`, alone in its `user` line. Behind an end the harness can
+  still write lines with a time, but of other types than `user` and `assistant`.
+- An agent's record is rarely written to more than 5 seconds after its newest end.
+
+Which call started an agent: the one its small file names. When it names none, the
+first call by time whose result names the agent. That's nothing to go by while the
+records are still being read, or when that of its starter can't be, so the call is
+absent then.
+
+How an agent started under a name stands: the last `user` or `assistant` line of its
+own record decides. An answer with text that ended its turn makes it finished, a
+failed one failed, and the harness's word that it was broken off stopped. No other
+line does, also not one with a `stop_reason` that isn't known: an agent that works
+must not be told as done. The next line puts it back to work, with no 5 seconds'
+grace, since new work can come within a moment. It's finished too while it waits for
+a task it left running.
+
+How an agent stands: its newest end decides, and for one started under a name that
+last line is an end too. For the others, a line in their own record more than 5
+seconds after the end, by the times on the lines, means they're at work again. With no
+end read, `stoppedByUser` gives stopped, `finished` finished, and an error as the
+result of the call that started it unknown. Any other is working while its session is
+working or waiting on the person, and unknown otherwise. It's unknown too when the
+record of the agent that started it can't be read, since that may hold its end.
+
+What isn't known, and what follows:
+
+- How a call that waited marks an agent that failed or was stopped. Its result is
+  taken to be an error then, and the agent reads unknown.
+- An agent started under a name that was stopped in the middle of its work, with no
+  word of that in its record, has nothing that says so. It reads working while its
+  session does. So does one that has ended but has no small file, or one that's torn
+  or too big: the `status` of its call's result isn't asked whether it was started
+  under a name.
+- Whether the harness ever gives an agent more on an `attachment` line right after an
+  end. It would read as ended until its next `user` or `assistant` line.
+- Whether a later call's result names an agent too. If the starter's record is
+  missing, or the first call's result shares its line, the later call is told as the
+  one that started it.
+- Other agents were seen to go on by themselves after they were broken off. One
+  started under a name would read stopped until then.
+- What a notice with no `status` means (rarely seen, in 2.1.347). It's passed over.
+- An agent with no small file, or one that's torn or too big, isn't known to be
+  another agent's. When it is, and its notice is only in that agent's record, that
+  record isn't read for it, and the agent can read working.
+- An agent's agent whose notices are only in its starter's record can't be told to
+  have ended twice in the same words: a delivered copy can come late, so only a text
+  queued twice counts. Whether that happens isn't known.
+- An agent whose own record can't be read can't be told to have gone back to work
+  after its end: it keeps the end that was read. One started under a name has no end
+  when its record can't be read for the first time or since it changed, and reads
+  working while its session does.
+- With no notice, `finished` or `stoppedByUser` also hides that an agent was given
+  more and works again.
+- With no agents' folder at all, a session whose only launch still waits for its
+  agent has no result to show it, so the list is `none`, not `unreadable`.
+- A starter that has no record is still named as an agent's starter, though it
+  isn't in the list.
+- A folder on the way swapped for a link after it was checked and before a file in
+  it is opened would be followed. Only a process of the same user can do that, and
+  the session's own record has the same gap.
+- A session that was started again may have agents its earlier process left with
+  no end. They read working while the session works.
+- Agents of the harness's workflows have their files in
+  `subagents/workflows/<folder>/`. They aren't listed, and how their ends look
+  isn't known. What `subagents/<folder>/*.record` and `subagents/agent-<id>.json`
+  hold isn't known either.
+- A session's record can name agents whose files are under another session, seen in
+  2.1.295 to 2.1.316. They aren't listed or looked for. When a session has only
+  such agents the list is `unreadable`, not `none`.
+- A `queue-operation` line doesn't say who wrote its text, so a person who types a
+  whole notice with an agent's id changes how that agent reads.
+
+How it reads:
+
+- Only the route reads any of this, the loop doesn't. What's kept, for the 32
+  sessions asked for last, is how far each starter's record was read, when each agent
+  started and ended, the ids of the calls that started them, and what the small files
+  say, an agent's description included. No text of a record or a notice is kept. So
+  an answer has what was recorded before it was asked for.
+- A request reads what the records grew by itself, up to 4 MiB (`atOnce`). More is
+  read in the background, one session at a time, in a place of its own: a
+  conversation never waits for it. The list says `reading` and gives no state
+  meanwhile. It's read line by line, at most 64 MiB in one go, and it ends when
+  bunki-core stops. When it fails the next answer is `unreadable`, and the one after
+  that reads again.
+- No folder on the way to an agent's file and no such file may be a link. An id
+  with anything but letters, digits and dashes is no agent's. A small file over 64
+  KiB isn't read, and its agent goes by its id.
+- With more than 200 agents, ones that aren't at work are left out first. An agent
+  counts as at work while one it started is, so the cut never leaves an agent
+  without the listed one that started it.
+- A session that's dropped from the 32 while its read in the background goes on, or
+  waits, is read again when it's asked for.
+- Four lists are read at once, in places of their own. With all taken the answer is
+  the 503 a conversation gives then.
+- The first and the last line with a time are looked for in 16 MiB of a record. With
+  none there an agent has no start, or counts as not at work again. One started under
+  a name has no end then.
+
+`GET /api/tasks/{id}/agents/{agent}/conversation` (`bunki.agent/v1`) gives one
+agent's conversation, with `limit`, `from` and `before` as a session's takes them.
+It's the session's reader with another rule for which lines count (`whose` in
+`agenttalk.go`), so its items, its calls' facts and its cursors are the same. What
+the records hold, and what the rule makes of it:
+
+- Every line of an agent's record is marked `isSidechain` and has the agent's
+  `agentId`. A line that names another agent, or none, isn't shown.
+- The first prompt is a plain `user` line. A later one is a `user` line marked
+  `isMeta` whose `origin.kind` is `coordinator` (whoever started the agent) or
+  `peer` (another agent), or an `attachment` line of type `queued_command` with the
+  same `origin` inside the attachment (every one seen has it). Each is an item of kind `asked`, and no item
+  is a `prompt`: nobody typed any of them.
+- For a `peer` the text is `origin.body`, without the harness's words around it.
+  For a `coordinator` the harness's first and last line are taken off when both are
+  there; in any other wording the whole text is shown.
+- A turn that ends because the agent was given more has no closing words to miss, so
+  only the record's end can say `no_closing`.
+- An agent's id becomes part of a path only once it's one of a file in the session's
+  folder. Any other is a 404 that doesn't repeat it. When the folder or the session's
+  record can't be read, whether there is such an agent isn't known, and the answer is
+  `unreadable`. `Agents.recordOf` checks that
+  and gives the record's path with the rule for its lines. Whatever else reads one
+  agent starts there, and reads the lines through `whose.classify`.
+- A link in place of a folder on the way makes the list `unreadable`, since something
+  is there that isn't read, and an agent asked for by its id a 404, since it isn't one
+  of the session's.
+- The windows kept between polls are 32 for sessions and agents together. One that's
+  pushed out is read again from its start.
+- Two such reads run at once, in places of their own, so they never take one from a
+  session's conversation. Neither the list nor an agent's conversation is on the
+  feed.

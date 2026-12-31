@@ -483,7 +483,7 @@ func TestFeedSchema(t *testing.T) {
 			StaleWorkspaces: []store.StaleWorkspace{{Root: "/ws", Since: at, Reason: "r"}},
 			HeldElsewhere:   []store.HeldSession{{ID: "z", Name: "z", Held: held, HeldBeside: held}}, HeldUnreadable: true, RequestsInTerminal: true, OwnUnread: true},
 		store.SessionKey("x"): store.Session{ID: "x", Name: "x", Created: &created, Agent: "claude", WorkspaceRoot: "/ws", CurrentName: "c",
-			DispatchRole: pagedata.DispatchRoles[0], Mark: pagedata.MarkYourTurn, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}, DialogNeeds: []string{need},
+			DispatchRole: pagedata.DispatchRoles[0], Mark: pagedata.MarkYourTurn, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true, Tool: "Bash"}, DialogNeeds: []string{need},
 			CanMessage: true, MessageReason: "r", MessageSentence: "s", Held: held, HeldBeside: held, Parent: "y",
 			WaitAnswer: &wait, ModeAnswer: &pagedata.ModeDoc{Status: pagedata.ModeInteractive},
 			Card: &pagedata.Card{ID: "c", Tool: "Bash", Text: text, Shortened: true, FullText: "xx", TouchesBunki: true, RaisedAt: at},
@@ -493,10 +493,13 @@ func TestFeedSchema(t *testing.T) {
 		store.TalkKey("x"): store.Talk{Status: pagedata.StatusOK, Error: "e", Record: "r", Start: &start, Asked: &start, Earlier: true, Unlisted: true,
 			Sent: []store.Sent{{ID: "s", Text: text, State: store.SentTaken, Sentence: "s", SentAt: at}},
 			Items: []store.TalkItem{{At: &start, Item: pagedata.Item{ID: "i", Kind: pagedata.KindBurst, Time: at, Text: text, Request: &armed, Calls: 2,
-				Tools: []string{"Bash"}, Tool: "Bash", Outcome: pagedata.Outcomes[0], Reason: pagedata.RefusalReasons[0]}}}},
+				Tools: []string{"Bash"}, Tool: "Bash", Outcome: pagedata.Outcomes[0], Reason: pagedata.RefusalReasons[0], More: 1,
+				List: []pagedata.CallFact{{ID: "c", Kind: pagedata.CallRead, About: "Read a", Files: []string{"a"}, FileCount: 1,
+					State: pagedata.CallDone, At: at, EndedAt: at, Size: 1}}}}}},
 		store.NeedsKey("x"): store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, ReadFailed: true, Slow: true, Needs: []store.Need{
 			{Identity: need, NeedKind: "ask", Text: text, Shortened: true, FullText: "xx", NotifyText: text, RaisedAt: at, RaisedBy: store.NeedRaiser{Name: "x", ID: "x"}, Content: content,
-				Choices: []pagedata.Choice{{Label: "l", LabelShortened: true, LabelFullText: "ll", Meaning: "m", MeaningShortened: true, MeaningFullText: "mm"}}}}},
+				Choices: []pagedata.Choice{{Label: "l", LabelShortened: true, LabelFullText: "ll", Meaning: "m", MeaningShortened: true, MeaningFullText: "mm"}}}},
+			Elsewhere: []store.Elsewhere{{Identity: need, WaitingOn: store.Addressee{Kind: pagedata.AddresseeSession, Name: "x", ID: "x"}}}, Settled: []string{need}},
 		store.RaiserKey("x", "some/raiser"): store.Raiser{Wait: wait},
 		store.StepsKey("x"): store.Steps{Status: pagedata.StepsRunning, Runs: []pagedata.StepRun{
 			{ID: "w", State: "s", LastActivity: at, History: []pagedata.StepEntry{{State: "s", EnteredAt: at}}}}},
@@ -584,6 +587,8 @@ func TestFeedSchema(t *testing.T) {
 		"a conversation without keep":   talk(doc{"head": doc{"status": "ok"}, "items": []any{}}),
 		"an item without its kind":      talk(doc{"head": doc{"status": "ok"}, "keep": 0, "items": []any{doc{"id": "i"}}}),
 		"an item's place as text":       talk(doc{"head": doc{"status": "ok"}, "keep": 0, "items": []any{doc{"id": "i", "kind": "prompt", "at": "1"}}}),
+		"a call in an unknown state": talk(doc{"head": doc{"status": "ok"}, "keep": 0, "items": []any{
+			doc{"id": "i", "kind": "burst", "list": []any{doc{"id": "c", "kind": "read", "about": "Read a", "state": "busy"}}}}}),
 		"a conversation's status":       talk(doc{"head": doc{"status": "busy"}, "keep": 0, "items": []any{}}),
 		"a drop of a key of no kind":    doc{"kind": "commit", "drop": []any{"sessions/x"}},
 		"a drop of a key without an id": doc{"kind": "commit", "drop": []any{"session/"}},

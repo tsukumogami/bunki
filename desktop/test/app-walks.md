@@ -3,7 +3,7 @@
 This procedure walks the first-version roadmap's FV10 clauses, J1a to J4,
 and FV15 clause 1, J5a to J5e, in the installed app on Ubuntu 24.04 or
 macOS, FV9, J6a to J6f, which walks the install itself, and FV11, J7a to
-J7k, which walks the visual design, the session tree and the home view,
+J7k, which walks the visual design, the session tree and Overview,
 both on Ubuntu 24.04 only, since the owner cut macOS walks. It names no
 release: the walker writes the release, its assets and digests in that
 release's results file (`walks-<version>.md` next to this one), along with
@@ -110,7 +110,8 @@ first-open prompts are recorded in the section's setup notes.
 ## J1b: Make a workspace
 
 - **Setup:** J1a's window.
-- **Do:** Press New session, choose "Make a workspace", and fill the form:
+- **Do:** Press New session, open "More options" if it's closed, press
+  "Make a workspace", and fill the form:
   "Workspace name" a neutral name, "Repositories (one per line)" the walk
   repository, and "Folder". Leave both boxes ticked, "Let sessions start in
   this workspace" and "Let sessions here run shirabe's skills". Press Make.
@@ -120,9 +121,10 @@ first-open prompts are recorded in the section's setup notes.
 ## J1c: Start a session as a shirabe skill
 
 - **Setup:** J1b's workspace, and the window it was made in.
-- **Do:** From the window the workspace was made in, open New session, pick
-  the workspace under Workspace, set Run as to `scope` (a shirabe skill that
-  runs a koto workflow), write a short Request, and press Start. The start
+- **Do:** From the window the workspace was made in, open New session, open
+  "More options" if it's closed, pick the workspace under Workspace, set
+  Run as to `scope` (a shirabe skill that runs a koto workflow), write
+  something short under "What should it do?", and press Start. The start
   may open or bring forward the workspace's own window, so capture both
   windows in quick succession (every half second or so) from Start until
   15 seconds after the session opens. The notice may show for only a second
@@ -131,31 +133,31 @@ first-open prompts are recorded in the section's setup notes.
   moment." across both windows, in one window, which then opens the
   session. None, or one in each window, doesn't read held.
 
-## J1d: The workflow step line
+## J1d: The workflow's steps
 
 - **Setup:** J1c's session, open.
-- **Expect:** under the session's header, the step line reading
-  `<workflow> <state> last activity <time>`. "The workflow step can't be
-  read." isn't a step line.
+- **Expect:** in the pane at the conversation's right, the Steps tab listing
+  the workflow's steps with the current one last and marked as working. "The
+  workflow step can't be read." isn't a list of steps.
 
 ## J2a: Deny a permission card
 
 - **Setup:** a session in J1b's workspace.
 - **Do:** Send a request that runs two commands in turn, each as its own
   Bash call: first a harmless one (for example `touch <file>`), then
-  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks to use Bash" with the
+  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks permission to run a command:" with the
   harmless command, press Deny.
-- **Expect:** the card goes, the conversation shows "Denied Bash: <the
+- **Expect:** the card goes, the conversation shows "Denied a command: <the
   command>", and the session's next action isn't the denied command.
 
 ## J2b: Allow once on an action that needs a credential
 
 - **Setup:** J2a's session, and the walk repository from setup step 6.
-- **Do:** On the next card, "Asks to use Bash", check its full command text
+- **Do:** On the next card, "Asks permission to run a command:", check its full command text
   is exactly the push. Press Allow
   once only then; a card with any other command, a different remote, a
   chained command or extra arguments is denied and noted.
-- **Expect:** "Allowed Bash: <the command>", and the conversation shows the
+- **Expect:** "Allowed a command: <the command>", and the conversation shows the
   push creating the branch. On the walk machine, the bare repository lists
   the new branch.
 
@@ -169,11 +171,10 @@ first-open prompts are recorded in the section's setup notes.
 
 - **Setup:** a session whose mark reads "Working", with a request long
   enough to keep it working for a minute.
-- **Do:** Write a message. Under "The session is working", leave the
-  default, "Send when the turn ends", and press Send. "Interrupt and send"
-  isn't part of this clause.
-- **Expect:** the held block "Waiting to be sent when the turn ends" under
-  the conversation, then "Sending now" when the turn ends, and the session's
+- **Do:** Write a message and press the arrow in the Message box. "Interrupt
+  and send now" isn't part of this clause.
+- **Expect:** the message at the conversation's end with "Goes when this turn ends" under
+  it, then "Sending" when the turn ends, and the session's
   next turn answering the message.
 
 ## J3c: A question goes out to a terminal
@@ -184,7 +185,7 @@ first-open prompts are recorded in the section's setup notes.
   can't answer it.", "Answer it in a terminal attached to the session:" and
   the `claude attach <id>` command with Copy. Press Copy, run the command in
   a terminal, answer the question there, and detach. A permission card
-  reading "Asks to use AskUserQuestion" instead is a defect (it was #70).
+  reading "Asks permission to use ask user question" instead is a defect (it was #70).
 
 ## J3d: Back in the app
 
@@ -207,7 +208,7 @@ first-open prompts are recorded in the section's setup notes.
   text is back in the Message box with "niwa still reads this session as
   working though its turn has ended, so bunki stopped holding this
   message." Record which outcome showed, the seconds it took, and whether
-  the reply showed as held ("Waiting to be sent when the turn ends") first.
+  the reply showed as held ("Goes when this turn ends") first.
   A reply delivered without being held means niwa didn't read the session
   as busy: the line says so and that the hand-back wasn't exercised.
 
@@ -224,10 +225,11 @@ numbered list under the section's result lines:
 
 J4 reads held only when the list's single entry is the terminal J3c names.
 
-## J5: A long conversation, newest first (FV15 clause 1)
+## J5: A long conversation, newest last (FV15 clause 1)
 
-J5a to J5e walk FV15 clause 1 as it stands since #157: a conversation reads
-newest first, with no order control in its header, and the three ways a
+J5a to J5e walk FV15 clause 1 as it stands since #552: a conversation reads
+oldest first and opens at its newest message, with no order control in its
+header, and the three ways a
 long conversation reads: every agent message shows (J5c), agent messages
 render as Markdown (J5d) and Earlier messages loads the window before the
 one shown (J5e). Each gets a result line, as above, in the results file's
@@ -284,33 +286,34 @@ section for the system.
 Before each check, open the conversation afresh: select another session,
 then this one again, so it starts on the latest window.
 
-### J5a: Newest first, with no order control
+### J5a: Newest last, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, the Message box and Send,
-  then any permission card or hand-off notice, then Show tool calls, then
-  the items with the newest at the top, and Earlier messages below them.
+- **Expect:** from the top under the header, Earlier
+  messages, then the items with the newest at the bottom, then any
+  permission card or hand-off notice, and the Message box and Send under them
+  all. Earlier messages is out of view until the items are scrolled up.
   The header holds no Oldest first / Newest first control. The line gives
   the order from the top, names the first and last note in the window and
   says whether a card or notice showed. It reads held only when the Message
-  box comes first, the items run newest to oldest downward, Earlier
-  messages is below them and the header has no order control.
+  box comes last, the items run oldest to newest downward, Earlier
+  messages is above them and the header has no order control.
 
-### J5b: A conversation opens at the top
+### J5b: A conversation opens at its end
 
-- **Do:** In the DevTools run, open another session, scroll the main region
-  (the column the conversation sits in) one wheel step, select the long
-  conversation, and read that region's `scrollTop` over the DevTools
-  protocol right after the switch and again a second later. The visual
-  reading comes from the launcher's window.
-- **Expect:** `scrollTop` reads 0 both times, with the Message box and the
-  newest note in view. The line gives both readings. It reads held only
-  when both are 0.
+- **Do:** In the DevTools run, open another session, scroll its
+  conversation (`.conversation-column`) one wheel step up, select the long
+  conversation, and read that element's `scrollTop`, `scrollHeight` and
+  `clientHeight` over the DevTools protocol right after the switch and
+  again a second later. The visual reading comes from the launcher's window.
+- **Expect:** `scrollHeight - clientHeight - scrollTop` is 4 or less both
+  times, with the Message box and the newest note in view. The line gives
+  both readings. It reads held only when both are 4 or less.
 
 ### J5c: Every agent message shows
 
-- **Do:** Press Earlier messages until it's gone and the record's first
-  request shows at the bottom.
+- **Do:** Scroll up and press Earlier messages until it's gone and the
+  record's first request shows at the top.
 - **Expect:** every numbered note from 1 to the last written, in order,
   the one written between two tool calls included. The line gives how many
   notes were written (from the record), how many showed and which, if any,
@@ -334,20 +337,21 @@ then this one again, so it starts on the latest window.
 
 - **Do:** Open the conversation afresh and press Earlier messages until
   it's gone. Note the numbers on either side of each seam, where the loaded
-  items meet the ones already shown. In the DevTools run, read the main
-  region's `scrollTop` right before and right after one press.
+  items meet the ones already shown. In the DevTools run, read how far the
+  first note in view is from the window's top (`getBoundingClientRect().top`)
+  right before and right after one press.
 - **Expect:** each press loads the window before the one shown, at the old
-  end below the items, and the numbers across each seam run on with no gap
-  or repeat. The view doesn't move: `scrollTop` reads the same before and
-  after the press. The line gives where the loaded items went, the numbers
-  either side of the seam and both `scrollTop` readings. It reads held only
-  if the loaded items went below, no seam has a gap or repeat and the view
+  end above the items, and the numbers across each seam run on with no gap
+  or repeat. The view doesn't move: that note is as far from the top before
+  and after the press. The line gives where the loaded items went, the numbers
+  either side of the seam and both readings. It reads held only
+  if the loaded items went above, no seam has a gap or repeat and the view
   didn't move.
 
 The FV15 clause 1 line under the results file's clause quote reads held
 when J5a and J5b both held, not walked when either was not walked and
 neither was not held, and not held otherwise, naming the sub-clause. FV15
-clause 1 asked for a setting; since #157 the clause is read as newest first
+clause 1 asked for a setting; since #552 the clause is read as newest last
 being the only order, which J5a checks. Under
 it go one line each for #140, #141 and #142, from J5c, J5d and J5e.
 
@@ -506,7 +510,7 @@ doesn't, and names any part of the clause the owner cut.
 J7a to J7k walk FV11's eleven Evidence clauses, one sub-clause per clause
 in the order FV11 lists them: the design's tokens and type in light and
 dark, the marks in greyscale, the page's words and its gold, the session
-tree and the flat list, a failed lineage read, the home view, the fonts
+tree and the flat list, a failed lineage read, Overview, the fonts
 offline, the tree's order by role, the tree's collapse controls, the tool
 calls' shortcut and a renamed session. J7 is walked on Ubuntu only: the
 owner cut macOS walks, so every clause's macOS line in the results file
@@ -648,14 +652,14 @@ niwa and links a niwa issue instead of a bunki one.
 
 ### J7c: Words, band and gold
 
-- **Do:** Over DevTools, on the home view, a conversation, the New session
+- **Do:** Over DevTools, on Overview, a conversation, the New session
   form and the flat list, search the page's visible text plus `title`,
   `aria-label`, `aria-description`, `placeholder` and `alt`, the buttons'
   and fields' values and the document title for `tasks?` as a whole word in any
   case. With a permission request waiting, so its gold mark is on the
   page, and a session at its turn listed, whose mark isn't gold, sweep every visible element's
   computed colours (text, background, border, fill, stroke, outline)
-  against the gold tokens, on the conversation and on the home view.
+  against the gold tokens, on the conversation, on Overview and on the Waiting screen.
 - **Readings:** the lines found; where the band sat in the rail; the
   permission card's top edge colour beside the band's; every element that
   computed to a gold token.
@@ -690,15 +694,16 @@ niwa and links a niwa issue instead of a bunki one.
   top-level row, nothing of the old tree left, and the tree back afterwards.
 - **Result line:** `- J7e, Ubuntu: <value>. <stand-in>; <the line>; <what the rail showed>; <restored>.`
 
-### J7f: The home view
+### J7f: Overview
 
 - **Do:** Select a session, press Esc outside a field; select it again and
-  click its row a second time; select it again and click the wordmark.
-- **Readings:** the main area after each, and what the home view showed at
+  click its row a second time; click the wordmark.
+- **Readings:** the main area after each, and what Overview showed at
   its top.
-- **Expect:** the home view each time, with what waits on the person at its
-  top.
-- **Result line:** `- J7f, Ubuntu: <value>. <each way back>; <the home view's top>.`
+- **Expect:** Overview after Esc and after the wordmark, with how many
+  sessions wait on the person and those sessions at its top. After the
+  second click on the row, the session's conversation still there.
+- **Result line:** `- J7f, Ubuntu: <value>. <each way back>; <the second click>; <Overview's top>.`
 
 ### J7g: The fonts with the network off
 
@@ -753,16 +758,17 @@ niwa and links a niwa issue instead of a bunki one.
   back once expanded. At least three levels checked.
 - **Result line:** `- J7i, Ubuntu: <value>. <levels and controls>; <collapse>; <expand>.`
 
-### J7j: The tool calls' shortcut
+### J7j: The shortcut for what a session ran
 
 - **Do:** Open the conversation of a session that ran tools and has a
-  permission request waiting; press Ctrl+O, then again. Do the same on a
-  session with a question waiting.
-- **Readings:** whether a tool call showed on opening; the control's label
-  and the tool-call lines after each press; the card or the hand-off notice
+  permission request waiting; press Ctrl+O, then again. After each press open
+  the menu behind the header's three dots, read its first item and close it with
+  Escape. Do the same on a session with a question waiting.
+- **Readings:** whether what the session ran showed on opening; the words of the
+  menu's item and the rows after each press; the card or the hand-off notice
   each time.
-- **Expect:** no tool call on opening, Ctrl+O showing them and hiding them
-  again, and the card or notice shown both ways.
+- **Expect:** its rows on opening, Ctrl+O hiding them and showing them again,
+  and the card or notice shown both ways.
 - **Result line:** `- J7j, Ubuntu: <value>. <the conversation>; <each press>; <the card or notice>.`
 
 ### J7k: A renamed session
@@ -793,9 +799,9 @@ answered on Ubuntu by Ctrl+O only.
 | 3, no "task", the band on top, gold | J7c |
 | 4, the tree under its parents, the flat list | J7d |
 | 5, a failed lineage read | J7e |
-| 6, back to the home view | J7f |
+| 6, back to Overview | J7f |
 | 7, the fonts with the network off | J7g |
 | 8, the top level grouped by role | J7h |
 | 9, collapse controls at every level | J7i |
-| 10, the tool calls' shortcut | J7j |
+| 10, the shortcut for what a session ran | J7j |
 | 11, the current name | J7k |

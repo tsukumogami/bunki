@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { sendHeldNow, sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
+import { Left, OwnPlace, TextPlace } from "./conversationOrder";
+import { useCutText } from "./CutText";
+import { Icon } from "./Icon";
+import { modifier } from "./keys";
+import { settles } from "./settle";
 import { Drafts, warningsWith } from "./drafts";
-import type { Held, Mark } from "./types";
+import type { Held, Item, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
 export type Notice =
   | { kind: "sent"; text: string; declined: Declined[]; requestDeclined?: boolean }
-  | { kind: "held"; busy: boolean }
+  // A message that should have gone at once and is held instead: waits says
+  // the session waits on the person, rather than works.
+  | { kind: "held"; waits: boolean }
   | { kind: "refused"; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-sent" }
@@ -35,10 +43,15 @@ export function besides(earlier: readonly Notice[], next: Notice): Notice[] {
   return earlier.filter((w) => !sameSentence(w, next));
 }
 
-// The sentences about holding a message.
+// Why a message that should have gone at once is held.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
-export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
+export const HELD_WAITS = "The session is waiting on you, so bunki is holding this message and sends it when the turn ends.";
+const NOT_SENT = "bunki didn't send this message.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
+
+// MAY_HAVE_ARRIVED stands for a warning that the message may have arrived where other
+// notices stand with it. The whole warning comes last there.
+export const MAY_HAVE_ARRIVED = "This message may have arrived already.";
 
 // REQUEST_DECLINED is the sent notice's sentence when the message declined
 // the permission request bunki held for the task.
@@ -51,42 +64,56 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
   return !sending && !lost && !blocked && text.trim() !== "";
 }
 
-// WAITING_WARNING is the message box's warning for a task marked Waiting:
-// delivering a message now would decline the request, question or dialog
-// the session is stopped on.
-export const WAITING_WARNING = "The session is waiting on you. Sending now would decline what it's waiting on.";
-
-// What the box says while a card under it waits for an answer: where the
-// answer goes, and, for a question and where that choice shows, what Decline
-// and send does to it.
-export const ANSWER_BELOW = "To answer, use the card below.";
-export const DECLINE_TURNS_DOWN = "Decline and send turns the question down.";
-
-// sendMode is how the box sends: while the task is marked Working or
-// Waiting the person chooses between holding the message for the turn's end
-// and sending it at once, which interrupts a Working task and declines what
-// a Waiting task waits on, without interrupting; otherwise it goes now.
-export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): SendMode {
-  if (mark === "waiting") {
-    return choice === "interrupt" ? "decline" : "hold";
+// arrowSays is the arrow's hover text, which a screen reader reads after its
+// name: when a message goes, and while the session works how one goes at once.
+export function arrowSays(turn: Turn): string {
+  switch (turn) {
+    case null:
+      return "Send";
+    case "waiting":
+      return "Send when this turn ends. It's waiting on you.";
+    case "working":
+      return `Send when this turn ends. ${modifier()}+Enter, or a click here with ${modifier()}, interrupts it and sends now.`;
   }
-  return mark === "working" ? choice : "now";
 }
 
-// choiceAfterSend is the send choice once a send has answered. Interrupting
-// is the exception, so a message that left the box, delivered or held, puts
-// the choice back on holding; an answer that keeps the text keeps the choice
-// with it, so a retry goes the way the person chose while the mark stays the
-// same (MessageBox puts it back once the mark changes).
-export function choiceAfterSend(choice: "hold" | "interrupt", r: SendResult): "hold" | "interrupt" {
-  return r.result === "delivered" || r.result === "held" ? "hold" : choice;
+// The words of the button that sends the waiting message at once.
+export const INTERRUPT_NOW = "Interrupt and send now";
+export const DECLINE_AND_SEND = "Decline and send";
+
+// What declining does, in the description of the button that does it.
+export const TURNS_DOWN = "Sending turns the question down.";
+export const DECLINES_REQUEST = "Sending declines the request.";
+
+// Turn is what a message has to wait for: the session's work, or the person's
+// answer. An open card says it waits before the list's next read does. null
+// means a message goes at once.
+type Turn = "working" | "waiting" | null;
+
+function turnOf(mark: Mark | undefined, waits: "question" | "permission" | undefined): Turn {
+  if (mark === "waiting" || waits !== undefined) {
+    return "waiting";
+  }
+  return mark === "working" ? "working" : null;
+}
+
+// sendMode is how a message leaves the box. While the session works or waits it
+// is held for the turn's end. atOnce interrupts a session that works; one that
+// waits on the person has nothing to interrupt, and what it waits on is never
+// declined from the box.
+export function sendMode(turn: Turn, atOnce: boolean): SendMode {
+  if (turn === null) {
+    return "now";
+  }
+  return atOnce && turn === "working" ? "interrupt" : "hold";
 }
 
 // afterSend is the box's text and notice once a send of text in mode has
 // answered. A delivery or a held message clears the box; every other answer
-// keeps the text, so nothing typed is lost. A refused credential returns
-// null: the page then asks for the link instead.
-export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice } | null {
+// keeps the text, so nothing typed is lost. A message held as the
+// arrow said it would be needs no notice. A refused credential returns null: the page then
+// asks for the link instead.
+export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice | null } | null {
   switch (r.result) {
     case "delivered":
       return {
@@ -96,7 +123,7 @@ export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): 
           : { kind: "sent", text, declined: r.declined },
       };
     case "held":
-      return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
+      return { text: "", notice: mode === "hold" ? null : { kind: "held", waits: r.waits === true } };
     case "refused":
       return { text, notice: refused(r.sentence, r.detail, r.mayHaveArrived) };
     case "unreadable":
@@ -117,6 +144,30 @@ export function withText(current: string, text: string): string {
   return current.trim() === "" ? text : `${current}\n\n${text}`;
 }
 
+// steady keeps the field's height while the browser edits its text. Putting one
+// text in another's place takes the old one out first, and a field that's one
+// line high for that moment has the browser scroll the conversation back from
+// its end, which reads as the person's own scrolling.
+function steady(field: HTMLTextAreaElement | null): (() => void) | undefined {
+  if (field === null) {
+    return undefined;
+  }
+  const free = () => {
+    field.style.minHeight = "";
+  };
+  const hold = () => {
+    field.style.minHeight = `${field.offsetHeight}px`;
+    // An edit that changes nothing has no input event.
+    setTimeout(free, 0);
+  };
+  field.addEventListener("beforeinput", hold);
+  field.addEventListener("input", free);
+  return () => {
+    field.removeEventListener("beforeinput", hold);
+    field.removeEventListener("input", free);
+  };
+}
+
 // withoutSent is what the box keeps of its text once sent has left it, when
 // more was put after it during the send, as withText does.
 function withoutSent(current: string, sent: string): string {
@@ -129,6 +180,14 @@ function withoutSent(current: string, sent: string): string {
 // keeps its created time and may keep its last attempt, but has a new id.
 function heldKey(taskId: string, h: Held): string {
   return `${taskId} ${h.id} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
+}
+
+// recorded says whether the session's record has the message that was held, so the
+// conversation shows it as an ordinary one. The same words sent earlier don't
+// count.
+export function recorded(items: readonly Item[] | undefined, held: Held): boolean {
+  const from = Date.parse(held.last_attempt ?? held.created);
+  return items?.some((item) => item.kind === "prompt" && item.text?.trim() === held.text.trim() && Date.parse(item.time ?? "") >= from) === true;
 }
 
 interface Props {
@@ -147,41 +206,49 @@ interface Props {
   // lost says the last task-list read got no answer; nothing is sent then.
   lost?: boolean | undefined;
   // blocked is the sentence for why the task can't take messages any more,
-  // or null when it can. The box stays, read-only, with the sentence in
-  // place of Send; the held strip's Withdraw still works.
+  // or null when it can. The field stays, read-only, the arrow
+  // goes, and the sentence stands over the field with the notices; the waiting
+  // message's Withdraw still works.
   blocked?: string | null | undefined;
   // gone says the session was removed; blocked is then its sentence, which
   // stands alone unless the box holds a text, which stays to be copied.
   gone?: boolean | undefined;
-  // waits is what a card under the box waits for the person to answer.
+  // waits is what an open card waits for the person to answer.
   waits?: "question" | "permission" | undefined;
+  // waitsId is the id of the open request or question, also of a question that can
+  // only be answered in the terminal. "Decline and send" names it, so a press never
+  // declines another one. Without it, for a wait bunki has only a notice of, the
+  // button isn't there.
+  waitsId?: string | undefined;
+  // items are the conversation's, to tell when it shows the held message itself.
+  items?: readonly Item[] | undefined;
   // drafts keeps the box's text while the person is elsewhere; without it
   // the text goes with the box.
   drafts?: Drafts | undefined;
 }
 
 // MessageBox sends a message to the selected task, or holds it for the
-// turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, drafts: kept }: Props) {
+// turn's end. It draws the task's held message at the conversation's end, in
+// OwnPlace, since what's done with it there ends in the box.
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, waitsId, items, drafts: kept }: Props) {
   const [own] = useState(() => new Drafts());
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
   const { text, sending, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
   const [withdrawing, setWithdrawing] = useState(false);
+  // asked is the held message the person had sent at once. until is what the
+  // list said of it when the answer came: until the next list the message shows as
+  // being sent, so its button doesn't come back for a moment. That rests on each read
+  // of the list giving new objects, for a message that hasn't changed too.
+  const [asked, setAsked] = useState<{ id: string; until?: Held | undefined } | null>(null);
+  const latest = useRef(held);
+  latest.current = held;
+  // turnedDown are the messages sent at once that declined a permission request.
+  const turnedDown = useRef(new Set<string>());
+  const place = useContext(OwnPlace);
   // notice is about something that left the box or couldn't be withdrawn. It
   // goes when the person leaves; what's about the text is in the draft's warnings.
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [choice, setChoice] = useState<"hold" | "interrupt">("hold");
-  // A choice is made under one mark: the same radio interrupts a Working
-  // task and declines what a Waiting one waits on. Once the mark changes, an
-  // unsent choice goes back to holding, in the same draw, so no send can go
-  // the other way in between. A lost connection reads as unknown, so it puts
-  // the choice back too.
-  const [choiceMark, setChoiceMark] = useState(mark);
-  if (choiceMark !== mark) {
-    setChoiceMark(mark);
-    setChoice("hold");
-  }
   const handled = useRef(new Set<string>());
 
   // A delivered message is shown once and its notice cleared; a returned
@@ -209,7 +276,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         return;
       }
       if (held.state === "delivered") {
-        setNotice({ kind: "sent", text: held.text, declined: held.declined });
+        const sent = { kind: "sent", text: held.text, declined: held.declined } as const;
+        setNotice(turnedDown.current.has(held.id) ? { ...sent, requestDeclined: true } : sent);
       } else if (r.ok) {
         const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
         drafts.change(taskId, (d) => {
@@ -226,11 +294,20 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     })();
   }, [taskId, held, fetchFn, onRefused, onChanged, drafts]);
 
-  const mode = sendMode(mark, choice);
+  const turn = turnOf(mark, waits);
+  // Why a message is held follows the session once it goes from working to
+  // waiting or back, since the notice would otherwise say it's working while the
+  // arrow says it waits. Until then the answer's own reason
+  // stands, which can know of a wait before the list does.
+  useEffect(() => {
+    if (turn !== null) {
+      setNotice((n) => (n?.kind === "held" ? { kind: "held", waits: turn === "waiting" } : n));
+    }
+  }, [turn]);
   const isBlocked = blocked !== null;
+  const leftBox = useContext(Left);
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
+  const send = async (mode: SendMode) => {
     if (!canSend(text, sending, lost, isBlocked)) {
       return;
     }
@@ -251,27 +328,55 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // it ran stays.
     const left = r.result === "delivered" || r.result === "held";
     // A failed send's notice is a warning only while there's text to warn about.
-    const warns = !left && drafts.get(taskId).text.trim() !== "";
+    const warning = !left && drafts.get(taskId).text.trim() !== "" ? next.notice : null;
     // Of the warnings only those that went through this send make way for the
     // same sentence: one that came with other text meanwhile is about that.
     drafts.change(taskId, (d) => ({
       sending: false,
       text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
-      warnings: warns
-        ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, next.notice)), next.notice]
+      warnings: warning !== null
+        ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, warning)), warning]
         : d.warnings.filter((w) => !stay.includes(w)),
-      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay.map((warning) => ({ text: sent, warning }))] : d.heldWarnings,
+      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay.map((w) => ({ text: sent, warning: w }))] : d.heldWarnings,
     }));
-    if (!warns) {
+    if (warning === null) {
       setNotice(next.notice);
     }
-    setChoice((current) => choiceAfterSend(current, r));
+    if (left) {
+      leftBox();
+    }
     if (r.result === "held" || (r.result === "delivered" && r.requestDeclined === true)) {
       onChanged?.();
     }
   };
 
+  // dead says the last key typed was a dead key, an accent that waits for its
+  // letter. Not every system reports that as composing.
+  const dead = useRef(false);
+
+  // onKeyDown sends by Enter. One that ends an input method's composition, or
+  // that a dead key waits for, belongs to the text; so does Enter with Shift or
+  // Alt. A key held down sends once and adds no lines after it.
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") {
+      return;
+    }
+    const pending = dead.current;
+    dead.current = e.key === "Dead";
+    // 229 is the key code of a key an input method took.
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || pending || e.shiftKey || e.altKey) {
+      return;
+    }
+    e.preventDefault();
+    if (!e.repeat) {
+      void send(sendMode(turn, e.metaKey || e.ctrlKey));
+    }
+  };
+
   const withdraw = async (message: string) => {
+    if (withdrawing) {
+      return;
+    }
     setWithdrawing(true);
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
@@ -289,19 +394,80 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
+  const sendNow = async (message: string, now: SendsNow) => {
+    setAsked({ id: message });
+    setNotice(null);
+    const r = await sendHeldNow(fetchFn, taskId, message, now.mode, now.mode === "decline" ? now.request : "");
+    if (r.result === "credential" || r.result === "not-sent") {
+      setAsked(null);
+      if (r.result === "credential") {
+        onRefused?.();
+      } else {
+        setNotice({ kind: "not-sent" });
+      }
+      return;
+    }
+    if (r.result === "delivered" && r.requestDeclined === true) {
+      turnedDown.current.add(message);
+    }
+    if (r.result === "held") {
+      setNotice({ kind: "held", waits: r.waits === true });
+    }
+    // Whatever came of it, the list has it: delivered, waiting still, or handed
+    // back with the reason, which then goes to the box.
+    setAsked({ id: message, until: latest.current });
+    onChanged?.();
+  };
+
+  const field = useRef<HTMLDivElement | null>(null);
+  const toField = () => field.current?.querySelectorAll("textarea")[0]?.focus({ preventScroll: true });
+
   if (gone && text === "") {
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
   }
+  const now = isBlocked ? undefined : sendsNow(turn, waits, waitsId);
+  const sendingHeld = held !== undefined && (held.state === "sending" || (asked?.id === held.id && (asked.until === undefined || asked.until === held)));
+  const bubble =
+    held === undefined || ((sendingHeld || held.state === "delivered") && recorded(items, held)) ? null : (
+      <HeldView
+        held={sendingHeld ? { ...held, state: "sending" } : held}
+        now={now === undefined ? undefined : { what: now, disabled: lost || withdrawing, onPress: () => void sendNow(held.id, now) }}
+        withdrawing={withdrawing}
+        onWithdraw={() => void withdraw(held.id)}
+        onFocusLost={toField}
+      />
+    );
+  // Everything that comes and goes stands over the field, so the field and the
+  // arrow keep their places as it does.
   return (
-    <>
-      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
-      <form className="message-box" onSubmit={(e) => void send(e)}>
-        <label className="label" htmlFor="message-text">
-          Message
-        </label>
+    <form
+      className="message-box"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void send(sendMode(turn, false));
+      }}
+    >
+      {place !== null && createPortal(bubble, place)}
+      <div className="message-notes">
+        <Notices notices={notice === null ? warnings : [...warnings, notice]} blocked={blocked} />
+      </div>
+      <div
+        className="message-field"
+        ref={field}
+        onMouseDown={(e) => {
+          // The whole box looks like the field, so a press beside the text goes to it.
+          if (e.target === e.currentTarget) {
+            e.preventDefault();
+            e.currentTarget.querySelectorAll("textarea")[0]?.focus();
+          }
+        }}
+      >
         <textarea
           id="message-text"
+          ref={steady}
+          aria-label="Message"
+          placeholder={isBlocked ? undefined : "Write a message"}
           value={text}
           readOnly={isBlocked}
           aria-disabled={isBlocked ? "true" : undefined}
@@ -310,145 +476,237 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             // Emptying the box drops its warnings.
             drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
           }}
-          rows={3}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            dead.current = false;
+          }}
+          rows={1}
         />
-        {mark === "waiting" && !isBlocked && (
-          <fieldset className="send-mode waiting" disabled={lost}>
-            <legend>{WAITING_WARNING}</legend>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="hold"
-                checked={choice === "hold"}
-                onChange={() => setChoice("hold")}
-              />{" "}
-              Send when the turn ends
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="interrupt"
-                checked={choice === "interrupt"}
-                onChange={() => setChoice("interrupt")}
-              />{" "}
-              Decline and send
-            </label>
-          </fieldset>
-        )}
-        {mark === "working" && !isBlocked && (
-          <fieldset className="send-mode" disabled={lost}>
-            <legend>The session is working</legend>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="hold"
-                checked={choice === "hold"}
-                onChange={() => setChoice("hold")}
-              />{" "}
-              Send when the turn ends
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="interrupt"
-                checked={choice === "interrupt"}
-                onChange={() => setChoice("interrupt")}
-              />{" "}
-              Interrupt and send
-            </label>
-          </fieldset>
-        )}
-        {isBlocked ? (
-          <p className="notice refused cannot-message" role="alert">
-            {blocked}
-          </p>
-        ) : (
-          <button type="submit" disabled={!canSend(text, sending, lost)}>
-            {sending ? "Sending..." : "Send"}
+        {!isBlocked && (
+          <button
+            type="submit"
+            className="message-send"
+            title={arrowSays(turn)}
+            aria-label="Send"
+            disabled={!canSend(text, sending, lost)}
+            onClick={(e: MouseEvent) => {
+              // Without a modifier the form's own submit sends.
+              if (e.metaKey || e.ctrlKey) {
+                e.preventDefault();
+                void send(sendMode(turn, true));
+              }
+            }}
+            {...settles(`arrow:${taskId}`)}
+          >
+            <Icon name="send" />
           </button>
         )}
-        {/* Under Send, so it can't push Send from under the pointer. */}
-        {waits !== undefined && !isBlocked && (
-          <p className="answer-below">{waits === "question" && mark === "waiting" ? `${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}` : ANSWER_BELOW}</p>
+      </div>
+      <div className="only-heard" role="status">
+        {sending ? "Sending" : ""}
+      </div>
+    </form>
+  );
+}
+
+// HeldView shows the held message as the conversation's last one: as the person's
+// messages look, but for its dashed edge and the buttons under it. Its text is a
+// text child, which React escapes. It's an aside so that the reading place finds it
+// (conversationOrder.ts).
+export function HeldView({
+  held,
+  now,
+  withdrawing,
+  onWithdraw,
+  onFocusLost,
+}: {
+  held: Held;
+  // now is what sending it at once does; without it there's no button for that.
+  now?: { what: SendsNow; disabled: boolean; onPress: () => void } | undefined;
+  withdrawing: boolean;
+  onWithdraw: () => void;
+  // onFocusLost is told when a button goes with the focus on it.
+  onFocusLost?: (() => void) | undefined;
+}) {
+  if (held.state === "returned") {
+    return null;
+  }
+  const waiting = held.state === "waiting";
+  return (
+    <aside className={waiting ? "held waiting" : "held"} role="status">
+      <p className="text">{held.text}</p>
+      <div className="held-when">
+        <p>{waiting ? "Goes when this turn ends" : held.state === "delivered" ? "Sent" : "Sending"}</p>
+        {waiting && (
+          <span className="held-buttons">
+            {now !== undefined && <NowButton id={held.id} {...now} onFocusLost={onFocusLost} />}
+            <WithdrawButton id={held.id} withdrawing={withdrawing} onWithdraw={onWithdraw} onFocusLost={onFocusLost} />
+          </span>
         )}
-        {warnings.map((w, i) => (
-          <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
-        ))}
-        {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
-      </form>
+      </div>
+    </aside>
+  );
+}
+
+// SendsNow is what sending the waiting message at once does: it interrupts the
+// session's work, or it declines the request or the question named.
+type SendsNow = { mode: "interrupt" } | { mode: "decline"; request: string; does: string };
+
+function sendsNow(turn: Turn, waits: "question" | "permission" | undefined, waitsId: string | undefined): SendsNow | undefined {
+  if (turn === "working") {
+    return { mode: "interrupt" };
+  }
+  if (turn === null || waitsId === undefined) {
+    return undefined;
+  }
+  return { mode: "decline", request: waitsId, does: waits === "permission" ? DECLINES_REQUEST : TURNS_DOWN };
+}
+
+// useFocusKept gives the focus to onLost when the button it's on goes.
+function useFocusKept(onLost: (() => void) | undefined) {
+  const button = useRef<HTMLButtonElement | null>(null);
+  const lost = useRef(onLost);
+  lost.current = onLost;
+  useLayoutEffect(() => {
+    const own = button.current;
+    return () => {
+      if (own !== null && document.activeElement === own) {
+        lost.current?.();
+      }
+    };
+  }, []);
+  return button;
+}
+
+// NowButton and WithdrawButton are what can be done with a message while it waits.
+// Each is guarded by what it does, to which message and to which request
+// (settle.tsx), so one that comes to mean something else takes no press meant for
+// what it was.
+function NowButton({ id, what, disabled, onPress, onFocusLost }: { id: string; what: SendsNow; disabled: boolean; onPress: () => void; onFocusLost?: (() => void) | undefined }) {
+  const button = useFocusKept(onFocusLost);
+  const [does, request, label] = what.mode === "decline" ? [what.does, what.request, DECLINE_AND_SEND] : [undefined, "", INTERRUPT_NOW];
+  return (
+    <button type="button" ref={button} title={does} disabled={disabled} onClick={onPress} {...settles(`held:${what.mode}:${does ?? ""}:${request}:${id}`)}>
+      {label}
+    </button>
+  );
+}
+
+function WithdrawButton({ id, withdrawing, onWithdraw, onFocusLost }: { id: string; withdrawing: boolean; onWithdraw: () => void; onFocusLost?: (() => void) | undefined }) {
+  const button = useFocusKept(onFocusLost);
+  // Not disabled while it runs: a browser takes the focus off a disabled button.
+  return (
+    <button type="button" ref={button} aria-disabled={withdrawing ? "true" : undefined} onClick={onWithdraw} {...settles(`withdraw:${id}`)}>
+      Withdraw
+    </button>
+  );
+}
+
+// Cut is a text of any length in a notice: three lines of it, and a button that
+// shows all of it in the conversation, with the view and the focus. of and words are
+// useCutText's. instead stands in the three lines' place while all of it shows.
+export function Cut({ text, of, words = false, instead }: { text: string; of: string; words?: boolean; instead?: string }) {
+  const { short, whole, shown, box } = useCutText(text, of, words);
+  const { at, show } = useContext(TextPlace);
+  useLayoutEffect(() => {
+    if (shown && box.current !== null) {
+      show(box.current);
+      box.current.focus({ preventScroll: true });
+    }
+  }, [shown, box, show]);
+  return (
+    <>
+      {shown && instead !== undefined && <p>{instead}</p>}
+      {short}
+      {at !== null && createPortal(whole, at)}
     </>
   );
 }
 
-// HeldView shows a held message waiting or being sent, under the
-// conversation's last item. Its text is a text child, which React escapes.
-export function HeldView({
-  held,
-  withdrawing,
-  onWithdraw,
-}: {
-  held: Held;
-  withdrawing: boolean;
-  onWithdraw: () => void;
-}) {
-  if (held.state !== "waiting" && held.state !== "sending") {
-    return null;
+// NOTICES, NIWA_SAID and SENT name a notice's whole texts to a screen reader.
+const NOTICES = "What bunki says about your messages";
+const NIWA_SAID = "What niwa said";
+const SENT = "What was sent";
+
+// declinedWords is a line for each call niwa declined.
+const declinedWords = (declined: readonly Declined[]) =>
+  declined.map((d) => `niwa declined a call to ${d.tool}${d.label === "" ? "" : ` (${d.label})`}`).join("\n");
+
+// wordsOf is all a notice says, as one text. shown is a sentence the box already shows
+// over the field: a refusal that names the session gone is followed by a
+// list read that marks it so, with the same sentence, and the notice then
+// keeps only niwa's detail, so the sentence shows once.
+function wordsOf(notice: Notice, shown: string | null): string {
+  switch (notice.kind) {
+    case "sent":
+      // What became of the request comes first: the text can fill the three lines alone.
+      return [notice.requestDeclined === true ? REQUEST_DECLINED : "", `Sent: ${notice.text}`, declinedWords(notice.declined)].filter((s) => s !== "").join("\n");
+    case "held":
+      return notice.waits ? HELD_WAITS : HELD_BUSY;
+    case "refused":
+      return [notice.sentence === shown ? "" : notice.sentence, notice.detail].filter((s) => s !== "").join("\n");
+    case "unreadable":
+      return notice.sentence;
+    case "not-sent":
+      return NOT_SENT;
+    case "withdraw-failed":
+      return WITHDRAW_FAILED;
   }
-  return (
-    <div className="held" role="status">
-      <p className="label">{held.state === "sending" ? "Sending now" : "Waiting to be sent when the turn ends"}</p>
-      <p className="text">{held.text}</p>
-      {held.state === "waiting" && (
-        <button type="button" disabled={withdrawing} onClick={onWithdraw}>
-          Withdraw
-        </button>
-      )}
-    </div>
-  );
+}
+
+// Notices shows what there is to say over the field, the oldest of notices first.
+// Several at once would push the arrow out of a low window, since nothing scrolls
+// here: they share one text, cut to three lines. Why nothing can be sent stands first.
+// Then, in one short line, that the message may have arrived, since a person who misses
+// that may send it twice, and right under it the other notices, the newest first. The
+// whole warnings, which can take all three lines, come last.
+function Notices({ notices, blocked }: { notices: readonly Notice[]; blocked: string | null }) {
+  const said = notices.filter((n) => wordsOf(n, blocked) !== "");
+  const [first] = said;
+  if (first !== undefined && said.length + (blocked === null ? 0 : 1) > 1) {
+    const newest = [...said].reverse();
+    const words = (notices: Notice[]) => notices.map((n) => wordsOf(n, blocked)).join("\n\n");
+    const warned = words(newest.filter(mayHaveArrived));
+    const others = words(newest.filter((n) => !mayHaveArrived(n)));
+    const top = warned === "" ? [blocked ?? "", others] : [[blocked ?? "", MAY_HAVE_ARRIVED, others].filter((s) => s !== "").join("\n"), warned];
+    const all = top.filter((s) => s !== "");
+    return (
+      <div className={blocked !== null || said.some((n) => n.kind === "refused") ? "notice refused" : "notice"} role="alert">
+        <Cut text={all.join("\n\n")} of={NOTICES} words />
+      </div>
+    );
+  }
+  if (blocked !== null) {
+    return (
+      <p className="notice refused" role="alert">
+        {blocked}
+      </p>
+    );
+  }
+  return first === undefined ? null : <NoticeView notice={first} />;
 }
 
 // NoticeView shows a notice. niwa's detail and the sent text are text
-// children, which React escapes. shown is a sentence the box already shows
-// in place of Send: a refusal that names the session gone is followed by a
-// list read that marks it so, with the same sentence, and the notice then
-// keeps only niwa's detail, so the sentence shows once.
-export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: string | null }) {
+// children, which React escapes.
+export function NoticeView({ notice }: { notice: Notice }) {
   switch (notice.kind) {
     case "sent":
       return (
         <div className="notice sent" role="status">
-          <p>Sent: {notice.text}</p>
-          {notice.requestDeclined === true && <p className="request-declined">{REQUEST_DECLINED}</p>}
-          {notice.declined.length > 0 && (
-            <ul className="declined">
-              {notice.declined.map((d, i) => (
-                <li key={i}>
-                  niwa declined a call to {d.tool}
-                  {d.label !== "" && <> ({d.label})</>}
-                </li>
-              ))}
-            </ul>
-          )}
+          <Cut text={wordsOf(notice, null)} of={SENT} words />
         </div>
       );
     case "held":
       return (
         <p className="notice held-notice" role="status">
-          {notice.busy ? HELD_BUSY : HELD_CHOSEN}
+          {notice.waits ? HELD_WAITS : HELD_BUSY}
         </p>
       );
     case "refused":
-      if (notice.sentence === shown && notice.detail === "") {
-        return null;
-      }
       return (
         <div className="notice refused" role="alert">
-          {notice.sentence !== shown && <p>{notice.sentence}</p>}
-          {notice.detail !== "" && <p className="detail">{notice.detail}</p>}
+          <p>{notice.sentence}</p>
+          {notice.detail !== "" && <Cut text={notice.detail} of={NIWA_SAID} />}
         </div>
       );
     case "unreadable":
@@ -460,7 +718,7 @@ export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: s
     case "not-sent":
       return (
         <p className="notice" role="alert">
-          bunki didn't send this message.
+          {NOT_SENT}
         </p>
       );
     case "withdraw-failed":

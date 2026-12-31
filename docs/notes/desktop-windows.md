@@ -5,7 +5,8 @@ Read this before changing the app's windows, navigation, preload bridge, notific
 ## Workspaces and windows
 
 A window with no workspace, or one niwa's ready or empty answer no longer
-lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
+lists, shows the Workspaces screen (`ui/src/Chooser.tsx`), saying so in the second case.
+Below, a chooser is a window with no workspace. Any other window can change its workspace on the same screen;
 a failed read leaves the window on its workspace, and so does a workspace niwa
 only can't read right now ([ui-views.md](ui-views.md#a-workspace-niwa-cant-read)). A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
@@ -28,8 +29,8 @@ once the page holds a newer one changes nothing: `refused` in
 `ui/src/Start.tsx` counts only for the credential it was made for. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
 temporary file: `{version: 1, default, open, places}`, the workspace the person
-last picked, the windows open (at most 20) and where they were. Only a pick in
-a chooser sets `default`; a window counts as open for 1.5 seconds after it
+last picked, the windows open (at most 20) and where they were. Only a pick, in
+any window, sets `default`; a window counts as open for 1.5 seconds after it
 closes (`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it,
 and a quit keeps every window. The next start reopens each open window, or one
 on `default`, or one chooser.
@@ -65,13 +66,19 @@ the size before it kept. A quit during the change itself, or a turn to another
 workspace then, keeps the box the window was at. On the way back nothing is
 read until the window is still and, from full screen, `leave-full-screen` has
 come. Only a window whose address names a workspace is remembered, which
-includes one showing the chooser because niwa no longer lists that workspace. A
-plain chooser, the tool-check page and the stopped-core page aren't: when
+includes one whose workspace niwa no longer lists. A
+chooser, the tool-check page and the stopped-core page aren't: when
 bunki-core stops, the places are taken once more before that page loads, and
 none after.
 
-A chooser whose picked workspace has a kept place goes there, also when the
-window's address still names a workspace niwa no longer lists, fitted as at a
+A window that had a workspace stays where it is when another is picked in it: it's in
+front of the person, who doesn't expect it to jump. The app can't tell a workspace niwa no longer
+lists from any other, so such a window stays too. The picked workspace's kept place isn't
+overwritten by the pick: it stands until the window is moved or resized (`stayed` in
+`windows.ts`), and then the window's place takes over. With none kept, the window's place becomes
+the workspace's at once.
+
+A chooser whose picked workspace has a kept place goes there, fitted as at a
 start (`shows` says so, `moveTo` does it), so New window brings a closed window
 back; with none kept, the chooser's place becomes the workspace's. It goes 700
 milliseconds after the pick (`PICK_SETTLE_MS`, the figure the permission card
@@ -92,7 +99,7 @@ therefore keeps the first one's.
 and moves it wholly onto that display, or centres it on the main display when
 none holds any of it. The place it's left at then replaces the one it had, so
 plugging a display back in doesn't bring a window back to it. No window is
-under 480 by 320. Wayland neither tells an app where its window is nor lets it
+under 720 by 680 (`MIN_SIZE`), and one kept smaller opens at that size. Wayland neither tells an app where its window is nor lets it
 choose (`systemGivesPlaces`), so there only the size comes back, cut to the
 largest display, and the position kept in an X11 session stays as it was. All of
 this is in `desktop/src/shared/windows.ts` and tested without Electron;
@@ -136,7 +143,7 @@ only on an `http:` page, exposes `window.bunki`: seven functions (`observe`,
 every window is sandboxed, isolated and without Node, which
 `desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
 with planted cases. At the end of each
-5-second wait cycle the page sends a snapshot of the needs its band drew
+5-second wait cycle the page sends a snapshot of the open needs
 with a stop mark that can tell (`notifyBatch` in `ui/src/notify.ts`, each
 with its read's time, raiser, title, body and the task a click selects), and
 after each task list whose ids changed, those ids. Main takes a message only
@@ -148,14 +155,17 @@ tested under plain Node in `desktop/test/notify.test.mjs`, sharing
 `testdata/notify/batches.json` with `ui/test/notifybatch.test.ts`), applies
 observations in read order, ignores one older than 10 seconds, takes a
 raiser's first observation as a baseline when bunki found it already there,
-and otherwise notifies when a need becomes stopped-on: transitions within a
+and otherwise notifies when a need becomes stopped-on. The page calls a need
+that only while a wait in effect names it (`waitNames` in `ui/src/waits.ts`),
+which is narrower than its mark on the question: koto keeps a need `blocking`
+after its wait has ended, and the mark goes by that. Transitions within a
 second make one notification naming the oldest (" and N more"), nothing
 shows while a bunki window has the focus, at most one shows every 30
 seconds, and title and body are stripped of control, invisible and markup
 characters and cut at 100. A click brings forward the window that sent it
 (else the one on that workspace, else a new one) and selects the session.
-The first refusal turns notifications off until the app restarts, and the
-band's last line then says "Notifications are off".
+The first refusal turns notifications off until the app restarts, and a
+line of the session list then says "Notifications are off".
 
 ## Links and menus
 

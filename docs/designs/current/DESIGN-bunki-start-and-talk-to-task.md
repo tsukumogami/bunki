@@ -85,7 +85,7 @@ is Unknown, never Working. niwa v0.49.0's parseable output carries no turn
 state: `niwa sessions --json` says whether the harness still lists a session
 and when a person was last active, nothing more. Research on this machine
 found the harness's record marks a turn's end with a `system` line of subtype
-`turn_duration`, which never appeared mid-turn in 18,662 turns, but is absent
+`turn_duration`, which never appeared mid-turn, but is absent
 after interrupts, stops and crashes, and a session waiting on a permission
 prompt looks like a running tool call in the record. The harness's own
 per-process status (`busy`, `idle`, `waiting`, `shell`) is what `niwa retask`

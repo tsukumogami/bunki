@@ -128,6 +128,10 @@ function parsePlaces(value: unknown): WorkspacePlace[] {
   return listPlaces(places);
 }
 
+function samePlace(a: Place, b: Place): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.maximized === b.maximized;
+}
+
 /** Makes place the one root was used at last, at the end of places, and drops the oldest past MAX_PLACES. */
 function keepPlace(places: Map<string, Place>, root: string, place: Place): void {
   const { x, y, width, height, maximized } = place;
@@ -155,7 +159,7 @@ export function serializeRecord(record: WindowRecord): string {
 }
 
 /** The smallest a window gets. */
-export const MIN_SIZE = { width: 480, height: 320 };
+export const MIN_SIZE = { width: 720, height: 680 };
 
 /** The size of a workspace window or a chooser with no place kept. */
 export const DEFAULT_SIZE = { width: 1200, height: 800 };
@@ -549,6 +553,9 @@ export class OpenWindows {
   private claims: { id: number; root: string }[] = [];
   // Chooser windows on their way to the place of the workspace picked.
   private readonly returning = new Set<number>();
+  // Windows that stayed where they were when another workspace was picked in
+  // them, one with a place of its own: where that is, null until it's told.
+  private readonly stayed = new Map<number, Place | null>();
 
   constructor(start: WindowRecord) {
     this.defaultRoot = start.default;
@@ -585,13 +592,24 @@ export class OpenWindows {
    * Window id is at place, which is its workspace's from now on. A chooser
    * has none to keep it for. Neither has a window on its way to its
    * workspace's place, nor one whose workspace another window showed first,
-   * while that one is open. A place the next start couldn't read isn't kept.
+   * while that one is open. One that stayed where it was at a pick leaves the
+   * workspace's place alone until it's moved or resized. A place the next start
+   * couldn't read isn't kept.
    */
   placed(id: number, place: Place): void {
     const root = this.windows.get(id);
     if (root === undefined || root === null || this.returning.has(id) || !isPlace({ ...place })) {
       return;
     }
+    const at = this.stayed.get(id);
+    if (at === null) {
+      this.stayed.set(id, { ...place });
+      return;
+    }
+    if (at !== undefined && samePlace(at, place)) {
+      return;
+    }
+    this.stayed.delete(id);
     if (this.claims.find((c) => c.root === root)?.id === id) {
       keepPlace(this.places, root, place);
     }
@@ -607,13 +625,14 @@ export class OpenWindows {
    * address to another root, also sets the default; an in-page change that
    * keeps the root (the page stripping its start code) isn't a pick.
    *
-   * The answer is whether the window goes to root's kept place: a chooser
-   * does when there is one and no other window is open on root. Until
-   * arrives(id) its own place isn't kept. The page offers a pick only in the
-   * chooser, which it also shows when niwa no longer lists the window's
-   * workspace, so a pick counts as a chooser's whatever the window was on. A
-   * pick made while the window is on its way sends it to the newer place, by
-   * the arrives(id) that's due already. Any other window stays where it is.
+   * The answer is whether the window goes to root's kept place: a window that
+   * had no workspace does when there is one and no other window is open on
+   * root. Until arrives(id) its own place isn't kept. A pick made while the
+   * window is on its way sends it to the newer place, by the arrives(id)
+   * that's due already. Any other window stays where it is, also when niwa no
+   * longer lists the workspace it had. After a pick the place kept for root
+   * then stands until the person moves or resizes the window; a page that
+   * loads another workspace brings the window's place with it.
    */
   shows(id: number, root: string | null, picked: boolean): boolean {
     const was = this.windows.get(id);
@@ -626,7 +645,13 @@ export class OpenWindows {
     if (picked && root !== null) {
       this.defaultRoot = root;
     }
-    const chooser = was === null || picked;
+    this.stayed.delete(id);
+    const chooser = was === null || due;
+    const kept = this.placeOn(root);
+    if (!chooser && picked && root !== null && kept !== undefined) {
+      this.stayed.set(id, null);
+      keepPlace(this.places, root, kept);
+    }
     if (!chooser || root === null || this.openElsewhere(id, root) || !this.places.has(root)) {
       return false;
     }
@@ -649,6 +674,7 @@ export class OpenWindows {
     }
     this.windows.delete(id);
     this.returning.delete(id);
+    this.stayed.delete(id);
     this.closing.set(id, { root, at: now });
   }
 

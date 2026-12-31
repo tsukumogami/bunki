@@ -7,7 +7,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { getRaiserWait, raiserWaitPath, type Fetch } from "../src/api";
 import { arrange, needsBand, placementOf, railOrder, type LineageByRoot, type NeedsBand, type NeedsByTop, type RootLineage, type TreeRead } from "../src/lineage";
-import type { LineageLink, Mark, Need, TaskEntry, WaitDoc } from "../src/types";
+import type { LineageLink, Mark, Need, TaskEntry, WaitDoc, WaitRecord } from "../src/types";
 import {
   needStop,
   parseTarget,
@@ -43,11 +43,16 @@ function need(identity: string, raiser: string, over: Partial<Need> = {}): Need 
   };
 }
 
-// answer is an ok raiser answer that lists ids, each blocking or not.
+// IN_EFFECT is a wait that hasn't ended, ENDED one that has.
+const IN_EFFECT: WaitRecord = { recorded_at: "2026-12-18T09:55:00Z", activity_hook: "seen", items: [], ended_at: null };
+const ENDED: WaitRecord = { ...IN_EFFECT, ended_at: "2026-12-18T09:58:00Z" };
+
+// answer is an ok raiser answer that lists ids, each blocking or not, with a
+// wait in effect unless over says otherwise.
 function answer(needs: [string, boolean][], over: Partial<WaitDoc> = {}, at: number = NOW): WaitRead {
   return {
     state: "read",
-    doc: { status: "ok", armed: true, session: "anchor-r", wait: null, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over },
+    doc: { status: "ok", armed: true, session: "anchor-r", wait: IN_EFFECT, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over },
     at,
   };
 }
@@ -79,6 +84,23 @@ test("needStop: holding, not holding, or none, as the raiser's answer and mark s
   for (const [what, raiser, read, lost, want] of cases) {
     assert.equal(needStop(N, raiser, read, NOW, lost), want, what);
   }
+});
+
+test("a blocking question holds up a raiser that isn't listed only while its wait is in effect; a listed one goes by its mark", () => {
+  const { wait: _, ...waitless } = (answer([["n1", true]]) as Extract<WaitRead, { state: "read" }>).doc;
+  const outside: [string, WaitRead][] = [
+    ["no wait", answer([["n1", true]], { wait: null })],
+    ["an ended wait", answer([["n1", true]], { wait: ENDED })],
+    ["an answer without the field", { state: "read", doc: waitless, at: NOW }],
+  ];
+  for (const [what, read] of outside) {
+    assert.deepEqual(stopRead(N, undefined, read, NOW, false), { stop: "not_holding", told: true }, `not listed, ${what}`);
+    assert.equal(needStop(N, task("r", "your_turn"), read, NOW), "holding", `listed at its turn, ${what}`);
+    assert.equal(needStop(N, task("r", "waiting"), read, NOW), "holding", `listed and waiting, ${what}`);
+    assert.equal(needStop(N, task("r", "working"), read, NOW), "not_holding", `listed and Working, ${what}`);
+  }
+  assert.deepEqual(stopRead(N, undefined, answer([["n1", true]]), NOW, false), { stop: "holding", told: true }, "not listed, a wait in effect");
+  assert.equal(needStop(N, undefined, answer([["n1", false]]), NOW), "not_holding", "not listed, a wait in effect, not blocking");
 });
 
 test("an answer older than 10 seconds can't tell; one without a time counts as fresh", () => {

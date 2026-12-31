@@ -10,7 +10,7 @@ import { withNeeds } from "./needsfake";
 import { arrange, lineageRoots, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
 import { TREE_UNREADABLE } from "../src/SessionTree";
 import type { Lineage, LineageLink, TaskEntry, TaskList as TaskListDoc } from "../src/types";
-import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { elements, FakeElement, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -110,10 +110,9 @@ interface Page {
   // level other than its depth, or when the rows aren't the listed tasks,
   // each once.
   shape(): string[];
-  // band is the band as drawn: its count, null when it shows none, and its
-  // entries' names in order.
-  band(): { count: string | null; names: string[] };
-  refresh(): Promise<void>;
+  // waiting is what waits as drawn: the count over the list, null when it shows
+  // no number, and the names Overview has under Waiting on you, in order.
+  waiting(): { count: string | null; names: string[] };
   tick(ms: number): Promise<void>;
 }
 
@@ -151,7 +150,9 @@ async function withPage(
     shape() {
       const navs = elements(container).filter((e) => e.localName === "nav" && e.hasClass("task-list"));
       assert.equal(navs.length, 1, "one nav.task-list");
-      const groups = children(navs[0] as FakeElement, "section").filter((s) => s.hasClass("tree-group"));
+      const scrolls = children(navs[0] as FakeElement, "div").filter((d) => d.hasClass("rail-scroll"));
+      assert.equal(scrolls.length, 1, "one part that scrolls");
+      const groups = children(scrolls[0] as FakeElement, "section").filter((s) => s.hasClass("tree-group"));
       const drawn: string[] = [];
       // item writes one row and the rows nested in it, and checks the level
       // the row reports is the depth it's drawn at.
@@ -185,23 +186,18 @@ async function withPage(
       assert.deepEqual([...drawn].sort(), core.tasks.map((x) => x.name).sort(), "every listed task is drawn once");
       return shape;
     },
-    band() {
-      const bands = elements(container).filter((e) => e.localName === "section" && e.hasClass("band"));
-      assert.equal(bands.length, 1, "one band");
-      const band = bands[0] as FakeElement;
-      const counts = elements(band).filter((e) => e.hasClass("band-count"));
-      const names = elements(band)
-        .filter((e) => e.hasClass("band-name"))
-        .map((e) => e.textContent);
+    waiting() {
+      const counts = elements(container).filter((e) => e.hasClass("rail-count"));
+      const names: string[] = [];
+      let under = "";
+      for (const e of elements(container)) {
+        if (e.localName === "h3") {
+          under = e.textContent;
+        } else if (e.hasClass("overview-name") && under === "Waiting on you") {
+          names.push(e.textContent);
+        }
+      }
       return { count: counts.length === 0 ? null : (counts[0] as FakeElement).textContent, names };
-    },
-    async refresh() {
-      const found = elements(container).filter((e) => e.localName === "button" && e.textContent === "Refresh");
-      assert.equal(found.length, 1, "one refresh control");
-      await act(async () => {
-        (found[0] as FakeElement).dispatchEvent(new FakeEvent("click"));
-      });
-      await settle();
     },
     async tick(ms) {
       await act(async () => {
@@ -322,7 +318,7 @@ test("a dispatched task is drawn inside the item of the task that dispatched it"
     core.tasks = [...core.tasks, task("t-x", "xi", OTHER), task("t-y", "psi", OTHER)];
     core.lineage.set(OTHER, ok(OTHER, link("t-y", "t-x")));
     core.hold(lineagePath(OTHER));
-    await page.refresh();
+    await page.tick(POLL_MS);
     assert.deepEqual(page.shape(), ["alpha[beta]", "gamma", "xi", "psi"]);
     assert.equal(core.asked(lineagePath(OTHER)), 1, "a newly listed root is asked at once");
     core.release(lineagePath(OTHER));
@@ -341,10 +337,7 @@ test("each tick asks for lineage once per listed workspace root, never twice at 
       [lineagePath(OTHER), lineagePath(WS), lineagePath("/work/solo")].sort(),
       "the first load asks once for each listed root",
     );
-    let before = core.calls.length;
-    await page.refresh();
-    assert.deepEqual(core.callsSince(before), ["/api/tasks"], "the Refresh control reads only the list");
-
+    let before: number;
     // The root with a single task is asked like the others.
     const everyRoot = ["/api/tasks", lineagePath(OTHER), lineagePath(WS), lineagePath("/work/solo")].sort();
     for (let i = 0; i < 3; i++) {
@@ -474,21 +467,20 @@ test("a link whose child or parent the page doesn't list isn't drawn", async (t)
     // The parent leaves the list the page holds while the link is still
     // served: its child is a top-level row at once.
     core.tasks = [task("t-b", "beta"), task("t-c", "gamma")];
-    await page.refresh();
+    await page.tick(POLL_MS);
     assert.deepEqual(page.shape(), ["beta", "gamma"]);
 
     // A task the lineage already names shows up in the list: it's drawn
     // under its parent with the links the page holds.
     core.tasks = [...core.tasks, task("t-late", "late")];
-    await page.refresh();
+    await page.tick(POLL_MS);
     assert.deepEqual(page.shape(), ["beta", "gamma[late]"]);
   });
 });
 
 // A manager that dispatched two workers, one at its turn and one Waiting on
-// a dialog, and a session at its turn that nothing dispatched. The band
-// counts the Waiting worker, under the manager's tree, and draws the last
-// under Turn ended, uncounted; the worker at its turn is in neither.
+// a dialog, and a session at its turn that nothing dispatched. Only the Waiting
+// worker is counted.
 function managed(): FakeCore {
   const core = new FakeCore();
   const turn = (id: string, name: string): TaskEntry => ({ ...task(id, name), mark: "your_turn" });
@@ -498,26 +490,15 @@ function managed(): FakeCore {
   return core;
 }
 
-test("the band's count is right from the first draw: no session with a parent shows before the first lineage read answers", async (t) => {
+test("what waits is right from the first draw: before the first lineage read answers the count has a plus, and Overview has the one that waits", async (t) => {
   const core = managed();
   core.hold(lineagePath(WS));
   await withPage(t, core, async (page) => {
-    const first = page.band();
-    assert.deepEqual(
-      first.names.filter((n) => n.startsWith("worker")),
-      [],
-      `the band can show sessions that have a parent before the first lineage read has answered: ${JSON.stringify(first)}`,
-    );
-    assert.equal(first.count, null, `no count is drawn while the band is held: ${JSON.stringify(first)}`);
-
-    // The lineage read answers: the band counts the Waiting worker under its
-    // manager, and holds the one session nothing dispatched, uncounted.
+    assert.deepEqual(page.waiting(), { count: "1+", names: ["worker two"] });
     core.release(lineagePath(WS));
     await settle();
     await page.tick(POLL_MS);
-    const read = page.band();
-    assert.equal(read.count, "1", JSON.stringify(read));
-    assert.ok(read.names.includes("worker two") && read.names.includes("solo") && !read.names.includes("worker one"), JSON.stringify(read));
+    assert.deepEqual(page.waiting(), { count: "1", names: ["worker two"] });
     assert.deepEqual(page.shape(), ["manager[worker one, worker two]", "solo"]);
   });
 });

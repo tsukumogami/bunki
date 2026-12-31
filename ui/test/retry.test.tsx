@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAKE_POLL_MS, type Fetch } from "../src/api";
+import { MakeNoticeView } from "../src/MakeForm";
 import {
   CANCEL,
   DISMISS,
@@ -149,6 +150,18 @@ test("Retry is offered for failed, not-tried and unknown repositories, never for
   assert.equal(count(html, retryButton), 3, html);
 });
 
+test("a repository niwa didn't try reads \"not tried\", in the record, in a running make and under the make form", () => {
+  const repos: MakeRepo[] = [{ name: "docs", state: "not-tried", reason: "", detail: "" }];
+  for (const html of [
+    view(record({ repos })),
+    renderToStaticMarkup(<MakeView run={run({ steps: [{ name: "clone", state: "done" }], repos })} />),
+    renderToStaticMarkup(<MakeNoticeView notice={{ kind: "not-finished", sentence: "S", repos }} />),
+  ]) {
+    assert.ok(html.includes('docs</span> <span class="make-state">not tried</span>'), html);
+    assert.ok(!html.includes("not-tried"), html);
+  }
+});
+
 test("a retry niwa refused with repo-path-occupied shows that sentence under web and keeps Retry", () => {
   const html = view(
     record({ last: { result: "refused", reason: "repo-path-occupied", sentence: OCCUPIED, detail: "<i>/ws/acme/web</i>", repo: "web" } }),
@@ -255,7 +268,7 @@ test("the box marks a workspace Not finished and, when it's chosen, names what's
   assert.ok(html.includes("A session can&#x27;t start here until these clone."), html);
   assert.ok(html.includes("Not cloned: web"), html);
   assert.ok(html.includes(retryButton), html);
-  assert.match(html, /<button type="submit" disabled="">Start<\/button>/);
+  assert.match(html, /<button type="submit"[^>]* disabled=""[^>]*>Start<\/button>/);
   const other = renderToStaticMarkup(
     <NewTaskView
       workspaces={unfinished}
@@ -268,7 +281,7 @@ test("the box marks a workspace Not finished and, when it's chosen, names what's
     />,
   );
   assert.ok(!other.includes("A session can"), other);
-  assert.match(other, /<button type="submit">Start<\/button>/);
+  assert.match(other, /<button type="submit"(?![^>]* disabled)[^>]*>Start<\/button>/);
 });
 
 // FakeCore answers the box's requests from scripted documents, the last

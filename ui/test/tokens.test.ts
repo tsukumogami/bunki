@@ -34,7 +34,7 @@ function has(pair: ContrastPair): boolean {
 }
 
 test("the design's token blocks are read in full", () => {
-  assert.equal(design.dark.size, 47);
+  assert.equal(design.dark.size, 65);
   assert.equal(design.light.get("--canvas")?.value, "#F1F3F7");
   assert.equal(design.dark.get("--canvas")?.value, "#0C1222");
   assert.equal(design.light.get("--knock")?.value, "var(--surface)");
@@ -75,7 +75,7 @@ test("a colour the design doesn't have fails the comparison", () => {
 
 test("contrast.json holds every pair of the design's contrast table", () => {
   const pairs = designPairs();
-  assert.equal(pairs.length, 90);
+  assert.equal(pairs.length, 126);
   for (const pair of pairs) {
     assert.ok(has(pair), `contrast.json lacks the design's ${pair.kind} pair ${pair.fg} on ${pair.bg}`);
   }
@@ -83,7 +83,7 @@ test("contrast.json holds every pair of the design's contrast table", () => {
 
 test("contrast.json holds each mark colour on every surface it shows on", () => {
   for (const fg of ["--working", "--waiting-mark", "--idle", "--off"]) {
-    for (const bg of ["--surface", "--canvas"]) {
+    for (const bg of ["--surface", "--canvas", "--sheet"]) {
       assert.ok(has({ fg, bg, kind: "mark" }), `contrast.json lacks the mark pair ${fg} on ${bg}`);
     }
   }
@@ -95,12 +95,15 @@ test("contrast.json holds each mark colour on every surface it shows on", () => 
 });
 
 test("contrast.json holds the focus outline on the rail and on each main surface", () => {
-  for (const bg of ["--canvas", "--surface", "--sunken"]) {
+  const main = ["--canvas", "--surface", "--sunken", "--sheet", "--sheet-sunken"];
+  const rail = ["--rail", "--rail-hover", "--rail-press", "--rail-selected", "--rail-selected-hover", "--rail-selected-press", "--rail-current-press"];
+  for (const bg of [...main, ...rail]) {
     assert.ok(has({ fg: "--accent", bg, kind: "mark" }), `contrast.json lacks the focus pair --accent on ${bg}`);
   }
-  for (const bg of ["--rail", "--rail-selected"]) {
-    assert.ok(has({ fg: "--rail-ink", bg, kind: "mark" }), `contrast.json lacks the focus pair --rail-ink on ${bg}`);
-  }
+});
+
+test("contrast.json holds the list's search hint on the rail", () => {
+  assert.ok(has({ fg: "--ink-3", bg: "--rail", kind: "text" }), "contrast.json lacks the text pair --ink-3 on --rail");
 });
 
 test("the committed tokens pass every pair, and a colour taken out of every pair is reported", () => {

@@ -111,7 +111,7 @@ test("the feed's lines and entries have the names bunki-core gives them", () => 
   assert.deepEqual(store.get("TalkItem"), ["...Item", "at?"]);
   store.set("TalkItem", ["at?"]);
   const page = pageTypes("types.ts");
-  for (const type of ["Card", "ContentOption", "Held", "Item", "ModeDoc", "NeedContent", "Problem", "Question", "QuestionOption", "QuestionPart", "ShownText", "StepEntry", "StepRun", "Wait", "WaitDoc"]) {
+  for (const type of ["CallFact", "Card", "ContentOption", "Held", "Item", "ModeDoc", "NeedContent", "Problem", "Question", "QuestionOption", "QuestionPart", "ShownText", "StepEntry", "StepRun", "Wait", "WaitDoc"]) {
     assert.deepEqual(page.get(type)?.sort(), pagedata.get(type)?.sort(), type);
   }
   // A Talk's items come in its tail, and the store always has the list.

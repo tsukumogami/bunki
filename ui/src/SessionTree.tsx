@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Group, Placed, TreeNode } from "./lineage";
 import { StuckShape } from "./Mark";
+import { settles } from "./settle";
 import type { TaskEntry } from "./types";
 import { unarmedHidden, type SessionWaits } from "./waits";
 
@@ -18,8 +19,9 @@ export const MAX_NESTING = 100;
 // whose rows sit under no group; the row shows it when the list holds several.
 // folded is the number of sessions a collapsed node hides below it, and is
 // given only for a collapsed node; holds says the selected session is among
-// them.
-export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds?: boolean) => ReactNode;
+// them, and stuck how many of them are Stuck. under is how many sessions are
+// below a node of the tree, folded away or not.
+export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds?: boolean, stuck?: number, under?: number) => ReactNode;
 
 // Fold is which tree nodes are collapsed, by session id, and how a toggle
 // asks to change one. A node that isn't in collapsed is expanded, so every
@@ -40,11 +42,11 @@ export function stuckLabel(n: number): string {
 }
 
 // StuckCount is a collapsed node's small Stuck mark and the number of
-// Stuck sessions it hides, beside its toggle, so a fault folded away still
-// shows. It's drawn only while the number is above zero.
-function StuckCount({ n }: { n: number }) {
+// Stuck sessions it hides, in its row, so a fault folded away still shows.
+// It's drawn only while the number is above zero.
+export function StuckCount({ n }: { n: number }) {
   return (
-    <span className="tree-stuck mark-stuck" role="img" aria-label={stuckLabel(n)} title={stuckLabel(n)}>
+    <span className="tree-stuck mark-stuck" role="img" aria-label={stuckLabel(n)}>
       <svg className="mark-shape" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <StuckShape />
       </svg>
@@ -74,7 +76,10 @@ function below(node: TreeNode, collapsed?: ReadonlySet<string>): TreeNode[] {
 
 // Toggle collapses and expands one node's subtree. It's an ordinary button,
 // reached with Tab, and aria-expanded says which way it stands. Its chevron
-// is drawn, not a character, so the page's font subsets need nothing new.
+// is drawn, not a character, so the page's font subsets need nothing new. The
+// button lies over the row's last 24 pixels, as tall as the row, and its arrow
+// takes the place of the state's word under the pointer and with the focus
+// (styles.css).
 function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fold }) {
   return (
     <button
@@ -84,28 +89,28 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
       aria-label={toggleLabel(node.task.name, open)}
       title={toggleLabel(node.task.name, open)}
       onClick={() => fold.onToggle(node.task.id)}
+      {...settles(`toggle:${node.task.id}`)}
     >
-      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <svg width="8" height="8" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
   );
 }
 
-// nodeRow draws a node's row with its toggle beside it when it has children.
-// A row with none runs to the list's edge, where the toggles end, so its name
-// gets the room. A collapsed node says how many sessions it hides, whether the
+// nodeRow draws a node's row, with its toggle over the row's end when it has
+// children. A collapsed node says how many sessions it hides, whether the
 // selected session is one of them, and how many of them are Stuck.
 function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const parent = node.children.length > 0;
   const open = !fold.collapsed.has(node.task.id);
-  const hidden = parent && !open ? below(node) : undefined;
+  const under = below(node);
+  const hidden = parent && !open ? under : undefined;
   const holds = hidden?.some((n) => n.task.id === fold.selected) === true;
   const stuck = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
   return (
-    <div className="tree-node">
-      {row(node.task, undefined, hidden?.length, holds)}
-      {stuck > 0 && <StuckCount n={stuck} />}
+    <div className={parent ? "tree-node branch" : "tree-node"}>
+      {row(node.task, undefined, hidden?.length, holds, stuck, under.length)}
       {parent && <Toggle node={node} open={open} fold={fold} />}
     </div>
   );
@@ -135,7 +140,8 @@ function items(nodes: TreeNode[], row: RowOf, fold: Fold): ReactNode[] {
 }
 
 // SessionTree draws one section per workspace, named for it, with its
-// sessions nested under the sessions that dispatched them. The lists are
+// sessions nested under the sessions that dispatched them. A list of one
+// workspace has no line that names it: the title bar does. The lists are
 // plain lists, not a tree widget: each item says its level, each row is an
 // ordinary button reached with Tab, and each node with children has a
 // toggle that hides its whole subtree and brings it back.
@@ -144,7 +150,7 @@ export function SessionTree({ groups, row, fold }: { groups: Group[]; row: RowOf
     <>
       {groups.map((group) => (
         <section className="tree-group" key={group.root} aria-label={group.name}>
-          <h3 className="tree-group-name">{group.name}</h3>
+          {groups.length > 1 && <h3 className="tree-group-name">{group.name}</h3>}
           {group.unreadable && <p className="tree-note">{TREE_UNREADABLE}</p>}
           <ul className="tree">{items(group.nodes, row, fold)}</ul>
         </section>

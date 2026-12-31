@@ -1,4 +1,4 @@
-import { MODE_STATUSES, WAIT_STATUSES, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type SetupItem, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
+import { MODE_STATUSES, WAIT_STATUSES, type AgentConversation, type Agents, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type SetupItem, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -41,14 +41,16 @@ async function readOrBusy<T>(
 
 // readTimed is readOrBusy, but a read cut off by its own timer answers
 // timeout rather than failed, as does a 202: the core is still at the read.
-async function readTimed<T>(
+export async function readTimed<T>(
   fetchFn: Fetch,
   path: string,
   accept: Accept,
   timeoutMs: number,
   busy: boolean,
+  signal?: AbortSignal,
 ): Promise<Result<T> | { ok: false; reason: "busy" } | { ok: false; reason: "timeout" }> {
   const controller = new AbortController();
+  const stop = () => controller.abort();
   // The read races the fetch, and then the body, against this promise rather
   // than waiting for the fetch to notice the abort, so it ends on time even if
   // a fetch never settles. Promise.race attaches a handler at once, so the
@@ -56,7 +58,8 @@ async function readTimed<T>(
   const timedOut = new Promise<never>((_, reject) => {
     controller.signal.addEventListener("abort", () => reject(new Error("the core didn't answer in time")), { once: true });
   });
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(stop, timeoutMs);
+  signal?.addEventListener("abort", stop, { once: true });
   try {
     const resp = await Promise.race([
       fetchFn(path, { headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal }),
@@ -89,6 +92,7 @@ async function readTimed<T>(
     return controller.signal.aborted ? { ok: false, reason: "timeout" } : { ok: false, reason: "failed" };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
 }
 
@@ -143,7 +147,7 @@ export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
 // window bunki-core answered. open says that the read is the open
 // conversation's own, with or without from, and its address then says that the
 // page draws questions (questions=1): bunki-core holds a session's question
-// only for a page that does. The home view and Earlier messages leave it out.
+// only for a page that does. Overview, the Waiting screen and Earlier messages leave it out.
 export interface ConversationWindow {
   from?: string;
   before?: string;
@@ -164,8 +168,16 @@ export function conversationPath(id: string, window: ConversationWindow = {}): s
   return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
-export function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}): Promise<Result<Conversation>> {
-  return read<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1");
+// ConversationResult is a conversation read's result. busy means that bunki-core
+// answered but took no read, mostly because its two places for one were taken: the
+// next read may well be answered, so nothing is known to be lost.
+export type ConversationResult = Result<Conversation> | { ok: false; reason: "busy" };
+
+// getConversation reads a session's conversation. An abort of signal ends the
+// read, and frees its place in bunki-core, which takes two at once.
+export async function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}, signal?: AbortSignal): Promise<ConversationResult> {
+  const r = await readTimed<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1", FETCH_TIMEOUT_MS, true, signal);
+  return !r.ok && r.reason === "timeout" ? { ok: false, reason: "failed" } : r;
 }
 
 // getSteps reads the selected task's workflow step.
@@ -223,6 +235,46 @@ export function raiserWaitPath(top: string, name: string): string {
 // holds as failed: can't tell.
 export function getRaiserWait(fetchFn: Fetch, top: string, name: string): Promise<WaitResult> {
   return readOrBusy<WaitDoc>(fetchFn, raiserWaitPath(top, name), isWaitDoc, FETCH_TIMEOUT_MS, true);
+}
+
+// AgentsResult is a read of a session's agents. busy means every one of the
+// core's slots for it was taken and it answered 503 at once; the read can be
+// asked again.
+export type AgentsResult = Result<Agents> | { ok: false; reason: "busy" };
+
+export function agentsPath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/agents`;
+}
+
+// getAgents reads the agents a session started.
+export function getAgents(fetchFn: Fetch, id: string): Promise<AgentsResult> {
+  return readOrBusy<Agents>(fetchFn, agentsPath(id), "bunki.agents/v1", FETCH_TIMEOUT_MS, true);
+}
+
+// AgentConversationResult is a read of one agent's conversation. busy means both
+// of the core's places for it were taken; the read can be asked again.
+export type AgentConversationResult = Result<AgentConversation> | { ok: false; reason: "busy" };
+
+// AgentWindow is the part of an agent's conversation to read, as a session's:
+// from a cursor to the end, up to one, or the latest. limit is how many items it
+// holds at least, when the record has them.
+export interface AgentWindow {
+  from?: string;
+  before?: string;
+  limit?: number;
+}
+
+export function agentConversationPath(id: string, agent: string, window: AgentWindow = {}): string {
+  const query = Object.entries(window).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+  const path = `${agentsPath(id)}/${encodeURIComponent(agent)}/conversation`;
+  return query.length === 0 ? path : `${path}?${query.join("&")}`;
+}
+
+// getAgentConversation reads the conversation of one agent of session id. An
+// abort of signal ends the read, and frees its place in bunki-core.
+export async function getAgentConversation(fetchFn: Fetch, id: string, agent: string, window: AgentWindow, signal: AbortSignal): Promise<AgentConversationResult> {
+  const r = await readTimed<AgentConversation>(fetchFn, agentConversationPath(id, agent, window), "bunki.agent/v1", FETCH_TIMEOUT_MS, true, signal);
+  return !r.ok && r.reason === "timeout" ? { ok: false, reason: "failed" } : r;
 }
 
 // ModeResult is a mode read's result. busy means both of the core's mode
@@ -300,7 +352,7 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
 
 // refusalReason reads the reason word of a 403, 409 or 503 answer, or "" when
 // there's none.
-async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
+export async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
     const body = resp.json();
     const doc: unknown = await (timedOut === undefined ? body : Promise.race([body, timedOut]));
@@ -434,11 +486,10 @@ export interface Declined {
   label: string;
 }
 
-// SendMode is how a message goes: now, after stopping a Working task's
-// turn, declining what a Waiting task waits on, or held until the turn
-// ends. "decline" is a plain retask, which ends the prompt the session is
-// stopped on without cutting a running tool.
-export type SendMode = "now" | "interrupt" | "decline" | "hold";
+// SendMode is how a message goes: now, after stopping a Working task's turn, or
+// held until the turn ends. None declines what a Waiting task waits on: that's
+// sendHeldNow's, which names it.
+export type SendMode = "now" | "interrupt" | "hold";
 
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
@@ -447,10 +498,11 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // A delivered result's requestDeclined is set when the message ended the
 // permission request bunki held for the task, as declined. A refused one's
 // mayHaveArrived is set when the message may have arrived all the same, which
-// an unreadable answer always leaves open.
+// an unreadable answer always leaves open. A held one's waits is set when it
+// was to go at once and the session waits on the person.
 export type SendResult =
   | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
-  | { result: "held" }
+  | { result: "held"; waits?: boolean }
   | { result: "refused"; reason: string; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
@@ -485,26 +537,69 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
     if (resp.status === 503 && (await refusalReason(resp)) === "sessions-unreadable") {
       return { result: "not-sent" };
     }
-    const doc: unknown = resp.ok ? await resp.json() : null;
-    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
-    const str = (v: unknown) => (typeof v === "string" ? v : "");
-    switch (d.result) {
-      case "delivered":
-        return d.request_declined === true
-          ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
-          : { result: "delivered", declined: declinedList(d.declined) };
-      case "held":
-        return { result: "held" };
-      case "refused":
-        return {
-          result: "refused",
-          reason: str(d.reason),
-          sentence: str(d.sentence),
-          detail: str(d.detail),
-          ...(d.may_have_arrived === true ? { mayHaveArrived: true } : {}),
-        };
-    }
+    return await sendAnswer(resp);
+  } catch {
     return { result: "unreadable", sentence: UNREADABLE };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// sendAnswer reads the core's answer to a send.
+async function sendAnswer(resp: Response): Promise<SendResult> {
+  const doc: unknown = resp.ok ? await resp.json() : null;
+  const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  switch (d.result) {
+    case "delivered":
+      return d.request_declined === true
+        ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
+        : { result: "delivered", declined: declinedList(d.declined) };
+    case "held":
+      return d.reason === "waiting" ? { result: "held", waits: true } : { result: "held" };
+    case "refused":
+      return {
+        result: "refused",
+        reason: str(d.reason),
+        sentence: str(d.sentence),
+        detail: str(d.detail),
+        ...(d.may_have_arrived === true ? { mayHaveArrived: true } : {}),
+      };
+  }
+  return { result: "unreadable", sentence: UNREADABLE };
+}
+
+// SendHeldResult is what came of sending a held message at once: a send's
+// answer, or "elsewhere" when that message was already sent, being sent or taken
+// back, so nothing was sent now. After each but "credential" and "not-sent" the
+// list says where the message is.
+export type SendHeldResult = SendResult | { result: "elsewhere" };
+
+// sendHeldNow sends the task's held message with the id message before its turn's
+// end. request is the permission request or question a decline was offered for, and
+// empty for an interrupt; the core leaves the message waiting when it finds another
+// one open.
+export async function sendHeldNow(fetchFn: Fetch, id: string, message: string, mode: "interrupt" | "decline", request: string): Promise<SendHeldResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/held/${encodeURIComponent(message)}/send`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, request }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
+    }
+    if (resp.status === 404 || (resp.status === 409 && (await refusalReason(resp)) === "sending")) {
+      return { result: "elsewhere" };
+    }
+    if (resp.status >= 400) {
+      return { result: "not-sent" };
+    }
+    return await sendAnswer(resp);
   } catch {
     return { result: "unreadable", sentence: UNREADABLE };
   } finally {

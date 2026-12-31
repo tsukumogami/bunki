@@ -1,17 +1,19 @@
 import { useId, type ReactNode } from "react";
-import type { AskState } from "./askStates";
+import { AskAnswer, takesAnswers, type OnAnswer, type Option } from "./AskAnswer";
+import { PENDING } from "./answerWords";
+import type { AskedText, AskState } from "./askStates";
 import { CardPlace } from "./cardPlace";
 import { browserClipboard, COPIED, COPY_FAILED, type Clipboard } from "./HandOffNotice";
+import { whole } from "./needContent";
 import type { ContentOption, Need, NeedContent, ShownText } from "./types";
 
-// The first line of an ask when it can't say what's needed. It's there from
-// the first draw, so nothing moves when the content arrives.
+// The line an open ask has in place of its details when there are none to show.
 export const READING_DETAILS = "Reading the details";
 export const NO_DETAILS = "No details came with this ask";
 export const UNREADABLE_DETAILS = "The details couldn't be read";
 export const NOT_SHOWN_DETAILS = "bunki can't show the details of this ask";
-// DETAILS stands in for a content that says neither what's needed nor a name.
-export const DETAILS = "Details";
+
+export const NEEDED = "What's needed";
 
 export const UNCHECKED = "bunki couldn't check this ask again. This is what it said last.";
 export const BACKGROUND = "Background";
@@ -24,9 +26,12 @@ export const RULE_LEAD = "Sets a rule for later:";
 export const SETS_RULE = "Sets a rule for later.";
 export const ANSWER_SETS_RULE = "The answer sets a rule for later.";
 export const WAITING = "Waiting on the answer";
-// PENDING is what a person types to answer, and PENDING_LEAD says where.
-export const PENDING_LEAD = "You can't answer in bunki yet. To answer, type this in the session that asked:";
-export const PENDING = "/shirabe:pending";
+// PENDING is what a person types to answer in the session, and the line before it
+// says where. NOT_HERE_LEAD is for an ask that has no buttons, and PENDING_LEAD for
+// one that has, or may have them in a moment.
+export const PENDING_LEAD = "To answer in the session that asked, type this there:";
+export const NOT_HERE_LEAD = "You can't answer this in bunki. To answer, type this in the session that asked:";
+export { PENDING };
 
 export const COPY_COMMAND = "Copy the command";
 export const COPY_PENDING = `Copy ${PENDING}`;
@@ -52,31 +57,35 @@ export function meaningWord(meaning: string): string {
 // bunki-core that doesn't read them.
 const UNREAD: NeedContent = { status: "unreadable" };
 
-// firstLine is what an ask leads with: what's needed, or else its name, or
-// else why neither is there.
-export function firstLine(content: NeedContent = UNREAD): ShownText {
-  const said = (text: string): ShownText => ({ text, shortened: false });
-  switch (content.status) {
-    case "read":
-      return content.needed ?? content.label ?? said(DETAILS);
-    case "reading":
-      return said(READING_DETAILS);
-    case "none":
-      return said(NO_DETAILS);
-    case "not_shown":
-      return said(NOT_SHOWN_DETAILS);
-    default:
-      return said(UNREADABLE_DETAILS);
-  }
+// neededText is what an ask needs, or else its name; undefined when its content
+// says neither or isn't there.
+export function neededText(content: NeedContent = UNREAD): ShownText | undefined {
+  return content.status === "read" ? (content.needed ?? content.label) : undefined;
 }
 
-const whole = (t: ShownText) => t.full_text ?? t.text;
+// noDetails says why an ask has no details to show, or undefined when it has.
+function noDetails(content: NeedContent): string | undefined {
+  switch (content.status) {
+    case "read":
+      return undefined;
+    case "reading":
+      return READING_DETAILS;
+    case "none":
+      return NO_DETAILS;
+    case "not_shown":
+      return NOT_SHOWN_DETAILS;
+    default:
+      return UNREADABLE_DETAILS;
+  }
+}
 
 // Answer is one possible answer as it's drawn.
 interface Answer {
   label: ShownText;
   meaning?: ShownText;
   option?: ContentOption;
+  key?: string | undefined;
+  ownWords: boolean;
 }
 
 // answersOf are the possible answers: koto's choices, each with what the
@@ -91,9 +100,35 @@ function answersOf(need: Need): Answer[] {
       label: shownText(c.label, c.label_shortened, c.label_full_text),
       meaning: shownText(meaningWord(c.meaning), c.meaning_shortened, c.meaning_full_text),
       ...(option === undefined ? {} : { option }),
+      key: c.key ?? option?.key,
+      ownWords: c.own_words === true || option?.own_words === true,
     };
   });
-  return [...answers, ...options.map((option): Answer => ({ label: option.label, option }))];
+  return [...answers, ...options.map((option): Answer => ({ label: option.label, option, key: option.key, ownWords: option.own_words === true }))];
+}
+
+// optionsOf are the ask's possible answers as they're offered. A rule that
+// goes with one is said before it's sent, since it holds for later too.
+export function optionsOf(need: Need): Option[] {
+  const anyRule = need.content?.status === "read" && need.content.standing === true;
+  return answersOf(need).map(({ label, option, key, ownWords }) => ({
+    label,
+    key,
+    ownWords,
+    reason: option?.reason === undefined ? undefined : `${whole(option.reason)}${option.reason.shortened && option.reason.full_text === undefined ? ` ${SHORTENED}` : ""}`,
+    rule: option?.rule !== undefined ? `${RULE_LEAD} ${whole(option.rule)}` : option?.standing === true ? SETS_RULE : anyRule ? ANSWER_SETS_RULE : undefined,
+  }));
+}
+
+// askedOf is the ask's words, to tell whether it changed while the person was asked
+// whether to send an answer to it. A choice's key isn't one of its words: bunki-core offers
+// none while it reads the question's details again.
+export function askedOf(need: Need): AskedText {
+  const words = (of: unknown) => JSON.stringify(of, (name, value: unknown) => (name === "key" || name === "own_words" ? undefined : value));
+  return {
+    question: words([need.text, need.full_text, need.choices]),
+    details: need.content?.status === "read" ? words(need.content) : undefined,
+  };
 }
 
 function shownText(text: string, shortened: boolean, full: string | undefined): ShownText {
@@ -164,43 +199,57 @@ interface Props {
   // and onState changes part of it.
   state: AskState;
   onState: (identity: string, change: Partial<AskState>) => void;
-  // onAnswer takes an answer by its label. Nothing calls it yet: answering
-  // is bunki#186.
-  onAnswer?: ((identity: string, label: string) => void) | undefined;
+  // onAnswer sends an answer by its key. Without it the ask has no buttons.
+  onAnswer?: OnAnswer | undefined;
+  // gone says the ask is no longer in the list and stays for what came of its
+  // answer, and off that nothing can be sent just now.
+  gone?: boolean | undefined;
+  off?: boolean | undefined;
+  // beside is a button of the card's for the row under an answer's result, and writeToIt adds a sentence
+  // to the words of a recorded one (AskAnswer).
+  beside?: ReactNode;
+  writeToIt?: boolean | undefined;
   // clipboard is where Copy puts a line; the browser's by default.
   clipboard?: Clipboard | undefined;
-  // neededId and questionId name the two lines for a label outside.
-  neededId?: string | undefined;
-  questionId?: string | undefined;
+  // hint is what the closed ask leaves out, for the button's hover text, which
+  // is its description too. about is the same, drawn first in the open ask.
+  hint?: string | undefined;
+  about?: ReactNode;
 }
 
-// OpenAsk is one ask, closed or open in its place. Closed it's two lines,
-// always as tall: what's needed, a button that opens it, and the closing
-// question. Open, it's the whole ask: the background, the problem, the
+// OpenAsk is one ask, closed or open in its place. Closed it's the question,
+// on the button that opens it, and under it the options as buttons when bunki can
+// hand an answer over (AskAnswer). The question is koto's own text, there from the
+// first draw, so nothing moves when the content arrives. Open, it's the whole
+// ask: what's needed, the background, the problem, the
 // command with a Copy button, the possible answers with their reasons and
-// what waits on it, then the line that says where to answer. It reads no
+// what waits on it, then the line to type to answer in the session instead. It reads no
 // list, selection or timer: all it draws comes from its props.
 //
 // Its buttons take no press for a moment after they appear or move
 // (CardPlace), so nothing that arrives above an ask opens, closes or copies
 // one that wasn't aimed at.
-export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, neededId, questionId }: Props) {
+export function OpenAsk({ identity, need, unchecked, state, onState, onAnswer, gone = false, off = false, beside, writeToIt, clipboard, hint, about }: Props) {
   const detailsId = useId();
   const { open, all } = state;
   const content = need.content ?? UNREAD;
   const read = content.status === "read" ? content : undefined;
-  const line = firstLine(content);
-  // The question is koto's own text, which is there before the content, so the
-  // line doesn't change when that arrives. The content's own shows only in the
-  // open ask, and only when it says something else.
+  const needed = neededText(content);
+  const missing = noDetails(content);
+  // The content's own question shows only in the open ask, and only when it
+  // says something koto's doesn't.
   const question = shownText(need.text, need.shortened, need.full_text);
   const asked = read?.ask !== undefined && whole(read.ask) !== whole(question) ? read.ask : undefined;
   const answers = answersOf(need);
+  const options = optionsOf(need);
+  const here = onAnswer !== undefined && (state.answer !== undefined || takesAnswers(state, options, gone));
+  // The options have no key while the details are still read, which says nothing yet.
+  const notHere = onAnswer === undefined || state.look === "no" || (content.status !== "reading" && !options.some((o) => o.key !== undefined));
   const waiting = read?.waiting ?? [];
-  const texts = [line, question, asked, read?.context, read?.problem, ...answers.flatMap((a) => [a.label, a.meaning, a.option?.reason, a.option?.description, a.option?.rule]), ...waiting];
+  const texts = [needed, question, asked, read?.context, read?.problem, ...answers.flatMap((a) => [a.label, a.meaning, a.option?.reason, a.option?.description, a.option?.rule]), ...waiting];
   const cut = texts.some((t) => t?.shortened === true && t.full_text !== undefined);
 
-  const copy = async (what: "command" | "pending", text: string) => {
+  const copy = async (what: "command" | "pending" | "run", text: string) => {
     const target = clipboard ?? browserClipboard();
     let result: "copied" | "failed" = "failed";
     try {
@@ -213,20 +262,38 @@ export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, 
     }
     onState(identity, { copied: { what, result } });
   };
-  const resultOf = (what: "command" | "pending") => (state.copied?.what === what ? state.copied.result : undefined);
+  const resultOf = (what: "command" | "pending" | "run") => (state.copied?.what === what ? state.copied.result : undefined);
 
   return (
     <CardPlace className={open ? "ask ask-open" : "ask"} everyButton>
-      <button type="button" className="ask-toggle" aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={() => onState(identity, { open: !open, copied: undefined })}>
-        <span className="ask-needed" id={neededId}>
-          <Shown of={line} all={open && all} />
-        </span>
-      </button>
-      <p className="need-text ask-question" id={questionId}>
+      <button
+        type="button"
+        className="ask-toggle need-text"
+        title={open ? undefined : hint}
+        aria-expanded={open}
+        aria-controls={open ? detailsId : undefined}
+        onClick={() => onState(identity, { open: !open, copied: undefined })}
+      >
         <Shown of={question} all={open && all} />
-      </p>
+      </button>
+      {here && (
+        <AskAnswer
+          identity={identity}
+          options={options}
+          asked={askedOf(need)}
+          state={state}
+          onState={onState}
+          onAnswer={onAnswer}
+          gone={gone}
+          off={off}
+          commandLine={(command) => <CopyLine text={command} name={COPY_COMMAND} result={resultOf("run")} onCopy={() => void copy("run", command)} />}
+          beside={beside}
+          writeToIt={writeToIt}
+        />
+      )}
       {open && (
         <div className="ask-details" id={detailsId}>
+          {about}
           {/* There before its words are, so a screen reader hears them come. */}
           <p className="ask-unchecked" role="status">
             {unchecked && UNCHECKED}
@@ -237,6 +304,14 @@ export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, 
                 {SHOW_ALL}
               </button>
             </p>
+          )}
+          {missing !== undefined && <p className="ask-missing">{missing}</p>}
+          {needed !== undefined && (
+            <Part heading={NEEDED}>
+              <p className="need-text">
+                <Shown of={needed} all={all} />
+              </p>
+            </Part>
           )}
           {read?.context !== undefined && (
             <Part heading={BACKGROUND}>
@@ -317,8 +392,12 @@ export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, 
               </ul>
             </Part>
           )}
-          <p className="ask-where">{PENDING_LEAD}</p>
-          <CopyLine text={PENDING} name={COPY_PENDING} result={resultOf("pending")} onCopy={() => void copy("pending", PENDING)} />
+          {!gone && (
+            <>
+              <p className="ask-where">{notHere ? NOT_HERE_LEAD : PENDING_LEAD}</p>
+              <CopyLine text={PENDING} name={COPY_PENDING} result={resultOf("pending")} onCopy={() => void copy("pending", PENDING)} />
+            </>
+          )}
         </div>
       )}
     </CardPlace>

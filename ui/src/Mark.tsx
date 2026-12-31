@@ -128,8 +128,8 @@ export function StuckShape() {
 const stuckRow: Row = { word: "Stuck", className: "mark-stuck", shape: <StuckShape /> };
 
 // WaitMarkValue is the mark a session's wait draws in place of its harness
-// mark (waits.ts): Waiting on you, Replied, Will resume or Stuck.
-export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed";
+// mark (waits.ts): Waiting on you, Replied, Will resume, Stuck or Can't tell.
+export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed" | "unknown";
 
 // goneReasons are niwa's reasons for refusing a message that say a part of the
 // session itself is gone: its instance, its job entry or its record. The
@@ -289,9 +289,8 @@ export function stopWord(stop: StopValue | "none"): string {
 }
 
 // StopMark draws a need's stop mark with the same markup as Mark: the
-// shape, hidden from assistive technology, then the word, which wordId
-// names for a label that points at it. none draws nothing.
-export function StopMark({ stop, wordId }: { stop: StopValue | "none"; wordId?: string | undefined }) {
+// shape, hidden from assistive technology, then the word. none draws nothing.
+export function StopMark({ stop }: { stop: StopValue | "none" }) {
   if (stop === "none") {
     return null;
   }
@@ -301,9 +300,7 @@ export function StopMark({ stop, wordId }: { stop: StopValue | "none"; wordId?: 
       <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         {row.shape}
       </svg>
-      <span className="mark-word" id={wordId}>
-        {row.word}
-      </span>
+      <span className="mark-word">{row.word}</span>
     </span>
   );
 }

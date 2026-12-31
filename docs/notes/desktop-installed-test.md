@@ -13,7 +13,10 @@ tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
 opens the session list with one bunki-core; with Claude Code signed out, where
 the band shows and a start still goes through, until "Check again" on the band
-clears it; with a stand-in `gh` first on the launch
+clears it; in the smallest window with a conversation open, where Send stays whole under
+one item, four missing tools and the four longest items, the fours put into the page's own
+read of the workspaces, and the band scrolls for the longest and not for one item, nor for
+four in a window with room; with a stand-in `gh` first on the launch
 PATH that exits 1, where picking a kind that opens a pull request shows the
 GitHub notice and Start still starts it, and then exits 0, where the next
 start shows none; and through the failure cases (the
@@ -27,26 +30,33 @@ stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
 permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
 running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
--items 500`, scrolled item by item to its last; the Working mark, whose arc
+-items 500`, scrolled item by item to its last; one of 25 turns, opened on its
+last message with the box's field and Send at the same place at five scroll
+positions and as items, a request, a question and a notice arrive, then scrolled
+up, with the line being read measured on every frame while ten items, a request
+and a question arrive, and the button that goes to the end; the Working mark, whose arc
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
-gold drawn only on the permission request's Waiting on you mark, a
-populated band's heading, count and entries and the permission card's edge, checked
-with a session at its turn (under Turn ended, uncounted, the band saying
-nothing waits) and again with a permission request open, on the
-home view, where the card shows in place, and in the conversation; rail
+gold drawn only on the permission request's Waiting on you mark, the count, the
+session's card on the Waiting screen and the edges of the permission and question cards, checked
+with a session at its turn (under Replied, with no number over the list) and
+again with a permission request open, on Overview, which shows no card, on the
+Waiting screen, where the card shows in place, and in the conversation; rail
 rows one line of 30 pixels at 1440 pixels, light and dark, a stopped
 session's included, the mark first and the state's word last and whole; a
 Waiting on you row at the tree's third level showing at least 12 characters
 of a long name, and the whole of one before an ending of a dash and eight
 characters, over made-up answers to the page's reads (`deepnames.mjs`; off
-macOS in the font bunki ships, since a runner's own can be far wider); the home
-view on opening, with the main
-area's right edge at the window's, Tab reaching the wordmark, the rail's
-controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
-on the rail and `--accent` in the main area, the wordmark, Esc and a second
-click going home, and the form in the main area; the type scale's sizes and
-the wordmark drawn in Shippori Mincho B1 alone), then the windows (the
+macOS in the font bunki ships, since a runner's own can be far wider); the
+outer pixel on both sides of a branch's arrow folding it and bringing it back, at
+rest and just after a scroll, since a scrollbar or the list's edge over the arrow
+would take the press and the page's own tests lay nothing out; Overview
+on opening, with the main
+area's right edge 8 pixels from the window's, Tab reaching the wordmark, the rail's
+controls and rows and Overview's entry with a 2 pixel outline of `--accent`,
+on the rail as in the main area, the wordmark and Esc going home, a
+second click on a session's row leaving it open, and the form in the main
+area; the type scale's sizes and the wordmark drawn in Shippori Mincho B1 alone), then the windows (the
 first start on the chooser and the next on the picked workspace, two windows
 on two workspaces each listing their own sessions and both reopened after a
 quit, a second window opened only for bunki-core's exact origin and with the
@@ -56,18 +66,18 @@ until a pick, and, driven through the X server, no decorations and no frame,
 a top-bar control taking its click without moving the window, a drag moving
 it, a double-click maximizing and restoring it, the window controls
 maximizing, restoring, minimizing and closing it, with GTK's button layout
-pinned to minimize, maximize and close, and every edge and a corner resizing
-it, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
+pinned to minimize, maximize and close, every edge and a corner resizing it,
+and a corner dragged in stopping at the app's smallest size, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
-in its row and in the band (the band's count being the only count), its card
+in its row and counted over the list (the only count), its card
 naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
-lines, Decline and send running a `retask` without `--interrupt`, closing
+lines, Decline and send under a message held meanwhile running a `retask` without `--interrupt`, closing
 the card within 5 seconds and leaving the hook exiting 0 with no output,
 a hook still held when the window closes ending the same way, and a second
 click where a long request's "Show all" was reaching neither button at 1280,
-640 and 480 pixels; and a
+960, 720, 640 and 480 pixels; and a
 hand-off notice for an `input needed` record, whose Copy puts exactly
 `claude attach <id>` on the clipboard, read back by pasting into the
 message box. Every process check leaves out `bunki-core hook` processes,

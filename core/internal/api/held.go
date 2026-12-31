@@ -103,10 +103,24 @@ func (s *Server) WaitsOnPerson(taskID string) *pagedata.Card {
 	return nil
 }
 
-// hold holds text for t. busy is niwa's answer when a send met a busy task:
-// if the message can't be held, that answer goes back as it is. Once
-// bunki-core is stopping, the store's HoldStopping says where the text goes.
-func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, busy *niwarun.Answer) {
+// holdFor holds text for a session that can't be sent to now, reason saying why:
+// reasonBusy or refusal.Waiting. Where it can't be held, it's refused with that
+// reason.
+func (s *Server) holdFor(w http.ResponseWriter, r *http.Request, t held.Task, text, reason string) {
+	refused := niwarun.Answer{Outcome: niwarun.Refused, Reason: reason}
+	if s.held == nil {
+		writeJSON(w, actResult(refused))
+		return
+	}
+	s.hold(w, r, t, text, &refused)
+}
+
+// hold holds text for t. notNow is why a send is held instead, a refusal of a busy
+// task or of one that waits on a person: if the message can't be held, that answer
+// goes back as it is. Once bunki-core is stopping, the store's HoldStopping says
+// where the text goes. A held answer names its reason only for a wait: the page knows
+// by the mode it sent that any other send it finds held met a busy session.
+func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, notNow *niwarun.Answer) {
 	keep := s.held.Hold
 	if s.runs.isStopping() || s.stopping() {
 		keep = s.held.HoldStopping
@@ -117,9 +131,13 @@ func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text 
 	}
 	switch {
 	case err == nil:
-		writeJSON(w, ActResult{Result: resultHeld, Declined: []niwarun.Declined{}})
-	case busy != nil:
-		writeJSON(w, actResult(*busy))
+		res := ActResult{Result: resultHeld, Declined: []niwarun.Declined{}}
+		if notNow != nil && notNow.Reason == refusal.Waiting {
+			res.Reason = refusal.Waiting
+		}
+		writeJSON(w, res)
+	case notNow != nil:
+		writeJSON(w, actResult(*notNow))
 	case errors.Is(err, held.ErrTooLong):
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
 	case errors.Is(err, held.ErrUnreadable):
@@ -205,18 +223,11 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 	} else {
 		text, err = s.held.Withdraw(r.PathValue("id"))
 	}
-	switch {
-	case err == nil:
-		writeJSON(w, map[string]string{"text": text})
-	case errors.Is(err, held.ErrNone), errors.Is(err, held.ErrNoSuch):
-		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.Is(err, held.ErrSending):
-		writeStatus(w, http.StatusConflict, map[string]string{"reason": "sending"})
-	case errors.Is(err, held.ErrUnreadable):
-		writeStatus(w, http.StatusConflict, map[string]string{"reason": reasonHeldUnreadable})
-	default:
-		writeStatus(w, http.StatusInternalServerError, map[string]string{"reason": reasonHeldNotKept})
+	if err != nil {
+		writeHeldError(w, err)
+		return
 	}
+	writeJSON(w, map[string]string{"text": text})
 }
 
 // addHeld adds each task's held message to the list. A held message whose
@@ -294,8 +305,12 @@ func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
 		if h != nil {
 			f.Card, f.Question = h.Card(t.Entry.ID), h.Question(t.Entry.ID)
 		}
+		marked := read[i].Wait != nil && read[i].Wait.Card
+		if marked && f.Card != nil && read[i].Wait.Tool != f.Card.Tool {
+			// Another request took the place of the one the mark names.
+			out.Changed = true
+		}
 		if !owned {
-			marked := read[i].Wait != nil && read[i].Wait.Card
 			out.Changed = out.Changed || marked != (f.Card != nil)
 			if f.Card == nil {
 				f.Notice = marks.NoticeFor(t, read[i], s.handOff())

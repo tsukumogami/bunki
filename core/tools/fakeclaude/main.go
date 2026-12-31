@@ -38,6 +38,14 @@
 // nobody can read, takes effect, the program waits for a file named MayEnd in the
 // folder it runs in. The test writes it once its sends have answered: a send whose
 // process ends while its message is being written can't say whether it arrived.
+//
+// With --fake-script <file> among the launch's arguments the program does none of
+// this: it becomes /bin/sh running that file. A test that needs a session of its
+// own writes one as a plain file and starts this program, which was built before
+// any test ran. Were the script itself the program, its start could fail on Linux
+// with "text file busy": a child that another test starts while the script is
+// being written holds it open for writing until the child runs its own program.
+// Without a file to run, the program exits with status 6.
 package main
 
 import (
@@ -108,6 +116,9 @@ func main() {
 		fail(2, "unexpected arguments")
 	}
 	// The rest is the launch's, --fake-* flags of this program's among it.
+	if i := slices.Index(args, "--fake-script"); i >= 0 {
+		become(args[i+1:])
+	}
 	has := func(name string) bool { return slices.Contains(args, name) }
 	if has("--fake-ignore-term") {
 		signal.Ignore(syscall.SIGTERM)
@@ -138,6 +149,20 @@ func main() {
 	for has("--fake-ignore-close") {
 		time.Sleep(time.Hour)
 	}
+}
+
+// become replaces this process with a shell that runs the script rest starts with.
+func become(rest []string) {
+	if len(rest) == 0 {
+		fail(6, "--fake-script names no file")
+	}
+	if info, err := os.Stat(rest[0]); err != nil {
+		fail(6, "--fake-script: "+err.Error())
+	} else if !info.Mode().IsRegular() {
+		fail(6, "--fake-script: "+rest[0]+" isn't a file")
+	}
+	err := syscall.Exec("/bin/sh", []string{"/bin/sh", rest[0]}, os.Environ())
+	fail(6, "--fake-script: /bin/sh: "+err.Error())
 }
 
 // Chosen is the log's line for an answered question: what the person chose, by

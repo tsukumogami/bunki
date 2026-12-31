@@ -377,13 +377,16 @@ func TestNeedsOfTwentyTreesShowInTime(t *testing.T) {
 	}
 }
 
-// The entry has every field of koto's need, but for its age, and the need's content.
+// The entry has every field of koto's need, but for its age, the need's content
+// and the keys of the options the page may answer with.
 func TestNeedsEntry(t *testing.T) {
 	c := newSaying(t, "/ws:a", "/ws:b")
 	c.hold("anchor-s-b/000000000001", contentWith("Merge it"))
-	long := strings.Repeat("a long text ", 400)
+	// Long enough to be cut when it's shown, and under the 4,096 bytes koto takes
+	// an option's label in, so the option still gets its key.
+	long := strings.Repeat("a long text ", 200)
 	c.tell("s-a", fmt.Sprintf(`{"v":1,"unread":["x"],"items":[{"identity":"anchor-s-b/000000000001","question":%q,"need_kind":"review",`+
-		`"options":[{"label":%q,"meaning":%q}],"raised_by":"anchor-s-b","waiting_on":"person:owner","kind":"open","age_seconds":90}]}`, long, long, long))
+		`"options":[{"label":%q,"meaning":%q},{"label":"Do it another way","meaning":"m"}],"raised_by":"anchor-s-b","waiting_on":"person:owner","kind":"open","age_seconds":90}]}`, long, long, long))
 	c.working("/ws", "s-a", "s-b")
 	c.goes(2 * time.Second)
 	c.Loop.mu.Lock()
@@ -394,9 +397,12 @@ func TestNeedsEntry(t *testing.T) {
 		t.Fatalf("koto's answer has %d needs, want 1", len(answer.Needs))
 	}
 	of := answer.Needs[0]
+	offered := of
+	offered.Content = contentWith("Merge it")
+	choices := needs.Offer(offered).Choices
 	want := store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, Needs: []store.Need{{
 		Identity: of.Identity, NeedKind: pagedata.NeedReview, Text: of.Text, Shortened: true, FullText: of.FullText, NotifyText: of.NotifyText,
-		Choices: of.Choices, RaisedBy: store.NeedRaiser{Name: "anchor-s-b", ID: "d-b"}, RaisedAt: raised[of.Identity],
+		Choices: choices, RaisedBy: store.NeedRaiser{Name: "anchor-s-b", ID: "d-b"}, RaisedAt: raised[of.Identity],
 		Content: contentWith("Merge it"),
 	}}}
 	got, _ := c.needsOf("d-a")
@@ -404,7 +410,11 @@ func TestNeedsEntry(t *testing.T) {
 		t.Errorf("the entry is %+v, want %+v", got, want)
 	}
 	// A field that's empty here could be left out and never missed.
-	for _, v := range []reflect.Value{reflect.ValueOf(want.Needs[0]), reflect.ValueOf(of.Choices[0])} {
+	if !choices[1].OwnWords || choices[1].Key != "" {
+		t.Errorf("the option that needs the person's own words is %+v", choices[1])
+	}
+	choices[0].OwnWords = true
+	for _, v := range []reflect.Value{reflect.ValueOf(want.Needs[0]), reflect.ValueOf(choices[0])} {
 		for i := range v.NumField() {
 			if v.Field(i).IsZero() {
 				t.Errorf("the test's need has no %s", v.Type().Field(i).Name)
@@ -719,12 +729,15 @@ func TestTheLastWindowTakesItsAsksBack(t *testing.T) {
 		asks++
 		return func() bool { backs++; return true }
 	}
-	c.kotoHeld = func() int { return c.Loop.koto.out }
+	c.kotoHeld = func() int { return asks - backs }
 	c.working("/ws", "s-a")
 	c.stepWith("koto", 3*time.Second)
 	c.shows()
-	if k := &c.Loop.koto; asks != 1 || backs != 1 || k.out != 0 || k.needs.out != 0 {
-		t.Fatalf("%d asks and %d taken back, with %d out, %d of them for needs", asks, backs, k.out, k.needs.out)
+	c.Loop.mu.Lock()
+	out, forNeeds := c.Loop.koto.out, c.Loop.koto.needs.out
+	c.Loop.mu.Unlock()
+	if asks != 1 || backs != 1 || out != 0 || forNeeds != 0 {
+		t.Fatalf("%d asks and %d taken back, with %d out, %d of them for needs", asks, backs, out, forNeeds)
 	}
 	c.shows("/ws")
 	c.stepWith("koto", 2*Tick)
@@ -746,11 +759,13 @@ func TestATreeThatGoesTakesItsAskBack(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			c := newNeeding(t, "/ws:a", "/ws:b")
 			c.niwa.links["/ws"] = nil
+			var asks int
 			var backs []string
 			c.Loop.koto.Needs = func(_ context.Context, a kotorun.Anchor, _ int, _ func(Read[needs.Answer])) func() bool {
+				asks++
 				return func() bool { backs = append(backs, a.Arg()); return true }
 			}
-			c.kotoHeld = func() int { return c.Loop.koto.out }
+			c.kotoHeld = func() int { return asks - len(backs) }
 			c.working("/ws", "s-a", "s-b")
 			c.stepWith("koto", 3*time.Second)
 			c.niwa.set(func() { row.then(c) })
@@ -796,6 +811,111 @@ func TestFailedNeedsKeepTheLast(t *testing.T) {
 			return k != store.NeedsKey("d-a") && k != store.RaiserKey("d-a", "report-check")
 		}) {
 			t.Errorf("after %q %q changed", row.tells, keys)
+		}
+	}
+}
+
+// A question that waits on another session is in the tree's entry beside the
+// needs, with the id of the listed session it waits on. One that moves between
+// the person and a session moves with the next answer, and an answer koto left a
+// part of the tree out of moves the ones it names and keeps the ones it doesn't.
+// One koto lists as settled goes from both, a partial answer's too.
+func TestNeedsNameWhomAnotherQuestionWaitsOn(t *testing.T) {
+	c := newNeeding(t, "/ws:a", "/ws:b")
+	c.working("/ws", "s-a", "s-b")
+	one, two := need("report-check", 1, "one", 0), need("report-check", 2, "two", 0)
+	to := func(need, addressee string) string { return strings.Replace(need, "person:owner", addressee, 1) }
+	settled := func(need string) string {
+		return strings.Replace(need, `"kind":"open"`, `"kind":"settled-on-intent"`, 1)
+	}
+	for _, row := range []struct{ name, tells, want, elsewhere string }{
+		{"one for the person and one for a session", asks(one, to(two, "session:anchor-s-b")), "ok: one", "2 session anchor-s-b d-b"},
+		{"both for the person", asks(one, two), "ok: one two", ""},
+		{"partly read, one named for a session", partly(to(one, "anchor:anchor-s-b")), "ok, unread: two", "1 session anchor-s-b d-b"},
+		{"partly read, neither named", partly(), "ok, unread: two", "1 session anchor-s-b d-b"},
+		{"a failure", "", "unreadable, read failed: two", "1 session anchor-s-b d-b"},
+		{"back to the person", asks(one, two), "ok: one two", ""},
+		{"partly read, one named as settled", partly(settled(one)), "ok, unread: two", "1 settled"},
+		{"partly read, that one not named", partly(two), "ok, unread: two", "1 settled"},
+		{"open again, for a session", partly(to(one, "session:anchor-s-b")), "ok, unread: two", "1 session anchor-s-b d-b"},
+		{"for a session, then settled", partly(settled(to(one, "session:anchor-s-b"))), "ok, unread: two", "1 settled"},
+		{"partly read, back to the person", partly(one), "ok, unread: two one", ""},
+		{"partly read, settled again", partly(settled(one)), "ok, unread: two", "1 settled"},
+		{"partly read, open for the person again", partly(one), "ok, unread: two one", ""},
+		{"partly read, a need nobody named before", partly(need("report-check", 3, "three", 0)), "ok, unread: two one", ""},
+		{"both for the person once more", asks(one, two), "ok: one two", ""},
+		{"for a session that isn't listed", asks(one, to(two, "session:anchor-gone")), "ok: one", "2 session anchor-gone "},
+		{"for another person", asks(one, to(two, "person:someone")), "ok: one", "2 person someone "},
+		{"none", noNeeds, "ok:", ""},
+	} {
+		c.tell("s-a", row.tells)
+		c.goes(8 * time.Second)
+		c.wantNeeds(row.name, "d-a", row.want)
+		e, _ := c.needsOf("d-a")
+		var got []string
+		for _, q := range e.Elsewhere {
+			got = append(got, strings.Join([]string{q.Identity[len(q.Identity)-1:], q.WaitingOn.Kind, q.WaitingOn.Name, q.WaitingOn.ID}, " "))
+		}
+		for _, identity := range e.Settled {
+			got = append(got, identity[len(identity)-1:]+" settled")
+		}
+		if s := strings.Join(got, ", "); s != row.elsewhere {
+			t.Errorf("%s, the questions that aren't the person's are %q, want %q", row.name, s, row.elsewhere)
+		}
+	}
+}
+
+// Of needs taken over from a tree that joined another, one the new tree's
+// partial answer names for a session goes, and one it leaves out stays.
+func TestNeedsTakenOverMoveToASession(t *testing.T) {
+	one, two := need("report-check", 1, "one", 0), need("report-check", 2, "two", 0)
+	c, join := newJoining(t, "/ws:c")
+	c.tell("s-b", asks(one, two))
+	c.working("/ws", "s-a", "s-b", "s-c")
+	c.goes(6 * time.Second)
+	c.tell("s-a", partly(strings.Replace(one, "person:owner", "session:anchor-s-c", 1)))
+	join()
+	c.goes(8 * time.Second)
+	forC := func(when, want string) {
+		t.Helper()
+		c.wantNeeds(when, "d-a", want)
+		if e, _ := c.needsOf("d-a"); len(e.Elsewhere) != 1 || e.Elsewhere[0].WaitingOn.ID != "d-c" {
+			t.Errorf("%s, the questions for somebody else are %+v, want the one for d-c", when, e.Elsewhere)
+		}
+	}
+	forC("partly read", "ok, unread: two")
+	c.tell("s-a", partly())
+	c.goes(8 * time.Second)
+	forC("partly read, neither named", "ok, unread: two")
+	c.tell("s-a", partly(one))
+	c.goes(8 * time.Second)
+	c.wantNeeds("partly read, back to the person", "d-a", "ok, unread: one two")
+	if e, _ := c.needsOf("d-a"); len(e.Elsewhere) != 0 {
+		t.Errorf("back to the person, the questions for somebody else are %+v, want none", e.Elsewhere)
+	}
+}
+
+// A tree that took over nothing but questions that aren't the person's still has
+// an answer to keep when its own first read fails.
+func TestFailedReadKeepsATakenOverQuestion(t *testing.T) {
+	one := need("report-check", 1, "one", 0)
+	for _, row := range []struct {
+		name, tells        string
+		elsewhere, settled int
+	}{
+		{"for a session", strings.Replace(one, "person:owner", "session:anchor-s-c", 1), 1, 0},
+		{"settled", strings.Replace(one, `"kind":"open"`, `"kind":"settled-on-intent"`, 1), 0, 1},
+	} {
+		c, join := newJoining(t, "/ws:c")
+		c.tell("s-b", asks(row.tells))
+		c.working("/ws", "s-a", "s-b", "s-c")
+		c.goes(6 * time.Second)
+		c.tell("s-a", "")
+		join()
+		c.goes(8 * time.Second)
+		e, _ := c.needsOf("d-a")
+		if !e.ReadFailed || len(e.Elsewhere) != row.elsewhere || len(e.Settled) != row.settled {
+			t.Errorf("%s, after a failed read, read_failed is %t, elsewhere %+v and settled %q, want the one kept", row.name, e.ReadFailed, e.Elsewhere, e.Settled)
 		}
 	}
 }

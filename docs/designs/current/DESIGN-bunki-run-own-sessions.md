@@ -100,7 +100,8 @@ unasked. A bunki-core that is killed outright loses those.
 ### What the send route looks at, in order
 
 1. The mode "Send when the turn ends": the message goes into the store.
-2. A request is open: it's declined, and the message sent.
+2. A request is open: "Decline and send" declines it, and the message is sent.
+   Any other message goes into the store.
 3. "Interrupt and send" with nothing open: the turn is stopped, and the message
    sent.
 4. The session is working, or a plain send finds an earlier message still held:

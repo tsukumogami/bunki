@@ -241,12 +241,13 @@ func (h *hand) talk(ctx context.Context, path string) (pagedata.Conversation, er
 const (
 	now       = "now"
 	interrupt = "interrupt"
-	decline   = "decline"
 	atTurnEnd = "hold"
 
 	delivered = "delivered"
 	held      = "held"
 	refused   = "refused"
+	// declined is no result of bunki's own: see post.
+	declined = "declined"
 )
 
 // send has bunki-core send the session a message, or hold it for the end of
@@ -265,11 +266,40 @@ func (h *hand) send(ctx context.Context, text, mode string) fault {
 	}
 	h.niwa.journal.add(what, c)
 	h.sent = append(h.sent, text) // before the answer, which may not come
-	var answer struct {
-		Result string `json:"result"`
-		Reason string `json:"reason"`
+	return h.post(ctx, "/messages", map[string]string{"text": text, "mode": mode}, want)
+}
+
+// declineWith leaves text for the session and then has bunki-core send it,
+// declining request, as the page does with "Decline and send" under a message
+// that waits. bunki-core runs niwa retask for the second alone.
+func (h *hand) declineWith(ctx context.Context, request, text string) fault {
+	h.sent = append(h.sent, text)
+	if f := h.post(ctx, "/messages", map[string]string{"text": text, "mode": atTurnEnd}, held); f != "" {
+		return f
 	}
-	if err := h.task(ctx, http.MethodPost, "/messages", map[string]string{"text": text, "mode": mode}, &answer); err != nil {
+	message := ""
+	if f := h.until(ctx, h.lim.reply, "bunki doesn't show the message it holds", func() (bool, fault) {
+		e, err := h.entry(ctx)
+		if err == nil && e != nil && e.Held != nil && e.Held.State == pagedata.HeldWaiting && e.Held.Text == text {
+			message = e.Held.ID
+		}
+		return message != "", ""
+	}); f != "" {
+		return f
+	}
+	h.niwa.journal.add("bunki-core is asked to run", retaskCommand(h.session.id, text))
+	return h.post(ctx, "/held/"+url.PathEscape(message)+"/send", map[string]string{"mode": "decline", "request": request}, declined)
+}
+
+// post has bunki-core act on a message, and gives a fault when the answer isn't
+// want. declined is a delivery that also says the request ended as declined.
+func (h *hand) post(ctx context.Context, path string, body map[string]string, want string) fault {
+	var answer struct {
+		Result   string `json:"result"`
+		Reason   string `json:"reason"`
+		Declined bool   `json:"request_declined"`
+	}
+	if err := h.task(ctx, http.MethodPost, path, body, &answer); err != nil {
 		var status *statusError
 		if !errors.As(err, &status) {
 			h.unanswered = true
@@ -277,10 +307,14 @@ func (h *hand) send(ctx context.Context, text, mode string) fault {
 		return notSent
 	}
 	switch {
-	case answer.Result == want:
+	case answer.Result == want, want == declined && answer.Result == delivered && answer.Declined:
 		return ""
-	case mode == atTurnEnd: // bunki's own answer: niwa wasn't asked
+	case want == declined && answer.Result == delivered:
+		return "bunki sent the message but didn't say that the request was declined"
+	case want == held: // bunki's own answer: niwa wasn't asked
 		return notSent
+	case answer.Result == held && answer.Reason != "": // bunki's own answer: the session waits on the person
+		return h.refuse(messageRefused, refusal{Reason: answer.Reason})
 	case answer.Result == held: // niwa answered that the session is busy, and bunki kept the message
 		return h.refuse(messageRefused, refusal{Reason: "busy"})
 	case answer.Result == refused:

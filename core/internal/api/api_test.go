@@ -221,6 +221,10 @@ func (c *conversations) CallsWithLater(_ context.Context, _ tasks.Task, _ pageda
 	return calls, nil
 }
 
+func (*conversations) CallText(_ context.Context, _ tasks.Task, p transcript.CallPlace) (pagedata.CallText, transcript.CallPlace) {
+	return pagedata.CallText{Status: pagedata.CallTextNotInRecord}, p
+}
+
 func get(t *testing.T, h http.Handler, method, path string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	return send(t, h, method, path, "", headers)
@@ -269,6 +273,13 @@ func TestGuard(t *testing.T) {
 		{"api without the credential", "GET", "/api/tasks", none, 403, guard.ReasonCredential},
 		{"api with a wrong credential", "GET", "/api/tasks", map[string]string{guard.CredentialHeader: "nope"}, 403, guard.ReasonCredential},
 		{"conversation without the credential", "GET", "/api/tasks/d1/conversation", none, 403, guard.ReasonCredential},
+		{"call without the credential", "GET", "/api/tasks/d1/calls/0123456789abcdef", none, 403, guard.ReasonCredential},
+		{"call for another host", "GET", "/api/tasks/d1/calls/0123456789abcdef", map[string]string{"Host": "evil.example:7471"}, 403, guard.ReasonHost},
+		{"call from another origin", "GET", "/api/tasks/d1/calls/0123456789abcdef", map[string]string{"Origin": "http://evil.example"}, 403, guard.ReasonOrigin},
+		{"call", "GET", "/api/tasks/d1/calls/0123456789abcdef", nil, 200, ""},
+		{"call of an unknown task", "GET", "/api/tasks/nope/calls/0123456789abcdef", nil, 404, ""},
+		{"call that's no id", "GET", "/api/tasks/d1/calls/..%2F..%2Fetc", nil, 400, ""},
+		{"call of an agent with none to read", "GET", "/api/tasks/d1/calls/0123456789abcdef?agent=a1", nil, 404, ""},
 		{"wrong host", "GET", "/", map[string]string{"Host": "localhost:7471"}, 403, guard.ReasonHost},
 		{"rebinding host", "GET", "/api/tasks", map[string]string{"Host": "evil.example:7471"}, 403, guard.ReasonHost},
 		{"other origin", "GET", "/api/tasks", map[string]string{"Origin": "http://evil.example"}, 403, guard.ReasonOrigin},
@@ -854,16 +865,19 @@ func TestSendToAGoneSessionIsRefused(t *testing.T) {
 			}
 		})
 	}
-	for _, mark := range []string{pagedata.MarkNotRunning, pagedata.MarkWaiting} {
-		t.Run(mark+" now", func(t *testing.T) {
-			srv, m, _ := newServer(t, mark)
-			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"now"}`, acting)
+	for _, c := range []struct {
+		mark, mode, result string
+		calls              int
+	}{{pagedata.MarkNotRunning, "now", "delivered", 1}, {pagedata.MarkWaiting, "decline", "held", 0}} {
+		t.Run(c.mark+" "+c.mode, func(t *testing.T) {
+			srv, m, _ := newServer(t, c.mark)
+			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"`+c.mode+`"}`, acting)
 			var got ActResult
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Result != "delivered" || len(m.calls) != 1 {
-				t.Fatalf("answer %s, retask calls %q; want one delivered retask", rec.Body.String(), m.calls)
+			if got.Result != c.result || len(m.calls) != c.calls {
+				t.Fatalf("answer %s, retask calls %q; want %s with %d", rec.Body.String(), m.calls, c.result, c.calls)
 			}
 		})
 	}

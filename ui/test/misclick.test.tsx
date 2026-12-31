@@ -14,7 +14,7 @@ import { act, type ComponentProps } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import type { Card, Item, Need, Question, TaskEntry } from "../src/types";
+import type { Card, Held, Item, Need, Question, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, FakeNode, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -87,6 +87,8 @@ for (const how of ["addEventListener", "removeEventListener"] as const) {
 
 const WS = "/work/ws";
 const VIEW_HEIGHT = 900;
+// STRIP is the height of the strip over a low window's lower edge.
+const STRIP = 40;
 const MEANT = "takes nothing that was meant for what was there before";
 // AT_ONCE is a click or a key press already on its way as the page changes,
 // and LATER one the person makes after seeing it.
@@ -102,6 +104,10 @@ const BUTTONS: ButtonName[] = ["Allow once", "Deny"];
 // Where Layout puts the two buttons of a card, across.
 const ACROSS: Record<ButtonName, number> = { "Allow once": 50, Deny: 158 };
 
+// STACK is how far a card's second button is under the first, when they stand
+// one over the other: a button and the gap.
+const STACK = 38;
+
 interface Rect {
   top: number;
   bottom: number;
@@ -109,61 +115,189 @@ interface Rect {
   right: number;
 }
 
-const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button"]);
+const BLOCKS = new Set(["main", "section", "div", "header", "form", "fieldset", "ul", "ol", "li", "p", "pre", "h1", "h2", "h3", "label", "legend", "textarea", "button", "aside"]);
 const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
+// HEAD is the height of a conversation's header, its two lines in their padding.
+const HEAD = 63;
 
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of
-// what the region holds, so a page that gets shorter is scrolled back. A
+// what the region holds, so a page that gets shorter is scrolled back. The
+// region is the main area, or a conversation's column when one shows: the
+// conversation takes the height the main area has left, the column what the
+// conversation's top and the message box leave of that, and what the column
+// holds stands at its lower end when it's shorter. A
 // card's two buttons sit side by side, a question's Send answer and Dismiss
 // where Allow once and Deny do. below is the room under a card's buttons,
 // and wrapped how many more lines a card's text takes while the page's fonts
 // aren't there yet, or in a narrower window. noticed is how much taller than
 // one line the "Started" notice is, and aside how far to the right of their
-// places a card's buttons are. taller is how many pixels an element gained in
-// height with no change to what's in it.
+// places a card's buttons are. stacked is a column so narrow that a card's
+// second button stands under the first. taller is how many pixels an element gained in
+// height with no change to what's in it. under is the height of what stands
+// under the cards in a conversation's column, as a question does under a
+// permission card: without it the column's end is right under the last card's
+// buttons, and no scroll leaves them in view. What stands under the column gets
+// a line shorter for each line a text takes more, so the lower edge the buttons
+// keep to moves as far as buttons do on a page that keeps to its top. low is a
+// low window, view pixels high, where the conversation scrolls as one, the message
+// box included, and the button to the newest end stands on a strip over the whole
+// lower edge.
 class Layout {
+  under = 0;
   below = 16;
   wrapped = 0;
   noticed = 0;
   aside = 0;
+  stacked = false;
+  // lidEnd is the right end of the button to the newest end, which stands over the
+  // column's lower edge, clear of a card's buttons unless a test moves it.
+  lidEnd = 800;
+  low = false;
+  view = VIEW_HEIGHT;
   readonly taller = new Map<FakeElement, number>();
-  private at = 0;
+  private readonly at = new Map<FakeElement, number>();
+  // worked is what one question about a place has worked out so far. A height is
+  // asked for many times on the way, by what's in the box and by what's around it.
+  private worked: { heights: Map<FakeElement, number>; rects: Map<FakeElement, Rect> } | null = null;
 
-  constructor(readonly region: FakeElement) {
+  constructor(readonly main: FakeElement) {
     const layout = this;
-    Object.defineProperty(region, "scrollTop", {
+    this.scrolls(main);
+    Reflect.set(globalThis, "getComputedStyle", (el: FakeElement) => ({
+      overflowY: layout.low && !el.hasClass("conversation") ? "visible" : "auto",
+      scrollPaddingBottom: layout.low ? `${STRIP}px` : "auto",
+    }));
+    const measured = (get: (el: FakeElement) => unknown) => ({
       configurable: true,
-      get: () => (layout.at = layout.within(layout.at)),
-      set(v: number) {
-        layout.at = layout.within(v);
+      get(this: FakeElement) {
+        return get(this);
       },
     });
-    const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => Rect };
-    proto.getBoundingClientRect = function () {
-      return layout.rect(this);
-    };
+    Object.defineProperties(FakeElement.prototype, {
+      getBoundingClientRect: {
+        configurable: true,
+        value(this: FakeElement) {
+          void layout.region;
+          return layout.rect(this);
+        },
+      },
+      clientHeight: measured((el) => layout.shown(el)),
+      // A narrower window stacks a card's buttons. Lines that wrap don't change
+      // the width here: the page would keep the item being read, or a card, in
+      // its place then, and the cases that wrap lines are about a card that moves.
+      clientWidth: measured(() => (layout.stacked ? 600 : 800)),
+      scrollHeight: measured((el) => Math.max(layout.shown(el), layout.held(el))),
+    });
   }
 
   remove(): void {
-    delete (FakeElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+    Reflect.deleteProperty(globalThis, "getComputedStyle");
+    for (const name of ["getBoundingClientRect", "clientHeight", "clientWidth", "scrollHeight"]) {
+      Reflect.deleteProperty(FakeElement.prototype, name);
+    }
+  }
+
+  // region is what scrolls.
+  get region(): FakeElement {
+    const column = elements(this.main).find((e) => e.hasClass("conversation-column"));
+    if (column === undefined) {
+      return this.main;
+    }
+    const whole = elements(this.main).find((e) => e.hasClass("conversation")) as FakeElement;
+    for (const el of [column, whole]) {
+      if (!this.at.has(el)) {
+        this.scrolls(el);
+      }
+    }
+    return this.low ? whole : column;
+  }
+
+  // seen is where what can be seen of the region ends.
+  get seen(): number {
+    return this.rect(this.region).bottom - (this.low ? STRIP : 0);
+  }
+
+  // newest is how far the region is scrolled with its newest end in view: the
+  // top of the Waiting screen, and in a conversation the last card at the column's
+  // lower edge.
+  get newest(): number {
+    const { region } = this;
+    if (this.low && region !== this.main) {
+      const foot = this.blocks(region).find((e) => e.hasClass("conversation-foot")) as FakeElement;
+      return Math.max(0, this.held(region) - this.height(foot) - this.shown(region) - this.under);
+    }
+    return region === this.main ? 0 : Math.max(0, this.held(region) - this.shown(region) - this.under);
+  }
+
+  private scrolls(el: FakeElement): void {
+    this.at.set(el, el.scrollTop);
+    const within = (v: number) => Math.max(0, Math.min(v, this.held(el) - this.shown(el)));
+    Object.defineProperty(el, "scrollTop", {
+      configurable: true,
+      get: () => {
+        const now = within(this.at.get(el) ?? 0);
+        this.at.set(el, now);
+        return now;
+      },
+      set: (v: number) => {
+        this.at.set(el, within(v));
+      },
+    });
+  }
+
+  // shown is the height an element takes on the screen, and held that of what
+  // it holds.
+  private shown(el: FakeElement): number {
+    const { top, bottom } = this.rect(el);
+    return bottom - top;
+  }
+
+  private held(el: FakeElement): number {
+    // A low window's conversation has room for the strip after the box.
+    const strip = this.low && el.hasClass("conversation") ? STRIP : 0;
+    return this.blocks(el).reduce((sum, c) => sum + this.height(c), strip);
+  }
+
+  // left is the height a box of a set height has left for one of its blocks.
+  private left(box: FakeElement, height: number, el: FakeElement): number {
+    return Math.max(100, height - this.blocks(box).reduce((sum, c) => sum + (c === el ? 0 : this.height(c)), 0));
   }
 
   // over is the height of the setup band, which stands above the region and
   // takes its room.
   private over(): number {
-    return elements(this.region.parentNode as FakeElement).some((e) => e.hasClass("setup-band")) ? 40 : 0;
-  }
-
-  private within(at: number): number {
-    return Math.max(0, Math.min(at, this.height(this.region) - (VIEW_HEIGHT - this.over())));
+    return elements(this.main.parentNode as FakeElement).some((e) => e.hasClass("setup-band")) ? 40 : 0;
   }
 
   private blocks(el: FakeElement): FakeElement[] {
     return el.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && BLOCKS.has(c.localName));
   }
 
+  // once works out what's asked of an element, or gives what the same question has
+  // worked out already. Nothing is kept for the next question, before which the
+  // page or a test can have changed anything.
+  private once<K extends "heights" | "rects", V>(kind: K, el: FakeElement, work: () => V): V {
+    const first = this.worked === null;
+    this.worked ??= { heights: new Map(), rects: new Map() };
+    const known = this.worked[kind] as Map<FakeElement, unknown>;
+    try {
+      if (!known.has(el)) {
+        known.set(el, work());
+      }
+      return known.get(el) as V;
+    } finally {
+      if (first) {
+        this.worked = null;
+      }
+    }
+  }
+
   height(el: FakeElement): number {
+    return this.once("heights", el, () => this.heightOf(el));
+  }
+
+  private heightOf(el: FakeElement): number {
     if (el.hasAttribute("hidden")) {
       return 0;
     }
@@ -171,7 +305,32 @@ class Layout {
     if (leaf !== undefined) {
       return leaf;
     }
-    // The room the page leaves above a card is an empty box of a set height.
+    if (el.hasClass("conversation-head")) {
+      return HEAD;
+    }
+    if (el.hasClass("conversation") && el.parentNode === this.main) {
+      return this.left(this.main, this.view - this.over(), el);
+    }
+    if (this.low && (el.hasClass("conversation-view") || el.hasClass("conversation-column"))) {
+      // A short conversation's column takes up the room that's left.
+      const view = el.hasClass("conversation-view") ? el : (el.parentNode as FakeElement);
+      const section = view.parentNode as FakeElement;
+      const others = this.blocks(section).reduce((sum, c) => sum + (c === view ? 0 : this.height(c)), STRIP);
+      return Math.max(this.held(el), this.height(section) - others);
+    }
+    if (el.hasClass("conversation-view")) {
+      const box = el.parentNode as FakeElement;
+      return this.left(box, this.height(box), el);
+    }
+    if (el.hasClass("conversation-column")) {
+      return this.height(el.parentNode as FakeElement);
+    }
+    // The button to the newest end lies over the column.
+    if (el.hasClass("to-newest")) {
+      return 0;
+    }
+    // The room the page leaves over or under a card is an empty box of a set
+    // height.
     if (el.childNodes.length === 0 && el.localName === "div") {
       return Number.parseFloat(el.style.height ?? "") || 0;
     }
@@ -179,34 +338,65 @@ class Layout {
       return 20 * (el.textContent.split("\n").length + this.wrapped);
     }
     if (el.hasClass("actions") || el.hasClass("question-actions")) {
-      return 30;
+      return this.stacked ? 30 + STACK * (this.blocks(el).length - 1) : 30;
     }
-    if (el.parentNode === this.region && el.textContent.startsWith("Started.")) {
+    if (el.parentNode === this.main && el.textContent.startsWith("Started.")) {
       return 24 + this.noticed;
+    }
+    if (el.hasClass("held-when")) {
+      return 30;
     }
     const inside = this.blocks(el);
     const own = inside.length === 0 ? 24 : inside.reduce((sum, c) => sum + this.height(c), 0);
-    return own + (el.hasClass("permission-card") ? this.below : 0) + (this.taller.get(el) ?? 0);
+    const more = el.hasClass("permission-card") ? this.below : el.hasClass("conversation-flow") ? this.under : el.hasClass("conversation-foot") ? -20 * this.wrapped : 0;
+    return own + more + (this.taller.get(el) ?? 0);
   }
 
   rect(el: FakeElement): Rect {
-    if (el === this.region) {
-      return { top: this.over(), bottom: VIEW_HEIGHT, left: 0, right: 800 };
+    return this.once("rects", el, () => this.rectOf(el));
+  }
+
+  private rectOf(el: FakeElement): Rect {
+    if (el === this.main) {
+      return { top: this.over(), bottom: this.view, left: 0, right: 800 };
     }
     const parent = el.parentNode;
-    if (!(parent instanceof FakeElement) || !this.region.contains(el)) {
+    if (!(parent instanceof FakeElement) || !this.main.contains(el)) {
       return { top: -9999, bottom: -9999, left: -9999, right: -9999 };
     }
     const outer = this.rect(parent);
+    // The held message's buttons stand where a card's do, across, with the words
+    // before them out of the way.
+    if (parent.hasClass("held-buttons")) {
+      const left = el.textContent === "Withdraw" ? 108 : 0;
+      return { ...outer, left, right: left + 100 };
+    }
+    if (parent.hasClass("held-when")) {
+      return el.localName === "p" ? { ...outer, left: 300 } : { ...outer, right: 300 };
+    }
     if (!BLOCKS.has(el.localName)) {
       return outer;
     }
+    if (el.hasClass("to-newest")) {
+      return this.low ? { ...outer, top: outer.bottom - STRIP } : { ...outer, top: outer.bottom - 8, bottom: outer.bottom - 8 };
+    }
+    if (parent.hasClass("to-newest")) {
+      const width = el.textContent === "Newest messages" ? 152 : 129;
+      const top = this.low ? outer.top + 4 : outer.top - 32;
+      return { top, bottom: top + 32, left: this.lidEnd - width, right: this.lidEnd };
+    }
     const siblings = this.blocks(parent);
     if (parent.hasClass("actions") || parent.hasClass("question-actions")) {
-      const left = 108 * siblings.indexOf(el) + this.aside;
-      return { top: outer.top, bottom: outer.top + 30, left, right: left + 100 };
+      const nth = siblings.indexOf(el);
+      const left = (this.stacked ? 0 : 108 * nth) + this.aside;
+      const top = outer.top + (this.stacked ? STACK * nth : 0);
+      return { top, bottom: top + 30, left, right: left + 100 };
     }
-    let top = outer.top - (parent === this.region ? this.region.scrollTop : 0);
+    let top = outer.top;
+    if (this.at.has(parent)) {
+      top += parent.hasClass("conversation-column") ? Math.max(0, outer.bottom - outer.top - this.held(parent)) : 0;
+      top -= parent.scrollTop;
+    }
     for (const s of siblings.slice(0, siblings.indexOf(el))) {
       top += this.height(s);
     }
@@ -215,10 +405,21 @@ class Layout {
 
   // hit is the innermost element at a point.
   hit(x: number, y: number): FakeElement {
-    let found = this.region;
+    let found = this.main;
     for (;;) {
+      // The button to the newest end lies over all else in the region, and on a low
+      // window its strip does.
+      const strip = this.low && found.hasClass("conversation") ? this.blocks(found).find((e) => e.hasClass("to-newest")) : undefined;
+      if (strip !== undefined && y >= this.rect(strip).top) {
+        found = strip;
+      }
+      const lid = found.hasClass("conversation-column") || found === strip ? elements(found).find((e) => e.localName === "button" && (e.parentNode as FakeElement).hasClass("to-newest")) : undefined;
+      const over = lid === undefined ? undefined : this.rect(lid);
+      if (lid !== undefined && over !== undefined && x >= over.left && x < over.right && y >= over.top && y < over.bottom) {
+        return lid;
+      }
       const next = found.childNodes.find((c): c is FakeElement => {
-        if (!(c instanceof FakeElement) || c.hasAttribute("hidden") || (!BLOCKS.has(c.localName) && c.localName !== "a")) {
+        if (!(c instanceof FakeElement) || c.hasAttribute("hidden") || (!BLOCKS.has(c.localName) && c.localName !== "a" && !c.hasClass("held-buttons"))) {
           return false;
         }
         const r = this.rect(c);
@@ -244,6 +445,8 @@ class FakeCore {
   // answers are the answers the page posted to permission requests and
   // questions.
   answers: string[] = [];
+  // sent are the messages the page posted, each with how it should go.
+  sent: string[] = [];
   workspaces: unknown = {};
   // starts is the session a start gives, listed from then on.
   starts: TaskEntry | null = null;
@@ -252,6 +455,15 @@ class FakeCore {
     if ((init?.method ?? "GET") === "POST" && input.includes("/requests/")) {
       this.answers.push(`${input.split("/").pop() ?? ""} ${String(init?.body)}`);
       return reply(200, { applied: true });
+    }
+    if (init?.method === "POST" && input.endsWith("/messages")) {
+      this.sent.push(String(init.body));
+      return reply(200, { result: "held", declined: [] });
+    }
+    // A held message, sent at once or taken back.
+    if (init?.method === "DELETE" || (init?.method === "POST" && input.endsWith("/send"))) {
+      this.sent.push([init.method, input, init.body].filter((part) => part !== undefined).join(" "));
+      return reply(200, init.method === "DELETE" ? { text: "" } : { result: "held", reason: "waiting", declined: [] });
     }
     if (input === "/api/tasks" && init?.method === "POST" && this.starts !== null) {
       this.tasks = [...this.tasks, this.starts];
@@ -337,7 +549,7 @@ class Page {
   middle(el: FakeElement, x: number): Point {
     const r = this.layout.rect(el);
     const y = (r.top + r.bottom) / 2;
-    assert.ok(y > 0 && y < VIEW_HEIGHT, `${el.localName} is in view, not at ${y}`);
+    assert.ok(y > 0 && y < this.layout.view, `${el.localName} is in view, not at ${y}`);
     return { x, y };
   }
 
@@ -384,8 +596,14 @@ class Page {
     await this.send(el, ["click"], {});
   }
 
-  async scrollTo(top: number): Promise<void> {
-    this.layout.region.scrollTop = top;
+  // scrollTo turns the wheel until the region is by pixels further down than
+  // its newest end, and turned turns it by pixels.
+  async scrollTo(by: number): Promise<void> {
+    await this.turned(this.layout.newest + by - this.layout.region.scrollTop);
+  }
+
+  async turned(by: number): Promise<void> {
+    this.layout.region.scrollTop += by;
     await this.send(this.layout.region, ["wheel", "scroll"], {});
   }
 
@@ -567,9 +785,12 @@ class Page {
     await settle();
   }
 
-  // room is the room the card has above it.
-  room(): number {
-    return this.layout.height(this.all((e) => e.hasClass("card-room"), "room above the card"));
+  // room is the room the card has above it or, at a conversation's end, under
+  // it: the page's only card, or the one that holds the element given.
+  room(within?: FakeElement): number {
+    const of = (e: FakeElement) => within === undefined || (e.parentNode as FakeElement).contains(within);
+    const under = this.find((e) => e.hasClass("card-room-below") && of(e));
+    return [this.all((e) => e.hasClass("card-room") && of(e), "room above the card"), ...under].reduce((sum, e) => sum + this.layout.height(e), 0);
   }
 
   // refresh is the page's 5-second read, which brings what the core has now,
@@ -582,10 +803,30 @@ class Page {
     await settle();
   }
 
+  // midway opens a conversation and scrolls it so that something is left under
+  // what waits on the person. The page then keeps what's being read in place,
+  // and a card that gets taller moves its buttons down, as on the Waiting screen.
+  async midway(id: string): Promise<void> {
+    this.layout.under = 400;
+    await this.select(id);
+    await this.scrollTo(100);
+  }
+
   async select(id: string): Promise<void> {
     const row = this.find((e) => e.localName === "button" && e.childNodes.some((c) => c instanceof FakeElement && c.hasClass("task-name") && c.textContent === id))[0];
     assert.ok(row, `the rail lists ${id}`);
     await this.press(row);
+    this.now += LATER;
+  }
+
+  // show opens one of the two places a card shows in.
+  async show(view: string): Promise<void> {
+    if (view === "conversation") {
+      return this.select("asks");
+    }
+    assert.equal(view, "Waiting screen");
+    await this.press(this.all((e) => e.hasClass("rail-waiting"), "count"));
+    this.all((e) => e.hasClass("waiting-screen"), view);
     this.now += LATER;
   }
 }
@@ -646,81 +887,153 @@ interface Place {
   items: number;
   scroll: number;
   target: (page: Page) => FakeElement;
+  // typed is what the message box holds by then.
+  typed?: string;
   // tries are the cards that arrive there: their lines, and the room under
   // their buttons.
   tries: { lines: number; below: number }[];
 }
 
-function optionNamed(name: string): (page: Page) => FakeElement {
-  return (page) => page.all((e) => e.localName === "label" && e.textContent.trim() === name, `option ${name}`);
+// inBox is a button of the message box, by its class.
+function inBox(name: string): (page: Page) => FakeElement {
+  return (page) => page.all((e) => e.localName === "button" && e.hasClass(name), name);
 }
 
-const NEWEST_LINK = (page: Page) => page.find((e) => e.localName === "a")[0] as FakeElement;
+// linkFrom is the link in the message n above the newest.
+const linkFrom = (n: number) => (page: Page) => page.find((e) => e.localName === "a").at(-1 - n) as FakeElement;
+const NEWEST_LINK = linkFrom(0);
 const SHORT_CARDS = range(1, 8, 1).map((lines) => ({ lines, below: 16 }));
 const ROOM_BELOW = range(0, 240, 20).map((below) => ({ lines: 4, below }));
 
+// A card arrives at the conversation's end here, where its buttons stand at the
+// column's lower edge whatever its height: none of them comes under the pointer
+// in these places, with or without the guard. IN_THE_WAY has the places where
+// one does.
 const PLACES: Place[] = [
   { name: "a link in the newest message, short conversation", mark: {}, items: 1, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
   { name: "a link in the newest message, long conversation", mark: {}, items: 12, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
-  { name: "Send when the turn ends, scrolled", mark: {}, items: 12, scroll: 60, target: optionNamed("Send when the turn ends"), tries: ROOM_BELOW },
-  { name: "Interrupt and send, scrolled", mark: {}, items: 12, scroll: 60, target: optionNamed("Interrupt and send"), tries: ROOM_BELOW },
+  { name: "the arrow that sends", mark: {}, items: 12, scroll: 0, target: inBox("message-send"), typed: "carry on", tries: ROOM_BELOW },
   {
-    name: "the message text field, scrolled, with the session waiting for the person",
+    name: "the message text field, with the session waiting for the person",
     mark: { mark: "waiting", wait: { kind: "permission", card: false } },
     items: 12,
-    scroll: 60,
+    scroll: 0,
     target: (page) => page.all((e) => e.getAttribute("id") === "message-text", "message text field"),
     tries: ROOM_BELOW,
   },
 ];
 
+// Here the room under a card's buttons brings them up to the pointer.
+const IN_THE_WAY: Place[] = [1, 2].map((n) => ({ name: `the link in message ${n + 1} from the newest`, mark: {}, items: 12, scroll: 0, target: linkFrom(n), tries: ROOM_BELOW }));
+
 for (const place of PLACES) {
   for (const name of BUTTONS) {
-    test(`a card arriving with the pointer on ${place.name}: ${name} ${MEANT}`, async (t) => {
-      for (const { lines, below } of place.tries) {
-        const core = new FakeCore();
-        core.tasks = [task("alpha", 0, place.mark)];
-        core.items.set("alpha", messages(place.items));
-        await withPage(t, core, async (page) => {
-          page.layout.below = below;
-          await page.select("alpha");
-          await page.scrollTo(place.scroll);
-          const at = page.middle(place.target(page), ACROSS[name]);
-          await page.point(at);
+    test(`a card arriving at the end with the pointer on ${place.name}: ${name} doesn't come there and ${MEANT}`, async (t) => {
+      await arrives(t, place, name);
+    });
+  }
+}
 
-          core.tasks = [task("alpha", 0, PERMISSION)];
-          core.cards.set("alpha", card("r1", lines));
-          await page.refresh();
-          page.button(name);
-          const where = `a card of ${lines} lines with ${below} pixels under its buttons ${MEANT}`;
-          page.now += AT_ONCE;
-          await page.clickAt(at);
-          assert.deepEqual(core.answers, [], `${where}, clicked at once`);
-          page.now += LATER;
-          if (page.find((e) => e.hasClass("permission-card")).length === 1) {
-            await page.clickAt(at);
-            assert.deepEqual(core.answers, [], `${where}, clicked later without moving the pointer`);
-          }
-        });
+for (const place of IN_THE_WAY) {
+  for (const name of BUTTONS) {
+    test(`a card whose buttons would come under the pointer on ${place.name}: ${name} ${MEANT}`, async (t) => {
+      await arrives(t, place, name);
+    });
+  }
+}
+
+// fill types a text into the message box, if there's one to type.
+async function fill(page: Page, text: string | undefined): Promise<void> {
+  if (text === undefined) {
+    return;
+  }
+  const field = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+  Reflect.set(field, "value", text);
+  await act(async () => {
+    field.dispatchEvent(new FakeEvent("input"));
+  });
+  page.now += LATER;
+}
+
+async function arrives(t: TestContext, place: Place, name: ButtonName): Promise<void> {
+  for (const { lines, below } of place.tries) {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, place.mark)];
+    core.items.set("alpha", messages(place.items));
+    await withPage(t, core, async (page) => {
+      page.layout.below = below;
+      await page.select("alpha");
+      await page.scrollTo(place.scroll);
+      await fill(page, place.typed);
+      const at = page.middle(place.target(page), ACROSS[name]);
+      await page.point(at);
+
+      core.tasks = [task("alpha", 0, PERMISSION)];
+      core.cards.set("alpha", card("r1", lines));
+      await page.refresh();
+      page.button(name);
+      const where = `a card of ${lines} lines with ${below} pixels under its buttons ${MEANT}`;
+      page.now += AT_ONCE;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], `${where}, clicked at once`);
+      page.now += LATER;
+      if (page.find((e) => e.hasClass("permission-card")).length === 1) {
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `${where}, clicked later without moving the pointer`);
       }
     });
   }
 }
 
-// homeCore lists a session that is asking for permission above one with a
+// waitingCore lists a session that is asking for permission above one with a
 // question, both waiting on the person.
-function homeCore(): FakeCore {
+function waitingCore(): FakeCore {
   const core = new FakeCore();
   core.tasks = [task("asks", 9, PERMISSION), task("other", 1, { mark: "waiting", wait: { kind: "question", card: false } })];
   return core;
 }
 
+// longAgo is a question asks put long before any request, so its card is above
+// the other's.
+const longAgo = (id: string): Need[] =>
+  id !== "asks" ? [] : [{ identity: "q1", need_kind: "ask", text: "Which one?", shortened: false, notify_text: "Which one?", choices: [], age_seconds: 1e8, raised_by: { name: "anchor-asks", task_id: "asks" } }];
+
+// On the Waiting screen, which scrolls whole and has no conversation, a request
+// that arrives in the first card moves the one under it down.
 for (const name of BUTTONS) {
-  test(`a card arriving in the home view with the pointer on another session's entry: ${name} ${MEANT}`, async (t) => {
+  test(`a card arriving at the top of the Waiting screen with the pointer on another card's button: ${name} of either ${MEANT}`, async (t) => {
     for (const lines of range(1, 8, 1)) {
-      const core = homeCore();
+      const core = waitingCore();
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 6));
       await withPage(t, core, async (page) => {
-        const at = page.middle(page.find((e) => e.hasClass("home-entry"))[1] as FakeElement, ACROSS[name]);
+        await page.press(page.all((e) => e.hasClass("rail-waiting"), "count"));
+        page.now += LATER;
+        page.all((e) => e.hasClass("waiting-screen"), "Waiting screen");
+        const button = page.button(name);
+        const at = page.middle(button, ACROSS[name]);
+        await page.point(at);
+        core.cards.set("asks", card("r2", lines));
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("permission-card")).length, 2, "both cards show");
+        assert.ok(page.layout.rect(button).top > at.y, "the card that was there moved down");
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `a card of ${lines} lines above it`);
+      }, longAgo);
+    }
+  });
+}
+
+for (const name of BUTTONS) {
+  test(`a card arriving on the Waiting screen with the pointer on another session's name: ${name} ${MEANT}`, async (t) => {
+    for (const lines of range(1, 8, 1)) {
+      const core = waitingCore();
+      await withPage(t, core, async (page) => {
+        await page.show("Waiting screen");
+        const at = page.middle(page.find((e) => e.hasClass("waiting-card-heading"))[1] as FakeElement, ACROSS[name]);
         await page.point(at);
         core.cards.set("asks", card("r1", lines));
         await page.refresh();
@@ -729,20 +1042,21 @@ for (const name of BUTTONS) {
         await page.clickAt(at);
         assert.deepEqual(core.answers, [], `a card of ${lines} lines ${MEANT}, clicked at once`);
         page.now += LATER;
-        if (page.find((e) => e.hasClass("home")).length === 1) {
+        if (page.find((e) => e.hasClass("waiting-screen")).length === 1) {
           await page.clickAt(at);
           assert.deepEqual(core.answers, [], `a card of ${lines} lines ${MEANT}, clicked later without moving the pointer`);
         }
-      });
+      }, longAgo);
     }
   });
 
-  test(`a second click where the home view's first card was: ${name} of the card that moves up ${MEANT}`, async (t) => {
-    const core = homeCore();
+  test(`a second click where the Waiting screen's first card was: ${name} of the card that moves up ${MEANT}`, async (t) => {
+    const core = waitingCore();
     core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
     core.cards.set("asks", card("r1", 2));
     core.cards.set("other", card("r2", 2));
     await withPage(t, core, async (page) => {
+      await page.show("Waiting screen");
       page.now += LATER;
       const at = page.middle(page.find((e) => e.localName === "button" && e.textContent === name)[0] as FakeElement, ACROSS[name]);
       core.tasks = [task("asks", 9), task("other", 1, PERMISSION)];
@@ -759,13 +1073,34 @@ for (const name of BUTTONS) {
     });
   });
 
-  for (const view of ["conversation", "home view"]) {
-    test(`a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later`, async (t) => {
-      const core = homeCore();
+  test(`a card arriving above others with the pointer on a button further down: ${name} ${MEANT}`, async (t) => {
+    for (const lines of range(1, 8, 1)) {
+      const core = waitingCore();
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 5, PERMISSION), task("last", 1, PERMISSION)];
+      core.cards.set("other", card("r2", 2));
+      core.cards.set("last", card("r3", 2));
       await withPage(t, core, async (page) => {
-        if (view === "conversation") {
-          await page.select("asks");
-        }
+        await page.show("Waiting screen");
+        const buttons = () => page.find((e) => e.localName === "button" && e.textContent === name);
+        assert.equal(buttons().length, 2);
+        page.now += LATER;
+        const at = page.middle(buttons()[1] as FakeElement, ACROSS[name]);
+        await page.point(at);
+        core.cards.set("asks", card("r1", lines));
+        await page.refresh();
+        assert.equal(buttons().length, 3, "the new card is there");
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `with a card of ${lines} lines arrived, no card's ${name} ${MEANT}, clicked at once`);
+      }, longAgo);
+    }
+  });
+
+  for (const view of ["conversation", "Waiting screen"]) {
+    test(`a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later`, async (t) => {
+      const core = waitingCore();
+      await withPage(t, core, async (page) => {
+        await page.show(view);
         core.cards.set("asks", card("r1", 3));
         await page.refresh();
         // Tab, pressed for the control that was next, reached the card's
@@ -810,7 +1145,7 @@ for (const name of BUTTONS) {
   });
 
   test(`a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}`, async (t) => {
-    const core = homeCore();
+    const core = waitingCore();
     await withPage(t, core, async (page) => {
       await page.select("asks");
       core.cards.set("asks", card("r1", 3));
@@ -827,7 +1162,7 @@ for (const name of BUTTONS) {
     ["a dropped tap that ends once the card has settled", LATER],
   ] as const) {
     test(`${how} leaves the focus in the message box, so typing on answers nothing: ${name}`, async (t) => {
-      const core = homeCore();
+      const core = waitingCore();
       await withPage(t, core, async (page) => {
         await page.select("asks");
         const box = page.all((e) => e.localName === "textarea", "message box");
@@ -846,13 +1181,11 @@ for (const name of BUTTONS) {
     });
   }
 
-  test(`the person can still answer ${name} with the pointer, in the conversation and in the home view`, async (t) => {
-    for (const view of ["conversation", "home view"]) {
-      const core = homeCore();
+  test(`the person can still answer ${name} with the pointer, in the conversation and on the Waiting screen`, async (t) => {
+    for (const view of ["conversation", "Waiting screen"]) {
+      const core = waitingCore();
       await withPage(t, core, async (page) => {
-        if (view === "conversation") {
-          await page.select("asks");
-        }
+        await page.show(view);
         core.cards.set("asks", card("r1", 3));
         await page.refresh();
         page.now += 1000;
@@ -865,15 +1198,13 @@ for (const name of BUTTONS) {
 }
 
 for (const name of BUTTONS) {
-  for (const view of ["conversation", "home view"]) {
+  for (const view of ["conversation", "Waiting screen"]) {
     test(`a second click as the next request replaces the one just answered in the ${view}: ${name} ${MEANT}`, async (t) => {
       for (const lines of range(1, 8, 1)) {
-        const core = homeCore();
+        const core = waitingCore();
         core.cards.set("asks", card("r1", 2));
         await withPage(t, core, async (page) => {
-          if (view === "conversation") {
-            await page.select("asks");
-          }
+          await page.show(view);
           page.now += LATER;
           const at = page.middle(page.button(name), ACROSS[name]);
           core.cards.set("asks", card("r2", lines));
@@ -889,13 +1220,13 @@ for (const name of BUTTONS) {
     });
   }
 
-  test(`a card arriving above one already open in the home view: ${name} of either ${MEANT}`, async (t) => {
+  test(`a card arriving above one already open on the Waiting screen: ${name} of either ${MEANT}`, async (t) => {
     for (const lines of range(1, 8, 1)) {
-      const core = homeCore();
+      const core = waitingCore();
       core.tasks = [task("asks", 9), task("other", 1, PERMISSION)];
       core.cards.set("other", card("r1", 6));
       await withPage(t, core, async (page) => {
-        page.now += LATER;
+        await page.show("Waiting screen");
         const at = page.middle(page.all((e) => e.localName === "pre", "text of the open card"), ACROSS[name]);
         await page.point(at);
         core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
@@ -907,7 +1238,7 @@ for (const name of BUTTONS) {
         page.now += LATER;
         await page.clickAt(at);
         assert.deepEqual(core.answers, [], `a card of ${lines} lines above it: neither ${MEANT}`);
-      });
+      }, longAgo);
     }
   });
 
@@ -917,6 +1248,7 @@ for (const name of BUTTONS) {
     core.items.set("alpha", messages(40));
     core.cards.set("alpha", card("r1", 3));
     await withPage(t, core, async (page) => {
+      page.layout.under = 400;
       await page.select("alpha");
       await page.scrollTo(60);
       page.now += LATER;
@@ -940,7 +1272,7 @@ for (const name of BUTTONS) {
     core.items.set("alpha", messages(12));
     core.cards.set("alpha", card("r1", 3));
     await withPage(t, core, async (page) => {
-      await page.select("alpha");
+      await page.midway("alpha");
       page.now += LATER;
       const r = page.layout.rect(page.button(name));
       const at = { x: ACROSS[name], y: r.bottom + 5 };
@@ -955,7 +1287,7 @@ for (const name of BUTTONS) {
   });
 }
 
-for (const past of ["the message box in view", "the message box scrolled past"]) {
+for (const past of ["the card's buttons in view", "the view at the conversation's end"]) {
   test(`a refresh after Show all leaves the card's buttons where they are, with ${past}`, async (t) => {
     const core = new FakeCore();
     core.tasks = [task("alpha", 0, PERMISSION)];
@@ -964,7 +1296,7 @@ for (const past of ["the message box in view", "the message box scrolled past"])
     await withPage(t, core, async (page) => {
       await page.select("alpha");
       const top = page.layout.rect(page.all((e) => e.hasClass("permission-card"), "card")).top;
-      await page.scrollTo(past === "the message box in view" ? 40 : top + 10);
+      await page.scrollTo(past === "the card's buttons in view" ? -5 : top + 10);
       await page.clickAt(page.middle(page.button("Show all"), ACROSS.Deny));
       const opened = page.layout.rect(page.button("Deny")).top;
       for (let i = 0; i < 2; i++) {
@@ -979,18 +1311,14 @@ for (const [size, lines] of [
   ["short", 2],
   ["tall", 60],
 ] as const) {
-  for (const scroll of [0, 60, 150]) {
-    test(`the message box keeps its place, text and focus as a ${size} card arrives and leaves, scrolled ${scroll}`, async (t) => {
+  for (const up of [0, 60, 150]) {
+    test(`the message box keeps its place, text and focus as a ${size} card arrives and leaves, scrolled up by ${up}`, async (t) => {
       const core = new FakeCore();
-      // At the top nothing can make up for the line a session's header gains
-      // as the session stops, which moves the box with or without a card, so
-      // there the session has stopped before its card arrives.
-      const before = scroll === 0 ? PERMISSION : {};
-      core.tasks = [task("alpha", 0, before)];
+      core.tasks = [task("alpha", 0)];
       core.items.set("alpha", messages(12));
       await withPage(t, core, async (page) => {
         await page.select("alpha");
-        await page.scrollTo(scroll);
+        await page.scrollTo(-up);
         const box = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
         Reflect.set(box, "value", "half a sentence");
         await act(async () => {
@@ -1000,9 +1328,9 @@ for (const [size, lines] of [
         const top = page.layout.rect(box).top;
 
         const holds = (when: string) => {
-          assert.strictEqual(page.all((e) => e.getAttribute("id") === "message-text", "message text field"), box, `the same field ${when}`);
+          assert.ok(page.all((e) => e.getAttribute("id") === "message-text", "message text field") === box, `the same field ${when}`);
           assert.equal(Reflect.get(box, "value"), "half a sentence", `its text ${when}`);
-          assert.strictEqual(dom.document.activeElement, box, `its focus ${when}`);
+          assert.ok(dom.document.activeElement === box, `its focus ${when}`);
           assert.equal(page.layout.rect(box).top, top, `its place ${when}`);
         };
         core.tasks = [task("alpha", 0, PERMISSION)];
@@ -1010,7 +1338,7 @@ for (const [size, lines] of [
         await page.refresh();
         page.button("Deny");
         holds("once the card is there");
-        core.tasks = [task("alpha", 0, before)];
+        core.tasks = [task("alpha", 0)];
         core.cards.delete("alpha");
         await page.refresh();
         assert.equal(page.find((e) => e.hasClass("permission-card")).length, 0);
@@ -1022,18 +1350,24 @@ for (const [size, lines] of [
 }
 
 for (const name of BUTTONS) {
-  for (const view of ["conversation", "home view"]) {
+  for (const view of ["conversation", "Waiting screen"]) {
     // opened shows the first card after the page opened, whose text takes
     // a line more until its font is there.
     const opened = async (t: TestContext, rest: (page: Page) => Promise<Point | null>, body: (page: Page, core: FakeCore, at: Point | null) => Promise<void>) => {
-      const core = homeCore();
+      const core = waitingCore();
+      core.items.set("asks", messages(12));
       await withPage(t, core, async (page) => {
         page.layout.wrapped = 1;
         if (view === "conversation") {
-          await page.select("asks");
+          await page.midway("asks");
+        } else {
+          await page.show(view);
         }
         core.cards.set("asks", card("r1", 3));
         await page.refresh();
+        if (view === "conversation") {
+          await page.scrollTo(100);
+        }
         await body(page, core, await rest(page));
       });
     };
@@ -1153,16 +1487,18 @@ function withFocus(t: TestContext): void {
 
 const STILL = "under a still pointer, takes nothing";
 
-for (const view of ["conversation", "home view"]) {
+for (const view of ["conversation", "Waiting screen"]) {
   // resting shows a settled card and leaves a finger, or a mouse, at x, by
   // pixels under the top of its buttons.
   const resting = async (t: TestContext, x: number, by: number, body: (page: Page, core: FakeCore, at: Point) => Promise<void>, pointerType = "touch") => {
-    const core = homeCore();
+    const core = waitingCore();
     core.items.set("asks", messages(12));
     core.cards.set("asks", card("r1", 3));
     await withPage(t, core, async (page) => {
       if (view === "conversation") {
-        await page.select("asks");
+        await page.midway("asks");
+      } else {
+        await page.show(view);
       }
       await page.frame();
       page.now += LATER;
@@ -1295,17 +1631,15 @@ for (const view of ["conversation", "home view"]) {
 }
 
 for (const name of BUTTONS) {
-  for (const view of ["conversation", "home view"]) {
+  for (const view of ["conversation", "Waiting screen"]) {
     // settled shows a card of three lines, long there, with the pointer resting
     // by pixels under the top of the button.
     const settled = async (t: TestContext, by: number, body: (page: Page, core: FakeCore, at: Point) => Promise<void>) => {
-      const core = homeCore();
+      const core = waitingCore();
       core.items.set("asks", messages(40));
       core.cards.set("asks", card("r1", 3));
       await withPage(t, core, async (page) => {
-        if (view === "conversation") {
-          await page.select("asks");
-        }
+        await page.show(view);
         await page.frame();
         page.now += LATER;
         const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top + by };
@@ -1364,11 +1698,16 @@ for (const name of BUTTONS) {
       });
     });
 
-    // The home view here is too short to scroll that far.
+    // The Waiting screen here is too short to scroll that far.
     if (view === "conversation") {
       test(`a scroll that makes up for a font above the buttons: ${name} takes a deliberate click at once`, async (t) => {
-        await settled(t, 15, async (page, core, at) => {
-          const top = page.layout.rect(page.button(name)).top;
+        await settled(t, 15, async (page, core) => {
+          page.layout.under = 400;
+          await page.scrollTo(100);
+          page.now += LATER;
+          const at = page.middle(page.button(name), ACROSS[name]);
+          await page.point(at);
+          const { top } = page.layout.rect(page.button(name));
           page.layout.wrapped = 1;
           await page.shifted(20);
           await page.frame();
@@ -1393,8 +1732,8 @@ for (const name of BUTTONS) {
           const field = dom.document.createElement(from);
           dom.document.activeElement = field;
           const on = await page.down(page.middle(page.button(name), ACROSS[name]));
-          assert.equal(on, page.button(name));
-          assert.equal(dom.document.activeElement, on, "the press brought the focus to the button");
+          assert.ok(on === page.button(name), "the press reached the button");
+          assert.ok(dom.document.activeElement === on, "the press brought the focus to the button");
           await page.resize(page.layout.wrapped + 1);
           page.now += LATER;
           await page.up(on);
@@ -1992,13 +2331,11 @@ for (const name of BUTTONS) {
     });
 
     test(`a finger that taps where a card then comes in the ${view}: ${name} ${STILL}, and takes a tap on it at 700 ms`, async (t) => {
-      const core = homeCore();
+      const core = waitingCore();
       core.items.set("asks", messages(12));
       core.cards.set("asks", card("r1", 2));
       await withPage(t, core, async (page) => {
-        if (view === "conversation") {
-          await page.select("asks");
-        }
+        await page.show(view);
         page.now += LATER;
         const at = page.middle(page.button(name), ACROSS[name]);
         core.cards.set("asks", card("r2", 2));
@@ -2064,11 +2401,11 @@ for (const name of BUTTONS) {
   }
 
   test(`a refresh of a scrolled conversation after a font left room above the card: ${name} ${STILL}`, async (t) => {
-    const core = homeCore();
+    const core = waitingCore();
     core.items.set("asks", messages(40));
     core.cards.set("asks", card("r1", 40));
     await withPage(t, core, async (page) => {
-      await page.select("asks");
+      await page.midway("asks");
       await page.scrollTo(300);
       await page.frame();
       page.now += LATER;
@@ -2089,16 +2426,17 @@ for (const name of BUTTONS) {
   // The first is there before the card. The second comes after it, straight into
   // the region, which stays as high as it is.
   for (const what of ["an entry", "a line added later"]) {
-    test(`${what} above a card in the home view that gets taller with no change to the page: ${name} has room before anything is pressed`, async (t) => {
-      const core = homeCore();
+    test(`${what} above a card on the Waiting screen that gets taller with no change to the page: ${name} has room before anything is pressed`, async (t) => {
+      const core = waitingCore();
       core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
       core.cards.set("other", card("r1", 3));
       await withPage(t, core, async (page) => {
+        await page.show("Waiting screen");
         await page.frame();
         const el = page.button(name);
         const { region } = page.layout;
         const line = dom.document.createElement("p");
-        let above = page.find((e) => e.hasClass("home-entry"))[0]?.parentNode as FakeElement;
+        let above = page.find((e) => e.hasClass("waiting-card"))[0] as FakeElement;
         if (what === "a line added later") {
           await act(async () => {
             region.insertBefore(line, region.firstChild);
@@ -2113,17 +2451,18 @@ for (const name of BUTTONS) {
         page.layout.taller.set(above, 20);
         assert.equal(page.layout.rect(el).top, top + 20, "it moves the card");
         await page.frame();
-        assert.ok(page.room() > 0);
+        assert.ok(page.room(el) > 0);
         line.remove();
-      });
+      }, longAgo);
     });
   }
 
   test(`a page that gets shorter near its end leaves no more room than the pointer needs: ${name}`, async (t) => {
-    const core = homeCore();
+    const core = waitingCore();
     core.items.set("asks", messages(40));
     core.cards.set("asks", card("r1", 40));
     await withPage(t, core, async (page) => {
+      await page.show("Waiting screen");
       // A new card under the pointer gets room above it.
       await page.scrollTo(9999);
       await page.point({ x: ACROSS[name], y: page.layout.rect(page.button(name)).top + 29 });
@@ -2132,7 +2471,7 @@ for (const name of BUTTONS) {
       // The page is 20 pixels from its end, and the pointer 13 above a button,
       // as the card's text loses 4 lines and the browser scrolls back.
       await page.scrollTo(9999);
-      await page.scrollTo(page.layout.region.scrollTop - 20);
+      await page.turned(-20);
       page.now += LATER;
       const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top - 13 };
       await page.point(at);
@@ -2146,30 +2485,33 @@ for (const name of BUTTONS) {
     // short is how far the page is from its end. The shorter page moves the
     // buttons up by that much and no more, since it's scrolled back, and then
     // taking the room away can't move them any further.
-    for (const view of ["conversation", "home view"]) {
+    for (const view of ["conversation", "Waiting screen"]) {
       for (const short of [15, 20, 30, 38]) {
         // Never as far as to where the button already is.
         for (const into of [2, 7, 14]) {
-          const core = homeCore();
+          const core = waitingCore();
+          // A new card that a conversation can't hold shows from its start, with
+          // its buttons out of view.
+          const lines = view === "conversation" ? 20 : 40;
           core.items.set("asks", messages(40));
-          core.cards.set("asks", card("r1", 40));
+          core.cards.set("asks", card("r1", lines));
           await withPage(t, core, async (page) => {
-            if (view === "conversation") {
-              await page.select("asks");
-            }
+            await page.show(view);
             await page.scrollTo(9999);
-            // The next card takes the place of the first, with room above it
-            // so its buttons are clear of the pointer.
-            await page.point({ x: ACROSS[name], y: page.layout.rect(page.button(name)).top + 29 });
-            core.cards.set("asks", card("r2", 40));
+            // The next card takes the place of the first, with room so its
+            // buttons are clear of the pointer.
+            // At a conversation's end the room is under the card, and the buttons
+            // go up.
+            await page.point({ x: ACROSS[name], y: page.layout.rect(page.button(name)).top + (view === "conversation" ? 8 : 29) });
+            core.cards.set("asks", card("r2", lines));
             await page.refresh();
             assert.ok(page.room() > 30, `room above the card, ${page.room()}`);
             await page.scrollTo(9999);
-            await page.scrollTo(page.layout.region.scrollTop - short);
+            await page.turned(-short);
             page.now += LATER;
             const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top - short + into };
             await page.point(at);
-            core.cards.set("asks", card("r2", 36));
+            core.cards.set("asks", card("r2", lines - 4));
             await page.refresh();
             page.now += LATER;
             await page.clickAt(at);
@@ -2180,7 +2522,10 @@ for (const name of BUTTONS) {
     }
   });
 
-  test(`a card moved by a header line, the "Started" notice or the setup band: ${name} ${STILL}`, async (t) => {
+  // A conversation's column gives or takes what the page needs over it, so what
+  // comes or goes there leaves the card where it is. On the Waiting screen the setup
+  // band still moves it.
+  test(`a header line, the "Started" notice or the setup band leaves a conversation's card in its place: ${name} takes a click at once, and on the Waiting screen the band moves it: ${name} ${STILL}`, async (t) => {
     const workspaces = (failing: boolean) => ({
       schema: "bunki.workspaces/v1",
       state: "ready",
@@ -2228,12 +2573,17 @@ for (const name of BUTTONS) {
       },
       "the setup band": async (page, core) => {
         await page.select("asks");
-        return async () => {
-          core.workspaces = workspaces(false);
-          await page.press(page.all((e) => e.hasClass("setup-check"), "Check again"));
-          assert.equal(page.find((e) => e.hasClass("setup-band")).length, 0, "the band is gone");
-        };
+        return bandGoes(page, core);
       },
+      "the setup band over the Waiting screen": async (page, core) => {
+        await page.show("Waiting screen");
+        return bandGoes(page, core);
+      },
+    };
+    const bandGoes = (page: Page, core: FakeCore) => async () => {
+      core.workspaces = workspaces(false);
+      await page.press(page.all((e) => e.hasClass("setup-check"), "Check again"));
+      assert.equal(page.find((e) => e.hasClass("setup-band")).length, 0, "the band is gone");
     };
     const bridge = {
       observe: () => {},
@@ -2249,9 +2599,10 @@ for (const name of BUTTONS) {
       // The first pass measures how far the card goes; in the second the
       // pointer rests where the button then comes.
       for (const pass of ["measured", "pressed"]) {
-        const core = homeCore();
-        core.workspaces = workspaces(what === "the setup band");
-        core.tasks = [task("asks", 9)];
+        const core = waitingCore();
+        const waiting = what === "the setup band over the Waiting screen";
+        core.workspaces = workspaces(what.startsWith("the setup band"));
+        core.tasks = [task("asks", 9, waiting ? PERMISSION : {})];
         core.cards.set("asks", card("r1", 3));
         await withPage(
           t,
@@ -2266,6 +2617,12 @@ for (const name of BUTTONS) {
               await page.point(at);
             }
             await move();
+            if (!waiting) {
+              assert.equal(page.layout.rect(page.button(name)).top, top, `${what} leaves the card in its place`);
+              await page.clickAt({ x: ACROSS[name], y: top + 15 });
+              assert.equal(core.answers.length, 1, `${what}: a click at once`);
+              return;
+            }
             if (pass === "measured") {
               by = page.layout.rect(page.button(name)).top - top;
               assert.notEqual(by, 0, `${what} moves the card`);
@@ -2303,7 +2660,7 @@ test("a card that goes takes every listener it added with it", async (t) => {
       });
     }
   }
-  const core = homeCore();
+  const core = waitingCore();
   await withPage(t, core, async (page) => {
     await page.select("asks");
     const before = new Map(on);
@@ -2327,7 +2684,7 @@ test("a card that goes takes every listener it added with it", async (t) => {
 test("a card that goes stops watching the page for changes", async (t) => {
   // The tests' DOM keeps the observers that are watching.
   const { watching } = MutationObserver as unknown as { watching: ReadonlySet<unknown> };
-  const core = homeCore();
+  const core = waitingCore();
   await withPage(t, core, async (page) => {
     await page.select("asks");
     const before = watching.size;
@@ -2351,6 +2708,18 @@ test("the browser's own scroll anchoring, which could bring a button under a sti
   }
 });
 
+test("a card's two buttons wrap in a conversation and on the Waiting screen, in their order, and only there", () => {
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
+  const wrapping = rules.filter((r) => r.selectors.some((s) => /actions$/.test(s)) && r.declarations.some((d) => d.property === "flex-wrap"));
+  assert.deepEqual(
+    wrapping.map((r) => [r.media, r.selectors, r.declarations.map((d) => [d.property, d.value])]),
+    [
+      [null, [".conversation-cards .actions", ".conversation-cards .question-actions"], [["flex-wrap", "wrap"]]],
+      [null, [".waiting-card .permission-card .actions"], [["flex-wrap", "wrap"]]],
+    ],
+  );
+});
+
 // The keys that scroll the page, each with how far: Tab by bringing the next
 // button into view, the others by themselves.
 const SCROLLING_KEYS = [
@@ -2362,13 +2731,14 @@ const SCROLLING_KEYS = [
 ] as const;
 
 for (const name of BUTTONS) {
-  // scrolled shows a settled card in a long conversation, part of the way down.
+  // scrolled shows a settled card in a conversation that scrolls, part of the way down.
   const scrolled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
     const core = new FakeCore();
     core.tasks = [task("alpha", 0, PERMISSION)];
-    core.items.set("alpha", messages(40));
+    core.items.set("alpha", messages(8));
     core.cards.set("alpha", card("r1", 30));
     await withPage(t, core, async (page) => {
+      page.layout.under = 400;
       await page.select("alpha");
       await page.scrollTo(200);
       page.now += LATER;
@@ -2541,10 +2911,61 @@ function untouched(core: FakeCore, page: Page, where: string): void {
   assert.equal(page.button("Send answer").hasAttribute("disabled"), true, `${where}: nothing is chosen`);
 }
 
+for (const [kind, names] of [
+  ["permission request", ["Allow once", "Deny"]],
+  ["question", ["Send answer", "Dismiss"]],
+] as const) {
+  for (const [change, stacked] of [
+    ["narrower, so that they stand one over the other", true],
+    ["wider, so that they stand side by side again", false],
+  ] as const) {
+    for (const [where, midway] of [
+      ["at the end", false],
+      ["scrolled up", true],
+    ] as const) {
+      test(`the window made ${change}, with the pointer on a ${kind}'s button, ${where}: a press takes nothing`, async (t) => {
+        for (const [nth, name] of names.entries()) {
+          const core = waitingCore();
+          core.items.set("asks", messages(12));
+          if (kind === "question") {
+            core.questions.set("asks", question(2));
+          } else {
+            core.cards.set("asks", card("r1", 3));
+          }
+          await withPage(t, core, async (page) => {
+            page.layout.stacked = !stacked;
+            await (midway ? page.midway("asks") : page.select("asks"));
+            await page.frame();
+            page.now += LATER;
+            if (kind === "question") {
+              // With a choice made, Send answer would send.
+              await pickAt(page, page.middle(page.find((e) => e.localName === "label" && e.textContent.includes("Choice 0"))[0] as FakeElement, 50));
+              assert.equal(page.button("Send answer").hasAttribute("disabled"), false, "a choice is made");
+              page.now += LATER;
+            }
+            const at = page.middle(page.button(name), stacked ? 50 + 108 * nth : 50);
+            assert.ok(page.layout.hit(at.x, at.y) === page.button(name), "the pointer rests on it");
+            await page.point(at);
+            page.layout.stacked = stacked;
+            await page.resize(0);
+            page.now += AT_ONCE;
+            await page.clickAt(at);
+            assert.deepEqual(core.answers, [], `${name}, clicked at once`);
+            page.now += LATER;
+            // Its own button may have stayed under the pointer; no other one comes there.
+            const under = page.layout.hit(at.x, at.y);
+            assert.ok(under.localName !== "button" || under === page.button(name), `${name}: not ${under.textContent}`);
+          });
+        }
+      });
+    }
+  }
+}
+
 // A question is taller than a permission card's few lines, so its controls also
 // land where the next messages' links were.
 const MORE_LINKS = range(1, 4, 1).map(
-  (n): Place => ({ name: `the link in message ${n + 1} from the top`, mark: {}, items: 12, scroll: 0, target: (page) => page.find((e) => e.localName === "a")[n] as FakeElement, tries: [] }),
+  (n): Place => ({ name: `the link in message ${n + 1} from the newest`, mark: {}, items: 12, scroll: 0, target: linkFrom(n), tries: [] }),
 );
 
 for (const place of [...PLACES, ...MORE_LINKS]) {
@@ -2557,6 +2978,7 @@ for (const place of [...PLACES, ...MORE_LINKS]) {
         await withPage(t, core, async (page) => {
           await page.select("alpha");
           await page.scrollTo(place.scroll);
+          await fill(page, place.typed);
           const at = page.middle(place.target(page), x);
           await page.point(at);
           core.tasks = [task("alpha", 0, ASKS)];
@@ -2604,11 +3026,13 @@ for (const name of BUTTONS) {
 }
 
 test("a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it", async (t) => {
-  const core = homeCore();
+  const core = waitingCore();
+  core.items.set("other", messages(12));
   await withPage(t, core, async (page) => {
-    await page.select("other");
+    await page.midway("other");
     core.questions.set("other", question(2));
     await page.refresh();
+    await page.scrollTo(100);
     const dismiss = () => page.button("Dismiss");
     const early = async (when: string) => {
       page.now += 650;
@@ -2623,6 +3047,15 @@ test("a click or a key press 650 milliseconds after a question arrives or moves 
     const before = page.layout.rect(dismiss()).top;
     await page.refresh();
     assert.notEqual(page.layout.rect(dismiss()).top, before, "the card above moved it");
+    // The line being read stayed, which left the buttons under the column's edge.
+    // The question shows cut off there, and the button says that it waits. The
+    // person scrolls to them, and the click comes 650 milliseconds after the move.
+    const [asked, column] = [page.layout.rect(page.all((e) => e.hasClass("question-card"), "question card")), page.layout.rect(page.layout.region)];
+    assert.ok(asked.top < column.bottom && page.layout.rect(page.button("Send answer")).bottom > column.bottom);
+    assert.equal(page.all((e) => e.hasClass("to-newest"), "newest button").textContent, "Waiting on you");
+    await page.turned(100);
+    const on = page.middle(dismiss(), ACROSS.Deny);
+    assert.ok(page.layout.hit(on.x, on.y) === dismiss(), "the click lands on Dismiss");
     await early("just moved");
     page.now += LATER;
     await pickAt(page, page.middle(page.all((e) => e.localName === "label" && e.textContent === "Choice 1", "Choice 1"), 50));
@@ -2637,7 +3070,7 @@ for (const [how, held] of [
 ] as const) {
   for (const name of ["Dismiss", "Choice 0"]) {
     test(`${how} on a question's ${name} leaves the focus in the message box, so typing on answers nothing`, async (t) => {
-      const core = homeCore();
+      const core = waitingCore();
       await withPage(t, core, async (page) => {
         await page.select("other");
         const box = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
@@ -2659,9 +3092,10 @@ for (const [how, held] of [
 }
 
 test("typing in a question's own answer goes on as a permission card arrives above it, and no letter is lost", async (t) => {
-  const core = homeCore();
+  const core = waitingCore();
+  core.items.set("other", messages(12));
   await withPage(t, core, async (page) => {
-    await page.select("other");
+    await page.midway("other");
     core.questions.set("other", question(2));
     await page.refresh();
     page.now += LATER;
@@ -2684,14 +3118,16 @@ test("typing in a question's own answer goes on as a permission card arrives abo
 });
 
 // asked opens a conversation with a question of four choices, long enough to
-// scroll, and gives its radios.
-async function asked(t: TestContext, body: (page: Page, core: FakeCore, radios: FakeElement[]) => Promise<void>): Promise<void> {
-  const core = homeCore();
-  core.items.set("other", messages(40));
+// scroll, and gives its radios. before is how many messages stand above it: the
+// fewer, the faster it draws.
+async function asked(t: TestContext, body: (page: Page, core: FakeCore, radios: FakeElement[]) => Promise<void>, before = 40): Promise<void> {
+  const core = waitingCore();
+  core.items.set("other", messages(before));
   await withPage(t, core, async (page) => {
-    await page.select("other");
+    await page.midway("other");
     core.questions.set("other", question(4));
     await page.refresh();
+    await page.scrollTo(100);
     const radios = elements(page.all((e) => e.hasClass("question-card"), "question"))
       .filter((e) => e.localName === "input")
       // The last one is the own answer.
@@ -3116,11 +3552,11 @@ for (const name of BUTTONS) {
   const other = name === "Deny" ? "Allow once" : "Deny";
 
   const withSettled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
-    const core = homeCore();
+    const core = waitingCore();
     core.items.set("asks", messages(40));
     core.cards.set("asks", card("r1", 3));
     await withPage(t, core, async (page) => {
-      await page.select("asks");
+      await page.midway("asks");
       page.now += LATER;
       await body(page, core);
     });
@@ -3174,7 +3610,7 @@ for (const name of BUTTONS) {
 }
 
 test("the room left above a question goes once it's answered and gone", async (t) => {
-  const core = homeCore();
+  const core = waitingCore();
   await withPage(t, core, async (page) => {
     await page.select("other");
     core.questions.set("other", question(2));
@@ -3190,12 +3626,12 @@ test("the room left above a question goes once it's answered and gone", async (t
 });
 
 test("a conversation keeps the item being read, not the message box, until a question or a card shows", async (t) => {
-  const core = homeCore();
+  const core = waitingCore();
   core.items.set("alpha", messages(12));
   core.tasks = [task("alpha", 0)];
   await withPage(t, core, async (page) => {
     await page.select("alpha");
-    await page.scrollTo(60);
+    await page.scrollTo(-60);
     const read = () => page.layout.rect(page.all((e) => e.getAttribute("data-item") === "m11", "item")).top;
     const before = read();
     core.items.set("alpha", messages(13));
@@ -3242,7 +3678,7 @@ for (const name of ["Send answer", "Dismiss"] as const) {
               page.now += 1;
               await answer();
               assert.equal(core.answers.length, 1, `${what}, 700 ms on`);
-            });
+            }, 8);
           }
         }
       }
@@ -3254,7 +3690,7 @@ for (const name of ["Send answer", "Dismiss"] as const) {
   test(`a question moved with no change to the page's elements, in mid-press or not: ${name} takes neither that press nor one within 700 ms, and then does`, async (t) => {
     withFocus(t);
     await asked(t, async (page, core, radios) => {
-      // A window that's resized wraps the text of the permission card above.
+      // A font that arrives wraps the text of the permission card above, at the same width.
       core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
       core.cards.set("other", card("r1", 3));
       await page.refresh();
@@ -3284,3 +3720,690 @@ for (const name of ["Send answer", "Dismiss"] as const) {
     });
   });
 }
+
+for (const choices of [4, 8]) {
+  test(`a request that comes above a question of ${choices} choices, with the person scrolled up and the pointer anywhere, leaves the line being read and answers nothing`, async (t) => {
+    for (const up of [20, 60, 200]) {
+      for (let y = 400; y <= 690; y += 29) {
+        const core = waitingCore();
+        core.items.set("other", messages(12));
+        core.questions.set("other", question(choices));
+        await withPage(t, core, async (page) => {
+          await page.select("other");
+          await page.turned(-up);
+          const at = { x: 50, y };
+          await page.point(at);
+          const line = () => page.layout.rect(page.all((e) => e.getAttribute("data-item") === "m11", "m11")).top;
+          const read = line();
+          core.cards.set("other", card("r1", 3));
+          await page.refresh();
+          assert.equal(line(), read, `scrolled up ${up}, the pointer at ${y}`);
+          page.now += AT_ONCE;
+          await page.clickAt(at);
+          assert.deepEqual(core.answers, [], `scrolled up ${up}, the pointer at ${y}`);
+        });
+      }
+    }
+  });
+}
+
+test("a turn of the wheel by a few pixels scrolls a card at the conversation's end, and its buttons still take a click", async (t) => {
+  const core = waitingCore();
+  core.items.set("other", messages(12));
+  core.cards.set("other", card("r1", 3));
+  await withPage(t, core, async (page) => {
+    await page.select("other");
+    page.now += LATER;
+    const from = page.layout.region.scrollTop;
+    await page.turned(-3);
+    assert.equal(page.layout.region.scrollTop, from - 3);
+    page.now += AT_ONCE;
+    await page.clickAt(page.middle(page.button("Deny"), ACROSS.Deny));
+    assert.equal(core.answers.length, 1);
+  });
+});
+
+// lidOver has a request's button stand under the button to the newest end, as in a
+// narrow window, and the pointer rest on that one, over the request's.
+async function lidOver(page: Page, name: ButtonName, says: string, x: number = ACROSS[name], end = name === "Deny" ? 210 : 100): Promise<Point> {
+  page.layout.lidEnd = end;
+  const edge = page.layout.rect(page.layout.region).bottom;
+  await page.turned(page.layout.rect(page.button(name)).bottom - (edge - 8));
+  page.now += LATER;
+  const at = page.middle(page.button(name), x);
+  assert.ok(page.layout.hit(at.x, at.y) === page.button(says), `the pointer rests on ${says}`);
+  await page.point(at);
+  return at;
+}
+
+const lidOf = (page: Page) => page.find((e) => e.hasClass("to-newest"))[0];
+const roomLeft = (page: Page) => page.find((e) => e.hasClass("card-room") || e.hasClass("card-room-below")).reduce((sum, e) => sum + page.layout.height(e), 0);
+
+function twoWait(): FakeCore {
+  const core = new FakeCore();
+  core.tasks = [task("alpha", 0, PERMISSION)];
+  core.items.set("alpha", messages(12));
+  core.cards.set("alpha", card("r1", 4));
+  core.questions.set("alpha", question(5));
+  return core;
+}
+
+// overIt types an answer and has the question end, which leaves a card that only
+// keeps the words.
+async function overIt(core: FakeCore, page: Page): Promise<void> {
+  const answer = page.find((e) => e.localName === "textarea" && e.getAttribute("id") !== "message-text")[0] as FakeElement;
+  Reflect.set(answer, "value", "MariaDB, please");
+  await page.send(answer, ["input"], {});
+  core.questions.delete("alpha");
+  await page.refresh();
+}
+
+for (const says of ["Waiting on you", "Newest messages"]) {
+  for (const name of BUTTONS) {
+    test(`${says} going away by itself from over ${name}: a press meant for it answers nothing`, async (t) => {
+      const core = twoWait();
+      await withPage(t, core, async (page) => {
+        await page.select("alpha");
+        if (says === "Newest messages") {
+          await overIt(core, page);
+        }
+        const at = await lidOver(page, name, says);
+        if (says === "Waiting on you") {
+          core.questions.delete("alpha");
+          await page.refresh();
+        } else {
+          await page.enter(page.button("Close"));
+        }
+        // The room lowers the request's button, partly out of view, so the button to
+        // the newest end comes back over it and a press does what it was meant for.
+        assert.ok(roomLeft(page) > 0, "room is left");
+        assert.ok(page.layout.hit(at.x, at.y) !== page.button(name), `${name} isn't under the pointer`);
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], "clicked at once");
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], "clicked later without moving the pointer");
+        page.now += LATER;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 1, "a press on the button itself answers");
+      });
+    });
+  }
+}
+
+// The part of Allow once is narrower than a finger's room, so the button still
+// stands close to all of it.
+for (const [name, end, x] of [["Deny", 269, 130], ["Allow once", 144, 3]] as const) {
+  test(`Newest messages turning into the narrower Waiting on you uncovers a part of ${name}: a press there answers nothing`, async (t) => {
+    const core = twoWait();
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await overIt(core, page);
+      const at = await lidOver(page, name, "Newest messages", x, end);
+      core.questions.set("alpha", { ...question(5), id: "q2" });
+      await page.refresh();
+      assert.equal(lidOf(page)?.textContent, "Waiting on you");
+      page.now += AT_ONCE;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], "clicked at once");
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], "clicked later without moving the pointer");
+    });
+  });
+}
+
+test("Waiting on you going away by itself with the mouse beside it and beside Deny leaves the card in its place", async (t) => {
+  const core = twoWait();
+  await withPage(t, core, async (page) => {
+    page.layout.under = 60;
+    await page.select("alpha");
+    const deny = () => page.layout.rect(page.button("Deny"));
+    page.layout.lidEnd = deny().right + 10 + 129;
+    await page.turned(deny().bottom - (page.layout.rect(page.layout.region).bottom - 8));
+    page.now += LATER;
+    await page.point({ x: deny().right + 5, y: page.middle(page.button("Deny"), 0).y });
+    const before = deny().top;
+    core.questions.delete("alpha");
+    await page.refresh();
+    assert.ok(lidOf(page) === undefined, "it's gone");
+    assert.equal(deny().top, before, "Deny stays where it was");
+    assert.equal(roomLeft(page), 0, "no room is left");
+  });
+});
+
+// A finger's tap that lands on no button goes to one close by.
+for (const [name, where] of [["Deny", "beside"], ["Deny", "under"], ["Allow once", "under"]] as const) {
+  test(`Waiting on you going away from close ${where} ${name}: a tap meant for it answers nothing`, async (t) => {
+    const core = twoWait();
+    await withPage(t, core, async (page) => {
+      // Something under the cards, so the request stays where it is as the question goes.
+      page.layout.under = 60;
+      await page.select("alpha");
+      const button = () => page.layout.rect(page.button(name));
+      const edge = page.layout.rect(page.layout.region).bottom;
+      const lid = () => page.layout.rect(lidOf(page)?.childNodes[0] as FakeElement);
+      page.layout.lidEnd = where === "beside" ? button().right + 4 + 129 : button().right;
+      await page.turned(button().bottom - (edge - (where === "beside" ? 8 : 8 + 32 + 4)));
+      page.now += LATER;
+      const at = where === "beside" ? { x: lid().left + 3, y: page.middle(page.button(name), 0).y } : { x: ACROSS[name], y: lid().top + 3 };
+      assert.ok(page.layout.hit(at.x, at.y) === page.button("Waiting on you"), "it's there");
+      core.questions.delete("alpha");
+      await page.refresh();
+      assert.ok(lidOf(page) === undefined, "it's gone");
+      page.now += SETTLED - 50;
+      await page.tap(at);
+      assert.deepEqual(core.answers, [], "tapped at once");
+      page.now += LATER;
+      await page.tap(page.middle(page.button(name), ACROSS[name]));
+      assert.equal(core.answers.length, 1, "a tap on the button itself answers");
+    });
+  });
+}
+
+for (const name of BUTTONS) {
+  for (const how of ["pressed", "scrolled away with the wheel"]) {
+    test(`Waiting on you ${how} from over ${name}: the card takes no press for 700 ms and stays where that put it`, async (t) => {
+      const core = twoWait();
+      core.questions.clear();
+      await withPage(t, core, async (page) => {
+        await page.select("alpha");
+        await page.scrollTo(-60);
+        page.layout.lidEnd = name === "Deny" ? 210 : 100;
+        page.now += LATER;
+        const at = page.middle(lidOf(page)?.childNodes[0] as FakeElement, ACROSS[name]);
+        await page.point(at);
+        await (how === "pressed" ? page.clickAt(at) : page.turned(60));
+        assert.ok(lidOf(page) === undefined, "it's gone");
+        assert.ok(page.layout.hit(at.x, at.y) === page.button(name), `${name} is under the pointer`);
+        assert.equal(roomLeft(page), 0, "no room is left");
+        page.now += SETTLED - 10;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], "clicked too soon");
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.equal(core.answers.length, 1, "clicked later");
+      });
+    });
+  }
+}
+
+test("the button to the newest end takes no press for 700 ms after it comes", async (t) => {
+  const core = twoWait();
+  core.questions.clear();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    await page.scrollTo(-60);
+    const at = page.middle(lidOf(page)?.childNodes[0] as FakeElement, 750);
+    page.now += SETTLED - 10;
+    await page.clickAt(at);
+    assert.ok(lidOf(page) !== undefined, "too soon: the view stays");
+    page.now += 20;
+    await page.clickAt(at);
+    assert.ok(lidOf(page) === undefined, "it went to the end");
+  });
+});
+
+test("the button to the newest end going away with the focus gives it to the conversation's column, where Enter answers nothing", async (t) => {
+  withFocus(t);
+  const core = twoWait();
+  core.questions.clear();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    await page.scrollTo(-60);
+    (lidOf(page)?.childNodes[0] as FakeElement).focus();
+    await page.shifted(60);
+    assert.ok(lidOf(page) === undefined, "the End key took the view there");
+    const on = dom.document.activeElement;
+    assert.ok(on === page.layout.region, `the focus is on ${on?.localName}.${on?.className}`);
+    page.now += LATER;
+    await page.enter(on as FakeElement);
+    assert.deepEqual(core.answers, []);
+    // Without the focus on it, nothing takes the focus from where it is.
+    await page.scrollTo(-60);
+    const field = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+    field.focus();
+    await page.shifted(60);
+    assert.ok(lidOf(page) === undefined && dom.document.activeElement === field, "the focus stays in the message box");
+  });
+});
+
+test("a key that scrolls, pressed on the main area, goes to the conversation's column, and any other doesn't", async (t) => {
+  withFocus(t);
+  const core = twoWait();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    for (const [key, goes] of [["PageUp", true], ["End", true], [" ", true], ["a", false], ["Enter", false]] as const) {
+      page.layout.main.focus();
+      await page.keydown(page.layout.main, key);
+      assert.ok(dom.document.activeElement === (goes ? page.layout.region : page.layout.main), key);
+    }
+    const field = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+    field.focus();
+    await page.keydown(field, "End");
+    assert.ok(dom.document.activeElement === field, "a key in the message box stays there");
+  });
+});
+
+// On a low window the conversation scrolls as one. LOW_VIEW is such a window's height.
+// What scrolls is 320 pixels high there, under the header.
+const LOW_VIEW = HEAD + 320;
+
+// low opens a conversation in a low window, by pixels further down than its newest
+// end, or at the message box.
+async function low(page: Page, by: number | "box"): Promise<void> {
+  Object.assign(page.layout, { low: true, view: LOW_VIEW });
+  await page.select("alpha");
+  await (by === "box" ? page.turned(9999) : page.scrollTo(by));
+  page.now += LATER;
+}
+
+const messageField = (page: Page) => page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+
+// Each thing that can move a waiting card there, by itself.
+const CHANGES: [string, (core: FakeCore) => void, (core: FakeCore, page: Page) => void | Promise<void>][] = [
+  ["a request coming", (core) => core.cards.clear(), (core) => void core.cards.set("alpha", card("r2", 3))],
+  ["a request's text getting longer", () => {}, (core) => void core.cards.set("alpha", card("r1", 7))],
+  ["messages coming", () => {}, (core) => void core.items.set("alpha", messages(15))],
+  ["a question under the request going", (core) => void core.questions.set("alpha", question(5)), (core) => void core.questions.delete("alpha")],
+];
+
+for (const [what, before, change] of CHANGES) {
+  for (const by of [0, -30, "box"] as const) {
+    const where = by === "box" ? "at the message box" : by === 0 ? "at the end" : "scrolled up";
+    test(`on a low window ${where}, ${what} with the pointer anywhere: a press without moving it answers only a button it was on already`, async (t) => {
+      let shown = 0;
+      for (const [i, name] of BUTTONS.entries()) {
+        for (let y = 6 + 23 * i; y < LOW_VIEW; y += 46) {
+          const core = twoWait();
+          core.questions.clear();
+          core.cards.set("alpha", card("r1", 3));
+          before(core);
+          await withPage(t, core, async (page) => {
+            await low(page, by);
+            const at = { x: ACROSS[name], y };
+            await page.point(at);
+            const on = page.layout.hit(at.x, at.y);
+            const box = () => page.layout.rect(page.all((e) => e.hasClass("conversation-foot"), "the message box")).top;
+            const stood = box();
+            await change(core, page);
+            await page.refresh();
+            await page.frame();
+            const says = `${name}, the pointer at ${y}`;
+            if (by === "box") {
+              assert.equal(box(), stood, `the box stays: ${says}`);
+            }
+            const card = page.button(name);
+            const inView = page.layout.rect(card);
+            shown += inView.bottom > 0 && inView.top < page.layout.seen ? 1 : 0;
+            for (const later of [AT_ONCE, LATER]) {
+              page.now += later;
+              await page.clickAt(at);
+              if (!BUTTONS.some((own) => own === on.textContent)) {
+                assert.deepEqual(core.answers, [], `${later} ms later: ${says}`);
+              }
+            }
+          });
+        }
+      }
+      // One that comes while the person is scrolled up, or at the box, may be out of view.
+      if (by === 0) {
+        assert.ok(shown > 0, "the card shows");
+      }
+    });
+  }
+}
+
+// A window gets low as it's made lower, and stops being low as it's made wider, with
+// its height as it was.
+for (const [getting, from, to] of [
+  ["getting low", { low: false, view: VIEW_HEIGHT }, { low: true, view: LOW_VIEW }],
+  ["no longer low", { low: true, view: 630 }, { low: false, view: 630 }],
+] as const) {
+  for (const typing of [false, true]) {
+    for (const name of BUTTONS) {
+      test(`on a window ${getting}, ${typing ? "typing, " : ""}the pointer where ${name} comes: a press there answers nothing, and one on the button does`, async (t) => {
+        withFocus(t);
+        // Where the button comes with the pointer out of the way.
+        let at: Point = { x: ACROSS[name], y: 0 };
+        for (const pointed of [false, true]) {
+          const core = twoWait();
+          core.questions.clear();
+          core.cards.set("alpha", card("r1", 3));
+          await withPage(t, core, async (page) => {
+            Object.assign(page.layout, from);
+            await page.select("alpha");
+            if (typing) {
+              await page.turned(9999);
+              messageField(page).focus();
+            }
+            page.now += LATER;
+            if (pointed) {
+              await page.point(at);
+              assert.ok(page.layout.hit(at.x, at.y) !== page.button(name), `${name} isn't there yet`);
+            }
+            Object.assign(page.layout, to);
+            await page.refresh();
+            await page.frame();
+            const r = page.layout.rect(page.button(name));
+            if (!pointed) {
+              at = { x: ACROSS[name], y: (r.top + r.bottom) / 2 };
+              assert.ok(page.layout.hit(at.x, at.y) === page.button(name), `${name} comes into view, at ${at.y}`);
+              return;
+            }
+            assert.ok(roomLeft(page) > 0 && (r.bottom < at.y || r.top > at.y), "the button keeps clear of the pointer");
+            for (const later of [AT_ONCE, LATER]) {
+              page.now += later;
+              await page.clickAt(at);
+              assert.deepEqual(core.answers, [], `${later} ms later`);
+            }
+            page.now += LATER;
+            await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+            assert.equal(core.answers.length, 1, "a press on the button answers");
+          });
+        }
+      });
+    }
+  }
+}
+
+for (const name of BUTTONS) {
+  test(`on a low window a request that comes while the person types, with the pointer where ${name} would come: the field stays, a press there answers nothing, and one on the button does`, async (t) => {
+    withFocus(t);
+    const core = twoWait();
+    core.questions.clear();
+    const request = core.cards.get("alpha") as Card;
+    // Where the button comes with the pointer out of the way.
+    let at: Point = { x: ACROSS[name], y: 0 };
+    for (const pointed of [false, true]) {
+      core.cards.clear();
+      await withPage(t, core, async (page) => {
+        await low(page, "box");
+        messageField(page).focus();
+        const top = page.layout.rect(messageField(page)).top;
+        if (pointed) {
+          await page.point(at);
+        }
+        core.cards.set("alpha", request);
+        await page.refresh();
+        assert.equal(page.layout.rect(messageField(page)).top, top, "the field stays");
+        assert.ok(dom.document.activeElement === messageField(page), "and keeps the focus");
+        const r = page.layout.rect(page.button(name));
+        if (!pointed) {
+          at = { x: ACROSS[name], y: (r.top + r.bottom) / 2 };
+          assert.ok(page.layout.hit(at.x, at.y) === page.button(name), `${name} comes into view, at ${at.y}`);
+          return;
+        }
+        assert.ok(roomLeft(page) > 0 && r.bottom < at.y, "the button went up, clear of the pointer");
+        for (const later of [AT_ONCE, LATER]) {
+          page.now += later;
+          await page.clickAt(at);
+        }
+        assert.deepEqual(core.answers, []);
+        await page.scrollTo(0);
+        page.now += LATER;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 1, "a press on the button answers");
+      });
+    }
+  });
+
+  test(`on a low window with ${name} under the strip, a question under the request going: the strip stays, and a press on it answers nothing`, async (t) => {
+    const core = twoWait();
+    await withPage(t, core, async (page) => {
+      // Something under the cards, so the request stays where it is as the question goes.
+      page.layout.under = 60;
+      await low(page, 0);
+      await page.turned(page.layout.rect(page.button(name)).bottom - (LOW_VIEW - 2));
+      page.now += LATER;
+      const at = { x: ACROSS[name], y: LOW_VIEW - 15 };
+      assert.ok(page.layout.hit(at.x, at.y).hasClass("to-newest"), "the pointer rests on the strip");
+      await page.point(at);
+      const stood = page.layout.rect(page.button(name)).top;
+      core.questions.delete("alpha");
+      await page.refresh();
+      assert.ok(page.layout.hit(at.x, at.y).hasClass("to-newest"), "it's still there");
+      assert.equal(page.layout.rect(page.button(name)).top, stood, "and the button stays under it");
+      page.now += AT_ONCE;
+      await page.clickAt(at);
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+}
+
+// The message that waits, at the conversation's end, and its buttons.
+const heldMessage = (id: string): Held => ({ id, state: "waiting", text: "And the docs.", declined: [], created: "2026-11-30T10:06:00Z" });
+
+const NOW = "/api/tasks/alpha/held/h1/send";
+// Each button: what the session does while it shows, where it is across, and what
+// a press on it sends.
+const ON_HELD = [
+  ["Interrupt and send now", {}, 50, `POST ${NOW} {"mode":"interrupt","request":""}`],
+  ["Decline and send", PERMISSION, 50, `POST ${NOW} {"mode":"decline","request":"r1"}`],
+  ["Withdraw", {}, 158, "DELETE /api/tasks/alpha/held?message=h1"],
+] as const;
+
+for (const [name, mark, x, sends] of ON_HELD) {
+  // holding is a core whose session is open with the message held or not.
+  const holding = (held: boolean): FakeCore => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, { ...mark, ...(held ? { held: heldMessage("h1") } : {}) })];
+    core.items.set("alpha", messages(12));
+    if (name === "Decline and send") {
+      core.cards.set("alpha", card("r1", 2));
+    }
+    return core;
+  };
+
+  test(`${name} takes no press for ${SETTLED} ms after the waiting message comes`, async (t) => {
+    const core = holding(false);
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      core.tasks = holding(true).tasks;
+      await page.refresh();
+      const at = page.middle(page.button(name), x);
+      for (const wait of [0, 180, SETTLED - 181]) {
+        page.now += wait;
+        await page.clickAt(at);
+        await page.type(page.button(name), "Enter");
+        assert.deepEqual(core.sent, [], "too soon");
+      }
+      page.now += 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [sends]);
+    });
+  });
+
+  test(`${name} takes no press for ${SETTLED} ms after it moves, nor one begun before that`, async (t) => {
+    const core = holding(true);
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      const was = page.middle(page.button(name), x);
+      const on = await page.down(was);
+      assert.ok(on === page.button(name), "the pointer is on it");
+      // The window gets another size, and the conversation's end with it. With an
+      // open card the page keeps its place then, so it's scrolled by no one instead.
+      if (name === "Decline and send") {
+        await page.shifted(-20);
+      } else {
+        await page.resize(1);
+      }
+      const at = page.middle(page.button(name), x);
+      assert.notEqual(at.y, was.y, "it moved");
+      await page.up(on);
+      assert.deepEqual(core.sent, [], "begun before the move");
+      page.now += SETTLED - 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [], "too soon after the move");
+      page.now += 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [sends]);
+    });
+  });
+
+  test(`a press where ${name} just was reaches nothing as the waiting message becomes an ordinary one`, async (t) => {
+    const prompt: Item = { id: "p1", kind: "prompt", time: "2026-11-30T10:07:00Z", text: "And the docs." };
+    const answers = messages(3).map((item, i) => ({ ...item, id: `a${i}`, text: `Answer ${i}.` }));
+    // What comes with it: nothing, answers, or a card, whose buttons stand here
+    // just where this one was across. A declined request's card goes with it, and
+    // the messages move down into its room, and a link in one can come there.
+    for (const [what, more, asks] of [
+      ["nothing else", [], false],
+      ["an answer", answers.slice(0, 1), false],
+      ["three answers", answers, false],
+      ["a request", [], true],
+    ] as const) {
+      for (const under of [0, 30, 60, 90, 120]) {
+        const core = holding(true);
+        await withPage(t, core, async (page) => {
+          page.layout.below = under;
+          await page.select("alpha");
+          const at = page.middle(page.button(name), x);
+          const reached: string[] = [];
+          page.root.addEventListener("click", ((e: FakeEvent) => {
+            for (let n = e.target; n instanceof FakeElement; n = n.parentNode) {
+              if (n.localName === "button" || n.localName === "a") {
+                reached.push(n.textContent || n.className);
+              }
+            }
+          }) as never);
+          core.tasks = [task("alpha", 0, asks ? PERMISSION : {})];
+          core.items.set("alpha", [...messages(12), prompt, ...more]);
+          core.cards.delete("alpha");
+          if (asks) {
+            core.cards.set("alpha", card("r2", 2));
+          }
+          await page.refresh();
+          assert.equal(page.find((e) => e.hasClass("held")).length, 0, "it's an ordinary message now");
+          for (const wait of [0, 180, SETTLED - 181]) {
+            page.now += wait;
+            await page.clickAt(at);
+            assert.deepEqual([reached, core.sent, core.answers], [[], [], []], `with ${what}, ${under} pixels under a card's buttons`);
+          }
+        });
+      }
+    }
+  });
+}
+
+test("a press on Interrupt and send now that ends once it says Decline and send does neither, and the new button waits its time", async (t) => {
+  const core = new FakeCore();
+  const held = heldMessage("h1");
+  core.tasks = [task("alpha", 0, { held })];
+  core.items.set("alpha", messages(12));
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const at = page.middle(page.button("Interrupt and send now"), 50);
+    const on = await page.down(at);
+    core.tasks = [task("alpha", 0, { ...PERMISSION, held })];
+    core.cards.set("alpha", card("r1", 2));
+    await page.refresh();
+    assert.ok(page.button("Decline and send") === on, "the same button says something else");
+    await page.up(on);
+    assert.deepEqual(core.sent, [], "begun before the change");
+    const now = page.middle(page.button("Decline and send"), 50);
+    page.now += SETTLED - 1;
+    await page.clickAt(now);
+    assert.deepEqual(core.sent, [], "too soon after the change");
+    page.now += 1;
+    await page.clickAt(now);
+    assert.deepEqual(core.sent, [`POST ${NOW} {"mode":"decline","request":"r1"}`]);
+  });
+});
+
+test("where Interrupt and send now was, a press reaches nothing once the session waits in its terminal, and Withdraw stays where it stood", async (t) => {
+  const core = new FakeCore();
+  const held = heldMessage("h1");
+  core.tasks = [task("alpha", 0, { held })];
+  core.items.set("alpha", messages(12));
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const at = page.middle(page.button("Interrupt and send now"), 50);
+    const withdraw = page.middle(page.button("Withdraw"), 158);
+    const on = await page.down(at);
+    core.tasks = [task("alpha", 0, { mark: "waiting", wait: { kind: "permission", card: false }, held })];
+    await page.refresh();
+    await page.up(on);
+    for (const wait of [0, 180, SETTLED]) {
+      page.now += wait;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [], `${wait} ms later`);
+    }
+    assert.ok(!page.find((e) => e.localName === "button").some((e) => e.textContent === "Decline and send"), "nothing here declines it");
+    assert.deepEqual(page.middle(page.button("Withdraw"), 158), withdraw);
+    await page.clickAt(withdraw);
+    assert.deepEqual(core.sent, ["DELETE /api/tasks/alpha/held?message=h1"]);
+  });
+});
+
+// Both say Decline and send, in the same place, before and after.
+for (const [kind, mark, raise] of [
+  ["request", PERMISSION, (core: FakeCore, id: string) => core.cards.set("alpha", card(id, 2))],
+  ["question", ASKS, (core: FakeCore, id: string) => core.questions.set("alpha", { ...question(2), id })],
+] as const) {
+  test(`Decline and send takes no press for ${SETTLED} ms after another ${kind} takes the place of the one it was for, and then names the new one`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, { ...mark, held: heldMessage("h1") })];
+    core.items.set("alpha", messages(12));
+    raise(core, "w1");
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      const at = page.middle(page.button("Decline and send"), 50);
+      raise(core, "w2");
+      await page.refresh();
+      assert.deepEqual(page.middle(page.button("Decline and send"), 50), at, "it stands where it stood");
+      page.now += SETTLED - 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [], "a press meant for the first one");
+      page.now += 1;
+      await page.clickAt(at);
+      assert.deepEqual(core.sent, [`POST ${NOW} {"mode":"decline","request":"w2"}`]);
+    });
+  });
+}
+
+test(`Withdraw takes no press for ${SETTLED} ms after another message takes the place of the one it was for`, async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("alpha", 0, { held: heldMessage("h1") })];
+  core.items.set("alpha", messages(12));
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const at = page.middle(page.button("Withdraw"), 158);
+    core.tasks = [task("alpha", 0, { held: heldMessage("h2") })];
+    await page.refresh();
+    page.now += SETTLED - 1;
+    await page.clickAt(at);
+    assert.deepEqual(core.sent, []);
+    page.now += 1;
+    await page.clickAt(at);
+    assert.deepEqual(core.sent, ["DELETE /api/tasks/alpha/held?message=h2"]);
+  });
+});
+
+test("a card that moves as the waiting message goes takes no press until it has settled", async (t) => {
+  for (const name of BUTTONS) {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, { ...PERMISSION, held: heldMessage("h1") })];
+    core.items.set("alpha", messages(12));
+    core.cards.set("alpha", card("r1", 2));
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await page.scrollTo(-30);
+      page.now += LATER;
+      const at = () => page.middle(page.button(name), ACROSS[name]);
+      const was = at();
+      core.tasks = [task("alpha", 0, PERMISSION)];
+      await page.refresh();
+      assert.notEqual(at().y, was.y, "the card moved");
+      page.now += AT_ONCE;
+      await page.clickAt(at());
+      assert.deepEqual(core.answers, [], name);
+      page.now += LATER;
+      await page.clickAt(at());
+      assert.equal(core.answers.length, 1);
+    });
+  }
+});

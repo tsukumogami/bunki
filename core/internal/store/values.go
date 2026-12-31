@@ -128,7 +128,8 @@ type Closing struct {
 // from the earliest start a window asked for that can be used.
 type Talk struct {
 	// Status is one of the conversation statuses in pagedata, and Error
-	// what went wrong when the record can't be read.
+	// what went wrong when the record can't be read. Items read before the
+	// record went or couldn't be read stay beside a status other than ok.
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 
@@ -200,8 +201,25 @@ type Needs struct {
 
 	// Slow is set when Needs are some time old and the read after them hasn't
 	// answered yet.
-	Slow  bool   `json:"slow,omitempty"`
-	Needs []Need `json:"needs"`
+	Slow      bool        `json:"slow,omitempty"`
+	Needs     []Need      `json:"needs"`
+	Elsewhere []Elsewhere `json:"elsewhere,omitempty"`
+	Settled   []string    `json:"settled,omitempty"`
+}
+
+// Elsewhere is one open question that waits on somebody other than the person,
+// as in pagedata.Elsewhere.
+type Elsewhere struct {
+	Identity  string    `json:"identity"`
+	WaitingOn Addressee `json:"waiting_on"`
+}
+
+// Addressee is whom such a question waits on: its kind, its name as the page may
+// show it and, when it's a listed session, its id.
+type Addressee struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+	ID   string `json:"id,omitempty"`
 }
 
 // NeedsReading is the status of a tree whose first read hasn't answered yet:

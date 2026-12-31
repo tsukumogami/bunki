@@ -1,4 +1,4 @@
-// The end of each scroll area: the rail with its band, the home view and a
+// The end of each scroll area: the rail with its count, Overview and a
 // conversation with its tool calls hidden and shown. The window itself never
 // scrolls; each region under the top bar scrolls on its own and stops at its
 // last item.
@@ -21,10 +21,13 @@ import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { ran } from "./calls";
 import { withNeeds } from "./needsfake";
 import type { RailView, RailViewStore } from "../src/railView";
 import type { Item, TaskEntry } from "../src/types";
+import { HIDE_TOOLS } from "../src/MoreMenu";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { chooseIn } from "./menu";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -35,18 +38,21 @@ const STYLES = "src/styles.css";
 const sheet = readStylesheet(readFileSync(new URL(`../${STYLES}`, import.meta.url), "utf8"), STYLES) as CssNode[];
 
 // A simple selector's parts: a tag and classes. The page's rules that set
-// position or overflow use nothing else, joined by descendant and child
-// combinators, with ::before or ::after on the last part.
+// position or overflow use nothing else but :has() of one class, joined by
+// descendant, child and later-sibling combinators, with ::before or ::after on
+// the last part.
 interface Compound {
   tag: string | null;
   classes: string[];
+  // has is a class of something the element has to hold, at any depth.
+  has: string | null;
 }
 
 interface Step {
   compound: Compound;
   // combinator joins this step to the one before it: " " for a descendant,
-  // ">" for a child.
-  combinator: " " | ">";
+  // ">" for a child, "~" for a later sibling.
+  combinator: " " | ">" | "~";
 }
 
 // A Rule is one selector. generated says it draws a ::before or ::after box,
@@ -57,27 +63,27 @@ interface Rule {
   generated: boolean;
 }
 
-const COMPOUND = /^([a-z][a-z0-9]*)?((?:\.[a-zA-Z0-9_-]+)*)(::before|::after)?$/;
+const COMPOUND = /^([a-z][a-z0-9]*)?((?:\.[a-zA-Z0-9_-]+)*)(?::has\(\.([a-zA-Z0-9_-]+)\))?(::before|::after)?$/;
 
 // parse reads one selector. Anything outside the forms above throws, so a
 // rule this test can't read fails it instead of being skipped.
 function parse(selector: string): Rule {
   const steps: Step[] = [];
-  let combinator: " " | ">" = " ";
+  let combinator: Step["combinator"] = " ";
   let generated = false;
-  const tokens = selector.replace(/\s*>\s*/g, " > ").trim().split(/\s+/);
+  const tokens = selector.replace(/\s*([>~])\s*/g, " $1 ").trim().split(/\s+/);
   tokens.forEach((token, i) => {
-    if (token === ">") {
-      combinator = ">";
+    if (token === ">" || token === "~") {
+      combinator = token;
       return;
     }
     const m = COMPOUND.exec(token);
-    if (m === null || token === "" || (m[3] !== undefined && i !== tokens.length - 1)) {
+    if (m === null || token === "" || (m[4] !== undefined && i !== tokens.length - 1)) {
       throw new Error(`${STYLES}: the selector "${selector}" is outside what this test reads`);
     }
-    generated = m[3] !== undefined;
+    generated = m[4] !== undefined;
     steps.push({
-      compound: { tag: m[1] ?? null, classes: [...(m[2] ?? "").matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((c) => c[1] as string) },
+      compound: { tag: m[1] ?? null, classes: [...(m[2] ?? "").matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((c) => c[1] as string), has: m[3] ?? null },
       combinator,
     });
     combinator = " ";
@@ -86,7 +92,12 @@ function parse(selector: string): Rule {
 }
 
 function fits(e: FakeElement, c: Compound): boolean {
-  return (c.tag === null || e.localName === c.tag) && c.classes.every((name) => e.hasClass(name));
+  const { has } = c;
+  return (
+    (c.tag === null || e.localName === c.tag) &&
+    c.classes.every((name) => e.hasClass(name)) &&
+    (has === null || elements(e).some((inside) => inside !== e && inside.hasClass(has)))
+  );
 }
 
 function parentElement(e: FakeElement): FakeElement | null {
@@ -105,6 +116,10 @@ function matches(e: FakeElement, steps: Step[], at = steps.length - 1): boolean 
   if (step.combinator === ">") {
     const p = parentElement(e);
     return p !== null && matches(p, steps, at - 1);
+  }
+  if (step.combinator === "~") {
+    const siblings = parentElement(e)?.childNodes ?? [];
+    return siblings.slice(0, siblings.indexOf(e)).some((s) => s instanceof FakeElement && matches(s, steps, at - 1));
   }
   for (let p = parentElement(e); p !== null; p = parentElement(p)) {
     if (matches(p, steps, at - 1)) {
@@ -194,8 +209,8 @@ function checkEnd(region: FakeElement, what: string): void {
 const WS = "/work/ws";
 const HOUR = 60 * 60 * 1000;
 // SESSIONS is more rows than any window shows, so the rail scrolls; every
-// fifth session waits on the person, so the band and the home view list
-// entries too.
+// fifth session waits on the person, so the count has a number and Overview a
+// group for them.
 const SESSIONS = 60;
 
 function sessions(): TaskEntry[] {
@@ -216,15 +231,15 @@ function items(): Item[] {
   const out: Item[] = [];
   for (let i = 1; i <= 40; i++) {
     out.push({ id: `p${i}`, kind: "prompt", text: `Prompt ${i}.`, request: true });
-    out.push({ id: `b${i}`, kind: "burst", calls: 2, tools: ["Read", "Edit"] });
+    out.push(ran(`b${i}`, "Read", "Edit"));
     out.push({ id: `r${i}`, kind: "permission", tool: "Bash", text: "go test ./...", outcome: "allowed", time: "2026-12-01T10:00:00Z" });
     out.push({ id: `c${i}`, kind: "closing", text: `Done with ${i}.` });
   }
   return out;
 }
 
-// HISTORY_SESSION's running workflow has a step history longer than its list
-// shows, so the list scrolls inside the conversation.
+// HISTORY_SESSION's running workflow has a step history longer than the pane
+// shows, so the pane's content scrolls beside the conversation.
 const HISTORY_SESSION = "s5";
 const HISTORY_LENGTH = 300;
 
@@ -266,6 +281,10 @@ const fetchFn: Fetch = async (input) => {
   const s = /^\/api\/tasks\/([^/]+)\/steps$/.exec(input);
   if (s !== null && s[1] !== undefined) {
     return reply(steps(decodeURIComponent(s[1])));
+  }
+  if (input.endsWith("/agents")) {
+    const agents = [{ id: "a1", name: "one", state: "working" }, { id: "a2", name: "two", parent: "a1", state: "finished" }];
+    return reply({ schema: "bunki.agents/v1", task: { id: "s", name: "s" }, status: "read", agents });
   }
   const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
   if (m !== null && m[1] !== undefined) {
@@ -321,13 +340,13 @@ async function withPage(t: TestContext, view: RailView, body: (root: FakeElement
 }
 
 for (const view of ["tree", "flat"] as const) {
-  test(`the rail, drawn as ${view === "tree" ? "a tree" : "one flat run"} with its band, stops at its last row`, async (t) => {
+  test(`the rail, drawn as ${view === "tree" ? "a tree" : "one flat run"} with the count over it, stops at its last row`, async (t) => {
     await withPage(t, view, async (root) => {
       const r = rail(root);
       assert.equal(elements(r).filter((e) => e.localName === "button" && e.hasClass("task")).length, SESSIONS, "every session has its row");
       assert.ok(
-        elements(r).some((e) => e.hasClass("band")),
-        "the band is drawn above the rows",
+        elements(r).some((e) => e.hasClass("rail-waiting")),
+        "the count is drawn above the rows",
       );
       if (view === "tree") {
         assert.ok(
@@ -340,14 +359,14 @@ for (const view of ["tree", "flat"] as const) {
   });
 }
 
-test("the home view stops at its last entry", async (t) => {
+test("Overview stops at its last entry", async (t) => {
   await withPage(t, "tree", async (root) => {
     const m = main(root);
     assert.ok(
-      elements(m).some((e) => e.hasClass("home")),
-      "the main area shows the home view",
+      elements(m).some((e) => e.hasClass("overview")),
+      "the main area shows Overview",
     );
-    checkEnd(m, "the home view");
+    checkEnd(m, "Overview");
   });
 });
 
@@ -358,9 +377,8 @@ for (const tools of ["hidden", "shown"] as const) {
       await click(rowFor, "session 3's row");
       const m = main(root);
       one(m, (e) => e.hasClass("conversation"), "conversation");
-      if (tools === "shown") {
-        const control = elements(m).find((e) => e.localName === "button" && e.getAttribute("aria-pressed") === "false" && e.textContent.includes("Ctrl+O"));
-        await click(control, "the tool-call control");
+      if (tools === "hidden") {
+        await chooseIn(m, HIDE_TOOLS, (el) => click(el, "the menu's tool calls"));
       }
       const bursts = elements(m).filter((e) => e.hasClass("burst"));
       assert.equal(bursts.length > 0, tools === "shown", `the tool calls are ${tools}`);
@@ -370,19 +388,27 @@ for (const tools of ["hidden", "shown"] as const) {
   });
 }
 
-test("a conversation with a long step history stops at its last item, and so does the history", async (t) => {
+test("a pane with a long step history stops at its last step, and the conversation beside it at its last item", async (t) => {
   await withPage(t, "tree", async (root) => {
     const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
     await click(rowFor, "session 5's row");
+    const agents = one(root, (e) => e.hasClass("pane-body"), "pane's content");
+    assert.equal(elements(agents).filter((e) => e.hasClass("agent-row")).length, 2, "every agent is drawn");
+    checkEnd(agents, "the agents");
+    assert.ok(anyOf(one(agents, (e) => e.hasClass("agent-step"), "agent's step"), POSITIONED), "an agent's line stands at its own step");
+    await click(elements(agents).find((e) => e.hasClass("agent-row")), "an agent");
+    one(root, (e) => e.hasClass("agent-head"), "agent's head");
+    checkEnd(one(root, (e) => e.hasClass("pane-body"), "pane's content"), "the opened agent");
+    await click(elements(root).find((e) => e.hasClass("pane-tab") && e.textContent === "Steps"), "the Steps tab");
     const m = main(root);
-    const list = one(m, (e) => e.localName === "ol" && e.hasClass("step-history-list"), "step history list");
+    const list = one(root, (e) => e.hasClass("pane-body"), "pane's content");
     assert.equal(
-      elements(list).filter((e) => e.localName === "li").length,
+      elements(list).filter((e) => e.hasClass("step-row")).length,
       HISTORY_LENGTH,
       "every entry is drawn",
     );
     checkEnd(list, "the step history");
-    checkEnd(m, "the conversation with a long step history");
+    checkEnd(m, "the conversation beside a long step history");
     checkEnd(rail(root), "the rail beside the conversation");
   });
 });

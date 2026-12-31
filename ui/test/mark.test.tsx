@@ -136,10 +136,11 @@ function parts(shape: string): string[] {
 }
 
 // spoken is what assistive technology reads from html: its text outside
-// anything hidden from it, and each label put on an element.
+// anything hidden from it, and each label or description put on an element. A
+// word in two parts reads as one.
 function spoken(html: string): string {
-  const shown = html.replace(/<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>/g, " ");
-  const labels = [...shown.matchAll(/\s(?:aria-label|title|alt)="([^"]*)"/g)].map((m) => m[1] ?? "");
+  const shown = html.replace(/<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>/g, " ").replace(/<span class="word-rest">/g, "");
+  const labels = [...shown.matchAll(/\s(?:aria-label|aria-description|title|alt)="([^"]*)"/g)].map((m) => m[1] ?? "");
   return [shown.replace(/<title>.*?<\/title>/g, (t) => ` ${t.replace(/<[^>]*>/g, "")} `).replace(/<[^>]*>/g, " "), ...labels].join(" ").replace(/&#x27;/g, "'");
 }
 
@@ -286,9 +287,8 @@ test("while the connection is lost every row draws the Can't tell shape and word
 test("no mark carries a style attribute", () => {
   const html =
     renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task, waitOf(s))).join("");
-  // Each state's row and header, and the band's: the Waiting on you session's
-  // tree heading and its wait, and the three at their turn under Turn ended.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 5);
+  // Each state's row and header.
+  assert.equal(times(html, '<span class="mark '), states.length * 2);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
@@ -334,6 +334,9 @@ test("each shape takes its state's token on the main area and the rail's variant
   assert.deepEqual(coloured.sort(), [".state-word.mark-asks", ".state-word.mark-stuck"]);
   assert.equal(value(".state-word.mark-asks", "color"), "var(--rail-waiting)");
   assert.equal(value(".state-word.mark-stuck", "color"), "var(--rail-danger)");
+  for (const state of [":hover", ":active"]) {
+    assert.equal(value(`.task.selected${state} .state-word.mark-stuck`, "color"), "var(--rail-danger-lit)");
+  }
 });
 
 test("only Waiting on you is gold: its diamond and sign keep one pair of colours on every surface", () => {
@@ -376,6 +379,18 @@ test("contrast.json holds every mark colour as a mark pair on each surface it is
   assert.notEqual(lowered, tokens);
   const failures = checkContrast(lowered, config, "src/tokens.css").failures;
   assert.ok(failures.some((f) => f.startsWith("dark: --rail-off on --rail is ") && f.endsWith("too low")), failures.join("\n"));
+});
+
+test("the edge of a message that waits comes and goes slowly, only while it waits, and stands still under reduced motion", () => {
+  const edge = ".held.waiting > .text::after";
+  const [name, time] = (value(edge, "animation") ?? "").split(" ");
+  assert.ok(sheet.some((n) => n.type === "keyframes" && n.name === name), `${name} names no @keyframes of the sheet`);
+  assert.ok(Number.parseFloat(time ?? "") >= 2, `${time} is slow`);
+  assert.equal(value(edge, "opacity"), "0", "still, the edge is the one without it");
+  assert.equal(value(edge, "pointer-events"), "none");
+  assert.equal(value(edge, "animation", "(prefers-reduced-motion: reduce)"), "none");
+  const moving = rules.filter((r) => r.selectors.some((one) => one.includes("held")) && r.declarations.some((d) => /^(animation|transition)/.test(d.property)));
+  assert.deepEqual(moving.flatMap((r) => r.selectors), [edge, edge], "nothing else of it moves");
 });
 
 test("the Working arc turns, the ring doesn't, and under reduced motion the arc stops and stays drawn", () => {
@@ -444,16 +459,13 @@ test("a need mark is a shape followed by its word, the visual design's symbol, 1
   assert.ok(stopDrawn("holding").shape.includes("mark-knock"), "holding has its bars knocked out");
 });
 
-test("the need marks are gold, on the main area and on a need in the band, where the knocked-out bars take the need's tint", () => {
+test("the need marks are gold, on a card and on the canvas", () => {
   for (const s of stops) {
     assert.equal(value(`.${s.className} .mark-shape`, "color"), "var(--waiting-mark)", s.word);
-    assert.equal(value(`.tasks .band-need .${s.className} .mark-shape`, "color"), "var(--rail-waiting-mark)", `${s.word}, in the band`);
   }
-  assert.equal(value(".tasks .band-need .mark-knock", "fill"), "var(--rail-waiting-tint)");
   const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
   const has = (fg: string, bg: string) => config.pairs.some((p) => p.fg === fg && p.bg === bg && p.kind === "mark");
   for (const bg of ["--canvas", "--surface"]) {
     assert.ok(has("--waiting-mark", bg), `--waiting-mark on ${bg}`);
   }
-  assert.ok(has("--rail-waiting-mark", "--rail-waiting-tint"), "--rail-waiting-mark on the band need's tint");
 });

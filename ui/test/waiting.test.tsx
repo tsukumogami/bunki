@@ -1,14 +1,16 @@
-// The Waiting mark: its word and diamond in the list, the band's count, the
+// The Waiting mark: its word and diamond in the list, the count over it, the
 // hand-off notice a wait the page can't answer shows, and the message box's
-// warning for a Waiting task.
+// line and button for a Waiting task.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, LOOK_LEAD, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
-import { MessageBox, sendMode, WAITING_WARNING } from "../src/MessageBox";
+import { Drafts } from "../src/drafts";
+import { arrowSays, MessageBox } from "../src/MessageBox";
 import { TaskList } from "../src/TaskList";
+import { WaitingCount } from "../src/WaitingScreen";
 import type { HandOff, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 import { answeredRail } from "./railfor";
@@ -65,41 +67,46 @@ test("a Waiting task shows Waiting on you with the gold diamond no other mark ca
   }
 });
 
-// bandCount is the count the band's heading shows, or null when it shows
-// none.
-function bandCount(html: string): string | null {
-  return /class="band-count">([^<]*)</.exec(html)?.[1] ?? null;
+// drawn is the list with the count over it, and countIn the number that count
+// draws, or null when it draws none.
+function drawn(list: TaskListDoc | null, options: { lost?: boolean } = {}): string {
+  const rail = answeredRail(list, options);
+  return renderToStaticMarkup(
+    <>
+      <WaitingCount waiting={rail.waiting} lost={options.lost === true} current={false} onOpen={noop} />
+      <TaskList list={list} rail={rail} selected={null} failed={false} lost={options.lost === true} onSelect={noop} />
+    </>,
+  );
 }
 
-test("the band counts the tasks that wait on the person, once, and no other heading counts them", () => {
-  // Two Waiting and one at its turn: the band's count is the two Waiting,
-  // its items; the one at its turn is drawn, under Turn ended, uncounted,
-  // since the count is the band's items and nothing else.
-  const html = renderToStaticMarkup(<TaskList list={mixed} rail={answeredRail(mixed)} selected={null} failed={false} onSelect={noop} />);
-  assert.equal(bandCount(html), "2", html);
-  assert.equal(html.match(/class="band-tree-heading"/g)?.length, 2, html);
-  assert.equal(html.match(/class="band-entry"/g)?.length, 2, html);
-  assert.equal(html.match(/class="turn-entry"/g)?.length, 1, html);
-  assert.equal(html.match(/class="band-figure"/g)?.length, 2, `each tree's heading has its number: ${html}`);
-  assert.ok(!/\d+ waiting on you/.test(html), `a second count of what waits: ${html}`);
-  assert.ok(!html.includes("waiting-count"), html);
+function countIn(html: string): string | null {
+  return /class="rail-count(?: someone)?">([^<]*)</.exec(html)?.[1] ?? null;
+}
+
+test("the count over the list is of the tasks that wait on the person, each once, and nothing else in the list counts them", () => {
+  // Two Waiting and one at its turn: the count is the two Waiting.
+  const html = drawn(mixed);
+  assert.equal(countIn(html), "2", html);
+  assert.equal(html.match(/rail-count/g)?.length, 1, html);
+  assert.ok(html.includes('class="rail-count someone"'), "gold while someone waits");
+  assert.ok(html.includes('aria-label="Waiting on you: 2 sessions."'), html);
 
   const one = listOf(entry("asks", "waiting", { wait: { kind: "dialog", card: false } }), entry("busy", "working"));
-  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={one} rail={answeredRail(one)} selected={null} failed={false} onSelect={noop} />)), "1");
+  assert.equal(countIn(drawn(one)), "1");
 
   const none = listOf(entry("busy", "working"), entry("gone", "not_running"));
-  const empty = renderToStaticMarkup(<TaskList list={none} rail={answeredRail(none)} selected={null} failed={false} onSelect={noop} />);
-  assert.equal(bandCount(empty), null, empty);
-  assert.ok(empty.includes("Nothing on this computer is waiting on you."), empty);
+  const empty = drawn(none);
+  assert.equal(countIn(empty), null, empty);
+  assert.ok(empty.includes('aria-label="Waiting on you: No sessions."'), empty);
 
-  const waiting = (list: TaskListDoc, lost = false) => answeredRail(list, { lost }).band.count;
-  assert.equal(waiting(mixed), 2);
-  assert.equal(waiting(mixed, true), 0, "a lost connection counts nothing");
-  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={mixed} rail={answeredRail(mixed, { lost: true })} selected={null} failed={false} lost onSelect={noop} />)), null);
-  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={null} rail={answeredRail(null)} selected={null} failed={false} onSelect={noop} />)), null);
+  const waiting = (list: TaskListDoc, lost = false) => answeredRail(list, { lost }).waiting.ids;
+  assert.deepEqual([...waiting(mixed)].sort(), ["asks", "questions"]);
+  assert.deepEqual(waiting(mixed, true), [], "a lost connection counts nothing");
+  assert.equal(countIn(drawn(mixed, { lost: true })), null);
+  assert.equal(countIn(drawn(null)), "0+", "before the first list there may be one");
   const gone = listOf(entry("asks", "waiting", { can_message: false, message_reason: "instance-gone" }));
-  assert.equal(waiting(gone), 0, "a task that can't take messages shows its reason, not Waiting");
-  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={gone} rail={answeredRail(gone)} selected={null} failed={false} onSelect={noop} />)), null);
+  assert.deepEqual(waiting(gone), [], "a task that can't take messages shows its reason, not Waiting");
+  assert.equal(countIn(drawn(gone)), null);
 });
 
 test("the conversation header shows Waiting on you with its diamond", () => {
@@ -208,23 +215,16 @@ test("a clipboard that refuses leaves the command to select by hand", async () =
   await act(() => root.unmount());
 });
 
-test("for a Waiting task the box warns that sending now declines the wait, holding by default", () => {
-  const html = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => new Response("{}")} mark="waiting" />);
-  assert.ok(html.includes(WAITING_WARNING.replace(/'/g, "&#x27;")), html);
-  assert.ok(html.includes("Send when the turn ends"), html);
-  assert.ok(html.includes("Decline and send"), html);
-  assert.match(html, /checked="" value="hold"|value="hold" checked=""/);
-  assert.ok(!html.includes("The task is working"), html);
-
-  for (const mark of ["working", "your_turn", "not_running", "unknown"] as const) {
-    const other = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => new Response("{}")} mark={mark} />);
-    assert.ok(!other.includes(WAITING_WARNING.replace(/'/g, "&#x27;")), `${mark} shows the Waiting warning`);
+test("the box of a Waiting task offers nothing that declines the wait, and Send says a message waits", () => {
+  const box = (mark: Mark) => {
+    const drafts = new Drafts();
+    drafts.change("d1", () => ({ text: "heron" }));
+    return renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => new Response("{}")} mark={mark} drafts={drafts} />).replaceAll("&#x27;", "'");
+  };
+  const says = `title="${arrowSays("waiting")}"`;
+  assert.ok(box("waiting").includes(says), box("waiting"));
+  for (const mark of ["waiting", "working", "your_turn", "not_running", "unknown"] as const) {
+    assert.ok(!box(mark).includes("Decline"), mark);
+    assert.equal(box(mark).includes(says), mark === "waiting", mark);
   }
-
-  assert.equal(sendMode("waiting", "hold"), "hold");
-  // "Decline and send" declines the wait with a plain retask, never an
-  // interrupt.
-  assert.equal(sendMode("waiting", "interrupt"), "decline");
-  assert.equal(sendMode("working", "interrupt"), "interrupt");
-  assert.equal(sendMode("your_turn", "interrupt"), "now");
 });

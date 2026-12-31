@@ -13,6 +13,9 @@ export const WORKSPACE_PARAM = "workspace";
 export interface WindowWorkspace {
   // root is the workspace the window shows, or null for the chooser.
   root: string | null;
+  // from is the workspace of the window that opened this one, where this one
+  // was opened on the chooser a moment ago.
+  from?: string | null;
   // choose makes root the window's workspace.
   choose(root: string): void;
   // open asks for another window, on root or, with null, on the chooser.
@@ -33,6 +36,26 @@ export const STARTED_KEY = "bunki.started";
 // to open and read its credential, short enough that a window opened later
 // on that workspace doesn't open an old start.
 export const STARTED_FOR_MS = 60_000;
+
+// OPENER_KEY is where a window leaves its workspace for the window it opens on
+// the chooser, in the same storage, and OPENER_FOR_MS how long it counts there.
+export const OPENER_KEY = "bunki.opener";
+export const OPENER_FOR_MS = 20_000;
+
+// openerIn reads a stored opener: its workspace when it's no older than
+// OPENER_FOR_MS, else null, as for anything that isn't one.
+export function openerIn(value: string | null, now: number): string | null {
+  if (value === null) {
+    return null;
+  }
+  try {
+    const { root, at } = Object(JSON.parse(value)) as Record<string, unknown>;
+    const good = typeof root === "string" && root.startsWith("/") && typeof at === "number" && now >= at && now - at <= OPENER_FOR_MS;
+    return good ? root : null;
+  } catch {
+    return null;
+  }
+}
 
 // MAX_SESSION is the longest session id a hand-off carries.
 const MAX_SESSION = 256;
@@ -88,8 +111,10 @@ export function windowAddress(origin: string, root: string | null): string {
 // localStorage, which every bunki window shares: the window on that
 // workspace takes it when its page loads, if it opens for the start, or on
 // the storage event, if it was open already. Taking a start removes it, so
-// it opens once. Storage that throws hands nothing over; the other window
-// still opens, on its home view.
+// it opens once. A window opened on the chooser takes its opener's workspace
+// the same way, as its page loads, and removes whatever waits there. Storage
+// that throws hands nothing over; the other window still opens, on Overview or
+// on a chooser that marks none.
 export function addressWorkspace(win: Window, now: () => number = Date.now): WindowWorkspace {
   const take = (root: string): string | null => {
     try {
@@ -102,8 +127,19 @@ export function addressWorkspace(win: Window, now: () => number = Date.now): Win
       return null;
     }
   };
+  const takeOpener = (): string | null => {
+    try {
+      const left = win.localStorage.getItem(OPENER_KEY);
+      win.localStorage.removeItem(OPENER_KEY);
+      return openerIn(left, now());
+    } catch {
+      return null;
+    }
+  };
+  const root = rootFrom(win.location.search);
   return {
-    root: rootFrom(win.location.search),
+    root,
+    from: root === null ? takeOpener() : null,
     choose(root) {
       const u = new URL(win.location.href);
       u.searchParams.set(WORKSPACE_PARAM, root);
@@ -115,7 +151,16 @@ export function addressWorkspace(win: Window, now: () => number = Date.now): Win
         try {
           win.localStorage.setItem(STARTED_KEY, handOff(root, started, now()));
         } catch {
-          // The window still opens, on its home view.
+          // The window still opens, on Overview.
+        }
+      }
+      // The address holds the workspace the window shows now.
+      const shows = rootFrom(win.location.search);
+      if (root === null && shows !== null) {
+        try {
+          win.localStorage.setItem(OPENER_KEY, JSON.stringify({ root: shows, at: now() }));
+        } catch {
+          // The window still opens, and marks none.
         }
       }
       win.open(windowAddress(win.location.origin, root), "_blank");

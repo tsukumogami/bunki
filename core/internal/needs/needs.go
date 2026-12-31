@@ -10,6 +10,10 @@
 // pass through core/internal/shown, and a need's raiser is matched to a
 // listed task only by the session id in its anchor name, never by a name a
 // session chose.
+//
+// answer.go is the person's side of a need: which options the page may answer
+// with (Offer), what stands on a need before and after a press (Stands, through
+// `koto decisions history`), and what came of the press (Settle).
 package needs
 
 import (
@@ -56,7 +60,7 @@ const (
 const formatVersion = 1
 
 // owner is the waiting_on of a need waiting on the person.
-const owner = "person:owner"
+const owner = kotorun.Person
 
 // The lifecycle kinds of an item that still waits: raised and open, or
 // carried up the tree. A settled one, settled-on-intent among them, is left
@@ -65,6 +69,11 @@ const (
 	kindOpen    = "open"
 	kindCarried = "carried"
 )
+
+// settledKinds are the lifecycle kinds of an item that waits on nobody any
+// more. An item of a kind that's neither here nor above is left out as well,
+// but isn't said to be settled.
+var settledKinds = []string{"settled", "settled-on-intent", "withdrawn", "moot"}
 
 // needIdentity is koto's grammar for a need's identity
 // (pagedata.NeedIdentityPattern). An item whose identity doesn't match it
@@ -120,6 +129,11 @@ type Answer struct {
 	Unread       bool
 	FamilyUnread bool
 	Needs        []pagedata.Need
+	// Elsewhere are the open questions that wait on somebody other than the
+	// person, whose addressees Doc matches to the tasks listed.
+	Elsewhere []pagedata.Elsewhere
+	// Settled are the identities of the questions koto lists as settled.
+	Settled []string
 	// Raisers are the names of the sessions that raised Needs, each once,
 	// in koto's order, built from koto's own raised_by: the only names the
 	// raiser route may hand koto's by-name wait read
@@ -127,16 +141,19 @@ type Answer struct {
 	// session-name form gives none, so its needs get no stop mark rather
 	// than a wrong one. They never reach the page: Doc leaves them out.
 	Raisers []kotorun.SessionName
-	// Asks are Needs' identities in the form koto's content read takes, with
-	// each need's age, in the same order (core/internal/api/contents.go).
-	// They never reach the page either.
+	// Asks are Needs as reads of their content and presses take them
+	// (core/internal/api/contents.go). They never reach the page either.
 	Asks []Ask
 }
 
-// Ask names one need whose content may be read.
+// Ask is one need whose content may be read and which may be answered: its
+// identity as koto takes it, its age, the need itself, and the session that
+// raised it, empty when its name isn't one koto takes.
 type Ask struct {
-	ID  kotorun.NeedID
-	Age time.Duration
+	ID     kotorun.NeedID
+	Age    time.Duration
+	Need   pagedata.Need
+	Raiser kotorun.SessionName
 }
 
 // Doc is the needs document of the task with id taskID, each need's raiser
@@ -148,7 +165,69 @@ func (a Answer) Doc(taskID string, listed []tasks.Task) pagedata.Needs {
 		n.RaisedBy.TaskID = RaiserTask(n.RaisedBy.Name, listed)
 		doc.Needs = append(doc.Needs, n)
 	}
+	for _, q := range a.Elsewhere {
+		q.WaitingOn.TaskID = AddresseeTask(q.WaitingOn, listed)
+		doc.Elsewhere = append(doc.Elsewhere, q)
+	}
+	doc.Settled = slices.Clone(a.Settled)
 	return doc
+}
+
+// AddresseeTask is the id of the listed task a question waits on, or "" when
+// it waits on none of them. It goes by the anchor's session id, as RaiserTask
+// does, so a person who is named like an anchor is no task.
+func AddresseeTask(on pagedata.Addressee, listed []tasks.Task) string {
+	if on.Kind != pagedata.AddresseeSession {
+		return ""
+	}
+	return RaiserTask(on.Name, listed)
+}
+
+// Moved takes in what now, a later answer that may lack part of the tree,
+// says for certain of before's questions: one that now waits on somebody else
+// or is settled leaves before's needs, one that came to the person or is settled
+// leaves its Elsewhere, and one that's open again its Settled. One that came to
+// the person is among the needs then. What now merely leaves out stays, and a need
+// that before had nowhere isn't added.
+func Moved(before, now Answer) Answer {
+	needs, raisers := []pagedata.Need{}, []kotorun.SessionName(nil)
+	for _, n := range before.Needs {
+		if !names(now.Elsewhere, n.Identity) && !slices.Contains(now.Settled, n.Identity) {
+			needs = append(needs, n)
+		}
+	}
+	for _, n := range now.Needs {
+		if names(before.Elsewhere, n.Identity) || slices.Contains(before.Settled, n.Identity) {
+			needs = append(needs, n)
+		}
+	}
+	for _, r := range slices.Concat(before.Raisers, now.Raisers) {
+		if !slices.Contains(raisers, r) && slices.ContainsFunc(needs, func(n pagedata.Need) bool { return n.RaisedBy.Name == r.Arg() }) {
+			raisers = append(raisers, r)
+		}
+	}
+	mine := func(identity string) bool {
+		return slices.ContainsFunc(now.Needs, func(n pagedata.Need) bool { return n.Identity == identity })
+	}
+	elsewhere, settled := slices.Clone(now.Elsewhere), slices.Clone(now.Settled)
+	for _, q := range before.Elsewhere {
+		if !names(now.Elsewhere, q.Identity) && !mine(q.Identity) && !slices.Contains(now.Settled, q.Identity) {
+			elsewhere = append(elsewhere, q)
+		}
+	}
+	for _, identity := range before.Settled {
+		if !names(now.Elsewhere, identity) && !mine(identity) && !slices.Contains(now.Settled, identity) {
+			settled = append(settled, identity)
+		}
+	}
+	before.Needs, before.Raisers, before.Elsewhere, before.Settled = needs, raisers, elsewhere, settled
+	return before
+}
+
+// names says whether the question with this identity is among those that wait
+// on somebody else.
+func names(elsewhere []pagedata.Elsewhere, identity string) bool {
+	return slices.ContainsFunc(elsewhere, func(q pagedata.Elsewhere) bool { return q.Identity == identity })
 }
 
 // Changed are the needs that came, went or say something else between two
@@ -284,7 +363,14 @@ func parse(stdout []byte) Answer {
 		if it.Identity == nil || it.WaitingOn == nil || !needIdentity.MatchString(*it.Identity) {
 			return Answer{Status: pagedata.NeedsUnreadable}
 		}
-		if *it.WaitingOn != owner || it.Kind == nil || (*it.Kind != kindOpen && *it.Kind != kindCarried) {
+		if it.Kind == nil || (*it.Kind != kindOpen && *it.Kind != kindCarried) {
+			if it.Kind != nil && slices.Contains(settledKinds, *it.Kind) {
+				out.Settled = append(out.Settled, *it.Identity)
+			}
+			continue
+		}
+		if *it.WaitingOn != owner {
+			out.Elsewhere = append(out.Elsewhere, pagedata.Elsewhere{Identity: *it.Identity, WaitingOn: addressee(*it.WaitingOn)})
 			continue
 		}
 		n, ok := need(it)
@@ -298,17 +384,37 @@ func parse(stdout []byte) Answer {
 		if err != nil {
 			return Answer{Status: pagedata.NeedsUnreadable}
 		}
-		out.Asks = append(out.Asks, Ask{ID: id, Age: time.Duration(*it.AgeSeconds) * time.Second})
 		out.Needs = append(out.Needs, n)
 		// This is the one place a SessionName is built (readonlycheck's
 		// ctor-caller rule): from the raised_by koto itself wrote for a need
 		// it says waits on the person, so a name the raiser route can read
 		// is always one koto named as a raiser of this tree.
-		if sn, err := kotorun.NewSessionName(*it.RaisedBy); err == nil && !slices.Contains(out.Raisers, sn) {
+		sn, err := kotorun.NewSessionName(*it.RaisedBy)
+		if err == nil && !slices.Contains(out.Raisers, sn) {
 			out.Raisers = append(out.Raisers, sn)
 		}
+		out.Asks = append(out.Asks, Ask{ID: id, Age: time.Duration(*it.AgeSeconds) * time.Second, Need: n, Raiser: sn})
 	}
 	return out
+}
+
+// addressee is whom koto's waiting_on names when it isn't the person:
+// session:<name> and anchor:<name> are both a session, person:<handle> is
+// another person, and anything else can't be told. A name that couldn't be
+// shown as it is is left out, so it matches no task either.
+func addressee(waitingOn string) pagedata.Addressee {
+	prefix, name, _ := strings.Cut(waitingOn, ":")
+	kind := pagedata.AddresseeUnknown
+	switch prefix {
+	case "session", "anchor":
+		kind = pagedata.AddresseeSession
+	case "person":
+		kind = pagedata.AddresseePerson
+	}
+	if kind == pagedata.AddresseeUnknown || !shownName(name) {
+		name = ""
+	}
+	return pagedata.Addressee{Kind: kind, Name: name}
 }
 
 // need is a kept item as the page gets it, or false when it isn't koto's:
@@ -346,6 +452,7 @@ func need(it item) (pagedata.Need, bool) {
 			n.Choices = append(n.Choices, pagedata.Choice{
 				Label: label.Text, LabelShortened: label.Shortened, LabelFullText: label.Full,
 				Meaning: meaning.Text, MeaningShortened: meaning.Shortened, MeaningFullText: meaning.Full,
+				Stored: *o.Label,
 			})
 		}
 	}

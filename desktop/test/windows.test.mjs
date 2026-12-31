@@ -30,14 +30,14 @@ import {
   ZOOM_CHANGE_MS,
 } from "../src/shared/windows.ts";
 import { ownWindowAddress } from "../src/main/navigation.ts";
-import { TOP_BAR_COLOURS, TOP_BAR_HEIGHT, titleBarOverlay } from "../src/shared/titlebar.ts";
+import { TOP_BAR_COLOURS, TOP_BAR_HEIGHT, titleBarOverlay, TRAFFIC_LIGHTS } from "../src/shared/titlebar.ts";
 
 const core = "http://127.0.0.1:7471";
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** A place at x and y, 900 by 640 and not maximized unless more says otherwise. */
+/** A place at x and y, 900 by 700 and not maximized unless more says otherwise. */
 function at(x, y, more = {}) {
-  return { x, y, width: 900, height: 640, maximized: false, ...more };
+  return { x, y, width: 900, height: 700, maximized: false, ...more };
 }
 
 test("a record round-trips, and anything untrustworthy reads as empty", () => {
@@ -127,45 +127,53 @@ const MAIN = { x: 0, y: 25, width: 1440, height: 875 };
 const LEFT = { x: -1920, y: 0, width: 1920, height: 1080 };
 
 test("a place on a display comes back as it was, on whichever display it is", () => {
-  for (const place of [at(0, 25), at(540, 260), at(200, 100, { maximized: true }), at(-1920, 0), at(-900, 440)]) {
+  for (const place of [at(0, 25), at(540, 200), at(200, 100, { maximized: true }), at(-1920, 0), at(-900, 380)]) {
     assert.deepEqual(fitPlace(place, [MAIN, LEFT]), place);
   }
 });
 
 test("a place partly off its display moves wholly onto the one that holds most of it", () => {
-  assert.deepEqual(fitPlace(at(1300, 800), [MAIN, LEFT]), at(540, 260));
+  assert.deepEqual(fitPlace(at(1300, 800), [MAIN, LEFT]), at(540, 200));
   assert.deepEqual(fitPlace(at(100, -300), [MAIN, LEFT]), at(100, 25));
   assert.deepEqual(fitPlace(at(-500, 100), [MAIN, LEFT]), at(-900, 100), "500 of its 900 pixels are on the left display");
   assert.deepEqual(fitPlace(at(-400, 100), [MAIN, LEFT]), at(0, 100), "500 of its 900 pixels are on the main display");
 });
 
 test("a place on a display that's gone is centred on the first", () => {
-  assert.deepEqual(fitPlace(at(-1800, 100, { maximized: true }), [MAIN]), at(270, 142, { maximized: true }));
-  assert.deepEqual(fitPlace(at(5000, 5000), [LEFT, MAIN]), at(-1410, 220));
-  assert.deepEqual(fitPlace(at(-900, 100), [MAIN]), at(270, 142), "one that only touches the display isn't on it");
+  assert.deepEqual(fitPlace(at(-1800, 100, { maximized: true }), [MAIN]), at(270, 112, { maximized: true }));
+  assert.deepEqual(fitPlace(at(5000, 5000), [LEFT, MAIN]), at(-1410, 190));
+  assert.deepEqual(fitPlace(at(-900, 100), [MAIN]), at(270, 112), "one that only touches the display isn't on it");
 });
 
-test("a place larger than its display is cut to it, and none is under 480 by 320", () => {
+test("a place larger than its display is cut to it, and none is under 720 by 680", () => {
   assert.deepEqual(fitPlace(at(-100, 0, { width: 3000, height: 2000 }), [MAIN]), { ...MAIN, maximized: false });
   assert.deepEqual(fitPlace(at(9000, 0, { width: 3000, height: 2000 }), [MAIN]), { ...MAIN, maximized: false });
-  assert.deepEqual(fitPlace(at(1400, 880, { width: 10, height: 10 }), [MAIN]), at(960, 580, { width: 480, height: 320 }));
+  assert.deepEqual(fitPlace(at(1400, 880, { width: 10, height: 10 }), [MAIN]), at(720, 220, { width: 720, height: 680 }));
   const tiny = { x: 100, y: 50, width: 400, height: 300 };
-  assert.deepEqual(fitPlace(at(0, 0), [tiny]), at(100, 50, { width: 480, height: 320 }), "from the display's corner when it can't fit");
-  assert.deepEqual(fitPlace(at(9000, 0), [tiny]), at(100, 50, { width: 480, height: 320 }));
+  assert.deepEqual(fitPlace(at(0, 0), [tiny]), at(100, 50, { width: 720, height: 680 }), "from the display's corner when it can't fit");
+  assert.deepEqual(fitPlace(at(9000, 0), [tiny]), at(100, 50, { width: 720, height: 680 }));
+});
+
+test("a window kept at 480 by 320, the smallest it once got, opens at 720 by 680", () => {
+  const small = { width: 480, height: 320 };
+  const least = { width: 720, height: 680 };
+  assert.deepEqual(openingAt(at(200, 100, small), [MAIN], true), at(200, 100, least), "where it was, when there's room");
+  assert.deepEqual(openingAt(at(960, 580, small), [MAIN], true), at(720, 220, least), "wholly on its display");
+  assert.deepEqual(openingAt(at(200, 100, small), [MAIN], false), { ...least, maximized: false });
 });
 
 test("a window opens at its place, and at today's size when it has none", () => {
-  assert.deepEqual(openingAt(at(540, 260, { maximized: true }), [MAIN], true), at(540, 260, { maximized: true }));
-  assert.deepEqual(openingAt(at(5000, 0), [MAIN], true), at(270, 142));
+  assert.deepEqual(openingAt(at(540, 200, { maximized: true }), [MAIN], true), at(540, 200, { maximized: true }));
+  assert.deepEqual(openingAt(at(5000, 0), [MAIN], true), at(270, 112));
   for (const givesPlaces of [true, false]) {
     assert.deepEqual(openingAt(undefined, [MAIN], givesPlaces), { width: 1200, height: 800, maximized: false });
   }
 });
 
 test("where the system keeps places to itself, the size alone comes back", () => {
-  assert.deepEqual(openingAt(at(0, 0, { maximized: true }), [MAIN], false), { width: 900, height: 640, maximized: true });
+  assert.deepEqual(openingAt(at(0, 0, { maximized: true }), [MAIN], false), { width: 900, height: 700, maximized: true });
   assert.deepEqual(openingAt(at(0, 0, { width: 1800, height: 1000 }), [MAIN, LEFT], false), { width: 1800, height: 1000, maximized: false });
-  assert.deepEqual(openingAt(at(0, 0, { width: 3000, height: 100 }), [MAIN, LEFT], false), { width: 1920, height: 320, maximized: false });
+  assert.deepEqual(openingAt(at(0, 0, { width: 3000, height: 100 }), [MAIN, LEFT], false), { width: 1920, height: 680, maximized: false });
 });
 
 test("only Linux on Wayland keeps places to itself", () => {
@@ -182,7 +190,7 @@ test("only Linux on Wayland keeps places to itself", () => {
 
 test("a window's place is its unmaximized box, and one minimized or full screen keeps what it was", () => {
   const win = (more = {}) => ({
-    getNormalBounds: () => ({ x: 1, y: 2, width: 900, height: 640 }),
+    getNormalBounds: () => ({ x: 1, y: 2, width: 900, height: 700 }),
     isMaximized: () => more.maximized === true,
     isMinimized: () => more.minimized === true,
     isFullScreen: () => more.fullScreen === true,
@@ -319,15 +327,46 @@ test("a window that shows a workspace stays where it is when its page loads anot
   assert.equal(w.shows(1, "/b", true), false, "the same workspace again");
 });
 
-test("a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked", () => {
-  const w = runWith(["/b", at(2, 2)]);
+test("a window that had a workspace, listed or not, stays where it is when another is picked in it, and that one's kept place stands until the window is moved", () => {
+  // The app can't tell a workspace niwa no longer lists from any other.
+  const w = runWith(["/b", at(2, 2)], ["/c", at(3, 3)]);
   w.opened(1, "/gone");
   w.placed(1, at(1, 1));
-  assert.equal(w.shows(1, "/b", true), true);
+  assert.equal(w.shows(1, "/b", true), false, "it moved under the person's hands");
+  assert.equal(w.arrives(1), undefined);
+  // The app tells the place at once after the pick, and again as it closes.
+  w.placed(1, at(1, 1));
   w.placed(1, at(1, 1));
   assert.deepEqual(w.placeOn("/b"), at(2, 2), "the window's place replaced the kept one");
-  assert.deepEqual(w.arrives(1), at(2, 2));
   assert.deepEqual(w.placeOn("/gone"), at(1, 1), "the place of the workspace it left is lost");
+  // On to a third, still where it was.
+  assert.equal(w.shows(1, "/c", true), false);
+  w.placed(1, at(1, 1));
+  assert.deepEqual([w.placeOn("/b"), w.placeOn("/c")], [at(2, 2), at(3, 3)]);
+  // Moved, its place is /c's, and stays that when it's moved back.
+  w.placed(1, at(5, 5));
+  assert.deepEqual(w.placeOn("/c"), at(5, 5));
+  w.placed(1, at(1, 1));
+  assert.deepEqual(w.placeOn("/c"), at(1, 1));
+  assert.deepEqual(w.placeOn("/b"), at(2, 2));
+});
+
+test("a window that had a workspace gives its place to a picked one that has none", () => {
+  const w = runWith();
+  w.opened(1, "/a");
+  w.placed(1, at(1, 1));
+  assert.equal(w.shows(1, "/b", true), false);
+  w.placed(1, at(1, 1));
+  assert.deepEqual(w.placeOn("/b"), at(1, 1));
+});
+
+test("a window that has gone to its workspace's place stays there at the next pick", () => {
+  const w = runWith(["/a", at(1, 1)], ["/b", at(2, 2)]);
+  w.opened(1, null);
+  assert.equal(w.shows(1, "/b", true), true);
+  assert.deepEqual(w.arrives(1), at(2, 2));
+  assert.equal(w.shows(1, "/a", true), false);
+  assert.equal(w.arrives(1), undefined);
 });
 
 test("a second window on a workspace stays put and never writes its place while the first is open", () => {
@@ -685,10 +724,10 @@ test("on macOS a box read long before a zoom stands, however many were read sinc
 
 test("a chooser takes the size alone where the system keeps places to itself, and a place on a gone display comes back on one", () => {
   const win = new FakeWindow(at(120, 50));
-  moveTo(win, openingAt(at(700, 300, { width: 700, height: 500 }), [MAIN], false));
-  assert.deepEqual(readPlace(win, undefined, true), at(120, 50, { width: 700, height: 500 }));
+  moveTo(win, openingAt(at(700, 300, { width: 740, height: 720 }), [MAIN], false));
+  assert.deepEqual(readPlace(win, undefined, true), at(120, 50, { width: 740, height: 720 }));
   moveTo(win, openingAt(at(5000, 0), [MAIN], true));
-  assert.deepEqual(readPlace(win, undefined, true), at(270, 142));
+  assert.deepEqual(readPlace(win, undefined, true), at(270, 112));
 });
 
 test("a double click's second click reaches nothing, and a click after the window moved does", (t) => {
@@ -865,6 +904,14 @@ test("the window controls take the top bar's colours from the page's tokens", ()
   assert.deepEqual(titleBarOverlay(true), { ...TOP_BAR_COLOURS.dark, height: TOP_BAR_HEIGHT });
   const styles = readFileSync(join(here, "..", "..", "ui", "src", "styles.css"), "utf8");
   assert.match(styles, new RegExp(`grid-template-rows: ${TOP_BAR_HEIGHT}px `), "the top bar's row is the overlay's height");
+});
+
+// With its three window controls here, macOS keeps 92 pixels at the top bar's left end,
+// measured in the app. The page's tests set that room as LIGHTS in
+// ui/test/workspacemenu.test.tsx, so another place for the controls needs a new
+// measurement and a change of LIGHTS.
+test("macOS's window controls stand where the room the page's tests set for them was measured", () => {
+  assert.deepEqual(TRAFFIC_LIGHTS, { x: 16, y: 15 });
 });
 
 test("the bundled pages draw a drag strip in the top bar's colours", () => {

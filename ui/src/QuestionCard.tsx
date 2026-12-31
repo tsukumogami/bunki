@@ -46,14 +46,14 @@ export const UNSURE = "bunki isn't responding, so this page can't tell whether t
 export const NOT_OPEN = "The question is no longer open here.";
 
 // HELD_BRIEFLY says the card won't wait for long. The core sets how long.
-export const HELD_BRIEFLY = "If it isn't answered here soon, the question goes back to the session without an answer.";
+export const HELD_BRIEFLY = "If you don't answer soon, it goes back to the session without an answer.";
 
 // SESSION_REGION names a shaded block to a screen reader, which can't tell
 // that it's shaded.
 export const SESSION_REGION = "The session's own words";
 
-// SESSION_WORDS says which words on the card aren't bunki's.
-export const SESSION_WORDS = "The shaded words are the session's own.";
+// SESSION_WORDS says over the card whose words the shaded ones are.
+export const SESSION_WORDS = "The session asks, in its own words:";
 
 export const OWN_ANSWER = "Your own answer";
 
@@ -361,10 +361,7 @@ function QuestionCard({ question, here, latest, outcome, onAnswer, onClose }: Pr
   return (
     <CardPlace arrows controls={questionControls}>
       <section {...frame}>
-        <p className="question-lead">
-          This session asks you something. {SESSION_WORDS}
-          {open && ` ${HELD_BRIEFLY}`}
-        </p>
+        <p className="question-lead">{SESSION_WORDS}</p>
         {parts.map((part, at) => (
           <Part
             key={at}
@@ -401,6 +398,7 @@ function QuestionCard({ question, here, latest, outcome, onAnswer, onClose }: Pr
             </button>
           </div>
         )}
+        {open && <p className="question-held">{HELD_BRIEFLY}</p>}
         {said}
       </section>
     </CardPlace>

@@ -9,10 +9,12 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
+import { BAND_EMPTY_HERE } from "../src/Band";
+import { LIST_MAY_LACK } from "../src/waitingCount";
 import { goneSentence, NO_WORKSPACES, READING_WORKSPACES, UNREAD_WORKSPACES } from "../src/Chooser";
 import { CANT_START_UNLISTED, CANT_START_UNREAD } from "../src/NewTask";
 import { HELD_NO_LONGER_LISTED, HELD_NOT_IN_LIST, NOT_RESPONDING } from "../src/TaskList";
+import type { PresenceHost } from "../src/presence";
 import type { HeldTask, TaskEntry, TaskList, Workspaces } from "../src/types";
 import { hear, NOTHING_HEARD, standing, type Heard } from "../src/unread";
 import type { WindowWorkspace } from "../src/windowWorkspace";
@@ -178,6 +180,41 @@ async function settle(): Promise<void> {
   });
 }
 
+// Host is the window as the page's own reads of the workspaces see it: in sight,
+// with the focus, its clock moved by poll.
+class Host implements PresenceHost {
+  private at = 1_000_000;
+  private timers: { due: number; fn: () => void }[] = [];
+
+  addEventListener(): void {}
+  removeEventListener(): void {}
+  hasFocus(): boolean {
+    return true;
+  }
+  hidden(): boolean {
+    return false;
+  }
+  now(): number {
+    return this.at;
+  }
+  setTimeout(fn: () => void, ms: number): unknown {
+    const timer = { due: this.at + ms, fn };
+    this.timers.push(timer);
+    return timer;
+  }
+  clearTimeout(handle: unknown): void {
+    this.timers = this.timers.filter((t) => t !== handle);
+  }
+  tick(ms: number): void {
+    this.at += ms;
+    const due = this.timers.filter((t) => t.due <= this.at);
+    this.timers = this.timers.filter((t) => !due.includes(t));
+    due.forEach((t) => t.fn());
+  }
+}
+
+let host = new Host();
+
 // withPage opens a window on root, or the page with no window workspace when
 // root is undefined.
 async function withPage(t: TestContext, core: Core, root: string | null | undefined, body: (page: FakeElement) => Promise<void>): Promise<void> {
@@ -185,7 +222,8 @@ async function withPage(t: TestContext, core: Core, root: string | null | undefi
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const drawn = createRoot(container as unknown as Element);
-  await act(async () => drawn.render(<App fetchFn={withNeeds(core.fetch)} workspace={root === undefined ? undefined : windowOn(root)} />));
+  host = new Host();
+  await act(async () => drawn.render(<App fetchFn={withNeeds(core.fetch)} workspace={root === undefined ? undefined : windowOn(root)} presence={host} />));
   await settle();
   try {
     await body(container);
@@ -196,9 +234,12 @@ async function withPage(t: TestContext, core: Core, root: string | null | undefi
   }
 }
 
-// poll lets the page's next timed read of the list happen.
+// poll lets the page's next timed read of the list happen, then the one of the
+// workspaces if it's due.
 async function poll(t: TestContext): Promise<void> {
   await act(async () => t.mock.timers.tick(POLL_MS));
+  await settle();
+  await act(async () => host.tick(POLL_MS));
   await settle();
 }
 
@@ -304,8 +345,8 @@ for (const state of STATES) {
         }
         notCalledGone(root, state);
         assert.ok(root.textContent.includes(`${WS}: ${WORDS[state]}`), root.textContent);
-        assert.equal(said(root, "band-empty"), LIST_SHORT.why);
-        assert.equal(said(root, "home-empty"), LIST_SHORT.why);
+        assert.equal(said(root, "rail-count"), "0+");
+        assert.ok(said(root, "overview-lead")?.endsWith(`0+ waiting on you. ${LIST_MAY_LACK}`), said(root, "overview-lead"));
         assert.ok(!root.textContent.includes(BAND_EMPTY_HERE), "the window says nothing waits");
 
         core.state.delete(WS);
@@ -313,7 +354,8 @@ for (const state of STATES) {
         await poll(t);
         notCalledGone(root, "once niwa reads it again");
         assert.deepEqual(rowNames(root), ["a"]);
-        assert.equal(said(root, "band-empty"), BAND_EMPTY_HERE);
+        assert.equal(byClass(root, "rail-count").length, 0);
+        assert.equal(said(root, "overview-lead"), "1 working, 0 waiting on you.");
         assert.ok(!root.textContent.includes(WORDS[state]), "the line stays though niwa reads the workspace");
         // The workspaces the page has lack the window's only when they were
         // read while niwa left it out; then they're read once more.
@@ -330,9 +372,8 @@ for (const state of STATES) {
     await withPage(t, core, OTHER, async (root) => {
       assert.deepEqual(rowNames(root), ["b"]);
       assert.ok(!byClass(root, "tasks")[0]?.textContent.includes(WS), root.textContent);
-      assert.equal(said(root, "band-heading"), "Waiting on you");
-      assert.equal(said(root, "band-empty"), BAND_EMPTY_HERE);
-      assert.equal(said(root, "home-counts"), "1 working · 0 waiting on you");
+      assert.equal(said(root, "rail-waiting"), "Waiting on you");
+      assert.equal(said(root, "overview-lead"), "1 working, 0 waiting on you.");
     });
   });
 
@@ -586,12 +627,17 @@ test("with the window's own workspace picked and unread, each turn of the timer 
   });
 });
 
-test("a listing that runs past the timer's next turn doesn't have the workspaces read twice", async (t) => {
+test("a session list that takes long doesn't have the workspaces read more often than every few seconds", async (t) => {
   const core = new Core();
   await withPage(t, core, WS, async (root) => {
     await dispatch(button(root, "New session"), new FakeEvent("click"));
-    core.state.set(WS, "mid-refresh");
     for (let i = 0; i < 2; i++) {
+      // Each round starts with the workspace listed: only a document that newly
+      // lacks it has a list asked for.
+      core.state.delete(WS);
+      await poll(t);
+      await poll(t);
+      core.state.set(WS, "mid-refresh");
       const reads = core.reads["/api/workspaces"];
       const lists = core.reads["/api/tasks"];
       const first = core.hold("/api/tasks");
@@ -602,21 +648,42 @@ test("a listing that runs past the timer's next turn doesn't have the workspaces
       assert.equal(core.reads["/api/tasks"], lists + 2, "the document had a list asked for");
       await poll(t);
       await second();
-      assert.equal(core.reads["/api/workspaces"], reads + 1, "after the list asked for over the document");
+      assert.equal(core.reads["/api/workspaces"], reads + 2, "after the list asked for over the document");
       assert.equal(core.reads["/api/tasks"], lists + 2, "and no list follows it");
     }
   });
 });
 
-test("the workspaces aren't read again while the picked one is in order, or the form is closed", async (t) => {
+test("an open form whose workspace is in order reads the workspaces again after 5 seconds, and none once it's closed", async (t) => {
   await withPick(t, async (core, root) => {
+    // With the window's own in order too, only the open form has them read.
+    core.state.delete(WS);
+    await poll(t);
+    wantPick(root, "with every workspace in order", undefined);
     const reads = core.reads["/api/workspaces"];
-    core.state.set(OTHER, "mid-refresh");
+    await act(async () => host.tick(4900));
+    await settle();
+    assert.equal(core.reads["/api/workspaces"], reads, "before the 5 seconds are over");
+    await act(async () => host.tick(100));
+    await settle();
+    assert.equal(core.reads["/api/workspaces"], reads + 1, "at the 5 seconds");
     await poll(t);
-    await poll(t);
-    assert.equal(core.reads["/api/workspaces"], reads, "with another workspace unread");
+    assert.equal(core.reads["/api/workspaces"], reads + 2, "and again");
+    wantPick(root, "after both", undefined);
     await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
-    core.state.delete(OTHER);
+    await poll(t);
+    await poll(t);
+    assert.equal(core.reads["/api/workspaces"], reads + 2, "with the form closed");
+  });
+});
+
+test("the workspaces aren't read again while the form is closed, though the picked one can't be read", async (t) => {
+  await withPick(t, async (core, root) => {
+    // With the window's own in order, only the form has them read.
+    core.state.delete(WS);
+    await poll(t);
+    await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
+    const reads = core.reads["/api/workspaces"];
     core.state.set(THIRD, "root-unreadable");
     await poll(t);
     await poll(t);
@@ -755,13 +822,15 @@ test("a workspace's line stays the same element when a line above it goes", asyn
   core.state.set(WS, "mid-refresh");
   core.state.set(OTHER, "mid-refresh");
   await withPage(t, core, undefined, async (root) => {
-    const line = () => byClass(root, "problem").find((e) => e.textContent.includes(OTHER));
+    // The list has the line, and so has Overview.
+    const lines = () => ["tasks", "overview"].map((place) => byClass(byClass(root, place)[0] as FakeElement, "problem"));
+    const line = () => lines().map((all) => all.find((e) => e.textContent.includes(OTHER)));
     const before = line();
-    assert.ok(before);
+    assert.ok(before.every((e) => e !== undefined));
     core.state.delete(WS);
     await poll(t);
-    assert.equal(byClass(root, "problem").length, 1);
-    assert.ok(line() === before, "the line was drawn anew");
+    assert.deepEqual(lines().map((all) => all.length), [1, 1]);
+    assert.ok(line().every((e, i) => e === before[i]), "a line was drawn anew");
   });
 });
 
@@ -869,6 +938,20 @@ test("only a list niwa gave, asked for after the workspaces came, says a workspa
     const s = standing(heard(workspaces, list), WS);
     assert.equal(s.gone, gone, `a list ${what}`);
   }
+});
+
+test("workspaces read again ask for a new session list only when one of them has gone", () => {
+  const settled = heard({ workspaces: READY, at: 1 }, { list: listWith(), at: 2 });
+  assert.equal(standing(settled, WS).gone, true);
+  // An answer of its own, equal to the last: nothing to draw.
+  assert.ok(hear(settled, { workspaces: structuredClone(READY), at: 3 }) === settled, "an equal answer changes something");
+  const third = { name: "third", root: "/work/third", skills: true };
+  const more = hear(settled, { workspaces: { ...READY, workspaces: [...READY.workspaces, third] }, at: 4 });
+  assert.equal(more.workspaces?.workspaces.length, 2, "the new one is known");
+  assert.deepEqual(standing(more, WS), { gone: true, none: undefined, askList: false, askWorkspaces: false });
+  const fewer = hear(more, { workspaces: READY, at: 5 });
+  assert.equal(standing(fewer, third.root).gone, false, "until a list says so");
+  assert.equal(standing(fewer, third.root).askList, true);
 });
 
 test("the workspaces are asked for again once a list niwa gave no longer has the problem", () => {

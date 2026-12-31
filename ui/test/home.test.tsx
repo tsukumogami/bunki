@@ -1,7 +1,6 @@
-// The home view, the top bar and the three views of the main area: what the
-// page opens on, the ways back to it (the wordmark, Esc, a second click on
-// the selected session), and the new-session form shown in the main area and
-// kept alive while it's hidden. The whole page is rendered into the fake DOM
+// Overview, the top bar and the three views of the main area: what the
+// page opens on, the ways back to it (the wordmark and Esc), and the
+// new-session form shown in the main area and kept alive while it's hidden. The whole page is rendered into the fake DOM
 // (see dom.ts) against a fake core, with node:test's mocked setInterval
 // standing in for the page's 5-second refresh and the form's 1-second read
 // of a running make.
@@ -16,18 +15,18 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABLE, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
+import { ran } from "./calls";
 import { withNeeds } from "./needsfake";
-import { BAND_EMPTY, BAND_HEADING, BAND_LOST, BAND_READING, LIST_SHORT } from "../src/Band";
-import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
-import { age, type LineageByRoot, type NeedsByTop, type RootLineage } from "../src/lineage";
+import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
+import { FIND } from "../src/FindField";
+import { PANE_EDGE } from "../src/Frame";
+import { closingLine, CLOSING_TICKS, NEW_SESSION, NO_SESSIONS } from "../src/Overview";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { UNREADABLE_END } from "../src/NewTask";
-import { TaskList } from "../src/TaskList";
-import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, Need, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
-import { STOP_UNKNOWN } from "../src/NeedItem";
-import { raiserKey, type SessionWait, type WaitRead } from "../src/waits";
+import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import { LOST } from "../src/TaskList";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
-import { railFor } from "./railfor";
+import { COUNT_LOST, LIST_MAY_LACK } from "../src/waitingCount";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -320,10 +319,10 @@ function wordmark(root: FakeElement): FakeElement {
   return one(byClass(root, "wordmark"), "wordmark");
 }
 
-function home(root: FakeElement): FakeElement {
+function overview(root: FakeElement): FakeElement {
   return one(
-    elements(main(root)).filter((e) => e.localName === "section" && e.hasClass("home")),
-    "home view",
+    elements(main(root)).filter((e) => e.localName === "section" && e.hasClass("overview")),
+    "Overview",
   );
 }
 
@@ -336,11 +335,11 @@ function form(root: FakeElement): FakeElement {
 
 // view names what the main area shows, and fails unless it's exactly one of
 // the three views.
-function view(root: FakeElement): "home" | "conversation" | "form" {
+function view(root: FakeElement): "overview" | "conversation" | "form" {
   const area = main(root);
-  const found: ("home" | "conversation" | "form")[] = [];
-  if (elements(area).some((e) => e.localName === "section" && e.hasClass("home"))) {
-    found.push("home");
+  const found: ("overview" | "conversation" | "form")[] = [];
+  if (elements(area).some((e) => e.localName === "section" && e.hasClass("overview"))) {
+    found.push("overview");
   }
   if (elements(area).some((e) => e.localName === "section" && e.hasClass("conversation"))) {
     found.push("conversation");
@@ -349,18 +348,26 @@ function view(root: FakeElement): "home" | "conversation" | "form" {
     found.push("form");
   }
   assert.equal(found.length, 1, `the main area shows one view, not ${JSON.stringify(found)}`);
-  return found[0] as "home" | "conversation" | "form";
+  return found[0] as "overview" | "conversation" | "form";
 }
 
-function homeEntries(root: FakeElement): FakeElement[] {
-  return byClass(home(root), "home-entry");
+function entries(root: FakeElement): FakeElement[] {
+  return byClass(overview(root), "overview-entry");
 }
 
-// bandButtons are the band's session buttons in the order the band draws
-// them: each tree's harness waits, tree by tree, then the Turn ended
-// sessions. The trees' headings and need items aren't among them.
-function bandButtons(root: FakeElement): FakeElement[] {
-  return elements(rail(root)).filter((e) => e.hasClass("band-entry") || e.hasClass("turn-entry"));
+// names are the sessions Overview lists, from top to bottom.
+function names(root: FakeElement): (string | null)[] {
+  return entries(root).map((e) => part(e, "overview-name"));
+}
+
+// waitingButton is the count over the list, and countText the number it
+// draws, null when it draws none.
+function waitingButton(root: FakeElement): FakeElement {
+  return one(byClass(rail(root), "rail-waiting"), "count");
+}
+
+function countText(root: FakeElement): string | null {
+  return part(waitingButton(root), "rail-count");
 }
 
 function rows(root: FakeElement): FakeElement[] {
@@ -374,17 +381,17 @@ function row(root: FakeElement, name: string): FakeElement {
   );
 }
 
-function bandEntry(root: FakeElement, name: string): FakeElement {
+function entryOf(root: FakeElement, name: string): FakeElement {
   return one(
-    bandButtons(root).filter((e) => part(e, "band-name") === name),
-    `band entry for ${name}`,
+    entries(root).filter((e) => part(e, "overview-name") === name),
+    `Overview entry for ${name}`,
   );
 }
 
-// current are the names of the rows and band entries drawn as selected.
+// current are the names of the rows drawn as selected.
 function current(root: FakeElement): string[] {
   const marked = elements(root).filter((e) => e.getAttribute("aria-current") === "true" || e.hasClass("selected"));
-  return marked.map((e) => `${e.hasClass("band-entry") || e.hasClass("turn-entry") || e.hasClass("band-tree-heading") ? "band" : "row"}:${part(e, "band-name") ?? part(e, "task-name") ?? ""}`);
+  return marked.map((e) => part(e, "task-name") ?? "");
 }
 
 function button(root: FakeElement, text: string): FakeElement | undefined {
@@ -393,7 +400,7 @@ function button(root: FakeElement, text: string): FakeElement | undefined {
 
 function title(root: FakeElement): string {
   return one(
-    elements(main(root)).filter((e) => e.localName === "h2" && shown(e) && !e.hasClass("home-heading")),
+    elements(main(root)).filter((e) => e.localName === "h2" && shown(e)),
     "title in the main area",
   ).textContent;
 }
@@ -410,57 +417,37 @@ function sendButton(root: FakeElement): FakeElement {
   );
 }
 
-test("on opening, the main area shows the home view: the counts, who waits, and the way to start a session", async (t) => {
+test("on opening, the main area shows Overview: the counts and every session, and no question", async (t) => {
   const core = new FakeCore();
   core.tasks = [
     task("turn", { mark: "your_turn", created: ago(3) }),
-    task("asks", { mark: "waiting", workspace_root: OTHER, created: ago(1) }),
+    task("asks", { mark: "waiting", workspace_root: OTHER, created: ago(1), wait: { kind: "permission", card: true } }),
     task("busy"),
   ];
+  core.cards.set("asks", { id: "r1", tool: "Bash", text: "rm -rf build", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
   await withPage(t, core, async (root) => {
-    assert.equal(view(root), "home");
-    const view0 = home(root);
-    assert.equal(view0.getAttribute("aria-label"), "Home");
-    // Only the Waiting session is counted: one at its turn is listed, as a
-    // turn that ended, but waits on nothing.
-    assert.equal(part(view0, "home-counts"), "1 working · 1 waiting on you");
-    const heading = one(
-      elements(view0).filter((e) => e.localName === "h2"),
-      "heading",
-    );
-    assert.equal(heading.textContent, BAND_HEADING);
-    assert.equal(BAND_HEADING, "Waiting on you");
-
-    // One entry per band session, newest first as the band lists them, each
-    // with its mark and word, name, workspace name and age.
-    const drawn = homeEntries(root).map((e) => [part(e, "mark-word"), part(e, "home-name"), part(e, "home-workspace"), part(e, "home-age")]);
-    assert.deepEqual(drawn, [
-      ["Waiting on you", "asks", "koto", "1h"],
-      ["Replied", "turn", "tsuku", "3h"],
-    ]);
-    assert.equal(age(ago(3), Date.now()), "3h", "the age is the rail's own");
+    assert.equal(view(root), "overview");
+    const view0 = overview(root);
+    assert.equal(view0.getAttribute("aria-label"), "Overview");
+    assert.equal(title(root), "Overview");
+    // Only the Waiting session is counted: one at its turn waits on nothing.
+    assert.equal(part(view0, "overview-lead"), "1 working, 1 waiting on you.");
     assert.deepEqual(
-      homeEntries(root).map((e) => part(e, "home-name")),
-      bandButtons(root).map((e) => part(e, "band-name")),
-      "the band's sessions, in the band's order",
+      elements(view0).filter((e) => e.localName === "h3").map((e) => e.textContent),
+      ["Waiting on you", "In progress", "Replied"],
     );
+    assert.deepEqual(names(root), ["asks (koto)", "busy (tsuku)", "turn (tsuku)"], "with two workspaces each name says its own");
+    assert.equal(countText(root), "1", "the count over the list is the same");
     // The mark is the one the rail draws: a shape hidden from assistive
-    // technology, then the word. A session with a permission request open
-    // has its own mark, not Replied's.
-    const [asks, turn] = homeEntries(root);
+    // technology.
+    const [asks, , turn] = entries(root);
     assert.ok(asks !== undefined && turn !== undefined);
-    assert.equal(one(byClass(asks, "mark"), "mark").className, "mark mark-asks");
-    assert.equal(one(byClass(turn, "mark"), "mark").className, "mark mark-replied");
+    assert.equal(one(byClass(asks, "mark"), "mark").className, "mark compact mark-asks");
+    assert.equal(one(byClass(turn, "mark"), "mark").className, "mark compact mark-replied");
     assert.equal(one(byClass(turn, "mark-shape"), "shape").getAttribute("aria-hidden"), "true");
-
-    const start = one(
-      elements(view0).filter((e) => e.localName === "button" && e.textContent === NEW_SESSION),
-      "New session button",
-    );
-    assert.equal(NEW_SESSION, "New session");
-    assert.ok(start.hasClass("primary"));
-    assert.equal(part(view0, "home-or"), "or pick a session on the left to read its conversation");
-    assert.equal(OR_PICK, part(view0, "home-or"));
+    // What a session asks is on the Waiting screen.
+    assert.equal(byClass(main(root), "permission-card").length, 0);
+    assert.equal(button(view0, NEW_SESSION), undefined, "the rail has the way to start one");
 
     // Not an empty conversation, and not the sentence the page used to show.
     assert.ok(!main(root).textContent.includes("Select a session"), main(root).textContent);
@@ -469,148 +456,35 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     assert.equal(core.changes().length, 0);
 
     // Clicking an entry shows that session's conversation and marks its row.
-    // The home view read it once already, for its closing message's line.
-    const readOnHome = core.count("GET /api/tasks/turn/conversation");
+    // Overview read it once already, for its closing message's line.
+    const read = core.count("GET /api/tasks/turn/conversation");
     await click(turn);
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "turn");
-    assert.deepEqual(current(root), ["band:turn", "row:turn"]);
+    assert.deepEqual(current(root), ["turn"]);
     assert.equal(core.count("GET /api/tasks/turn/conversation?questions=1"), 1);
-    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome);
+    assert.equal(core.count("GET /api/tasks/turn/conversation"), read);
   });
 });
 
-// The step's own case: two working, two parentless at their turn, one at its
-// turn under a listed parent, and a parentless one at its turn that niwa
-// refused a message to.
-function mixed(): TaskEntry[] {
-  return [
-    task("parent"),
-    task("busy"),
-    task("child", { mark: "your_turn" }),
-    task("mine", { mark: "your_turn", created: ago(2) }),
-    task("yours", { mark: "your_turn", workspace_root: OTHER, created: ago(5) }),
-    task("refused", { mark: "your_turn", can_message: false, message_reason: "instance-gone", created: ago(1) }),
-  ];
-}
-
-test("the home view counts and lists exactly what the band does: a session under its parent and a refused one are in neither", async (t) => {
-  // The view alone, with the lineage read.
-  const lineage: LineageByRoot = new Map<string, RootLineage>([
-    [WS, { state: "ok", links: [{ id: "child", parent: "parent" }] }],
-    [OTHER, { state: "ok", links: [] }],
-  ]);
-  const names = new Map([
-    [WS, "tsuku"],
-    [OTHER, "koto"],
-  ]);
-  const noop = () => {};
-  await mounted(
-    <div>
-      <aside className="column tasks">
-        <TaskList list={doc(mixed())} rail={railFor(doc(mixed()), { lineage, names })} selected={null} failed={false} onSelect={noop} />
-      </aside>
-      <main>
-        <Home list={doc(mixed())} rail={railFor(doc(mixed()), { lineage, names })} onSelect={noop} onNew={noop} />
-      </main>
-    </div>,
-    async (root) => {
-      assert.equal(part(home(root), "home-counts"), "2 working · 0 waiting on you");
-      assert.equal(countsLine(2, 0), "2 working · 0 waiting on you");
-      assert.deepEqual(
-        homeEntries(root).map((e) => part(e, "home-name")),
-        ["mine", "yours"],
-      );
-      assert.deepEqual(
-        bandButtons(root).map((e) => part(e, "band-name")),
-        ["mine", "yours"],
-      );
-      assert.equal(byClass(rail(root), "band-count").length, 0, "the band, like the home view, counts nothing");
-    },
-  );
-
-  // The page: the lineage is asked for as soon as the list names its root,
-  // and the home view follows the band before and after a timed refresh.
-  const core = new FakeCore();
-  core.tasks = mixed();
-  core.links.set(WS, [{ id: "child", parent: "parent" }]);
-  await withPage(t, core, async (root) => {
-    const same = () =>
-      assert.deepEqual(
-        homeEntries(root).map((e) => part(e, "home-name")),
-        bandButtons(root).map((e) => part(e, "band-name")),
-      );
-    same();
-    assert.ok(!homeEntries(root).some((e) => part(e, "home-name") === "refused"), "a refused session is never listed");
-
-    await tick(t, POLL_MS);
-    assert.ok(core.count(`GET /api/lineage?root=${encodeURIComponent(WS)}`) >= 1);
-    same();
-    assert.equal(part(home(root), "home-counts"), "2 working · 0 waiting on you");
-    assert.deepEqual(
-      homeEntries(root).map((e) => part(e, "home-name")),
-      ["mine", "yours"],
-    );
-  });
-});
-
-test("a gone session is neither listed nor counted in the home view or the band", async (t) => {
-  const core = new FakeCore();
-  core.tasks = [task("busy"), task("yours", { mark: "your_turn" }), task("retired", { mark: "gone" })];
-  await withPage(t, core, async (root) => {
-    assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
-    assert.deepEqual(
-      homeEntries(root).map((e) => part(e, "home-name")),
-      ["yours"],
-    );
-    assert.deepEqual(
-      bandButtons(root).map((e) => part(e, "band-name")),
-      ["yours"],
-    );
-  });
-});
-
-test("with nothing waiting the home view says so, and with no sessions it says that in place of the counts", async (t) => {
+test("with nothing waiting Overview counts none, and with no sessions it says that and offers to start one", async (t) => {
   const quiet = new FakeCore();
   quiet.tasks = [task("busy"), task("stopped", { mark: "not_running" })];
   await withPage(t, quiet, async (root) => {
-    assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
-    assert.equal(part(home(root), "home-empty"), "Nothing on this computer is waiting on you.");
-    assert.equal(BAND_EMPTY, "Nothing on this computer is waiting on you.");
-    assert.equal(part(home(root), "home-heading"), BAND_HEADING);
-    assert.deepEqual(homeEntries(root), []);
-    assert.ok(button(home(root), NEW_SESSION));
+    assert.equal(part(overview(root), "overview-lead"), "1 working, 0 waiting on you.");
+    assert.deepEqual(names(root), ["busy", "stopped"]);
+    assert.equal(button(overview(root), NEW_SESSION), undefined);
   });
 
   const none = new FakeCore();
   await withPage(t, none, async (root) => {
-    assert.equal(part(home(root), "home-counts"), "No sessions yet.");
+    assert.equal(part(overview(root), "overview-lead"), "No sessions yet.");
     assert.equal(NO_SESSIONS, "No sessions yet.");
-    assert.ok(!home(root).textContent.includes("waiting on you"), home(root).textContent);
-    assert.equal(byClass(home(root), "home-heading").length, 0);
-    assert.equal(byClass(home(root), "home-empty").length, 0);
-    assert.ok(button(home(root), NEW_SESSION));
-    assert.equal(part(home(root), "home-or"), OR_PICK);
-  });
-
-  // Before the first list read answers there's nothing to count yet.
-  const noop = () => {};
-  await mounted(<Home list={null} rail={railFor(null)} onSelect={noop} onNew={noop} />, async (root) => {
-    assert.equal(byClass(root, "home-counts").length, 0);
-    assert.ok(button(root, NEW_SESSION));
-  });
-
-  // While the connection is lost nobody is known to be working or waiting.
-  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
-    assert.equal(byClass(root, "home-counts").length, 0);
-    assert.equal(part(root, "home-empty"), BAND_LOST);
-    assert.equal(byClass(root, "home-entry").length, 0);
-  });
-
-  // Nor before any list was read.
-  await mounted(<Home list={null} rail={railFor(null, { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
-    assert.equal(byClass(root, "home-counts").length, 0);
-    assert.equal(part(root, "home-empty"), BAND_LOST);
+    assert.deepEqual(names(root), []);
+    const start = button(overview(root), NEW_SESSION);
+    assert.ok(start?.hasClass("primary"));
+    await click(start);
+    assert.equal(view(root), "form");
   });
 });
 
@@ -625,34 +499,32 @@ for (const { what, tasks, before, counts } of [
   {
     what: "a session waiting",
     tasks: [task("asks", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")],
-    before: "Waiting on you 1",
-    counts: "1 working · 1 waiting on you",
+    before: "1",
+    counts: "1 working, 1 waiting on you.",
   },
-  { what: "nothing ever waiting", tasks: [task("busy")], before: "Waiting on you", counts: "1 working · 0 waiting on you" },
-  { what: "no session", tasks: [], before: "Waiting on you", counts: NO_SESSIONS },
+  { what: "nothing ever waiting", tasks: [task("busy")], before: null, counts: "1 working, 0 waiting on you." },
+  { what: "no session", tasks: [], before: null, counts: NO_SESSIONS },
 ]) {
-  test(`with the connection lost and ${what}, the list and the home view give no number and say what waits can't be read, until it's back`, async (t) => {
+  test(`with the connection lost and ${what}, the list and Overview give no number and say so, until it's back`, async (t) => {
     const core = new FakeCore();
     core.tasks = tasks;
     await withPage(t, core, async (root) => {
-      const band = () => one(byClass(rail(root), "band"), "band");
       const ordinary = () => {
-        assert.equal(part(band(), "band-heading"), before);
-        assert.equal(part(home(root), "home-counts"), counts);
-        assert.ok(!root.textContent.includes(BAND_LOST), root.textContent);
+        assert.equal(countText(root), before);
+        assert.equal(part(overview(root), "overview-lead"), counts);
+        assert.ok(!root.textContent.includes(COUNT_LOST), root.textContent);
       };
       ordinary();
 
       core.failTasks = true;
       await tick(t, POLL_MS);
-      assert.equal(BAND_LOST, "Can't be read: connection lost.");
-      saysNothingClean(band());
-      saysNothingClean(home(root));
+      assert.equal(COUNT_LOST, "Can't be read: connection lost.");
+      saysNothingClean(waitingButton(root));
+      saysNothingClean(overview(root));
       assert.ok(!root.textContent.includes(NO_SESSIONS), root.textContent);
-      assert.deepEqual([part(band(), "band-heading"), part(band(), "band-empty")], [BAND_HEADING, BAND_LOST]);
-      assert.deepEqual([part(home(root), "home-heading"), part(home(root), "home-empty")], [BAND_HEADING, BAND_LOST]);
-      assert.equal(one(byClass(band(), "band-heading"), "heading").getAttribute("aria-label"), `${BAND_HEADING}. ${BAND_LOST}`);
-      assert.equal(byClass(home(root), "home-counts").length, 0, "no counts line");
+      assert.deepEqual([waitingButton(root).textContent, waitingButton(root).getAttribute("title")], [BAND_HEADING, COUNT_LOST]);
+      assert.equal(part(overview(root), "overview-lead"), LOST);
+      assert.equal(waitingButton(root).getAttribute("aria-label"), `${BAND_HEADING}. ${COUNT_LOST}`);
 
       core.failTasks = false;
       await tick(t, POLL_MS);
@@ -665,35 +537,32 @@ for (const { what, tasks, short, whole } of [
   {
     what: "something waiting",
     tasks: [task("asks", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")],
-    short: { heading: "Waiting on you 1 · incomplete", sentence: null, counts: "1 working · 1 waiting on you · incomplete" },
-    whole: { heading: "Waiting on you 1", sentence: null, counts: "1 working · 1 waiting on you" },
+    short: { count: "1+", counts: `1 working, 1+ waiting on you. ${LIST_MAY_LACK}` },
+    whole: { count: "1", counts: "1 working, 1 waiting on you." },
   },
   {
     what: "nothing waiting",
     tasks: [task("busy")],
-    short: { heading: "Waiting on you · incomplete", sentence: LIST_SHORT.why, counts: "1 working · incomplete" },
-    whole: { heading: "Waiting on you", sentence: BAND_EMPTY, counts: "1 working · 0 waiting on you" },
+    short: { count: "0+", counts: `1 working, 0+ waiting on you. ${LIST_MAY_LACK}` },
+    whole: { count: null, counts: "1 working, 0 waiting on you." },
   },
   {
     what: "no session listed",
     tasks: [],
-    short: { heading: "Waiting on you · incomplete", sentence: LIST_SHORT.why, counts: "0 working · incomplete" },
-    whole: { heading: "Waiting on you", sentence: BAND_EMPTY, counts: NO_SESSIONS },
+    short: { count: "0+", counts: `0 working, 0+ waiting on you. ${LIST_MAY_LACK}` },
+    whole: { count: null, counts: NO_SESSIONS },
   },
 ]) {
-  test(`a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes`, async (t) => {
+  test(`a session list with a problem and ${what} says on the list and Overview that it may be short, until the problem goes`, async (t) => {
     const core = new FakeCore();
     core.tasks = tasks;
     core.problems = [{ subject: OTHER, error: "this workspace's sessions are unreadable" }];
     await withPage(t, core, async (root) => {
-      const band = () => one(byClass(rail(root), "band"), "band");
-      const said = () => ({ heading: part(band(), "band-heading"), sentence: part(band(), "band-empty"), counts: part(home(root), "home-counts") });
-      assert.deepEqual(LIST_SHORT, { ending: "incomplete", why: "Some sessions may be missing." });
+      const said = () => ({ count: countText(root), counts: part(overview(root), "overview-lead") });
+      assert.equal(LIST_MAY_LACK, "Some sessions may be missing.");
       assert.deepEqual(said(), short);
-      assert.equal(part(home(root), "home-empty"), short.sentence);
       assert.ok(!root.textContent.includes(BAND_EMPTY), root.textContent);
-      assert.equal(one(byClass(band(), "band-heading"), "heading").getAttribute("title"), LIST_SHORT.why);
-      assert.equal(one(byClass(home(root), "home-counts"), "counts line").getAttribute("title"), LIST_SHORT.why);
+      assert.equal(waitingButton(root).getAttribute("title"), LIST_MAY_LACK);
 
       core.problems = [];
       await tick(t, POLL_MS);
@@ -702,15 +571,7 @@ for (const { what, tasks, short, whole } of [
   });
 }
 
-test("while the needs are still being read, a list with a problem already ends the working count", async () => {
-  const short = { ...doc([task("busy")]), problems: [{ subject: "niwa", error: "couldn't run niwa" }] };
-  await mounted(<Home list={short} rail={railFor(short, { needs: new Map() })} onSelect={() => {}} />, async (root) => {
-    assert.equal(part(root, "home-counts"), "1 working · incomplete");
-    assert.equal(part(root, "home-empty"), BAND_READING);
-  });
-});
-
-test("a session renamed after dispatch shows its current name in the tree row, band entry, home entry and conversation header", async (t) => {
+test("a session renamed after dispatch shows its current name in the tree row, Overview entry and conversation header", async (t) => {
   // The entry as bunki-core sends it for a session niwa reports with a
   // current_name: name is the current name, never the dispatch name.
   const renamed = "Report export – take 2";
@@ -722,15 +583,11 @@ test("a session renamed after dispatch shows its current name in the tree row, b
   await withPage(t, core, async (root) => {
     assert.ok(!root.textContent.includes("report-export"), "the dispatch name is never shown");
     assert.equal(part(row(root, renamed), "task-name"), renamed);
-    assert.equal(part(bandEntry(root, renamed), "band-name"), renamed);
-    assert.deepEqual(
-      homeEntries(root).map((e) => part(e, "home-name")),
-      [renamed, "flaky-retry"],
-    );
+    assert.deepEqual(names(root), [renamed, "flaky-retry"]);
     await click(row(root, renamed));
     assert.equal(view(root), "conversation");
     assert.equal(title(root), renamed);
-    assert.deepEqual(current(root), [`band:${renamed}`, `row:${renamed}`]);
+    assert.deepEqual(current(root), [renamed]);
     assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation?questions=1") >= 1, true, "the conversation is read by id");
   });
 });
@@ -741,69 +598,79 @@ test("Esc outside a field goes home and clears the selected look; Esc in the mes
   await withPage(t, core, async (root) => {
     await click(row(root, "turn"));
     assert.equal(view(root), "conversation");
-    assert.deepEqual(current(root), ["band:turn", "row:turn"]);
+    assert.deepEqual(current(root), ["turn"]);
 
     // In the message box Esc is the person's, not the view's.
     await esc(messageBox(root));
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "turn");
-    assert.deepEqual(current(root), ["band:turn", "row:turn"]);
+    assert.deepEqual(current(root), ["turn"]);
 
     // From a row, the page's body or the main area itself, it goes home.
     await esc(row(root, "turn"));
-    assert.equal(view(root), "home");
-    assert.deepEqual(current(root), [], "no row or band entry is drawn selected");
+    assert.equal(view(root), "overview");
+    assert.deepEqual(current(root), [], "no row is drawn selected");
 
     await click(row(root, "busy"));
     assert.equal(title(root), "busy");
     await esc(main(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     assert.deepEqual(current(root), []);
 
-    // Esc on the home view changes nothing, and another key never goes home.
+    // Esc on Overview changes nothing, and another key never goes home.
     await esc(main(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     await click(row(root, "busy"));
     await dispatch(row(root, "busy"), new FakeEvent("keydown", { key: "Enter" }));
     assert.equal(view(root), "conversation");
   });
 });
 
-test("a second click on the selected session, on its band entry or its row, goes home; another row still selects", async (t) => {
+test("a second click on the selected session's row leaves its conversation showing, in Tree and in Flat; another row still selects", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await withPage(t, core, async (root) => {
-    await click(row(root, "turn"));
-    assert.deepEqual(current(root), ["band:turn", "row:turn"]);
-    await click(row(root, "turn"));
-    assert.equal(view(root), "home");
-    assert.deepEqual(current(root), []);
+    // A double-click on a row is two of its clicks, and so is Enter pressed twice.
+    const twice = async (from: string) => {
+      for (const press of ["first", "second", "third"]) {
+        await click(row(root, "turn"));
+        assert.deepEqual([view(root), current(root)], ["conversation", ["turn"]], `${from}, the ${press} click`);
+        assert.equal(title(root), "turn");
+      }
+    };
+    for (const layout of ["Flat", "Tree"]) {
+      await click(button(rail(root), layout));
+      await twice(layout);
+      await type(messageBox(root), "half a thought");
+      const [box, reads] = [messageBox(root), core.count("GET /api/tasks/turn/conversation?questions=1")];
+      await click(row(root, "turn"));
+      assert.ok(messageBox(root) === box, "the conversation is drawn anew");
+      assert.equal(Reflect.get(box, "value"), "half a thought");
+      assert.equal(core.count("GET /api/tasks/turn/conversation?questions=1"), reads, "it's read again");
 
-    await click(bandEntry(root, "turn"));
-    assert.equal(title(root), "turn");
-    await click(bandEntry(root, "turn"));
-    assert.equal(view(root), "home");
-    assert.deepEqual(current(root), []);
+      // From another screen its row opens it.
+      await click(waitingButton(root));
+      await twice(`${layout}, from Waiting on you`);
+      await click(button(rail(root), NEW_SESSION));
+      await twice(`${layout}, from the form`);
+      await click(wordmark(root));
+      assert.equal(view(root), "overview");
+    }
 
-    // Selected from the row, left from the band entry, and the reverse.
-    await click(row(root, "turn"));
-    await click(bandEntry(root, "turn"));
-    assert.equal(view(root), "home");
-    await click(bandEntry(root, "turn"));
-    await click(row(root, "turn"));
-    assert.equal(view(root), "home");
+    // Selected from its entry on Overview.
+    await click(entryOf(root, "turn"));
+    await twice("Overview's entry");
 
     // A different row selects that session.
-    await click(row(root, "turn"));
     await click(row(root, "busy"));
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "busy");
-    assert.deepEqual(current(root), ["row:busy"]);
+    assert.deepEqual(current(root), ["busy"]);
     assert.equal(core.count("GET /api/tasks/busy/conversation?questions=1"), 1);
   });
 });
 
-test("the wordmark is a button named bunki, home that shows the home view from a conversation and from the form", async (t) => {
+test("the wordmark is a button named bunki, home that shows Overview from a conversation and from the form", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" })];
   await withPage(t, core, async (root) => {
@@ -830,28 +697,27 @@ test("the wordmark is a button named bunki, home that shows the home view from a
     await click(row(root, "turn"));
     assert.equal(view(root), "conversation");
     await click(wordmark(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     assert.deepEqual(current(root), []);
 
     await click(button(rail(root), NEW_SESSION));
     assert.equal(view(root), "form");
     await click(wordmark(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
 
-    // On the home view it stays there.
+    // On Overview it stays there.
     await click(wordmark(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
   });
 });
 
-test("text typed and not sent is kept after going home by each of the three ways and selecting the session again", async (t) => {
+test("text typed and not sent is kept after going home either way and selecting the session again", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await withPage(t, core, async (root) => {
     const ways: [string, () => Promise<void>][] = [
       ["Esc", () => esc(row(root, "busy"))],
       ["the wordmark", () => click(wordmark(root))],
-      ["a second click on the row", () => click(row(root, "turn"))],
     ];
     for (const [name, leave] of ways) {
       await click(row(root, "turn"));
@@ -860,7 +726,7 @@ test("text typed and not sent is kept after going home by each of the three ways
       assert.equal(sendButton(root).hasAttribute("disabled"), false, `${name}: the text is in the box`);
 
       await leave();
-      assert.equal(view(root), "home", name);
+      assert.equal(view(root), "overview", name);
       await click(row(root, "turn"));
       assert.equal(title(root), "turn");
       const after = messageBox(root);
@@ -886,7 +752,7 @@ test("each New session button shows the form in the main area, never beside a co
   await withPage(t, core, async (root) => {
     // Hidden on opening, and kept out of the tab order and away from
     // assistive technology by the hidden attribute.
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     const wrapper = one(byClass(root, "form-view"), "form's place");
     assert.ok(wrapper.hasAttribute("hidden"));
     assert.ok(wrapper.contains(form(root)), "the form is mounted while hidden");
@@ -894,9 +760,9 @@ test("each New session button shows the form in the main area, never beside a co
     assert.ok(!rail(root).contains(form(root)), "the form isn't in the rail");
     assert.equal(byClass(rail(root), "new-task").length, 0);
     assert.equal(
-      elements(rail(root)).filter((e) => ["input", "select", "textarea"].includes(e.localName)).length,
+      elements(rail(root)).filter((e) => ["input", "select", "textarea"].includes(e.localName) && e.getAttribute("aria-label") !== FIND).length,
       0,
-      "the rail holds no field",
+      "the rail holds no field but the search's",
     );
 
     // The rail's button sits at the top of the rail's list.
@@ -904,16 +770,16 @@ test("each New session button shows the form in the main area, never beside a co
       elements(rail(root)).filter((e) => e.localName === "button" && e.textContent === NEW_SESSION),
       "rail's New session button",
     );
-    assert.ok(one(byClass(root, "rail-top"), "rail's top place").contains(railButton));
+    assert.ok(one(byClass(root, "fold-row"), "the row over the list").contains(railButton));
     await click(railButton);
     assert.equal(view(root), "form");
     assert.equal(wrapper.hasAttribute("hidden"), false);
-    assert.deepEqual(fieldOrder(root), ["Workspace", "Name (optional)", "Run as", "Request"]);
+    assert.deepEqual(fieldOrder(root), ["What should it do?", "Name (you can leave this empty)", "Workspace", "Run as"]);
     assert.deepEqual(
       elements(form(root))
         .filter((e) => ["input", "select", "textarea"].includes(e.localName))
         .map((e) => e.getAttribute("id")),
-      ["new-task-workspace", "new-task-name", "new-task-run-as", "new-task-text"],
+      ["new-task-text", "new-task-name", "new-task-workspace", "new-task-run-as"],
     );
     assert.equal(title(root), "New session");
 
@@ -922,19 +788,19 @@ test("each New session button shows the form in the main area, never beside a co
     await click(row(root, "turn"));
     assert.equal(view(root), "conversation");
     assert.ok(wrapper.hasAttribute("hidden"));
-    assert.deepEqual(current(root), ["band:turn", "row:turn"]);
+    assert.deepEqual(current(root), ["turn"]);
     await click(railButton);
     assert.equal(view(root), "form");
     assert.deepEqual(current(root), [], "no session stays selected under the form");
     assert.equal(byClass(root, "message-box").length, 0);
 
     await click(wordmark(root));
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     assert.equal(view(root), "form");
-    assert.deepEqual(fieldOrder(root), ["Workspace", "Name (optional)", "Run as", "Request"]);
+    assert.deepEqual(fieldOrder(root), ["What should it do?", "Name (you can leave this empty)", "Workspace", "Run as"]);
 
-    // A home entry is gone with the home view, so the form shows alone.
-    assert.equal(byClass(main(root), "home-entry").length, 0);
+    // Overview's entries go with it, so the form shows alone.
+    assert.equal(byClass(main(root), "overview-entry").length, 0);
     assert.equal(core.changes().length, 0);
   });
 });
@@ -960,15 +826,15 @@ test("Esc outside a field or the wordmark closes the form; Esc in a field or a s
       elements(form(root)).filter((e) => e.localName === "button" && e.getAttribute("type") === "submit"),
       "Start",
     ));
-    assert.equal(view(root), "home", "Esc on a button isn't Esc in a field");
+    assert.equal(view(root), "overview", "Esc on a button isn't Esc in a field");
 
     await click(button(rail(root), NEW_SESSION));
     await esc(main(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
 
     await click(button(rail(root), NEW_SESSION));
     await click(wordmark(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
   });
 });
 
@@ -985,7 +851,7 @@ test("a start's Started notice shows in the session it opens until the session's
     core.items.set("started-1", [{ id: "p1", kind: "prompt", text: "Tidy the notes." }]);
   };
   await withPage(t, core, async (root) => {
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     await choose(byId(root, "new-task-run-as"), "shirabe:work-on");
     await type(byId(root, "new-task-text"), "Tidy the notes.");
     const formEl = one(
@@ -1007,7 +873,7 @@ test("a start's Started notice shows in the session it opens until the session's
     // The session's first update is what replaces it.
     core.items.set("started-1", [
       { id: "p1", kind: "prompt", text: "Tidy the notes." },
-      { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+      ran("b1", "Read", "Read"),
     ]);
     await tick(t, POLL_MS);
     assert.ok(!shownStarted(root), main(root).textContent);
@@ -1023,7 +889,7 @@ test("going elsewhere after a start ends its Started notice", async (t) => {
     core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
   };
   await withPage(t, core, async (root) => {
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     await type(byId(root, "new-task-text"), "Tidy the notes.");
     const formEl = one(
       elements(form(root)).filter((e) => e.localName === "form"),
@@ -1033,7 +899,7 @@ test("going elsewhere after a start ends its Started notice", async (t) => {
     assert.ok(shownStarted(root), main(root).textContent);
 
     await click(wordmark(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     assert.ok(!shownStarted(root), main(root).textContent);
   });
 });
@@ -1045,7 +911,7 @@ test("starting a session closes the form and shows the new session's conversatio
     core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
   };
   await withPage(t, core, async (root) => {
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     await choose(byId(root, "new-task-workspace"), OTHER);
     await type(byId(root, "new-task-name"), "fresh");
     await choose(byId(root, "new-task-run-as"), "shirabe:work-on");
@@ -1060,7 +926,7 @@ test("starting a session closes the form and shows the new session's conversatio
     assert.deepEqual(core.bodies, ['{"workspace":"/work/other","run_as":"shirabe:work-on","text":"Tidy the notes.","name":"fresh"}']);
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "fresh");
-    assert.deepEqual(current(root), ["row:fresh"]);
+    assert.deepEqual(current(root), ["fresh"]);
     assert.ok(core.count("GET /api/tasks/started-1/conversation?questions=1") >= 1);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
 
@@ -1077,7 +943,7 @@ test("starting a session closes the form and shows the new session's conversatio
   });
 });
 
-test("a start whose answer names no session still closes the form, and shows the home view", async (t) => {
+test("a start whose answer names no session still closes the form, and shows Overview", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("busy")];
   core.startId = undefined;
@@ -1090,8 +956,8 @@ test("a start whose answer names no session still closes the form, and shows the
     );
     await dispatch(formEl, new FakeEvent("submit"));
     assert.deepEqual(core.changes(), ["POST /api/tasks"]);
-    assert.equal(view(root), "home");
-    assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the home view; saw: ${main(root).textContent}`);
+    assert.equal(view(root), "overview");
+    assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over Overview; saw: ${main(root).textContent}`);
     // With no id there's no session to lead to.
     const inForm = new Set(elements(form(root)));
     const notice = one(
@@ -1207,11 +1073,11 @@ test("niwa's warnings about a start show as text over its session, across a relo
     await startOne(root);
     assert.equal(title(root), "fresh");
     const notice = one(startWarnings(root), "warnings notice");
-    assert.deepEqual(
-      byClass(notice, "detail").map((e) => e.textContent),
-      [line, "niwa: warning: a second one"],
-    );
-    assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "p", "section"], "nothing in a line is markup");
+    assert.deepEqual(said(root).slice(0, 3), ["niwa printed warnings as it started this session.", line, "niwa: warning: a second one"]);
+    assert.equal(said(root).length, 4, "and how many bunki left out");
+    assert.equal(elements(notice).filter((e) => e.localName === "p").length, 1, "over a conversation they're one text");
+    assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "div", "p", "section"], "nothing in a line is markup");
+    assert.ok(elements(notice).filter((e) => e.localName === "div").every((e) => e.hasClass("cut-more")), "the div is the row of Dismiss");
     assert.match(notice.textContent, /niwa printed 2 more warnings, or parts of them\. bunki doesn't show them, because/);
     // Another session doesn't show them.
     await click(row(root, "busy"));
@@ -1221,7 +1087,7 @@ test("niwa's warnings about a start show as text over its session, across a relo
 
   // The page loaded again.
   await withPage(t, core, async (root) => {
-    assert.equal(startWarnings(root).length, 0, "the home view shows none");
+    assert.equal(startWarnings(root).length, 0, "Overview shows none");
     await click(row(root, "fresh"));
     const notice = one(startWarnings(root), "warnings notice after a reload");
     await click(button(notice, "Dismiss"));
@@ -1254,12 +1120,37 @@ test("a start with no warnings shows and keeps nothing, and one with only a coun
 // What a start says when bunki stopped waiting for the rest of niwa's output.
 const MAY_BE_MISSING = "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
 
-// said are the notice's own paragraphs, niwa's lines among them.
+// said are the notice's own lines, niwa's among them. Over a conversation they're one
+// text, over Overview a paragraph each.
 function said(root: FakeElement): string[] {
   return elements(one(startWarnings(root), "warnings notice"))
     .filter((e) => e.localName === "p")
-    .map((e) => e.textContent);
+    .flatMap((e) => e.textContent.split("\n"));
 }
+
+test("all of a long warning shows in the conversation as plain text, its markup as the characters it came with", async (t) => {
+  const line = `niwa: warning: <b onclick="x()">bold</b> <img src=x> &amp; # no title **not bold** \`no code\` [no link](https://example.com)`;
+  // The tests' DOM has no heights, so nothing would be cut.
+  for (const [name, height] of [["clientHeight", 60], ["scrollHeight", 1020]] as const) {
+    Object.defineProperty(FakeElement.prototype, name, {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.hasClass("cut-text") ? height : undefined;
+      },
+    });
+    t.after(() => Reflect.deleteProperty(FakeElement.prototype, name));
+  }
+  const core = warnedCore();
+  core.startWarned = { warnings: [line] };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    await click(button(one(startWarnings(root), "warnings notice"), "Show all"));
+    const whole = one(byClass(root, "whole-text"), "whole text");
+    assert.ok(whole.closest(".conversation-column") !== null, "it's in the conversation");
+    assert.equal(whole.textContent, `niwa printed warnings as it started this session.\n${line}`);
+    assert.equal(elements(whole).filter((e) => e !== whole).length, 0, "nothing in it was read as markup");
+  });
+});
 
 test("a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once", async (t) => {
   const items = new Map<string, string>();
@@ -1330,7 +1221,7 @@ test("a session picked while a start waits for its answer stays open, and the st
 
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "busy", "the page keeps that choice");
-    assert.deepEqual(current(root).filter((c) => c.startsWith("row:")), ["row:busy"]);
+    assert.deepEqual(current(root), ["busy"]);
     assert.ok(!shownStarted(root), "nothing about the start over the picked session");
     assert.equal(startWarnings(root).length, 0, "nor its warnings");
 
@@ -1340,14 +1231,14 @@ test("a session picked while a start waits for its answer stays open, and the st
   });
 });
 
-test("the home view, gone to while a start waits for its answer, stays", async (t) => {
+test("Overview, gone to while a start waits for its answer, stays", async (t) => {
   const core = warnedCore();
   const answer = holdStart(core);
   await withPage(t, core, async (root) => {
     await startOne(root);
     await click(wordmark(root));
     await answer();
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     assert.ok(row(root, "fresh"), "the new session is listed");
   });
 });
@@ -1398,8 +1289,12 @@ test("with no storage, or no session named, a start's warnings still show in thi
   unnamed.startWarned = core.startWarned;
   await withPage(t, unnamed, async (root) => {
     await startOne(root);
-    assert.equal(view(root), "home");
-    await click(button(one(startWarnings(root), "warnings notice over the home view"), "Dismiss"));
+    assert.equal(view(root), "overview");
+    // There's no conversation to put a whole text into, and Overview scrolls.
+    assert.deepEqual(said(root), ["niwa printed warnings as it started this session.", "niwa: warning: x"]);
+    assert.equal(elements(one(startWarnings(root), "warnings notice")).filter((e) => e.localName === "p").length, 2, "a paragraph each");
+    assert.equal(byClass(root, "cut-text").length, 0, "nothing is cut there");
+    await click(button(one(startWarnings(root), "warnings notice over Overview"), "Dismiss"));
     assert.equal(startWarnings(root).length, 0);
   });
 });
@@ -1410,7 +1305,7 @@ test("a start that names no session clears the notice of the one before it, thou
   core.startWarned = { warnings: ["niwa: warning: x"] };
   await withPage(t, core, async (root) => {
     await startOne(root);
-    one(startWarnings(root), "warnings notice over the home view");
+    one(startWarnings(root), "warnings notice over Overview");
     core.startWarned = {};
     await startOne(root);
     assert.equal(startWarnings(root).length, 0);
@@ -1447,13 +1342,12 @@ test("a session named with a character outside the bundled typefaces shows that 
     const rest = (e: FakeElement) => e.textContent.replace(name, "").replace("plain", "");
     for (const [what, cat, plain] of [
       ["row", row(root, name), row(root, "plain")],
-      ["band entry", bandEntry(root, name), bandEntry(root, "plain")],
+      ["Overview entry", entryOf(root, name), entryOf(root, "plain")],
     ] as const) {
       assert.ok(cat.textContent.includes(name), `${what}: ${cat.textContent}`);
       assert.deepEqual(shape(cat), shape(plain), `${what}: the same parts as any session's`);
       assert.equal(rest(cat), rest(plain), `${what}: the mark's word, the workspace and the age are unchanged`);
     }
-    assert.ok(homeEntries(root).some((e) => e.textContent.includes(name)));
     await click(row(root, name));
     assert.equal(title(root), name);
   });
@@ -1463,7 +1357,7 @@ test("a session named with a character outside the bundled typefaces shows that 
   assert.match(tokens.light.get("--f-mono")?.value ?? "", /,\s*monospace$/);
 });
 
-test("what was typed and chosen in the form is still there after going home or selecting a session", async (t) => {
+test("what was typed and chosen in the form is still there after going home, to the Waiting screen or to a session", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" })];
   await withPage(t, core, async (root) => {
@@ -1483,11 +1377,18 @@ test("what was typed and chosen in the form is still there after going home or s
     const name = byId(root, "new-task-name");
 
     await esc(main(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     assert.equal(shown(name), false, "hidden, the field is out of the tab order");
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     kept();
-    assert.equal(byId(root, "new-task-name"), name, "the same field, never remounted");
+    assert.ok(byId(root, "new-task-name") === name, "the same field, never remounted");
+
+    await click(byClass(root, "rail-waiting")[0]);
+    assert.equal(byClass(root, "waiting-screen").length, 1);
+    assert.equal(shown(name), false);
+    await click(button(rail(root), NEW_SESSION));
+    kept();
+    assert.ok(byId(root, "new-task-name") === name, "the same field there too");
 
     await click(row(root, "turn"));
     assert.equal(view(root), "conversation");
@@ -1616,7 +1517,7 @@ test("a make goes on reporting while the form is hidden, and a repository that f
 
     // Home, with the make running: the form goes on reading it every second.
     await click(wordmark(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     const readsBefore = core.count("GET /api/makes");
     await tick(t, MAKE_POLL_MS);
     assert.equal(core.count("GET /api/makes"), readsBefore + 1, "read while hidden");
@@ -1649,9 +1550,9 @@ test("a make goes on reporting while the form is hidden, and a repository that f
 
     // The retry is followed while hidden too.
     await esc(main(root));
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     await tick(t, MAKE_POLL_MS);
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     assert.ok(form(root).textContent.includes("web cloning"), form(root).textContent);
   });
 });
@@ -1660,7 +1561,7 @@ test("the rail has its workspace names on a first load, the form never opened", 
   const core = new FakeCore();
   core.tasks = [task("a"), task("x", { workspace_root: OTHER })];
   await withPage(t, core, async (root) => {
-    assert.equal(view(root), "home");
+    assert.equal(view(root), "overview");
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
     const groups = elements(rail(root))
       .filter((e) => e.localName === "section" && e.hasClass("tree-group"))
@@ -1671,14 +1572,14 @@ test("the rail has its workspace names on a first load, the form never opened", 
 });
 
 // focusable are the controls Tab stops at, in the order the page draws them,
-// which is the order Tab takes: nothing on the page sets a tab index.
+// which is the order Tab takes: no tab index is above 0.
 function focusable(root: FakeElement): FakeElement[] {
   return elements(root).filter(
-    (e) => ["button", "input", "select", "textarea", "a"].includes(e.localName) && !e.hasAttribute("disabled") && shown(e),
+    (e) => (["button", "input", "select", "textarea", "a"].includes(e.localName) || e.getAttribute("tabindex") === "0") && !e.hasAttribute("disabled") && shown(e),
   );
 }
 
-test("Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area", async (t) => {
+test("Tab goes from the wordmark through the rail's button, the count, the search, the control and the rows, then into the main area", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("asks", { mark: "waiting" }), task("busy")];
   await withPage(t, core, async (root) => {
@@ -1689,8 +1590,14 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
           order.filter((e) => e.textContent === text && !main(root).contains(e)),
           text,
         );
-      const expected = [wordmark(root), named(NEW_SESSION), named("Tree"), named("Flat"), ...bandButtons(root), ...rows(root)];
-      assert.equal(bandButtons(root).length, 2);
+      const edge = one(
+        elements(rail(root)).filter((e) => e.getAttribute("role") === "separator"),
+        "the list's edge",
+      );
+      assert.equal(edge.getAttribute("tabindex"), "0");
+      const buttons = [wordmark(root), one(byClass(root, "rail-fold"), "fold button"), named(NEW_SESSION), waitingButton(root), named("Overview"), named("Tree"), named("Flat"), ...rows(root)];
+      const search = one(elements(rail(root)).filter((e) => e.localName === "input"), "the search field");
+      const expected = [...buttons.slice(0, 5), search, ...buttons.slice(5), edge];
       assert.equal(rows(root).length, 3);
       const at = expected.map((e) => order.indexOf(e));
       assert.ok(!at.includes(-1), `${what}: every one is a Tab stop`);
@@ -1706,61 +1613,62 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
         assert.ok(order.indexOf(e) > Math.max(...at), `${what}: ${e.textContent} comes after the rail`);
       }
       // Each is a plain button: Tab reaches it and Enter and Space press it.
-      for (const b of [...expected, ...byClass(main(root), "home-entry"), ...byClass(main(root), "primary")]) {
+      for (const b of [...buttons, ...byClass(main(root), "overview-entry"), ...byClass(main(root), "primary")]) {
         assert.equal(b.localName, "button", b.textContent);
-        assert.equal(b.getAttribute("type"), "button", b.textContent);
+        // Start sends its form.
+        assert.equal(b.getAttribute("type"), b.textContent === "Start" ? "submit" : "button", b.textContent);
         assert.equal(b.hasAttribute("tabindex"), false, b.textContent);
         assert.equal(b.getAttribute("role"), null, b.textContent);
       }
       for (const e of elements(root)) {
         const index = e.getAttribute("tabindex");
-        assert.ok(index === null || (index === "-1" && e === main(root)), `${what}: only the main area carries a tab index, and it's no Tab stop`);
+        // A conversation's column is a stop, so the keys can scroll it.
+        const column = index === "0" && what === "a conversation" && e.hasClass("conversation-column");
+        // The agents' list takes the focus of a row that goes, and is no stop.
+        const agents = what === "a conversation" && e.hasClass("agents");
+        // So are the pane's edge and its steps, and of its tabs the picked one.
+        const inPane =
+          what === "a conversation" &&
+          byClass(root, "pane").some((pane) => pane.contains(e)) &&
+          ((index === "0" && (e.getAttribute("aria-label") === PANE_EDGE || e.hasClass("step-row"))) || (e.hasClass("pane-tab") && index === (e.hasClass("current") ? "0" : "-1")));
+        assert.ok(
+          index === null || (index === "-1" && (e === main(root) || agents)) || e === edge || column || inPane,
+          `${what}: only the main area and the agents' list, which are no Tab stops, the list's edge, a conversation's column and its pane's edge, tabs and steps carry a tab index`,
+        );
       }
     };
-    check("home");
-    assert.equal(byClass(main(root), "home-entry").length, 2);
+    check("Overview");
+    assert.equal(byClass(main(root), "overview-entry").length, 3);
     await click(row(root, "turn"));
     check("a conversation");
+    assert.equal(one(byClass(root, "agents"), "the agents' list").getAttribute("tabindex"), "-1", "it can take the focus");
     await click(button(rail(root), NEW_SESSION));
     check("the form");
     // Hidden, the form's fields are no Tab stop.
     await click(wordmark(root));
-    assert.equal(focusable(root).filter((e) => ["input", "select", "textarea"].includes(e.localName)).length, 0);
+    assert.equal(focusable(root).filter((e) => ["input", "select", "textarea"].includes(e.localName) && !rail(root).contains(e)).length, 0);
   });
 });
 
-test("a permission card shows in place on the home view and in its session's conversation, and Esc on one of its buttons goes home", async (t) => {
+test("Esc on a button of a permission card goes to Overview and answers nothing, and no card shows beside the form", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("asks", { mark: "waiting" }), task("busy")];
   core.cards.set("asks", { id: "r1", tool: "Bash", text: "rm -rf build", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
   await withPage(t, core, async (root) => {
-    assert.equal(byClass(main(root), "permission-card").length, 1, "in place on the home view");
-    assert.deepEqual(
-      homeEntries(root).map((e) => [part(e, "home-name"), part(e, "mark-word")]),
-      [["asks", "Waiting on you"]],
-    );
-
-    await click(one(homeEntries(root), "entry"));
+    await click(row(root, "asks"));
     const card = one(byClass(main(root), "permission-card"), "card");
-    const deny = one(
-      elements(card).filter((e) => e.localName === "button" && e.textContent === "Deny"),
-      "Deny",
+    await esc(
+      one(
+        elements(card).filter((e) => e.localName === "button" && e.textContent === "Deny"),
+        "Deny",
+      ),
     );
-    await esc(deny);
-    assert.equal(view(root), "home");
-    assert.equal(byClass(main(root), "permission-card").length, 1, "home shows it in place again");
+    assert.equal(view(root), "overview");
+    assert.equal(byClass(root, "permission-card").length, 0);
     assert.deepEqual(core.changes(), [], "Esc answers nothing");
-
-    // Not beside the form either.
     await click(button(rail(root), NEW_SESSION));
     assert.equal(view(root), "form");
     assert.equal(byClass(root, "permission-card").length, 0);
-
-    // The card's own controls still work.
-    await click(row(root, "asks"));
-    const again = one(byClass(main(root), "permission-card"), "card");
-    await click(elements(again).find((e) => e.localName === "button" && e.textContent === "Allow once"));
-    assert.deepEqual(core.changes(), ["POST /api/tasks/asks/requests/r1"]);
   });
 });
 
@@ -1774,11 +1682,11 @@ test("when a change of view takes the focused control with it, focus goes to the
     });
     // The fake document's focused element is always its body, as a browser's
     // is once the focused control has been removed.
-    await click(one(homeEntries(root), "entry"));
-    assert.equal(focused, 1, "the entry went with the home view");
+    await click(one(entries(root), "entry"));
+    assert.equal(focused, 1, "the entry went with Overview");
     await esc(main(root));
     assert.equal(focused, 2);
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     assert.equal(focused, 3);
 
     // A control that's still on the page keeps focus.
@@ -1795,12 +1703,12 @@ test("when a change of view takes the focused control with it, focus goes to the
     // hidden, until the browser next draws; focus is taken from it too.
     await esc(main(root));
     assert.equal(focused, 4);
-    await click(button(home(root), NEW_SESSION));
+    await click(button(rail(root), NEW_SESSION));
     assert.equal(focused, 5);
     dom.document.activeElement = form(root);
     try {
       await esc(main(root));
-      assert.equal(view(root), "home");
+      assert.equal(view(root), "overview");
       assert.equal(focused, 6, "focus stayed on a control of the hidden form");
     } finally {
       dom.document.activeElement = dom.document.body;
@@ -1811,56 +1719,33 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
-// A window 480 pixels wide leaves an entry of the home view 136 pixels. The
-// name asks for more than that and its line wraps, so it gets a line of its
-// own there rather than what its neighbours leave. The grid pattern and the
-// 136 below are what the page has today, not a rule: work on the page's
-// layout is expected to change them here.
-test("in a window 480 pixels wide a session's name keeps a line of its own and is never broken inside a word", async (t) => {
-  const WINDOW = 480;
-  const REM = 16;
-  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter(
-    (n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule" && n.media === null,
-  );
+test("in an entry of Overview the name is one line, whole in its title where it's cut, and what it says wraps, a long word too", async (t) => {
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
   const value = (selector: string, property: string) =>
     rules
       .filter((r) => r.selectors.includes(selector))
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  const rail = /^(\d+)rem minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
-  assert.ok(rail !== null, "the rail's width is read from the page's grid");
-  // The main area's padding is --s-4 and an entry's --s-1, on both sides.
-  const room = WINDOW - Number(rail[1]) * REM - 2 * 16 - 2 * 4;
-  assert.equal(room, 136);
-  const basis = /^1 1 (\d+)rem$/.exec(value(".home-name", "flex") ?? "");
-  assert.ok(basis !== null, `the name asks for a width: ${value(".home-name", "flex")}`);
-  assert.ok(Number(basis[1]) * REM >= room, "it's at least the room there is, so nothing shares the name's line");
-  for (const line of [".home-entry", ".home-tree-heading"]) {
-    assert.equal(value(line, "flex-wrap"), "wrap", line);
-  }
-  assert.equal(value(".home-name", "overflow-wrap"), undefined, "a name wraps between words only");
-  assert.equal(value(".home-name", "word-break"), undefined);
-  assert.equal(value(".home-name", "overflow"), "hidden");
-  assert.equal(value(".home-name", "text-overflow"), "ellipsis");
+  const of = (line: string) => ["display", "white-space", "overflow", "text-overflow", "overflow-wrap"].map((property) => value(line, property));
+  assert.deepEqual(of(".overview-name"), ["block", "nowrap", "hidden", "ellipsis", undefined]);
+  assert.deepEqual(of(".overview-line"), ["block", undefined, undefined, undefined, "anywhere"]);
+  assert.equal(value(".overview-text", "min-width"), "0", "the lines may be narrower than their words");
+  assert.equal(value(".overview-line", "min-height"), value(".overview-line", "line-height"), "an empty line has a line's room");
 
   const name = "averylongsessionnamewithnoplacetobreakit";
   const core = new FakeCore();
-  core.tasks = [task(name, { mark: "your_turn" }), task("asks", { mark: "waiting", wait: { kind: "permission", card: true } })];
+  core.tasks = [task(name, { mark: "your_turn" })];
   await withPage(t, core, async (root) => {
-    const names = byClass(home(root), "home-name");
-    assert.ok(names.length >= 3, "an entry's name, a tree heading's and its item's");
-    for (const n of names) {
-      assert.equal(n.getAttribute("title"), n.textContent, "a name that's cut is whole in its title");
-    }
+    assert.ok(one(byClass(overview(root), "overview-name"), "name").getAttribute("title")?.startsWith(name));
   });
 });
 
 // What the browser computes is checked in the installed-app test. Here the
-// stylesheet's own rules are read, so a rule that drops the outline, gives
-// the third column its width back or puts gold on the home view fails
-// without a window.
-test("the stylesheet: outlines, the two columns, the title's size, and no gold on the wordmark or the home view", () => {
+// stylesheet's own rules are read, so a rule that drops the outline, declares
+// more than the layout's two columns or puts gold on Overview fails without a
+// window. The pane's column is Frame.tsx's to set.
+test("the stylesheet: outlines, the two columns, the title's size, and no gold on the wordmark or Overview", () => {
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
   const rules = readStylesheet(readFileSync(STYLES, "utf8"), STYLES).filter((n): n is Rule => n.type === "rule");
@@ -1880,31 +1765,50 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
     return found;
   };
 
-  // The keyboard's outline: 2 pixels of the accent everywhere, and the
-  // rail's ink on the rail and the top bar, where the accent wouldn't show.
+  // The keyboard's outline: 2 pixels of the accent everywhere, on the rail and
+  // the top bar too.
   const outline = /^(\d+(?:\.\d+)?)px solid var\(--accent\)$/.exec(value(":focus-visible", "outline") ?? "");
   assert.ok(outline !== null, "the page-wide outline is a solid accent line");
   assert.ok(Number(outline[1]) >= 2, "at least 2 pixels wide");
-  assert.equal(value(".tasks :focus-visible", "outline-color"), "var(--rail-ink)");
-  assert.equal(value(".topbar :focus-visible", "outline-color"), "var(--rail-ink)");
+  const otherColours = (from: Rule[]) => from.filter((r) => r.declarations.some((d) => d.property === "outline-color" && d.value !== "var(--accent)")).flatMap((r) => r.selectors);
+  assert.deepEqual(otherColours(rules), [], "nothing gives it another colour");
+  const planted = readStylesheet(".tasks :focus-visible {\n outline-color: var(--rail-ink);\n}", STYLES).filter((n): n is Rule => n.type === "rule");
+  assert.deepEqual(otherColours(planted), [".tasks :focus-visible"]);
+  // These fields' outline is clear, since the box around each shows the focus
+  // with its edge and its ring. It isn't none: where the system forces its
+  // colours the ring isn't drawn, and the outline is.
+  const CLEAR = new Map([
+    [".overview-find .find input:focus", ".overview-find .find input:focus"],
+    [".message-field textarea:focus-visible", ".message-box > .message-field:focus-within"],
+  ]);
+  for (const [field, box] of CLEAR) {
+    assert.equal(value(field, "outline"), "2px solid transparent", field);
+    assert.equal(value(box, "border-color"), "var(--accent)", box);
+    assert.equal(value(box, "box-shadow"), "0 0 0 3px var(--accent-tint)", box);
+  }
   for (const r of rules) {
     for (const d of r.declarations) {
-      if (d.property === "outline" || d.property === "outline-width" || d.property === "outline-style") {
-        // The main area takes focus only from the page, to hand it on.
-        assert.ok(
-          !/^(none|0)\b/.test(d.value) || r.selectors.every((s) => s === ".main:focus"),
-          `${r.selectors.join(", ")} takes the outline away`,
-        );
+      if (["outline", "outline-width", "outline-style", "outline-color"].includes(d.property)) {
+        // The main area takes focus only from the page, to hand it on. The
+        // header's menu itself is no control and only takes the focus for the
+        // arrows; Tab never reaches it (moremenu.test.tsx).
+        const taken = /^(none|0)\b/.test(d.value) && !r.selectors.every((s) => s === ".main:focus" || s === ".more-menu:focus");
+        const clear = /\btransparent\b/.test(d.value) && !r.selectors.every((s) => CLEAR.has(s));
+        assert.ok(!taken && !clear, `${r.selectors.join(", ")} takes the outline away`);
       }
+      if (d.property === "outline" && !/^(none|2px solid transparent)$/.test(d.value)) {
+        assert.equal(d.value, "2px solid var(--accent)", `${r.selectors.join(", ")} has an outline of another width or colour`);
+      }
+      assert.ok(d.property !== "outline-width" && d.property !== "outline-style", `${r.selectors.join(", ")} changes the outline's width or style`);
     }
   }
   assert.equal(value(".main:focus", "outline"), "none");
+  assert.equal(value(".more-menu:focus", "outline"), "none");
   assert.equal(value(".main:focus-visible", "outline"), undefined);
 
-  // Two columns: the third takes no space.
+  // Two columns. Frame.tsx sets a third for the pane beside a conversation.
   const columns = value(".layout", "grid-template-columns") ?? "";
   assert.match(columns, /^\d+rem minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
-  assert.equal(value(".context", "display"), "none");
   // The form's place is hidden by the attribute alone; a display rule on it
   // would show the form beside a conversation.
   for (const r of rules) {
@@ -1914,22 +1818,23 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
 
   // The selected session's title.
-  assert.equal(value(".conversation h2", "font-size"), "var(--t-name)");
-  assert.equal(value(".conversation h2", "line-height"), "var(--lh-name)");
+  assert.equal(value(".conversation-head .head-name", "font-size"), "var(--t-name)");
+  assert.equal(value(".conversation-head .head-name", "line-height"), "var(--lh-name)");
   const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
   const token = (name: string) => tokens.light.get(name)?.value;
   assert.equal(token("--t-name"), "17px");
   assert.equal(token("--lh-name"), "24px");
 
-  // No gold on the wordmark or on anything of the home view's own. An
+  // No gold on the wordmark or on anything of Overview's own; the
+  // Waiting screen's cards have a gold edge. An
   // entry's mark is gold through the mark's own classes, not these.
   // The gold tokens are the ones the lint holds to its list of classes.
   const gold = /var\(--(?:waiting(?:-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(?:-[a-z0-9-]+)?)\)/;
-  const own = /\.(?:wordmark|topbar|home|rail-new|primary)(?![\w])|\.home-/;
+  const own = /\.(?:wordmark|topbar|overview|home|rail-new|primary)(?![\w])|\.(?:overview|home)-/;
   let seen = 0;
   let goldElsewhere = 0;
   for (const r of rules) {
-    const mine = r.selectors.some((s) => own.test(s));
+    const mine = r.selectors.some((s) => own.test(s) && !s.startsWith(".waiting-card "));
     if (mine) {
       seen++;
     }
@@ -1942,7 +1847,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
   assert.ok(seen >= 8, "the rules were found");
   // The pattern does find gold where the sheet has it, on the marks and the
-  // band, so the check above can fail.
+  // count, so the check above can fail.
   assert.ok(goldElsewhere >= 2, "the pattern found none of the stylesheet's gold");
   for (const name of ["--waiting", "--rail-waiting", "--on-waiting-fill"]) {
     assert.ok(token(name) !== undefined, `${name} is no longer a token`);
@@ -1952,71 +1857,26 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   assert.equal(value(".wordmark", "color"), "var(--rail-ink)");
 });
 
-test("until the first lineage read answers, the home view holds what waits as the band does, and counts only what works", async () => {
-  const tasks = [task("manager"), task("worker", { mark: "your_turn" })];
-  const noop = () => {};
-  const pending: LineageByRoot = new Map();
-  await mounted(
-    <main>
-      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage: pending })} onSelect={noop} onNew={noop} />
-    </main>, async (root) => {
-    assert.equal(part(home(root), "home-counts"), "1 working");
-    assert.equal(part(home(root), "home-empty"), BAND_READING);
-    assert.deepEqual(homeEntries(root), []);
-  });
-  const read: LineageByRoot = new Map<string, RootLineage>([[WS, { state: "ok", links: [{ id: "worker", parent: "manager" }] }]]);
-  await mounted(
-    <main>
-      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage: read })} onSelect={noop} onNew={noop} />
-    </main>, async (root) => {
-    assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
-    assert.equal(part(home(root), "home-empty"), BAND_EMPTY);
-  });
-  assert.equal(countsLine(1, null), "1 working");
-});
-
-test("the home view shows a Waiting session's permission card in place, and it goes once answered", async (t) => {
-  const core = new FakeCore();
-  core.tasks = [task("asks", { mark: "waiting", wait: { kind: "permission", card: true } }), task("asked", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")];
-  core.cards.set("asks", { id: "r1", tool: "Bash", text: "rm -rf build", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
-  await withPage(t, core, async (root) => {
-    assert.equal(view(root), "home");
-    const cards = byClass(home(root), "permission-card");
-    assert.equal(cards.length, 1, "one card, for the session that has one");
-    const card = cards[0] as FakeElement;
-    assert.ok(card.textContent.includes("rm -rf build"), card.textContent);
-    // It sits in the entry of the session it belongs to.
-    const item = card.parentNode?.parentNode as FakeElement;
-    assert.equal(part(item, "home-name"), "asks");
-    assert.equal(core.count("GET /api/tasks/busy/conversation"), 0, "a working session's conversation isn't read");
-
-    await click(elements(card).find((e) => e.localName === "button" && e.textContent === "Allow once"));
-    assert.deepEqual(core.changes(), ["POST /api/tasks/asks/requests/r1"], "answered from the home view");
-    core.cards.delete("asks");
-    await tick(t, POLL_MS);
-    assert.equal(byClass(home(root), "permission-card").length, 0, "the card goes once the request has ended");
-    assert.equal(view(root), "home", "answering it doesn't leave home");
-  });
-});
-
-test("the home view shows each session at its turn with its closing message's last line, read again on each tick", async (t) => {
+test("Overview shows each session at its turn with its closing message's last line, read again every few refreshes", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("quiet", { mark: "your_turn", created: ago(1) })];
   core.items.set("turn", [
     { id: "p1", kind: "prompt", text: "Write the guide.", request: true },
     { id: "c1", kind: "closing", text: "An old answer." },
     { id: "p2", kind: "prompt", text: "Go on." },
-    { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    ran("b1", "Read", "Read"),
     { id: "c2", kind: "closing", text: "The first draft is pushed.\n\nTell me which of the three install paths to lead with.\n\n" },
   ]);
   await withPage(t, core, async (root) => {
-    const line = (name: string) => part(one(homeEntries(root).filter((e) => part(e, "home-name") === name), name), "home-line");
+    const line = (name: string) => part(entryOf(root, name), "overview-line");
     assert.equal(line("turn"), "Tell me which of the three install paths to lead with.");
-    assert.equal(line("quiet"), null, "no closing message, no line");
+    assert.equal(line("quiet"), "", "no closing message, an empty line");
 
     core.items.set("quiet", [{ id: "c1", kind: "closing", text: "Done. Merge it?" }]);
-    await tick(t, POLL_MS);
-    assert.equal(line("quiet"), "Done. Merge it?", "a new closing message shows on the next tick");
+    for (let i = 0; i < CLOSING_TICKS; i++) {
+      await tick(t, POLL_MS);
+    }
+    assert.equal(line("quiet"), "Done. Merge it?");
   });
 });
 
@@ -2029,7 +1889,7 @@ test("with the core taking two conversation reads at a time, every session at it
     core.items.set(name, [{ id: "c1", kind: "closing", text: `Ready, ${name}?` }]);
   }
   await withPage(t, core, async (root) => {
-    const lines = () => names.map((name) => part(one(homeEntries(root).filter((e) => part(e, "home-name") === name), name), "home-line"));
+    const lines = () => names.map((name) => part(entryOf(root, name), "overview-line"));
     await tick(t, POLL_MS);
     assert.deepEqual(
       lines(),
@@ -2079,81 +1939,12 @@ for (const { what, text, line } of MARKED_ENDINGS) {
   });
 }
 
-test("the home view shows a closing message's last table row as text", async (t) => {
+test("Overview shows a closing message's last table row as text", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" })];
   core.items.set("turn", [{ id: "c1", kind: "closing", text: "| Range | Result |\n| --- | --- |\n| 51–62 | 0 of 12 succeeded |" }]);
   await withPage(t, core, async (root) => {
-    assert.equal(part(one(homeEntries(root), "turn"), "home-line"), "51–62 · 0 of 12 succeeded");
+    assert.equal(part(entryOf(root, "turn"), "overview-line"), "51–62 · 0 of 12 succeeded");
   });
 });
 
-test("the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet", async () => {
-  const kinds: SessionWait["kind"][] = ["next", "owner_turn", "unarmed", "cant_tell", "pending", "other", "need"];
-  const tasks = kinds.map((k, i) => task(`top-${k}`, { mark: "your_turn", created: ago(i + 1) }));
-  const waits = new Map(kinds.filter((k) => k !== "pending").map((k): [string, SessionWait] => [`top-${k}`, { kind: k }]));
-  const lineage: LineageByRoot = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
-  const noop = () => {};
-  await mounted(
-    <main>
-      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage, waits })} onSelect={noop} onNew={noop} />
-    </main>,
-    async (root) => {
-      const turn = one(byClass(home(root), "home-turn-entries"), "Turn ended list");
-      assert.deepEqual(
-        byClass(turn, "home-name").map((e) => e.textContent),
-        ["top-next", "top-owner_turn", "top-unarmed", "top-cant_tell", "top-pending"],
-        "a top armed on something else, or on a need, isn't listed",
-      );
-      assert.equal(part(home(root), "home-counts"), "0 working · 0 waiting on you");
-    },
-  );
-});
-
-test("the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell", async () => {
-  const need = (identity: string, name: string): Need => ({
-    identity,
-    need_kind: "review",
-    text: `Text ${identity}`,
-    shortened: false,
-    notify_text: `Text ${identity}`,
-    choices: [],
-    age_seconds: 120,
-    raised_by: { name },
-  });
-  const tasks = [task("top")];
-  const needs: NeedsByTop = new Map([["top", { state: "ok", needs: [need("free", "anchor-f"), need("held", "anchor-h"), need("blind", "anchor-b")], unread: false, familyUnread: false }]]);
-  const read = (blocking: boolean, identity: string): WaitRead => ({
-    state: "read",
-    doc: { status: "ok", armed: true, needs: [{ identity, need_kind: "review", blocking }] },
-    at: Date.now(),
-  });
-  const raisers = new Map<string, WaitRead>([
-    [raiserKey("top", "anchor-f"), read(false, "free")],
-    [raiserKey("top", "anchor-h"), read(true, "held")],
-    [raiserKey("top", "anchor-b"), { state: "failed" }],
-  ]);
-  const lineage: LineageByRoot = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
-  const noop = () => {};
-  await mounted(
-    <main>
-      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage, needs, raisers })} onSelect={noop} onNew={noop} />
-    </main>,
-    async (root) => {
-      const items = byClass(home(root), "home-need");
-      const name = (e: FakeElement) =>
-        (e.getAttribute("aria-labelledby") ?? "")
-          .split(" ")
-          .map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), id).textContent)
-          .join(" ");
-      assert.deepEqual(items.map(name), ["Review Session is stopped on this Text held", "Review Session isn't stopped on this Text free", "Review Text blind"]);
-      for (const item of items) {
-        assert.equal(item.getAttribute("role"), "group");
-        assert.equal(item.getAttribute("tabindex"), "0");
-      }
-      const line = (e: FakeElement) => one(byClass(e, "need-raiser"), "raiser line").textContent;
-      assert.equal(line(items[2] as FakeElement), `anchor-b · 2m${STOP_UNKNOWN}`);
-      assert.equal(line(items[0] as FakeElement), "anchor-h · 2m");
-    },
-  );
-});

@@ -1,17 +1,11 @@
-// Runs a copy of scripts/test.mjs, the script behind npm test, in a folder of
-// its own with small test files. The copy builds into that folder's
-// .test-build, so it never touches the one this test runs from, and it never
-// starts the page's own tests.
+// What npm test takes, refuses and starts, on a copy of its script
+// (runnercopy.ts).
 import { strict as assert } from "node:assert";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { test, type TestContext } from "node:test";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-
-const PASSES = `import { test } from "node:test"; test("passes", () => {});`;
-const FAILS = `import { test } from "node:test"; test("fails", () => { throw new Error("on purpose"); });`;
+import { copyWith, FAILS, PASSES, type Copy } from "./runnercopy";
 
 // Writes down when its file started and ended, half a second apart. Its test
 // shares a line with the import: a line that starts with test( is read as one of
@@ -23,97 +17,108 @@ import { test } from "node:test"; test("takes a while", async () => {
   appendFileSync("times.txt", "end\\n");
 });`;
 
-// Loaded into the script's process before the script: writes down each call to
-// spawnSync instead of making it, and answers that the tests passed.
+// Loaded into the script's process before the script: writes down each start of
+// node's test runner, and starts a node that does nothing in its place. esbuild
+// starts its own process the same way, and that one is left alone.
 const RECORDER = `import childProcess from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-childProcess.spawnSync = (...call) => {
-  appendFileSync("calls.txt", JSON.stringify(call) + "\\n");
-  return { status: 0 };
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) => {
+  if (args[0] !== "--test") return spawn(command, args, options);
+  const { env, ...rest } = options;
+  appendFileSync("calls.txt", JSON.stringify([command, args, rest]) + "\\n");
+  return spawn(command, ["-e", ""], options);
 };
 syncBuiltinESMExports();`;
 
-interface Copy {
-  root: string;
-  run: (args: string[], nodeArgs?: string[]) => { status: number | null; stdout: string; stderr: string };
-  calls: () => unknown[];
+function recorded(copy: Copy, args: string[], first = "") {
+  writeFileSync(join(copy.root, "recorder.mjs"), `${RECORDER}\n${first}`);
+  return copy.run(args, ["--import", pathToFileURL(join(copy.root, "recorder.mjs")).href]);
+}
+const calls = (copy: Copy) => copy.file("calls.txt").split("\n").filter(Boolean).map((line) => JSON.parse(line) as unknown);
+
+// The one start of node there should be, with these arguments and bundles.
+// Nothing here is a terminal, so the report is named too.
+function startsNode(copy: Copy, args: string[], names: string[], report = ["--test-reporter=tap"]): void {
+  const bundles = names.map((f) => join(copy.root, ".test-build", f));
+  assert.deepEqual(calls(copy), [[process.execPath, ["--test", ...args, ...report, ...bundles], { stdio: "inherit", cwd: copy.root }]]);
 }
 
-function copyWith(t: TestContext, files: Record<string, string>): Copy {
-  // The script finds its own folder by its real path, which on a Mac isn't the
-  // one tmpdir() gives.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "bunki-test-script-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, "scripts"));
-  mkdirSync(join(root, "test"));
-  copyFileSync("scripts/test.mjs", join(root, "scripts", "test.mjs"));
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"), "dir");
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(root, "test", name), text);
-  writeFileSync(join(root, "recorder.mjs"), RECORDER);
-
-  // node sets NODE_TEST_CONTEXT for this file, and a runner that inherits it
-  // skips its files.
-  const env = { ...process.env };
-  delete env["NODE_TEST_CONTEXT"];
-  return {
-    root,
-    run: (args, nodeArgs = []) =>
-      spawnSync(process.execPath, [...nodeArgs, join(root, "scripts", "test.mjs"), ...args], { cwd: root, env, encoding: "utf8" }),
-    calls: () => {
-      const file = join(root, "calls.txt");
-      return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown) : [];
-    },
-  };
-}
-
-const recorded = (copy: Copy, args: string[]) =>
-  copy.run(args, ["--import", pathToFileURL(join(copy.root, "recorder.mjs")).href]);
-
-test("npm test with nothing set starts node with --test and the bundles alone", (t) => {
+test("npm test with nothing set starts node with --test, the time limit and every bundle", (t) => {
   const copy = copyWith(t, { "a.test.ts": PASSES, "b.test.tsx": PASSES, "helper.ts": "" });
   const run = recorded(copy, []);
   assert.equal(run.status, 0, run.stderr);
-  const bundles = ["a.test.mjs", "b.test.mjs"].map((f) => join(copy.root, ".test-build", f));
-  assert.deepEqual(copy.calls(), [[process.execPath, ["--test", ...bundles], { stdio: "inherit", cwd: copy.root }]]);
+  startsNode(copy, ["--test-timeout=1800000"], ["a.test.mjs", "b.test.mjs"]);
+});
+
+test("npm test names the tap report, but not in a terminal or when NODE_OPTIONS names one", (t) => {
+  const piped = copyWith(t, { "a.test.ts": PASSES });
+  assert.match(piped.run([]).stdout, /^ok 1 - passes$/m);
+  for (const first of ["process.stdout.isTTY = true;", 'process.env.NODE_OPTIONS = "--test-reporter=dot";']) {
+    const copy = copyWith(t, { "a.test.ts": PASSES });
+    const run = recorded(copy, [], first);
+    assert.equal(run.status, 0, run.stderr);
+    startsNode(copy, ["--test-timeout=1800000"], ["a.test.mjs"], []);
+  }
 });
 
 test("npm test hands the number of files to run at once to node, before the bundles", (t) => {
   const copy = copyWith(t, { "a.test.ts": PASSES, "b.test.tsx": PASSES });
   const run = recorded(copy, ["--test-concurrency=12"]);
   assert.equal(run.status, 0, run.stderr);
-  const bundles = ["a.test.mjs", "b.test.mjs"].map((f) => join(copy.root, ".test-build", f));
-  assert.deepEqual(copy.calls(), [
-    [process.execPath, ["--test", "--test-concurrency=12", ...bundles], { stdio: "inherit", cwd: copy.root }],
-  ]);
+  startsNode(copy, ["--test-concurrency=12", "--test-timeout=1800000"], ["a.test.mjs", "b.test.mjs"]);
 });
 
-const refused: [string, string[]][] = [
-  ["0", ["--test-concurrency=0"]],
-  ["a negative number", ["--test-concurrency=-1"]],
-  ["1.5", ["--test-concurrency=1.5"]],
-  ["text", ["--test-concurrency=four"]],
-  ["a number with text after it", ["--test-concurrency=4x"]],
-  ["an empty value", ["--test-concurrency="]],
-  ["no value", ["--test-concurrency"]],
-  ["the number as an argument of its own", ["--test-concurrency", "4"]],
-  ["the setting twice", ["--test-concurrency=4", "--test-concurrency=2"]],
-  ["another of node's options", ["--test-only"]],
-  ["a file name", ["test/a.test.ts"]],
-  ["an empty argument", [""]],
+test("npm test hands on a name pattern and a time limit, and keeps the memory limit to itself", (t) => {
+  const copy = copyWith(t, { "a.test.ts": PASSES });
+  const run = recorded(copy, ["--test-name-pattern=the rail, or a=b", "--memory-limit=500", "--test-timeout=2000"]);
+  assert.equal(run.status, 0, run.stderr);
+  startsNode(copy, ["--test-name-pattern=the rail, or a=b", "--test-timeout=2000"], ["a.test.mjs"]);
+});
+
+for (const [how, names] of [["by its name", ["b.test.tsx"]], ["by its path", ["test/b.test.tsx"]], ["twice", ["b.test.tsx", "./test/b.test.tsx"]]] as const) {
+  test(`npm test runs only the file named ${how}`, (t) => {
+    const copy = copyWith(t, { "a.test.ts": FAILS, "b.test.tsx": PASSES, "c.test.ts": FAILS });
+    const run = copy.run([...names]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /^(#|ℹ) tests 1$/m);
+    assert.ok(!existsSync(join(copy.root, ".test-build", "a.test.mjs")), "another file was built");
+  });
+}
+
+// Each with the argument the refusal names.
+const refused: [string, string[], string][] = [
+  ["0", ["--test-concurrency=0"], '"--test-concurrency=0"'],
+  ["a negative number", ["--test-concurrency=-1"], '"--test-concurrency=-1"'],
+  ["1.5", ["--test-concurrency=1.5"], '"--test-concurrency=1.5"'],
+  ["text", ["--test-concurrency=four"], '"--test-concurrency=four"'],
+  ["a number with text after it", ["--test-concurrency=4x"], '"--test-concurrency=4x"'],
+  ["an empty value", ["--test-concurrency="], '"--test-concurrency="'],
+  ["no value", ["--test-concurrency"], '"--test-concurrency"'],
+  ["the number as an argument of its own", ["--test-concurrency", "4"], '"--test-concurrency"'],
+  ["the setting twice", ["--test-concurrency=4", "--test-concurrency=2"], "--test-concurrency is given twice"],
+  ["another of node's options", ["--test-only"], '"--test-only"'],
+  ["a file that isn't there", ["a.test.ts", "gone.test.ts"], '"gone.test.ts"'],
+  ["a file that holds no tests", ["helper.ts"], '"helper.ts"'],
+  ["a file outside test/", ["../test/a.test.ts"], '"../test/a.test.ts"'],
+  ["another of node's options with a value", ["--test-reporter=dot"], '"--test-reporter=dot"'],
+  ["an empty name pattern", ["--test-name-pattern="], '"--test-name-pattern="'],
+  ["a memory limit of 0", ["--memory-limit=0"], '"--memory-limit=0"'],
+  ["a time limit in words", ["--test-timeout=long"], '"--test-timeout=long"'],
+  ["an empty argument", [""], '""'],
 ];
-for (const [what, args] of refused) {
+for (const [what, args, named] of refused) {
   test(`npm test refuses ${what} before it builds or runs a test`, (t) => {
-    const copy = copyWith(t, { "a.test.ts": PASSES });
+    const copy = copyWith(t, { "a.test.ts": PASSES, "helper.ts": "" });
     const run = recorded(copy, args);
     assert.equal(run.status, 2);
-    const given = args.map((a) => JSON.stringify(a)).join(" ");
-    assert.equal(
-      run.stderr,
-      "npm test takes only --test-concurrency=<n>, where <n> is a whole number above zero, " +
-        `as in npm test -- --test-concurrency=4; it was given ${given}.\n`,
-    );
-    assert.deepEqual(copy.calls(), []);
+    const [why, , ...usage] = run.stderr.split("\n");
+    assert.ok(why?.startsWith("npm test: ") && why.includes(named), why);
+    for (const taken of ["<file>", "--test-name-pattern=", "--test-concurrency=", "--test-timeout=", "--memory-limit="]) {
+      assert.ok(usage.some((line) => line.trim().startsWith(taken)), `the refusal doesn't name ${taken}`);
+    }
+    assert.deepEqual(calls(copy), []);
     assert.ok(!existsSync(join(copy.root, ".test-build")), "the script built the tests first");
   });
 }
@@ -136,7 +141,7 @@ test("npm test runs no more files at once than the number set", (t) => {
   const copy = copyWith(t, Object.fromEntries(names.map((n) => [`${n}.test.ts`, TIMED])));
   const run = copy.run(["--test-concurrency=2"]);
   assert.equal(run.status, 0, run.stderr);
-  const lines = readFileSync(join(copy.root, "times.txt"), "utf8").trim().split("\n");
+  const lines = copy.file("times.txt").trim().split("\n");
   assert.equal(lines.length, 2 * names.length);
   let running = 0;
   let most = 0;

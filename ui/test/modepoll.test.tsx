@@ -9,8 +9,9 @@ import { act } from "react";
 import { getMode, modePath, type Fetch, type ModeResult } from "../src/api";
 import { App } from "../src/App";
 import type { Clock } from "../src/poller";
+import { STUCK_ADVICE } from "../src/rowSentences";
 import type { TaskEntry, WaitDoc } from "../src/types";
-import { MODE_IN_FLIGHT, ModePoller, WAIT_CYCLE_MS, WAIT_RETRY_MS, type ModesBySession } from "../src/waits";
+import { MODE_IN_FLIGHT, ModePoller, STUCK_SENTENCE, WAIT_CYCLE_MS, WAIT_RETRY_MS, type ModesBySession } from "../src/waits";
 import { elements, FakeElement, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -112,6 +113,25 @@ test("each named session's mode is read every 5 seconds, at most 2 in flight", a
   assert.equal(reads.asked.length, 3, "nothing more until the cycle ends");
   await clock.advance(1);
   assert.deepEqual(reads.pending(), ["a", "b"], "the next cycle reads each again");
+  p.stop();
+});
+
+test("a session whose mode couldn't be read is asked again in the next cycle, and its answer then stands", async () => {
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  let last: ModesBySession = new Map();
+  const p = new ModePoller(reads.read, (a) => (last = a), undefined, clock);
+  p.start();
+  p.setKeys(["a"]);
+  await flush();
+  reads.answer("a", { ok: false, reason: "failed" });
+  await flush();
+  assert.deepEqual(last.get("a"), { state: "failed" });
+  await clock.advance(WAIT_CYCLE_MS);
+  assert.deepEqual(reads.pending(), ["a"], "asked again by itself");
+  reads.answer("a", NOT_INTERACTIVE);
+  await flush();
+  assert.deepEqual(last.get("a"), { state: "read", doc: { status: "not_interactive" } });
   p.stop();
 });
 
@@ -272,20 +292,13 @@ test("the page asks for the mode of an unarmed stop only, and draws its answer",
     };
     const unarmed = row("unarmed");
     assert.ok(elements(unarmed).some((e) => e.hasClass("mark-stuck")), "the unarmed stop draws the Stuck mark");
-    const title = unarmed.getAttribute("title") ?? "";
-    assert.ok(title.includes("Stopped with nothing declared"), title);
+    const said = unarmed.getAttribute("aria-description") ?? "";
+    assert.ok(said.startsWith(STUCK_ADVICE), said);
     assert.ok(!elements(row("armed")).some((e) => e.hasClass("mark-stuck")), "an armed stop doesn't");
-    // The rail's band and the home view are given each session's wait: a stop
-    // that waits on something else isn't one that waits on the person, and one
-    // with nothing to wake it says so there too.
-    for (const list of ["turn-entries", "home-turn-entries"]) {
-      const entries = elements(container)
-        .filter((e) => e.hasClass(list))
-        .flatMap((l) => l.childNodes.map((c) => c.textContent));
-      assert.ok(entries.some((e) => e.includes("unarmed") && e.includes("Stuck")), `${list}: ${entries.join(" | ")}`);
-      // An entry's mark can put its word before the name.
-      assert.ok(!entries.some((e) => /(?<!un)armed/i.test(e)), `${list} leaves out the armed stop: ${entries.join(" | ")}`);
-    }
+    // Overview is given each session's wait: each stop whose mode was asked, with
+    // nothing to wake it, says so there too, and no other does.
+    const stuck = elements(container).filter((e) => e.hasClass("overview-entry") && e.textContent.includes(STUCK_SENTENCE));
+    assert.deepEqual(stuck.map((e) => elements(e).find((n) => n.hasClass("overview-name"))?.textContent).sort(), ["ended", "nothing", "unarmed"]);
   } finally {
     await act(async () => {
       root.unmount();

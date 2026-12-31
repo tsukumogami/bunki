@@ -15,10 +15,13 @@ export type Mark = "working" | "waiting" | "your_turn" | "not_running" | "unknow
 export type WaitKind = "permission" | "question" | "dialog";
 
 // Wait is what a Waiting task waits on; card is true while bunki holds the
-// session's permission request, so the conversation shows its card.
+// session's permission request, so the conversation shows its card. tool is the
+// name of the tool that request is for, absent when bunki holds none and when what
+// it holds is a question of a session it runs itself.
 export interface Wait {
   kind: WaitKind;
   card: boolean;
+  tool?: string;
 }
 
 // HandOff is the notice of a Waiting task with no card: the kind of wait,
@@ -138,7 +141,9 @@ export type PermissionOutcome =
 // omitted item stands where one line of the record was too long to read.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command" | "omitted";
+  // asked is a prompt an agent was given, by whoever started it or by another
+  // agent. Only an agent's conversation has it (AgentConversation).
+  kind: "prompt" | "asked" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command" | "omitted";
   time?: string;
   text?: string;
   request?: boolean;
@@ -147,6 +152,41 @@ export interface Item {
   tool?: string;
   outcome?: PermissionOutcome;
   reason?: string;
+  // list is a burst's calls in the record's order, its latest 200.
+  list?: CallFact[];
+  // more is how many calls of the burst came before those in list.
+  more?: number;
+}
+
+// CallFact is what a burst's list tells of one tool call, for Rows.tsx and
+// WorkingLine.tsx to draw. All the call was given and answered is at
+// /api/tasks/<id>/calls/<call's id>, with ?agent=<agent's id> for an agent's
+// (schema/bunki.call.v1.json), while a window has the conversation open.
+export interface CallFact {
+  // id is a hash of the harness's id for the call.
+  id: string;
+  // kind is what the call was.
+  kind: "command" | "read" | "change" | "agent" | "other";
+  // about says in at most 200 characters what the call did.
+  about: string;
+  // files are the files a read or a change names: the path in the session's
+  // folder, or the name alone when a file isn't clearly in it. Absent when they
+  // aren't known, as a command's are.
+  files?: string[];
+  // file_count is how many files the call names. Absent means not known, not none.
+  file_count?: number;
+  // state is whether the call is at work or how it ended. A background call may
+  // have ended when it's in an earlier part: its end isn't looked for there.
+  // Unknown means that bunki-core can't tell from what it read of the record.
+  // docs/notes/core-sessions.md says how sure denied, failed and stopped are.
+  state: "running" | "background" | "done" | "failed" | "denied" | "stopped" | "unknown";
+  // at is when the call started.
+  at?: string;
+  // ended_at is when it ended, absent while it's at work or not known.
+  ended_at?: string;
+  // size is the result's, in bytes. Absent means not known or no text: a call that
+  // ended in the background has none, whatever it answered.
+  size?: number;
 }
 
 export interface Conversation {
@@ -279,6 +319,10 @@ export interface NeedChoice {
   meaning: string;
   meaning_shortened: boolean;
   meaning_full_text?: string;
+  // key is what bunki-core knows the option by, when a person's answer can name
+  // it. own_words says it needs what the person would write, so it has none.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedRaiser is the session that raised a need: koto's name for it and,
@@ -312,6 +356,9 @@ export interface ContentOption {
   description?: ShownText;
   rule?: ShownText;
   standing?: boolean;
+  // key and own_words are as in NeedChoice.
+  key?: string;
+  own_words?: boolean;
 }
 
 // NeedContent is what the session that raised a need wrote beside its
@@ -362,7 +409,10 @@ export type NeedsStatus = "ok" | "update_koto" | "unreadable";
 // Needs is the open needs of one top session's tree. unread is true when
 // koto couldn't read some of them; family_unread, left out when false, when
 // koto read only the session's own tree and not the needs raised after the
-// session was continued.
+// session was continued. elsewhere names the tree's open questions that wait on
+// somebody other than the person, and settled those koto lists as settled, which
+// wait on nobody. Neither are needs. Both are left out when empty, and by a
+// bunki-core that doesn't read them.
 export interface Needs {
   schema: "bunki.needs/v1";
   task_id: string;
@@ -370,6 +420,16 @@ export interface Needs {
   needs: Need[];
   unread: boolean;
   family_unread?: boolean;
+  elsewhere?: Elsewhere[];
+  settled?: string[];
+}
+
+// Elsewhere is one open question that waits on somebody other than the person.
+// name is koto's for the addressee, task_id the listed session's id when it's
+// one. A question for anyone bunki-core can't tell is unknown.
+export interface Elsewhere {
+  identity: string;
+  waiting_on: { kind: "session" | "person" | "unknown"; name?: string; task_id?: string };
 }
 
 // The wait document: what koto says a stopped session waits for. It has no
@@ -607,4 +667,48 @@ export interface Makes {
   current: MakeRun | null;
   last: MakeLast | null;
   records?: MakeRecord[];
+}
+
+// AgentState is how an agent stands (bunki.agents/v1). unknown means its record
+// doesn't say.
+export type AgentState = "working" | "finished" | "failed" | "stopped" | "unknown";
+
+// AgentFact is one agent of a session. name is what the call that started it
+// said it was for, or its id. parent is the agent that started it, absent for one
+// the session started and for one the core knows nothing of, and may name one that
+// isn't listed. call is the id of the call that started it. state is absent while
+// the core still reads the records.
+export interface AgentFact {
+  id: string;
+  name: string;
+  kind?: string;
+  parent?: string;
+  call?: string;
+  state?: AgentState;
+  at?: string;
+  ended_at?: string;
+}
+
+// Agents is the bunki.agents/v1 document: the agents a session started. more is
+// how many were left out.
+export interface Agents {
+  schema: string;
+  task: { id: string; name: string };
+  status: "reading" | "read" | "none" | "unreadable";
+  agents?: AgentFact[];
+  more?: number;
+}
+
+// AgentConversation is the bunki.agent/v1 document: a window of one agent's
+// conversation. Its fields are as a Conversation's.
+export interface AgentConversation {
+  schema: string;
+  task: { id: string; name: string };
+  agent: string;
+  status: ConversationStatus;
+  error?: string;
+  items: Item[];
+  start?: string;
+  end?: string;
+  earlier?: boolean;
 }

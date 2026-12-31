@@ -10,14 +10,16 @@
 //   - a gold token only under the Waiting on you mark (mark-asks), a need's
 //     two stop marks (mark-holding, mark-not-holding), the band or the
 //     permission card, whose edge may take one; a danger token only under an
-//     error, a refusal, the button that removes a session (remove-danger) or
+//     error, a refusal, the button that removes a session (remove-danger), the
+//     menu item that asks first (more-remove) or
 //     the Stuck fault mark (mark-stuck). A selector naming a mark must name
 //     an allowed one: the band's class doesn't let gold onto another mark
 //     drawn inside it, and an error's class doesn't let danger onto one.
-//   - text is a size token with its line height: none under 12 pixels, none
-//     at 12 until the bar exists, a session's name in the list 14 and
-//     conversation text 15. Only machine values and the wordmark have a
-//     typeface other than the system's (lintType in css.mjs).
+//   - text is a size token with its line height: none under 12 pixels, 12
+//     only on the icon bar's words and badges, a session's name in the list
+//     14, conversation text 15, and an agent's text beside the conversation
+//     14. Only machine values and the wordmark have a typeface other than the
+//     system's (lintType in css.mjs).
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets
@@ -56,7 +58,7 @@ function typePlants() {
     { name: "a size that isn't in pixels", sheets: add(".label {\n  font-size: 0.9rem;\n}\n"), tokens, expect: /font-size: 0\.9rem, which isn't a size token \(--t- and one word in letters\)$/ },
     { name: "a size without its line height", sheets: add(".label {\n  font-size: var(--t-row);\n}\n"), tokens, expect: /without its line height, --lh-row$/ },
     { name: "a session name that isn't 14", sheets: size(".task-name", "word"), tokens, expect: /makes \.task-name 13px; a session's name in the list is 14px$/ },
-    { name: "a session row that isn't 14", sheets: size(".tasks .turn-entry", "talk"), tokens, expect: /makes \.tasks \.turn-entry 15px; a session's name/ },
+    { name: "a session row that isn't 14", sheets: size(".tasks .task", "talk"), tokens, expect: /makes \.tasks \.task 15px; a session's name/ },
     { name: "session names moved by their token", sheets, tokens: swap(tokens, "--t-row: 14px;", "--t-row: 13px;"), expect: /makes \.task 13px; a session's name/ },
     { name: "conversation text that isn't 15", sheets: size(".message .text", "row"), tokens, expect: /makes \.message \.text 14px; conversation text is 15px$/ },
     { name: "a paragraph of the agent's that isn't 15", sheets: size(".markdown p", "row"), tokens, expect: /makes \.markdown p 14px; conversation text/ },
@@ -72,6 +74,24 @@ function typePlants() {
       tokens,
       expect: null,
     })),
+    ...[
+      [".agent-view .text", "word", /makes \.agent-view \.text 13px; an agent's text beside the conversation is 14px$/],
+      [".agent-view .markdown p", "talk", /makes \.agent-view \.markdown p 15px; an agent's text beside the conversation is 14px$/],
+      [".pane.over .agent-view .text", "row", /makes \.pane\.over \.agent-view \.text 14px; conversation text is 15px$/],
+    ].map(([selector, name, expect]) => ({ name: `an agent's text of another size, at ${selector}`, sheets: size(selector, name), tokens, expect })),
+    ...["font-size", "font"].map((property) => ({
+      name: `an agent's text with an inherited ${property}`,
+      sheets: add(`.agent-view .message .text {\n  ${property}: inherit;\n}\n`),
+      tokens,
+      expect: /has \.agent-view \.message \.text inherit its size; an agent's text beside the conversation is 14px$/,
+    })),
+    { name: "conversation text with an inherited size", sheets: add(".message .text {\n  font: inherit;\n}\n"), tokens, expect: /has \.message \.text inherit its size; conversation text is 15px$/ },
+    {
+      name: "an agent's text without its size",
+      sheets: sheets.map((s, i) => (i === 0 ? { ...s, text: swap(s.text, "\n.agent-view .text {", "\n.agent-view .other {") } : s)),
+      tokens,
+      expect: /^no rule sets the size of \.agent-view \.text; an agent's text/,
+    },
     { name: "a size token given another value in a rule", sheets: add(".message {\n  --t-talk: 13px;\n}\n"), tokens, expect: /"\.message" gives --t-talk another value; type tokens are set in src\/tokens\.css alone$/ },
     { name: "conversation text moved by its token", sheets, tokens: swap(tokens, "--t-talk: 15px;", "--t-talk: 16px;"), expect: /makes \.prompt \.text 16px; conversation text/ },
     { name: "the code face on a session's name", sheets: face(".task-name", "var(--f-mono)"), tokens, expect: /draws \.task-name in var\(--f-mono\)/ },
@@ -79,10 +99,22 @@ function typePlants() {
     { name: "a typeface by name", sheets: face("code", "Georgia"), tokens, expect: /draws code in Georgia/ },
     { name: "a typeface by the font shorthand", sheets: add(".label {\n  font: 14px Georgia;\n}\n"), tokens, expect: /sets font: 14px Georgia/ },
     {
-      name: "an interface typeface other than the system's",
+      name: "the interface's typefaces with one missing",
       sheets,
-      tokens: swap(tokens, "--f-ui: system-ui, sans-serif;", '--f-ui: "Some Face", system-ui, sans-serif;'),
-      expect: /--f-ui is "Some Face",system-ui,sans-serif, not the system's typeface$/,
+      tokens: swap(tokens, "Ubuntu, Cantarell, ", "Ubuntu, "),
+      expect: /--f-ui is -apple-system,BlinkMacSystemFont,"Segoe UI",Ubuntu,"Noto Sans",system-ui,sans-serif, not the systems' typefaces, /,
+    },
+    {
+      name: "the interface's typefaces with one more",
+      sheets,
+      tokens: swap(tokens, "--f-ui: -apple-system,", '--f-ui: "Some Face", -apple-system,'),
+      expect: /--f-ui is "Some Face",-apple-system,.*, not the systems' typefaces, /,
+    },
+    {
+      name: "the interface's typefaces in another order",
+      sheets,
+      tokens: swap(tokens, "Ubuntu, Cantarell,", "Cantarell, Ubuntu,"),
+      expect: /--f-ui is .*"Segoe UI",Cantarell,Ubuntu,.*, not the systems' typefaces, /,
     },
     {
       name: "a third bundled typeface",
@@ -105,8 +137,8 @@ function selfTest() {
           '@font-face {\n  font-family: "Some Face";\n  src: url("./fonts/red.woff2") format("woff2");\n}\n' +
           "@media (min-width: 40rem) {\n  .a {\n    padding: 0;\n  }\n}\n" +
           "@keyframes turn {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}\n" +
-          ".mark-asks, .tasks .band-count, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
-          ".tasks .band-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
+          ".mark-asks, .tasks .rail-count, .waiting-card, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
+          ".waiting-screen .home-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
           ".problem, .tasks .refused, .field-error {\n  color: var(--danger);\n  border-color: var(--rail-danger);\n}\n",
       ),
       expect: [],
@@ -190,14 +222,19 @@ function selfTest() {
       expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Will resume mark inside the band",
-      sheets: one(".band-tree-heading .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
-      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-tree-heading \.mark-wait \.mark-shape" is not/],
+      name: "a gold token on the Will resume mark inside a card's heading",
+      sheets: one(".waiting-card .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.waiting-card \.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Will resume mark inside a band need",
-      sheets: one(".band-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
-      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-need \.mark-wait \.mark-shape" is not/],
+      name: "a gold token on a question's words",
+      sheets: one(".question-words {\n  border-color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.question-words" is not/],
+    },
+    {
+      name: "a gold token on the Will resume mark inside a need",
+      sheets: one(".home-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.home-need \.mark-wait \.mark-shape" is not/],
     },
     {
       name: "a danger token on a stop mark",

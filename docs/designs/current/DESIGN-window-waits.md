@@ -97,8 +97,14 @@ a wait recorded with `--ended-by-host` and a reader trusts as it trusts
 a kind a later koto adds), its target fields (`checks` and `ref`; `sessions`;
 `needs`; `event`; `at`; `task`), an optional `signal`, and `met`: `true`,
 `false` or `"unknown"`. `needs` lists every open typed need the session
-raised, each with `identity`, `need_kind`, `blocking` and `dialog_tag`; a
-need is `blocking` exactly while the wait in effect names it. A read that
+raised, each with `identity`, `need_kind`, `blocking` and `dialog_tag`. Up to
+koto 0.64.0 a need is `blocking` exactly while the wait in effect names it. A
+koto with koto#1462 keeps it `blocking` from the first wait that names it
+until it's answered or withdrawn, or the naming is taken back (the session's
+own `koto wait set` without the need or `koto wait clear`, or its run leaving
+the workflow state whose marker named it): so also after that wait has ended,
+and beside a later one in effect that doesn't name it, such as one a workflow
+state or a host program recorded. A read that
 can't answer exits 1 (`unknown_session`, `no_anchor`) or 3
 (`store_unreadable`) with `{"v":1,"error":{...}}`; a koto without the
 command exits 2. koto's rule for readers: any error, any non-zero exit, any
@@ -132,9 +138,9 @@ on: <event>", or "Waiting on: <kind>". More unmet items add " +N more"; a line
 past 120 characters is cut to 120 ending "...", never inside an escape; koto's
 text is plain text with control, bidirectional and invisible characters
 escaped (R2). A harness hold keeps its words and "Waiting on you"; a dialog
-tagged with a need reads that need's line (R3). A selected session's header
-lists the items, unmet first, met ones with " (done)", at most eight with a
-"+N more" line for the rest, then "Recorded 5m" (R4). The mark follows the wait (R5): a `need` lead reads "Waiting on you",
+tagged with a need reads that need's line (R3). The end of a selected
+session's conversation lists the items, unmet first, met ones with " (done)", at most eight with a
+"+N more" line for the rest, then "Recorded 5 min" (R4). The mark follows the wait (R5): a `need` lead reads "Waiting on you",
 a `next-instruction` lead or an owner's-turn stop reads "Your turn" (both
 gold), any other armed wait reads a new "Waiting" mark, an unarmed stop reads
 a new "Unarmed" mark in the fault colour, and can't tell keeps the harness
@@ -157,7 +163,8 @@ session stayed stopped reads as `none-declared` (R9).
 
 **Needs held up and moved past.** Each need in the band and the home view
 carries "Holding up" when its raiser's wait read can tell and marks it
-`blocking: true` and the raiser, when listed, is stopped; "Not holding up"
+`blocking: true` and the raiser is stopped: a listed raiser by its harness
+mark, one that isn't listed by a wait in effect; "Not holding up"
 when the read can tell, it isn't stopped-on, and a listed raiser is Working
 or stopped; and no mark, with " · can't tell if it's stopped on this" on its
 raiser line, otherwise (R10). Both marks are gold, each a shape of its own.
@@ -168,7 +175,14 @@ harness mark (R12). A tagged dialog is its need, once, with the need's mark
 under, never from a read made for another tree (R14).
 
 **One notification.** bunki sends a desktop notification when a need becomes
-stopped-on while none of bunki's windows has the system's focus (R15).
+stopped-on while none of bunki's windows has the system's focus (R15). For a
+notification, stopped-on asks more than the mark: the raiser's wait has to be
+in effect and name the need. A need whose raiser went on to something else is
+moved-past here even while it still reads "Holding up", so the end of each
+later turn doesn't notify again. Two limits follow from the wait. A turn that
+makes no tool call leaves its wait in effect, so its end can notify again. And
+a wait that ends, or is replaced by one that doesn't name the need, before
+bunki reads its stopped raiser notifies nothing; the page still shows the need.
 "Becomes" means the last read of its raiser that could tell showed it
 moved-past or didn't list it; a read that can't tell changes nothing bunki
 remembers. Nothing else notifies: no other wait, no `next-instruction`, no
@@ -580,16 +594,18 @@ the name with a listed task, else koto's name, and "Waiting on N sessions"
 for more than one. `cutLine(s, 120)` counts code points, treats each `\u`
 escape as one unit and ends a cut line in "..." at exactly 120. `items` (R4)
 lists the items in R2's words, unmet first, then met with " (done)", each
-group in lead order, the first eight (`HEADER_ITEMS`) and then one "+N
+group in lead order, the first eight (`WAIT_ITEMS`) and then one "+N
 more" line counting the rest, and `recorded` is "Recorded " and the band's age form of
 `recorded_at`.
 
 `needStop(need, raiserTask, raiserAnswer)` gives `holding`, `not_holding` or
 `none`: `none` when the answer isn't `ok`, the listed raiser is Not running,
 Unknown or gone, or the connection is lost; otherwise `holding` when the
-read marks the identity `blocking: true` and the listed raiser (if any) is
-stopped, and `not_holding` when it isn't blocking, isn't listed in the read,
-or the listed raiser is Working (R10, R12). `unarmedHidden` counts the
+read marks the identity `blocking: true` and the raiser is stopped, and
+`not_holding` when it isn't blocking, isn't listed in the read, or the raiser
+isn't stopped (R10, R12). A listed raiser is stopped by its harness mark,
+whether or not a wait is in effect. One that isn't listed has no mark, so it's
+stopped while its wait is in effect. `unarmedHidden` counts the
 `unarmed` sessions a collapsed node hides (R7). `needText(identity, needs)`
 finds an identity's text and kind in any tree's ok answer, since only the
 stop mark depends on the tree.
@@ -696,13 +712,16 @@ Key assumptions:
 
 The stopped-on rule exists once, in the page model that draws "Holding up"
 and "Not holding up". Nothing derives it again, so a notification never
-names a need the band doesn't show as stopped-on.
+names a need the band doesn't show as stopped-on. The page narrows it for the
+notification with one more condition, `waitNames`: a wait in effect names the
+need.
 
 *The page.* A pure `notifyBatch` beside `needsBand` builds, at the end of
 each 5-second cycle of the wait poller, a full snapshot (never a diff) that
 the page sends as `observe(batch)`: `v: 1` and, for each need the band drew
 under its owning tree with a stop mark that can tell, its identity, its mark
-(`stopped_on` or `moved_past`), `readAt` (when the raiser's ok answer
+(`stopped_on` when it's holding and a wait in effect names it, else
+`moved_past`), `readAt` (when the raiser's ok answer
 arrived), the raiser's koto name and listed task, its age, a title (the
 listed name, else koto's name), a body (the kind word, a space and the
 stripped text, at most 100 characters, cut to 97 and "..."), and `select`
@@ -923,7 +942,7 @@ drew.
   `StopMark`.
 - `ui/src/TaskList.tsx`, `SessionTree.tsx`, `Conversation.tsx`, `Band.tsx`,
   `Home.tsx` and `NeedItem.tsx`: lines, marks, the collapsed node's unarmed
-  count, the header's full list, the stop marks and "Notifications are off".
+  count, the selected session's full list, the stop marks and "Notifications are off".
 - `ui/src/App.tsx`: the rail memo `{arranged, waits, band}`, the pollers,
   and an optional `bridge` prop (injected as `workspace` is) that sends
   `observe` and `listed` and takes `onSelect` and `onNotificationsOff`. With
@@ -1127,8 +1146,9 @@ A raiser name can name any session in this host's koto store, inside the
 workspace or not, since koto records who raised a need and bunki reads it
 from `/` on the local backend. The store is the person's own, the read only
 reads, and the page takes from a by-name answer only the `blocking` flag of
-the needs it already shows, so a raiser elsewhere costs one read and shows
-nothing of that session but whether it stopped on the need.
+the needs it already shows, whether the session's wait is in effect, and
+whether that wait names one of those needs. So a raiser elsewhere costs one
+read and shows nothing of that session but whether it stopped on the need.
 
 **Load.** The new reads run in slots of their own (4 wait, 2 mode), answer
 503 at once when full, and are reached only with the per-start credential,

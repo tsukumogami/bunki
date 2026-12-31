@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import {
   dismissMake,
   getMakes,
@@ -13,8 +14,12 @@ import {
 } from "./api";
 import { askGithub, GithubNotice, type GithubProblem } from "./GithubNotice";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
+import { Cut } from "./MessageBox";
 import type { Bridge } from "./notify";
 import { startsWithheld } from "./SetupBand";
+import { SETTLE_MS } from "./cardPlace";
+import { settles } from "./settle";
+import { LOST } from "./TaskList";
 import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
 import type { MakeLast, MakeRecord, MakeRun, Makes, Problem, RunAs, Workspace, Workspaces } from "./types";
 
@@ -40,6 +45,17 @@ export const CANT_START = "A session can't start here until these clone.";
 // can't read, and CANT_START_UNLISTED stands alone.
 export const CANT_START_UNREAD = "A session can't start here until niwa reads it again.";
 export const CANT_START_UNLISTED = "This workspace isn't in niwa's list now. A session can't start here until it is.";
+// CANT_START_LOST stands above Start while the last list read got no answer.
+export const CANT_START_LOST = `${LOST} You can start this once it's back.`;
+// NOTHING_CHOSEN is the line under the title with no workspace chosen, and
+// CHOOSE_ONE says above Start what to do about it. CHOOSE is what the closed
+// list of workspaces shows then.
+export const NOTHING_CHOSEN = "No workspace chosen.";
+export const CHOOSE_ONE = "Choose a workspace under More options.";
+export const CHOOSE = "Choose a workspace";
+export const MORE_OPTIONS = "More options";
+// WRITE_FIRST stands beside Start once it was pressed with nothing written.
+export const WRITE_FIRST = "Write what the session should do first.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
 export const DISMISS_NOT_SENT = "bunki didn't dismiss this record.";
 export const OPEN_RECORD = "Open";
@@ -59,6 +75,28 @@ export function workspaceLabel(w: Workspace): string {
 // unlistedLabel names the chosen workspace while niwa's list lacks it.
 export function unlistedLabel(root: string): string {
   return `${root.split("/").filter(Boolean).pop() ?? root} (${root}) - not in niwa's list now`;
+}
+
+// whereLine is the line under the title. It says what the closed part holds, so
+// nothing out of the ordinary hides there: the chosen workspace, with its folder
+// when another has its name, and how the session runs unless that's a plain
+// request.
+export function whereLine(workspaces: Workspace[], form: Form, runAs: RunAs[]): string {
+  if (form.workspace === "") {
+    return NOTHING_CHOSEN;
+  }
+  const chosen = workspaces.find((w) => w.root === form.workspace);
+  const name = chosen?.name ?? form.workspace.split("/").filter(Boolean).pop() ?? form.workspace;
+  const shared = workspaces.some((w) => w.root !== form.workspace && w.name === name);
+  const kind = shownRunAs(workspaces, form, runAs).find((o) => o.id === form.runAs && o.id !== PLAIN.id);
+  return `In ${name}${shared ? ` (${form.workspace})` : ""}${kind === undefined ? "" : `, run as ${kind.label}`}.`;
+}
+
+// choiceNeeded says a person has to choose under More options before a session
+// can start: none is chosen, nothing can start in the one that is, or there is
+// none yet and one has to be made.
+export function choiceNeeded(workspaces: Workspaces | "failed" | null, withheld: string | null, root: string): boolean {
+  return canOfferMake(workspaces) && (root === "" || withheld !== null || notFinished(workspaces, root));
 }
 
 // notFinished says whether the chosen workspace is one a task can't start
@@ -101,12 +139,19 @@ export type StartNotice =
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-sent" };
 
-// canStart says whether Start is enabled: not while a start runs, not
+// canStart says whether a start may be sent: not while a start runs, not
 // while the connection to bunki is lost, not without a workspace, not for a
 // workspace that isn't finished or that cannotStart says no to (withheld), and
 // not for a request that's empty or only whitespace.
 export function canStart(form: Form, starting: boolean, lost = false, withheld = false): boolean {
-  return !starting && !lost && !withheld && form.workspace !== "" && form.text.trim() !== "";
+  return onlyTextMissing(form, starting, lost, withheld) && form.text.trim() !== "";
+}
+
+// onlyTextMissing says nothing but an empty request can still hold a start.
+// Start can be pressed then, and with nothing written the press leads to the box
+// for it.
+function onlyTextMissing(form: Form, starting: boolean, lost: boolean, withheld: boolean): boolean {
+  return !starting && !lost && !withheld && form.workspace !== "";
 }
 
 // fallbackSentence names the reason word when the core sent no sentence.
@@ -230,6 +275,14 @@ export function offeredRunAs(runAs: RunAs[], chosen: Workspace | undefined): Run
   return chosen?.skills === true ? runAs : [PLAIN];
 }
 
+// shownRunAs is what Run as lists for the form's workspace. What a workspace out
+// of niwa's list enables isn't known, and nothing starts there, so the choice made
+// while it was listed stays as it is.
+function shownRunAs(workspaces: Workspace[], form: Form, runAs: RunAs[]): RunAs[] {
+  const chosen = workspaces.find((w) => w.root === form.workspace);
+  return chosen === undefined && form.workspace !== "" ? runAs : offeredRunAs(runAs, chosen);
+}
+
 // pullRequestKind is the id of the kind Run as shows for the form's workspace
 // when a session run as it opens a pull request, and null for any other.
 export function pullRequestKind(form: Form, runAs: RunAs[], chosen: Workspace | undefined): string | null {
@@ -245,6 +298,29 @@ export function chooseWorkspace(form: Form, root: string, workspaces: Workspace[
   return { ...form, workspace: root, runAs: keep ? form.runAs : PLAIN.id };
 }
 
+// Entered is what the form holds for one of the window's workspaces, and how
+// its last start stands. Changing the workspace leaves it where it is.
+interface Entered {
+  form: Form;
+  // chosen says the form's workspace is set: the window's was, once, or the
+  // person chose one.
+  chosen: boolean;
+  starting: boolean;
+  notice: StartNotice | null;
+  // more says More options is open.
+  more: boolean;
+}
+
+const NOTHING_ENTERED: Entered = { form: { workspace: "", runAs: PLAIN.id, name: "", text: "" }, chosen: false, starting: false, notice: null, more: false };
+
+// AllEntered is what the form holds for each workspace the window has shown, by
+// its root, and under "" while it has none. What was entered then goes with the
+// window to its first workspace, movedTo.
+interface AllEntered {
+  of: ReadonlyMap<string, Entered>;
+  movedTo: string | null;
+}
+
 interface Props {
   fetchFn: Fetch;
   onRefused?: (() => void) | undefined;
@@ -255,7 +331,8 @@ interface Props {
   // window's workspace.
   onStarted?: ((id: string, root: string, warnings?: StartWarnings) => void) | undefined;
   // workspace is the root the window shows, if any: the form chooses it
-  // once the workspaces document lists it, and again when it changes.
+  // once the workspaces document lists it. The form keeps what's entered for
+  // each workspace the window shows apart.
   workspace?: string | null | undefined;
   // hidden says the page isn't showing the form. It stays mounted then, so
   // its fields, a make's progress and the workspaces it reads carry on.
@@ -266,19 +343,25 @@ interface Props {
   // onWorkspaces is called with each workspaces document the box reads, so
   // the rail can name workspaces from the reads the box makes anyway.
   onWorkspaces?: ((doc: Workspaces) => void) | undefined;
+  // onNotRead is called when the form's first read of it got none.
+  onNotRead?: (() => void) | undefined;
   // none stands in for the document's own sentence when it lists no workspace
   // and that may not be the whole truth (standing in unread.ts).
   none?: string | undefined;
   // problems are the last session list's. One naming the chosen workspace's
   // folder says niwa can't read it, or only its session records.
   problems?: Problem[] | undefined;
-  // turn is the turn of the page's timer that list was asked for in. One asked
-  // for over a workspaces document has the turn of the list before it.
-  turn?: number | undefined;
-  // setupReads goes up each time the desktop app has checked the setup
+  // toMake goes up each time the person asks for the form to make a workspace
+  // in: More options, which holds that, opens then.
+  toMake?: number | undefined;
+  // setupReads goes up with each of the page's own reads of the workspaces
+  // (workspaceReads.ts), each time the desktop app has checked the setup
   // again, and when a workspace the document lacks can be read again: the
   // form then reads the workspaces document again, keeping what was typed.
   setupReads?: number | undefined;
+  // keepsForm says nobody asked for that read. One that finds niwa not ready
+  // then leaves an open form as it is.
+  keepsForm?: boolean | undefined;
   // onSetupRead is called when the read setupReads asked for is over, with
   // its document, or null when it got none.
   onSetupRead?: ((doc: Workspaces | null) => void) | undefined;
@@ -299,7 +382,7 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, none, problems = [], turn = 0, setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, onNotRead, hidden = false, workspace, none, problems = [], toMake = 0, setupReads = 0, keepsForm = false, onSetupRead, bridge }: Props) {
   // readWorkspaces reads the workspaces document. An answer older than one
   // already taken gives that one instead, so it undoes nothing. out counts the
   // reads under way.
@@ -321,23 +404,48 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }, [fetchFn]);
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
-    if (workspaces !== null && workspaces !== "failed") {
+    if (workspaces === "failed") {
+      onNotRead?.();
+    } else if (workspaces !== null) {
       onWorkspaces?.(workspaces);
     }
-  }, [workspaces, onWorkspaces]);
+  }, [workspaces, onWorkspaces, onNotRead]);
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
-  const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
+  // here is the workspace the window shows, as the form keeps what's entered.
+  // An answer that may come after the window changed it says whose it is.
+  const here = workspace ?? "";
+  const hereNow = useRef(here);
+  hereNow.current = here;
+  const [entered, setEntered] = useState<AllEntered>({ of: new Map(), movedTo: null });
+  const [shownFor, setShownFor] = useState(here);
+  if (shownFor !== here) {
+    setShownFor(here);
+    if (shownFor === "") {
+      setEntered({ of: new Map(entered.of).set(here, { ...(entered.of.get("") ?? NOTHING_ENTERED), chosen: false }), movedTo: here });
+    }
+  }
+  const { form, chosen: formChosen, starting, notice, more } = entered.of.get(here) ?? NOTHING_ENTERED;
+  const change = useCallback((whose: string, to: (was: Entered) => Partial<Entered>) => {
+    setEntered(({ of, movedTo }) => {
+      const at = whose === "" && movedTo !== null ? movedTo : whose;
+      const was = of.get(at) ?? NOTHING_ENTERED;
+      return { of: new Map(of).set(at, { ...was, ...to(was) }), movedTo };
+    });
+  }, []);
+  // chooseFirst gives a form with no workspace the first one listed.
+  const chooseFirst = useCallback(
+    (whose: string, first: Workspace | undefined) => {
+      if (first !== undefined) {
+        change(whose, ({ form: f }) => (f.workspace === "" ? { form: { ...f, workspace: first.root } } : {}));
+      }
+    },
+    [change],
+  );
   // The window's workspace is chosen once per root, as soon as the
   // workspaces document lists it. Once the open form has shown a choice that
   // waits until it's closed, so nothing changes under the person, and a choice
-  // of theirs (keepChoice) stands until the window's workspace changes.
-  const presetFor = useRef<string | null>(null);
+  // of theirs stands for as long as the page lives.
   const showed = useRef(false);
-  const windowRoot = useRef(workspace);
-  windowRoot.current = workspace;
-  const keepChoice = useCallback(() => {
-    presetFor.current = windowRoot.current ?? null;
-  }, []);
   useEffect(() => {
     if (workspaces === null || workspaces === "failed" || workspaces.workspaces.length === 0) {
       return;
@@ -347,38 +455,34 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     if (inUse) {
       return;
     }
-    if (workspace === undefined || workspace === null || presetFor.current === workspace) {
+    if (workspace === undefined || workspace === null || formChosen) {
       return;
     }
     if (!workspaces.workspaces.some((w) => w.root === workspace)) {
       return;
     }
-    presetFor.current = workspace;
     // The person didn't choose this one, so their Run as choice is kept though
     // it may not be offered here; submit sends what the form shows.
-    setForm((f) => ({ ...f, workspace }));
-  }, [workspace, workspaces, hidden]);
+    change(workspace, ({ form: f }) => ({ form: { ...f, workspace }, chosen: true }));
+  }, [workspace, workspaces, hidden, formChosen, change]);
   const changeForm = useCallback(
-    (next: Form) => {
-      if (next.workspace !== form.workspace) {
-        keepChoice();
-      }
-      setForm(next);
-    },
-    [form.workspace, keepChoice],
+    (next: Form) => change(here, (was) => ({ form: next, chosen: was.chosen || next.workspace !== was.form.workspace })),
+    [here, change],
   );
-  const [starting, setStarting] = useState(false);
-  const [notice, setNotice] = useState<StartNotice | null>(null);
   // A start closes the form and shows the new session, so its "Started."
   // line would be read only when the form is next opened, about a session
   // started some time ago. It goes once the form is hidden, and the page
   // says "Started." over what opens instead (App.tsx); a refusal stays.
   useEffect(() => {
-    if (hidden) {
-      setNotice((n) => (n?.kind === "started" ? null : n));
+    if (hidden && notice?.kind === "started") {
+      change(here, () => ({ notice: null }));
     }
-  }, [hidden, notice]);
+  }, [hidden, notice, here, change]);
   const [mode, setMode] = useState<Mode>("task");
+  // unwritten says Start was pressed with nothing written. It ends as something is
+  // written, and as the person leaves the form or it shows another workspace's.
+  const [unwritten, setUnwritten] = useState(false);
+  const written = form.text.trim() !== "";
   const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
   const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
   const [run, setRun] = useState<MakeRun | null>(null);
@@ -389,13 +493,72 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const [unread, setUnread] = useState<MakeRecord[]>([]);
   const [defaultParent, setDefaultParent] = useState("");
   const live = useRef(true);
-  // busy is starting, known at once: a second submit before the form is
-  // drawn again finds it set.
-  const busy = useRef(false);
+  // busy holds the workspaces whose form is starting, known at once: a second
+  // submit before the form is drawn again finds it there.
+  const busy = useRef(new Set<string>());
+  // makingFor is whose form a finished make chooses its workspace in.
+  const makingFor = useRef(here);
   const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
   const problem = problems.find((p) => p.subject === form.workspace)?.error;
   const withheld = cannotStart(workspaces, problem, form.workspace);
+  // The line about an empty box ends too as another reason turns Start off, which
+  // stands above Start then.
+  const stopped = lost || withheld !== null || notFinished(workspaces, form.workspace);
+  useLayoutEffect(() => setUnwritten(false), [written, hidden, here, mode, stopped]);
+  // More options opens by itself as a choice in it comes to be needed, as the
+  // form is shown while one is, and as the person comes to make a workspace. After
+  // that it's the person's to close: the reason stands above Start either way. It
+  // never closes under them.
+  const needed = !hidden && choiceNeeded(workspaces, withheld, form.workspace);
+  useLayoutEffect(() => {
+    if (needed) {
+      change(here, () => ({ more: true }));
+    }
+  }, [needed, here, change]);
+  // It closes as the person leaves the form, so New session never opens on it.
+  useLayoutEffect(() => {
+    if (hidden && more) {
+      change(here, () => ({ more: false }));
+    }
+  }, [hidden, more, here, change]);
+  const openedFor = useRef(toMake);
+  useLayoutEffect(() => {
+    if (!hidden && openedFor.current !== toMake) {
+      openedFor.current = toMake;
+      change(here, () => ({ more: true }));
+    }
+  }, [toMake, hidden, here, change]);
+  // Then the button to make one is brought into view, after the page has gone to its
+  // top for the new view (App.tsx). The second click of a double-click lands on
+  // whatever has come under the pointer, so for a moment the form takes none.
+  const makeButton = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null);
+  const broughtFor = useRef(toMake);
+  useEffect(() => {
+    if (hidden || !more || broughtFor.current === toMake) {
+      return;
+    }
+    broughtFor.current = toMake;
+    makeButton.current?.scrollIntoView?.({ block: "nearest" });
+    const until = performance.now() + SETTLE_MS;
+    const drop = (e: MouseEvent) => {
+      // A key's click, and a screen reader's, counts no clicks.
+      if (e.detail > 0 && e.timeStamp < until && section.current?.contains(e.target as Node | null) === true) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener("mousedown", drop, true);
+    document.addEventListener("click", drop, true);
+    return () => {
+      document.removeEventListener("mousedown", drop, true);
+      document.removeEventListener("click", drop, true);
+    };
+  }, [toMake, hidden, more]);
+  const setMore = useCallback((open: boolean) => change(here, () => ({ more: open })), [here, change]);
   const opens = pullRequestKind(form, runAs, chosen);
+  const opensNow = useRef(opens);
+  opensNow.current = opens;
   // github is the GitHub notice and the kind it was asked for; it's drawn
   // only while that kind is the one chosen. githubAsk goes up with each pick
   // and each Start, so an answer to an earlier question is dropped.
@@ -433,9 +596,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }, []);
 
   // reload reads the workspaces again and chooses the row pick finds, if any,
-  // then shows the new-task form.
+  // in whose form, then shows the new-task form.
   const reload = useCallback(
-    async (pick: (rows: Workspace[]) => Workspace | undefined) => {
+    async (whose: string, pick: (rows: Workspace[]) => Workspace | undefined) => {
       const r = await readWorkspaces();
       if (!live.current) {
         return;
@@ -444,15 +607,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         setWorkspaces(r.value);
         const chosen = pick(r.value.workspaces);
         if (chosen !== undefined) {
-          keepChoice();
+          change(whose, ({ form: f }) => ({ form: { ...f, workspace: chosen.root }, chosen: true }));
+        } else {
+          chooseFirst(whose, r.value.workspaces[0]);
         }
-        const first = r.value.workspaces[0];
-        setForm((f) => {
-          if (chosen !== undefined) {
-            return { ...f, workspace: chosen.root };
-          }
-          return f.workspace === "" && first !== undefined ? { ...f, workspace: first.root } : f;
-        });
       } else if (r.reason === "refused") {
         onRefused?.();
       }
@@ -461,7 +619,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setConfirming(false);
       setMode("task");
     },
-    [readWorkspaces, onRefused, keepChoice],
+    [readWorkspaces, onRefused, change, chooseFirst],
   );
 
   // ended handles a make or retry that's no longer running. One that left a
@@ -491,22 +649,17 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
           // was rather than guess at another workspace.
           const made = madeWorkspace(r.value.workspaces, last);
           if (made !== undefined) {
-            keepChoice();
+            change(makingFor.current, ({ form: f }) => ({ form: { ...f, workspace: made.root }, chosen: true }));
+          } else {
+            chooseFirst(makingFor.current, r.value.workspaces[0]);
           }
-          const first = r.value.workspaces[0];
-          setForm((f) => {
-            if (made !== undefined) {
-              return { ...f, workspace: made.root };
-            }
-            return f.workspace === "" && first !== undefined ? { ...f, workspace: first.root } : f;
-          });
         } else if (r.reason === "refused") {
           onRefused?.();
         }
       }
       setMode(next.mode);
     },
-    [readWorkspaces, onRefused, showRecord, keepChoice],
+    [readWorkspaces, onRefused, showRecord, change, chooseFirst],
   );
 
   // showWorkspaces takes one read of the workspaces document: a good one is
@@ -515,15 +668,12 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     (r: Awaited<ReturnType<typeof getWorkspaces>>) => {
       if (r.ok) {
         setWorkspaces(r.value);
-        const first = r.value.workspaces[0];
-        if (first !== undefined) {
-          setForm((f) => (f.workspace === "" ? { ...f, workspace: first.root } : f));
-        }
+        chooseFirst(hereNow.current, r.value.workspaces[0]);
       } else if (r.reason === "refused") {
         onRefused?.();
       }
     },
-    [onRefused],
+    [onRefused, chooseFirst],
   );
 
   useEffect(() => {
@@ -559,18 +709,26 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     };
   }, [fetchFn, readWorkspaces, showWorkspaces]);
 
-  // After a new setup check the workspaces are read again; a read that fails
-  // leaves the last document.
+  // After a new setup check, and each time the page reads them again by itself,
+  // the workspaces are read again; a read that fails leaves the last document.
+  // One the open form is kept from counts as failed, so it's made again.
+  const keeps = useRef(false);
+  keeps.current = keepsForm && !hidden && workspaces !== null && !niwaNotReady(workspaces);
   useEffect(() => {
     if (setupReads === 0) {
       return;
     }
     let current = true;
     void readWorkspaces().then((r) => {
-      if (current) {
-        showWorkspaces(r);
-        onSetupRead?.(r.ok ? r.value : null);
+      if (!current) {
+        return;
       }
+      if (r.ok && keeps.current && niwaNotReady(r.value)) {
+        onSetupRead?.(null);
+        return;
+      }
+      showWorkspaces(r);
+      onSetupRead?.(r.ok ? r.value : null);
     });
     return () => {
       current = false;
@@ -599,27 +757,22 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     });
   }, [hidden, checking, workspaces, readWorkspaces, showWorkspaces]);
 
-  // While the chosen workspace is missing or has a problem, opening the form,
-  // and the session list of each turn while it's open, reads the workspaces
-  // again unless a read is out. A turn's read that fails, or finds niwa not
-  // ready, changes nothing, and the next turn's list has another made. It goes
-  // by turns, not lists, because a document that lacks the window's workspace
-  // has App ask for a list at once: a read for that one would go round without
-  // a pause.
-  const seen = useRef<number | null>(null);
+  // While the chosen workspace is missing or has a problem, opening the form
+  // reads the workspaces again unless a read is out. The reads after that, while
+  // it's open, are the page's own (workspaceReads.ts).
+  const wasClosed = useRef(true);
   useEffect(() => {
-    const opened = seen.current === null;
-    const again = !hidden && seen.current !== turn;
-    seen.current = hidden ? null : turn;
-    if (!again || out.current > 0 || form.workspace === "" || niwaNotReady(workspaces) || (problem === undefined && !unlisted(workspaces, form.workspace))) {
+    const opened = wasClosed.current && !hidden;
+    wasClosed.current = hidden;
+    if (!opened || out.current > 0 || form.workspace === "" || niwaNotReady(workspaces) || (problem === undefined && !unlisted(workspaces, form.workspace))) {
       return;
     }
     void readWorkspaces().then((r) => {
-      if (live.current && (opened || !r.ok || !niwaNotReady(r.value))) {
+      if (live.current) {
         showWorkspaces(r);
       }
     });
-  }, [hidden, turn, problem, workspaces, form.workspace, readWorkspaces, showWorkspaces]);
+  }, [hidden, problem, workspaces, form.workspace, readWorkspaces, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {
@@ -660,7 +813,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // openMake shows the make form and asks the core afresh for the default
   // folder, which an untouched folder takes.
   const openMake = useCallback(() => {
-    setNotice(null);
+    change(hereNow.current, () => ({ notice: null }));
     setMakeNotice(null);
     setMode("make-form");
     void getMakes(fetchFn).then((r) => {
@@ -671,7 +824,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setDefaultParent(parent);
       setFields((f) => withParent(f, parent));
     });
-  }, [fetchFn]);
+  }, [fetchFn, change]);
 
   const backToTask = useCallback(() => {
     setMakeNotice(null);
@@ -682,7 +835,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // one is live, or the new-task box if the record is gone.
   const openRecord = useCallback(
     async (id: string) => {
-      setNotice(null);
+      const whose = hereNow.current;
+      change(whose, () => ({ notice: null }));
       setRecordNotice(null);
       const r = await getMakes(fetchFn);
       if (!live.current) {
@@ -704,10 +858,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       if (found !== undefined) {
         showRecord(found);
       } else {
-        await reload(() => undefined);
+        await reload(whose, () => undefined);
       }
     },
-    [fetchFn, onRefused, reload, showRecord],
+    [fetchFn, onRefused, reload, showRecord, change],
   );
 
   const retry = useCallback(
@@ -716,6 +870,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         return;
       }
       const kept = record;
+      makingFor.current = hereNow.current;
       setAsking(true);
       setRecordNotice(null);
       const r = await retryRepo(fetchFn, kept.id, repo);
@@ -755,7 +910,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       return;
     }
     const kept = record;
-    void reload((rows) => recordWorkspace(rows, kept));
+    void reload(hereNow.current, (rows) => recordWorkspace(rows, kept));
   }, [record, reload]);
 
   const confirmDismiss = useCallback(async () => {
@@ -763,6 +918,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       return;
     }
     const kept = record;
+    const whose = hereNow.current;
     setAsking(true);
     setRecordNotice(null);
     const r = await dismissMake(fetchFn, kept.id);
@@ -771,7 +927,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     switch (r.result) {
       case "dismissed":
         setUnread((u) => u.filter((k) => k.id !== kept.id));
-        await reload((rows) => rows.find((w) => w.root === kept.folder) ?? rows.find((w) => w.name === kept.name));
+        await reload(whose, (rows) => rows.find((w) => w.root === kept.folder) ?? rows.find((w) => w.name === kept.name));
         return;
       case "refused":
         setRecordNotice({ repo: "", sentence: r.sentence !== "" ? r.sentence : fallbackSentence(r.reason), detail: r.detail });
@@ -787,51 +943,56 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     }
   }, [fetchFn, record, asking, reload, onRefused]);
 
-  const makeStarted = useCallback((id: string, sent: MakeFields) => {
-    setRun({ id, kind: "make", name: sent.name.trim(), folder: sent.folder.trim(), listed: false, steps: [], repos: [] });
-    setMode("making");
-  }, []);
+  // The make form calls the one it had as its button was pressed, so here is the
+  // workspace the window showed then.
+  const makeStarted = useCallback(
+    (id: string, sent: MakeFields) => {
+      makingFor.current = here;
+      setRun({ id, kind: "make", name: sent.name.trim(), folder: sent.folder.trim(), listed: false, steps: [], repos: [] });
+      setMode("making");
+    },
+    [here],
+  );
 
   const submit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      if (busy.current || !canStart(form, starting, lost, withheld !== null || notFinished(workspaces, form.workspace))) {
+      if (busy.current.has(here) || !canStart(form, starting, lost, withheld !== null || notFinished(workspaces, form.workspace))) {
         return;
       }
       // A choice Run as doesn't show for the chosen workspace isn't sent.
       const sent = offeredRunAs(runAs, chosen).some((o) => o.id === form.runAs) ? form : { ...form, runAs: PLAIN.id };
-      busy.current = true;
-      setStarting(true);
-      setNotice(null);
+      busy.current.add(here);
+      change(here, () => ({ starting: true, notice: null }));
       // The person may have signed in since the pick, so gh is asked again.
       // A case the form is already showing doesn't hold the start; a new one
-      // shows first, and the next press starts. An answer that's no longer
-      // current means what Run as offers changed while gh was asked, so this
-      // press isn't sent as something the person didn't choose.
+      // shows first, and the next press starts. When this workspace's form has
+      // another kind by the time gh answers, the press isn't sent as something
+      // the person didn't choose. A window that shows another workspace by then,
+      // or has been to one and back, left this form as it was.
       if (opens !== null && bridge !== undefined) {
         const ask = ++githubAsk.current;
         const problem = await askGithub(bridge);
-        const current = ask === githubAsk.current;
-        if (current) {
+        if (ask === githubAsk.current) {
           setGithub(problem === null ? null : { kind: opens, problem });
         }
-        if (!current || (problem !== null && problem !== githubShown)) {
-          busy.current = false;
-          setStarting(false);
+        if ((hereNow.current === here && opensNow.current !== opens) || (problem !== null && problem !== githubShown)) {
+          busy.current.delete(here);
+          change(here, () => ({ starting: false }));
           return;
         }
       }
       const r = await startTask(fetchFn, { workspace: sent.workspace, run_as: sent.runAs, text: sent.text, name: sent.name.trim() });
-      busy.current = false;
-      setStarting(false);
+      busy.current.delete(here);
       // The form keeps the person's own choice, not what stood in for it.
       const next = afterStart(form, r);
+      // A session that started leaves More options closed for the next one. What
+      // was chosen there stays, and the line under the title names it.
+      change(here, () => ({ starting: false, ...next, ...(r.result === "started" ? { more: false } : {}) }));
       if (next === null) {
         onRefused?.();
         return;
       }
-      setForm(next.form);
-      setNotice(next.notice);
       if (r.result === "started") {
         onStarted?.(r.id, sent.workspace, r.warnings);
       }
@@ -851,7 +1012,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         }
       }
     },
-    [fetchFn, readWorkspaces, form, starting, lost, withheld, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
+    [fetchFn, readWorkspaces, here, change, form, starting, lost, withheld, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
   );
 
   // While a setup item is failing the form isn't drawn at all, whatever it
@@ -863,7 +1024,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   if (mode === "make-form") {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeForm
           fetchFn={fetchFn}
@@ -883,7 +1044,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }
   if (mode === "making" && run !== null) {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeView run={run} />
       </section>
@@ -892,7 +1053,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   if (mode === "record" && record !== null) {
     return (
-      <section className="new-task" aria-label="New session">
+      <section ref={section} className="new-task" aria-label="New session">
         <h2>Workspace not finished</h2>
         <RecordView
           record={record}
@@ -919,6 +1080,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       onRetryRecord={(id) => void openRecord(id)}
       makeNotice={makeNotice}
       onMake={openMake}
+      makeButton={makeButton}
+      section={section}
       withheld={withheld}
       runAs={runAs}
       form={form}
@@ -926,6 +1089,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       lost={lost}
       notice={notice}
       github={githubShown}
+      more={more}
+      onMore={setMore}
+      unwritten={unwritten}
+      onUnwritten={() => setUnwritten(true)}
       onChange={changeForm}
       onSubmit={(e) => void submit(e)}
     />
@@ -950,9 +1117,17 @@ interface ViewProps {
   github?: GithubProblem | null | undefined;
   // makeNotice is how the last make ended, when it didn't finish.
   makeNotice?: MakeNotice | null | undefined;
+  // more says More options is open, and onMore is called as it opens or closes.
+  more?: boolean | undefined;
+  onMore?: ((open: boolean) => void) | undefined;
+  // unwritten says Start was pressed with nothing written, which onUnwritten tells.
+  unwritten?: boolean | undefined;
+  onUnwritten?: (() => void) | undefined;
   onChange: (f: Form) => void;
   onSubmit: (e: FormEvent) => void;
   onMake?: (() => void) | undefined;
+  makeButton?: RefObject<HTMLButtonElement | null> | undefined;
+  section?: RefObject<HTMLElement | null> | undefined;
   // onRetryRecord opens the view of a workspace that isn't finished.
   onRetryRecord?: ((id: string) => void) | undefined;
   // unreadable are the records bunki couldn't read, each offered by its
@@ -974,15 +1149,28 @@ export function NewTaskView({
   notice,
   github = null,
   makeNotice = null,
+  more = false,
+  onMore,
+  unwritten = false,
+  onUnwritten,
   onChange,
   onSubmit,
   onMake,
+  makeButton,
+  section,
   onRetryRecord,
   unreadable = [],
 }: ViewProps) {
+  const text = useRef<HTMLTextAreaElement>(null);
+  const make = canOfferMake(workspaces) && (
+    <button ref={makeButton} type="button" className="make-open" disabled={starting} onClick={onMake}>
+      Make a workspace
+    </button>
+  );
+  const startNotice = notice !== null && <StartNoticeView notice={notice} />;
   let body;
   if (workspaces === null) {
-    body = null;
+    body = startNotice;
   } else if (workspaces === "failed" || workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
     body = (
       <>
@@ -992,33 +1180,74 @@ export function NewTaskView({
             {CHECKING_AGAIN}
           </p>
         )}
+        {startNotice}
+        {make !== false && (
+          <MoreOptions open={more} onOpen={onMore}>
+            {make}
+          </MoreOptions>
+        )}
       </>
     );
   } else {
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
-    // What a workspace out of niwa's list enables isn't known, and nothing starts
-    // there, so the choice made while it was listed stays as it is.
-    const offered = chosen === undefined && form.workspace !== "" ? runAs : offeredRunAs(runAs, chosen);
+    const offered = shownRunAs(workspaces.workspaces, form, runAs);
+    // The ids of the reasons above Start, which describe it to a screen reader.
+    const reasons = [
+      ...(form.workspace === "" ? ["nothing-chosen"] : []),
+      ...(withheld !== null ? ["cannot-start"] : []),
+      ...(unfinished ? ["not-finished"] : []),
+      ...(lost ? ["start-lost"] : []),
+      ...(notice !== null && notice.kind !== "started" ? ["start-refused"] : []),
+    ];
     body = (
-      <form className="new-task-form" onSubmit={onSubmit}>
-        <label className="label" htmlFor="new-task-workspace">
-          Workspace
-        </label>
-        <select
-          id="new-task-workspace"
-          value={form.workspace}
-          disabled={starting}
-          onChange={(e) => onChange(chooseWorkspace(form, e.target.value, workspaces.workspaces, runAs))}
-        >
-          {/* Without its own option the browser would show the first one as chosen. */}
-          {chosen === undefined && form.workspace !== "" && <option value={form.workspace}>{unlistedLabel(form.workspace)}</option>}
-          {workspaces.workspaces.map((w) => (
-            <option key={w.root} value={w.root}>
-              {workspaceLabel(w)}
-            </option>
-          ))}
-        </select>
+      <form
+        className="new-task-form"
+        onSubmit={(e) => {
+          if (form.text.trim() === "") {
+            e.preventDefault();
+            // The line is drawn before the focus comes, so a screen reader says it
+            // with the box.
+            flushSync(() => onUnwritten?.());
+            text.current?.focus();
+            return;
+          }
+          onSubmit(e);
+        }}
+      >
+        <div className="new-task-field">
+          <label className="label" htmlFor="new-task-text">
+            What should it do?
+          </label>
+          <textarea
+            ref={text}
+            id="new-task-text"
+            value={form.text}
+            disabled={starting}
+            rows={5}
+            aria-invalid={unwritten ? true : undefined}
+            aria-describedby={unwritten ? "unwritten" : undefined}
+            onChange={(e) => onChange({ ...form, text: e.target.value })}
+          />
+        </div>
+        <div className="new-task-field">
+          <label className="label" htmlFor="new-task-name">
+            Name (you can leave this empty)
+          </label>
+          <input
+            id="new-task-name"
+            type="text"
+            value={form.name}
+            disabled={starting}
+            onChange={(e) => onChange({ ...form, name: e.target.value })}
+          />
+        </div>
+        {github !== null && <GithubNotice problem={github} />}
+        {form.workspace === "" && (
+          <p id="nothing-chosen" className="notice" role="status">
+            {CHOOSE_ONE}
+          </p>
+        )}
         {withheld !== null && (
           <p id="cannot-start" className="notice cannot-start" role="status">
             {withheld}
@@ -1026,8 +1255,10 @@ export function NewTaskView({
         )}
         {chosen !== undefined && unfinished && (
           <div className="notice not-finished" role="status">
-            <p>Not cloned: {(chosen.missing ?? []).join(", ")}</p>
-            <p>{CANT_START}</p>
+            <div id="not-finished">
+              <p>Not cloned: {(chosen.missing ?? []).join(", ")}</p>
+              <p>{CANT_START}</p>
+            </div>
             {chosen.make_id !== undefined && chosen.make_id !== "" && (
               <button type="button" className="make-retry" onClick={() => onRetryRecord?.(chosen.make_id ?? "")}>
                 {RETRY}
@@ -1035,59 +1266,88 @@ export function NewTaskView({
             )}
           </div>
         )}
-        <label className="label" htmlFor="new-task-name">
-          Name (optional)
-        </label>
-        <input
-          id="new-task-name"
-          type="text"
-          value={form.name}
-          disabled={starting}
-          onChange={(e) => onChange({ ...form, name: e.target.value })}
-        />
-        <label className="label" htmlFor="new-task-run-as">
-          Run as
-        </label>
-        <select
-          id="new-task-run-as"
-          value={offered.some((o) => o.id === form.runAs) ? form.runAs : PLAIN.id}
-          disabled={starting}
-          aria-describedby={chosen !== undefined && offered.length < runAs.length ? "run-as-no-skills" : undefined}
-          onChange={(e) => onChange({ ...form, runAs: e.target.value })}
-        >
-          {offered.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        {chosen !== undefined && offered.length < runAs.length && (
-          <p id="run-as-no-skills" className="notice no-skills">
-            {NO_SKILLS}
+        {lost && (
+          <p id="start-lost" className="notice" role="status">
+            {CANT_START_LOST}
           </p>
         )}
-        <label className="label" htmlFor="new-task-text">
-          Request
-        </label>
-        <textarea
-          id="new-task-text"
-          value={form.text}
-          disabled={starting}
-          rows={3}
-          onChange={(e) => onChange({ ...form, text: e.target.value })}
-        />
-        {github !== null && <GithubNotice problem={github} />}
-        <button type="submit" aria-describedby={withheld !== null ? "cannot-start" : undefined} disabled={!canStart(form, starting, lost, withheld !== null || unfinished)}>
-          {starting ? STARTING : "Start"}
-        </button>
+        {startNotice !== false && <div id="start-refused">{startNotice}</div>}
+        <div className="new-task-acts">
+          {/* What comes and goes above Start moves it, so it takes no press just after. */}
+          <button
+            type="submit"
+            className="primary"
+            aria-describedby={reasons.length > 0 ? reasons.join(" ") : undefined}
+            disabled={!onlyTextMissing(form, starting, lost, withheld !== null || unfinished)}
+            {...settles("start")}
+          >
+            {starting ? STARTING : "Start"}
+          </button>
+          {unwritten && (
+            <p id="unwritten" className="unwritten">
+              {WRITE_FIRST}
+            </p>
+          )}
+        </div>
+        <MoreOptions open={more} onOpen={onMore}>
+          <div className="new-task-field">
+            <label className="label" htmlFor="new-task-workspace">
+              Workspace
+            </label>
+            <select
+              id="new-task-workspace"
+              value={form.workspace}
+              disabled={starting}
+              onChange={(e) => onChange(chooseWorkspace(form, e.target.value, workspaces.workspaces, runAs))}
+            >
+              {/* Without its own option the browser would show the first one as chosen. */}
+              {form.workspace === "" && (
+                <option value="" disabled>
+                  {CHOOSE}
+                </option>
+              )}
+              {chosen === undefined && form.workspace !== "" && <option value={form.workspace}>{unlistedLabel(form.workspace)}</option>}
+              {workspaces.workspaces.map((w) => (
+                <option key={w.root} value={w.root}>
+                  {workspaceLabel(w)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="new-task-field">
+            <label className="label" htmlFor="new-task-run-as">
+              Run as
+            </label>
+            <select
+              id="new-task-run-as"
+              value={offered.some((o) => o.id === form.runAs) ? form.runAs : PLAIN.id}
+              disabled={starting}
+              aria-describedby={chosen !== undefined && offered.length < runAs.length ? "run-as-no-skills" : undefined}
+              onChange={(e) => onChange({ ...form, runAs: e.target.value })}
+            >
+              {offered.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            {chosen !== undefined && offered.length < runAs.length && (
+              <p id="run-as-no-skills" className="notice no-skills">
+                {NO_SKILLS}
+              </p>
+            )}
+          </div>
+          {make}
+        </MoreOptions>
       </form>
     );
   }
+  const listed = workspaces !== null && workspaces !== "failed" && workspaces.state === "ready" ? workspaces.workspaces : [];
   return (
-    <section className="new-task" aria-label="New session">
+    <section ref={section} className="new-task" aria-label="New session">
       <h2>New session</h2>
+      {listed.length > 0 && <p className="new-task-lead">{whereLine(listed, form, runAs)}</p>}
       {body}
-      {notice !== null && <StartNoticeView notice={notice} />}
       {makeNotice !== null && <MakeNoticeView notice={makeNotice} />}
       {unreadable.length > 0 && (
         <ul className="unreadable-records" aria-label="Records bunki couldn't read">
@@ -1102,12 +1362,18 @@ export function NewTaskView({
           ))}
         </ul>
       )}
-      {canOfferMake(workspaces) && (
-        <button type="button" className="make-open" disabled={starting} onClick={onMake}>
-          Make a workspace
-        </button>
-      )}
     </section>
+  );
+}
+
+// MoreOptions is the form's closed part. The browser opens and closes it, and
+// says so, also when it opens the part to show a word found in it.
+function MoreOptions({ open, onOpen, children }: { open: boolean; onOpen: ((open: boolean) => void) | undefined; children: ReactNode }) {
+  return (
+    <details className="new-task-more" open={open} onToggle={(e) => onOpen?.(e.currentTarget.open)}>
+      <summary>{MORE_OPTIONS}</summary>
+      <div className="new-task-more-body">{children}</div>
+    </details>
   );
 }
 
@@ -1122,14 +1388,43 @@ function leftOutSentence(n: number): string {
 const CUT_SHORT =
   "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
 
+// WARNED comes before what niwa printed.
+const WARNED = "niwa printed warnings as it started this session.";
+
+// ALL_WARNINGS names the notice's whole text to a screen reader.
+const ALL_WARNINGS = "All the warnings from the start";
+
 // StartWarningsView shows what niwa warned of as it started a session, and
 // that some of it may be missing, until the person dismisses it. Each line is
 // a text child, so nothing in it is markup or a link. It takes the look of the
 // notice a removal leaves.
-export function StartWarningsView({ warnings, onDismiss }: { warnings: StartWarnings; onDismiss: () => void }) {
+//
+// over says it stands over a conversation, where nothing scrolls by itself: it's
+// one text there, cut to three lines, and Show all puts all of it into the
+// conversation. covered says that a question lies over both.
+export function StartWarningsView({ warnings, onDismiss, over = false, covered = false }: { warnings: StartWarnings; onDismiss: () => void; over?: boolean; covered?: boolean }) {
+  if (over) {
+    const said = [
+      ...(warnings.lines.length > 0 || warnings.leftOut > 0 ? [WARNED] : []),
+      ...warnings.lines,
+      ...(warnings.leftOut > 0 ? [leftOutSentence(warnings.leftOut)] : []),
+      ...(warnings.cutShort ? [CUT_SHORT] : []),
+    ];
+    return (
+      <section className="remove-notice start-warnings" aria-label="Warnings from the start" inert={covered}>
+        <Cut text={said.join("\n")} of={ALL_WARNINGS} words instead={said[0] ?? ""} />
+        {/* Beside Show all, and drawn as that is. */}
+        <div className="cut-more">
+          <button type="button" onClick={onDismiss} {...settles("dismiss-start-warnings")}>
+            Dismiss
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="remove-notice" aria-label="Warnings from the start">
-      {(warnings.lines.length > 0 || warnings.leftOut > 0) && <p>niwa printed warnings as it started this session.</p>}
+      {(warnings.lines.length > 0 || warnings.leftOut > 0) && <p>{WARNED}</p>}
       {warnings.lines.map((line, i) => (
         <p key={i} className="detail">
           {line}

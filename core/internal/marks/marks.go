@@ -567,10 +567,10 @@ func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Mar
 // session's, would otherwise let a newer look's Readings pass them. A
 // permission wait passed that way comes too late to keep a card open.
 func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, handOn func(Reading) bool, idle func(i int, since time.Time) string) []Mark {
-	held := make([]bool, len(ts))
+	held := make([]*pagedata.Card, len(ts))
 	if m.held != nil {
 		for i, t := range ts {
-			held[i] = m.held(t.Entry.ID) != nil
+			held[i] = m.held(t.Entry.ID)
 		}
 	}
 	out, since := m.statuses(ts, r, at, now)
@@ -602,10 +602,11 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, handOn f
 		if since[i] != nil {
 			out[i] = Mark{Mark: idle(i, *since[i])}
 		}
-		if held[i] {
+		if c := held[i]; c != nil {
 			// A held request is the session's permission dialog standing
-			// now, whatever the record says or whether it reads at all.
-			out[i] = Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}}
+			// now, whatever the record says or whether it reads at all. Of
+			// the request, the mark has the tool's name and no more.
+			out[i] = Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true, Tool: c.Tool}}
 		}
 	}
 	return out

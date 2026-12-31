@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { startMake, type Fetch, type MakeStartResult } from "./api";
 import type { MakeRepo, MakeTrust } from "./types";
 import { fallbackSentence } from "./NewTask";
-import { TrustNotice } from "./MakeView";
+import { repoStateWord, TrustNotice } from "./MakeView";
 
 // MAKING is what the Make button says while the core is asked.
 export const MAKING = "Making…";
@@ -368,55 +368,61 @@ export function MakeFormView({
   return (
     <>
       <form className="new-task-form make-form" onSubmit={onSubmit} noValidate>
-        <label className="label" htmlFor="make-name">
-          Workspace name
-        </label>
-        <input
-          id="make-name"
-          type="text"
-          value={fields.name}
-          disabled={making}
-          aria-invalid={errors.name !== ""}
-          aria-describedby={errors.name !== "" ? "make-name-error" : undefined}
-          onChange={(e) => onChange(withName(fields, e.target.value, defaultParent))}
-        />
-        <FieldError id="make-name-error" sentence={errors.name} />
-        <label className="label" htmlFor="make-repos">
-          Repositories (one per line)
-        </label>
-        <textarea
-          id="make-repos"
-          value={fields.repos}
-          disabled={making}
-          rows={4}
-          placeholder="host/owner/repo.git"
-          aria-invalid={reposError}
-          aria-describedby={reposError ? "make-repos-error" : undefined}
-          onChange={(e) => onChange({ ...fields, repos: e.target.value })}
-        />
-        {reposError && (
-          <div id="make-repos-error">
-            <FieldError id="make-repos-count" sentence={errors.repos} />
-            {errors.lines.map((l) => (
-              <p key={l.line} className="field-error make-line-error" role="alert">
-                Line {l.line}: {l.sentence}
-              </p>
-            ))}
-          </div>
-        )}
-        <label className="label" htmlFor="make-folder">
-          Folder
-        </label>
-        <input
-          id="make-folder"
-          type="text"
-          value={fields.folder}
-          disabled={making}
-          aria-invalid={errors.folder !== ""}
-          aria-describedby={errors.folder !== "" ? "make-folder-error" : undefined}
-          onChange={(e) => onChange({ ...fields, folder: e.target.value, folderEdited: true })}
-        />
-        <FieldError id="make-folder-error" sentence={errors.folder} />
+        <div className="new-task-field">
+          <label className="label" htmlFor="make-name">
+            Workspace name
+          </label>
+          <input
+            id="make-name"
+            type="text"
+            value={fields.name}
+            disabled={making}
+            aria-invalid={errors.name !== ""}
+            aria-describedby={errors.name !== "" ? "make-name-error" : undefined}
+            onChange={(e) => onChange(withName(fields, e.target.value, defaultParent))}
+          />
+          <FieldError id="make-name-error" sentence={errors.name} />
+        </div>
+        <div className="new-task-field">
+          <label className="label" htmlFor="make-repos">
+            Repositories (one per line)
+          </label>
+          <textarea
+            id="make-repos"
+            value={fields.repos}
+            disabled={making}
+            rows={4}
+            placeholder="host/owner/repo.git"
+            aria-invalid={reposError}
+            aria-describedby={reposError ? "make-repos-error" : undefined}
+            onChange={(e) => onChange({ ...fields, repos: e.target.value })}
+          />
+          {reposError && (
+            <div id="make-repos-error">
+              <FieldError id="make-repos-count" sentence={errors.repos} />
+              {errors.lines.map((l) => (
+                <p key={l.line} className="field-error make-line-error" role="alert">
+                  Line {l.line}: {l.sentence}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="new-task-field">
+          <label className="label" htmlFor="make-folder">
+            Folder
+          </label>
+          <input
+            id="make-folder"
+            type="text"
+            value={fields.folder}
+            disabled={making}
+            aria-invalid={errors.folder !== ""}
+            aria-describedby={errors.folder !== "" ? "make-folder-error" : undefined}
+            onChange={(e) => onChange({ ...fields, folder: e.target.value, folderEdited: true })}
+          />
+          <FieldError id="make-folder-error" sentence={errors.folder} />
+        </div>
         <div className="make-trust">
           <input
             id="make-trust"
@@ -450,10 +456,10 @@ export function MakeFormView({
           </>
         )}
         <div className="make-buttons">
-          <button type="submit" disabled={!canMake(making, lost)}>
+          <button type="submit" className="primary make-start" disabled={!canMake(making, lost)}>
             {making ? MAKING : "Make"}
           </button>
-          <button type="button" disabled={making} onClick={onBack}>
+          <button type="button" className="make-back" disabled={making} onClick={onBack}>
             Back
           </button>
         </div>
@@ -488,7 +494,7 @@ export function MakeNoticeView({ notice }: { notice: MakeNotice }) {
             <ul className="make-repos" aria-label="Repositories not cloned">
               {notice.repos.map((r, i) => (
                 <li key={`${i}-${r.name}`} className="make-repo">
-                  <span className="make-repo-name">{r.name}</span> <span className="make-state">{r.state}</span>
+                  <span className="make-repo-name">{r.name}</span> <span className="make-state">{repoStateWord(r.state)}</span>
                   {r.reason !== "" && <span className="make-reason"> ({r.reason})</span>}
                   {r.detail !== "" && <p className="detail">{r.detail}</p>}
                 </li>

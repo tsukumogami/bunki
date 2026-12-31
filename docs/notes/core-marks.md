@@ -41,7 +41,8 @@ with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
 `unknown`. The rail draws `gone` as Session gone, sorted after its live
-siblings, and keeps it out of the band and the home view. A gone session
+siblings, and keeps it out of the count and the Waiting screen; Overview has it under Can't
+tell or gone. A gone session
 can't be messaged: the messages route answers `refused` with bunki's own
 reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that
@@ -67,7 +68,12 @@ keeps its own row and notice. Only the task list (`marks.Marker.ReadWithTags`)
 and the watch loop read them; the held loop, a send's mark and the
 conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
-`card: true` whatever its record says.
+`card: true` whatever its record says, and `tool` is the name of the tool the
+request is for. Nothing else of the request goes into the mark: its command, paths and
+arguments are in the card alone. When the next request is held between the marks and the
+cards of one look, the marks are worked out again (`Changed` in `Server.own`, at most
+`maxGathers` times a look), so the feed doesn't name one request's tool beside another's
+card.
 
 ## Two ways in, and looks that overlap
 
@@ -132,20 +138,25 @@ niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
 shows Waiting on you as the gold diamond with an exclamation mark
 on it, a row of the mark table in `ui/src/Mark.tsx` that only that mark
-draws, puts the session in the rail's band, whose count is the one count of
-what waits on the person, shows the notice with a Copy control for the
-command, and warns in the message box that sending now declines the wait,
-offering "Send when the turn ends" (held, the default) or "Decline and
-send" (the send mode `decline`), card or notice. "Decline and send" runs
-`niwa retask --json -- <target> <text>` without `--interrupt`, which ends
-the prompt the session is stopped on; so does an `interrupt` send to a task
-bunki-core itself marks `waiting`, and only "Interrupt and send" for a
-Working task adds `--interrupt`. A choice not sent goes back to "Send when the
-turn ends" when the task's mark changes, a lost connection's unknown
-included, and the text stays. When a send
-answers delivered and bunki
-held a request for the task as it began, `permreq.Table.Decline` ends that
-request as declined: its hook's connection is closed unanswered (the hook
+draws, counts the session in the one count of what waits on the person,
+over the list, shows the notice with a Copy control for the
+command, and says on the message box's arrow that a message waits for the turn's end
+(the arrow holds it). The page declines nothing at such a notice: a message that waits
+goes at the turn's end. While a request's card or a question with an id is open,
+"Decline and send" stands under it
+(`POST /api/tasks/{id}/held/{message}/send` with the mode `decline` and that id), which runs
+`niwa retask --json -- <target> <text>` without `--interrupt` and so ends
+the prompt the session is stopped on. "Interrupt and send now" (`interrupt`), which
+stands there for a Working task, adds `--interrupt`, as Command or Control with Enter or a click does
+for a text in the box. Neither that nor a
+plain send (`now`) declines a wait bunki-core knows of, nor does the mode `decline` of
+`POST /api/tasks/{id}/messages`, which names no request and is handled as `now`: when bunki-core itself
+marks the task `waiting`, or holds a request for it, by the time the message
+comes, niwa isn't run. The message is held, and the answer carries the reason `waiting`, which the box says; with
+nowhere to hold it, it's refused with that reason. A session that stops on a
+person after that look and before niwa acts still has its call cancelled. When a send
+answers delivered and bunki held a request for the task as it began,
+`permreq.Table.Decline` ends that request as declined: its hook's connection is closed unanswered (the hook
 exits 0 with no output), the card goes, its line reads `declined` (or, when
 the harness ended the hook first, its `ended_in_session` line becomes
 `declined`), and the answer carries `request_declined`, which the message

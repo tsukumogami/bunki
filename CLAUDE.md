@@ -16,7 +16,7 @@ the pages below. Before you change something, read the page its subject belongs
 to, and put your change's own notes there, not here. A subject with no page gets
 a new one under `docs/notes/` and a line in this table.
 
-By folder: for `ui/`, read the two `ui-` pages, `core-permission-requests.md` for
+By folder: for `ui/`, read the `ui-` pages, `core-permission-requests.md` for
 the permission card, and any other page the table names for your subject. For
 `core/`, read
 `core-guards.md` and the `core-` page that names your package or subject. For
@@ -34,7 +34,8 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
 | [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
-| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
+| [ui-tests.md](docs/notes/ui-tests.md) | how the page's tests run and are written |
+| [ui-views.md](docs/notes/ui-views.md) | the rail, the count, Overview, Workspaces, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
 | [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, the workspace chooser, navigation, preload, notifications, quitting, fuses, and how bunki-core itself shuts down |
 | [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, or what it checks |
@@ -72,7 +73,7 @@ the commit, and the hand-run record is current. A tag runs the `release.yml` of
 its own commit, so one on an older commit, or on a branch cut before these checks,
 isn't held to them all: commits up to v0.9.9 check none of the three, and those from
 v0.10.0 to v0.14.0 only the README. Where they are there, a tag on any branch but main
-is refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
+or a maintenance branch, `release/<major>.<minor>`, is refused.
 
 ## Conventions
 
@@ -96,9 +97,8 @@ npm test
 npm run build
 ```
 
-`npm test -- --test-concurrency=4` runs at most 4 of the page's test files at
-once; without the setting, node picks the number. Keep the `--` before it: npm
-otherwise takes the setting for its own and drops it without a word.
+Start page tests only this way, one file with `npm test -- rail.test.tsx`: a
+failing one started by hand can use up all memory.
 
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
