@@ -716,6 +716,7 @@ func TestARefusalJoinsTheReturnedMessage(t *testing.T) {
 		"after copy-kept":         {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-kept", Detail: "copy"}, "copy-kept", "copy"},
 		"after wake-unconfirmed":  {niwarun.Answer{Outcome: niwarun.Refused, Reason: "wake-unconfirmed", Detail: "woke"}, "wake-unconfirmed", "woke"},
 		"after woke-with-drift":   {niwarun.Answer{Outcome: niwarun.Refused, Reason: "woke-with-drift", Detail: "woke"}, "woke-with-drift", "woke"},
+		"after session-unplaced":  {niwarun.Answer{Outcome: niwarun.Refused, Reason: "session-unplaced", Detail: "woke"}, "session-unplaced", "woke"},
 	} {
 		d, _ := openDir(t)
 		s := newStore(t, d, &clock{})
@@ -1237,6 +1238,7 @@ func TestDelivererTellsOfADeliveryNiwaDidntRefuse(t *testing.T) {
 		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-kept"}, 1},
 		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "wake-unconfirmed"}, 1},
 		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "woke-with-drift"}, 1},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "session-unplaced"}, 1},
 	} {
 		d, _ := openDir(t)
 		ck := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}

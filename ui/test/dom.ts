@@ -415,6 +415,17 @@ export class FakeElement extends FakeNode {
 
   blur(): void {}
 
+  // The caret or the selection in a text field. Only setSelectionRange moves it here.
+  selectionStart = 0;
+  selectionEnd = 0;
+  selectionDirection: "forward" | "backward" | "none" = "none";
+
+  setSelectionRange(start: number, end: number, direction: "forward" | "backward" | "none" = "none"): void {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+    this.selectionDirection = direction;
+  }
+
   // click is a script's click, which counts no presses.
   click(): void {
     this.dispatchEvent(new FakeEvent("click", { detail: 0 }));

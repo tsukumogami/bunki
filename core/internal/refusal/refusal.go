@@ -2,10 +2,12 @@
 // v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`,
 // `niwa workspace retry` and `niwa cleanup` refusals, for each clone reason niwa gives a
 // repository that didn't clone, and for each make form field bunki refuses
-// before niwa runs. Six retask words come from newer versions: copy-kept from
-// v0.71.0, and the five around the hand-over of a message, read in v0.73.0. A
-// sentence is chosen by the reason word, never by niwa's wording; niwa's
-// detail is shown beneath it as plain text, except for the three copy words.
+// before niwa runs. Seven retask words come from newer versions: copy-kept from
+// v0.71.0, the five around the hand-over of a message, read in v0.73.0, and
+// session-unplaced, which niwa printed in no release yet when it was added here
+// (tsukumogami/niwa#2253). A sentence is chosen by the reason word, never by
+// niwa's wording; niwa's detail is shown beneath it as plain text, except for
+// the three copy words.
 // A removal refused with instance-in-use or removal-gate has a sentence that
 // goes by everything niwa lists as blocking, and by whether niwarun found that
 // the workspace's check ran out of time (RemoveBlockedSentence).
@@ -42,11 +44,13 @@ var sentences = map[string]string{
 	"settle-timeout": "This session took too long to stop, so niwa didn't give it your message. The message wasn't sent, and the session may be stopped.",
 	"stray-session":  "Another session is using this session's niwa instance, so your message wasn't sent.",
 
-	// niwa retask, once the session was woken with the message, which may have
-	// arrived. wake-unconfirmed also covers a message Claude Code saved for the
-	// session's next start. Unsure names these two too.
+	// niwa retask, once it tried to wake the session with the message, which may
+	// have arrived. niwa gives session-unplaced when it found another session
+	// beside this one. That word and wake-unconfirmed also cover a message Claude
+	// Code saved for the session's next start. Unsure names these three too.
 	"wake-unconfirmed": "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first.",
 	"woke-with-drift":  "This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again.",
+	"session-unplaced": "niwa found another session beside this one when it tried to wake it with your message, and couldn't confirm that the message arrived. It may have arrived, or it may still arrive when this session next starts. Look at the sessions before sending it again.",
 
 	// niwa retask, when niwa took what the wake started for a copy of the
 	// session. Unsure names these three too.
@@ -135,10 +139,14 @@ var copied = map[string]bool{
 }
 
 // unconfirmed are the other retask reason words niwa gives after it tried to
-// wake the session with the message.
+// wake the session with the message. A new word after which the message may have
+// arrived belongs here, or in copied when its detail must not be shown:
+// may_have_arrived, the new listing right after it and the reason kept when
+// returned texts join all go by Unsure.
 var unconfirmed = map[string]bool{
 	"wake-unconfirmed": true,
 	"woke-with-drift":  true,
+	"session-unplaced": true,
 }
 
 // Unsure reports whether reason is one bunki treats as leaving it open whether

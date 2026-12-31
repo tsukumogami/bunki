@@ -88,7 +88,7 @@ starts it also says what it found, and once that's fixed, checking again, in eit
 without starting bunki anew, except in an open window when the tool is now in a folder made since
 bunki started. Over an open conversation in a low window, that part scrolls, so Send stays in view.
 
-- test: `desktop/test/installed.test.mjs` "in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll" 481c486738a7
+- test: `desktop/test/installed.test.mjs` "in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll" e47bf2235803
 - test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, Overview or the chooser" 02fcf486f873
 - test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 1fc787dfaf8b
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 88b5756e4a8c
@@ -1329,10 +1329,17 @@ and it sends no message and starts no session until the list is back.
 ### send-a-message
 
 Write a message to a session that has finished its turn, isn't running or is marked Can't tell, and
-send it. The session gets exactly that text, and the window says it was sent. When a click
+send it. The session gets exactly that text. The box is empty at once and keeps the focus. When
+the answer takes longer than half a second, a line over it says Sending and the text until the answer. A
+line says that it was sent. A press on the arrow while it's off, as with an empty box, puts the focus
+in the field. What's typed meanwhile stays, and
+Enter and the arrow send nothing before the answer. When a click
 opens the session and the arrow comes where that click was, or just beside it, a click on the arrow
 does nothing for 700 ms, so a double-click on a session doesn't send the draft in its box. The same
-holds when the arrow comes later than the session. Enter and Space on the arrow send at once. In the
+holds when the arrow comes later than the session. After bunki puts a text into the box, one that was
+refused, handed back or withdrawn, a click on the arrow does nothing for 700 ms either, also one
+that began before, so nobody sends a text they haven't seen, and a double-click on the arrow doesn't
+send a refused one twice. Enter and Space on the arrow send at once. In the
 field Enter sends too, and Shift with Enter starts a new line. An Enter that belongs to a text being
 put together by an input method or a dead key, or that repeats while it's held down, sends nothing.
 Three lines of a long notice over the field show, and Show all puts all of it into the conversation until
@@ -1364,12 +1371,25 @@ and last the whole warning that it may have arrived.
 - test: `ui/test/settle.test.tsx` "the arrow takes a click at once in a session opened from the list, away from the pointer" eff2c67d8e77
 - test: `ui/test/settle.test.tsx` "the arrow takes ${how} at once in a session just opened" 7a55432ce0c4
 - test: `ui/test/settle.test.tsx` "the arrow takes a click right after ${what}" c92417053b47
+- test: `ui/test/settle.test.tsx` "a click on the arrow that ends a letter composed with ${how} doesn't send the text that waited for it" 2862089b9ba7
+- test: `ui/test/settle.test.tsx` "a click on the arrow that ends a letter composed with ${how} sends at once when no text waits" ce47f26c6776
+- test: `ui/test/settle.test.tsx` "the second click of a double-click on the arrow doesn't send a text again that was refused in between" faff48533c0f
+- test: `ui/test/settle.test.tsx` "a click on the arrow right after a waiting message is withdrawn doesn't send its text" 27f4b3a06b91
+- test: `ui/test/settle.test.tsx` "${what} sends a text at once that the page has just put into the box" d5728db50d27
+- test: `ui/test/settle.test.tsx` "typing, emptying the box and sending leave the arrow the one it was for the guard, and a text the page puts in doesn't" f9a8c928c540
+- test: `ui/test/drafts.test.tsx` "at the press the box is empty, and a line comes that says what's being sent, until the answer" 954357bdd408
+- test: `ui/test/drafts.test.tsx` "the line that says what's being sent stands over the field, and so does the one that it was sent" b5af2532be74
+- test: `ui/test/drafts.test.tsx` "Enter twice sends once, and Enter during a send sends nothing and keeps the words" b80620fb615c
+- test: `ui/test/drafts.test.tsx` "a send with the focus on the arrow puts it in the field, once" 18be3edbd15c
+- test: `ui/test/drafts.test.tsx` "a press on the arrow while it's off goes to the field, and its hover text stays" 7a58b0afd9cd
 
 ### hold-a-message
 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then. Enter and the arrow do that whenever the session works or waits, and the
-arrow's hover text says so. The message stands at the conversation's end with a dashed edge, over an
+arrow's hover text says so. The box is empty at the press here too. When the answer takes longer than
+half a second, a line over it says Sending and the text until the message is held. The message
+stands at the conversation's end with a dashed edge, over an
 open card, and "Withdraw" under it puts its text back in the box. At the turn's end it says that it's
 being sent, and stays until the conversation shows it as sent. Its buttons take no press for 700 ms
 after they come, move or change, "Interrupt and send now" turning into "Decline and send" included,
@@ -1465,9 +1485,10 @@ When a message can't be delivered, read why in the window, with the text still t
 it wasn't sent when more than 128 KiB of text bunki handed back already waits for that session.
 When bunki can't tell whether niwa delivered it, or couldn't read niwa's answer, it says so, and
 whether to look at the conversation or the session list before sending it again. Once a session is
-marked gone, a line saying so replaces its message box, or stands over the field when something was typed there,
-which stays to be copied without the arrow, and a held message that couldn't go to it shows under the session list,
-with why and its text, until it's taken back.
+marked gone, a line saying so replaces its message box, or stands over the field when something was
+typed there or a message is on its way. What was typed stays to be copied, without the arrow. A held
+message that couldn't go to it shows under the session list, with why and its text, until it's taken
+back.
 
 - test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAMessageSentNow" 97b1ecf2ee76
 - test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAHeldMessage" 3c681e9d7baa
@@ -1482,6 +1503,9 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" 0fe38d5e960d
 - test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" e3118d64f8fa
 - test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" af72b39ecf92
+- test: `ui/test/drafts.test.tsx` "a session marked gone during a send that's then ${how}, with ${what}, says so and loses no words" 10c7a0e6dfbd
+- test: `ui/test/drafts.test.tsx` "after an answer that ${how} the text is back in front of what was typed since, with why" 8756f720619a
+- test: `ui/test/drafts.test.tsx` "the warning that a text may have arrived stays in sight while it's sent again, whatever is typed, until it's delivered" 77cbe8c8d646
 - test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" de9420ad2160
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the text and both ways to send it, for a retry" 6fc261c60c18
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence over the field and no Send, and its held message can still be withdrawn" 98149563307f
@@ -1494,7 +1518,12 @@ with why and its text, until it's taken back.
 Type to a session without sending, open another session or go home, and the text is still in its
 message box on coming back, each session with its own, until the page is loaded again. Text that
 bunki handed back or couldn't send comes back with the reason, also when another message is held by
-then, and while a message is on its way its text can't be sent a second time.
+then, and while a message is on its way its text can't be sent a second time. What's typed while a
+message is on its way stays as typed once that's sent or held, also when it's the same words. When the
+message couldn't be sent, its text comes back in front of that, a blank line between, and the caret stays
+with the words it was in. Waiting messages handed back or withdrawn meanwhile stand between the two, in
+the order they came back; once the person has changed those in the box, the next one stands before
+them. A letter being put together by an input method or a dead key is finished first.
 
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
@@ -1506,6 +1535,23 @@ then, and while a message is on its way its text can't be sent a second time.
 - test: `ui/test/drafts.test.tsx` "handed-back text comes back with its warning, also once another message was delivered" 66423fd83384
 - test: `ui/test/drafts.test.tsx` "two texts in one box each keep their warning, whichever came first" 16a9ccab7ae6
 - test: `ui/test/drafts.test.tsx` "a session opened again while its send is on its way doesn't offer the text to be sent again" cf95262a6410
+- test: `ui/test/drafts.test.tsx` "after a refused send the text is back in front of what was typed since, with why, and nothing twice" 72227c3c6ab6
+- test: `ui/test/drafts.test.tsx` "during a send, ${what}: the box keeps exactly that once the message is ${how}, and the next Enter sends only that" 1dd75b26bd16
+- test: `ui/test/drafts.test.tsx` "during a send, ${what}: a refusal puts the sent text in front of it" b030a8f6b3ac
+- test: `ui/test/drafts.test.tsx` "what was typed during a send is kept through another session and back, and the message is ${how} meanwhile" 9f5a29e5d14f
+- test: `ui/test/drafts.test.tsx` "a held message with the same words that comes back during a send stays in the box once the send is ${how}" d4946e6f1f46
+- test: `ui/test/drafts.test.tsx` "a send that needs a sign-in puts the text back in front of what was typed since" d341db66c54a
+- test: `ui/test/drafts.test.tsx` "the ${what} stays with its words as a refused text comes back in front of them" e3173fd6108d
+- test: `ui/test/drafts.test.tsx` "three messages handed back during a send that's ${how}, with ${what}, stand in the order they came back" 084c7b7ad87b
+- test: `ui/test/drafts.test.tsx` "three messages handed back while a letter is being composed come in together, in their order, and the caret stays with its words" 6c31eaaebf01
+- test: `ui/test/drafts.test.tsx` "three messages that may have arrived, handed back during a send, each keep their warning as they're sent on together" 829256855554
+- test: `ui/test/drafts.test.tsx` "as a second message is handed back during a send, ${where}" e11a6eae34f9
+- test: `ui/test/drafts.test.tsx` "a second message handed back during a send goes in front of everything once the first was ${what}" 44113b73531f
+- test: `ui/test/drafts.test.tsx` "while a letter is being composed with ${how} the texts that come back wait, and Enter sends nothing" 303f5adee1c0
+- test: `ui/test/drafts.test.tsx` "a withdrawn message that's back while a letter is being composed with ${how} waits for the letter" 6355ce1e77af
+- test: `ui/test/drafts.test.tsx` "a key let go while a letter is still being composed with ${how} brings no text into the box" 1a8dda7a0716
+- test: `ui/test/drafts.test.tsx` "a text handed back after a dead key's empty field went with its session comes in at once" 16a8c31de6c5
+- test: `ui/test/drafts.test.tsx` "a text that waits for a dead key's letter comes back when the session is gone and its empty field with it" 02c7301d1ee3
 
 ### remove-a-session
 
