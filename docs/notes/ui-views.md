@@ -1879,7 +1879,9 @@ and their refusals.
 - The first whole line of a new feed is held back in the same way, until everything the
   window had of the sessions still there has come again, or for 2 seconds. Those begin
   once the list no longer says `waiting`: a bunki-core that has just started has niwa's
-  sessions still to read, and then conversations, steps and raisers.
+  sessions still to read, and then conversations, steps and raisers. A page that comes
+  back meanwhile waits from its own interest's answer on, since bunki-core reads its
+  conversation again.
 - bunki-core makes a new credential at each start, and refuses the old one. The windows
   are told `refused` until one of them hands the hub the new one, and then all are
   connected again. `Start.tsx` draws the page anew for a new credential, so the old

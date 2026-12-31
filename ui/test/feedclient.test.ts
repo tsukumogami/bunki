@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { Client, NAMES, openLink, workerAddress, WORKER_META, type Connect } from "../src/feed/client";
 import { Hub, type Clock, type FeedState, type FromHub, type ToHub } from "../src/feed/hub";
@@ -711,6 +712,36 @@ test("the timer of a client that was closed ends", async (t) => {
   window.client.close();
   await clock.pass(10_000);
   assert.equal(after.mock.callCount(), 3);
+});
+
+test("a client that was closed lets go of the conversations it held, though its page and its port still hold it", async () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const page = new EventTarget();
+  let receive: ((message: FromHub) => void) | undefined;
+  const link: Connect = (to) => {
+    receive = to;
+    return { send: () => {}, again: () => false };
+  };
+  const client = new Client({ link, credential: "cred", shown: { workspace: A, open: "a" }, onLine: () => {}, onState: () => {}, page, clock: new FakeClock() });
+  const give = (): WeakRef<TalkItem> => {
+    const { items, ...head } = talk([item("i0", 0)]);
+    receive?.({ kind: "line", line: { kind: "commit", seq: 1, whole: true, talks: { "talk/a": { head, keep: 0, items } } } });
+    return new WeakRef(items[0] as TalkItem);
+  };
+  const held = give();
+  // What a WeakRef gave stays until the running job ends.
+  const kept = async (): Promise<boolean> => {
+    await new Promise((resolve) => setImmediate(resolve));
+    collect();
+    return held.deref() !== undefined;
+  };
+  assert.equal(await kept(), true, "the client doesn't hold what it was given");
+  client.close();
+  assert.equal(await kept(), false, "the closed client still holds it");
+  // Both are still in use here, as a page and a port would have them.
+  page.dispatchEvent(new Event("pageshow"));
+  receive?.({ kind: "ask" });
 });
 
 test("a page that's gone isn't counted again for what it shows meanwhile, and says it as it comes back", async (t) => {

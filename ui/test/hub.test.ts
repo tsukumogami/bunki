@@ -813,6 +813,32 @@ test("a page that comes back as that wait ends keeps its rows until its interest
   assert.deepEqual(held(goes), inOrder(OF_B.filter((key) => key !== "raiser/b1/x")));
 });
 
+test("a page that comes back shortly before that wait ends keeps its conversation until bunki-core has read it again", async () => {
+  const { clock, core, open } = start();
+  open(A);
+  const goes = open(B, "b1");
+  await clock.pass(6_000);
+  const shows = held(goes);
+  core.behind = true;
+  core.commit({}, ["raiser/b1/x"]);
+  core.behind = false;
+  core.breakFeeds();
+  await clock.pass(500);
+  goes.leave();
+  await clock.pass(700);
+  assert.deepEqual(core.asked.at(-1)?.windows.map((w) => w.workspace), [A]);
+  // Its interest is taken at once, and the conversation is there again only
+  // after that wait's end.
+  core.rereads = 1_500;
+  goes.comeBack();
+  await clock.pass(1_400);
+  assert.deepEqual(core.asked.at(-1)?.windows.map((w) => w.workspace).sort(), [A, B]);
+  assert.deepEqual(held(goes), shows);
+  await clock.pass(3_000);
+  assert.deepEqual(held(goes), shows.filter((key) => key !== "raiser/b1/x"));
+  assert.ok(goes.lines.every((line) => line.drop?.includes("talk/b1") !== true));
+});
+
 test("a credential refused with an interest is told too, and one handed over meanwhile is used at once", async () => {
   const { core, open } = start();
   const window = open(A);

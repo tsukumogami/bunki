@@ -120,9 +120,11 @@ interface Window {
   // keeps is set while it shows entries it has from another hub, from an
   // earlier feed, or from before it was dropped. A whole line would take away
   // those it lacks, so the window gets its first one when the feed has brought
-  // what it shows. had are the entries this hub had sent it by then.
+  // what it shows. had are the entries this hub had sent it by then. late is set
+  // when it said it shows what the feed wasn't for: that's still to be read.
   keeps: boolean;
   had: readonly Key[];
+  late: boolean;
 }
 
 // Feed is one try at a feed, from the request on.
@@ -199,7 +201,7 @@ export class Hub {
   // join takes in a window, which is sent messages through send, and gives the
   // function that takes what the window says.
   join(send: (message: FromHub) => void): (message: ToHub) => void {
-    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined, folders: {}, keeps: false, had: [] };
+    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined, folders: {}, keeps: false, had: [], late: false };
     return (message) => this.said(window, message);
   }
 
@@ -229,6 +231,7 @@ export class Hub {
     }
     if (message.kind !== "here") {
       window.shown = message.shown;
+      window.late ||= !within(message.shown, this.feed?.shows ?? []);
       this.windows.delete(window);
     }
     if (window.shown === undefined) {
@@ -397,7 +400,7 @@ export class Hub {
           // read, and then conversations, steps and raisers. Each window keeps
           // what it shows until then.
           if (first) {
-            keep(window);
+            keep(window, feed.shows);
           }
           window.sent = undefined;
         }
@@ -432,8 +435,8 @@ export class Hub {
   }
 
   // release ends the wait of the windows that kept an earlier feed's entries,
-  // unless a line is still coming in. One the feed isn't for yet, such as a page
-  // that has just come back, waits for its interest as any other does.
+  // unless a line is still coming in. One the feed wasn't for from its start,
+  // such as a page that came back meanwhile, waits on as after any interest.
   private release(feed: Feed, now: number): void {
     if (feed.partial) {
       feed.keptUntil = now + SETTLE_MS;
@@ -441,7 +444,7 @@ export class Hub {
     }
     feed.keptUntil = undefined;
     for (const window of this.windows) {
-      if (window.had.length > 0 && window.shown !== undefined && within(window.shown, feed.shows)) {
+      if (window.had.length > 0 && !window.late) {
         window.keeps = false;
         this.update(window);
       }
@@ -745,7 +748,8 @@ export class Hub {
 
 // keep has a window that was sent entries go on showing them until the feed has
 // brought them again.
-function keep(window: Window): void {
+function keep(window: Window, shows: readonly Shown[]): void {
+  window.late = window.shown === undefined || !within(window.shown, shows);
   if (window.sent !== undefined) {
     window.keeps = true;
     window.had = [...window.sent.keys()];
