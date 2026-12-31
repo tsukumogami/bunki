@@ -235,6 +235,8 @@ function longText(start, chars) {
 // ---- The app
 
 const running = new Set();
+// report prints the state of the app started last; start sets it.
+let report = async () => {};
 
 /** The process ids of the bunki-core the app started. */
 function cores(app) {
@@ -308,6 +310,8 @@ async function start(program, home) {
         asked += 1;
       }
     });
+    // The kind of error alone, as the hub passes it on.
+    page.on("console", (m) => m.text().startsWith("bunki's feed: ") && say(`a window's console: ${m.text()}`));
     await page.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 30_000 });
     return page;
   };
@@ -318,6 +322,17 @@ async function start(program, home) {
   assert.ok(core !== undefined && more.length === 0, "the app runs no bunki-core, or more than one");
 
   const workers = watchWorkers(Number(endpoint[2]));
+  /** Prints what a failure can't be understood without: what the workers and the windows had come to. */
+  report = async () => {
+    say(`the app ${ended ?? "runs"}, ${await workers.alive().catch(() => "unknown")} shared workers`);
+    say(`feed requests by workers: ${workers.feeds().map((f) => (f.ended ? "ended" : "open")).join(", ") || "none"}; by windows: ${asked}`);
+    say(`the last answers to workers: ${workers.answers().slice(-12).join(", ") || "none"}; ${mib(workers.received(0, Date.now()))} of the feed came`);
+    for (const [name, page] of Object.entries({ quiet, busy })) {
+      const seen = await Promise.race([page.evaluate(readClient).catch((err) => ({ failed: err.name })), sleep(5_000)]);
+      // The texts are the test's own; their number is enough.
+      say(`the ${name} window: ${JSON.stringify(seen && { ...seen, texts: Object.keys(seen.texts ?? {}).length, lengths: seen.lengths?.length }) ?? "doesn't answer"}`);
+    }
+  };
   return {
     proc,
     core,
@@ -366,6 +381,9 @@ function watchWorkers(port) {
   const watched = new Map();
   const feeds = [];
   const pieces = [];
+  // answers are what became of the workers' requests, for a failure's report.
+  // A path has no fragment, and bunki-core's hold no credential.
+  const answers = [];
   const list = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((t) => t.type === "shared_worker");
 
   const attach = async (target) => {
@@ -386,6 +404,11 @@ function watchWorkers(port) {
       } else if ((method === "Network.loadingFinished" || method === "Network.loadingFailed") && mine.has(params.requestId)) {
         mine.get(params.requestId).ended = true;
       }
+      if (method === "Network.responseReceived") {
+        answers.push(`${new URL(params.response.url).pathname.replace(/\/feed\/.*\//, "/feed/.../")} ${params.response.status}`);
+      } else if (method === "Network.loadingFailed") {
+        answers.push(`a request failed: ${params.errorText}`);
+      }
     });
     await until("a DevTools connection to the worker", 10_000, () => socket.readyState === WebSocket.OPEN);
     socket.send(JSON.stringify({ id: 1, method: "Network.enable" }));
@@ -395,6 +418,7 @@ function watchWorkers(port) {
   return {
     alive: async () => (await list()).length,
     feeds: () => feeds,
+    answers: () => answers,
     /** How much of the feed came to the workers between two times. */
     received: (from, to) => pieces.filter((p) => p.at >= from && p.at <= to).reduce((sum, p) => sum + p.bytes, 0),
     /** Watches the worker that was just started. It has to be before a window says hello to it, or its request goes unseen. */
@@ -507,11 +531,11 @@ async function bothJoin(app, home, built) {
   await app.workers.watchNew();
   await app.quiet.evaluate(startClient, { shown: { workspace: home.quiet.workspace, open: QUIET_SESSION } });
   await app.busy.evaluate(startClient, { shown: { workspace: home.busy.workspace } });
-  for (const [page, own, other] of [
-    [app.quiet, QUIET_SESSION, BUSY_SESSION],
-    [app.busy, BUSY_SESSION, QUIET_SESSION],
+  for (const [name, page, own, other] of [
+    ["quiet", app.quiet, QUIET_SESSION, BUSY_SESSION],
+    ["busy", app.busy, BUSY_SESSION, QUIET_SESSION],
   ]) {
-    const seen = await until("a window's session comes over the feed", 15_000, async () => {
+    const seen = await until(`the ${name} window's session comes over the feed`, 15_000, async () => {
       const got = await page.evaluate(readClient);
       return got.sessions[own] !== undefined && got;
     });
@@ -557,6 +581,9 @@ test("two windows of the packaged app share one worker and one feed, a busy one 
     }
     const home = setUp(work);
     await check(program, home, built);
+  } catch (err) {
+    await report().catch(() => say("the app's state can't be read"));
+    throw err;
   } finally {
     clearTimeout(watchdog);
     killAll();
