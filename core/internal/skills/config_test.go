@@ -34,6 +34,7 @@ plugins = ["shirabe@shirabe"]
 `
 
 func TestEnabledReadsTheConfigsPlugins(t *testing.T) {
+	const block = "[claude]\nplugins = [\"shirabe@shirabe\"]\n"
 	for _, c := range []struct {
 		what, text string
 		want       bool
@@ -53,6 +54,15 @@ func TestEnabledReadsTheConfigsPlugins(t *testing.T) {
 		{"a name that only starts with shirabe", "[claude]\nplugins = [\"shirabe-x@m\"]\n", false},
 		{"an entry it can't read leaves the line unread", "[claude]\nplugins = [\"a\\\"b@c\", \"shirabe@shirabe\"]\n", false},
 		{"a commented-out line", "[claude]\n# plugins = [\"shirabe@shirabe\"]\n", false},
+		{"a block quoted in a description", "description = \"\"\"\n" + block + "\"\"\"\n", false},
+		{"a block in a literal string", "description = '''\n" + block + "'''\n", false},
+		{"the real block follows the example", "description = '''\n[claude]\nplugins = ['other@m']\n'''\n" + block, true},
+		{"plugins quoted under the real header", "[claude]\nexample = '''\nplugins = ['shirabe@m']\n'''\n", false},
+		{"an escaped quote in a basic string", "description = \"\"\"\n\\\"\"\"\n" + block + "\"\"\"\n", false},
+		{"quotes in a comment and a one-line string", "# \"\"\"\nname = \"'''\" # '''\n" + block, true},
+		{"a string on one line and a quoted ending", "name = '''a'''\ntext = \"\"\"quoted \"text\"\"\"\"\n" + block, true},
+		{"a string left open", "description = '''\n" + block, false},
+		{"a one-line string cannot continue", "name = \"a\\\nb\"\n" + block, false},
 		{"windows line ends", "[claude]\r\nplugins = [\"shirabe@shirabe\"]\r\n", true},
 	} {
 		t.Run(c.what, func(t *testing.T) {
