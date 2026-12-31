@@ -1485,6 +1485,17 @@ function withFocus(t: TestContext): void {
   });
 }
 
+// strikeFocused presses a key in whatever has the focus, which a browser turns
+// into a click on a button.
+async function strikeFocused(page: Page, key: string): Promise<void> {
+  const el = dom.document.activeElement as FakeElement;
+  if (el.localName === "button") {
+    await page.type(el, key);
+  } else {
+    await page.keydown(el, key);
+  }
+}
+
 const STILL = "under a still pointer, takes nothing";
 
 for (const view of ["conversation", "Waiting screen"]) {
@@ -2135,15 +2146,45 @@ for (const name of BUTTONS) {
       });
     });
 
-    test(`a mouse held on ${name} in the ${view}, then a key pressed on the card: the focus stays there as the card moves`, async (t) => {
+    test(`a mouse held on ${name} in the ${view}, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing`, async (t) => {
       withFocus(t);
-      await settled(t, 15, async (page) => {
-        dom.document.activeElement = dom.document.createElement("textarea");
+      for (const key of [" ", "Enter"]) {
+        for (const typing of [true, false]) {
+          await settled(t, 15, async (page, core) => {
+            const before = typing ? dom.document.createElement("textarea") : dom.document.body;
+            dom.document.activeElement = before;
+            const el = page.button(name);
+            await page.down(page.middle(el, ACROSS[name]));
+            assert.ok(dom.document.activeElement === el, "the press brings the focus");
+            await shift(page);
+            await page.resize(1);
+            const after = dom.document.activeElement;
+            await page.up(el);
+            page.now += LATER;
+            await strikeFocused(page, key);
+            assert.deepEqual(core.answers, [], `${key === " " ? "Space" : key} pressed later answers the card`);
+            assert.ok(after === before, "the focus is where it was before the press");
+          });
+        }
+      }
+    });
+
+    test(`a mouse held on ${name} in the ${view}, then a finger put on the card: the focus goes back as the card moves, and a space typed later answers nothing`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const field = dom.document.createElement("textarea");
+        dom.document.activeElement = field;
         const el = page.button(name);
         await page.down(page.middle(el, ACROSS[name]));
-        await shift(page);
+        await page.send(el, ["pointerdown"], { pointerId: 5 });
         await page.resize(1);
-        assert.ok(dom.document.activeElement === el);
+        const after = dom.document.activeElement;
+        await page.send(el, ["pointercancel"], { pointerId: 5 });
+        await page.up(el);
+        page.now += LATER;
+        await strikeFocused(page, " ");
+        assert.deepEqual(core.answers, []);
+        assert.ok(after === field, "the focus is where it was before the press");
       });
     });
 
@@ -3719,7 +3760,54 @@ for (const name of ["Send answer", "Dismiss"] as const) {
       assert.equal(core.answers.length, 1, "700 ms after it");
     });
   });
+
+  test(`a mouse held on a question's ${name}, then a key pressed on the card: the focus goes back as the card moves, and a key pressed later answers nothing`, async (t) => {
+    withFocus(t);
+    for (const key of [" ", "Enter"]) {
+      for (const typing of [true, false]) {
+        await asked(t, async (page, core, radios) => {
+          page.now += LATER;
+          await pickAt(page, page.middle(radios[1]?.parentNode as FakeElement, 50));
+          await page.scrollTo(250);
+          page.now += LATER;
+          const before = typing ? dom.document.createElement("textarea") : dom.document.body;
+          dom.document.activeElement = before;
+          const el = page.button(name);
+          const top = page.layout.rect(el).top;
+          const on = await page.down(page.middle(el, name === "Dismiss" ? ACROSS.Deny : ACROSS["Allow once"]));
+          assert.ok(on === el && dom.document.activeElement === el, "the press brings the focus");
+          await page.send(el, ["keydown", "keyup"], { key: "Shift" });
+          await page.shifted(40);
+          assert.notEqual(page.layout.rect(el).top, top, "the card moved");
+          const after = dom.document.activeElement;
+          await page.up(el);
+          page.now += LATER;
+          await strikeFocused(page, key);
+          assert.deepEqual(core.answers, [], `${key === " " ? "Space" : key} pressed later answers the card`);
+          assert.ok(after === before, "the focus is where it was before the press");
+        });
+      }
+    }
+  });
 }
+
+test("a mouse held on a question's choice, then an arrow key to the next one: the focus stays there as the card moves", async (t) => {
+  withFocus(t);
+  await asked(t, async (page, _core, radios) => {
+    page.now += LATER;
+    dom.document.activeElement = dom.document.createElement("textarea");
+    const [first, second] = radios as [FakeElement, FakeElement];
+    await page.send(first, ["pointerdown", "mousedown"], {});
+    first.focus();
+    assert.ok((await page.move("ArrowDown", first, second, 0)) === second, "the arrow key moves on");
+    second.focus();
+    const top = page.layout.rect(second).top;
+    page.now += LATER;
+    await page.shifted(40);
+    assert.notEqual(page.layout.rect(second).top, top, "the card moved");
+    assert.ok(dom.document.activeElement === second);
+  });
+});
 
 for (const choices of [4, 8]) {
   test(`a request that comes above a question of ${choices} choices, with the person scrolled up and the pointer anywhere, leaves the line being read and answers nothing`, async (t) => {
