@@ -983,7 +983,9 @@ test("page: words typed for a question that ended elsewhere stay until the perso
     await page.poll();
     assert.ok(page.container.textContent.includes("MariaDB, please"), page.container.textContent);
     assert.ok(!elements(page.container).some((e) => e.localName === "button" && e.textContent === "Send answer"), "nothing is left to answer");
-    await page.select();
+    const wordmark = elements(page.container).find((e) => e.hasClass("wordmark"));
+    assert.ok(wordmark, "the way to Overview");
+    await page.press(wordmark);
     await page.select();
     assert.ok(!page.container.textContent.includes("MariaDB, please"), "gone after leaving and coming back");
   });

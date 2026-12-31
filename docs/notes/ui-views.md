@@ -1002,7 +1002,7 @@ the field gives up lines, down to one (`.message-field`). The setup band over th
 before that, and scrolls: its row in `.layout` gets what the main area doesn't need, and at least
 3.5rem, one item's room. With room for both it has its whole height and doesn't scroll. So Send
 stays in the window from the app's smallest size up (`MIN_SIZE` in
-`desktop/src/shared/windows.ts`), with setup items and two long notices at once. Three (a start's
+`desktop/src/shared/windows.ts`), with one setup item and two long notices at once. Three (a start's
 warnings, a refused removal and a refused message) put it under the edge there (bunki#696), and so can
 fewer in a page zoomed in or a browser's window below that, but not low yet. The wheel
 doesn't bring it. A
@@ -1026,8 +1026,18 @@ button, and is 32 pixels high, which the strip on a low window has room for. It 
 the start of a card the person hasn't seen yet. It says that at the end too, when a
 request came above a question whose buttons kept their place. In a column too low for both, it
 doesn't show once a waiting card stands in the upper half, whose words it would
-cover. A column the browser itself scrolled back, since what it holds got shorter,
-counts as neither.
+cover. A column the browser itself scrolled back, since what it holds got shorter
+or the message box under it got lower, counts as neither. For the box that holds when a
+message arrives in the same frame too, but not on a low window. A known limit, with a message
+in that frame or without: a scroll up by the person right after the browser's counts as the
+browser's when it's one or two pixels, and can up to just under four. The first frame of an
+arrow key or a fine step of the wheel can be that short. The view goes on following then, and
+the next movement counts as the person's. A longer scroll is lost only when the column gets
+higher before its scroll event has come. Tried in Chrome, that took a scroll set by script; the
+wheel, an arrow key and Page Up weren't lost. Nothing under 80 percent zoom is measured or
+covered: the roundings can add up to the two pixels at 50 percent. Comparing the last line's
+place with the column's lower edge, with no rounded heights, would end the short scrolls'
+part (bunki#716).
 While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from
@@ -1207,8 +1217,9 @@ moved it off the card. While bunki-core can't tell, the focus isn't moved, since
 the card then holds a note to read. `ui/test/permission.test.tsx` covers it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
-button named "bunki, home"), Esc pressed outside a field, and a second click
-on the selected session each go home, to Overview. Esc closes one thing at a time: a
+button named "bunki, home") and Esc pressed outside a field each go home, to
+Overview, as its row in the list does. A press on the selected session's own row, or
+Enter on it, leaves its conversation as it is. Esc closes one thing at a time: a
 list laid over the page or a pane in the conversation's place first, then the header's
 menu or the question before a removal, and only then does it go home. That list and that
 pane close the menu as they come, since the menu would lie under them (`ui/src/covered.ts`). Leaving a session keeps what was typed
@@ -1577,7 +1588,8 @@ has its words. `ui/src/openOutput.tsx` keeps which row is open and takes the pre
   conversation. What the pane draws gets it from there, through `output.opens`. A call that
   started an agent the page can't match opens the list of agents and no output.
 - An agent's row is open the same way, with the agent's id beside it. One row is open at a
-  time, the session's or an agent's, and only where it belongs is it marked. `AgentsOutput`
+  time, the session's or an agent's, and only where it belongs is it marked. In the
+  session's conversation the mark has a rule of its own, below. `AgentsOutput`
   has the agent's conversation read (`AgentTalk`) for as long as the call shows, takes the
   row's words and states from it, and reads it again with `again`. A call that isn't in it
   is gone from the record only when nothing earlier is left out before it. A reader made
@@ -1795,7 +1807,21 @@ changes. What the row and the tab share comes through the context `AgentsHere`
 (`ui/src/agentsHere.ts`), not through the views between them. `AgentsShown`
 (`ui/src/agentsShown.ts`) holds which agent is opened in each session, so another
 session shows what was last opened there, and a press doesn't draw the conversation
-again. The row is marked while the pane shows its agent.
+again.
+
+In a session's conversation at most one row is marked: the one opened last, an agent's
+or an output's, whichever tab the pane shows. An agent opened from the tab's own list
+counts too, and an agent's row keeps the mark while the pane shows that list. A file
+picked from a row's list in the Output tab counts as that row, or as its agent when the
+row is an agent's; the way back to the list opens nothing. After a press in the
+session's conversation on an agent's call that no agent can be found for, which opens the
+list of agents, no row is marked. Nor is one while the pane is folded, and the mark comes
+back with the pane. `AgentsShown` holds that apart from what the pane shows, so neither
+the opened agent nor the opened output is let go for it. A row asks for its own mark
+(`ui/src/rowMark.ts`), so only the rows whose mark changes are drawn again, and folding
+the pane draws no item of the conversation. An agent's conversation in the pane isn't
+part of this: its open row stays marked, since the way back from the call's text finds
+the row by that mark.
 
 A row opens the pane through `OpenPane` (`ui/src/paneContext.ts`), which `Frame.tsx`
 gives: it shows the tab named, and opens a folded pane as the title bar's button

@@ -17,7 +17,7 @@ import { WAIT_CYCLE_MS } from "../src/waits";
 import { NEWEST_MESSAGES, RECORD_GONE, WAITING_ON_YOU } from "../src/Conversation";
 import { SHOW_LESS } from "../src/CutText";
 import { SHOW_ALL } from "../src/OpenAsk";
-import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut } from "./column";
+import { columnOf, layOut, STRIP, VIEW, type Heights, type LaidOut, type Rect } from "./column";
 import { elements, FakeElement, FakeEvent, type FakeNode, installDom } from "./dom";
 import { dots } from "./menu";
 import { withNeeds } from "./needsfake";
@@ -804,6 +804,217 @@ test("the browser scrolling a shortened conversation back to its end isn't the p
   });
 });
 
+// The message box gets lower as its text leaves, and the browser scrolls the column back
+// to its new end. A quick answer brings the message that waits in the same frame, so the
+// page sees both at once; the scroll event comes later.
+const FIELD_LINE = 24;
+const heldBack = (text: string): Held => ({ id: "h1", state: "waiting", text, declined: [], created: "2026-12-01T10:00:00Z" });
+
+// inOneFrame gives a made-up layout in which comes brings that message, and first happens
+// just before it: when the page measures with the message there for the first time, first
+// runs over a layout that doesn't hold it yet.
+function inOneFrame(t: TestContext, heights: Heights): { heights: Heights; comes: (page: Page, text: string, first: () => void) => Promise<void> } {
+  let before: { page: Page; first: () => void } | undefined;
+  let without = false;
+  return {
+    heights: (el) => {
+      if (before !== undefined && before.page.shown("held") !== undefined) {
+        const { first } = before;
+        before = undefined;
+        without = true;
+        first();
+        without = false;
+      }
+      return without && kindOf(el) === "held" ? 0 : heights(el);
+    },
+    comes: async (page, text, first) => {
+      page.held = heldBack(text);
+      before = { page, first };
+      await act(async () => t.mock.timers.tick(POLL_MS));
+      await settle();
+      assert.ok(before === undefined, "the message that waits came");
+    },
+  };
+}
+
+// withLines opens a conversation at its end over a field so many lines higher than an
+// empty one. emptied is the box as its text left, and at how high the field and what's
+// over the column are.
+async function withLines(
+  t: TestContext,
+  lines: number,
+  n: number,
+  body: (page: Page, comes: (first: () => void) => Promise<void>, emptied: () => void, at: { lines: number; over: number }) => Promise<void>,
+): Promise<void> {
+  const at = { lines, over: 40 };
+  const { heights, comes } = inOneFrame(t, (el) => {
+    const kind = kindOf(el);
+    return kind === "message-field" ? 60 + at.lines * FIELD_LINE : kind === "conversation-top" ? at.over : heightOf(el);
+  });
+  await withPage(
+    t,
+    { items: items(n) },
+    async (page) => {
+      page.mark = "working";
+      await page.poll({ items: items(n) });
+      const emptied = () => {
+        at.lines = 0;
+        // Like a browser, the made-up column keeps scrollTop within its end, once it's read.
+        void page.column().scrollTop;
+      };
+      await body(page, (first) => comes(page, LAST, first), emptied, at);
+    },
+    VIEW,
+    heights,
+  );
+}
+
+for (const [lines, n] of [
+  [2, 20],
+  [7, 20],
+  // All of it fits once the box is empty.
+  [7, 7],
+] as const) {
+  test(`the end shows when a message that waits comes in the frame in which the box got ${lines} lines lower, under ${n} items`, async (t) => {
+    await withLines(t, lines, n, async (page, comes, emptied) => {
+      const before = page.column().scrollTop;
+      assert.ok(before > 0 && page.fromEnd() === 0, "there's something to scroll, and the end shows");
+      await comes(() => {
+        emptied();
+        assert.ok(page.column().scrollTop < before, "the browser scrolled it back");
+      });
+      assert.equal(page.fromEnd(), 0, `it doesn't stop short of its end: ${page.fromEnd()} pixels`);
+      await page.poll({ items: items(n + 1) });
+      assert.equal(page.fromEnd(), 0, "it follows what comes next");
+    });
+  });
+}
+
+test("the end shows when the box gets lower in two steps, and a message that waits comes with the second", async (t) => {
+  await withLines(t, 7, 20, async (page, comes, emptied, at) => {
+    at.lines = 3;
+    await page.scrollTo(page.column().scrollTop);
+    assert.equal(page.fromEnd(), 0, "the end shows after the first step");
+    await comes(emptied);
+    assert.equal(page.fromEnd(), 0);
+    page.held = undefined;
+    await page.poll({ items: items(21) });
+    assert.equal(page.fromEnd(), 0, "it follows what comes in the next frame");
+  });
+});
+
+for (const [what, first] of [
+  ["the window got higher", (page: Page) => void (page.layout.view += 100)],
+  ["what stands over the column went", (_: Page, at: { over: number }) => void (at.over = 0)],
+] as const) {
+  test(`the end shows when a message that waits comes in the frame in which ${what}`, async (t) => {
+    await withLines(t, 0, 20, async (page, comes, _, at) => {
+      const before = page.column().scrollTop;
+      await comes(() => {
+        first(page, at);
+        assert.ok(page.column().scrollTop < before, "the browser scrolled it back");
+      });
+      assert.equal(page.fromEnd(), 0);
+    });
+  });
+}
+
+test("the end shows when a message that waits comes in the frame in which the box got higher", async (t) => {
+  await withLines(t, 0, 20, async (page, comes, _, at) => {
+    const before = page.column().scrollTop;
+    await comes(() => {
+      at.lines = 7;
+      assert.equal(page.column().scrollTop, before, "the browser didn't scroll it");
+    });
+    assert.equal(page.fromEnd(), 0);
+  });
+});
+
+// On a zoomed page heights end between pixels, and the browser, it's assumed, rounds scrollTop
+// to a pixel of the screen. The end worked out from rounded heights is then up to 1.63 pixels
+// off at 80 percent zoom.
+test("the end shows when a message that waits comes in the frame in which the box got lower, on a zoomed page", async (t) => {
+  await withLines(t, 7, 20, async (page, comes, emptied, at) => {
+    const parts = items(20).map((item, i) => (i < 6 ? { ...item, text: PART } : item));
+    at.over = 39.6;
+    await page.poll({ items: parts });
+    assert.ok(page.fromEnd() <= 1, "the end shows");
+    const worked = Reflect.get(page.column(), "scrollHeight") - Reflect.get(page.column(), "clientHeight") - 7 * FIELD_LINE;
+    await comes(() => {
+      emptied();
+      page.column().scrollTop = worked - 1.63;
+      assert.equal(page.column().scrollTop, worked - 1.63);
+    });
+    assert.ok(page.fromEnd() <= 1, `it stops short of its end: ${page.fromEnd()} pixels`);
+  });
+});
+
+// The box also gets lower without a send, as when a person deletes their text. After a send
+// the view goes to the end, wherever it stood.
+for (const [up, moved] of [
+  [30, true],
+  [300, false],
+] as const) {
+  test(`${up} pixels over the end what's read stays when a message that waits comes in the frame in which the box got lower`, async (t) => {
+    await withLines(t, 7, 20, async (page, comes, emptied) => {
+      await page.scrollTo(page.column().scrollTop - up);
+      const before = page.column().scrollTop;
+      const read = page.top(page.item("m16"));
+      await comes(() => {
+        emptied();
+        assert.equal(page.column().scrollTop < before, moved, "whether the browser scrolled it back");
+      });
+      assert.equal(page.top(page.item("m16")), read);
+      await page.poll({ items: items(21) });
+      assert.equal(page.top(page.item("m16")), read, "it doesn't follow what comes next");
+    });
+  });
+}
+
+for (const up of [2.1, 4, 200]) {
+  test(`a scroll up by ${up} pixels stands in the frame in which the box got lower and a message that waits comes`, async (t) => {
+    await withLines(t, 7, 20, async (page, comes, emptied) => {
+      let read = 0;
+      await comes(() => {
+        emptied();
+        page.column().scrollTop -= up;
+        read = page.top(page.item("m14"));
+      });
+      assert.equal(page.top(page.item("m14")), read);
+      await page.poll({ items: items(21) });
+      assert.equal(page.top(page.item("m14")), read, "it doesn't follow what comes next");
+    });
+  });
+}
+
+test("a scroll down to the end stands in the frame in which the box got lower and a message that waits comes", async (t) => {
+  await withLines(t, 7, 20, async (page, comes, emptied) => {
+    await page.scrollTo(page.column().scrollTop - 300);
+    let read = 0;
+    await comes(() => {
+      emptied();
+      page.column().scrollTop += page.fromEnd();
+      read = page.top(page.item("m16"));
+    });
+    assert.equal(page.top(page.item("m16")), read);
+  });
+});
+
+test("a request's buttons keep their distance from the box when a message that waits comes in the frame in which it got lower", async (t) => {
+  await withLines(t, 7, 20, async (page, comes, emptied) => {
+    await page.poll({ items: items(20), card });
+    const over = () => {
+      const last = elements(page.shown("permission-card")).filter((e) => e.localName === "button").at(-1);
+      assert.ok(last, "the request's last button");
+      return page.layout.rect(page.column()).bottom - page.layout.rect(last).bottom;
+    };
+    const before = over();
+    assert.ok(before >= 0 && page.fromEnd() === 0, "the buttons and the end show");
+    await comes(emptied);
+    assert.equal(over(), before);
+  });
+});
+
 test("a rounding of half a pixel at the end isn't a scroll up, and half pixels that add up are", async (t) => {
   for (const [steps, follows] of [
     [1, true],
@@ -1330,6 +1541,27 @@ test("on a low window a removal's notice stays when all of a short conversation 
   }, VIEW, withNotice(60));
 });
 
+// Only a whole text goes on to the end of the conversation once it's shown.
+test("on a low window a removal's notice that's in view leaves the view where it is, however near the end of the conversation is", async (t) => {
+  await withPage(t, { items: items(5) }, async (page) => {
+    // The end is NEAR further down, and the notice at least that far under the header, so
+    // it would still show at the end.
+    const NEAR = 5;
+    await page.sized(true, 600);
+    await page.wholeTo(0);
+    await page.sized(true, page.layout.rect(page.column()).bottom + STRIP - NEAR);
+    page.answer = { result: "unreadable", sentence: "x", declined: [] };
+    await page.fire(page.dots(), "click");
+    await page.fire(page.shown("more-remove"), "click");
+    await page.fire(page.shown("remove-danger"), "click");
+    await settle();
+    const seen = page.layout.view - STRIP;
+    assert.ok(page.top(page.shown("remove-notice")) - NEAR >= HEADER, `the notice would still show at the end: it's at ${page.top(page.shown("remove-notice"))}`);
+    assert.equal(page.layout.rect(page.column()).bottom - seen, NEAR, "nothing moved");
+    assert.equal(page.whole().scrollTop, 0);
+  });
+});
+
 test("on a low window a waiting card taller than what can be seen shows from its start, and once scrolled to its end it stays there", async (t) => {
   await withLow(t, { items: items(20) }, async (page) => {
     await page.poll({ items: items(20), card });
@@ -1566,6 +1798,27 @@ test("on a low window a person who types after a card over the box went keeps th
     assert.equal(page.top(field), at);
     dom.document.activeElement = dom.document.body;
   });
+});
+
+// This holds what a low window does today, not what it should: the box ought to stay.
+test("on a low window the box goes down by a message that waits, when it comes in the frame in which the window got higher", async (t) => {
+  const { heights, comes } = inOneFrame(t, heightOf);
+  await withLow(t, { items: items(20) }, async (page) => {
+    page.mark = "working";
+    await page.poll({ items: items(20) });
+    await page.wholeTo(Number.MAX_SAFE_INTEGER);
+    const field = page.field();
+    dom.document.activeElement = field;
+    await page.type("then the docs");
+    const under = () => page.layout.rect(field).bottom - page.layout.view;
+    const [at, before] = [under(), page.whole().scrollTop];
+    await comes(page, "then the docs", () => {
+      page.layout.view += 100;
+      assert.equal(page.whole().scrollTop, before - 100, "the browser scrolled it back");
+    });
+    assert.equal(under(), at + 40);
+    dom.document.activeElement = dom.document.body;
+  }, heights);
 });
 
 test("on a low window a person in the box who hasn't the focus in a field keeps the box where it is", async (t) => {
@@ -2180,6 +2433,50 @@ for (const [what, size, low, asked, end] of [
     }, VIEW, heights);
   });
 }
+
+// showAll sends a message that's refused, presses Show all and hands body the whole text's
+// place. high gives that text's height, asked once the refusal is on the page.
+async function showAll(t: TestContext, high: (page: Page) => number, start: Partial<ConversationDoc>, low: boolean, body: (page: Page, whole: Rect) => Promise<void>): Promise<void> {
+  let size = 0;
+  const heights: Heights = (el) => (el.hasClass("whole-text") ? size : el.hasClass("conversation-cards") && el.childNodes.length === 0 ? AFTER : heightOf(el));
+  await withPage(t, { items: items(20), ...start }, async (page) => {
+    page.layout.low = low;
+    // The layout takes this away again with the rest.
+    const laid = Object.getOwnPropertyDescriptor(FakeElement.prototype, "scrollHeight") as PropertyDescriptor;
+    Object.defineProperty(FakeElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: FakeElement) {
+        return this.hasClass("cut-text") ? 1020 : laid.get!.call(this);
+      },
+    });
+    page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "a long reason" };
+    await page.type("and the docs");
+    await page.submit();
+    size = high(page);
+    await page.fire(page.all().find((e) => e.localName === "button" && e.textContent === SHOW_ALL)!, "click");
+    await body(page, page.layout.rect(page.shown("whole-text")));
+  }, VIEW, heights);
+}
+
+test("a whole text exactly as high as the room there is shows from its start with the end of the conversation under it", async (t) => {
+  const room = (page: Page) => page.layout.rect(page.column());
+  await showAll(t, (page) => room(page).bottom - room(page).top - AFTER, {}, false, async (page, whole) => {
+    assert.equal(whole.top, room(page).top, "its start is at the upper edge");
+    assert.equal(whole.bottom, room(page).bottom - AFTER, "the conversation's end is at the lower edge");
+    assert.ok(page.newest() === undefined, "no button lies over it");
+  });
+});
+
+test("on a low window a whole text with a question under it ends above the strip that holds the button to the newest end", async (t) => {
+  await showAll(t, () => 700, { question }, true, async (page, whole) => {
+    const strip = page.layout.view - STRIP;
+    assert.equal(whole.bottom, strip, "its last line is right above the strip");
+    assert.ok(whole.top >= page.layout.rect(page.whole()).top, "its start is in view");
+    const rest = page.layout.rect(page.column()).bottom - strip;
+    assert.ok(whole.top - rest < page.layout.rect(page.whole()).top, "at the end of the conversation its start would be out of view");
+    assert.equal(page.newest()?.textContent, "Waiting on you");
+  });
+});
 
 // A browser keeps scrollTop inside what the column holds as soon as something is
 // measured, and tells of it with a scroll. So a text measured without the row for

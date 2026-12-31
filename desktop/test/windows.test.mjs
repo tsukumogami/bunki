@@ -30,7 +30,7 @@ import {
   ZOOM_CHANGE_MS,
 } from "../src/shared/windows.ts";
 import { ownWindowAddress } from "../src/main/navigation.ts";
-import { TOP_BAR_COLOURS, TOP_BAR_HEIGHT, titleBarOverlay } from "../src/shared/titlebar.ts";
+import { TOP_BAR_COLOURS, TOP_BAR_HEIGHT, titleBarOverlay, TRAFFIC_LIGHTS } from "../src/shared/titlebar.ts";
 
 const core = "http://127.0.0.1:7471";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -904,6 +904,14 @@ test("the window controls take the top bar's colours from the page's tokens", ()
   assert.deepEqual(titleBarOverlay(true), { ...TOP_BAR_COLOURS.dark, height: TOP_BAR_HEIGHT });
   const styles = readFileSync(join(here, "..", "..", "ui", "src", "styles.css"), "utf8");
   assert.match(styles, new RegExp(`grid-template-rows: ${TOP_BAR_HEIGHT}px `), "the top bar's row is the overlay's height");
+});
+
+// With its three window controls here, macOS keeps 92 pixels at the top bar's left end,
+// measured in the app. The page's tests set that room as LIGHTS in
+// ui/test/workspacemenu.test.tsx, so another place for the controls needs a new
+// measurement and a change of LIGHTS.
+test("macOS's window controls stand where the room the page's tests set for them was measured", () => {
+  assert.deepEqual(TRAFFIC_LIGHTS, { x: 16, y: 15 });
 });
 
 test("the bundled pages draw a drag strip in the top bar's colours", () => {
