@@ -79,7 +79,9 @@ also when a job of another workflow takes a name on the list
   bunki-core and a file that turns the sandbox off, leaving it detached,
   validates the tsuku recipe and checks the runner's zip unpacks to a signed
   `bunki.app`, runs the Homebrew cask
-  checks, and uploads each zip and image as its
+  checks and, with the app from the Apple Silicon zip, `npm run test:feed`
+  ([its notes](desktop-installed-test.md#the-shared-worker-in-the-packaged-app)),
+  and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `install-route` and `install-route-macos`, which share their steps the same

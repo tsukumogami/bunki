@@ -11,29 +11,20 @@
 //
 // An argument names another folder to build into, in place of dist/; the
 // font test builds into a scratch folder that way.
+//
+// How esbuild is set is in settings.mjs.
 import { rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join, resolve } from "node:path";
 import * as esbuild from "esbuild";
+import { root, settings, WORKER_ENTRY } from "./settings.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = process.argv[2] === undefined ? join(root, "dist") : resolve(process.argv[2]);
 rmSync(dist, { recursive: true, force: true });
 
 const result = await esbuild.build({
-  absWorkingDir: root,
-  entryPoints: ["src/main.tsx", "src/feed/worker.ts"],
+  ...settings,
+  entryPoints: ["src/main.tsx", WORKER_ENTRY],
   outdir: join(dist, "assets"),
-  entryNames: "[name]-[hash]",
-  assetNames: "[name]-[hash]",
-  loader: { ".woff2": "file" },
-  bundle: true,
-  minify: true,
-  format: "esm",
-  target: "es2022",
-  jsx: "automatic",
-  define: { "process.env.NODE_ENV": '"production"' },
-  legalComments: "none",
   metafile: true,
   logLevel: "info",
 });
@@ -48,7 +39,7 @@ for (const [file, out] of Object.entries(result.metafile.outputs)) {
       style = basename(out.cssBundle);
     }
   }
-  if (out.entryPoint === "src/feed/worker.ts") {
+  if (out.entryPoint === WORKER_ENTRY) {
     worker = basename(file);
   }
 }

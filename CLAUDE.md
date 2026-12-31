@@ -38,7 +38,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [ui-views.md](docs/notes/ui-views.md) | the rail, the count, Overview, Workspaces, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
 | [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, the workspace chooser, navigation, preload, notifications, quitting, fuses, and how bunki-core itself shuts down |
-| [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, or what it checks |
+| [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, `test:feed` |
 | [packaging.md](docs/notes/packaging.md) | how the deb, the tarball, the zips, the disk images and the icon are built and checked |
 | [install-docs.md](docs/notes/install-docs.md) | the README, `docs/install/`, `docs/release/owner-setup.md`, and what `install.sh` repeats from the app and the guides |
 | [releases.md](docs/notes/releases.md) | cutting a release, the release workflows, how `install.sh` works (what must change with it is in `install-docs.md`), the Homebrew cask, the apt repository, the tsuku recipe |
@@ -185,12 +185,11 @@ scripts/package-mac_test.sh
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
+xvfb-run -a npm run test:feed
 ```
 
 The macOS zips and disk images, from `desktop/` on a Mac (Node and Go as
-above), a zip and a .dmg for Apple Silicon and the same for Intel: each zip
-holds `bunki.app` alone, and each image, mounted, shows `bunki.app` beside an
-`Applications` link.
+above), a zip and a .dmg for Apple Silicon and the same for Intel:
 
 ```bash
 npm run check-versions
@@ -216,6 +215,7 @@ scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dm
 (cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+BUNKI_APP="release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.zip" npm run test:feed
 ```
 
 The `install-route` job builds the deb, and `install-route-macos` the Apple
