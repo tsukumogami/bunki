@@ -790,6 +790,29 @@ for (const interests of ["taken", "failing"]) {
   });
 }
 
+test("a page that comes back as that wait ends keeps its rows until its interest is taken", async () => {
+  const { clock, core, open } = start();
+  open(A);
+  const goes = open(B);
+  await clock.pass(6_000);
+  const shows = held(goes);
+  core.behind = true;
+  core.commit({}, ["raiser/b1/x"]);
+  core.behind = false;
+  core.breakFeeds();
+  await clock.pass(500);
+  goes.leave();
+  await clock.pass(700);
+  assert.deepEqual(core.asked.at(-1)?.windows.map((w) => w.workspace), [A]);
+  core.interestStatus = 500;
+  goes.comeBack();
+  await clock.pass(3_000);
+  assert.deepEqual(held(goes), shows);
+  core.interestStatus = undefined;
+  await clock.pass(8_000);
+  assert.deepEqual(held(goes), inOrder(OF_B.filter((key) => key !== "raiser/b1/x")));
+});
+
 test("a credential refused with an interest is told too, and one handed over meanwhile is used at once", async () => {
   const { core, open } = start();
   const window = open(A);

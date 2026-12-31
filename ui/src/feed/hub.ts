@@ -152,8 +152,8 @@ interface Feed {
   coming: readonly ShownWindow[] | undefined;
   settleAt: number | undefined;
   settled: boolean;
-  // listed is set once niwa's sessions are in the entries: a bunki-core that
-  // has just started has none of them. The windows that kept what an earlier
+  // listed is set once niwa's first listing has answered or failed: a bunki-core
+  // that has just started has no sessions before. The windows that kept what an earlier
   // feed had sent them wait until keptUntil, whatever interests come meanwhile.
   listed: boolean;
   keptUntil: number | undefined;
@@ -432,7 +432,8 @@ export class Hub {
   }
 
   // release ends the wait of the windows that kept an earlier feed's entries,
-  // unless a line is still coming in.
+  // unless a line is still coming in. One the feed isn't for yet, such as a page
+  // that has just come back, waits for its interest as any other does.
   private release(feed: Feed, now: number): void {
     if (feed.partial) {
       feed.keptUntil = now + SETTLE_MS;
@@ -440,7 +441,7 @@ export class Hub {
     }
     feed.keptUntil = undefined;
     for (const window of this.windows) {
-      if (window.had.length > 0) {
+      if (window.had.length > 0 && window.shown !== undefined && within(window.shown, feed.shows)) {
         window.keeps = false;
         this.update(window);
       }
