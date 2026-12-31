@@ -942,7 +942,7 @@ test("Enter twice sends once, and Enter during a send sends nothing and keeps th
   });
 });
 
-test("the focus is in the field from the press on, also after a press on the arrow", async (t) => {
+test("a send with the focus on the arrow puts it in the field, once", async (t) => {
   const core = new Core();
   await withPage(t, core, async (root) => {
     const late = heldUp();

@@ -1329,8 +1329,9 @@ and it sends no message and starts no session until the list is back.
 
 Write a message to a session that has finished its turn, isn't running or is marked Can't tell, and
 send it. The session gets exactly that text. The box is empty at once and keeps the focus. When
-the answer takes longer than half a second, a line over it says Sending and the text until then. A
-line says that it was sent. What's typed meanwhile stays, and
+the answer takes longer than half a second, a line over it says Sending and the text until the answer. A
+line says that it was sent. A press on the arrow while it's off, as with an empty box, puts the focus
+in the field. What's typed meanwhile stays, and
 Enter and the arrow send nothing before the answer. When a click
 opens the session and the arrow comes where that click was, or just beside it, a click on the arrow
 does nothing for 700 ms, so a double-click on a session doesn't send the draft in its box. The same
@@ -1368,13 +1369,15 @@ and last the whole warning that it may have arrived.
 - test: `ui/test/settle.test.tsx` "the arrow takes a click right after ${what}" c92417053b47
 - test: `ui/test/drafts.test.tsx` "at the press the box is empty, and a line comes that says what's being sent, until the answer" 954357bdd408
 - test: `ui/test/drafts.test.tsx` "Enter twice sends once, and Enter during a send sends nothing and keeps the words" b80620fb615c
-- test: `ui/test/drafts.test.tsx` "the focus is in the field from the press on, also after a press on the arrow" 8ad8351fa129
+- test: `ui/test/drafts.test.tsx` "a send with the focus on the arrow puts it in the field, once" 18be3edbd15c
 
 ### hold-a-message
 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then. Enter and the arrow do that whenever the session works or waits, and the
-arrow's hover text says so. The message stands at the conversation's end with a dashed edge, over an
+arrow's hover text says so. The box is empty at the press here too. When the answer takes longer than
+half a second, a line over it says Sending and the text until the message is held. The message
+stands at the conversation's end with a dashed edge, over an
 open card, and "Withdraw" under it puts its text back in the box. At the turn's end it says that it's
 being sent, and stays until the conversation shows it as sent. Its buttons take no press for 700 ms
 after they come, move or change, "Interrupt and send now" turning into "Decline and send" included,

@@ -69,6 +69,8 @@ export class Kept {
   // leaves the message there for the next one. A message that's in the draft
   // already is left alone, since the feed goes on showing it until bunki-core
   // has forgotten it; it's false then.
+  // Still to do before the page uses it: it doesn't wait until a letter being
+  // composed in the box is done, as MessageBox does through Drafts.whenComposed.
   takeBack(id: string, message: Pick<Held, "id" | "text" | "sentence" | "detail" | "may_have_arrived">, ask: () => void): boolean {
     if (this.takenBack.has(message.id)) {
       return false;

@@ -253,7 +253,8 @@ interface Props {
   // message's Withdraw still works.
   blocked?: string | null | undefined;
   // gone says the session was removed; blocked is then its sentence, which
-  // stands alone unless the box holds a text, which stays to be copied.
+  // stands alone unless the box holds a text, which stays to be copied, or a send
+  // is still unanswered.
   gone?: boolean | undefined;
   // waits is what an open card waits for the person to answer.
   waits?: "question" | "permission" | undefined;
@@ -403,6 +404,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       }
     }, 0);
   };
+  // A box that goes gets no word that its letter is done, so the texts that wait for
+  // it go into the draft now. Otherwise a refused one would wait for good, and its
+  // send would count as unanswered. The two marks are cleared for a box that's given
+  // another session: a letter begun in this one's field must not hold up the next.
   useEffect(
     () => () => {
       dead.current = false;
@@ -532,7 +537,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   }, [drafts, taskId, text]);
 
-  // During a send the box is empty, but its line still has something to say.
+  // During a send the box is empty, but the line that says so is still wanted.
   if (gone && text === "" && !sending) {
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
@@ -821,7 +826,9 @@ function Notices({ notices, blocked }: { notices: readonly Notice[]; blocked: st
 export function NoticeView({ notice }: { notice: Notice }) {
   switch (notice.kind) {
     case "sending":
-      // No role: a screen reader hears "Sending" from the line under the field.
+      // No role: a screen reader hears "Sending" from the line under the field. That
+      // holds while this notice stands alone. Beside a warning it's part of that
+      // one's alert (Notices), and the text can be read out with it.
       return (
         <div className="notice">
           <Cut text={wordsOf(notice, null)} of={BEING_SENT} words />

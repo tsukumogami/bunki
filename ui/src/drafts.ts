@@ -11,7 +11,9 @@ export interface Draft {
   // on was typed since, or came back, whatever its words are.
   onItsWay?: OnItsWay | undefined;
   // ahead counts the characters the page has put in front of what was typed
-  // during a send, so the box can keep the caret with its words.
+  // during a send, so the box can keep the caret with its words. It adds up over
+  // all sends and is never set back: only how much it grew since the box was last
+  // drawn says anything.
   ahead?: number | undefined;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person

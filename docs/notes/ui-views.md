@@ -1231,16 +1231,19 @@ and the warnings that belong to the text, such as why bunki handed it back.
 
 The box is empty from the press on, and the focus goes from the arrow to the field. While
 the arrow is off it lets a press through to the place under it, so the second press of a
-double click leaves the focus there too. When no answer has come half a second after the
+double click leaves the focus there too. So does any press on the arrow while it's off,
+as with an empty box, and any press in the box beside its text and buttons; neither scrolls
+the page to the field. When no answer has come half a second after the
 press (`LINE_AFTER_MS`), "Sending: " and the text stand over the field until it does, where
 "Sent: " and the text do afterwards. Before that the text is in neither place, on purpose:
 most answers come within a few frames, and a line that comes and goes that fast moves the
 conversation twice and can leave it off its end. The draft keeps the text from the press
-on, and a screen reader hears "Sending" from then on. That holds for every kind of send,
-since the session can turn busy, or stop being busy, after the page last read it. Whatever the box holds from then on is new, also
-the same words again. So no comparison of texts decides what's in the box: a message
-that was delivered or held changes nothing there (`answered` in `MessageBox.tsx`). Any
-other answer, a refused credential too, puts the sent text in front of what was typed
+on, and a screen reader hears "Sending" from the press on too. That holds for every kind of
+send, since the session can turn busy, or stop being busy, after the page last read it.
+
+Whatever is typed from the press on is new, also the same words again. So no comparison of
+texts decides what's in the box: a message that was delivered or held changes nothing there
+(`answered` in `MessageBox.tsx`). Any other answer, a refused credential too, puts the sent text in front of what was typed
 since, a blank line between, or alone into an empty box or one that holds only white
 space. A held message handed back during the send goes in front of the typed text as
 well (`handedBack`), so the order is the failed text, the handed-back one, the typed one.
@@ -1255,9 +1258,10 @@ Emptying the box drops its warnings, and so does
 pressing Send, which the person does having read them: a send that then fails
 puts its own there. A warning that the message may have arrived is the
 exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
-refusal or handed-back message with `may_have_arrived`. It goes with the text through Send and comes back
-above the next refusal, because that refusal's "wasn't sent" is only about the
-last try. When both say the same sentence, only the last one shows. When the
+refusal or handed-back message with `may_have_arrived`. It goes with
+the text through Send, shows during the whole send, also when the person empties the box
+meanwhile, and stands above the next refusal, because that refusal's "wasn't sent" is only
+about the last try. When both say the same sentence, only the last one shows. When the
 text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
 comes back with it when the person withdraws the message or niwa refuses it.
 bunki-core can keep two messages of a session, and joins returned texts under a
