@@ -66,8 +66,8 @@ until a pick, and, driven through the X server, no decorations and no frame,
 a top-bar control taking its click without moving the window, a drag moving
 it, a double-click maximizing and restoring it, the window controls
 maximizing, restoring, minimizing and closing it, with GTK's button layout
-pinned to minimize, maximize and close, and every edge and a corner resizing
-it, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
+pinned to minimize, maximize and close, every edge and a corner resizing it,
+and a corner dragged in stopping at the app's smallest size, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
 in its row and counted over the list (the only count), its card
