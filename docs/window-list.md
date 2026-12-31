@@ -88,7 +88,7 @@ starts it also says what it found, and once that's fixed, checking again, in eit
 without starting bunki anew, except in an open window when the tool is now in a folder made since
 bunki started. Over an open conversation in a low window, that part scrolls, so Send stays in view.
 
-- test: `desktop/test/installed.test.mjs` "in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll" 481c486738a7
+- test: `desktop/test/installed.test.mjs` "in the smallest window the setup band gives way to an open conversation and Send shows whole, and a band with room doesn't scroll" e47bf2235803
 - test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, Overview or the chooser" 02fcf486f873
 - test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 1fc787dfaf8b
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 88b5756e4a8c
