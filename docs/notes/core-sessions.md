@@ -201,9 +201,10 @@ next start. The conversation shows nothing then, so the sentence says that the
 message may still arrive.
 
 With `session-unplaced` (tsukumogami/niwa#2253) niwa says that it found another
-session beside the one it woke, and couldn't confirm that the message arrived.
-The word counts as uncertain when Claude Code refused to start the session too:
-the message is then saved, and sending it again would deliver it twice.
+session beside the one it tried to wake, and couldn't confirm that the message
+arrived. The word counts as uncertain when Claude Code refused to start the
+session too: the message is then saved, and sending it again could deliver it
+twice.
 The new listing shows the other session only if niwa has a session record of it,
 and a session that started beside the woken one may have none. niwa's detail,
 shown under the sentence, is then where a person finds it named. niwa's advice to

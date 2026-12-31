@@ -50,7 +50,7 @@ var sentences = map[string]string{
 	// Code saved for the session's next start. Unsure names these three too.
 	"wake-unconfirmed": "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first.",
 	"woke-with-drift":  "This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again.",
-	"session-unplaced": "niwa found another session beside this one when it woke it with your message, and couldn't confirm that the message arrived. It may have arrived, or it may still arrive when this session next starts. Look at the sessions before sending it again.",
+	"session-unplaced": "niwa found another session beside this one when it tried to wake it with your message, and couldn't confirm that the message arrived. It may have arrived, or it may still arrive when this session next starts. Look at the sessions before sending it again.",
 
 	// niwa retask, when niwa took what the wake started for a copy of the
 	// session. Unsure names these three too.
