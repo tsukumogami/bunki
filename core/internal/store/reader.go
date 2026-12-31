@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 )
@@ -184,7 +183,7 @@ func (r *Reader) take() (Line, <-chan struct{}) {
 		}
 		r.sent[k] = e.seq
 	}
-	if r.whole || !maps.Equal(r.folders, r.covers.folders) {
+	if r.whole || !sameFolders(r.folders, r.covers.folders) {
 		line.Folders = r.covers.folders
 	}
 	if !r.whole && len(line.Folders)+len(line.Put)+len(line.Talks)+len(line.Drop) == 0 {
@@ -192,6 +191,19 @@ func (r *Reader) take() (Line, <-chan struct{}) {
 	}
 	r.whole, r.folders = false, r.covers.folders
 	return line, nil
+}
+
+// sameFolders says whether two maps lead the same names to the same folders.
+func sameFolders(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for name, folder := range a {
+		if other, ok := b[name]; !ok || other != folder {
+			return false
+		}
+	}
+	return true
 }
 
 // tail is the conversation for a reader last sent it at the commit last, or

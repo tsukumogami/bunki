@@ -530,6 +530,12 @@ func TestFoldersOfTheWindows(t *testing.T) {
 	}
 	r.SetInterest(named("", ""))
 	want(next(t, r), false, nil)
+
+	// A whole line after one with folders has none when no window names one.
+	r.SetInterest(named("/w", "/w"))
+	want(next(t, r), true, map[string]string{"/w": "/w"})
+	r.SetInterest(Interest{Windows: []Window{{Open: "b"}}})
+	want(next(t, r), true, nil)
 }
 
 // A session opened before its conversation is read shows nothing new yet. The
