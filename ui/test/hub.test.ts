@@ -730,7 +730,8 @@ test("the windows keep what they show while bunki-core starts again, and until i
   await clock.pass(6_000);
   const shows = windows.map(held);
   assert.deepEqual(shows, [inOrder([...OF_A, "talk/a1", "steps/a1"]), inOrder([...OF_B, "talk/b1", "steps/b1"])]);
-  core.restart("new");
+  // niwa takes longer than the wait for what doesn't come.
+  core.restart("new", 9_000);
   await clock.pass(3_000);
   assert.deepEqual(windows.map((w) => w.said.at(-1)), ["refused", "refused"]);
   assert.deepEqual(windows.map(held), shows);
@@ -738,7 +739,7 @@ test("the windows keep what they show while bunki-core starts again, and until i
   // One of them has the new credential, and says so on a port of its own.
   open(A, "a1", "new");
   const lines = windows.map((w) => w.lines.length);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 90; i++) {
     await clock.pass(100);
     windows.forEach((w, n) => w.lines.slice(lines[n]).forEach((l) => assert.deepEqual(l.drop, [], "something went")));
     assert.deepEqual(windows.map(held), shows, `something went after ${(i + 1) / 10} seconds`);
@@ -757,10 +758,10 @@ test("the windows keep what they show while bunki-core starts again, and until i
 test("what ended while the feed was broken goes from a window within 3 seconds, and with its session at once", async () => {
   const { clock, core, open } = start();
   const window = open(A);
-  const other = open(B);
+  const other = open(B, "b1");
   await clock.pass(6_000);
   core.behind = true;
-  core.commit({}, ["raiser/a1/x/y", "session/b1", "needs/b1", "raiser/b1/x"]);
+  core.commit({}, ["raiser/a1/x/y", "session/b1", "needs/b1", "raiser/b1/x", "talk/b1", "steps/b1"]);
   core.behind = false;
   core.breakFeeds();
   await settle();
@@ -768,6 +769,26 @@ test("what ended while the feed was broken goes from a window within 3 seconds, 
   await clock.pass(3_000);
   assert.deepEqual(held(window), inOrder(OF_A.filter((key) => key !== "raiser/a1/x/y")));
 });
+
+// Each window says a new start once its conversation has another record.
+for (const interests of ["taken", "failing"]) {
+  test(`what other windows say meanwhile, ${interests}, doesn't lengthen the wait for what ended`, async () => {
+    const { clock, core, open } = start();
+    const window = open(B);
+    const other = open(A, "a1");
+    await clock.pass(6_000);
+    core.behind = true;
+    core.commit({}, ["raiser/b1/x"]);
+    core.behind = false;
+    core.breakFeeds();
+    core.interestStatus = interests === "failing" ? 500 : undefined;
+    for (let i = 0; i < 4; i++) {
+      other.show({ workspace: A, open: "a1", start: i, record: "r1" });
+      await clock.pass(700);
+    }
+    assert.equal(window.store.get("raiser/b1/x"), undefined);
+  });
+}
 
 test("a credential refused with an interest is told too, and one handed over meanwhile is used at once", async () => {
   const { core, open } = start();

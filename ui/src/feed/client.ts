@@ -169,6 +169,10 @@ export class Client {
     this.closed = true;
     this.away = true;
     this.link.send({ kind: "bye" });
+    // Its page and its port may hold it for as long as the browser's window is
+    // open.
+    this.talks.clear();
+    this.view = undefined;
   }
 
   // hello brings the window to a hub that doesn't know it, or has it start
@@ -247,7 +251,7 @@ export class Client {
     }
     const held = same && shown.start === undefined ? before : shown;
     this.shown = place(shown, held.start, held.record);
-    this.link.send({ kind: "show", shown: this.shown });
+    this.sayShown();
     // Another window may have had the conversation read from there already.
     const key = this.openKey();
     const talk = key && this.talks.get(key);
@@ -350,9 +354,17 @@ export class Client {
     const shown = place(this.shown, talk.start, talk.record);
     if (shown.start !== this.shown.start || shown.record !== this.shown.record) {
       this.shown = shown;
-      this.link.send({ kind: "show", shown });
+      this.sayShown();
     }
     return (this.view = talk);
+  }
+
+  // sayShown tells the hub what the window shows. It would count a page that's
+  // gone again for that, and the hello of one that comes back says it anyway.
+  private sayShown(): void {
+    if (!this.away) {
+      this.link.send({ kind: "show", shown: this.shown });
+    }
   }
 }
 

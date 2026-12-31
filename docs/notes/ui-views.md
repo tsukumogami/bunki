@@ -1877,8 +1877,9 @@ and their refusals.
   A whole line that comes while an interest is on its way counts for it only when its
   `folders` name all the interest's workspaces: one can come of a link's new folder too.
 - The first whole line of a new feed is held back in the same way, until everything the
-  window had of the sessions still there has come again. A bunki-core that has just
-  started has conversations, steps and raisers still to read.
+  window had of the sessions still there has come again, or for 2 seconds. Those begin
+  once the list no longer says `waiting`: a bunki-core that has just started has niwa's
+  sessions still to read, and then conversations, steps and raisers.
 - bunki-core makes a new credential at each start, and refuses the old one. The windows
   are told `refused` until one of them hands the hub the new one, and then all are
   connected again. `Start.tsx` draws the page anew for a new credential, so the old

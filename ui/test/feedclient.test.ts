@@ -713,6 +713,21 @@ test("the timer of a client that was closed ends", async (t) => {
   assert.equal(after.mock.callCount(), 3);
 });
 
+test("a page that's gone isn't counted again for what it shows meanwhile, and says it as it comes back", async (t) => {
+  const { clock, core, open } = browser(t);
+  open();
+  const gone = open({ workspace: "/w/b" });
+  await clock.pass(6_000);
+  gone.page.dispatchEvent(new Event("pagehide"));
+  gone.client.show({ workspace: "/w/c" });
+  await clock.pass(2_000);
+  const named = (): string[] | undefined => core.asked.at(-1)?.windows.map((w) => w.workspace).sort();
+  assert.deepEqual(named(), [A]);
+  gone.page.dispatchEvent(new Event("pageshow"));
+  await clock.pass(2_000);
+  assert.deepEqual(named(), [A, "/w/c"]);
+});
+
 const ui = process.cwd();
 
 test("nothing outside src/feed imports it, so the page is as it was", () => {

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { CREDENTIAL_HEADER, type Fetch } from "../src/api";
 import type { Clock, FeedState, FromHub, Hub, ToHub } from "../src/feed/hub";
 import type { Shown, ShownWindow } from "../src/feed/requests";
-import { Store, type Entry, type Key, type Line, type Session, type Tail, type Talk, type TalkItem } from "../src/store";
+import { Store, type Entry, type Key, type Line, type List, type Session, type Tail, type Talk, type TalkItem } from "../src/store";
 
 // settle lets everything that waits on a promise or a stream run.
 export async function settle(): Promise<void> {
@@ -186,19 +186,29 @@ export class StandInCore {
   }
 
   // restart ends bunki-core and starts another. That one takes only its own
-  // credential, and has conversations, steps and raisers still to read once a
-  // window shows them. A conversation's record has another name then.
-  restart(credential: string): void {
+  // credential. It holds an empty list alone until niwa has listed the
+  // workspaces and sessions, after the time given, and has conversations, steps
+  // and raisers still to read once a window shows them. A conversation's record
+  // has another name then.
+  restart(credential: string, listing = 1_000): void {
     this.breakFeeds();
     this.credential = credential;
-    this.readWorkspaces();
-    for (const [key, { value }] of [...this.entries]) {
-      if (/^(talk|steps|raiser)\//.test(key)) {
-        this.entries.delete(key);
+    this.listed = new Map();
+    const before = [...this.entries].map(([key, { value }]) => [key, value] as const);
+    const none: List = { sessions: [], mode: "listing", problems: [], waiting: false, stale_workspaces: [] };
+    const list = (this.entries.get("list")?.value as List | undefined) ?? none;
+    this.entries.clear();
+    this.commit({ list: { ...list, sessions: [], waiting: true } });
+    this.clock.after(listing, () => {
+      this.readWorkspaces();
+      const later = /^(talk|steps|raiser)\//;
+      for (const [key, value] of before.filter(([key]) => later.test(key))) {
         const { record } = value as Partial<Talk>;
         this.unread.set(key, record === undefined ? value : ({ ...value, record: `${record} of ${credential}` } as Entry<Key>));
       }
-    }
+      this.commit({ ...(Object.fromEntries(before.filter(([key]) => !later.test(key))) as { [K in Key]?: Entry<K> }), list });
+      this.readers.forEach((reader) => this.readFor(reader));
+    });
   }
 
   // readFor reads what's unread of what a feed's windows show, each in a commit
