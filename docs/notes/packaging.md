@@ -99,9 +99,9 @@ signature:
 
 `overrides` in `desktop/package.json` pins packages that electron-builder's own
 packages bring in. They still ask for older majors of `tar`, `minimatch` and
-`node-gyp` than bunki builds with, so an entry names the major it replaces
-(`tar@7`) and gives one exact version instead. node-gyp is there because its
-version 12 can't use tar 8.
+`node-gyp` than bunki builds with, so an entry names the major a package asks
+for (`tar@7`) and gives the one exact version it gets instead. node-gyp is there
+because its version 12 can't use tar 8.
 
 A pin reaches only the packages that ask for the major it names, which is why
 `tar` has two. `tar@7` covers app-builder-lib, and `tar@8` covers node-gyp, which
@@ -118,9 +118,10 @@ that have to move, out of the lock file and run the command again. Let npm write
 the entries; don't type them in. `npm ci --ignore-scripts` then installs from the
 lock file and checks each package it downloads against its `integrity`.
 
-A pin can go once no package asks for the major it names any more, since it then
-replaces nothing. Until then a later version of the pinned package needs an edit
-here.
+A pin on an older major can go once no package asks for that major any more, since
+it then replaces nothing. `tar@8` is there only to keep node-gyp on the same copy,
+so it goes together with `tar@7`. While a pin is there, a later version of the
+package needs an edit here.
 
 ## The Homebrew cask's install test
 
