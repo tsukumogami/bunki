@@ -1370,6 +1370,7 @@ and last the whole warning that it may have arrived.
 - test: `ui/test/drafts.test.tsx` "at the press the box is empty, and a line comes that says what's being sent, until the answer" 954357bdd408
 - test: `ui/test/drafts.test.tsx` "Enter twice sends once, and Enter during a send sends nothing and keeps the words" b80620fb615c
 - test: `ui/test/drafts.test.tsx` "a send with the focus on the arrow puts it in the field, once" 18be3edbd15c
+- test: `ui/test/drafts.test.tsx` "a press on the arrow while it's off goes to the field, and its hover text stays" 20b74498f9af
 
 ### hold-a-message
 
@@ -1505,7 +1506,9 @@ bunki handed back or couldn't send comes back with the reason, also when another
 then, and while a message is on its way its text can't be sent a second time. What's typed while a
 message is on its way stays as typed once that's sent or held, also when it's the same words. When the
 message couldn't be sent, its text comes back in front of that, a blank line between, and the caret stays
-with the words it was in. A letter being put together by an input method or a dead key is finished first.
+with the words it was in. Waiting messages handed back or withdrawn meanwhile stand between the two, in
+the order they came back; once the person has changed those in the box, the next one stands before
+them. A letter being put together by an input method or a dead key is finished first.
 
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
@@ -1524,6 +1527,9 @@ with the words it was in. A letter being put together by an input method or a de
 - test: `ui/test/drafts.test.tsx` "a held message with the same words that comes back during a send stays in the box once the send is ${how}" d4946e6f1f46
 - test: `ui/test/drafts.test.tsx` "a send that needs a sign-in puts the text back in front of what was typed since" d341db66c54a
 - test: `ui/test/drafts.test.tsx` "the ${what} stays with its words as a refused text comes back in front of them" e3173fd6108d
+- test: `ui/test/drafts.test.tsx` "two messages handed back during a send that's ${how}, with ${what}, stand in the order they came back" ea5e86996294
+- test: `ui/test/drafts.test.tsx` "as a second message is handed back during a send, ${where}" e11a6eae34f9
+- test: `ui/test/drafts.test.tsx` "a second message handed back during a send goes in front of everything once the first was ${what}" 44113b73531f
 - test: `ui/test/drafts.test.tsx` "while a letter is being composed with ${how} the texts that come back wait, and Enter sends nothing" 303f5adee1c0
 
 ### remove-a-session

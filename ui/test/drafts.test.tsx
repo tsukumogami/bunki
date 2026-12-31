@@ -1016,6 +1016,154 @@ for (const [what, start, end] of [["caret", 5, 5], ["selection", 5, 9]] as const
   });
 }
 
+// handBack has the open session a's message text come back, as the next poll says.
+async function handBack(t: TestContext, core: Core, text: string): Promise<void> {
+  core.hold("a", message("returned", text, { reason: "unreadable", sentence: HANDED_BACK }));
+  await poll(t);
+}
+
+for (const [how, answer, sent] of [["delivered", ANSWERS.sent, ""], ["refused", LATER, "heron\n\n"]] as const) {
+  for (const [what, typed, after] of [["words typed meanwhile", "grey wren", "\n\ngrey wren"], ["nothing typed", "", ""]] as const) {
+    test(`two messages handed back during a send that's ${how}, with ${what}, stand in the order they came back`, async (t) => {
+      const core = new Core();
+      core.sendAnswer = answer;
+      await withPage(t, core, async (root) => {
+        const answered = await pressedWith(root, core, "heron");
+        if (typed !== "") {
+          await type(root, typed);
+        }
+        await handBack(t, core, "kestrel");
+        assert.equal(boxText(root), `kestrel${after}`);
+        await handBack(t, core, "plover");
+        assert.equal(boxText(root), `kestrel\n\nplover${after}`);
+        await answered();
+        assert.equal(boxText(root), `${sent}kestrel\n\nplover${after}`);
+      });
+    });
+  }
+}
+
+// The box holds "kestrel", a blank line and "grey wren", and "plover" comes in between.
+const PUT = "plover\n\n".length;
+for (const [where, from, to] of [
+  ["the caret in the typed words moves with them", [14, 14], [14 + PUT, 14 + PUT]],
+  ["the caret right before the typed words moves with them", [9, 9], [9 + PUT, 9 + PUT]],
+  ["a selection in the typed words moves with them", [9, 13], [9 + PUT, 13 + PUT]],
+  ["the caret in the first one stays there", [3, 3], [3, 3]],
+  ["the caret at the end of the first one stays there", [7, 7], [7, 7]],
+  ["a selection in the first one stays there", [0, 7], [0, 7]],
+  ["a selection over both leaves the second one out", [3, 13], [9 + PUT, 13 + PUT]],
+] as const) {
+  test(`as a second message is handed back during a send, ${where}`, async (t) => {
+    const core = new Core();
+    core.sendAnswer = LATER;
+    await withPage(t, core, async (root) => {
+      const answered = await pressedWith(root, core, "heron");
+      await type(root, "grey wren");
+      await handBack(t, core, "kestrel");
+      const el = likeAField(root, from[0], from[1]);
+      await handBack(t, core, "plover");
+      assert.equal(boxText(root), "kestrel\n\nplover\n\ngrey wren");
+      assert.deepEqual([el.selectionStart, el.selectionEnd], to);
+      await answered();
+      const sent = "heron\n\n".length;
+      assert.deepEqual([el.selectionStart, el.selectionEnd], [to[0] + sent, to[1] + sent]);
+    });
+  });
+}
+
+test("with nothing typed, the caret goes to the end of a second message handed back during a send", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "heron");
+    await handBack(t, core, "kestrel");
+    const el = likeAField(root, 7, 7);
+    await handBack(t, core, "plover");
+    const end = "kestrel\n\nplover".length;
+    assert.deepEqual([el.selectionStart, el.selectionEnd], [end, end]);
+    await answered();
+  });
+});
+
+for (const [where, at, top] of [["the typed words", 14, 24 + 2 * 24], ["the first one", 3, 24]] as const) {
+  test(`as a second message is handed back during a send, a field that scrolls keeps ${where} in place with the caret there`, async (t) => {
+    const core = new Core();
+    await withPage(t, core, async (root) => {
+      const answered = await pressedWith(root, core, "heron");
+      await type(root, "grey wren");
+      await handBack(t, core, "kestrel");
+      const el = likeAField(root, at, at);
+      // Lines of 24 pixels.
+      Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 24 * String(boxText(root)).split("\n").length });
+      el.scrollTop = 24;
+      await handBack(t, core, "plover");
+      assert.equal(el.scrollTop, top);
+      await answered();
+    });
+  });
+}
+
+for (const [where, at, to] of [["the typed words", 14, 14 + PUT], ["the first one", 3, 3]] as const) {
+  test(`a second message and the refused text that waited for a composed letter leave the caret in ${where}`, async (t) => {
+    const core = new Core();
+    core.sendAnswer = LATER;
+    await withPage(t, core, async (root) => {
+      const answered = await pressedWith(root, core, "heron");
+      await type(root, "grey wren");
+      await handBack(t, core, "kestrel");
+      const el = likeAField(root, at, at);
+      await dispatch(box(root), new FakeEvent("compositionstart"));
+      await answered();
+      await handBack(t, core, "plover");
+      assert.equal(boxText(root), "kestrel\n\ngrey wren");
+      await dispatch(box(root), new FakeEvent("compositionend"));
+      await moment();
+      assert.equal(boxText(root), "heron\n\nkestrel\n\nplover\n\ngrey wren");
+      const now = to + "heron\n\n".length;
+      assert.deepEqual([el.selectionStart, el.selectionEnd], [now, now]);
+    });
+  });
+}
+
+for (const [what, held] of [
+  ["changed", "kestrels\n\ngrey wren"],
+  ["written on", "kestrel and\n\ngrey wren"],
+  ["deleted", "grey wren"],
+  ["moved to the end", "grey wren\n\nkestrel"],
+] as const) {
+  test(`a second message handed back during a send goes in front of everything once the first was ${what}`, async (t) => {
+    const core = new Core();
+    core.sendAnswer = LATER;
+    await withPage(t, core, async (root) => {
+      const answered = await pressedWith(root, core, "heron");
+      await type(root, "grey wren");
+      await handBack(t, core, "kestrel");
+      await type(root, held);
+      await handBack(t, core, "plover");
+      assert.equal(boxText(root), `plover\n\n${held}`);
+      // A third one goes after the second, which is as it came.
+      await handBack(t, core, "dunnock");
+      assert.equal(boxText(root), `plover\n\ndunnock\n\n${held}`);
+      await answered();
+      assert.equal(boxText(root), `heron\n\nplover\n\ndunnock\n\n${held}`);
+    });
+  });
+}
+
+test("a message handed back during a send goes in front of the same words as one handed back during the send before", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    const first = await pressedWith(root, core, "heron");
+    await handBack(t, core, "kestrel");
+    await first();
+    const second = await pressedWith(root, core, "kestrel");
+    await type(root, "kestrel\n\ngrey wren");
+    await handBack(t, core, "plover");
+    assert.equal(boxText(root), "plover\n\nkestrel\n\ngrey wren");
+    await second();
+  });
+});
+
 test("the caret is at the end of a refused text that comes back into an empty box", async (t) => {
   const core = new Core();
   core.sendAnswer = LATER;

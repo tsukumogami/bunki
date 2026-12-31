@@ -6,7 +6,7 @@ import { useCutText } from "./CutText";
 import { Icon } from "./Icon";
 import { modifier } from "./keys";
 import { settles } from "./settle";
-import { Drafts, warningsWith, type Draft } from "./drafts";
+import { Drafts, warningsWith, type Draft, type PutIn } from "./drafts";
 import type { Held, Item, Mark } from "./types";
 
 // Notice is what the box shows about a send, on its way or answered.
@@ -152,16 +152,57 @@ const LINE_AFTER_MS = 500;
 
 // inFront puts text before what was typed since a send's press, a blank line
 // between, or alone into an empty box.
-function inFront(d: Draft, text: string): Pick<Draft, "text" | "ahead"> {
-  const joined = text === "" ? d.text : d.text.trim() === "" ? text : `${text}\n\n${d.text}`;
-  return { text: joined, ahead: (d.ahead ?? 0) + joined.length - d.text.length };
+function inFront(d: Draft, text: string): Partial<Draft> {
+  if (text === "") {
+    return {};
+  }
+  const joined = d.text.trim() === "" ? text : `${text}\n\n${d.text}`;
+  return { text: joined, putIn: { at: 0, length: joined.length - d.text.length } };
 }
 
 // handedBack is the box's text with that of a held message that came back. During a
 // send it goes in front of what was typed since the press, since the text being
-// sent may still come back before both.
+// sent may still come back before both, and after the messages that came back during
+// the same send. Once the person has changed those, their end can't be told from the
+// typed words, and it goes in front of them all.
 export function handedBack(d: Draft, text: string): Partial<Draft> {
-  return d.sending ? inFront(d, text) : { text: withText(d.text, text) };
+  if (!d.sending) {
+    return { text: withText(d.text, text) };
+  }
+  if (text === "") {
+    return {};
+  }
+  const back = d.onItsWay?.back;
+  const unchanged = back !== undefined && (d.text === back || d.text.startsWith(`${back}\n\n`));
+  const now = unchanged ? `${back}\n\n${text}` : text;
+  const typed = unchanged ? d.text.slice(back.length) : "";
+  return {
+    // A caret at the box's end stays at its end, also with nothing typed.
+    ...(unchanged ? { text: now + typed, putIn: { at: back.length + (typed === "" ? 0 : 2), length: text.length + 2 } } : inFront(d, text)),
+    ...(d.onItsWay === undefined ? {} : { onItsWay: { ...d.onItsWay, back: now } }),
+  };
+}
+
+// Caret is the field's caret or selection and where its text was scrolled to: top from
+// its beginning, under from its end. moved says the page put a text in before the caret,
+// so its words moved down.
+interface Caret {
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement["selectionDirection"];
+  top: number;
+  under: number;
+  moved: boolean;
+}
+
+// afterPut is the caret once the page has put a text in. What was before that place
+// stays, what was from there on moves. Of a selection on both sides only the later part
+// is kept, so that the next key can't take away the text that just came.
+function afterPut(c: Caret, put: PutIn): Caret {
+  if (c.start < put.at && c.end <= put.at) {
+    return c;
+  }
+  return { ...c, start: Math.max(c.start, put.at) + put.length, end: c.end + put.length, moved: true };
 }
 
 // pressed is the draft as its text goes out: the box is empty and takes the next
@@ -405,9 +446,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }, 0);
   };
   // A box that goes gets no word that its letter is done, so the texts that wait for
-  // it go into the draft now. Otherwise a refused one would wait for good, and its
-  // send would count as unanswered. The two marks are cleared for a box that's given
-  // another session: a letter begun in this one's field must not hold up the next.
+  // it go into the draft now. Otherwise a refused one would wait, and its send count
+  // as unanswered, until the person typed in this session's box again or left it. The
+  // app draws a new box for each session. The two marks are cleared for a box that
+  // would be given another one, whose first key they'd hold up.
   useEffect(
     () => () => {
       dead.current = false;
@@ -502,42 +544,39 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // selection stay with the words they were in: they're read as the draft changes,
   // before the field is drawn again, and put back right after. An empty field
   // has none to keep.
-  const drawn = useRef({ text, ahead: 0 });
-  const caret = useRef<{ start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"]; scrollTop: (area: HTMLTextAreaElement) => number } | null>(null);
-  useLayoutEffect(
-    () =>
-      drafts.subscribe(() => {
-        const area = field.current?.querySelectorAll("textarea")[0];
-        const d = drafts.get(taskId);
-        if (area === undefined || d.text === area.value || d.text === "" || drawn.current.text.trim() === "") {
-          caret.current = null;
-          return;
-        }
-        const by = (d.ahead ?? 0) - drawn.current.ahead;
-        const top = area.scrollTop;
-        const under = area.scrollHeight - top;
-        caret.current = {
-          start: area.selectionStart + by,
-          end: area.selectionEnd + by,
-          direction: area.selectionDirection,
-          // A text put in front moves the words down, one put after them doesn't.
-          scrollTop: (now) => (by === 0 ? top : now.scrollHeight - under),
-        };
-      }),
-    [drafts, taskId],
-  );
+  const drawn = useRef(text);
+  const caret = useRef<Caret | null>(null);
   useLayoutEffect(() => {
-    drawn.current = { text, ahead: drafts.get(taskId).ahead ?? 0 };
+    let seen = drafts.get(taskId).putIn;
+    return drafts.subscribe(() => {
+      const area = field.current?.querySelectorAll("textarea")[0];
+      const d = drafts.get(taskId);
+      const put = d.putIn === seen ? undefined : d.putIn;
+      seen = d.putIn;
+      if (area === undefined || d.text === area.value || d.text === "" || drawn.current.trim() === "") {
+        caret.current = null;
+        return;
+      }
+      // Two texts can come in before the field is drawn again, so the second goes on
+      // from where the first left the caret.
+      const { selectionStart: start, selectionEnd: end, selectionDirection: direction, scrollTop: top } = area;
+      const was = caret.current ?? { start, end, direction, top, under: area.scrollHeight - top, moved: false };
+      caret.current = put === undefined ? was : afterPut(was, put);
+    });
+  }, [drafts, taskId]);
+  useLayoutEffect(() => {
+    drawn.current = text;
     const area = field.current?.querySelectorAll("textarea")[0];
     const kept = caret.current;
     caret.current = null;
     if (area !== undefined && kept !== null) {
       area.setSelectionRange(kept.start, kept.end, kept.direction);
-      area.scrollTop = kept.scrollTop(area);
+      area.scrollTop = kept.moved ? area.scrollHeight - kept.under : kept.top;
     }
   }, [drafts, taskId, text]);
 
-  // During a send the box is empty, but the line that says so is still wanted.
+  // The box can be empty during a send, while the line that says "Sending" and the
+  // text is still wanted.
   if (gone && text === "" && !sending) {
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;

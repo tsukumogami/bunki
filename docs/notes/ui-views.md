@@ -1246,11 +1246,19 @@ texts decides what's in the box: a message that was delivered or held changes no
 (`answered` in `MessageBox.tsx`). Any other answer, a refused credential too, puts the sent text in front of what was typed
 since, a blank line between, or alone into an empty box or one that holds only white
 space. A held message handed back during the send goes in front of the typed text as
-well (`handedBack`), so the order is the failed text, the handed-back one, the typed one.
-When its text comes only after the send failed, it goes to the end, as at any other time.
+well (`handedBack`), and one that comes back later in the same send goes after the earlier
+ones. So the order is the failed text, the handed-back ones as they came, the typed one.
+`onItsWay.back` holds the handed-back ones for that, until the answer. It's compared with
+the start of the box: when the person has changed or deleted them meanwhile, their end can't
+be told from the typed words any more, and the next one goes in front of everything.
+When a text comes only after the send failed, it goes to the end, as at any other time.
 Nothing else is sent before the answer: Enter and the arrow do nothing and the words stay.
-The caret and a selection stay with their words, since the draft counts the characters
-put in front (`ahead`). While an input method or a dead key composes a letter, a text that
+
+The caret and a selection stay with their words, since the draft says where a text was put
+in and how long it is (`putIn`): what was before that place stays, what was from there on
+moves with its words, and so does the place a long text is scrolled to. A caret at the end
+of the box stays at the end. Of a selection that has the new text come into its middle, only
+the later part stays selected, or the next key would take that text away. While an input method or a dead key composes a letter, a text that
 comes back waits (`whenComposed` in `drafts.ts`), and the send counts as unanswered until
 it's in.
 
@@ -1260,7 +1268,7 @@ puts its own there. A warning that the message may have arrived is the
 exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
 refusal or handed-back message with `may_have_arrived`. It goes with
 the text through Send, shows during the whole send, also when the person empties the box
-meanwhile, and stands above the next refusal, because that refusal's "wasn't sent" is only
+meanwhile, and its short line stands above the next refusal, because that refusal's "wasn't sent" is only
 about the last try. When both say the same sentence, only the last one shows. When the
 text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
 comes back with it when the person withdraws the message or niwa refuses it.
@@ -1271,7 +1279,7 @@ didn't see, only the same text held again brings it back. Emptying the box drops
 only the warnings in the box, not a held text's. Both kinds go, as every draft
 does, when the page is loaded again: a message held before that comes back
 without its warning.
-After emptying the box nothing on the page says so any more, though niwa's
+After emptying the box, unless a send is under way, nothing on the page says so any more, though niwa's
 `wake-unconfirmed` can mean the message still arrives when the session next
 starts. Answers write to the draft of the session they were asked
 for, whichever is open; `ui/test/drafts.test.tsx` covers that. Notices about a

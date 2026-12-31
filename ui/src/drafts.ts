@@ -10,11 +10,10 @@ export interface Draft {
   // isn't in text: the box is empty after the press, and what it holds from then
   // on was typed since, or came back, whatever its words are.
   onItsWay?: OnItsWay | undefined;
-  // ahead counts the characters the page has put in front of what was typed
-  // during a send, so the box can keep the caret with its words. It adds up over
-  // all sends and is never set back: only how much it grew since the box was last
-  // drawn says anything.
-  ahead?: number | undefined;
+  // putIn is where the page last put a text in, in front of words the box held,
+  // so the box can keep the caret with its words. It's a new object each time, and
+  // stays until the next one.
+  putIn?: PutIn | undefined;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person
   // doesn't send again unawares something niwa may already have. Two messages
@@ -36,6 +35,16 @@ export interface OnItsWay {
   warnings: readonly Notice[];
   // late says the answer takes so long that a line shows the text meanwhile.
   late: boolean;
+  // back is the held messages handed back during this send, in the order they came
+  // and as the box got them, so the next one goes after them (handedBack).
+  back?: string | undefined;
+}
+
+// PutIn is a text the page put into the box: length characters, from the place at
+// of the text the box held before.
+export interface PutIn {
+  at: number;
+  length: number;
 }
 
 // HeldWarning is a warning and the held text it's about, as it was sent.
