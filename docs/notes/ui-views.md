@@ -1164,8 +1164,13 @@ when the card or anything around it changes size (a font that arrives), once all
 the fonts are there, when the page is scrolled, and as each press begins. A
 press that's under way as the card moves is dropped too: the focus it brought to
 the button goes back to the text field it came from, or to nothing when it came
-from anywhere else, unless a key was pressed on the card meanwhile. A key's
-press leaves the focus alone. The card remembers for each press whether it was
+from anywhere else, so that a space or Enter typed next answers nothing. Another
+key or a second pointer pressed on the card meanwhile, such as Shift or a finger,
+changes nothing about that. The card gives back only a focus that a press still
+held brought, so it leaves it alone where the person put it on the button
+themselves before the press, where an arrow key moved it on to another choice,
+and where a key was typed in the question's answer field. A press made by key
+moves no focus. The card remembers for each press whether it was
 too early, and looks up the one a click came from by the click's `pointerId`,
 which is below zero when Enter, a space or a script made it, so whatever else is
 pressed meanwhile doesn't let a held press through. A space is the exception:
