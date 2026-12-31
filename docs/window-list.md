@@ -1547,6 +1547,7 @@ them. A letter being put together by an input method or a dead key is finished f
 - test: `ui/test/drafts.test.tsx` "as a second message is handed back during a send, ${where}" e11a6eae34f9
 - test: `ui/test/drafts.test.tsx` "a second message handed back during a send goes in front of everything once the first was ${what}" 44113b73531f
 - test: `ui/test/drafts.test.tsx` "while a letter is being composed with ${how} the texts that come back wait, and Enter sends nothing" 303f5adee1c0
+- test: `ui/test/drafts.test.tsx` "a withdrawn message that's back while a letter is being composed with ${how} waits for the letter" 6355ce1e77af
 - test: `ui/test/drafts.test.tsx` "a key let go while a letter is still being composed with ${how} brings no text into the box" 1a8dda7a0716
 - test: `ui/test/drafts.test.tsx` "a text handed back after a dead key's empty field went with its session comes in at once" 16a8c31de6c5
 - test: `ui/test/drafts.test.tsx` "a text that waits for a dead key's letter comes back when the session is gone and its empty field with it" 02c7301d1ee3

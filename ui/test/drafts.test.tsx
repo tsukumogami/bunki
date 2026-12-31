@@ -1215,6 +1215,37 @@ for (const [how, start, end] of [
   });
 }
 
+// The click on Withdraw takes the focus out of the field, so the letter is one begun
+// after it, before the message is back.
+for (const [how, start, end] of [
+  ["an input method", new FakeEvent("compositionstart"), [new FakeEvent("compositionend")]],
+  ["a dead key", new FakeEvent("keydown", { key: "Dead" }), [new FakeEvent("keydown", { key: "e" }), new FakeEvent("keyup", { key: "e" })]],
+] as const) {
+  test(`a withdrawn message that's back while a letter is being composed with ${how} waits for the letter`, async (t) => {
+    const core = new Core();
+    core.hold("a", message("waiting", "kestrel"));
+    const late = heldUp();
+    core.takeOut = late.until;
+    await withPage(t, core, async (root) => {
+      await open(root, "a");
+      await type(root, "wren");
+      const el = likeAField(root, 2, 2);
+      await withdraw(root);
+      await dispatch(box(root), start);
+      await late.answer();
+      await moment();
+      assert.equal(boxText(root), "wren", "the letter was broken off");
+      assert.deepEqual([el.selectionStart, el.selectionEnd], [2, 2]);
+      for (const event of end) {
+        await dispatch(box(root), event);
+      }
+      await moment();
+      assert.equal(boxText(root), "wren\n\nkestrel");
+      assert.deepEqual([el.selectionStart, el.selectionEnd], [2, 2]);
+    });
+  });
+}
+
 for (const [how, start, letGo] of [
   ["an input method", new FakeEvent("compositionstart"), new FakeEvent("keyup", { key: "w" })],
   ["a dead key", new FakeEvent("keydown", { key: "Dead" }), new FakeEvent("keyup", { key: "Dead" })],
