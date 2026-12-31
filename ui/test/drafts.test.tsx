@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
-import { App, POLL_MS } from "../src/App";
+import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { Drafts } from "../src/drafts";
 import { MAY_HAVE_ARRIVED, MessageBox } from "../src/MessageBox";
 import type { Held, TaskEntry, TaskList as TaskListDoc } from "../src/types";
@@ -1024,7 +1024,7 @@ async function handBack(t: TestContext, core: Core, text: string): Promise<void>
 
 for (const [how, answer, sent] of [["delivered", ANSWERS.sent, ""], ["refused", LATER, "heron\n\n"]] as const) {
   for (const [what, typed, after] of [["words typed meanwhile", "grey wren", "\n\ngrey wren"], ["nothing typed", "", ""]] as const) {
-    test(`two messages handed back during a send that's ${how}, with ${what}, stand in the order they came back`, async (t) => {
+    test(`three messages handed back during a send that's ${how}, with ${what}, stand in the order they came back`, async (t) => {
       const core = new Core();
       core.sendAnswer = answer;
       await withPage(t, core, async (root) => {
@@ -1036,8 +1036,10 @@ for (const [how, answer, sent] of [["delivered", ANSWERS.sent, ""], ["refused", 
         assert.equal(boxText(root), `kestrel${after}`);
         await handBack(t, core, "plover");
         assert.equal(boxText(root), `kestrel\n\nplover${after}`);
+        await handBack(t, core, "dunnock");
+        assert.equal(boxText(root), `kestrel\n\nplover\n\ndunnock${after}`);
         await answered();
-        assert.equal(boxText(root), `${sent}kestrel\n\nplover${after}`);
+        assert.equal(boxText(root), `${sent}kestrel\n\nplover\n\ndunnock${after}`);
       });
     });
   }
@@ -1532,4 +1534,168 @@ test("a refused text that waits for a composed letter has its line too, so it's 
     assert.equal(boxText(root), "heron");
     assert.equal(shows(root, "Sending: heron"), 0);
   }, undefined, CLOCK);
+});
+
+test("the line that says what's being sent stands over the field, and so does the one that it was sent", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    // over checks that the notes stand before the field, and returns what they say.
+    const over = () => {
+      const parts = (form(root).childNodes as FakeElement[]).filter((e) => e.hasClass("message-notes") || e.hasClass("message-field"));
+      assert.deepEqual(parts.map((e) => e.hasClass("message-notes")), [true, false]);
+      return parts[0]?.textContent;
+    };
+    const answered = await pressedWith(root, core, "heron");
+    assert.equal(over(), "");
+    await pass(t, 500);
+    assert.equal(over(), "Sending: heron");
+    await answered();
+    assert.equal(over(), "Sent: heron");
+  }, undefined, CLOCK);
+});
+
+for (const [how, answer, back] of [["delivered", ANSWERS.sent, ""], ["refused", LATER, "heron"]] as const) {
+  for (const [what, typed] of [["words typed meanwhile", "wren"], ["nothing typed", ""]] as const) {
+    test(`a session marked gone during a send that's then ${how}, with ${what}, says so and loses no words`, async (t) => {
+      const core = new Core();
+      core.sendAnswer = answer;
+      await withPage(t, core, async (root) => {
+        const answered = await pressedWith(root, core, "heron");
+        if (typed !== "") {
+          await type(root, typed);
+        }
+        await pass(t, 500);
+        core.marks = { a: "gone" };
+        await poll(t);
+        assert.equal(boxText(root), typed);
+        assert.equal(box(root)?.hasAttribute("readonly"), true);
+        assert.equal(shows(root, SESSION_GONE), 1);
+        assert.equal(shows(root, "Sending: heron"), 1);
+        await answered();
+        const left = [back, typed].filter((s) => s !== "").join("\n\n");
+        if (left === "") {
+          assert.equal(box(root), undefined, "nothing is left to copy");
+          assert.deepEqual(elements(root).filter((e) => e.hasClass("cannot-message")).map((e) => e.textContent), [SESSION_GONE]);
+          return;
+        }
+        assert.equal(boxText(root), left);
+        assert.equal(shows(root, SESSION_GONE), 1);
+        assert.equal(shows(root, "Sending:"), 0);
+        assert.equal(shows(root, LATER.sentence), back === "" ? 0 : 1);
+      }, undefined, CLOCK);
+    });
+  }
+}
+
+test("the warning that a text may have arrived stays in sight while it's sent again, whatever is typed, until it's delivered", async (t) => {
+  const core = new Core();
+  core.sendAnswer = MAYBE;
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    await send(root);
+    core.sendAnswer = { result: "delivered" };
+    const answered = await pressedWith(root, core, "heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+    await type(root, "wren");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+    await type(root, "");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+    await answered();
+    assert.equal(shows(root, MAYBE.sentence), 0);
+  });
+});
+
+for (const [how, status, answer, why] of [
+  ["nobody could read", 200, { result: "unreadable" }, "bunki couldn't read niwa's answer."],
+  ["says it wasn't sent", 404, {}, "bunki didn't send this message."],
+] as const) {
+  test(`after an answer that ${how} the text is back in front of what was typed since, with why`, async (t) => {
+    const core = new Core();
+    const answers = core.fetch;
+    Object.assign(core, {
+      fetch: async (...asked: Parameters<Fetch>) => {
+        const given = await answers(...asked);
+        return asked[1]?.method === "POST" ? reply(status, answer) : given;
+      },
+    });
+    await withPage(t, core, async (root) => {
+      const answered = await pressedWith(root, core, "heron");
+      await type(root, "wren");
+      assert.equal(shows(root, why), 0);
+      await answered();
+      assert.equal(boxText(root), "heron\n\nwren");
+      assert.equal(shows(root, why), 1);
+      await enter(root);
+      assert.deepEqual(core.sent, ["a: heron", "a: heron\n\nwren"]);
+    });
+  });
+}
+
+const THREE = ["kestrel", "plover", "dunnock"];
+
+test("three messages handed back while a letter is being composed come in together, in their order, and the caret stays with its words", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "heron");
+    await type(root, "wren");
+    const el = likeAField(root, 2, 2);
+    await dispatch(box(root), new FakeEvent("compositionstart"));
+    for (const text of THREE) {
+      await handBack(t, core, text);
+    }
+    await answered();
+    await moment();
+    assert.equal(boxText(root), "wren");
+    await dispatch(box(root), new FakeEvent("compositionend"));
+    await moment();
+    const before = `heron\n\n${THREE.join("\n\n")}\n\n`;
+    assert.equal(boxText(root), `${before}wren`);
+    assert.deepEqual([el.selectionStart, el.selectionEnd], [before.length + 2, before.length + 2]);
+  });
+});
+
+test("three messages that may have arrived, handed back during a send, each keep their warning as they're sent on together", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    const answered = await pressedWith(root, core, "heron");
+    for (const text of THREE) {
+      core.hold("a", message("returned", text, { reason: "unreadable", sentence: `The ${text} may have arrived.`, may_have_arrived: true }));
+      await poll(t);
+    }
+    const warned = () => THREE.map((text) => shows(root, `The ${text} may have arrived.`));
+    assert.deepEqual(warned(), [1, 1, 1]);
+    await answered();
+    assert.deepEqual(warned(), [1, 1, 1]);
+    core.sendAnswer = LATER;
+    const second = await pressedWith(root, core, THREE.join("\n\n"));
+    assert.deepEqual(warned(), [1, 1, 1], "during the send");
+    await second();
+    assert.deepEqual(warned(), [1, 1, 1], "after the refusal");
+    core.sendAnswer = { result: "delivered" };
+    await send(root);
+    assert.deepEqual(warned(), [0, 0, 0]);
+  });
+});
+
+test("three texts that may have arrived and were then held each bring their warning back as they're withdrawn together", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    const warned = () => THREE.map((text) => shows(root, `The ${text} may have arrived.`));
+    for (const text of THREE) {
+      core.sendAnswer = { ...MAYBE, sentence: `The ${text} may have arrived.` };
+      await type(root, text);
+      await send(root);
+      core.sendAnswer = { result: "held" };
+      await send(root);
+      assert.deepEqual(warned(), [0, 0, 0]);
+    }
+    core.hold("a", message("waiting", THREE.join("\n\n")));
+    await poll(t);
+    await withdraw(root);
+    assert.equal(boxText(root), THREE.join("\n\n"));
+    assert.deepEqual(warned(), [1, 1, 1]);
+  });
 });

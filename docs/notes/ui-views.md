@@ -1250,7 +1250,8 @@ well (`handedBack`), and one that comes back later in the same send goes after t
 ones. So the order is the failed text, the handed-back ones as they came, the typed one.
 `onItsWay.back` holds the handed-back ones for that, until the answer. It's compared with
 the start of the box: when the person has changed or deleted them meanwhile, their end can't
-be told from the typed words any more, and the next one goes in front of everything.
+be told from the typed words any more, so the next one goes in front of everything, and `back`
+starts again with it.
 When a text comes only after the send failed, it goes to the end, as at any other time.
 The box sends nothing else before the answer: Enter and the arrow do nothing and the words stay.
 

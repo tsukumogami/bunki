@@ -35,8 +35,9 @@ export interface OnItsWay {
   warnings: readonly Notice[];
   // late says the answer takes so long that a line shows the text meanwhile.
   late: boolean;
-  // back is the held messages handed back during this send, in the order they came
-  // and as the box got them, so the next one goes after them (handedBack).
+  // back is the start of the box as the held messages that came back during this
+  // send left it, so the next one goes after them. Once the person has changed
+  // that, it starts again with the next one (handedBack).
   back?: string | undefined;
 }
 

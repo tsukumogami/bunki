@@ -1368,6 +1368,7 @@ and last the whole warning that it may have arrived.
 - test: `ui/test/settle.test.tsx` "the arrow takes ${how} at once in a session just opened" 7a55432ce0c4
 - test: `ui/test/settle.test.tsx` "the arrow takes a click right after ${what}" c92417053b47
 - test: `ui/test/drafts.test.tsx` "at the press the box is empty, and a line comes that says what's being sent, until the answer" 954357bdd408
+- test: `ui/test/drafts.test.tsx` "the line that says what's being sent stands over the field, and so does the one that it was sent" b5af2532be74
 - test: `ui/test/drafts.test.tsx` "Enter twice sends once, and Enter during a send sends nothing and keeps the words" b80620fb615c
 - test: `ui/test/drafts.test.tsx` "a send with the focus on the arrow puts it in the field, once" 18be3edbd15c
 - test: `ui/test/drafts.test.tsx` "a press on the arrow while it's off goes to the field, and its hover text stays" 20b74498f9af
@@ -1492,6 +1493,9 @@ back.
 - test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" 0fe38d5e960d
 - test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" e3118d64f8fa
 - test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" af72b39ecf92
+- test: `ui/test/drafts.test.tsx` "a session marked gone during a send that's then ${how}, with ${what}, says so and loses no words" 10c7a0e6dfbd
+- test: `ui/test/drafts.test.tsx` "after an answer that ${how} the text is back in front of what was typed since, with why" 8756f720619a
+- test: `ui/test/drafts.test.tsx` "the warning that a text may have arrived stays in sight while it's sent again, whatever is typed, until it's delivered" 77cbe8c8d646
 - test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" de9420ad2160
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the text and both ways to send it, for a retry" 6fc261c60c18
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence over the field and no Send, and its held message can still be withdrawn" 98149563307f
@@ -1528,7 +1532,9 @@ them. A letter being put together by an input method or a dead key is finished f
 - test: `ui/test/drafts.test.tsx` "a held message with the same words that comes back during a send stays in the box once the send is ${how}" d4946e6f1f46
 - test: `ui/test/drafts.test.tsx` "a send that needs a sign-in puts the text back in front of what was typed since" d341db66c54a
 - test: `ui/test/drafts.test.tsx` "the ${what} stays with its words as a refused text comes back in front of them" e3173fd6108d
-- test: `ui/test/drafts.test.tsx` "two messages handed back during a send that's ${how}, with ${what}, stand in the order they came back" ea5e86996294
+- test: `ui/test/drafts.test.tsx` "three messages handed back during a send that's ${how}, with ${what}, stand in the order they came back" 084c7b7ad87b
+- test: `ui/test/drafts.test.tsx` "three messages handed back while a letter is being composed come in together, in their order, and the caret stays with its words" 6c31eaaebf01
+- test: `ui/test/drafts.test.tsx` "three messages that may have arrived, handed back during a send, each keep their warning as they're sent on together" 829256855554
 - test: `ui/test/drafts.test.tsx` "as a second message is handed back during a send, ${where}" e11a6eae34f9
 - test: `ui/test/drafts.test.tsx` "a second message handed back during a send goes in front of everything once the first was ${what}" 44113b73531f
 - test: `ui/test/drafts.test.tsx` "while a letter is being composed with ${how} the texts that come back wait, and Enter sends nothing" 303f5adee1c0
