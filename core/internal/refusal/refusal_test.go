@@ -8,8 +8,8 @@ import (
 
 // documented are the reason words niwa v0.49.0 documents for dispatch and
 // retask refusals, copy-kept from v0.71.0, the five around the hand-over as
-// v0.73.0 gives them, and bunki's own, each with the sentence the page shows
-// for it.
+// v0.73.0 gives them, session-unplaced (tsukumogami/niwa#2253), and bunki's own,
+// each with the sentence the page shows for it.
 var documented = []struct{ word, sentence string }{
 	{"not-in-workspace", "niwa couldn't tell which workspace this belongs to."},
 	{"environment-unusable", "niwa can't use the tool search path bunki passed it."},
@@ -34,6 +34,7 @@ var documented = []struct{ word, sentence string }{
 	{"copy-kept", "niwa reported that it stopped a copy of this session and kept its files, so bunki can't tell whether your message arrived. Look at the conversation before sending it again."},
 	{"wake-unconfirmed", "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first."},
 	{"woke-with-drift", "This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again."},
+	{"session-unplaced", "niwa couldn't tell which session got your message. It may have arrived, and two sessions may now be working on it. Look at both before sending it again."},
 	{"stop-failed", "niwa couldn't confirm that this session stopped, so it didn't give it your message. The message wasn't sent, and the session may be stopped."},
 	{"settle-timeout", "This session took too long to stop, so niwa didn't give it your message. The message wasn't sent, and the session may be stopped."},
 	{"stray-session", "Another session is using this session's niwa instance, so your message wasn't sent."},
@@ -95,9 +96,9 @@ func TestGoneWords(t *testing.T) {
 	}
 }
 
-// bunki treats the three copy words, wake-unconfirmed and woke-with-drift as
-// leaving it open whether the message arrived. Only the copy words lose niwa's
-// detail.
+// bunki treats the three copy words, wake-unconfirmed, woke-with-drift and
+// session-unplaced as leaving it open whether the message arrived. Only the copy
+// words lose niwa's detail.
 func TestUnsureWordsLoseNiwasDetail(t *testing.T) {
 	const detail = "a person stops and removes it in Claude Code"
 	words := []string{"made-up-reason", ""}
@@ -109,7 +110,7 @@ func TestUnsureWordsLoseNiwasDetail(t *testing.T) {
 		if word == "copy-left" || word == "copy-started" || word == "copy-kept" {
 			unsure, want = true, ""
 		}
-		if word == "wake-unconfirmed" || word == "woke-with-drift" {
+		if word == "wake-unconfirmed" || word == "woke-with-drift" || word == "session-unplaced" {
 			unsure = true
 		}
 		if Unsure(word) != unsure {

@@ -22,7 +22,8 @@ const (
 // arrived says that niwa may have handed the message over. The details are
 // niwa's own, from internal/cli/testdata/retask_flagless in niwa, but for the
 // saved message's, which niwa has no golden file for: that one follows
-// internal/cli/retask.go.
+// internal/cli/retask.go. session-unplaced's is made up, since niwa printed the
+// word in no release yet when it was added here (tsukumogami/niwa#2253).
 var handOverRefusals = []struct {
 	name, word, detail, sentence string
 	arrived                      bool
@@ -41,6 +42,11 @@ var handOverRefusals = []struct {
 		"woke-with-drift", "woke-with-drift",
 		"the wake continued session 11111111-2222-4333-8444-555555555555, but the options Claude Code saved for it afterwards differ from its launch record at --permission-mode (the saved value isn't the recorded one), so retask stopped it again. Dispatch the work again." + niwaMayHaveActed,
 		"This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again.", true,
+	},
+	{
+		"session-unplaced", "session-unplaced",
+		"retask woke session 11111111-2222-4333-8444-555555555555 and found session 22222222 beside it, and can't tell which of them took the task." + niwaMayHaveActed,
+		"niwa couldn't tell which session got your message. It may have arrived, and two sessions may now be working on it. Look at both before sending it again.", true,
 	},
 	{
 		"stop-failed", "stop-failed",
