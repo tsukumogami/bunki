@@ -284,6 +284,7 @@ minimize, maximize, restore or close it. It gets no smaller than 720 by 680 pixe
 window keeps the size and place it's left at for the next time it opens.
 
 - test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" cb1ffb62538d
+- test: `desktop/test/installed.test.mjs` "the window can't be dragged narrower or lower than the app's smallest size" 302e231d7da5
 
 ### window-comes-back-in-place
 
