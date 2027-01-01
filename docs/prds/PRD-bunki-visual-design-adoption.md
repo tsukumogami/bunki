@@ -179,6 +179,9 @@ window. Four more terms:
   pixels) as tokens and takes its spacing and corner radii from them. Type
   sizes follow the design's scale: body 14 on a 22 line, rail rows 13.5 on
   20, mark words 12.5 on 16, band headings 12 on 16, titles 22 on 30.
+  Changed since by [PRD-window-rail](PRD-window-rail.md) (R22): the interface
+  is set in the system's own typeface, Zen Kaku Gothic New is no longer
+  bundled, Shippori Mincho B1 is on the wordmark alone, and the sizes are new.
 - **R4. Bundled typefaces.** The typeface files ship inside the page that
   bunki-core embeds and are served from the page's own origin. The page
   makes no request to any other origin, for fonts or anything else. The
@@ -405,7 +408,8 @@ Look:
 - [ ] AC4 (R3, R4). In the packaged app with the network off, the computed
   font of the wordmark resolves to Shippori Mincho B1, of a rail row's
   name to Zen Kaku Gothic New, and of a row's age to M PLUS 1 Code, and
-  `document.fonts.check` is true for each at the weights R3 lists.
+  `document.fonts.check` is true for each at the weights R3 lists. (Since
+  PRD-window-rail, the row's name is in the system's typeface.)
 - [ ] AC5 (R4). Loading the page and opening a session, the home view and
   the new-session form, the browser records no request to an origin other
   than bunki-core's.
