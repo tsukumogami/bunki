@@ -67,9 +67,15 @@ const LONG_ITEMS = 40;
 const LONG_ITEM_CHARS = 400_000;
 const ADDED_CHARS = 4_000_000;
 
+// The sessions, by the id Claude Code has for each: its records go by that one.
 const QUIET_SESSION = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b"; // the fixture's
 const BUSY_SESSION = "d1e2f3a4-0b1c-4d2e-8f3a-5b6c7d8e9f0a";
 const NEW_SESSION = "e2f3a4b5-1c2d-4e3f-9a4b-6c7d8e9f0a1b";
+
+// The same by niwa's dispatch id, which is how the page and the feed name them.
+const QUIET = "dispatch-fix-report"; // the fixture's
+const BUSY = "dispatch-long-session";
+const NEW = "dispatch-new-session";
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const say = (line) => console.log(`feed worker: ${line}`);
@@ -130,10 +136,10 @@ function writeExec(path, body) {
 }
 
 /** A row of niwa's listing. */
-function row(id, name, workspace, instance) {
+function row(dispatch, id, name, workspace, instance) {
   return {
     session: {
-      dispatch_id: `f0e1d2c3-b4a5-4968-8776-${id.slice(-12)}`,
+      dispatch_id: dispatch,
       session_id: id,
       short_id: id.slice(0, 8),
       session_name: name,
@@ -178,8 +184,9 @@ function setUp(work) {
   mkdirSync(busy.instance, { recursive: true });
   const listing = join(layout.NiwaDir, "stdout.txt");
   changeJSON(listing, (doc) => {
+    assert.equal(doc.sessions.find((s) => s.session.session_id === QUIET_SESSION)?.session.dispatch_id, QUIET, "the fixture's session has another dispatch id");
     doc.workspaces.push({ root: busy.workspace, names: ["other"], state: "ok" });
-    doc.sessions.push(row(BUSY_SESSION, "long-session", busy.workspace, busy.instance));
+    doc.sessions.push(row(BUSY, BUSY_SESSION, "long-session", busy.workspace, busy.instance));
   });
   changeJSON(join(layout.NiwaDir, "workspace.stdout.txt"), (doc) => {
     doc.workspaces.push({ name: "other", root: busy.workspace, state: "ok", instances: 1, repos: 1 });
@@ -219,7 +226,7 @@ function setUp(work) {
   };
   /** Has niwa list one more session in the quiet window's workspace, and leaves the sign niwa leaves. */
   const addSession = () => {
-    changeJSON(listing, (doc) => doc.sessions.push(row(NEW_SESSION, "new-session", quiet.workspace, quiet.instance)));
+    changeJSON(listing, (doc) => doc.sessions.push(row(NEW, NEW_SESSION, "new-session", quiet.workspace, quiet.instance)));
     const signs = join(quiet.workspace, ".niwa", "sessions");
     mkdirSync(signs, { recursive: true });
     writeFileSync(join(signs, `${NEW_SESSION}.json`), JSON.stringify({ session_id: NEW_SESSION, instance_path: quiet.instance, label: "new-session" }));
@@ -391,6 +398,7 @@ function watchWorkers(port) {
     watched.set(target.id, socket);
     let enabled = false;
     const mine = new Map();
+    const paths = new Map();
     socket.addEventListener("message", (event) => {
       const { id, method, params } = JSON.parse(event.data);
       if (id === 1) {
@@ -404,10 +412,12 @@ function watchWorkers(port) {
       } else if ((method === "Network.loadingFinished" || method === "Network.loadingFailed") && mine.has(params.requestId)) {
         mine.get(params.requestId).ended = true;
       }
-      if (method === "Network.responseReceived") {
-        answers.push(`${new URL(params.response.url).pathname.replace(/\/feed\/.*\//, "/feed/.../")} ${params.response.status}`);
+      if (method === "Network.requestWillBeSent") {
+        paths.set(params.requestId, new URL(params.request.url).pathname.replace(/\/feed\/.*\//, "/feed/.../"));
+      } else if (method === "Network.responseReceived") {
+        answers.push(`${paths.get(params.requestId)} ${params.response.status}`);
       } else if (method === "Network.loadingFailed") {
-        answers.push(`a request failed: ${params.errorText}`);
+        answers.push(`${paths.get(params.requestId)} ${params.errorText}${params.canceled ? " (canceled)" : ""}`);
       }
     });
     await until("a DevTools connection to the worker", 10_000, () => socket.readyState === WebSocket.OPEN);
@@ -529,11 +539,11 @@ async function bothJoin(app, home, built) {
   }
   await app.quiet.evaluate(startWorker);
   await app.workers.watchNew();
-  await app.quiet.evaluate(startClient, { shown: { workspace: home.quiet.workspace, open: QUIET_SESSION } });
+  await app.quiet.evaluate(startClient, { shown: { workspace: home.quiet.workspace, open: QUIET } });
   await app.busy.evaluate(startClient, { shown: { workspace: home.busy.workspace } });
   for (const [name, page, own, other] of [
-    ["quiet", app.quiet, QUIET_SESSION, BUSY_SESSION],
-    ["busy", app.busy, BUSY_SESSION, QUIET_SESSION],
+    ["quiet", app.quiet, QUIET, BUSY],
+    ["busy", app.busy, BUSY, QUIET],
   ]) {
     const seen = await until(`the ${name} window's session comes over the feed`, 15_000, async () => {
       const got = await page.evaluate(readClient);
@@ -612,16 +622,16 @@ async function check(program, home, built) {
   // A new session reaches the window whose workspace it's in, and only that.
   const addedAt = Date.now();
   home.addSession();
-  const came = await until("the new session comes to its window", 15_000, async () => (await app.quiet.evaluate(readClient)).sessions[NEW_SESSION]);
+  const came = await until("the new session comes to its window", 15_000, async () => (await app.quiet.evaluate(readClient)).sessions[NEW]);
   say(`a new session came after ${came - addedAt} ms`);
   assert.ok(came - addedAt <= SESSION_LIMIT_MS, `a new session took ${came - addedAt} ms`);
-  assert.equal((await app.busy.evaluate(readClient)).sessions[NEW_SESSION], undefined, "the new session came to the other workspace's window");
+  assert.equal((await app.busy.evaluate(readClient)).sessions[NEW], undefined, "the new session came to the other workspace's window");
   const before = await timeChange(app, home, "Before the busy minute");
   say(`with both windows at rest a change came after ${before} ms`);
 
   // The busy minute.
   const started = Date.now();
-  const done = app.busy.evaluate(stayBusy, { shown: { workspace: home.busy.workspace, open: BUSY_SESSION }, rounds: ROUNDS, busy: BUSY_MS, free: FREE_MS });
+  const done = app.busy.evaluate(stayBusy, { shown: { workspace: home.busy.workspace, open: BUSY }, rounds: ROUNDS, busy: BUSY_MS, free: FREE_MS });
   // Awaited below; a failure of it meanwhile isn't an unhandled one.
   done.catch(() => {});
   const round = BUSY_MS + FREE_MS;
@@ -665,7 +675,7 @@ async function check(program, home, built) {
   await app.busy.evaluate(startWorker, ownName);
   await app.workers.watchNew();
   await app.busy.evaluate(startClient, { shown: { workspace: home.busy.workspace }, ownName });
-  await until("the window's own worker brings its session", 15_000, async () => (await app.busy.evaluate(readClient)).sessions[BUSY_SESSION]);
+  await until("the window's own worker brings its session", 15_000, async () => (await app.busy.evaluate(readClient)).sessions[BUSY]);
   const two = await app.faults();
   assert.deepEqual(two, ["2 shared workers", "2 feed requests by workers"], "a worker for each window wasn't noticed");
   say(`with a worker for each window the check says: ${two.join(", ")}`);
@@ -673,9 +683,9 @@ async function check(program, home, built) {
   // And the busy window reading the feed itself, which loses it.
   await app.busy.evaluate(() => globalThis.feedSeen.client.close());
   await app.busy.evaluate(startClient, { shown: { workspace: home.busy.workspace }, alone: true });
-  await until("the window's own reading brings its session", 15_000, async () => (await app.busy.evaluate(readClient)).sessions[BUSY_SESSION]);
+  await until("the window's own reading brings its session", 15_000, async () => (await app.busy.evaluate(readClient)).sessions[BUSY]);
   assert.equal((await app.busy.evaluate(readClient)).asked, 1, "the window lost its feed before it was busy");
-  await app.busy.evaluate(stayBusy, { shown: { workspace: home.busy.workspace, open: BUSY_SESSION }, rounds: 1, busy: BUSY_MS, free: FREE_MS });
+  await app.busy.evaluate(stayBusy, { shown: { workspace: home.busy.workspace, open: BUSY }, rounds: 1, busy: BUSY_MS, free: FREE_MS });
   await until("a busy window that reads the feed itself loses it and asks again", 20_000, async () => (await app.busy.evaluate(readClient)).asked >= 2);
   const alone = await app.faults();
   assert.ok(alone.some((f) => f.endsWith("by the windows themselves")), `a window that reads the feed itself wasn't noticed: ${alone}`);
