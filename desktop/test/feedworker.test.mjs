@@ -603,12 +603,12 @@ test("two windows of the packaged app share one worker and one feed, a busy one 
 });
 
 async function check(program, home, built) {
-  // The long conversation's texts, by how each starts.
+  // How long each text of the long conversation is, by its start as the page keeps it.
   const long = new Map();
   const addLong = (chars) => {
-    const start = `Long item ${String(long.size + 1).padStart(2, "0")}`;
-    long.set(start, chars);
-    home.write(home.busy, longText(start, chars));
+    const text = longText(`Long item ${String(long.size + 1).padStart(2, "0")}`, chars);
+    long.set(text.slice(0, 40).trim(), chars);
+    home.write(home.busy, text);
   };
   for (let i = 0; i < LONG_ITEMS; i++) {
     addLong(LONG_ITEM_CHARS);
@@ -655,7 +655,8 @@ async function check(program, home, built) {
     const got = await app.busy.evaluate(readClient);
     return got.lengths?.length === long.size && got;
   });
-  const first = busy.texts["Long item 01"];
+  const first = busy.texts[[...long.keys()][0]];
+  assert.ok(first !== undefined, "the busy window wasn't given the long conversation's first item");
   say(`the long conversation came to the busy window ${first - rounds[0].from} ms after it was opened`);
   assert.equal(long.size, LONG_ITEMS + ROUNDS - 1, "the test added too few long items");
   assert.deepEqual(busy.lengths, [...long], "the busy window doesn't hold the conversation as it was written");
