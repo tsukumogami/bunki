@@ -377,6 +377,13 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       if (from === null || on === null || on === from || !place.contains(on) || !pressed(on)) {
         return;
       }
+      // Moving the focus would end a selection the person is making in the
+      // card's words. The focus is then on what holds the words, which takes it
+      // from a press but not from Tab, and where no key answers.
+      const chosen = on.getAttribute("tabindex") === "-1" ? document.getSelection() : null;
+      if (chosen?.type === "Range" && chosen.containsNode(place, true)) {
+        return;
+      }
       if (from.localName === "textarea" || from.localName === "input") {
         from.focus({ preventScroll: true });
       }

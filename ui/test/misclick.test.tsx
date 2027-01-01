@@ -3963,6 +3963,100 @@ test("a mouse held on a question's choice, then an arrow key that repeats, held 
   });
 });
 
+// chosen is the elements that hold the two ends of the text selected on the
+// page, or the one a press put a caret in, or nothing. Only the tests set it.
+let chosen: FakeElement[] = [];
+Reflect.set(dom.document, "getSelection", () => ({
+  type: ["None", "Caret", "Range"][chosen.length],
+  containsNode: (node: FakeElement, partly: boolean) => {
+    const held = chosen.filter((end) => node.contains(end));
+    return partly ? held.length > 0 : held.length === 2;
+  },
+}));
+
+// dragged shows a question under a permission request, with the focus in a text
+// field, presses the mouse on the question's words and selects from there to
+// what ends gives. It gives the question, its words and the field.
+async function dragged(t: TestContext, ends: (page: Page, words: FakeElement) => FakeElement[], body: (page: Page, core: FakeCore, el: { card: FakeElement; words: FakeElement; field: FakeElement; radios: FakeElement[] }) => Promise<void>): Promise<void> {
+  withFocus(t);
+  t.after(() => {
+    chosen = [];
+  });
+  await asked(t, async (page, core, radios) => {
+    core.cards.set("other", card("r1", 3));
+    core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+    await page.refresh();
+    await page.scrollTo(250);
+    page.now += LATER;
+    const field = dom.document.createElement("textarea");
+    dom.document.activeElement = field;
+    const held = page.all((e) => e.hasClass("question-card"), "question");
+    const words = elements(held).filter((e) => e.textContent === "Which one?").at(-1) as FakeElement;
+    await page.send(words, ["pointerdown", "mousedown"], {});
+    held.focus();
+    chosen = ends(page, words);
+    await body(page, core, { card: held, words, field, radios });
+  });
+}
+
+const resized = (page: Page) => page.resize(1);
+for (const [what, key, move, out] of [
+  ["as the card moves", undefined, resized, false],
+  ["then Shift pressed, as the card moves", "Shift", resized, false],
+  ["on past the conversation's edge, which scrolls it", undefined, (page: Page) => page.shifted(40), true],
+] as const) {
+  test(`a question's words selected with the mouse, ${what}: the selection stays, and a key pressed later answers nothing`, async (t) => {
+    const ends = (page: Page, words: FakeElement) => [words, out ? page.all((e) => e.getAttribute("data-item") === "m39", "message above") : words];
+    await dragged(t, ends, async (page, core, { card: held, words }) => {
+      if (key !== undefined) {
+        await page.send(held, ["keydown", "keyup"], { key });
+      }
+      const { top } = page.layout.rect(words);
+      await move(page);
+      assert.notEqual(page.layout.rect(words).top, top, "the card moved");
+      assert.ok(dom.document.activeElement === held, "the focus stays on the question, or the selection would end");
+      await page.send(words, ["pointerup", "click"], {});
+      page.now += LATER;
+      for (const later of [" ", "Enter"]) {
+        await strikeFocused(page, later);
+      }
+      assert.deepEqual(core.answers, []);
+    });
+  });
+}
+
+test("a mouse held on a question as it moves: the focus goes back unless the press is on its words and some of them are selected", async (t) => {
+  const button = (page: Page) => page.button("Send answer");
+  const above = (page: Page) => page.all((e) => e.getAttribute("data-item") === "m39", "message above");
+  const none = (_page: Page, words: FakeElement) => [words];
+  const inside = (_page: Page, words: FakeElement) => [words, words];
+  const elsewhere = (page: Page) => [above(page), above(page)];
+  for (const [what, ends, pressed] of [
+    ["its words, nothing selected", none, undefined],
+    ["its words, text selected elsewhere", elsewhere, undefined],
+    ["Send answer, its words selected", inside, button],
+    ["Send answer, text selected elsewhere", elsewhere, button],
+    ["a choice, its words selected", inside, (_page: Page, radios: FakeElement[]) => radios[1] as FakeElement],
+    ["the answer field, its words selected", inside, (page: Page) => page.all((e) => e.localName === "textarea" && e.getAttribute("id") !== "message-text", "own answer")],
+  ] as const) {
+    await dragged(t, ends, async (page, core, { words, field, radios }) => {
+      const on = pressed?.(page, radios) ?? words;
+      if (on !== words) {
+        await page.send(words, ["pointerup"], {});
+        field.focus();
+        await page.send(on, ["pointerdown", "mousedown"], {});
+        on.focus();
+      }
+      const { top } = page.layout.rect(words);
+      await page.resize(1);
+      assert.notEqual(page.layout.rect(words).top, top, "the card moved");
+      assert.ok(dom.document.activeElement === field, `${what}: the focus goes back`);
+      await page.send(on, ["pointerup", "click"], {});
+      assert.deepEqual(core.answers, [], what);
+    });
+  }
+});
+
 for (const choices of [4, 8]) {
   test(`a request that comes above a question of ${choices} choices, with the person scrolled up and the pointer anywhere, leaves the line being read and answers nothing`, async (t) => {
     for (const up of [20, 60, 200]) {
