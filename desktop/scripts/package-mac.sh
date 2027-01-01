@@ -75,31 +75,33 @@ last_lines() {
     awk '{ printf "%s%s", (NR > 1 ? "%0A" : ""), $0 }'
 }
 
-# The device of each attached image of this build: the finished one, or the
-# temporary release/.temp<random><name>.dmg that dmgbuild fills first.
+# The path of each attached image of this build: the finished one, or the
+# temporary release/.temp<random><name>.dmg that dmgbuild fills first. Nothing
+# else in release/ is, whatever its name ends in.
 attached() {
-  local folder info
+  local folder images
   folder=$(cd release && pwd -P) || return 1
-  info=$("$scripts/hdiutil-retry.sh" info) || return 1
+  images=$("$scripts/hdiutil-retry.sh" list-images) || return 1
   FOLDER="$folder/" IMAGE="$name.dmg" awk '
     function ends_with(text, end) { return substr(text, length(text) - length(end) + 1) == end }
-    /^=+$/ { ours = 0 }
-    /^image-path/ {
-      sub(/^image-path *: */, "")
-      ours = index($0, ENVIRON["FOLDER"]) == 1 && ends_with($0, ENVIRON["IMAGE"])
+    index($0, ENVIRON["FOLDER"]) == 1 {
+      file = substr($0, length(ENVIRON["FOLDER"]) + 1)
+      if (file == ENVIRON["IMAGE"] || (file ~ /^\.temp[^\/]*$/ && ends_with(file, ENVIRON["IMAGE"]))) print
     }
-    ours && /^\/dev\/disk[0-9]+[ \t]*/ { print $1; ours = 0 }
-  ' <<< "$info"
+  ' <<< "$images"
 }
 
 # Called under `if !`, where set -e is off, so here and in attached() each
-# step that may fail says so itself.
+# step that may fail says so itself. Each image is detached by its path, since
+# its disk's number can go to another image between two tries.
 clean() {
-  local devices device
-  devices=$(attached) || return 1
-  for device in $devices; do
-    "$scripts/hdiutil-retry.sh" detach -force "$device" || return 1
-  done
+  local images image
+  images=$(attached) || return 1
+  while IFS= read -r image; do
+    [ -n "$image" ] || continue
+    # Not to read the rest of the list as its own input.
+    "$scripts/hdiutil-retry.sh" detach-image "$image" < /dev/null || return 1
+  done <<< "$images"
   rm -rf "release/$app_folder" "release/$name".* release/.temp*"$name.dmg"
 }
 

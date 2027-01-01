@@ -81,25 +81,40 @@ case "$outcome" in
 esac
 EOF
 
-# hdiutil info prints $STATE/info, or fails when there's none; the other
-# commands are logged, and exit with the code in $STATE/detach-code when there
-# is one.
+# hdiutil info prints $STATE/info, or fails when there's none or that says
+# "fails"; the other commands are logged. Each of those exits with the next code
+# in $STATE/detach-codes, and with the last one from then on, or with 0 when
+# there's no such file. It also puts $STATE/info.next, when there is one, in the
+# place of $STATE/info, as what hdiutil info says from then on.
 cat > "$work/bin/hdiutil" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "$1" = info ]; then
   cat "$STATE/info"
+  if [ "$(cat "$STATE/info")" = fails ]; then exit 1; fi
   exit
 fi
 echo "$*" >> "$STATE/hdiutil"
-if [ -s "$STATE/detach-code" ]; then
-  exit "$(cat "$STATE/detach-code")"
+if [ -e "$STATE/info.next" ]; then
+  mv "$STATE/info.next" "$STATE/info"
+fi
+if [ -s "$STATE/detach-codes" ]; then
+  code=$(head -n 1 "$STATE/detach-codes")
+  if [ "$(wc -l < "$STATE/detach-codes")" -gt 1 ]; then
+    tail -n +2 "$STATE/detach-codes" > "$STATE/detach-codes.next"
+    mv "$STATE/detach-codes.next" "$STATE/detach-codes"
+  fi
+  exit "$code"
 fi
 EOF
 chmod +x "$work/tool/dmgbuild" "$work/bin/npm" "$work/bin/hdiutil"
 export TOOL="$work/tool/dmgbuild"
 export PATH="$work/bin:$PATH"
 export BUNKI_VERSION=abc1234
+# No waiting between the tries of a busy detach.
+export HDIUTIL_RETRY_WAIT=0
+# What hdiutil info prints when no image is attached.
+none=$'framework       : 704\ndriver          : 704'
 
 failures=0
 fail() {
@@ -119,7 +134,7 @@ start() {
   cp "$scripts/package-mac.sh" "$scripts/hdiutil-retry.sh" "$desktop/scripts/"
   : > "$STATE/npm"
   : > "$STATE/hdiutil"
-  : > "$STATE/info"
+  echo "$none" > "$STATE/info"
   printf '%s\n' "$@" > "$STATE/outcomes"
 }
 run() {
@@ -185,10 +200,11 @@ run arm64
 expect 7 2 1
 
 # attach <image>...: what hdiutil info says of images attached one per disk
-# from disk5 on, laid out as the real one does it.
+# from disk5 on, laid out as the real one does it. LATER=yes makes it what
+# hdiutil info says after the first detach.
 attach() {
-  local disk=5 image
-  echo "images          : $#" > "$STATE/info"
+  local disk=5 image info="$STATE/info${LATER:+.next}"
+  printf '%s\nimages          : %s\n' "$none" "$#" > "$info"
   for image in "$@"; do
     {
       echo "================================================"
@@ -196,9 +212,19 @@ attach() {
       echo "writeable       : true"
       printf '/dev/disk%s\tGUID_partition_scheme\t\n' "$disk"
       printf '/dev/disk%ss1\tApple_HFS\t/Volumes/bunki\n' "$disk"
-    } >> "$STATE/info"
+    } >> "$info"
     disk=$((disk + 1))
   done
+}
+# expect_detached <disk>...: the forced detaches, in this order, and no other.
+expect_detached() {
+  local want=""
+  if [ "$#" -gt 0 ]; then
+    want=$(printf 'detach -force /dev/%s\n' "$@")
+  fi
+  if [ "$(cat "$STATE/hdiutil")" != "$want" ]; then
+    fail "hdiutil was called with: $(tr '\n' ',' < "$STATE/hdiutil") and not to detach: $*"
+  fi
 }
 
 # Of the images attached, only this build's is detached, once: not one from
@@ -207,14 +233,50 @@ start left-attached dmgbuild ok
 attach "$work/bunki-abc1234-macos-arm64.dmg" "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg" "$desktop/release/bunki-abc1234-macos-x64.dmg"
 run arm64
 expect 0 2 1
-if [ "$(cat "$STATE/hdiutil")" != "detach -force /dev/disk6" ]; then
-  fail "hdiutil was called with: $(cat "$STATE/hdiutil")"
+expect_detached disk6
+
+# Images in release/ with a name that only ends as this build's do, and one with
+# the build's own name in a folder there, aren't this build's.
+start other-names dmgbuild ok
+attach "$desktop/release/old-bunki-abc1234-macos-arm64.dmg" "$desktop/release/kept/bunki-abc1234-macos-arm64.dmg" "$desktop/release/.temp/bunki-abc1234-macos-arm64.dmg"
+run arm64
+expect 0 2 1
+expect_detached
+
+# Both of this build's images, in a folder whose name holds a space.
+start "left attached" dmgbuild ok
+attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg" "$desktop/release/bunki-abc1234-macos-arm64.dmg"
+run arm64
+expect 0 2 1
+expect_detached disk5 disk6
+
+# The busy try took the image off after all, and another image has its disk
+# number before the next try. That one isn't this build's, so nothing is left
+# to detach.
+start disk-taken dmgbuild ok
+attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
+LATER=yes attach "$work/someone-elses.dmg"
+printf '%s\n' 16 0 > "$STATE/detach-codes"
+run arm64
+expect 0 2 1
+if [ "$(wc -l < "$STATE/hdiutil")" -gt 1 ]; then
+  fail "another image has the disk number at the second try, and that other image is forced off"
 fi
+expect_detached disk5
+
+# The same while this build's image is attached again, on another disk.
+start disk-moved dmgbuild ok
+attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
+LATER=yes attach "$work/someone-elses.dmg" "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
+printf '%s\n' 16 0 > "$STATE/detach-codes"
+run arm64
+expect 0 2 1
+expect_detached disk5 disk6
 
 # An image that stays attached allows no clean start, so no second run.
 start stays-attached dmgbuild ok
 attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
-echo 1 > "$STATE/detach-code"
+echo 1 > "$STATE/detach-codes"
 run arm64
 expect 1 1 0
 if ! grep -q "^::error title=dmgbuild failed::What it left couldn't be removed" "$STATE/log"; then
@@ -226,6 +288,28 @@ start info-fails dmgbuild ok
 rm "$STATE/info"
 run arm64
 expect 1 1 0
+
+# Nor is there one when it fails later, or ends well but says nothing or lists
+# fewer images than it says there are: that doesn't mean that nothing is
+# attached. At the first look nothing is detached then, and after a busy try
+# nothing more.
+for how in fails nothing fewer; do
+  for look in first later; do
+    start "info-says-$how-$look" dmgbuild ok
+    attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
+    printf '%s\n' 16 0 > "$STATE/detach-codes"
+    said="$STATE/info"
+    if [ "$look" = later ]; then said="$STATE/info.next"; fi
+    case $how in
+      fails) echo fails > "$said" ;;
+      nothing) : > "$said" ;;
+      fewer) printf '%s\nimages          : 1\n' "$none" > "$said" ;;
+    esac
+    run arm64
+    expect 1 1 0
+    if [ "$look" = first ]; then expect_detached; else expect_detached disk5; fi
+  done
+done
 
 # Refused before anything runs.
 for arguments in "" "arm" "ARM64"; do

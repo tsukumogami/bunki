@@ -10,7 +10,8 @@
 # check leaves nothing attached. Every failure is reported, not only the
 # first. The attach and detach go through hdiutil-retry.sh, which tries again
 # while hdiutil says the image is busy and says which hdiutil command failed
-# for good and why.
+# for good and why. An image that is only unmounted by then is detached by its
+# path.
 #
 # Runs on macOS (hdiutil, and what check-zip.sh needs), from any directory,
 # with Go and the desktop app's node_modules installed.
@@ -45,15 +46,27 @@ if [ ! -f "$dmg" ] || [ ! -s "$dmg" ]; then
   exit 1
 fi
 
+# The path hdiutil info should list, with no link in it.
+if ! image=$(realpath "$dmg"); then
+  echo "check-dmg: the full path of $dmg can't be read" >&2
+  exit 1
+fi
+
 # mktemp -d makes the folder readable by its owner alone, so nothing else
 # reaches the image through it.
 mount=$(mktemp -d)
 attached=0
+listed=0
 # shellcheck disable=SC2317,SC2329 # the EXIT trap below runs it (older shellcheck says SC2317, newer SC2329)
 detach() {
   if [ "$attached" -eq 1 ]; then
-    if ! "$scripts/hdiutil-retry.sh" detach "$mount" > /dev/null && ! "$scripts/hdiutil-retry.sh" detach -force "$mount" > /dev/null; then
-      echo "check-dmg: $dmg is still attached at $mount" >&2
+    # The last one is for an image that isn't mounted there any more though its
+    # disk is still attached. It needs the path hdiutil info lists: by another
+    # one the image would count as gone.
+    if ! "$scripts/hdiutil-retry.sh" detach "$mount" > /dev/null &&
+      ! "$scripts/hdiutil-retry.sh" detach -force "$mount" > /dev/null &&
+      { [ "$listed" -eq 0 ] || ! "$scripts/hdiutil-retry.sh" detach-image "$image" > /dev/null; }; then
+      echo "check-dmg: $dmg is still attached, at $mount or only unmounted" >&2
       exit 1
     fi
   fi
@@ -68,6 +81,13 @@ if ! "$scripts/hdiutil-retry.sh" attach -readonly -nobrowse -noautoopen -mountpo
   exit 1
 fi
 attached=1
+if ! images=$("$scripts/hdiutil-retry.sh" list-images 2> /dev/null); then
+  echo "check-dmg: hdiutil info can't be read after the attach, so $image can't be detached by its path" >&2
+elif grep -qxF -e "$image" <<< "$images"; then
+  listed=1
+else
+  echo "check-dmg: hdiutil info doesn't list $image after the attach, so it can't be detached by its path" >&2
+fi
 
 app="$mount/bunki.app"
 if [ -L "$app" ] || [ ! -d "$app" ]; then
