@@ -221,6 +221,11 @@ through `exec.CommandContext` in its own process group, the shape niwa's own
 session supervisor uses. `//go:embed` carries the built interface. Later file
 watching uses `fsnotify`.
 
+**Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
+land, the page works as described here. Once they land, bunki-core holds no module
+outside the standard library, so it doesn't use `fsnotify`. It notices changes
+with a stat of the files it already reads, four times a second.
+
 "Writes no files, runs only `niwa`" is enforced by the build, copying koto's
 discipline into Go, in four layers that each fail CI on their own:
 
@@ -494,6 +499,15 @@ page's state code doesn't change when the stream arrives. The versioned names le
 that stream and a future remote client check what they're reading. The Host check
 closes DNS rebinding, and the Origin check closes cross-site reads, which binding
 to loopback alone doesn't.
+
+**Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
+land, the page works as described here. Once they land, bunki-core has the
+change source this slice went without: a loop that stats the files session
+state comes from and runs niwa or koto only on a sign. The page is told of each
+change on one streamed answer all windows share, so it no longer polls the two
+resources, and the documents above are what the stream carries, as expected
+here. The stream is read with `fetch` and not as server-sent events, which
+can't send the credential header.
 
 #### Alternatives Considered
 

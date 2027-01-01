@@ -281,6 +281,17 @@ would stand in for a failed read. Rejected. The kept answer of a slow read is
 that read's own, a failure included, and isn't given again once its rest is
 over.
 
+**Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
+land, the page works as described here. Once they land, the cycle, its length and
+the two slots belong to bunki-core, which reads the trees of the workspaces
+windows say they show, once for all windows, and first the tree a session just
+stopped in. It keeps the last answer. The rule behind the second alternative
+stands: a failed read marks the answer it leaves standing as not read, so an
+earlier answer never passes for a new one. The sentence above that a failed read
+never shows earlier needs no longer holds: they stay, marked. Decision 5
+stands too. bunki-core works out which sessions are at the top of a tree, to know what to ask, and the
+page still works out the items.
+
 ### Decision 5: working out trees and items on the page
 
 Resolved inline.
