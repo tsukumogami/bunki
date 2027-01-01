@@ -175,6 +175,12 @@ This feature builds that first slice, read-only.
   Edit". A call with no tool name is named "unknown". A call that fails counts
   like any other. A subagent call is one call. The line shows no tool input or
   output.
+
+  *2026-12-25: `docs/prds/PRD-window-chat.md` and `docs/designs/DESIGN-window-chat.md`
+  replace this line once their steps land. Each call then has a row of its own, or shares
+  one with the reads or changes beside it, with the agent's description of a command and
+  the file a call read or changed. An agent's call has its own row and opens the agent's
+  conversation. A call's input and output are read only for a row a person opens.*
 - **R16.** A turn runs from a person's prompt to the next one, or to the end of the
   record. Its closing message is the last assistant text in it; assistant text
   followed by more tool calls in the same turn isn't shown. A turn with no
