@@ -301,7 +301,9 @@ func testRequestLeftWhileHung(t *testing.T) {
 	c.until("the request", func() bool { return c.entry("d-a").Mark == pagedata.MarkWaiting })
 	c.stepWith("the harness", 2*time.Second-Tick) // The next tick is one that works them out.
 	c.wantRuns("while it asks", lists, trees)
+	c.gathering.Lock() // As above.
 	c.set(func() { asks = false })
+	c.gathering.Unlock()
 	c.tick()
 	c.until("the request to go", func() bool { return c.entry("d-a").Mark == pagedata.MarkWorking })
 	c.stepWith("the harness", 3*time.Second)
