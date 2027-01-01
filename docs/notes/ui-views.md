@@ -1943,7 +1943,9 @@ and their refusals.
 and puts its address in the page's `bunki-feed-worker` meta element.
 `ui/test/hub.test.ts` and `ui/test/feedclient.test.ts` run both sides against
 `ui/test/standinfeed.ts`, which follows the core's `reader.go`: a change there changes
-the stand-in too.
+the stand-in too. `npm run test:feed` runs both sides in the packaged app
+([its notes](desktop-installed-test.md#the-shared-worker-in-the-packaged-app)). It builds the
+client with `ui/scripts/settings.mjs`, the settings `build.mjs` uses.
 
 ## The question card
 

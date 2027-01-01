@@ -1,6 +1,6 @@
 # The installed-app test
 
-Read this before changing `npm run test:installed` or something it checks. It follows the package commands in [CLAUDE.md](../../CLAUDE.md#build-and-test).
+Read this before changing `npm run test:installed`, `npm run test:feed` ([at the end](#the-shared-worker-in-the-packaged-app)) or something they check. They follow the package commands in [CLAUDE.md](../../CLAUDE.md#build-and-test).
 
 The installed-app test then runs `/opt/bunki/bunki` (or the app
 `BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
@@ -106,3 +106,32 @@ checks it on stand-in pages. Without a display,
 `BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
 runs every case but the ones that use `xdotool`, with the windows at their real
 size.
+
+## The shared worker in the packaged app
+
+`npm run test:feed` (`desktop/test/feedworker.test.mjs`) runs on Linux and on macOS, with
+the packaged app, its own bunki-core and the worker the page's build ships. Two windows on
+two workspaces read the feed. It checks that they share one worker with one feed request,
+that a window whose main thread is busy 19 of every 20 seconds, with a conversation of
+about 16 MB waiting for it, holds up neither the feed nor the other window, and that both
+windows say so when bunki-core dies and get lines again after a new start of the app. It
+then gives each window a worker, and has the busy window read the feed itself, and its own
+checks have to notice both.
+
+Not covered:
+
+- The page starting the live updates itself, and its store. Nothing in the page does so
+  yet, so the test puts `ui/src/feed/client.ts` into each window. It fails unless every
+  source file it built that from has the hash git has at the commit, and unless the
+  packaged worker is what the commit's files give.
+- A new bunki-core under open windows, which the app doesn't start.
+- A window that's frozen for more than 30 seconds, which the worker drops.
+
+A worker's requests are seen only over a DevTools connection of its own, which has to be
+there before the first window says hello: the test starts the worker, connects to it, and
+only then starts the clients. It prints how long each change took to reach the other window
+and how much waited for the busy one, so read those first when it's red. The limits are
+bunki-core's own, 2 seconds for a reply and 5 for a new session. It ends itself after 8
+minutes. On a Mac it refuses to run outside GitHub Actions, since the app takes port 7471,
+which a person's own bunki uses. There it sets `CFFIXED_USER_HOME` beside `HOME`, by which
+macOS says where the app's data goes.

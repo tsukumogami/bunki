@@ -683,6 +683,11 @@ jobs:
       - name: The installed app shows the task list, the tool check or the stopped-core page, keeps its window on bunki-core and leaves nothing running
         run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 
+      # The test puts the feed's client into the page; the page's own start of
+      # the live updates isn't covered. It ends itself after 8 minutes.
+      - name: Two windows of the installed app share one feed worker, and a busy one doesn't hold up the other
+        run: xvfb-run -a npm run test:feed
+
       - name: Publish the deb's and the tarball's SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         working-directory: desktop/release
@@ -944,6 +949,12 @@ jobs:
       - name: The Homebrew cask passes style and audit, installs, uninstalls and refuses a wrong SHA-256
         working-directory: .
         run: packaging/homebrew/test-cask-install.sh desktop/release "${{ steps.build.outputs.version }}"
+
+      # As in the desktop job, with the app from the Apple Silicon zip.
+      - name: Two windows of the app share one feed worker, and a busy one doesn't hold up the other
+        env:
+          BUNKI_APP: release/${{ steps.build.outputs.arm64 }}
+        run: npm run test:feed
 
       - name: Publish the zips' SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
